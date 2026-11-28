@@ -531,6 +531,8 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
   const [chosen, setChosen] = useState<string | null>(null);
   const [platform, setPlatform] = useState<Platform>(initialPlatform);
   const address = addresses.find((a) => a.url === chosen) ?? current;
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const msiPackages = (downloads.data?.packages ?? []).filter((p) => p.kind === "msi");
   return (
     <div className="flex flex-col gap-4">
       <OneTimeNotice title="Keep this command to the people installing the agent.">{notice}</OneTimeNotice>
@@ -566,6 +568,7 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
               </p>
             )}
             <CodeBlock code={windowsInstallCommand(address.url, secret, address.keyPin)} />
+            {msiPackages.length > 0 && !address.pin && <MsiInstall address={address} secret={secret} packages={msiPackages} />}
           </>
         ) : (
           <LinuxInstall address={address} secret={secret} />
@@ -637,9 +640,52 @@ function RpmInstall({ address, secret, packages }: { address: ServerAddress; sec
   );
 }
 
+/** The msiexec line that installs the MSI with the enrollment (Windows Command Prompt or PowerShell, as administrator). */
+export function msiInstallCommand(serverUrl: string, secret: string, file: string): string {
+  return [
+    `curl.exe -fsSLo ${file} ${serverUrl}${AGENT_PATH}/download/${file}`,
+    `msiexec /i ${file} /qn SERVERURL=${serverUrl} TOKEN=${secret}`,
+  ].join("\n");
+}
+
+function MsiInstall({ address, secret, packages }: { address: ServerAddress; secret: string; packages: AgentPackage[] }) {
+  return (
+    <div className="flex flex-col gap-2" aria-label="MSI install">
+      <p className="text-sm text-muted">
+        Or install the MSI, for deployment tools: Windows 10 or Windows Server 2016 and later, as administrator. The MSI writes the server and token to a file only
+        administrators can read; the agent enrolls from it and deletes it. It keeps the token out of its log (unless the Windows Installer <Mono>Debug</Mono> policy is 7),
+        but your deployment tool may keep the command line. Remove the agent with <Mono>msiexec /x</Mono> or Settings, Apps. These MSIs carry no Authenticode
+        signature.
+      </p>
+      {packages.map((p) => (
+        <div key={p.file} className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted">{p.arch}</span>
+          <CodeBlock code={msiInstallCommand(address.url, secret, p.file)} />
+        </div>
+      ))}
+      <ul className="list-disc pl-5 text-sm text-muted">
+        <li>
+          <strong className="font-medium text-fg">Intune</strong>: add the MSI as a line-of-business app with the command-line arguments{" "}
+          <Mono>SERVERURL=… TOKEN=…</Mono>, or as a Win32 app. Detect it by the product code, or by the <Mono>EasyRMMAgent</Mono> service; never by the agent&apos;s
+          version, which the server updates.
+        </li>
+        <li>
+          <strong className="font-medium text-fg">Group Policy</strong>: assign the MSI to computers without properties, and deliver{" "}
+          <Mono>install.conf</Mono> with Group Policy Preferences (Files) to <Mono>%ProgramFiles%\EasyRMM\Package\Enrollment\</Mono> from a share only Domain
+          Computers can read, not SYSVOL, targeted at computers that have the MSI&apos;s <Mono>easyrmm-agent.exe</Mono> and no <Mono>Enrolled</Mono> value under{" "}
+          <Mono>HKLM\SOFTWARE\EasyRMM\Agent</Mono>. Do not choose Apply once.
+        </li>
+        <li>
+          <strong className="font-medium text-fg">Another RMM, Configuration Manager, a script</strong>: the <Mono>msiexec /i … /qn</Mono> line above.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 function LinuxInstall({ address, secret }: { address: ServerAddress; secret: string }) {
   const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
-  const packages = downloads.data?.packages ?? [];
+  const packages = (downloads.data?.packages ?? []).filter((p) => p.kind === "rpm");
   return (
     <>
       {address.pin ? (

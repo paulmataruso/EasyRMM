@@ -188,6 +188,9 @@ func TestBuildsPackages(t *testing.T) {
 		"easyrmm-agent-1.2.3-1.aarch64.rpm":       "rpm-a",
 		"easyrmm-agent-1.2.3-1.i686.rpm":          "unsupported: ignored",
 		"other-1.2.3-1.x86_64.rpm":                "ignored",
+		"easyrmm-agent-1.2.3-x64.msi":             "msi-x",
+		"easyrmm-agent-1.2.3-rc.1-arm64.msi":      "msi-a",
+		"easyrmm-agent-1.2.3-x86.msi":             "unsupported: ignored",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -198,8 +201,11 @@ func TestBuildsPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkgs := b.Packages()
-	if len(pkgs) != 2 || pkgs[0].Arch != "aarch64" || pkgs[0].Edge || pkgs[1].Arch != "x86_64" || !pkgs[1].Edge || pkgs[1].Version != "1.2.3~edge.4" {
+	if len(pkgs) != 4 || pkgs[0].Arch != "aarch64" || pkgs[0].Edge || pkgs[3].Arch != "x86_64" || !pkgs[3].Edge || pkgs[3].Version != "1.2.3~edge.4" {
 		t.Fatalf("packages = %+v", pkgs)
+	}
+	if pkgs[1].Kind != "msi" || pkgs[1].Arch != "arm64" || pkgs[1].Version != "1.2.3-rc.1" || pkgs[2].Kind != "msi" || pkgs[2].Arch != "x64" || pkgs[2].Version != "1.2.3" {
+		t.Fatalf("msi packages = %+v", pkgs)
 	}
 	f, p, err := b.OpenPackage("easyrmm-agent-1.2.3-1.aarch64.rpm")
 	if err != nil {

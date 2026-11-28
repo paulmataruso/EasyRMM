@@ -963,16 +963,16 @@ export interface CertificateAuthority {
   certUrl: string;
 }
 
-/** An agent package the server hands out beside the builds (ADR-0056): the RPM. */
+/** An agent package the server hands out beside the builds (ADR-0056): the RPM and the MSI. */
 export interface AgentPackage {
-  kind: "rpm";
-  /** As rpm names it: x86_64 or aarch64. */
+  kind: "rpm" | "msi";
+  /** As rpm names it (x86_64, aarch64), or x64 and arm64 for the MSI. */
   arch: string;
   file: string;
   size: number;
   sha256: string;
   version: string;
-  /** From an edge build: not signed, and Fedora 45 and later refuse it. */
+  /** From an edge build: not signed (the MSI never is), and Fedora 45 and later refuse an unsigned RPM. */
   edge: boolean;
 }
 
