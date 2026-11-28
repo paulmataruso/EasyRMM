@@ -169,6 +169,14 @@
       if (!known) {
         var scale = sent || 1024;
         remote = [Math.round(width * 1024 / scale), Math.round(height * 1024 / scale)];
+        // A monitor switch or resolution change: re-layout and rescale after
+        // MeshCentral updates the canvas so the view fits the new dimensions.
+        w.setTimeout(function () {
+          try {
+            if (typeof w.deskAdjust === 'function') { w.deskAdjust(); }
+            if (m.easyrmmRescale) { m.easyrmmRescale(); }
+          } catch (e) { report(e); }
+        }, 0);
       }
       return screen.apply(m, arguments);
     };
