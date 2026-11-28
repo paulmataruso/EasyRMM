@@ -27,6 +27,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
+	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
 	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/assets"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
@@ -51,6 +52,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentfilesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentlogsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/apikeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentupdatesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/alertsapi"
@@ -245,6 +247,8 @@ type Deps struct {
 	// Notify is the one notification sender: channels, the outbox, notices
 	// (ADR-0053).
 	Notify *notify.Service
+	// APIKeys manages API keys for programmatic access (ADR-0088).
+	APIKeys *apikeys.Service
 	// TLS obtains and renews the certificates of the DNS names in acme mode
 	// (ADR-0055); nil in the other modes.
 	TLS *tlscert.Service
@@ -517,6 +521,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// start, its schema is migrated in the background, and a store that is
 	// missing or broken only means no collected logs (ADR-0060).
 	d.LogStore = openLogStore(ctx, cfg, log)
+	d.APIKeys = apikeys.New(db, auditLog, authSvc)
+	sessions.SetAPIKeys(apikeys.NewResolver(d.APIKeys))
 	return d, nil
 }
 
@@ -847,6 +853,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	}
 	keystoreapi.New(d.Keystore).Register(mux)
 	agentsettingsapi.New(d.AgentSettings).Register(mux)
+	apikeyapi.New(d.APIKeys).Register(mux)
 	notifyapi.New(d.Notify).Register(mux)
 	mux.Handle("/", webui.Handler(files))
 
