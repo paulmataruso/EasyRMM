@@ -429,10 +429,10 @@ func TestLogCollectionControl(t *testing.T) {
 	if st, _ := item(); st != "not_in_place" {
 		t.Fatalf("silent 10 days: %s", st)
 	}
-	// Never received: not in place, and the computer does not meet its policy.
+	// Never received: unknown (we have never checked), and the computer cannot be told.
 	f.exec(`DELETE FROM posture_log_collection WHERE device_id = $1`, dev)
 	p := f.load(dev, "linux")
-	if st, d := item(); st != "not_in_place" || !strings.Contains(d, "ever been received") || p.Word != "does not meet" {
+	if st, d := item(); st != "unknown" || !strings.Contains(d, "ever been received") || p.Word != "cannot tell" {
 		t.Fatalf("never: %s %q %+v", st, d, p)
 	}
 	// Recording accepted blocks puts it back, and keeps the first time.

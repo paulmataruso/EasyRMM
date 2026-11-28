@@ -129,7 +129,7 @@ const (
 // logCollectionState says what the last accepted log blocks mean at now.
 func logCollectionState(last *time.Time, now time.Time) (state, detail string) {
 	if last == nil {
-		return compliance.StateNotInPlace, "No collected logs have ever been received from this computer."
+		return compliance.StateUnknown, "No collected logs have ever been received from this computer."
 	}
 	age := now.Sub(*last)
 	switch {

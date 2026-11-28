@@ -475,7 +475,7 @@ test("a hardening check runs through the device's agent; its findings show on th
   const ssh = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "SSH", level: 3 }) });
   await expect(ssh).toContainText("Partly in place");
   await expect(ssh).toContainText("PermitRootLogin prohibit-password (now yes)");
-  const firewall = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Firewall", level: 3 }) });
+  const firewall = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /^Firewall$/, level: 3 }) });
   await expect(firewall).toContainText("22, 443");
   await expect(firewall).toContainText("tcp/8080");
   const last = page.getByRole("heading", { name: "Last check" }).locator("xpath=ancestor::section");

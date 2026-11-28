@@ -50,7 +50,7 @@ const kindOf = (script: string) =>
   : script.includes("New-GPLink") ? "link_add"
   : "other";
 
-const defaultReportXml = `<GPO xmlns="http://www.microsoft.com/GroupPolicy/Settings"><Name>Workstation baseline</Name><Computer><Enabled>true</Enabled></Computer><User><Enabled>true</Enabled></User></GPO>`;
+const defaultReportXml = `<GPO xmlns="http://www.microsoft.com/GroupPolicy/Settings" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Workstation baseline</Name><Computer><VersionDirectory>3</VersionDirectory><VersionSysvol>3</VersionSysvol><Enabled>true</Enabled><ExtensionData><Extension xmlns:q1="http://www.microsoft.com/GroupPolicy/Settings/Registry" xsi:type="q1:RegistrySettings"><q1:Policy><q1:Name>Turn off Windows Defender Antivirus</q1:Name><q1:State>Disabled</q1:State></q1:Policy></Extension><Name>Registry</Name></ExtensionData></Computer><User><Enabled>true</Enabled></User></GPO>`;
 const defaultReportGz = gzipSync(Buffer.from(defaultReportXml)).toString("base64");
 const results: Record<string, unknown> = {
   status: { domain: "corp.test", domainDn: DOMAIN_DN, controller: "dc1.corp.test", gpoCount: 2, empty: 1, unlinked: 1, targets: 3 },
@@ -190,12 +190,6 @@ test("a link at the domain root is held for a second person, and the person who 
 test("every setting of a GPO is shown read-only from its report", async () => {
   const page = admin;
   await page.getByRole("radio", { name: "GPOs" }).click();
-  override.gpo_report = () => {
-    // What decodeReport reads: the report's XML, gzipped, in base64.
-    const xml = `<GPO xmlns="http://www.microsoft.com/GroupPolicy/Settings" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Workstation baseline 2</Name><Computer><VersionDirectory>3</VersionDirectory><VersionSysvol>3</VersionSysvol><Enabled>true</Enabled><ExtensionData><Extension xmlns:q1="http://www.microsoft.com/GroupPolicy/Settings/Registry" xsi:type="q1:RegistrySettings"><q1:Policy><q1:Name>Turn off Windows Defender Antivirus</q1:Name><q1:State>Disabled</q1:State></q1:Policy></Extension><Name>Registry</Name></ExtensionData></Computer><User><Enabled>true</Enabled></User></GPO>`;
-    const gz = gzipSync(Buffer.from(xml)).toString("base64");
-    return { id: GPO, name: "Workstation baseline 2", xmlGzip: gz };
-  };
   await page.getByRole("row", { name: /Workstation baseline/ }).getByRole("button", { name: "Settings" }).click();
   await expect(page.getByText("Turn off Windows Defender Antivirus")).toBeVisible();
   await expect(page.getByText("Read-only", { exact: true })).toBeVisible();

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,6 +145,9 @@ func TestMoveWaitsForRunningWorkAndStopsWithItsContext(t *testing.T) {
 }
 
 func TestMoveFailsWhenTheAddressCannotBeSavedAndSaysSo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Chmod does not enforce directory write permissions on Windows")
+	}
 	r := newRig(t)
 	if err := os.Chmod(r.store.Dir(), 0o500); err != nil {
 		t.Skip("cannot make the folder read-only here")

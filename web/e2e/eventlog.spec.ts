@@ -43,8 +43,11 @@ async function nextJob(within = 30_000): Promise<JobPayload> {
 const begin = (op: string) => ({ t: "begin", v: 1, op, rules: 1, agentVersion: "0.6.0-e2e", arch: "x64", clock: new Date().toISOString() });
 const endLine = (extra: Record<string, unknown> = {}) => ({ t: "end", complete: true, returned: 0, read: 0, stoppedBy: "end", ...extra });
 
+/** An event time within the last hour, offset by the record number so records sort distinctly. */
+const eventTime = (record: number) => new Date(Date.now() - (60 - (record % 60)) * 60_000).toISOString().replace(/\.\d{3}Z$/, ".000Z");
+
 const xml = (record: number, id: number, level: number, data: string) =>
-  `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Service Control Manager"/><EventID>${id}</EventID><Version>0</Version><Level>${level}</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x8080000000000000</Keywords><TimeCreated SystemTime="2026-11-26T10:0${record % 10}:00.000Z"/><EventRecordID>${record}</EventRecordID><Execution ProcessID="1" ThreadID="2"/><Channel>System</Channel><Computer>dt-win-eventlog</Computer><Security UserID="S-1-5-18"/></System>${data}</Event>`;
+  `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Service Control Manager"/><EventID>${id}</EventID><Version>0</Version><Level>${level}</Level><Task>0</Task><Opcode>0</Opcode><Keywords>0x8080000000000000</Keywords><TimeCreated SystemTime="${eventTime(record)}"/><EventRecordID>${record}</EventRecordID><Execution ProcessID="1" ThreadID="2"/><Channel>System</Channel><Computer>dt-win-eventlog</Computer><Security UserID="S-1-5-18"/></System>${data}</Event>`;
 
 /** The builtin's line for an XML. */
 const event = (record: number, id: number, level: number, data: { name: string; value: string }[], message: string) => ({
@@ -59,7 +62,7 @@ const event = (record: number, id: number, level: number, data: { name: string; 
   task: 0,
   opcode: 0,
   keywords: "0x8080000000000000",
-  time: `2026-11-26T10:0${record % 10}:00.000Z`,
+  time: eventTime(record),
   computer: "dt-win-eventlog",
   userSid: "S-1-5-18",
   user: "NT AUTHORITY\\SYSTEM",
