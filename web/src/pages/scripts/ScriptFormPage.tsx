@@ -18,10 +18,10 @@ import {
   Select,
   SelectField,
   Spinner,
-  Textarea,
   TextareaField,
   TextField,
 } from "../../components/ui";
+import { ScriptEditor } from "./ScriptEditor";
 import { SelfPatchingWarning, TimeoutField } from "./parts";
 import { fallbackText, formatBytes, LIMITS, PLATFORM_NAMES, scriptScope, SHELL_NAMES, SHELL_PLATFORM, SHELLS, utf8Length } from "./scriptText";
 
@@ -350,11 +350,12 @@ function ScriptForm({ script }: { script?: Script }) {
             error={err("body") ?? (tooBig ? `The script is ${formatBytes(bytes)}; the limit is 64 KiB.` : null)}
             hint={`${formatBytes(bytes)} of 64 KiB.`}
           >
-            <Textarea
+            <ScriptEditor
               id={bodyId}
+              shell={shell}
               value={body}
-              onChange={(e) => {
-                setBody(e.target.value);
+              onValueChange={(v) => {
+                setBody(v);
                 edited("body");
               }}
               onKeyDown={handleBodyKey}
