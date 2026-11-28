@@ -5662,8 +5662,14 @@ export interface ScheduledReportInput {
   enabled: boolean;
 }
 
-/** Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux. */
-export type SoftwareSource = "winget" | "choco" | "apt" | "dnf";
+/**
+ * Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux, or an
+ * installer uploaded to the server (ADR-0092).
+ */
+export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private";
+
+/** The kind of installer a private package is. */
+export type InstallerType = "msi" | "exe" | "deb" | "rpm";
 
 /** A package in an organization's software catalog. */
 export interface CatalogEntry {
@@ -5678,8 +5684,23 @@ export interface CatalogEntry {
   uninstallCommand: string;
   notes: string;
   enabled: boolean;
+  /** A private package's file: its size in bytes, SHA-256 and installer type. */
+  fileSize?: number;
+  sha256?: string;
+  installerType?: InstallerType;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The metadata sent with a private package's file (POST /software/packages). */
+export interface PackageUploadMeta {
+  organizationId: string;
+  name: string;
+  identifier: string;
+  version: string;
+  notes: string;
+  /** The file's SHA-256 as the uploader knows it; the server refuses a file that does not match. */
+  sha256: string;
 }
 
 export interface CatalogEntryInput {

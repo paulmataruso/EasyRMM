@@ -3,8 +3,16 @@
 package softwareapi
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
 	"net/http"
+	"strconv"
 
+	"github.com/google/uuid"
+
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
 )
@@ -28,6 +36,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/software/catalog/{id}", a.getEntry)
 	r("PUT /api/v1/software/catalog/{id}", a.updateEntry)
 	r("DELETE /api/v1/software/catalog/{id}", a.deleteEntry)
+	r("POST /api/v1/software/packages", a.uploadPackage)
+	r("DELETE /api/v1/software/packages/{id}", a.deletePackage)
+	r("GET /api/v1/software/packages/{id}/download", a.downloadPackage)
 	r("GET /api/v1/software/policies", a.listPolicies)
 	r("POST /api/v1/software/policies", a.createPolicy)
 	r("PUT /api/v1/software/policies/{id}", a.updatePolicy)
@@ -183,4 +194,108 @@ func (a *API) devicePolicies(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[software.DevicePolicy]{Items: items})
 	return nil
+}
+
+// uploadMeta is the "metadata" part of an upload.
+type uploadMeta struct {
+	OrganizationID uuid.UUID `json:"organizationId"`
+	software.PackageMeta
+}
+
+// metaLimit bounds the metadata part of an upload.
+const metaLimit = 64 << 10
+
+// uploadPackage takes a multipart body with a "metadata" part (JSON) and then
+// a "file" part, and streams the file to disk without holding it in memory
+// (ADR-0092). The metadata comes first so that the file can be checked as it
+// arrives.
+func (a *API) uploadPackage(w http.ResponseWriter, r *http.Request) error {
+	tooLarge := &httpapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "package_too_large",
+		Message: "The package is larger than 500 MB."}
+	r.Body = http.MaxBytesReader(w, r.Body, software.MaxPackageSize+metaLimit+(1<<20))
+	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
+		return &httpapi.Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type",
+			Message: "Send the package as multipart/form-data with a metadata part and a file part."}
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return err
+	}
+	var meta *uploadMeta
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return apperr.Invalid("file", "Add the package's file.")
+		}
+		if err != nil {
+			var big *http.MaxBytesError
+			if errors.As(err, &big) {
+				return tooLarge
+			}
+			return apperr.Invalid("file", "The upload could not be read.")
+		}
+		switch part.FormName() {
+		case "metadata":
+			raw, err := io.ReadAll(io.LimitReader(part, metaLimit+1))
+			if err != nil || len(raw) > metaLimit {
+				return apperr.Invalid("metadata", "The metadata could not be read.")
+			}
+			meta = &uploadMeta{}
+			if err := json.Unmarshal(raw, meta); err != nil {
+				return apperr.Invalid("metadata", "The metadata is not valid JSON.")
+			}
+		case "file":
+			if meta == nil {
+				return apperr.Invalid("metadata", "Send the metadata part before the file.")
+			}
+			meta.Filename = part.FileName()
+			e, err := a.svc.UploadPackage(r.Context(), httpapi.Caller(r), meta.OrganizationID, part, meta.PackageMeta)
+			var big *http.MaxBytesError
+			if errors.Is(err, software.ErrPackageTooLarge) || errors.As(err, &big) {
+				return tooLarge
+			}
+			if err != nil {
+				return err
+			}
+			httpapi.WriteJSON(w, http.StatusCreated, e)
+			return nil
+		}
+	}
+}
+
+func (a *API) deletePackage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.svc.DeletePackage(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+// downloadPackage gives a person the file. Agents download it from their own
+// signed route (agentproto.PathSoftwarePackage).
+func (a *API) downloadPackage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	p, err := a.svc.DownloadPackage(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = p.Close() }()
+	name := p.Entry.Identifier
+	if p.Entry.VersionConstraint != "" {
+		name += "-" + p.Entry.VersionConstraint
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + "." + p.Entry.InstallerType}))
+	w.Header().Set("X-Checksum-Sha256", p.Entry.SHA256)
+	w.Header().Set("Content-Length", strconv.FormatInt(p.Entry.FileSize, 10))
+	_, err = io.Copy(w, p)
+	return err
 }

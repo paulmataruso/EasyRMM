@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -438,12 +439,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Automation = automation.New(db, auditLog)
 	d.AutomationEngine = automation.NewEngine(db, auditLog, automation.Deps{
-		Scripts: jobScripts{d.Jobs}, Mail: d.Mail, Alerts: alertQuieter{d.Monitoring},
+		Scripts: jobScripts{d.Jobs}, Mail: automationMailer{d.Mail}, Alerts: alertQuieter{d.Monitoring},
 	}, log)
 	followAlerts(d.Monitoring, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)
+	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
 	d.QuickAssist.SetPatchIssuer(d.EasyPatch)
@@ -902,7 +904,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}

@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
-import { PackageSearch, Pencil, Plus, Trash2 } from "lucide-react";
-import { api, fieldError } from "../../api/client";
+import { Download, PackageSearch, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { api, apiUrl, fieldError } from "../../api/client";
 import { useApiMutation, useList, useOrganizations } from "../../api/hooks";
-import type { CatalogEntry, CatalogEntryInput, SoftwareSource } from "../../api/types";
+import type { CatalogEntry, CatalogEntryInput, PackageUploadMeta, SoftwareSource } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { OrganizationSelect } from "../../components/Filters";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField, TextareaField, Toolbar } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
-import { SOURCES, sourceLabel } from "./softwareCatalogText";
+import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS } from "./softwareCatalogText";
 
 const PATHS = ["/software/catalog", "/software/policies"];
 
@@ -18,6 +18,7 @@ export function CatalogTab() {
   const orgs = useOrganizations();
   const list = useList<CatalogEntry>("/software/catalog", organizationId ? { organizationId } : undefined, { keepPrevious: true });
   const [editing, setEditing] = useState<CatalogEntry | "new" | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
   const orgName = (id: string) => orgs.items.find((o) => o.id === id)?.name ?? "";
 
@@ -36,19 +37,29 @@ export function CatalogTab() {
       } satisfies CatalogEntryInput),
     { invalidate: PATHS },
   );
-  const remove = useApiMutation((e: CatalogEntry) => api.del(`/software/catalog/${e.id}`), { invalidate: PATHS, onSuccess: () => setDeleting(null) });
+  // A private package goes with its file, and is audited as a package.
+  const remove = useApiMutation(
+    (e: CatalogEntry) => api.del(e.source === "private" ? `/software/packages/${e.id}` : `/software/catalog/${e.id}`),
+    { invalidate: PATHS, onSuccess: () => setDeleting(null) },
+  );
 
   const add = (
-    <Button variant="primary" onClick={() => setEditing("new")}>
-      <Plus className="size-4" aria-hidden />
-      Add package
-    </Button>
+    <>
+      <Button onClick={() => setUploading(true)}>
+        <Upload className="size-4" aria-hidden />
+        Upload package
+      </Button>
+      <Button variant="primary" onClick={() => setEditing("new")}>
+        <Plus className="size-4" aria-hidden />
+        Add package
+      </Button>
+    </>
   );
   return (
     <>
       <Toolbar>
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v })} className="max-w-64" />
-        <div className="ml-auto">{add}</div>
+        <div className="ml-auto flex items-center gap-2">{add}</div>
       </Toolbar>
       {list.isPending ? (
         <Spinner />
@@ -76,7 +87,10 @@ export function CatalogTab() {
               {list.items.map((e) => (
                 <tr key={e.id}>
                   <td>
-                    <div className="font-medium text-fg">{e.name}</div>
+                    <div className="flex items-center gap-2 font-medium text-fg">
+                      {e.name}
+                      {e.source === "private" && <Badge tone="info">Private</Badge>}
+                    </div>
                     {e.notes && <div className="max-w-md truncate text-xs text-muted">{e.notes}</div>}
                   </td>
                   <td>
@@ -84,6 +98,7 @@ export function CatalogTab() {
                     <div className="text-xs text-muted">
                       {sourceLabel(e.source)}
                       {e.versionConstraint ? ` · ${e.versionConstraint}` : ""}
+                      {e.source === "private" && e.fileSize ? ` · ${formatBytes(e.fileSize)}` : ""}
                     </div>
                   </td>
                   <td className="hidden md:table-cell">{orgName(e.organizationId)}</td>
@@ -101,6 +116,16 @@ export function CatalogTab() {
                         />
                         On
                       </label>
+                      {e.source === "private" && (
+                        <a
+                          href={apiUrl(`/software/packages/${e.id}/download`)}
+                          aria-label={`Download ${e.name}`}
+                          title="Download"
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+                        >
+                          <Download className="size-4" aria-hidden />
+                        </a>
+                      )}
                       <IconButton label={`Edit ${e.name}`} onClick={() => setEditing(e)}>
                         <Pencil className="size-4" aria-hidden />
                       </IconButton>
@@ -116,6 +141,7 @@ export function CatalogTab() {
         </TableWrap>
       )}
       {toggle.isError && <InlineError error={toggle.error} />}
+      {uploading && <UploadDialog defaultOrganizationId={organizationId} onClose={() => setUploading(false)} />}
       {editing && <EntryDialog entry={editing === "new" ? null : editing} defaultOrganizationId={organizationId} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={deleting !== null}
@@ -127,7 +153,8 @@ export function CatalogTab() {
         loading={remove.isPending}
         error={remove.error}
       >
-        {deleting?.name} and the policies that use it are deleted. Software already on devices stays.
+        {deleting?.name} and the policies that use it are deleted
+        {deleting?.source === "private" ? ", and so is the uploaded file" : ""}. Software already on devices stays.
       </ConfirmDialog>
     </>
   );
@@ -140,6 +167,7 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
   const [name, setName] = useState(entry?.name ?? "");
   const [identifier, setIdentifier] = useState(entry?.identifier ?? "");
   const [source, setSource] = useState<SoftwareSource>(entry?.source ?? "winget");
+  const isPrivate = entry?.source === "private";
   const [versionConstraint, setVersionConstraint] = useState(entry?.versionConstraint ?? "");
   const [installCommand, setInstallCommand] = useState(entry?.installCommand ?? "");
   const [uninstallCommand, setUninstallCommand] = useState(entry?.uninstallCommand ?? "");
@@ -178,10 +206,12 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
           </Field>
         )}
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} error={fieldError(save.error, "name")} />
+        {isPrivate && entry && <PackageFacts entry={entry} />}
+        {!isPrivate && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Source" htmlFor="sw-source" required error={fieldError(save.error, "source")}>
             <Select id="sw-source" value={source} onChange={(e) => setSource(e.target.value as SoftwareSource)}>
-              {SOURCES.map((s) => (
+              {ADD_SOURCES.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
                 </option>
@@ -198,6 +228,7 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
             error={fieldError(save.error, "identifier")}
           />
         </div>
+        )}
         <TextField
           label="Version"
           value={versionConstraint}
@@ -226,6 +257,122 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
           </Button>
           <Button type="submit" variant="primary" loading={save.isPending}>
             Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** A private package's file: what it is, how big, and the hash agents check it against. */
+function PackageFacts({ entry }: { entry: CatalogEntry }) {
+  return (
+    <dl className="grid gap-x-4 gap-y-1 rounded-md border border-border bg-surface-2 p-3 text-sm sm:grid-cols-[auto_1fr]">
+      <dt className="text-muted">Installer</dt>
+      <dd>.{entry.installerType}</dd>
+      <dt className="text-muted">Size</dt>
+      <dd>{entry.fileSize ? `${formatBytes(entry.fileSize)} (${entry.fileSize.toLocaleString("en-US")} bytes)` : "Unknown"}</dd>
+      <dt className="text-muted">SHA-256</dt>
+      <dd className="break-all font-mono text-xs">{entry.sha256}</dd>
+      <dt className="text-muted">Program name</dt>
+      <dd className="font-mono text-xs">{entry.identifier}</dd>
+    </dl>
+  );
+}
+
+/** Uploads an installer to the server (ADR-0092): the file, with the details policies need. */
+function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationId: string; onClose: () => void }) {
+  const toast = useToast();
+  const orgs = useOrganizations();
+  const [organizationId, setOrganizationId] = useState(defaultOrganizationId);
+  const [file, setFile] = useState<File | null>(null);
+  const [name, setName] = useState("");
+  const [identifier, setIdentifier] = useState("");
+  const [version, setVersion] = useState("");
+  const [notes, setNotes] = useState("");
+  const [sha256, setSha256] = useState("");
+  const problem = file ? packageFileProblem(file) : null;
+
+  const upload = useApiMutation(
+    (v: { file: File; meta: PackageUploadMeta }) => {
+      // The details first, so that the server can check the file as it arrives.
+      const form = new FormData();
+      form.append("metadata", new Blob([JSON.stringify(v.meta)], { type: "application/json" }));
+      form.append("file", v.file, v.file.name);
+      return api.postForm<CatalogEntry>("/software/packages", form);
+    },
+    {
+      invalidate: PATHS,
+      onSuccess: (e) => {
+        toast.success(`Uploaded ${e.name}.`);
+        onClose();
+      },
+    },
+  );
+
+  function pick(f: File | null) {
+    setFile(f);
+    if (f && !name) setName(f.name.replace(/\.[^.]+$/, ""));
+  }
+
+  function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (!file || problem) return;
+    upload.mutate({ file, meta: { organizationId, name, identifier, version, notes, sha256: sha256.trim() } });
+  }
+
+  return (
+    <Dialog open onClose={onClose} title="Upload package" size="lg" dismissible={!upload.isPending}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <Field label="Organization" htmlFor="pkg-org" required error={fieldError(upload.error, "organizationId")}>
+          <Select id="pkg-org" value={organizationId} onChange={(e) => setOrganizationId(e.target.value)} required>
+            <option value="">Choose…</option>
+            {orgs.items.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Installer file"
+          htmlFor="pkg-file"
+          required
+          hint={`${PACKAGE_EXTENSIONS.join(", ")} up to 500 MB. Devices download it from this server.`}
+          error={problem ?? fieldError(upload.error, "file")}
+        >
+          <input id="pkg-file" type="file" accept={PACKAGE_EXTENSIONS.join(",")} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+        </Field>
+        {file && !problem && <p className="text-xs text-muted">{formatBytes(file.size)}</p>}
+        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} error={fieldError(upload.error, "name")} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label="Program name"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            required
+            maxLength={128}
+            hint="As devices list it once installed: the name in Installed apps, or the .deb or .rpm package name."
+            error={fieldError(upload.error, "identifier")}
+          />
+          <TextField label="Version" value={version} onChange={(e) => setVersion(e.target.value)} maxLength={64} error={fieldError(upload.error, "version")} />
+        </div>
+        <TextField
+          label="SHA-256 (optional)"
+          value={sha256}
+          onChange={(e) => setSha256(e.target.value)}
+          maxLength={64}
+          hint="If you have the file's published hash, enter it and the upload is refused when they differ."
+          error={fieldError(upload.error, "sha256")}
+        />
+        <TextareaField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={3} />
+        <InlineError error={upload.error} fields={["organizationId", "file", "name", "identifier", "version", "sha256"]} />
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose} disabled={upload.isPending}>
+            Close
+          </Button>
+          <Button type="submit" variant="primary" loading={upload.isPending} disabled={!file || problem !== null}>
+            Upload
           </Button>
         </div>
       </form>

@@ -28,6 +28,8 @@ const (
 	SourceChoco  = "choco"
 	SourceApt    = "apt"
 	SourceDnf    = "dnf"
+	// SourcePrivate is an installer uploaded to the server (ADR-0092).
+	SourcePrivate = "private"
 )
 
 // Policy scopes and actions.
@@ -62,19 +64,28 @@ var sources = map[string]source{
 
 // Entry is one package in the catalog.
 type Entry struct {
-	ID                uuid.UUID  `json:"id"`
-	OrganizationID    uuid.UUID  `json:"organizationId"`
-	Name              string     `json:"name"`
-	Identifier        string     `json:"identifier"`
-	Source            string     `json:"source"`
-	VersionConstraint string     `json:"versionConstraint"`
-	InstallCommand    string     `json:"installCommand"`
-	UninstallCommand  string     `json:"uninstallCommand"`
-	Notes             string     `json:"notes"`
-	Enabled           bool       `json:"enabled"`
-	CreatedBy         *uuid.UUID `json:"createdBy"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	UpdatedAt         time.Time  `json:"updatedAt"`
+	ID                uuid.UUID `json:"id"`
+	OrganizationID    uuid.UUID `json:"organizationId"`
+	Name              string    `json:"name"`
+	Identifier        string    `json:"identifier"`
+	Source            string    `json:"source"`
+	VersionConstraint string    `json:"versionConstraint"`
+	InstallCommand    string    `json:"installCommand"`
+	UninstallCommand  string    `json:"uninstallCommand"`
+	Notes             string    `json:"notes"`
+	Enabled           bool      `json:"enabled"`
+	// FileSize, SHA256 and InstallerType describe a private package's file
+	// and are empty for the other sources.
+	FileSize      int64      `json:"fileSize,omitempty"`
+	SHA256        string     `json:"sha256,omitempty"`
+	InstallerType string     `json:"installerType,omitempty"`
+	CreatedBy     *uuid.UUID `json:"createdBy"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+
+	// filePath is where a private package's file is, relative to the
+	// packages directory; it never leaves the server.
+	filePath string
 }
 
 // EntryInput creates or replaces a catalog entry. The organization is fixed
@@ -103,6 +114,9 @@ type Service struct {
 	db    *database.DB
 	audit *audit.Logger
 	jobs  Jobs
+	// packages is the directory private packages are stored in (ADR-0092);
+	// empty until UsePackages.
+	packages string
 }
 
 // New builds the service.
@@ -120,6 +134,12 @@ func (in *EntryInput) check() error {
 	f.Check(len(in.InstallCommand) <= 1000, "installCommand", "Keep the install command under 1000 characters.")
 	f.Check(len(in.UninstallCommand) <= 1000, "uninstallCommand", "Keep the uninstall command under 1000 characters.")
 	f.Check(len(in.Notes) <= 4000, "notes", "Keep the notes under 4000 characters.")
+	if in.Source == SourcePrivate {
+		// A private entry's file is replaced by uploading, never by editing.
+		f.Check(jobs.ValidPrivateName(in.Identifier), "identifier", "Enter the program's name: letters, digits and . _ - + : ( ) and spaces.")
+		f.Check(in.VersionConstraint == "" || jobs.ValidVersion(in.VersionConstraint), "versionConstraint", "Enter a version without spaces, such as 1.2.3.")
+		return f.Err()
+	}
 	src, ok := sources[in.Source]
 	f.Check(ok, "source", "Choose winget, choco, apt or dnf.")
 	if ok {
@@ -137,19 +157,23 @@ func (in *EntryInput) check() error {
 }
 
 const entryColumns = `c.id, c.organization_id, c.name, c.identifier, c.source, c.version_constraint, c.install_command,
-	c.uninstall_command, c.notes, c.enabled, c.created_by, c.created_at, c.updated_at`
+	c.uninstall_command, c.notes, c.enabled, coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
+	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at`
 
 func scanEntry(row pgx.Row) (*Entry, error) {
 	var e Entry
 	err := row.Scan(&e.ID, &e.OrganizationID, &e.Name, &e.Identifier, &e.Source, &e.VersionConstraint, &e.InstallCommand,
-		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt)
+		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt)
 	return &e, err
 }
 
 func (s *Service) auditEntry(ctx context.Context, tx pgx.Tx, c access.Caller, action string, e *Entry) error {
+	d := map[string]any{"name": e.Name, "identifier": e.Identifier, "source": e.Source, "enabled": e.Enabled}
+	if e.Source == SourcePrivate {
+		d["sha256"], d["fileSize"], d["installerType"], d["version"] = e.SHA256, e.FileSize, e.InstallerType, e.VersionConstraint
+	}
 	return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: action, OrganizationID: e.OrganizationID,
-		TargetType: "software_catalog", TargetID: e.ID.String(), Outcome: audit.Success,
-		Details: map[string]any{"name": e.Name, "identifier": e.Identifier, "source": e.Source, "enabled": e.Enabled}})
+		TargetType: "software_catalog", TargetID: e.ID.String(), Outcome: audit.Success, Details: d})
 }
 
 func requireManage(c access.Caller, org uuid.UUID) error {
@@ -173,6 +197,9 @@ func (s *Service) CreateEntry(ctx context.Context, c access.Caller, in EntryInpu
 	}
 	if err := in.check(); err != nil {
 		return nil, err
+	}
+	if in.Source == SourcePrivate {
+		return nil, apperr.Invalid("source", "Upload a package to add a private one.")
 	}
 	enabled := in.Enabled == nil || *in.Enabled
 	var out *Entry
@@ -257,6 +284,13 @@ func (s *Service) UpdateEntry(ctx context.Context, c access.Caller, id uuid.UUID
 		if err := requireManage(c, cur.OrganizationID); err != nil {
 			return err
 		}
+		// A private entry stays private, under the name its file was
+		// uploaded as; no other entry becomes one.
+		if cur.Source == SourcePrivate {
+			in.Source, in.Identifier = SourcePrivate, cur.Identifier
+		} else if in.Source == SourcePrivate {
+			return apperr.Invalid("source", "Upload a package to add a private one.")
+		}
 		if err := in.check(); err != nil {
 			return err
 		}
@@ -277,9 +311,16 @@ func (s *Service) UpdateEntry(ctx context.Context, c access.Caller, id uuid.UUID
 	return out, err
 }
 
-// DeleteEntry removes an entry and, with it, the policies that use it.
+// DeleteEntry removes an entry and, with it, the policies that use it. A
+// private entry's file goes too.
 func (s *Service) DeleteEntry(ctx context.Context, c access.Caller, id uuid.UUID) error {
-	return s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+	return s.remove(ctx, c, id, false)
+}
+
+// remove deletes an entry; onlyPrivate refuses one of another source.
+func (s *Service) remove(ctx context.Context, c access.Caller, id uuid.UUID, onlyPrivate bool) error {
+	var removed *Entry
+	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		cur, err := scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+` FROM software_catalog c WHERE c.id = $1 FOR UPDATE OF c`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
@@ -289,9 +330,21 @@ func (s *Service) DeleteEntry(ctx context.Context, c access.Caller, id uuid.UUID
 		if err := requireManage(c, cur.OrganizationID); err != nil {
 			return err
 		}
+		if onlyPrivate && cur.Source != SourcePrivate {
+			return apperr.Invalid("id", "That entry is not a private package.")
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM software_catalog WHERE id = $1`, id); err != nil {
 			return err
 		}
+		if cur.Source == SourcePrivate {
+			removed = cur
+			return s.auditEntry(ctx, tx, c, "software.package.delete", cur)
+		}
 		return s.auditEntry(ctx, tx, c, "software.catalog.delete", cur)
 	})
+	if err == nil && removed != nil {
+		// The file goes once the row is gone.
+		s.removePackageFile(removed)
+	}
+	return err
 }

@@ -8,6 +8,8 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/mailer"
+	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 )
 
@@ -27,6 +29,14 @@ type alertQuieter struct{ mon *monitoring.Service }
 
 func (a alertQuieter) Suppress(ctx context.Context, alert uuid.UUID) error {
 	_, err := a.mon.Acknowledge(ctx, access.System("automation"), alert)
+	return err
+}
+
+// automationMailer adapts *mailserver.Service to automation.Mailer.
+type automationMailer struct{ mail *mailserver.Service }
+
+func (m automationMailer) SendNotification(ctx context.Context, _ uuid.UUID, to []string, subject, body string) error {
+	_, err := m.mail.SendNotification(ctx, to, mailer.Message{Subject: subject, Text: body})
 	return err
 }
 

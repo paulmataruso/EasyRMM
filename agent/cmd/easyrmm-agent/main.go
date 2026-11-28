@@ -680,6 +680,13 @@ func (e *env) run(ctx context.Context) error {
 		// the recovery password it makes never passes through a script.
 		w.Execute = jobs.WithNative(jobs.Execute, map[string]jobs.NativeHandler{agentproto.NativeBitLockerEnable: enableBitLocker(ea)})
 	}
+	// Private packages (ADR-0092): the agent downloads the installer itself,
+	// through its signed client, and checks the job's hash.
+	base := w.Execute
+	if base == nil {
+		base = jobs.Execute
+	}
+	w.Execute = jobs.WithPrivateInstall(base, c)
 	if e.paths.Windows() {
 		// The state check leaves out the scripts' working folders: scripts
 		// ran there as SYSTEM and may have left links or files others own.

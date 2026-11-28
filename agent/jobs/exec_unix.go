@@ -18,8 +18,8 @@ import (
 var searchPath = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
 // Accepts lists the job capabilities this build takes, for its polls
-// (agentproto.PollRequest.Accepts): job params; pwsh does not run on Linux.
-func Accepts() []string { return []string{agentproto.CapJobParams} }
+// (agentproto.PollRequest.Accepts): job params and the native shell (private packages, ADR-0092); pwsh does not run on Linux.
+func Accepts() []string { return []string{agentproto.CapJobParams, agentproto.CapJobNative} }
 
 // interpreter finds a shell's program; the result reports its path.
 func interpreter(p agentproto.JobPayload) (program, error) {

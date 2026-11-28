@@ -54,6 +54,27 @@ type Policy struct {
 	UpdatedAt          time.Time `json:"updatedAt"`
 
 	versionConstraint string
+	// fileSize, sha256 and installerType are a private entry's file.
+	fileSize      int64
+	sha256        string
+	installerType string
+}
+
+// source is what the policy's catalog source means for a job. A private
+// package runs on the platform its installer type is for.
+func (p *Policy) source() source {
+	if p.Source == SourcePrivate {
+		return source{manager: jobs.ManagerPrivate, platform: jobs.PrivatePlatform(p.installerType)}
+	}
+	return sources[p.Source]
+}
+
+// decorate gives a private package's action the file it installs.
+func (p *Policy) decorate(sw jobs.Software) jobs.Software {
+	if p.Source == SourcePrivate {
+		sw.PackageID, sw.SHA256, sw.InstallerType, sw.Size = p.CatalogEntryID.String(), p.sha256, p.installerType, p.fileSize
+	}
+	return sw
 }
 
 func (p *Policy) resource() rbac.Resource {
@@ -93,6 +114,7 @@ func (in *PolicyInput) check() error {
 }
 
 const policyColumns = `p.id, p.organization_id, p.catalog_entry_id, c.name, c.identifier, c.source, c.enabled, c.version_constraint,
+	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
 	p.scope, p.site_id, coalesce(s.name, ''), p.group_id, coalesce(g.name, ''), p.action, p.enabled,
 	p.last_applied_at, p.last_applied_devices, p.created_at, p.updated_at`
 
@@ -101,7 +123,7 @@ const policyFrom = ` FROM software_policies p JOIN software_catalog c ON c.id = 
 
 func scanPolicy(row pgx.Row) (*Policy, error) {
 	var p Policy
-	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint,
+	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType,
 		&p.Scope, &p.SiteID, &p.SiteName, &p.GroupID, &p.GroupName, &p.Action, &p.Enabled,
 		&p.LastAppliedAt, &p.LastAppliedDevices, &p.CreatedAt, &p.UpdatedAt)
 	return &p, err
@@ -391,7 +413,7 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 		if !c.Can(rbac.PermSoftwareManage, p.resource()) {
 			return apperr.NotFound()
 		}
-		src := sources[p.Source]
+		src := p.source()
 		rows, err := tx.Query(ctx, `SELECT d.id, d.organization_id, d.site_id FROM devices d
 			LEFT JOIN device_inventory i ON i.device_id = d.id
 			WHERE d.organization_id = $1 AND ($2::uuid IS NULL OR d.site_id = $2) AND ($3::uuid IS NULL OR d.device_group_id = $3)
@@ -428,7 +450,7 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 	if !p.Enabled || !p.EntryEnabled {
 		return nil, apperr.Conflict("software_policy_disabled", "Turn the policy and its catalog entry on before applying it.")
 	}
-	manager := sources[p.Source].manager
+	manager := p.source().manager
 	groups := map[jobs.Software][]uuid.UUID{}
 	var order []jobs.Software
 	res := &ApplyResult{Jobs: []AppliedJob{}}
@@ -438,10 +460,11 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 			res.Compliant++
 			continue
 		}
-		if _, seen := groups[*dec.Action]; !seen {
-			order = append(order, *dec.Action)
+		act := p.decorate(*dec.Action)
+		if _, seen := groups[act]; !seen {
+			order = append(order, act)
 		}
-		groups[*dec.Action] = append(groups[*dec.Action], d.id)
+		groups[act] = append(groups[act], d.id)
 	}
 	for _, sw := range order {
 		job, err := s.jobs.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: groups[sw], Software: sw})
@@ -532,7 +555,7 @@ func (s *Service) DevicePolicies(ctx context.Context, c access.Caller, deviceID 
 				rows.Close()
 				return err
 			}
-			if src := sources[p.Source]; src.platform == platform && (src.inventory == "" || src.inventory == pm) {
+			if src := p.source(); src.platform == platform && (src.inventory == "" || src.inventory == pm) {
 				ps = append(ps, p)
 			}
 		}
@@ -548,7 +571,7 @@ func (s *Service) DevicePolicies(ctx context.Context, c access.Caller, deviceID 
 			dp := DevicePolicy{PolicyID: p.ID, EntryName: p.EntryName, Identifier: p.Identifier, Source: p.Source, Scope: p.Scope,
 				Action: p.Action, LastAppliedAt: p.LastAppliedAt, Status: StatusDisabled}
 			if p.Enabled && p.EntryEnabled {
-				dp.Status = Evaluate(p.Action, sources[p.Source].manager, p.Identifier, p.versionConstraint, have[deviceID]).Status
+				dp.Status = Evaluate(p.Action, p.source().manager, p.Identifier, p.versionConstraint, have[deviceID]).Status
 			}
 			out = append(out, dp)
 		}

@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	_ "embed" // the software action scripts
+	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -29,6 +31,9 @@ const (
 	ManagerWinget     = "winget"
 	ManagerChocolatey = "chocolatey"
 	ManagerSystem     = "system"
+	// ManagerPrivate is a package an operator uploaded to the server
+	// (ADR-0092); the agent downloads and installs it itself.
+	ManagerPrivate = "private"
 )
 
 // Kinds of job.
@@ -82,6 +87,36 @@ type Software struct {
 	Package string `json:"package"`
 	// Version is for installs only; empty takes the newest.
 	Version string `json:"version,omitempty"`
+	// PackageID, SHA256, InstallerType and Size describe a private package
+	// (ManagerPrivate) and are empty for every other manager. Package is
+	// then the catalog identifier. They are checked against the catalog when
+	// the job is created.
+	PackageID     string `json:"packageId,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
+	InstallerType string `json:"installerType,omitempty"`
+	Size          int64  `json:"size,omitempty"`
+}
+
+// privatePackageName is what a private package's identifier may look like:
+// the installed program's name, so spaces and parentheses are allowed.
+var privatePackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:() -]{0,127}$`)
+
+// ValidPrivateName reports whether name may identify a private package.
+func ValidPrivateName(name string) bool { return privatePackageName.MatchString(name) }
+
+// ValidVersion reports whether v is a version an install may be pinned to.
+func ValidVersion(v string) bool { return versionPattern.MatchString(v) }
+
+// PrivatePlatform is the platform an installer type runs on, empty for an
+// unknown type.
+func PrivatePlatform(installerType string) string {
+	switch installerType {
+	case agentproto.PackageMSI, agentproto.PackageEXE:
+		return "windows"
+	case agentproto.PackageDEB, agentproto.PackageRPM:
+		return "linux"
+	}
+	return ""
 }
 
 // label names the action for job lists: "Install jq",
@@ -118,7 +153,28 @@ type SoftwareInput struct {
 	WaitHours int `json:"waitHours"`
 }
 
+// checkPrivate holds a private package's action to its rules.
+func (in SoftwareInput) checkPrivate(f apperr.Fields) {
+	f.Check(slices.Contains([]string{ActionInstall, ActionUpgrade, ActionUninstall}, in.Action), "action", "Choose install, update or uninstall.")
+	f.Check(privatePackageName.MatchString(in.Package), "package", "Enter the program's name: letters, digits and . _ - + : ( ) and spaces.")
+	f.Check(in.Version == "" || (in.Action == ActionInstall && versionPattern.MatchString(in.Version)), "version", "Enter a version without spaces, such as 1.2.3.")
+	if in.PackageID != "" || in.SHA256 != "" || in.InstallerType != "" || in.Size != 0 {
+		_, err := uuid.Parse(in.PackageID)
+		f.Check(err == nil, "packageId", "Choose a private package.")
+		f.Check(sha256Hex.MatchString(in.SHA256), "sha256", "The package's SHA-256 is not valid.")
+		f.Check(PrivatePlatform(in.InstallerType) != "", "installerType", "Choose msi, exe, deb or rpm.")
+		f.Check(in.Size > 0 && in.Size <= agentproto.MaxPrivatePackage, "size", "The package's size is not valid.")
+		f.Check(in.Action != ActionUninstall || in.InstallerType != agentproto.PackageEXE, "action", "An .exe package cannot be removed by EasyRMM: it has no standard uninstall.")
+	} else {
+		f.Add("packageId", "Choose a private package.")
+	}
+}
+
 func (in SoftwareInput) check(f apperr.Fields) manager {
+	if in.Manager == ManagerPrivate {
+		in.checkPrivate(f)
+		return manager{name: "a private package", platform: PrivatePlatform(in.InstallerType)}
+	}
 	m, known := managers[in.Manager]
 	f.Check(known, "manager", "Choose winget, Chocolatey or the system's package manager.")
 	f.Check(slices.Contains([]string{ActionInstall, ActionUpgrade, ActionUninstall}, in.Action), "action", "Choose install, update or uninstall.")
@@ -146,7 +202,12 @@ func (sw Software) Check(f apperr.Fields) {
 
 // Platform is the platform the action's package manager runs on, empty for
 // an unknown manager.
-func (sw Software) Platform() string { return managers[sw.Manager].platform }
+func (sw Software) Platform() string {
+	if sw.Manager == ManagerPrivate {
+		return PrivatePlatform(sw.InstallerType)
+	}
+	return managers[sw.Manager].platform
+}
 
 // CreateSoftwareJob installs, updates or removes a package on devices
 // through their package manager (ADR-0028). It runs as a job of one of
@@ -167,6 +228,9 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 		return nil, err
 	}
 	sw := in.Software
+	if sw.Manager == ManagerPrivate {
+		return s.createPrivate(ctx, c, in, ids, wait, timeout)
+	}
 	sp := &spec{
 		kind: KindSoftware, software: &sw, name: sw.label(), shell: m.shell, body: m.script, args: sw.args(), timeout: timeout,
 		auditAction: "device.software_action",
@@ -180,5 +244,56 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 	}
 	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		return s.targets(ctx, tx, c, ids, r)
+	})
+}
+
+// createPrivate is CreateSoftwareJob for a private package (ADR-0092): a
+// native job whose parameters name the package, so the agent downloads it
+// from the server and checks its hash. Each device's organization must own
+// the package, and the package must be what the catalog says, so that a
+// request cannot name another organization's file or a different hash.
+func (s *Service) createPrivate(ctx context.Context, c access.Caller, in SoftwareInput, ids []uuid.UUID, wait, timeout int) (*Job, error) {
+	sw := in.Software
+	params, err := json.Marshal(agentproto.PrivateInstallParams{Action: sw.Action, PackageID: sw.PackageID, Name: sw.Package,
+		Version: sw.Version, InstallerType: sw.InstallerType, SHA256: sw.SHA256, Size: sw.Size})
+	if err != nil {
+		return nil, err
+	}
+	platform := PrivatePlatform(sw.InstallerType)
+	sp := &spec{
+		kind: KindSoftware, software: &sw, name: sw.label(), shell: agentproto.ShellNative, body: agentproto.NativePrivateInstall,
+		args: []string{}, params: params, timeout: timeout,
+		auditAction: "device.software_action",
+		details: map[string]any{
+			"action": sw.Action, "manager": sw.Manager, "package": sw.Package, "version": sw.Version,
+			"packageId": sw.PackageID, "sha256": sw.SHA256, "installerType": sw.InstallerType,
+		},
+	}
+	r := rule{perm: rbac.PermSoftwareManage, verb: "manage software", platforms: []string{platform}, runsOn: "Private ." + sw.InstallerType + " packages run on"}
+	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+		ts, err := s.targets(ctx, tx, c, ids, r)
+		if err != nil {
+			return nil, err
+		}
+		var org uuid.UUID
+		var sum, kind string
+		var size int64
+		var enabled bool
+		err = tx.QueryRow(ctx, `SELECT organization_id, sha256, installer_type, file_size, enabled FROM software_catalog
+			WHERE id = $1 AND source = 'private'`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperr.Invalid("packageId", "That private package does not exist.")
+		} else if err != nil {
+			return nil, err
+		}
+		if sum != sw.SHA256 || kind != sw.InstallerType || size != sw.Size {
+			return nil, apperr.Invalid("packageId", "That private package has changed; reload it.")
+		}
+		for _, t := range ts {
+			if t.org != org {
+				return nil, apperr.Invalid("packageId", "That private package belongs to another organization.")
+			}
+		}
+		return ts, nil
 	})
 }

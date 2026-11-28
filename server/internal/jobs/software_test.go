@@ -60,10 +60,10 @@ func TestSoftwareLabelsAndArgs(t *testing.T) {
 		args  []string
 		shell string
 	}{
-		{Software{ActionInstall, ManagerSystem, "jq", ""}, "Install jq", []string{"install", "jq"}, agentproto.ShellSh},
-		{Software{ActionInstall, ManagerSystem, "jq", "1.7.1-3"}, "Install jq 1.7.1-3", []string{"install", "jq", "1.7.1-3"}, agentproto.ShellSh},
-		{Software{ActionUpgrade, ManagerWinget, "Git.Git", ""}, "Update Git.Git (winget)", []string{"upgrade", "Git.Git"}, agentproto.ShellPowerShell},
-		{Software{ActionUninstall, ManagerChocolatey, "7zip", ""}, "Uninstall 7zip (Chocolatey)", []string{"uninstall", "7zip"}, agentproto.ShellPowerShell},
+		{Software{Action: ActionInstall, Manager: ManagerSystem, Package: "jq", Version: ""}, "Install jq", []string{"install", "jq"}, agentproto.ShellSh},
+		{Software{Action: ActionInstall, Manager: ManagerSystem, Package: "jq", Version: "1.7.1-3"}, "Install jq 1.7.1-3", []string{"install", "jq", "1.7.1-3"}, agentproto.ShellSh},
+		{Software{Action: ActionUpgrade, Manager: ManagerWinget, Package: "Git.Git", Version: ""}, "Update Git.Git (winget)", []string{"upgrade", "Git.Git"}, agentproto.ShellPowerShell},
+		{Software{Action: ActionUninstall, Manager: ManagerChocolatey, Package: "7zip", Version: ""}, "Uninstall 7zip (Chocolatey)", []string{"uninstall", "7zip"}, agentproto.ShellPowerShell},
 	}
 	for _, c := range cases {
 		if got := c.sw.label(); got != c.label {

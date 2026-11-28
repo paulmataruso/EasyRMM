@@ -139,6 +139,8 @@ export interface RequestOptions {
   body?: unknown;
   /** A file sent as the body as it is (application/octet-stream), instead of JSON. */
   file?: Blob;
+  /** A multipart form sent as the body; the browser writes its Content-Type and boundary. */
+  form?: FormData;
   signal?: AbortSignal;
   /** Do not notify the auth listener (sign-in screens and the session probe). */
   silentAuth?: boolean;
@@ -147,12 +149,12 @@ export interface RequestOptions {
 async function send(method: string, path: string, options: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.file !== undefined) headers["Content-Type"] = "application/octet-stream";
-  else if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  else if (options.form === undefined && options.body !== undefined) headers["Content-Type"] = "application/json";
   if (UNSAFE_METHODS.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
   const response = await fetch(apiUrl(path, options.params), {
     method,
     headers,
-    body: options.file ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
+    body: options.form ?? options.file ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
     credentials: "same-origin",
     cache: "no-store",
     signal: options.signal,
@@ -240,4 +242,6 @@ export const api = {
   del: <T = void>(path: string, params?: QueryParams) => request<T>("DELETE", path, { params }),
   /** POSTs a file as the request body. */
   upload: <T = void>(path: string, file: Blob) => request<T>("POST", path, { file }),
+  /** POSTs a multipart form (a file with its fields). */
+  postForm: <T = void>(path: string, form: FormData) => request<T>("POST", path, { form }),
 };

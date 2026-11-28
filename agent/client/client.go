@@ -352,6 +352,21 @@ func (c *Client) Download(ctx context.Context, file string, w io.Writer) error {
 	return err
 }
 
+// Package downloads a private software package by its catalog id into w
+// (ADR-0092). The request is signed, so the server serves it only to a
+// device of the package's organization. The caller checks the hash the job
+// signed.
+func (c *Client) Package(ctx context.Context, id string, w io.Writer) error {
+	resp, err := c.do(ctx, http.MethodGet, agentproto.PathSoftwarePackage(url.PathEscape(id)), nil, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// A body shorter than its Content-Length fails as io.ErrUnexpectedEOF.
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
 // MeshSettings returns the MeshAgent settings for the device's site and
 // the server's signature on them, for the caller to verify before using
 // them.

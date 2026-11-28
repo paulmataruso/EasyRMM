@@ -53,25 +53,26 @@ var (
 
 // API serves the agent routes.
 type API struct {
-	svc     *agents.Service
-	builds  *agents.Builds
-	scripts map[string]installers // per console origin
-	primary installers
-	ca      []byte
-	caDER   []byte
-	jobs    *jobs.Service
-	inv     *inventory.Service
-	hw      *hardware.Service
-	logs    *agentlogs.Service
-	collect *logstore.Store
-	logPost LogPosture
-	ep      EasyPatchInstalls
-	repairs Repairs
-	channel *agentchannel.Hub
-	qa      QuickAssist
-	escrow  Escrow
-	trust   Trust
-	moves   Moves
+	svc      *agents.Service
+	builds   *agents.Builds
+	scripts  map[string]installers // per console origin
+	primary  installers
+	ca       []byte
+	caDER    []byte
+	jobs     *jobs.Service
+	inv      *inventory.Service
+	hw       *hardware.Service
+	logs     *agentlogs.Service
+	collect  *logstore.Store
+	logPost  LogPosture
+	ep       EasyPatchInstalls
+	repairs  Repairs
+	channel  *agentchannel.Hub
+	qa       QuickAssist
+	escrow   Escrow
+	trust    Trust
+	packages Packages
+	moves    Moves
 	// alsoServed says whether a host outside the configured origins is one
 	// agents are served on (WithServedNames).
 	alsoServed func(host string) bool
@@ -324,6 +325,7 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("GET "+agentproto.PathCA, httpapi.Handle(a.authority))
 	mux.Handle("GET "+agentproto.PathCACert, httpapi.Handle(a.authorityCert))
 	mux.Handle("GET /api/agent/v1/download/{file}", httpapi.Handle(a.download))
+	mux.Handle("GET /api/agent/v1/software/packages/{id}", httpapi.Handle(a.signedWith(1024, nil, a.downloadSoftwarePackage)))
 	mux.Handle("/", httpapi.Handle(func(http.ResponseWriter, *http.Request) error { return httpapi.ErrNotFound }))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
