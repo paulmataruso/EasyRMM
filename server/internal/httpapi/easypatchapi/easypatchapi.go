@@ -80,6 +80,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/patching/updates/{update}/devices", a.updateDevices)
 	r("POST /api/v1/patching/updates/{update}/install", a.installUpdate)
 	r("POST /api/v1/patching/updates/{update}/remove", a.removeFromDevices)
+	r("POST /api/v1/patching/updates/bulk", a.bulkUpdates)
+	r("POST /api/v1/devices/bulk-tag", a.bulkTag)
 	r("POST /api/v1/patching/updates/{update}/holds", a.holdUpdate)
 	r("POST /api/v1/patching/updates/{update}/holds/{id}/release", a.releaseHold)
 	a.registerPolicies(r)
@@ -629,4 +631,22 @@ func (a *API) releaseHold(w http.ResponseWriter, r *http.Request) error {
 	}
 	h, err := a.svc.ReleaseHold(r.Context(), httpapi.Caller(r), guid, id)
 	return ok(w, h, err)
+}
+
+func (a *API) bulkUpdates(w http.ResponseWriter, r *http.Request) error {
+	var in easypatch.BulkUpdatesInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.BulkUpdates(r.Context(), httpapi.Caller(r), in)
+	return ok(w, res, err)
+}
+
+func (a *API) bulkTag(w http.ResponseWriter, r *http.Request) error {
+	var in easypatch.BulkTagInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.BulkTag(r.Context(), httpapi.Caller(r), in)
+	return ok(w, res, err)
 }

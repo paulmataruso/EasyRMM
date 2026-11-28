@@ -5466,3 +5466,14 @@ export interface InventoryChange {
   oldValue: string | null;
   newValue: string | null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Patching bulk operations
+// ---------------------------------------------------------------------------------------------
+
+/** What a bulk update action or bulk tag change did, one entry per update or device. */
+export interface PatchBulkOutcome {
+  succeeded: number;
+  failed: number;
+  results: { id: string; ok: boolean; message?: string }[];
+}

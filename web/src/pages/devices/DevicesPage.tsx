@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -19,6 +19,8 @@ import { PostureCell } from "./PosturePanel";
 import { POSTURE_FILTERS } from "./postureText";
 import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
+import { RestartDialog } from "../patching/PatchDialogs";
+import { BulkTagDialog } from "./BulkTagDialog";
 import { platformName } from "./platform";
 
 /** The server's cap on one list response (devices.MaxList). */
@@ -62,8 +64,13 @@ export function DevicesPage() {
   // Devices can be moved to another group, site or organization: dragged onto the sidebar's tree, or with Move to…
   // (ADR-0069). A row is dragged with the others chosen with it.
   const canMove = can("device.edit");
+  // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
+  const canPatch = can("patch.manage");
+  const canPick = canMove || canPatch;
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [tagging, setTagging] = useState(false);
   useEffect(() => {
     setChosen((prev) => {
       const ids = new Set(list.items.map((d) => d.id));
@@ -120,7 +127,19 @@ export function DevicesPage() {
             Move {plural(picked.length, "device")} to…
           </Button>
         )}
+        {canPatch && picked.length > 0 && (
+          <>
+            <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
+              Restart {plural(picked.length, "device")}
+            </Button>
+            <Button icon={<TagIcon className="size-4" aria-hidden />} onClick={() => setTagging(true)}>
+              Tag {plural(picked.length, "device")}
+            </Button>
+          </>
+        )}
       </Toolbar>
+      <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
+      <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
 
       {list.isPending ? (
@@ -145,7 +164,7 @@ export function DevicesPage() {
               <table className="table-base">
                 <thead>
                   <tr>
-                    {canMove && (
+                    {canPick && (
                       <th className="w-10">
                         <input
                           type="checkbox"
@@ -185,7 +204,7 @@ export function DevicesPage() {
                       onDragStart={canMove ? (e) => startDrag(e.dataTransfer, chosen.has(d.id) ? picked : [d]) : undefined}
                       onDragEnd={canMove ? endDrag : undefined}
                     >
-                      {canMove && (
+                      {canPick && (
                         <td onClick={(e) => e.stopPropagation()}>
                           <input type="checkbox" aria-label={`Choose ${d.name}`} checked={chosen.has(d.id)} onChange={(e) => toggle(d.id, e.target.checked)} />
                         </td>

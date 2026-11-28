@@ -1,12 +1,15 @@
+import { useState } from "react";
 import { Link } from "react-router";
-import { PackageCheck, PauseCircle } from "lucide-react";
+import { PackageCheck, PauseCircle, Trash2 } from "lucide-react";
 import { fieldError } from "../../api/client";
 import { useApi } from "../../api/hooks";
+import { useAuth } from "../../auth/AuthContext";
 import type { PatchFleetUpdate, PatchPage, PatchUpdateState } from "../../api/types";
 import { SearchInput } from "../../components/Filters";
-import { Badge, Card, cx, EmptyState, ErrorState, Spinner, TableWrap, Toolbar } from "../../components/ui";
-import { formatDate, formatSize } from "../../lib/format";
+import { Badge, Button, Card, cx, EmptyState, ErrorState, Spinner, TableWrap, Toolbar } from "../../components/ui";
+import { formatDate, formatSize, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { BulkUpdateDialog, type BulkUpdateAction } from "./BulkUpdateDialog";
 import { categoryLabel, FilterSelect, Pager, UPDATE_STATES } from "./patchText";
 
 /** EasyPatch's update categories. */
@@ -38,6 +41,9 @@ export function scopeQuery(organizationId: string, siteId: string): string {
  */
 export function PatchUpdates() {
   const url = useUrlState();
+  const { can } = useAuth();
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<BulkUpdateAction | null>(null);
   const q = url.get("q");
   const organizationId = url.get("organizationId");
   const siteId = url.get("siteId");
@@ -64,6 +70,16 @@ export function PatchUpdates() {
   // Choosing an organization or a site is what the server asks of some roles, not an error.
   const choose = list.isError ? (fieldError(list.error, "siteId") ?? fieldError(list.error, "organizationId")) : null;
   const scope = scopeQuery(organizationId, siteId);
+  const canBulk = can("patch.manage");
+  const items = list.data?.items ?? [];
+  const picked = items.filter((u) => chosen.has(u.updateGuid)).map((u) => u.updateGuid);
+  const toggle = (id: string, on: boolean) =>
+    setChosen((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   return (
     <>
@@ -94,7 +110,25 @@ export function PatchUpdates() {
           className="min-w-36"
         />
         <FilterSelect label="Order" value={sort} onChange={(v) => url.set({ sort: v || null, page: null })} options={SORTS} className="min-w-52" />
+        {canBulk && picked.length > 0 && (
+          <>
+            <Button icon={<PauseCircle className="size-4" aria-hidden />} onClick={() => setBulk("hold")}>
+              Hold {plural(picked.length, "update")}
+            </Button>
+            <Button onClick={() => setBulk("unhold")}>Release holds</Button>
+            <Button variant="danger" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setBulk("remove")}>
+              Remove {plural(picked.length, "update")}
+            </Button>
+          </>
+        )}
       </Toolbar>
+      <BulkUpdateDialog
+        action={bulk}
+        updateIds={picked}
+        scope={{ organizationId, siteId }}
+        onClose={() => setBulk(null)}
+        onDone={() => setChosen(new Set())}
+      />
       {list.isPending ? (
         <Spinner />
       ) : choose ? (
@@ -117,6 +151,16 @@ export function PatchUpdates() {
             <table className="table-base">
               <thead>
                 <tr>
+                  {canBulk && (
+                    <th className="w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Choose every update in the list"
+                        checked={items.length > 0 && picked.length === items.length}
+                        onChange={(e) => setChosen(e.target.checked ? new Set(items.map((u) => u.updateGuid)) : new Set())}
+                      />
+                    </th>
+                  )}
                   <th>Update</th>
                   <th className="text-right">Missing</th>
                   <th className="hidden text-right sm:table-cell">Failed</th>
@@ -129,6 +173,11 @@ export function PatchUpdates() {
               <tbody>
                 {list.data.items.map((u) => (
                   <tr key={u.updateGuid}>
+                    {canBulk && (
+                      <td>
+                        <input type="checkbox" aria-label={`Choose ${u.title}`} checked={chosen.has(u.updateGuid)} onChange={(e) => toggle(u.updateGuid, e.target.checked)} />
+                      </td>
+                    )}
                     <td className="max-w-md">
                       <Link to={`/patching/updates/${u.updateGuid}${scope}`} className="block rounded-sm font-medium break-words hover:text-accent">
                         {u.title}
