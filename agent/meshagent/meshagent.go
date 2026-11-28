@@ -569,6 +569,7 @@ func (m *Manager) NodeID(ctx context.Context) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, m.binary(), "-nodeid") //nolint:gosec // our own installed MeshAgent
 	cmd.Dir = m.Dir
+	cmd.WaitDelay = 5 * time.Second // do not hang if a child process inherited the pipe
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("reading MeshAgent's node id: %w", err)

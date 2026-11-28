@@ -395,7 +395,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	for {
 		beatAt := time.Now()
-		wait, err := r.beat(ctx)
+		wait, err := r.safeBeat(ctx)
 		if err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -414,6 +414,22 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
+// safeBeat wraps beat with panic recovery: a panic in the heartbeat kills
+// neither the agent's process nor its heartbeat loop. It is logged and
+// treated as a failed heartbeat (the next one is retried after backoff).
+func (r *Runner) safeBeat(ctx context.Context) (wait time.Duration, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			r.Log.Error("recovered a panic in the heartbeat", "panic", fmt.Sprint(v), "stack", string(buf[:n]))
+			wait = r.failed(fmt.Errorf("panic in heartbeat: %v", v))
+			err = nil
+		}
+	}()
+	return r.beat(ctx)
+}
+
 // beat sends one heartbeat and acts on the answer. It returns how long to
 // wait before the next one, or ErrRestart, ErrRemoved or ctx's error.
 func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
@@ -428,12 +444,16 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		r.status.MeshNodeID = id
 	}
 	if r.Roles != nil {
-		f.Roles = r.Roles.Roles(ctx)
+		rctx, rcancel := context.WithTimeout(ctx, 30*time.Second)
+		f.Roles = r.Roles.Roles(rctx)
+		rcancel()
 	}
 	req := agentproto.HeartbeatRequest{Facts: f}
 	sentAt := time.Now()
 	if r.Metrics != nil && r.metricsDue(sentAt) {
-		m := r.Metrics(ctx)
+		mctx, mcancel := context.WithTimeout(ctx, 2*time.Minute)
+		m := r.Metrics(mctx)
+		mcancel()
 		req.Metrics = &m
 	}
 	if r.Update != nil {
@@ -445,7 +465,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 	if r.Client.Level() >= 2 {
 		// Fields added after protocol level 2 (ADR-0009).
 		if r.Mesh != nil {
-			st := r.Mesh.State(ctx)
+			sctx, scancel := context.WithTimeout(ctx, 30*time.Second)
+			st := r.Mesh.State(sctx)
+			scancel()
 			if st.Error == "" {
 				st.Error = r.meshErr
 			}
@@ -665,7 +687,9 @@ func (r *Runner) metricsDue(now time.Time) bool {
 func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 	newFields := r.Client.Level() >= 2
 	if stale := r.invStale.Swap(false); r.inv == nil || stale || newFields != r.invNew || time.Since(r.invAt) >= r.InventoryEvery {
-		inv := r.Inventory(ctx)
+		ictx, icancel := context.WithTimeout(ctx, 3*time.Minute)
+		inv := r.Inventory(ictx)
+		icancel()
 		if !newFields {
 			inv.PowerShell = nil
 		}

@@ -109,6 +109,7 @@ func (o *Observer) reportBuild(ctx context.Context) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, o.M.binary(), "-info") //nolint:gosec // our own installed MeshAgent
 	cmd.Dir = o.M.Dir
+	cmd.WaitDelay = 5 * time.Second // do not hang if a child process inherited the pipe
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return
