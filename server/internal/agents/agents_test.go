@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
@@ -24,6 +26,11 @@ func TestCleanFacts(t *testing.T) {
 	for _, p := range []string{"windows", "linux", "macos"} {
 		if f, _ := cleanFacts(agentproto.Facts{Hostname: "h", Platform: p}); f.platform != p {
 			t.Errorf("platform %s became %s", p, f.platform)
+		}
+	}
+	for role, want := range map[string]string{"server": "server", "workstation": "workstation", "toaster": "", "": ""} {
+		if f, _ := cleanFacts(agentproto.Facts{Hostname: "h", Role: role}); f.role != want {
+			t.Errorf("role %q became %q", role, f.role)
 		}
 	}
 	if _, err := cleanFacts(agentproto.Facts{Hostname: "\t"}); err == nil {
@@ -143,10 +150,10 @@ func TestBuilds(t *testing.T) {
 	if _, ok := b.For("windows", "amd64"); ok {
 		t.Error("found a build that is not there")
 	}
-	if got, ok := (&Service{builds: b}).BuildLookup("linux", "arm64"); !ok || got.SHA256 == "" || got.WaitingFor != "" {
+	if got, ok := (&Service{builds: b}).BuildLookup(uuid.Nil, "linux", "arm64"); !ok || got.SHA256 == "" || got.WaitingFor != "" {
 		t.Errorf("BuildLookup missed a build: %+v", got)
 	}
-	if _, ok := (&Service{}).BuildLookup("linux", "arm64"); ok {
+	if _, ok := (&Service{}).BuildLookup(uuid.Nil, "linux", "arm64"); ok {
 		t.Error("BuildLookup without builds found one")
 	}
 }
@@ -173,3 +180,4 @@ func TestBuildsVersion(t *testing.T) {
 		t.Errorf("a bad VERSION file: %v", err)
 	}
 }
+

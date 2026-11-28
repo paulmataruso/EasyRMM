@@ -18,8 +18,8 @@ import (
 var searchPath = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
 // Accepts lists the job capabilities this build takes, for its polls
-// (agentproto.PollRequest.Accepts): none on Linux, where pwsh does not run.
-func Accepts() []string { return []string{} }
+// (agentproto.PollRequest.Accepts): job params and the native shell (private packages, ADR-0092); pwsh does not run on Linux.
+func Accepts() []string { return []string{agentproto.CapJobParams, agentproto.CapJobNative} }
 
 // interpreter finds a shell's program; the result reports its path.
 func interpreter(p agentproto.JobPayload) (program, error) {
@@ -47,6 +47,9 @@ func environment(p agentproto.JobPayload, home string) []string {
 	}
 }
 
+// scriptBody is the script as the interpreter reads it: unchanged on Unix, where scripts read and write UTF-8.
+func scriptBody(p agentproto.JobPayload) string { return p.Script }
+
 // writeScript writes the script for the interpreter to read.
 func writeScript(dir, _ string, body string) (string, error) {
 	path := filepath.Join(dir, "script")
@@ -66,6 +69,9 @@ func start(cmd *exec.Cmd) (group, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return group{cmd}, cmd.Start()
 }
+
+// startLimited is start; a memory limit is the Windows job object's.
+func startLimited(cmd *exec.Cmd, _ uint64) (group, error) { return start(cmd) }
 
 func (g group) terminate() { _ = syscall.Kill(-g.cmd.Process.Pid, syscall.SIGTERM) }
 

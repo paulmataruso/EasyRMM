@@ -36,6 +36,74 @@
   carries over only on the same policy, device, kind, check and
   subject; and `key` is the same for every alert of one condition on
   one device and subject.
+* Amended 2026-11-26 (decided in review), building slice 3:
+  * **No rules yet.** `notification_rules`, their list tables,
+    `notification_rule_channels` (and its composite keys to the shares) and
+    `alert_notifications` arrive with slice 4, where there are rules to hold
+    them. Until then the planner marks the journal's notice rows planned and
+    queues nothing, so the notices are shown in the console and journaled,
+    and no rule sends them; slice 3's own deliveries are tests. The
+    quarantine, retry and discard of journal rows and the *planning has
+    stopped* notice come with slice 4, since only rule matching can fail a
+    row.
+  * **Order is kept among one organization's deliveries** on a channel, not
+    across them: a platform channel is shared, and one organization's
+    message waiting for room under its quota must not hold another's back.
+    The hour's relaxation and the subject rule are as written.
+  * **One approval row per channel.** The sender asks for it itself when a
+    destination is refused only for want of an approval (and says so in a
+    notice); an organization's administrators may also ask. One refused
+    address among the addresses a name resolves to refuses the name.
+  * **A webhook's `413`** fails its delivery for now: the split needs a
+    delivery that carries several alerts, which comes with digests in
+    slice 4. The cap of 2,000 unsent deliveries per organization is
+    enforced where events are queued, in slice 4.
+  * **Tests answer sooner**: the request that queues a test waits up to 35
+    seconds, and answers as soon as the delivery has ended or has been tried
+    and is waiting to be tried again, with EasyRMM's sentence as the reason.
+  * **Quotas are read at platform scope**, because `notification_quotas` is
+    written and read there only; creating a channel and queuing a test check
+    them there, after authorizing the caller.
+  * `notification_channels.kind` admits email and webhook now; slice 5
+    widens it.
+* Amended 2026-11-26 (decided in review), building slice 4:
+  * **One unsent digest per channel and organization charged**, not per
+    channel: a platform channel shared with several organizations is
+    charged to each organization whose rule produced the message, and a
+    digest has one charge. A channel's own recipients are the same for all
+    of them.
+  * **The planner does the fleet-wide hold's counting**, not `Evaluate`: it
+    reads `devices` and monitoring's serving floor (`Service.SeenFloor`) on
+    each run, and records the hold in `fleet_silences`. The devices counted
+    are those with an EasyRMM agent, not *Uninstalled*, that checked in
+    within the 8 minutes before the run (3 minutes online, then the 5-minute
+    window); a device that was already silent is not counted. The hold's
+    thresholds are the ADR's: at least half and at least 20, silent for 3
+    minutes, ended when more than half of those counted have checked in
+    after it began, or by a super administrator.
+  * **A policy change's hold is 5 minutes**; the restart extension (a
+    successor within ADR-0052's start delay after a restart) is not built:
+    a successor that opens after the planner released the resolution
+    starts a new incident. The acknowledgement of a held incident carries
+    over in the planner, not in `Evaluate`: the console's new alert does not
+    show it.
+  * **An alert acknowledged before its wait ended sends nothing**, as the
+    ADR says; an alert acknowledged after the wait but before the planner
+    saw it (up to 15 seconds) is still told, as acknowledged.
+  * **Stragglers in a site outage** are folded in silently: the channel
+    heard `sites.offline` once, with the alerts folded then; the later ones
+    are listed in `sites.online`.
+  * **Notice rules** (source *notices*) send a notice when it opens, when
+    it resolves (email, Slack and Teams: if the rule says so; webhooks
+    always) and, for webhooks that ask, when it is acknowledged. Maintenance
+    windows do not hold notices.
+  * **`agent_uninstalled_at`** is added in slice 4 (the outage and hold
+    queries name it); slice 7 sets it and adds the other columns of that
+    slice.
+  * **Not built in slice 4**: the `413` split at send time (a webhook
+    delivery carries one alert, or the alerts folded into one outage), the
+    transient-failure injection tests of the planner (its classification is
+    unit-tested), and `engine_handoffs`' journal row (slice 6).
 * Part of [the feature plan](../feature-plan.md): F2 and feature 7. Where
   this ADR departs from the plan, the plan lists it.
 

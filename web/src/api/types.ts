@@ -10,7 +10,19 @@ export type Permission =
   | "device.edit"
   | "device.retire"
   | "device.harden"
+  | "device.configure"
   | "device.remote_desktop"
+  | "device.rdp_credentials.save"
+  | "device.recovery_key.read"
+  | "device.recovery_key.approve"
+  | "device.bitlocker.manage"
+  | "quickassist.view"
+  | "quickassist.link.create"
+  | "quickassist.link.permanent"
+  | "quickassist.session"
+  | "quickassist.session.takeover"
+  | "quickassist.install"
+  | "notification.manage"
   | "device.terminal"
   | "device.files"
   | "script.view"
@@ -33,12 +45,59 @@ export type Permission =
   | "user.manage"
   | "audit.view"
   | "report.view"
+  | "report.manage"
   | "doc.view"
   | "doc.manage"
   | "log.view"
+  | "registry.view"
+  | "registry.edit"
+  | "eventlog.view"
+  | "log.view_sensitive"
+  | "defender.view"
+  | "defender.manage"
+  | "defender.view_sensitive"
+  | "defender.weaken"
+  | "ad.view"
+  | "ad.manage"
+  | "ad.reset_password"
+  | "ad.view_sensitive"
+  | "ad.helpdesk"
+  | "ca.view"
+  | "ca.manage"
+  | "dns.view"
+  | "dns.manage"
+  | "dhcp.view"
+  | "dhcp.manage"
+  | "shares.view"
+  | "shares.manage"
+  | "print.view"
+  | "print.manage"
+  | "backup.view"
+  | "backup.manage"
+  | "backup.view_sensitive"
+  | "backup.destroy"
+  | "print.view_sensitive"
+  | "print.destroy"
+  | "gpo.view"
+  | "gpo.edit"
+  | "gpo.link"
+  | "gpo.manage"
+  | "compliance.view"
+  | "compliance.scan"
+  | "compliance.fix"
+  | "compliance.fix_high"
+  | "compliance.fix_approve"
+  | "compliance.edit"
+  | "compliance.attest"
+  | "compliance.approve"
+  | "compliance.export"
+  | "compliance.admin"
+  | "automation.view"
+  | "automation.manage"
   | "settings.manage";
 
-export type Role = "super_admin" | "org_admin" | "site_admin" | "technician" | "read_only";
+export type Role =
+  "super_admin" | "org_admin" | "site_admin" | "technician" | "read_only" | "key_reader" | "key_approver";
 export type ScopeKind = "global" | "organization" | "site";
 export type SessionState = "mfa_required" | "mfa_enrollment" | "active";
 
@@ -70,6 +129,8 @@ export interface SessionView {
   permissions: Permission[];
   /** Permissions held platform-wide, not only in some organizations or sites. */
   globalPermissions: Permission[];
+  /** Where each permission that is not platform-wide holds: whole organizations, and individual sites. */
+  scopedPermissions?: Partial<Record<Permission, { organizations: string[]; sites: string[] }>>;
   isSuperAdmin: boolean;
   /** Optional parts of the server that are turned on. */
   features: Features;
@@ -141,7 +202,14 @@ export interface SessionItem {
   current: boolean;
 }
 
-export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+export type Weekday =
+  | "monday"
+  | "tuesday"
+  | "wednesday"
+  | "thursday"
+  | "friday"
+  | "saturday"
+  | "sunday";
 
 /** One period of opening, "HH:MM" to "HH:MM"; an end at or before the start runs past midnight. */
 export interface OpeningPeriod {
@@ -321,6 +389,18 @@ export interface DeviceTreeData {
   counts: DeviceTreeCount[];
 }
 
+/** One device group with what its page shows (GET /device-groups/{id}, ADR-0072). */
+export interface DeviceGroupDetail extends DeviceGroup {
+  organizationName: string;
+  siteName: string;
+  deviceCount: number;
+  /** When group-wide verbose agent logging ends, when it is on. */
+  verboseUntil: string | null;
+  canManage: boolean;
+  /** device.edit at the group's site: the group's agent settings. */
+  canEditDevices: boolean;
+}
+
 export interface DeviceGroupInput {
   name: string;
   description: string;
@@ -457,6 +537,51 @@ export interface Device {
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
   diskHealth: DiskHealthSummary | null;
+  /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
+  posture: PostureSummary | null;
+}
+
+/** The compliance engine's words for a result (ADR-0078, section 9), which security posture shares. */
+export type PostureWord = "meets" | "does not meet" | "cannot tell";
+
+/** A device's security posture as the Devices list shows it. percent is null when nothing applies. */
+export interface PostureSummary {
+  word: PostureWord;
+  percent: number | null;
+  failing: number;
+  cannotTell: number;
+  checkedAt: string | null;
+}
+
+/** A control that is not passing, with why. state is stale when its result is older than the freshness window. */
+export interface PostureReason {
+  controlId: string;
+  label: string;
+  state: string;
+  word: PostureWord;
+  weight: number;
+  detail?: string;
+}
+
+/** A device's posture with its reasons (GET /devices/{id}/posture). */
+export interface DevicePosture {
+  covered: boolean;
+  phrase: string;
+  posture: (PostureSummary & { reasons: PostureReason[]; meeting: number; notApplicable: number }) | null;
+}
+
+/** One change in a device's posture (GET /devices/{id}/posture/history), newest first. */
+export interface PostureHistoryEntry {
+  word: PostureWord;
+  percent: number | null;
+  failing: number;
+  cannotTell: number;
+  checkedAt: string | null;
+  recordedAt: string;
+}
+
+export interface PostureHistoryList {
+  items: PostureHistoryEntry[];
 }
 
 /** Why a device's remote access is not connected (ADR-0069, "MeshAgent watchdog"). */
@@ -497,11 +622,37 @@ export interface Repair {
   carriedBy: RepairTarget;
   trigger: RepairTrigger;
   state: RepairState;
-  steps: { id: string; step: RepairStepName; state: RepairStepState; sentAt?: string; doneAt?: string; error?: string; note?: string }[];
+  steps: {
+    id: string;
+    step: RepairStepName;
+    state: RepairStepState;
+    sentAt?: string;
+    doneAt?: string;
+    error?: string;
+    note?: string;
+  }[];
   startedAt: string;
   endedAt: string | null;
   /** Why a failed repair failed. */
   error: string;
+}
+
+/** What pressing Repair does for a device now (ADR-0069, amended 2026-11-26). */
+export interface RepairPlan {
+  down: RepairTarget[];
+  repairs: { target: RepairTarget; carriedBy: RepairTarget }[];
+  later: RepairTarget[] | null;
+  running: RepairTarget[] | null;
+  summary: string;
+  /** A code when nothing can be started: nothing_to_repair, no_running_agent, repair_running, ... */
+  refusal?: string;
+}
+
+/** What pressing Repair did: the plan and the repairs it started. */
+export interface RepairOutcome {
+  id: string;
+  plan: RepairPlan;
+  repairs: Repair[];
 }
 
 /**
@@ -543,7 +694,18 @@ export interface DeviceRemovalResult {
   device?: Device;
 }
 
+/** A removed Windows device whose EasyRMM MeshAgent may remain on the computer (ADR-0071). */
+export interface LeftBehindDevice {
+  id: string;
+  name: string;
+  organizationId: string;
+  siteId: string;
+  removedAt: string;
+}
+
 export interface DeviceAgent {
+  /** The address the agent last reached the server on; empty until it has checked in since the server began to record it (ADR-0061). */
+  server?: string;
   version: string;
   arch: string;
   /** SHA-256 of the agent's executable; empty for agents too old to update themselves. */
@@ -566,13 +728,28 @@ export interface DeviceAgent {
    * falling back to Windows PowerShell 5.1 (ADR-0064). Absent otherwise.
    */
   powerShell7Blocked?: string;
+  /** The package that installed the agent (ADR-0056); empty for the install command, or an agent that has not said. */
+  installer?: "deb" | "rpm" | "msi" | "";
+  /** When the device first ran the build the server serves; null while it has not (a new device), absent from an older server. */
+  ranServerBuildAt?: string | null;
+  /** When the agent said it was uninstalled without a request from the console (ADR-0053); null otherwise. */
+  uninstalledAt?: string | null;
+  /** How the agent that was uninstalled had been installed. */
+  uninstalledInstaller?: string;
 }
 
 /**
  * Where an agent stands against the build the server serves (ADR-0027). "waiting": only signed Windows builds are handed
  * out and none is for its architecture yet (ADR-0049).
  */
-export type AgentUpdateStatus = "current" | "available" | "queued" | "updating" | "failed" | "unsupported" | "waiting";
+export type AgentUpdateStatus =
+  | "current"
+  | "available"
+  | "queued"
+  | "updating"
+  | "failed"
+  | "unsupported"
+  | "waiting";
 
 export interface AgentUpdate {
   status: AgentUpdateStatus;
@@ -637,7 +814,8 @@ export interface SignedAgentBuild {
   served: boolean;
 }
 
-export type EnrollmentTokenStatus = "active" | "expired" | "revoked" | "used_up";
+export type EnrollmentTokenStatus =
+  "active" | "expired" | "revoked" | "used_up";
 
 export interface EnrollmentToken {
   id: string;
@@ -790,14 +968,47 @@ export interface CertificateAuthority {
   certUrl: string;
 }
 
+/** An agent package the server hands out (ADR-0056): a DEB, RPM or MSI. */
+export interface AgentPackage {
+  kind: "deb" | "rpm" | "msi";
+  arch: string;
+  file: string;
+  size: number;
+  sha256: string;
+  version: string;
+  /** From an edge build: not signed. */
+  edge?: boolean;
+}
+
 export interface AgentDownloads {
   serverUrl: string;
   items: AgentBuild[];
+  /** The packages this server carries; empty or absent for a server built without them. */
+  packages?: AgentPackage[];
   /** Every address, the public URL first. */
   addresses: ServerAddress[];
   /** The address this console was opened at. */
   current: string;
   certificateAuthority: CertificateAuthority | null;
+}
+
+/** A saved RDP credential (ADR-0079). The password is never part of it, in either direction after saving. */
+export interface RdpCredential {
+  id: string;
+  deviceId: string;
+  scope: "user" | "device";
+  label: string;
+  domain: string;
+  username: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface RdpCredentialInput {
+  label: string;
+  domain: string;
+  username: string;
+  password: string;
 }
 
 export interface RemoteLaunch {
@@ -812,7 +1023,7 @@ export interface RemoteLaunch {
 
 // Audit forwarding (ADR-0023) ---------------------------------------------------------------------
 
-export type SyslogTransport = "tls" | "tcp" | "udp";
+export type SyslogTransport = "tls" | "tcp" | "udp" | "relp" | "relps";
 
 export interface AuditForwarding {
   configured: boolean;
@@ -1040,9 +1251,28 @@ export interface ScriptInput {
   timeoutSeconds: number;
 }
 
-export type ScriptPatch = Partial<Pick<ScriptInput, "name" | "description" | "shell" | "pwshFallback" | "body" | "timeoutSeconds">>;
+export type ScriptPatch = Partial<
+  Pick<
+    ScriptInput,
+    | "name"
+    | "description"
+    | "shell"
+    | "pwshFallback"
+    | "body"
+    | "timeoutSeconds"
+  >
+>;
 
-export type RunStatus = "queued" | "sent" | "running" | "succeeded" | "failed" | "timed_out" | "canceled" | "expired" | "lost";
+export type RunStatus =
+  | "queued"
+  | "sent"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "timed_out"
+  | "canceled"
+  | "expired"
+  | "lost";
 
 export interface Job {
   id: string;
@@ -1145,12 +1375,19 @@ export interface JobRunOutput {
   stderrTruncated: boolean;
 }
 
+/** The tail of a running script's combined output (GET /job-runs/{id}/live-output). */
+export interface JobRunLiveOutput {
+  position: number;
+  tail: string;
+  running: boolean;
+}
+
 /** A job's argument values (GET /jobs/{id}/arguments). */
 export interface JobArguments {
   args: string[];
 }
 
-export type JobKind = "script" | "software" | "hardening";
+export type JobKind = "script" | "software" | "hardening" | "maintenance" | "registry_query" | "registry_change" | "eventlog_query" | "linux_firewall";
 
 /** A hardening job (ADR-0051): a check reports and changes nothing; apply and undo change the device, then check. */
 export interface HardeningJob {
@@ -1160,7 +1397,24 @@ export interface HardeningJob {
   options: HardeningOptions;
 }
 
-export interface HardeningOptions {
+/** Windows' options without a value; each applies to one module (ADR-0054). */
+export type WindowsHardeningSwitch =
+  | "portsChecked"
+  | "firewallServer"
+  | "domainController"
+  | "defenderServerRealtime"
+  | "smartScreenBlock"
+  | "cloudBlockHigh"
+  | "lsaUefiLock"
+  | "lsaUnaudited"
+  | "lockoutExposed"
+  | "uacEnable"
+  | "uacBuiltinAdmin"
+  | "denyUserElevation"
+  | "winrmBasicOff"
+  | "spoolerOff";
+
+export interface HardeningOptions extends Partial<Record<WindowsHardeningSwitch, boolean>> {
   /** Ports and ranges the firewall leaves open besides those in use. */
   allowTcp?: string[];
   allowUdp?: string[];
@@ -1174,9 +1428,15 @@ export interface HardeningOptions {
 /** Asks for a hardening job (POST /jobs/hardening). */
 export interface HardeningInput {
   deviceIds: string[];
+  /** Absent is Linux. */
+  platform?: "linux" | "windows";
   mode: HardeningJob["mode"];
   modules: string[];
+  /** Windows: single settings by ID, instead of modules. */
+  settings?: string[];
   options: HardeningOptions;
+  /** Windows apply and undo: the agreement, and for tier 3 the computer's name typed. */
+  confirm?: { agreed: boolean; typed?: string };
   /** Hours to wait for an offline device; 0 is the server's default. */
   waitHours: number;
 }
@@ -1197,11 +1457,38 @@ export interface HardeningPlatform {
   /** os-release's ID and VERSION_ID: "debian", "12". */
   id: string;
   versionId: string;
-  family: "debian" | "rhel" | "fedora" | "other";
+  family: "debian" | "rhel" | "fedora" | "other" | "windows";
   /** "none", or the kind of container the script ran in ("lxc", "docker", …). */
   container: string;
   /** full: check, apply and undo; check_only: check runs, apply and undo do not; unsupported: neither apply nor undo. */
   support: "full" | "check_only" | "unsupported";
+  /** A Windows computer's own facts (ADR-0054). */
+  windows?: HardeningWindowsPlatform;
+}
+
+/** What a Windows check reads of the computer. */
+export interface HardeningWindowsPlatform {
+  build: number;
+  displayVersion: string;
+  edition: string;
+  installationType: string;
+  role: "workstation" | "member_server" | "standalone_server" | "domain_controller" | "unknown";
+  joined: "none" | "domain" | "entra" | "domain_entra" | "unknown";
+  /** Null where the enrolments could not be read. */
+  mdm: boolean | null;
+  /** Who else holds settings on the computer. */
+  owners?: {
+    groupPolicyRecord: string;
+    mdm: boolean;
+    defenderForEndpoint: boolean;
+    configMgr: boolean;
+    dsc: boolean;
+    azureMachineConfiguration: boolean;
+    tamperProtected: boolean;
+  };
+  /** Why apply is check only here. */
+  checkOnlyReasons?: string[];
+  notes?: string[];
 }
 
 /** The firewall's ports: left open to TCP and UDP, published by Docker past the input hook, and services enabled but not running. */
@@ -1241,9 +1528,95 @@ export interface HardeningModule {
   ports?: HardeningPorts;
   /** Windows' accounts module only. */
   exposure?: HardeningExposure;
+  /** Windows: each setting as the check found it (ADR-0054). */
+  settings?: HardeningSettingFinding[];
+  /** Windows: settings another owner holds. */
+  managed?: HardeningManagedSetting[];
+  notes?: string[];
+  /** Windows: a result that left settings out to stay within its limit. */
+  settingsOmitted?: "in_place" | "all";
+  /** Windows: a change waits for a restart. */
+  restart?: boolean;
+  /** What an apply or undo did to the module. */
+  outcome?: string;
+  outcomeReason?: string;
+  /** Windows: the controls the module's settings relate to; never a statement of compliance. */
+  related?: HardeningRelated;
   /** Null once the job is deleted. */
   jobId: string | null;
   checkedAt: string;
+}
+
+export type HardeningSettingState = "in_place" | "not_in_place" | "managed_elsewhere" | "check_only" | "not_applicable" | "reported" | "unknown";
+
+/** One Windows setting as a check found it. */
+export interface HardeningSettingFinding {
+  id: string;
+  item?: string;
+  state: HardeningSettingState;
+  value?: string;
+  want?: string;
+  note?: string;
+  reasons?: string[];
+  mdm?: { csp: string; config: string; current: string; provider: string };
+  /** What an apply or undo did: applied, unchanged, skipped, failed, restored or left. */
+  outcome?: string;
+  before?: string;
+  changedAt?: string;
+}
+
+export interface HardeningManagedSetting {
+  id: string;
+  item?: string;
+  owner: string;
+  policy: string;
+  value: string;
+  state: "in_place" | "managed_elsewhere";
+}
+
+export interface HardeningRelated {
+  sp80053R5: { id: string; title: string }[];
+  sp800171R2: string[];
+  sp800171R3: string[];
+  iso27001: string[];
+}
+
+/** Windows' modules and settings with their tiers (GET /hardening/windows/catalog). */
+export interface WindowsCatalogModule {
+  id: string;
+  /** 0 reports only; 1 safe; 2 can break a workflow; 3 can cut access. */
+  tier: 0 | 1 | 2 | 3;
+  settings: { id: string; what: string; tier: 0 | 1 | 2 | 3; cite: "meets" | "differs" | "not_set"; option?: string }[];
+  /** The options without a value the module takes, by the name a request uses. */
+  switches: string[];
+}
+
+/** A change waiting for the agent's confirmation, or how that ended (ADR-0054, the guard). */
+export interface HardeningGuard {
+  applyJobId: string;
+  settings: string[];
+  armedAt: string;
+  rollbackAt: string;
+  state: "armed" | "confirmed" | "timed_out";
+  decidedAt: string | null;
+  keepRequestedAt: string | null;
+}
+
+export interface HardeningFleetDevice {
+  id: string;
+  name: string;
+  siteName: string;
+  groupName: string;
+  checkedAt: string | null;
+  states: Partial<Record<HardeningState, number>>;
+  /** The state of the latest guard, empty without one. */
+  guard: "" | HardeningGuard["state"];
+}
+
+export interface HardeningFleet {
+  devices: HardeningFleetDevice[];
+  modules: { module: string; states: Partial<Record<HardeningState, number>> }[];
+  truncated: boolean;
 }
 
 /** What hardening jobs found on a device (GET /devices/{id}/hardening). */
@@ -1254,6 +1627,8 @@ export interface DeviceHardening {
   checkedAt: string | null;
   /** Each module the device was checked for, in the order the script runs them. */
   modules: HardeningModule[];
+  /** The files a Windows computer's related controls come from. */
+  controlSources?: { name: string; version: string; date: string; url: string; note?: string }[];
 }
 
 export type SoftwareVerb = "install" | "upgrade" | "uninstall";
@@ -1320,7 +1695,8 @@ export interface TextFact {
 // Disk health (ADR-0065) ---------------------------------------------------------------------------
 
 /** What a disk shows, or a judged fact: unhealthy is sent as its level, warning or failing. */
-export type DiskState = "healthy" | "warning" | "failing" | "unknown" | "unsupported" | "unavailable";
+export type DiskState =
+  "healthy" | "warning" | "failing" | "unknown" | "unsupported" | "unavailable";
 /** A fact's state: a judged one's, or reported for a fact EasyRMM reads and does not judge. */
 export type FactState = DiskState | "reported";
 
@@ -1429,7 +1805,13 @@ export interface Inventory {
   system: SystemInfo;
   cpu: { model: string; sockets: number; cores: number; threads: number };
   memoryBytes: number;
-  os: { name: string; id: string; version: string; kernel: string; timezone: string };
+  os: {
+    name: string;
+    id: string;
+    version: string;
+    kernel: string;
+    timezone: string;
+  };
   disks: Disk[];
   interfaces: NetworkInterface[];
   gateways: string[];
@@ -1547,15 +1929,46 @@ export interface SoftwareDevice {
 /** What a policy watches: no check-in, processor, memory or the fullest disk at a percentage, or each disk's health
  * with one of its checks (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
- * ended with its agent still broken, an alert of no policy (ADR-0069). */
-export type AlertKind = "offline" | "cpu" | "memory" | "disk" | "disk_health" | "remote_down" | "agent_silent" | "repair_failed";
+ * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
+ * are alerts of no policy too (ADR-0078, ADR-0082). */
+export type AlertKind =
+  | "offline"
+  | "cpu"
+  | "memory"
+  | "disk"
+  | "disk_health"
+  | "remote_down"
+  | "agent_silent"
+  | "repair_failed"
+  | "compliance_fix_failed"
+  | "compliance_scan_stale";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
-export type DiskCheck = "failing" | "errors" | "pending" | "wear" | "temperature";
+export type DiskCheck =
+  "failing" | "errors" | "pending" | "wear" | "temperature";
 export type AlertSeverity = "warning" | "critical";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
 /** subject_gone: a disk missing from the device's hardware reports for 14 days. */
-export type AlertResolution = "cleared" | "manual" | "not_covered" | "policy_off" | "policy_changed" | "policy_deleted" | "subject_gone";
+export type AlertResolution =
+  | "cleared"
+  | "manual"
+  | "not_covered"
+  | "policy_off"
+  | "policy_changed"
+  | "policy_deleted"
+  | "subject_gone";
+
+/** A device a policy covers whose heartbeat interval makes the policy wait longer than its minutes (ADR-0058). */
+export interface SlowDevice {
+  deviceId: string;
+  name: string;
+  siteId: string;
+  siteName: string;
+  /** Seconds between the device's heartbeats. */
+  heartbeatSeconds: number;
+  /** How long the policy really waits on the device, in minutes. */
+  waitMinutes: number;
+}
 
 export interface AlertPolicy {
   id: string;
@@ -1687,7 +2100,15 @@ export interface AlertSummary {
 
 // --- Reports (ADR-0029) --------------------------------------------------------------------
 
-export type ReportName = "devices" | "software" | "health" | "alerts" | "contacts" | "patch-compliance" | "patch-installations";
+export type ReportName =
+  | "devices"
+  | "software"
+  | "health"
+  | "alerts"
+  | "security"
+  | "contacts"
+  | "patch-compliance"
+  | "patch-installations";
 
 export interface ReportColumn {
   key: string;
@@ -1799,7 +2220,13 @@ export interface PatchStatus {
   configured: boolean;
 }
 
-export type ComplianceStatus = "Compliant" | "MissingUpdates" | "FailedUpdates" | "RebootRequired" | "ScanStale" | "NeverScanned";
+export type ComplianceStatus =
+  | "Compliant"
+  | "MissingUpdates"
+  | "FailedUpdates"
+  | "RebootRequired"
+  | "ScanStale"
+  | "NeverScanned";
 
 /** Where EasyRMM's agent is with installing the EasyPatch agent (ADR-0031). */
 export type AgentInstallState = "waiting" | "sent" | "succeeded" | "failed";
@@ -1900,7 +2327,13 @@ export interface PatchFleetUpdate {
   /** Installed and waiting for a restart. */
   pendingRebootCount: number;
   excludedCount: number;
-  package: { name: string; version: string; installedVersion: string; repository: string; advisories: string[] | null } | null;
+  package: {
+    name: string;
+    version: string;
+    installedVersion: string;
+    repository: string;
+    advisories: string[] | null;
+  } | null;
   cveCount: number;
   knownExploited: boolean;
   reofferedCount: number;
@@ -2006,13 +2439,26 @@ export interface PatchEndpointDetail {
   restart: PatchRestartDetails | null;
   /** How the agent applied the policy's Windows Update settings (Windows only). */
   windowsUpdatePolicy: {
-    groups: { group: string; state: string; message: string; appliedAt: string | null; conflictingValues: string[] | null }[] | null;
+    groups:
+      | {
+          group: string;
+          state: string;
+          message: string;
+          appliedAt: string | null;
+          conflictingValues: string[] | null;
+        }[]
+      | null;
     mdmUpdatePoliciesPresent: boolean;
   } | null;
 }
 
 /** What EasyPatch agents report they can do. */
-export const PATCH_AGENT_CAN = { notifyUser: "notify-user", uninstallUpdates: "uninstall-updates", tray: "tray", restart: "restart" } as const;
+export const PATCH_AGENT_CAN = {
+  notifyUser: "notify-user",
+  uninstallUpdates: "uninstall-updates",
+  tray: "tray",
+  restart: "restart",
+} as const;
 
 /** Whether the agent can update itself, and to what. */
 export interface PatchAgentUpdate {
@@ -2027,7 +2473,15 @@ export interface PatchAgentUpdate {
 }
 
 export interface PatchRestartDetails {
-  updates: { updateGuid: string | null; title: string; kbNumbers: string[] | null; source: string; installedAt: string | null }[] | null;
+  updates:
+    | {
+        updateGuid: string | null;
+        title: string;
+        kbNumbers: string[] | null;
+        source: string;
+        installedAt: string | null;
+      }[]
+    | null;
   /** Pending Windows servicing packages that name no KB. */
   servicingPackages: string[] | null;
   /** The first 25 file operations Windows has queued. */
@@ -2053,10 +2507,22 @@ export interface PatchRestartSchedule {
 
 /** Windows Update's own settings that EasyPatch manages; a null group is not managed. */
 export interface PatchWindowsUpdate {
-  automaticUpdates: { mode: string; scheduledInstallDay: number; scheduledInstallHour: number } | null;
-  featureUpdates: { deferDays: number | null; targetProductVersion: string; targetReleaseVersion: string } | null;
+  automaticUpdates: {
+    mode: string;
+    scheduledInstallDay: number;
+    scheduledInstallHour: number;
+  } | null;
+  featureUpdates: {
+    deferDays: number | null;
+    targetProductVersion: string;
+    targetReleaseVersion: string;
+  } | null;
   qualityUpdates: { deferDays: number | null; disablePause: boolean } | null;
-  restartBehavior: { noAutoRestartWithSignedInUsers: boolean; activeHoursStart: number | null; activeHoursEnd: number | null } | null;
+  restartBehavior: {
+    noAutoRestartWithSignedInUsers: boolean;
+    activeHoursStart: number | null;
+    activeHoursEnd: number | null;
+  } | null;
 }
 
 /** An endpoint's effective EasyPatch policy, with the layer each value comes from. */
@@ -2088,8 +2554,12 @@ export interface PatchPolicy {
   preDownloadHours: number;
   restartSchedule: PatchRestartSchedule | null;
   windowsUpdate: PatchWindowsUpdate | null;
-  windowsUpdateValues: { group: string; path: string; name: string; value: string }[] | null;
-  applicationUpdates: { enabled: boolean; approvedApps: string[] | null } | null;
+  windowsUpdateValues:
+    { group: string; path: string; name: string; value: string }[] | null;
+  applicationUpdates: {
+    enabled: boolean;
+    approvedApps: string[] | null;
+  } | null;
   /** The layer that set each value (Global, Organization, Site, Tag or Endpoint), keyed by its name; EasyPatch writes the keys in PascalCase. */
   sources: Record<string, string> | null;
   /** The tag whose policy set a value. */
@@ -2097,9 +2567,12 @@ export interface PatchPolicy {
 }
 
 /** The levels of an EasyPatch policy. */
-export type PolicyLevel = "default" | "organization" | "site" | "device" | "tag";
+export type PolicyLevel =
+  "default" | "organization" | "site" | "device" | "tag";
 
-type WindowsUpdateGroups = { [K in keyof PatchWindowsUpdate]: NonNullable<PatchWindowsUpdate[K]> };
+type WindowsUpdateGroups = {
+  [K in keyof PatchWindowsUpdate]: NonNullable<PatchWindowsUpdate[K]>;
+};
 
 /** One group of Windows Update settings at one level: not managed leaves Windows alone, even when a level above manages it. */
 export interface PatchGroupSetting<T> {
@@ -2133,8 +2606,17 @@ export interface PatchPolicyLayer {
   installNotificationsEnabled: boolean | null;
   agentAutoUpdateEnabled: boolean | null;
   restartSchedule: PatchRestartSchedule | null;
-  windowsUpdate: { [K in keyof WindowsUpdateGroups]: PatchGroupSetting<WindowsUpdateGroups[K]> | null } | null;
-  applicationUpdates: { enabled: boolean; approvedApps: string[] | null } | null;
+  windowsUpdate:
+    | {
+        [K in keyof WindowsUpdateGroups]: PatchGroupSetting<
+          WindowsUpdateGroups[K]
+        > | null;
+      }
+    | null;
+  applicationUpdates: {
+    enabled: boolean;
+    approvedApps: string[] | null;
+  } | null;
 }
 
 /** A level's policy for the editor: its own values and what it inherits, already resolved by the server. */
@@ -2156,7 +2638,8 @@ export interface PatchPolicyView {
   organizationId?: string;
 }
 
-export type TagColor = "gray" | "blue" | "green" | "amber" | "red" | "purple" | "teal" | "pink";
+export type TagColor =
+  "gray" | "blue" | "green" | "amber" | "red" | "purple" | "teal" | "pink";
 
 /** An EasyPatch tag. Counts are 0 for someone who does not see every organization. */
 export interface PatchTag {
@@ -2473,7 +2956,11 @@ export interface PatchChannel {
   hasSigningSecret: boolean;
   createdAt: string;
   updatedAt: string;
-  lastDelivery: { status: PatchNotificationStatus; createdAt: string; lastError: string | null } | null;
+  lastDelivery: {
+    status: PatchNotificationStatus;
+    createdAt: string;
+    lastError: string | null;
+  } | null;
 }
 
 export interface PatchChannelInput {
@@ -2554,9 +3041,23 @@ export interface PatchAssignedTags {
 export interface PatchInstallPreview {
   /** AllEligible or Selected. */
   mode: string;
-  items: { updateGuid: string; title: string; kbNumber: string; category: string; sizeBytes: number | null; rebootBehavior: number | null; state: string }[];
+  items: {
+    updateGuid: string;
+    title: string;
+    kbNumber: string;
+    category: string;
+    sizeBytes: number | null;
+    rebootBehavior: number | null;
+    state: string;
+  }[];
   /** Updates left out, with EasyPatch's reason code. */
-  skipped: { updateGuid: string; title: string; kbNumber: string; category: string; reason: string }[];
+  skipped: {
+    updateGuid: string;
+    title: string;
+    kbNumber: string;
+    category: string;
+    reason: string;
+  }[];
   totalSizeBytes: number;
   rebootLikelyCount: number;
   warnings: string[];
@@ -2592,7 +3093,15 @@ export interface DevicePatching {
 }
 
 export type PatchUpdateState =
-  "Missing" | "Failed" | "PendingVerification" | "PendingReboot" | "Installed" | "Superseded" | "NotApplicable" | "Excluded" | "Reoffered";
+  | "Missing"
+  | "Failed"
+  | "PendingVerification"
+  | "PendingReboot"
+  | "Installed"
+  | "Superseded"
+  | "NotApplicable"
+  | "Excluded"
+  | "Reoffered";
 
 export interface PatchUpdate {
   updateGuid: string;
@@ -2614,8 +3123,21 @@ export interface PatchUpdate {
   failedAttempts: number;
   errorCode: string;
   errorMessage: string;
-  activeJob: { jobId: string; jobStatus: string; itemStatus: string; downloadPercent: number | null; installPercent: number | null; jobType: string } | null;
-  package: { name: string; version: string; installedVersion: string; repository: string; advisories: string[] | null } | null;
+  activeJob: {
+    jobId: string;
+    jobStatus: string;
+    itemStatus: string;
+    downloadPercent: number | null;
+    installPercent: number | null;
+    jobType: string;
+  } | null;
+  package: {
+    name: string;
+    version: string;
+    installedVersion: string;
+    repository: string;
+    advisories: string[] | null;
+  } | null;
   deferredUntil: string | null;
   cveIds: string[] | null;
   knownExploited: boolean;
@@ -2712,7 +3234,13 @@ export interface PatchJobDetail {
   retryOfJobId: string | null;
   cancelRequestedAt: string | null;
   items: PatchJobItem[];
-  events: { id: number; type: string; severity: string; message: string; createdAt: string }[];
+  events: {
+    id: number;
+    type: string;
+    severity: string;
+    message: string;
+    createdAt: string;
+  }[];
   deviceId: string;
   deviceName: string;
   canManage: boolean;
@@ -2789,7 +3317,13 @@ export interface PatchJobUpdateFacts {
   supportUrl: string;
   /** The update's state on the device now. */
   state: PatchUpdateState;
-  package: { name: string; version: string; installedVersion: string; repository: string; advisories: string[] } | null;
+  package: {
+    name: string;
+    version: string;
+    installedVersion: string;
+    repository: string;
+    advisories: string[];
+  } | null;
 }
 
 /** A restart asked for with an install, and what became of it. */
@@ -2828,7 +3362,8 @@ export interface PatchTargets {
 }
 
 /** Why a device of an organization or site is left out of an action on all of it. */
-export type PatchScopeSkip = "not_permitted" | "stopped" | "no_agent" | "not_linked" | "platform";
+export type PatchScopeSkip =
+  "not_permitted" | "stopped" | "no_agent" | "not_linked" | "platform";
 
 /** An organization, or one of its sites, as an action on all of it would reach it. */
 export interface PatchScope {
@@ -2858,7 +3393,10 @@ export interface PatchAvailablePlan {
   /** Feature upgrades found: installed only when asked for. */
   features: number;
   /** Updates left out because they are excluded on the device; `devices` lists the first 50. */
-  excluded: { count: number; devices: { deviceId: string; deviceName: string; count: number }[] };
+  excluded: {
+    count: number;
+    devices: { deviceId: string; deviceName: string; count: number }[];
+  };
   /** Left out: on hold. */
   held: number;
   /** Left out: application updates the policy does not approve. */
@@ -2904,14 +3442,27 @@ export interface PatchActionResult {
    * Each device's outcome. jobIds lists its jobs when there are several (more updates than one install takes), jobId
    * being the last.
    */
-  results: { deviceId: string; deviceName: string; ok: boolean; jobId?: string; jobIds?: string[]; upToDate?: boolean; message?: string }[];
+  results: {
+    deviceId: string;
+    deviceName: string;
+    ok: boolean;
+    jobId?: string;
+    jobIds?: string[];
+    upToDate?: boolean;
+    message?: string;
+  }[];
   /** On all of an organization or site: the scope as it was when the request ran. */
   scope?: PatchScope;
   /**
    * On all of an organization or site: each batch sent to the patching engine. error says why it was not taken;
    * unknown, that the engine did not answer, so whether it took the batch is not known.
    */
-  batches?: { devices: number; sent: number; error?: string; unknown?: boolean }[];
+  batches?: {
+    devices: number;
+    sent: number;
+    error?: string;
+    unknown?: boolean;
+  }[];
   /** Devices that restart once their install has finished. */
   restartAfter?: number;
 }
@@ -2941,7 +3492,8 @@ export interface RestartPlan {
 }
 
 /** How a restart treats the people signed in. */
-export type RestartMode = "Countdown" | "PromptWithDeadline" | "PromptNoDeadline" | "Immediate";
+export type RestartMode =
+  "Countdown" | "PromptWithDeadline" | "PromptNoDeadline" | "Immediate";
 
 export interface RestartInput extends PatchTargets {
   mode?: RestartMode;
@@ -3001,6 +3553,62 @@ export interface SsoButton {
   name: string;
   /** Begins the sign-in, at the public URL. */
   startUrl: string;
+  protocol?: "oidc" | "saml";
+}
+
+/** Gives people in an identity provider's group a role; every role but super_admin is held in an organization. */
+export interface SamlGroupRule {
+  group: string;
+  role: Role;
+  organizationId?: string;
+}
+
+export interface SamlAttributeMapping {
+  email: string;
+  name: string;
+  groups: string;
+}
+
+/** A SAML 2.0 identity provider for single sign-on. */
+export interface SamlProvider {
+  id: string;
+  name: string;
+  metadataUrl: string;
+  entityId: string;
+  ssoUrl: string;
+  sloUrl: string;
+  certificate: string;
+  attributeMapping: SamlAttributeMapping;
+  groupMapping: SamlGroupRule[];
+  allowedDomains: string[];
+  jitProvisioning: boolean;
+  requireSso: boolean;
+  trustMfa: boolean;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt">;
+
+export interface SamlSettings {
+  /** EasyRMM's SAML entity ID, which is also where its metadata is. */
+  entityId: string;
+  acsUrl: string;
+  metadataUrl: string;
+  providers: SamlProvider[];
+}
+
+export interface SamlIdpMetadata {
+  entityId: string;
+  ssoUrl: string;
+  sloUrl: string;
+  certificate: string;
+}
+
+export interface SamlTestResult {
+  ok: boolean;
+  checks: { name: string; ok: boolean; detail: string }[];
 }
 
 /** A provider account linked to the signed-in user. */
@@ -3033,8 +3641,2193 @@ export interface AgentLogPage {
   /** More records exist beyond these, in the direction asked. */
   more: boolean;
   /** The verbose mode in force: set on the device, or on its group. */
-  verbose: { until: string; scope: "device" | "group"; groupId?: string } | null;
+  verbose: {
+    until: string;
+    scope: "device" | "group";
+    groupId?: string;
+  } | null;
   retentionDays: number;
   /** The device's agent reported recently. */
   online: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Defender exclusions and the hash list of everything installed (ADR-0070)
+// ---------------------------------------------------------------------------------------------
+
+export type DefenderState =
+  | "effective"
+  | "present_not_effective"
+  | "not_locked"
+  | "refused"
+  | "unavailable"
+  | "not_applicable"
+  | "not_needed";
+export type DefenderKindName = "path" | "process" | "asr" | "cfa";
+
+export interface DefenderReport {
+  state: DefenderState;
+  reason?: string;
+  kinds: { kind: DefenderKindName; state: DefenderState; reason?: string }[];
+  folders: { path: string; listed: boolean; ours: boolean; reason?: string }[];
+  method?: string;
+  agentVersion?: string;
+  /** The EasyPatch agent's own report, which the EasyRMM agent forwards (ADR-0070 slice B). */
+  easypatch?: DefenderReport;
+}
+
+export type InstalledStatus =
+  "match" | "mismatch" | "not_current" | "no_expected";
+
+export interface ExpectedHash {
+  source: "server" | "meshcentral" | "patching";
+  version: string;
+  md5: string;
+  sha256: string;
+  computedAt: string;
+  stale: boolean;
+}
+
+export interface InstalledFileView {
+  program: string;
+  name: string;
+  size: number;
+  md5: string;
+  sha256: string;
+  status: InstalledStatus;
+  expected?: ExpectedHash;
+}
+
+export interface DeviceDefender {
+  defender: DefenderReport | null;
+  defenderAt: string | null;
+  installed: {
+    source: string;
+    observedAt: string | null;
+    agentVersion: string;
+    meshAgentVersion?: string;
+    patchAgentVersion?: string;
+    files: InstalledFileView[];
+    missing: { program: string; name: string; expected: ExpectedHash }[];
+    patchNote?: string;
+  } | null;
+}
+
+export interface AgentFileEntry {
+  id: string;
+  source: "server" | "meshcentral" | "patching";
+  name: string;
+  platform: string;
+  arch: string;
+  version: string;
+  size: number;
+  md5: string;
+  sha256: string;
+  signer?: string;
+  computedAt: string;
+  stale: boolean;
+  staleReason?: string;
+}
+
+export interface AgentFiles {
+  entries: AgentFileEntry[];
+  canRefresh: boolean;
+}
+
+/** One Windows module's toggle at an organization or a site (ADR-0073). */
+export interface WindowsModuleSetting {
+  module: string;
+  label: string;
+  /** What applies here: the site's override, else the organization's, else on. */
+  enabled: boolean;
+  /** The row at this level; null when none, so the level inherits. */
+  override: boolean | null;
+}
+
+/** What a session can step up with (ADR-0055), and until when it is stepped up. */
+export interface StepUpStatus {
+  validUntil: string | null;
+  methods: ("totp" | "webauthn" | "oidc")[];
+  /** The identity provider, when methods includes oidc. */
+  provider?: string;
+}
+
+/** One role a device reported, and the module it offers (ADR-0073). */
+export interface DeviceRole {
+  name: string;
+  state: string;
+  version?: string;
+  module: string;
+  label: string;
+  /** The module is on for the device's site. */
+  enabled: boolean;
+}
+
+/** A device's detected roles; `known` is false until the agent has reported. */
+export interface DeviceRoles {
+  known: boolean;
+  reportedAt: string | null;
+  roles: DeviceRole[];
+}
+
+/** What starting a Windows module action answers: the run to follow. */
+export interface WinmodRun {
+  jobId: string;
+  runId: string;
+  action: string;
+  status: RunStatus;
+  expiresAt: string;
+}
+
+/** A module action's run and, once it reported, its typed result. */
+export interface WinmodResult {
+  runId: string;
+  deviceId: string;
+  action: string;
+  version: number;
+  status: RunStatus;
+  error?: string;
+  finishedAt: string | null;
+  ok?: boolean;
+  data?: unknown;
+  failure?: { code: string; message: string } | null;
+}
+
+/** `defender.status`'s data: switches are null where the computer does not say. */
+export interface DefenderStatus {
+  antivirusEnabled: boolean | null;
+  antispywareEnabled: boolean | null;
+  realTimeProtectionEnabled: boolean | null;
+  behaviorMonitorEnabled: boolean | null;
+  ioavProtectionEnabled: boolean | null;
+  onAccessProtectionEnabled: boolean | null;
+  nisEnabled: boolean | null;
+  tamperProtected: boolean | null;
+  runningMode: string;
+  computerState: number | null;
+  engineVersion: string;
+  productVersion: string;
+  serviceVersion: string;
+  signatureVersion: string;
+  signatureUpdatedAt: string | null;
+  signatureAgeDays: number | null;
+  quickScanAgeDays: number | null;
+  fullScanAgeDays: number | null;
+}
+
+// NTP module (ADR-0086): the device's timezone, Windows Time service and NTP configuration.
+
+export interface NtpTimezone {
+  id: string;
+  displayName: string;
+  standardName: string;
+  utcOffset: string;
+  daylightName: string;
+  supportsDst: boolean;
+  isDst: boolean;
+}
+
+export interface NtpServiceInfo {
+  state: string;
+  source: string;
+  lastSync: string | null;
+  lastSyncError: string | null;
+}
+
+export interface NtpConfig {
+  ntpServer: string;
+  type: string;
+}
+
+export interface NtpPeer {
+  name: string;
+  state: string;
+  lastSync: string | null;
+  pollInterval: number;
+}
+
+export interface NtpStatus {
+  timezone: NtpTimezone;
+  service: NtpServiceInfo;
+  config: NtpConfig;
+  peers: NtpPeer[];
+  systemTimeUtc: string;
+}
+
+// Server roles (ADR-0076): the DNS Server and DHCP Server modules' typed results.
+
+/** `dns.status`'s data; only `serviceState` is filled in where the DNS service is not running. */
+export interface DnsStatus {
+  serviceState: string;
+  zoneCount: number;
+  adIntegratedCount: number;
+  recursionEnabled: boolean | null;
+  forwarders: string[];
+  listenAddresses: string[];
+  scavengingHours: number | null;
+  /** Zones found transferring to any server, which gives anyone the whole zone. */
+  transferAnyZones: string[];
+}
+
+export interface DnsZone {
+  name: string;
+  type: string;
+  adIntegrated: boolean;
+  replicationScope: string;
+  dynamicUpdate: string;
+  reverse: boolean;
+  paused: boolean;
+  shutdown: boolean;
+  signed: boolean;
+  agingEnabled: boolean;
+}
+
+export interface DnsZoneList {
+  zones: DnsZone[];
+  truncated: boolean;
+}
+
+export interface DnsRecord {
+  name: string;
+  type: string;
+  ttl: number;
+  /** The canonical data text the change actions take back: "preference host" for MX, "priority weight port host" for SRV. */
+  data: string;
+  timestamp: string | null;
+  static: boolean;
+}
+
+export interface DnsRecordList {
+  total: number;
+  offset: number;
+  next: number | null;
+  records: DnsRecord[];
+}
+
+/** What a module change answers: how many objects it changed. */
+export interface WinmodDone {
+  count: number;
+}
+
+export interface DhcpStatus {
+  serviceState: string;
+  domainJoined: boolean | null;
+  authorized: boolean | null;
+  conflictDetectionAttempts: number | null;
+  bindings: { interface: string; address: string; enabled: boolean }[];
+  scopeCount: number;
+  activeScopeCount: number;
+}
+
+export interface DhcpScope {
+  scopeId: string;
+  name: string;
+  description: string;
+  state: string;
+  startRange: string;
+  endRange: string;
+  subnetMask: string;
+  leaseDurationSeconds: number;
+  free: number;
+  inUse: number;
+  percentageInUse: number;
+}
+
+export interface DhcpScopeList {
+  scopes: DhcpScope[];
+  truncated: boolean;
+}
+
+export interface DhcpReservation {
+  ipAddress: string;
+  clientId: string;
+  name: string;
+  description: string;
+}
+
+export interface DhcpOption {
+  optionId: number;
+  name: string;
+  value: string[];
+}
+
+export interface DhcpLease {
+  ipAddress: string;
+  clientId: string;
+  hostName: string;
+  state: string;
+  expires: string | null;
+}
+
+export interface DhcpLeaseList {
+  total: number;
+  offset: number;
+  next: number | null;
+  leases: DhcpLease[];
+}
+
+/** Windows Backup (ADR-0077). `windows_backup.status`'s data. */
+export interface BackupTarget {
+  kind: "volume" | "disk" | "network";
+  freeBytes: number | null;
+  totalBytes: number | null;
+  online: boolean;
+}
+
+export interface BackupJob {
+  type: string;
+  state: string;
+  startTime: string | null;
+  endTime: string | null;
+  percent: number | null;
+  hresult: number | null;
+  detailedHResult: number | null;
+}
+
+export interface BackupStatus {
+  installed: boolean;
+  configured: boolean;
+  running: boolean;
+  nextRun: string | null;
+  lastSuccess: string | null;
+  lastFailure: string | null;
+  lastResultHR: number | null;
+  lastSuccessAgeDays: number | null;
+  versionCount: number | null;
+  oldestVersion: string | null;
+  newestVersion: string | null;
+  schedule: string[];
+  systemState: boolean;
+  bareMetal: boolean;
+  volumeCount: number;
+  fileSpecCount: number;
+  vssFull: boolean;
+  targets: BackupTarget[];
+  job: BackupJob | null;
+}
+
+export interface BackupSensitive {
+  targets: { path: string; label: string; kind: string }[];
+  include: string[];
+  exclude: string[];
+}
+
+export interface BackupVersion {
+  id: string;
+  time: string | null;
+  sizeBytes: number | null;
+  kinds: string[];
+}
+
+export interface BackupDisk {
+  number: number | null;
+  id: string;
+  name: string;
+  sizeBytes: number | null;
+  online: boolean;
+  hasData: boolean;
+  volumes: { label: string; sizeBytes: number | null; freeBytes: number | null }[];
+}
+
+export interface BackupJobs {
+  running: boolean;
+  jobs: BackupJob[];
+}
+
+export interface BackupPrunePreview {
+  total: number;
+  sets: { id: string; time: string | null }[];
+}
+
+/** The organization and site Backup cards. */
+export interface BackupFleetDevice {
+  deviceId: string;
+  siteId: string;
+  name: string;
+  state: "ok" | "stale" | "failed" | "overdue" | "not_configured" | "not_installed" | "no_data";
+  lastSuccess: string | null;
+  lastFailure: string | null;
+  openAlerts: number;
+}
+
+export interface BackupFleet {
+  enabled: boolean;
+  counts: {
+    backedUp: number;
+    stale: number;
+    failed: number;
+    overdue: number;
+    notConfigured: number;
+    notInstalled: number;
+    noData: number;
+  };
+  devices: BackupFleetDevice[];
+}
+
+/** Quick Assist (ADR-0080): a link a technician gives a user. The token is shown once, when the link is made. */
+export interface QuickAssistLink {
+  id: string;
+  organizationId: string;
+  siteId: string | null;
+  kind: "one_time" | "permanent";
+  name: string;
+  note: string;
+  state: "active" | "used" | "expired" | "revoked";
+  paused: boolean;
+  /** Made while only test links were allowed: only its maker accepts a session from it. */
+  test: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  usedAt: string | null;
+  lastUsedAt: string | null;
+  downloadCount: number;
+  /** A permanent link nobody has used for 90 days; it is revoked at 180. */
+  stale: boolean;
+}
+
+export interface NewQuickAssistLink {
+  link: QuickAssistLink;
+  token: string;
+  path: string;
+}
+
+export type QuickAssistState = "requested" | "active" | "declined" | "ended" | "lost";
+
+/** One run of the runner on one computer. The session code is never part of it. */
+export interface QuickAssistSession {
+  id: string;
+  linkId: string;
+  linkName: string;
+  organizationId: string;
+  deviceId: string | null;
+  deviceName: string;
+  platform: string;
+  state: QuickAssistState;
+  elevated: boolean;
+  test: boolean;
+  requestedAt: string;
+  acceptedBy: string | null;
+  acceptedAt: string | null;
+  endedAt: string | null;
+  endReason: string;
+  lastSeenAt: string;
+  cleanup: "none" | "verified" | "residue" | "unconfirmed";
+  sourceIp: string;
+  disconnected: boolean;
+  /** When the session reaches its maximum length. */
+  expiresAt: string;
+  /** The session was extended once; it cannot be again. */
+  extended: boolean;
+  lastActivityAt: string;
+}
+
+/** The limits of Quick Assist (ADR-0080), set in Settings > General. */
+export interface QuickAssistLimits {
+  idleMinutes: number;
+  maxSessionHours: number;
+  retentionDays: number;
+  bucketBurst: number;
+  bucketRefillMinutes: number;
+  waitingCap: number;
+  permanentLinkCap: number;
+}
+
+/** The state of one volume's recovery-key escrow (ADR-0081). No key, ciphertext or fingerprint is ever shown. */
+export type EscrowState =
+  | "missing"
+  | "pending"
+  | "verified"
+  | "stale"
+  | "conflict"
+  /** A LUKS volume only a passphrase unlocks, or LUKS1: the agent cannot escrow it (ADR-0081, slice 3). */
+  | "cannot_escrow"
+  /** A LUKS volume Clevis or a distribution's own scheme manages: never rewritten. */
+  | "managed_elsewhere"
+  /** The organization has not turned LUKS escrow on. */
+  | "escrow_off"
+  /** A Windows volume BitLocker is not on: the enable action can turn it on (ADR-0081, slice 4). */
+  | "not_encrypted";
+
+export interface EscrowProtector {
+  id: string;
+  state: EscrowState;
+  verifiedAt?: string;
+  updatedAt?: string;
+  /** The key was read and will be replaced by a new, verified one (ADR-0081 section 5). */
+  rotationDue?: boolean;
+  rotationDueAt?: string;
+}
+
+export interface EscrowVolume {
+  id: string;
+  /** "bitlocker" or "luks". */
+  kind: "bitlocker" | "luks";
+  /** Why a LUKS volume cannot be escrowed, in words. */
+  reason?: string;
+  mount: string;
+  status: string;
+  state: EscrowState;
+  protectors: EscrowProtector[];
+  reportedAt: string;
+}
+
+/** What the console shows of the keystore itself. */
+export interface KeystoreSummary {
+  state: "uninitialised" | "sealed" | "unsealed" | "unavailable";
+  mode?: "tpm" | "passphrase" | "file";
+  recoveryVerified: boolean;
+  detail?: string;
+  fileMode: boolean;
+}
+
+/** One of the keystore's open alerts (ADR-0081 section 7). `organizationId` is absent for a keystore-wide one. */
+export interface KeystoreAlert {
+  id: string;
+  organizationId?: string;
+  kind: string;
+  subject?: string;
+  severity: "warning" | "critical";
+  detail: string;
+  openedAt: string;
+}
+
+/** The notice of a read: who read which device's key, why. Never the key. */
+export interface KeystoreNotice {
+  id: string;
+  device: string;
+  deviceId: string;
+  organizationId: string;
+  by: string;
+  approver?: string;
+  reason: string;
+  at: string;
+}
+
+/** An organization's keystore settings. The two-person switch is off until an organization turns it on. */
+export interface KeystoreOrgSettings {
+  twoPerson: boolean;
+  /** The agent adds a key slot to each encrypted Linux volume it can unlock by itself; off until turned on. */
+  luksEscrow: boolean;
+  /** People holding the Recovery Key Approver add-on here. */
+  approvers: number;
+  /** Where the organization's escrow key rotation stands; absent until its first escrow makes the key. */
+  key?: OrgKeyInfo;
+}
+
+/** The active escrow key's version, the KEK version wrapping it, how many retired keys are kept and how many records wait to move. */
+export interface OrgKeyInfo {
+  version: number;
+  kekVersion: number;
+  createdAt: string;
+  retired: number;
+  toMove: number;
+}
+
+/** One KEK version, metadata only. */
+export interface KeystoreKekVersion {
+  version: number;
+  mode: string;
+  state: string;
+  open: boolean;
+  createdAt: string;
+  recoveryVerifiedAt?: string;
+}
+
+/** The keystore's own status, for whoever manages platform settings. */
+export interface KeystoreStatus {
+  state: KeystoreSummary["state"];
+  mode?: KeystoreSummary["mode"];
+  primary: number;
+  versions: KeystoreKekVersion[];
+  recoveryVerified: boolean;
+  detail?: string;
+  /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
+  kekUsage?: { version: number; keys: number }[];
+}
+
+/** Response from POST /api/v1/keystore/init. */
+export interface KeystoreInitResponse {
+  recoveryCode: string;
+  bundlePath: string;
+  version: number;
+}
+
+/** A two-person request to read a key (ADR-0081, slice 2). It never holds a key. */
+export interface RecoveryKeyRequest {
+  id: string;
+  deviceId: string;
+  device: string;
+  volume: string;
+  protector: string;
+  requester: string;
+  reason: string;
+  ticket?: string;
+  state: "pending" | "approved" | "denied" | "used";
+  approver?: string;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt?: string;
+  mine: boolean;
+  canDecide: boolean;
+}
+
+export interface DeviceEscrow {
+  /** The caller holds the read permission here. */
+  canRead: boolean;
+  /** A read waits for a second person's approval. */
+  twoPerson: boolean;
+  /** The caller may turn BitLocker on here (device.bitlocker.manage). */
+  canEnable?: boolean;
+  /** False where the device cannot escrow here: neither a Windows nor a Linux device, or outside the dev scope. */
+  applicable: boolean;
+  keystore: KeystoreSummary;
+  volumes: EscrowVolume[];
+}
+
+// ---- Compliance (ADR-0078, slices C1 and C2) ----
+
+export interface ComplianceSettings {
+  enabled: boolean;
+  freshnessDays: number;
+  scanSchedule: "weekly" | null;
+  scanProfile: string | null;
+}
+
+export interface ComplianceProfile {
+  key: string;
+  version: string;
+  title: string;
+  platform: unknown;
+  frameworkKey: string | null;
+  controls: number;
+}
+
+export interface CompliancePack {
+  key: string;
+  version: string;
+  kind: string;
+  title: string;
+  reviewState: string;
+  enabled: boolean;
+  framework?: string;
+}
+
+/** Counts of an organization's or a site's latest stored results, in the console's words (section 9). */
+export interface ComplianceSummary {
+  enabled: boolean;
+  devices: number;
+  meets: number;
+  doesNotMeet: number;
+  cannotTell: number;
+  stale: number;
+  failingDevices: number;
+  lastScan: string | null;
+  disclaimer: string;
+}
+
+export type RequirementStatus = "checked_meets" | "checked_not_meets" | "not_assessed" | "not_applicable";
+
+export interface FrameworkOutcome {
+  reqId: string;
+  status: RequirementStatus;
+  label: string;
+  reason?: string;
+  failing?: { deviceId: string; controlId: string }[];
+  outOfScopeFailing?: { deviceId: string; controlId: string }[];
+  controls?: string[];
+  meeting: number;
+  cannotTell: number;
+}
+
+/** A framework's roll-up for an organization, or for one computer. */
+export interface FrameworkStatus {
+  framework: string;
+  version: string;
+  title: string;
+  scanId: string | null;
+  coverage: { total: number; checked: number; partly: number; organisational: number; noCheckYet: number };
+  counts: Partial<Record<RequirementStatus, number>>;
+  requirements: FrameworkOutcome[];
+  inScope: number;
+  disclaimer: string;
+  notes?: string[];
+  titles: Record<string, string>;
+}
+
+export type FixTier = "T1" | "T2" | "T3";
+export type FixState =
+  | "open"
+  | "awaiting_approval"
+  | "applying"
+  | "applied"
+  | "verified"
+  | "not_verified"
+  | "failed"
+  | "undoing"
+  | "undone"
+  | "declined"
+  | "resolved";
+
+export interface FixWarning {
+  id: string;
+  version: number;
+  tier: FixTier;
+  title: string;
+  paragraphs: string[];
+  undoNote: string;
+  typedRequired: boolean;
+  stepUpRequired: boolean;
+  sha256: string;
+}
+
+export interface FixItem {
+  id: string;
+  organizationId: string;
+  deviceId: string;
+  siteId: string;
+  deviceName: string;
+  platform: string;
+  controlId: string;
+  controlVersion: number;
+  title: string;
+  severity: string;
+  tier: FixTier;
+  state: FixState;
+  observed: unknown;
+  expected: unknown;
+  warning: FixWarning | null;
+  preconditions: string[];
+  undoKind: "restore_backup" | "reverse_action" | "none";
+  needsRestart: boolean;
+  requirements: { framework: string; id: string }[];
+  applyBlocked: string;
+  requiresTyped: boolean;
+  requiresStepUp: boolean;
+  requiresApproval: boolean;
+  canUndo: boolean;
+  outcome: { act: string; result?: string; before?: string; after?: string; changedAt?: string; reason?: string } | null;
+  failReason: string;
+  decline: { kind: "accepted_risk" | "deferred"; reason: string; expiresAt: string | null } | null;
+  applyJobId: string | null;
+  undoJobId: string | null;
+  requestedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FixAgreementRecord {
+  id: string;
+  act: "apply" | "undo" | "approve";
+  userId: string | null;
+  at: string;
+  warningId: string;
+  warningSha256: string;
+  controlVersion: number;
+  typedText: string | null;
+  stepUp: boolean;
+  preconditions: string[];
+}
+
+export interface FixItemDetail extends FixItem {
+  agreements: FixAgreementRecord[];
+}
+
+export interface FixSettings {
+  requireApproval: FixTier[];
+}
+
+export interface DeviceComplianceResult {
+  controlId: string;
+  controlVersion: number;
+  title: string;
+  state: string;
+  word: "meets" | "does not meet" | "cannot tell";
+  checkedAt: string;
+  scanId: string;
+}
+
+// The CMMC assessment workspace (ADR-0078, slice C5).
+export type AssessmentState = "draft" | "in_review" | "approved" | "archived";
+export type Determination = "met" | "not_met" | "not_applicable" | "not_assessed";
+
+export interface Assessment {
+  id: string;
+  organizationId: string;
+  framework: string;
+  frameworkVersion: string;
+  title: string;
+  assessor: string;
+  state: AssessmentState;
+  approvedAt: string | null;
+  supersedes: string | null;
+  scanId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  frozen: boolean;
+}
+
+export interface ScoreRange {
+  low: number;
+  high: number;
+  number: number | null;
+  notMet: number;
+  unassessed: number;
+  met: number;
+  sspMissing: boolean;
+  l1Met: number;
+  l1Of: number;
+}
+
+export interface GateSide {
+  score: number;
+  scoreOk: boolean;
+  blockers: { reqId: string; reason: string }[];
+  within: boolean;
+}
+
+export interface Gate {
+  minScore: number;
+  low: GateSide;
+  high: GateSide;
+  overdue: string[];
+  outcome: "within" | "possible" | "outside";
+}
+
+export interface AssessmentDetail extends Assessment {
+  score: ScoreRange;
+  gate: Gate;
+  counts: Record<string, number>;
+  disclaimer: string;
+  note: string;
+}
+
+export interface ScopeItem {
+  id: string;
+  deviceId: string | null;
+  groupId: string | null;
+  name: string;
+  kind: "computer" | "group";
+  category: string;
+  reason: string;
+}
+
+export interface ScopeState {
+  items: ScopeItem[];
+  unlisted: number;
+}
+
+export interface RequirementRow {
+  reqId: string;
+  nistId: string;
+  title: string;
+  family: string;
+  class: string;
+  weight: number;
+  status: Determination;
+  origin: string;
+  partial: boolean;
+  hasPartial: boolean;
+  responsibility: "customer" | "msp" | "inherited" | "shared";
+  ownerUser: string | null;
+  nextReview: string | null;
+  statement: string;
+  objectives: number;
+  objectivesMet: number;
+  evidence: number;
+}
+
+export interface ObjectiveView {
+  id: string;
+  text: string;
+  methods: string[];
+  controls: string[];
+  whole: boolean;
+  determination: Determination;
+  source: string;
+  method: string;
+  note: string;
+  decidedAt: string | null;
+  expired: boolean;
+}
+
+export interface AttestationView {
+  id: string;
+  objectives: string[];
+  statement: string;
+  signer: string;
+  signedAt: string;
+  expiresAt: string;
+  expired: boolean;
+}
+
+export interface EvidenceView {
+  id: string;
+  kind: string;
+  title: string;
+  mediaType: string;
+  fileName: string;
+  size: number | null;
+  url: string;
+  sha256: string;
+  collectedAt: string;
+  collector: string | null;
+  expiresAt: string | null;
+  supersededBy: string | null;
+  expired: boolean;
+}
+
+export interface RequirementDetail extends RequirementRow {
+  text: string;
+  objectiveList: ObjectiveView[];
+  attestations: AttestationView[];
+  evidenceList: EvidenceView[];
+}
+
+export interface PoamMilestone {
+  id: string;
+  title: string;
+  due: string | null;
+  status: "open" | "done";
+  done: boolean;
+}
+
+export interface PoamItem {
+  id: string;
+  reqId: string;
+  nistId: string;
+  title: string;
+  weakness: string;
+  points: number;
+  eligible: boolean;
+  eligibilityReason: string;
+  status: "draft" | "open" | "in_progress" | "closed" | "accepted";
+  openedOn: string;
+  closesBy: string;
+  overdue: boolean;
+  resources: string;
+  scheduledCompletion: string | null;
+  milestones: PoamMilestone[];
+  requirementStatus: Determination;
+}
+
+export interface PoamBoard {
+  items: PoamItem[];
+  note: string;
+}
+
+export interface SspSection {
+  position: number;
+  sectionId: string;
+  heading: string;
+  body: string;
+  generated: boolean;
+  hint: string;
+}
+
+export interface SspDocument {
+  id: string | null;
+  kind: string;
+  templateId: string;
+  title: string;
+  version: number;
+  sections: SspSection[];
+  exists: boolean;
+}
+
+export interface RefreshResult {
+  scanId: string | null;
+  updated: number;
+  keptStated: number;
+  inScope: number;
+  notes: string[];
+}
+
+// Notification channels, notices and the delivery log (ADR-0053, slice 3).
+export type NotificationKind = "email" | "webhook";
+export type NotificationState = "sending" | "failing" | "waiting_for_approval" | "off";
+
+export interface NotificationApproval {
+  state: "requested" | "approved";
+  host: string;
+  port: number;
+  proposed: string[];
+  prefixes: string[];
+  requestedAt: string;
+  approvedAt?: string;
+}
+
+export interface NotificationChannel {
+  id: string;
+  organizationId: string | null;
+  platform: boolean;
+  /** A platform channel seen by an organization it is shared with: its name and kind only. */
+  shared: boolean;
+  kind: NotificationKind;
+  name: string;
+  enabled: boolean;
+  state?: NotificationState;
+  recipients?: string[];
+  host?: string;
+  port?: number;
+  hasAuthority?: boolean;
+  legacyHeaders?: boolean;
+  lastError?: string;
+  failingSince?: string;
+  lastSuccessAt?: string;
+  lastAttemptAt?: string;
+  pending: number;
+  approval?: NotificationApproval;
+  sharedWith?: { organizationId: string; sharedAt: string }[];
+}
+
+export interface NotificationChannelInput {
+  organizationId?: string | null;
+  kind?: NotificationKind;
+  name?: string;
+  enabled?: boolean;
+  recipients?: string[];
+  url?: string;
+  trustedAuthority?: string;
+}
+
+export interface NotificationTestResult {
+  deliveryId: string;
+  status: "pending" | "sent" | "failed" | "dropped";
+  message: string;
+}
+
+export interface ChannelSecrets {
+  url: string;
+  secret: string;
+}
+
+export interface NotificationQuota {
+  channels: number;
+  rules: number;
+  testsPerHour: number;
+  messagesPerHour: number;
+}
+
+export interface PlatformNotice {
+  id: string;
+  organizationId: string | null;
+  kind: string;
+  subject: string;
+  title: string;
+  detail: string;
+  openedAt: string;
+  acknowledgedAt?: string;
+  resolvedAt?: string;
+}
+
+export interface DeliveryLogRow {
+  id: string;
+  channelId: string | null;
+  kind: string;
+  event: string;
+  status: "pending" | "sent" | "failed" | "dropped";
+  attempts: number;
+  queuedAt: string;
+  endedAt?: string;
+  nextAttemptAt?: string;
+  lastError?: string;
+  mailReply?: string;
+  recipients: { recipient: string; status: string; error?: string; sentAt?: string }[];
+}
+
+/** One name's certificate, as the Certificates page shows it (ADR-0055). It carries no key. */
+export interface TlsNameStatus {
+  name: string;
+  role?: string;
+  state: "valid" | "renewing" | "waiting_dns" | "failing" | "expired" | "pending";
+  imported: boolean;
+  serial?: string;
+  issuer?: string;
+  notBefore?: string;
+  notAfter?: string;
+  renewalDue?: string;
+  ariStart?: string;
+  ariEnd?: string;
+  ariExplanation?: string;
+  nextAttemptAt?: string;
+  failingSince?: string;
+  waitingDnsSince?: string;
+  lastError?: string;
+  failures: number;
+  alert: "none" | "warning" | "critical";
+  alertReason?: string;
+  retryRefusedUntil?: string;
+  servedSerial?: string;
+  pendingSerial?: string;
+  pendingReadyAt?: string;
+}
+
+export interface TlsStatus {
+  directory: string;
+  email: string;
+  account: boolean;
+  held: boolean;
+  names: TlsNameStatus[];
+  warnings: string[];
+  now: string;
+}
+
+export interface TlsOverview {
+  mode: string;
+  managed: boolean;
+  status?: TlsStatus;
+  /** DNS names whose certificate source can be moved (5b2). */
+  names?: string[];
+  canAcme?: boolean;
+}
+
+/** ADR-0055, slice 5b2: where a DNS name's certificate comes from, and a move between sources. */
+export type TlsSource = "env" | "acme" | "authority";
+
+export type TlsAddedNameState = "pending" | "trusted" | "untrusted";
+
+/** One name checked before it is added (ADR-0055, 5b3). */
+export interface TlsNameCheck {
+  name: string;
+  addresses: string[];
+  points: boolean;
+  error?: string;
+}
+
+/** The name pair added to an IP install (ADR-0055, 5b3). */
+export interface TlsAddedName {
+  console: string;
+  mesh: string;
+  state: TlsAddedNameState;
+  addedAt: string;
+  trustedAt?: string;
+  held: Record<string, boolean>;
+  reachable: boolean;
+  lastFetchAt?: string;
+  lastFetchOkAt?: string;
+  lastFetchError?: string;
+  lastBrowserOkAt?: string;
+  agentsAsked: number;
+  agentsPassed: number;
+}
+
+export interface TlsSourceName {
+  name: string;
+  source: TlsSource;
+  moveTarget?: TlsSource;
+  moveStartedAt?: string;
+  moveNotes: string[];
+}
+
+export interface TlsMoveDevice {
+  deviceId: string;
+  hostname: string;
+  lastSeen?: string;
+  /** "stale" does not block; "outside_scope" blocks. */
+  state: "passed" | "failed" | "pending" | "stale" | "outside_scope";
+  error?: string;
+  scopes: string[];
+}
+
+export interface TlsMoveProgress {
+  name: string;
+  source: TlsSource;
+  target: TlsSource;
+  startedAt: string;
+  notes: string[];
+  devices: TlsMoveDevice[];
+  waiting: number;
+  swapDelaySeconds: number;
+}
+
+export interface TlsCheck {
+  id: string;
+  title: string;
+  status: "ok" | "warn" | "fail";
+  detail: string;
+  fix?: string;
+}
+
+/** A dimension of a notification rule whose values are rows: organizations, sites or device groups (ADR-0053). */
+export interface RuleListFilter {
+  mode: "any" | "list";
+  ids: string[];
+}
+
+/** A dimension whose values are words: kinds of device, severities, conditions, disk-health checks. */
+export interface RuleValueFilter {
+  mode: "any" | "list";
+  values: string[];
+}
+
+export interface NotificationRule {
+  id: string;
+  organizationId: string | null;
+  platform: boolean;
+  source: "alerts" | "notices";
+  name: string;
+  enabled: boolean;
+  organizations: RuleListFilter;
+  sites: RuleListFilter;
+  groups: RuleListFilter;
+  deviceKinds: RuleValueFilter;
+  severities: RuleValueFilter;
+  conditions: RuleValueFilter;
+  checks: RuleValueFilter;
+  waitMinutes: number;
+  onResolve: boolean;
+  onAcknowledge: boolean;
+  reminderHours: number;
+  ignoreWindows: boolean;
+  groupOutages: boolean;
+  channelIds: string[];
+  /** A list emptied by deletions: the rule stays in list mode and matches nothing. */
+  matchesNothing: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NotificationRuleInput = Omit<NotificationRule, "id" | "platform" | "matchesNothing" | "createdAt" | "updatedAt">;
+
+export interface MaintenanceWindow {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  siteName?: string;
+  name: string;
+  kind: "weekly" | "once";
+  /** 0 Sunday to 6 Saturday; a window across midnight belongs to the day it starts. */
+  days: number[];
+  /** A weekly window's start, "15:04", in the site's time zone. */
+  start?: string;
+  /** A one-off window's start, "2006-01-02T15:04", as the site's clock reads it. */
+  startsAt?: string;
+  lengthMinutes: number;
+  enabled: boolean;
+  /** What the window is for: it holds notifications, allows scheduled tasks, or both. */
+  purpose: WindowPurpose;
+  active: boolean;
+  createdAt: string;
+  canEdit: boolean;
+}
+
+export type WindowPurpose = "notifications" | "tasks" | "both";
+
+export type MaintenanceWindowInput = Pick<MaintenanceWindow, "name" | "kind" | "days" | "lengthMinutes" | "enabled" | "purpose"> & { start?: string; startsAt?: string };
+
+export interface FleetSilence {
+  id: string;
+  startedAt: string;
+  counted: number;
+}
+
+export interface QuarantinedRow {
+  id: number;
+  subjectType: string;
+  subjectId: string;
+  event: string;
+  error: string;
+  failedRuns: number;
+  createdAt: string;
+  held: number;
+}
+
+// The registry editor (ADR-0067, slice 1).
+
+/** A read the server accepted: the run to follow, and the key as the server read it. */
+export interface RegistryRun {
+  jobId: string;
+  runId: string;
+  op: RegistryOp;
+  hive: RegistryHive;
+  view: RegistryView;
+  path: string[];
+  expiresAt: string;
+}
+
+export type RegistryOp = "list" | "value" | "search" | "export";
+export type RegistryHive = "HKLM" | "HKU" | "HKCR" | "HKCC";
+export type RegistryView = "64" | "32";
+
+/** What a read asks for. Either `text` (the address bar) or `hive` and `path`. */
+export interface RegistryQuery {
+  op: RegistryOp;
+  view: RegistryView;
+  hive?: RegistryHive;
+  path?: string[];
+  text?: string;
+  valueName?: string;
+  cursor?: { subkey?: string; value?: string };
+  term?: string;
+  depth?: number;
+}
+
+/** reported: read; unavailable: Windows denied access; refused: EasyRMM's rule; not_found; unknown: no answer, with why. */
+export type RegistryState = "reported" | "unavailable" | "not_found" | "refused" | "unknown";
+
+export interface RegistryKeyInfo {
+  kernel: string;
+  subkeys: number;
+  values: number;
+  lastWrite?: string;
+  readAt: string;
+  link?: string;
+}
+
+export interface RegistrySubkey {
+  name: string;
+  rawName?: string;
+  /** -1 when the agent ran out of time before it opened the key. */
+  subkeys: number;
+  values: number;
+  lastWrite?: string;
+  state?: "" | "link" | "denied" | "refused";
+  target?: string;
+  rule?: string;
+  label?: string;
+}
+
+export interface RegistryValue {
+  name: string;
+  rawName?: string;
+  /** The registry's type number. */
+  type: number;
+  size: number;
+  masked?: boolean;
+  noData?: boolean;
+  denied?: boolean;
+  text?: string;
+  items?: string[];
+  number?: number;
+  decimal?: string;
+  base64?: string;
+  raw?: string;
+  display?: string;
+  odd?: boolean;
+  cut?: boolean;
+}
+
+export interface RegistryMatch {
+  kind: "key" | "valueName" | "data" | "link";
+  path: string[];
+  name?: string;
+  type?: number;
+}
+
+export interface RegistryEnd {
+  complete: boolean;
+  stoppedBy?: "depth" | "matches" | "keys" | "time" | "size" | "exportKeys";
+  firstUnvisited?: string[];
+  visited?: number;
+  matches?: number;
+  moreSubkeys?: boolean;
+  moreValues?: boolean;
+  nextSubkey?: string;
+  nextValue?: string;
+  elapsedMs: number;
+}
+
+export interface RegistryResult {
+  state: RegistryState;
+  reason?: string;
+  complete: boolean;
+  kind: string;
+  runStatus: string;
+  op?: RegistryOp;
+  hive?: RegistryHive;
+  view?: RegistryView;
+  path?: string[];
+  readAt?: string;
+  agentVersion?: string;
+  rules?: number;
+  key?: RegistryKeyInfo;
+  subkeys?: RegistrySubkey[];
+  values?: RegistryValue[];
+  matches?: RegistryMatch[];
+  end?: RegistryEnd;
+  refused?: { path: string[]; rule: string; kernel?: string }[];
+  exportKeys?: number;
+  exportValues?: number;
+}
+
+// The event viewer (ADR-0068, slice 1).
+
+export type EventlogOp = "channels" | "query" | "event" | "provider";
+
+export interface EventlogIdRange {
+  from: number;
+  /** 0 or absent for a single ID. */
+  to?: number;
+}
+
+/** What the console asks for; the server builds the query from these typed filters. */
+export interface EventlogRequest {
+  op: EventlogOp;
+  channels?: string[];
+  levels?: number[];
+  ids?: EventlogIdRange[];
+  excludeIds?: EventlogIdRange[];
+  providers?: string[];
+  tasks?: number[];
+  /** A keyword mask, decimal. */
+  keywords?: string;
+  time?: { last?: "1h" | "12h" | "24h" | "7d" | "30d"; from?: string; to?: string };
+  text?: string;
+  record?: number;
+  provider?: string;
+  /** The person's choice to see the Security log or command lines and scripts. */
+  sensitive?: boolean;
+  /** The next page of that run's query: the server holds the filters and the cursor. */
+  previousRunId?: string;
+}
+
+export interface EventlogRun {
+  jobId: string;
+  runId: string;
+  op: EventlogOp;
+  sensitive: boolean;
+  expiresAt: string;
+}
+
+export type EventlogState = "reported" | "unavailable" | "not_found" | "refused" | "unknown";
+
+export interface EventlogChannel {
+  name: string;
+  type: "admin" | "operational" | "analytic" | "debug";
+  enabled: boolean;
+  classic?: boolean;
+  maxSize?: number;
+  retention?: boolean;
+  autoBackup?: boolean;
+  count?: number;
+  size?: number;
+  oldest?: string;
+  full?: boolean;
+  state?: "denied";
+}
+
+export interface EventlogDatum {
+  name?: string;
+  path?: string;
+  value: string;
+  hidden?: boolean;
+  cut?: boolean;
+}
+
+export interface EventlogEvent {
+  log: string;
+  channel: string;
+  record: number;
+  provider: string;
+  providerGuid?: string;
+  id: number;
+  qualifiers?: number;
+  version: number;
+  level: number;
+  levelName?: string;
+  task: number;
+  taskName?: string;
+  opcode: number;
+  opcodeName?: string;
+  keywords: string;
+  keywordNames?: string[];
+  /** Exactly as recorded, UTC. */
+  time: string;
+  /** The computer's offset from UTC at that instant, in seconds. */
+  offset?: number;
+  computer: string;
+  userSid?: string;
+  user?: string;
+  pid?: number;
+  tid?: number;
+  data?: EventlogDatum[];
+  dataDropped?: number;
+  message?: string;
+  messageNote?: string;
+  messageHidden?: boolean;
+  messageCut?: boolean;
+  hidden?: string[];
+  xml: string;
+  tooLarge?: boolean;
+}
+
+export interface EventlogChannelCursor {
+  channel: string;
+  record: number;
+  created?: string;
+  oldest?: number;
+  done?: boolean;
+}
+
+export interface EventlogPos {
+  channel: string;
+  state: "ok" | "not_found" | "denied" | "unavailable";
+  reason?: string;
+  created?: string;
+  oldest?: number;
+  oldestAt?: string;
+  ascending?: boolean;
+  cleared?: boolean;
+  overwritten?: boolean;
+}
+
+export interface EventlogEnd {
+  complete: boolean;
+  returned: number;
+  read: number;
+  stoppedBy: "end" | "page" | "bytes" | "read" | "time" | "cancel";
+  searchedBack?: string;
+  hiddenEvents?: number;
+  unreadable?: number;
+  redacted?: number;
+  dropped?: number;
+  cursor?: { channels: EventlogChannelCursor[] };
+  clock?: string;
+}
+
+export interface EventlogResult {
+  state: EventlogState;
+  reason?: string;
+  complete: boolean;
+  kind: string;
+  runStatus: string;
+  op?: EventlogOp;
+  sensitive: boolean;
+  readAt?: string;
+  agentVersion?: string;
+  rules?: number;
+  /** The computer's clock when it ran. */
+  clock?: string;
+  arch?: string;
+  crash?: { value: number; set: boolean };
+  channels?: EventlogChannel[];
+  pos?: EventlogPos[];
+  provider?: { name: string; guid?: string };
+  events?: EventlogEvent[];
+  end?: EventlogEnd;
+  errors?: { code: string; channel?: string; message: string }[];
+}
+
+/** One chain's verification on a device (ADR-0055, slice 5b1). */
+export interface TlsTrustCheck {
+  /** Whose trust was checked: the EasyRMM agent's own, or the EasyPatch agent's (checked by the EasyRMM agent). */
+  scope: "agent" | "easypatch";
+  host: string;
+  purpose: "served" | "fallback" | "target";
+  state: "pending" | "passed" | "failed";
+  error?: string;
+  /** A Linux device's EasyPatch result: the EasyRMM agent checked it against the system's bundle, which the EasyPatch agent may read differently. */
+  standIn?: boolean;
+  requestedAt: string;
+  checkedAt?: string;
+}
+
+/** What a device's agent trusts, as the server learned it by asking the agent to verify chains. */
+export interface TlsTrust {
+  capable: boolean;
+  origin?: string;
+  trusts?: "system" | "ca-file" | "system+ca-file";
+  widened: boolean;
+  reportedAt?: string;
+  refused?: string;
+  checks: TlsTrustCheck[];
+  unprotected: boolean;
+  reinstall?: { reason: string; fix: string };
+  canTerminal: boolean;
+  platform: string;
+  siteId: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scheduled tasks (feature 11)
+// ---------------------------------------------------------------------------------------------
+
+export type ScheduleKind = "once" | "daily" | "weekly" | "monthly" | "interval";
+export type ScheduledTaskState = "active" | "paused" | "canceled" | "completed";
+export type MissedRunRule = "skip" | "run_asap";
+export type ScheduledRunState = "pending" | "running" | "succeeded" | "failed" | "skipped";
+
+export interface TaskSchedule {
+  kind: ScheduleKind;
+  /** A one-time schedule's day, year-month-day. */
+  date?: string;
+  /** Hours and minutes, 15:04, in the zone of the site or organization. */
+  at?: string;
+  /** Weekly: 0 (Sunday) to 6. */
+  days?: number[];
+  dayOfMonth?: number;
+  everyMinutes?: number;
+}
+
+/** What a scheduled task does: run a library script, or one of EasyRMM's own actions. */
+export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service";
+
+export interface TaskStep {
+  /** A software step's action. */
+  software?: { action: "install" | "upgrade" | "uninstall"; manager: "winget" | "chocolatey" | "system"; package: string; version?: string };
+  /** A service step's action: service_start, service_stop or service_restart. */
+  action?: "service_start" | "service_stop" | "service_restart";
+  service?: string;
+  /** Restart and shutdown: limit to one platform (empty is both). A service step needs one. */
+  platform?: "windows" | "linux" | "";
+}
+
+export interface ScheduledTask {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string | null;
+  siteName: string;
+  name: string;
+  schedule: TaskSchedule;
+  stepKind: TaskStepKind;
+  step: TaskStep;
+  /** Null unless the step is a script. */
+  scriptId: string | null;
+  scriptName: string;
+  scriptSha256: string;
+  /** The library's script is no longer the pinned one; runs fail until the task is saved with the new one. */
+  scriptChanged: boolean;
+  scriptArgs: string[];
+  targets: { deviceIds: string[] };
+  timezone: string;
+  missedRunRule: MissedRunRule;
+  waitHours: number;
+  /** The maintenance window the task is held to: it fires only while that window is open. */
+  windowId: string | null;
+  windowName: string;
+  /** A site's devices start spread over this many minutes; 0 starts them together. */
+  staggerMinutes: number;
+  /** Offline devices get no job. */
+  onlyIfOnline: boolean;
+  ownerId: string;
+  ownerEmail: string;
+  state: ScheduledTaskState;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  canEdit: boolean;
+}
+
+export interface ScheduledTaskInput {
+  name: string;
+  organizationId: string;
+  siteId: string | null;
+  stepKind?: TaskStepKind;
+  step?: TaskStep;
+  scriptId?: string;
+  scriptArgs: string[];
+  deviceIds: string[];
+  schedule: TaskSchedule;
+  missedRunRule: MissedRunRule;
+  waitHours: number;
+  windowId?: string | null;
+  staggerMinutes?: number;
+  onlyIfOnline?: boolean;
+}
+
+export interface ScheduledTaskRun {
+  id: string;
+  taskId: string;
+  occurrenceKey: string;
+  scheduledFor: string;
+  state: ScheduledRunState;
+  detail: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  jobIds: string[];
+}
+
+/** One event the log collector gathered from a device (ADR-0060). */
+export interface CollectedLogEvent {
+  time: string;
+  /** For example "windows.security", "linux.journal", "linux.auth". */
+  source: string;
+  level: "debug" | "info" | "warn" | "error";
+  id?: string;
+  message: string;
+  fields?: Record<string, string>;
+  /** Command lines and script text: sent only to holders of log.view_sensitive. */
+  sensitive?: Record<string, string>;
+}
+
+/** A read of a device's collected events, newest first. */
+export interface CollectedLogPage {
+  items: CollectedLogEvent[];
+  /** Older events exist in the range; `next` continues from there (pass it as `until`). */
+  more: boolean;
+  next?: string;
+  /** The read stopped before covering the range; narrow it. */
+  truncated: boolean;
+  canSeeSensitive: boolean;
+  sources: string[];
+}
+
+/** What a device logged in one hour, by source and level. */
+export interface CollectedLogBucket {
+  hour: string;
+  source: string;
+  level: string;
+  events: number;
+  bytes: number;
+}
+
+export interface CollectedLogTimeline {
+  since: string;
+  until: string;
+  buckets: CollectedLogBucket[];
+}
+
+// Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.
+export type AgentSettingScope = "platform" | "organization" | "site" | "device";
+
+export interface AgentSettingSource {
+  scope: AgentSettingScope;
+  id?: string;
+  name?: string;
+}
+
+export interface AgentSettingEntry {
+  key: string;
+  title: string;
+  description: string;
+  type: "integer";
+  min: number;
+  max: number;
+  default: number;
+  /** The value set at this scope; null when it inherits. */
+  set: { value: number; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
+  inherited: { value: number; from: AgentSettingSource | null };
+  enforcedBy: AgentSettingSource | null;
+  effective: { value: number; from: AgentSettingSource | null; raised: boolean };
+  canWrite: boolean;
+  canEnforce: boolean;
+  permission: string;
+}
+
+/** Where a device's settings document stands; "none" is a device that takes settings and has had nothing issued. */
+export type AgentDocumentState = "applied" | "waiting" | "pending" | "not_applied" | "unsupported" | "none";
+
+export interface AgentSettingsDocument {
+  state: AgentDocumentState;
+  version: number;
+  appliedVersion: number;
+  issuedAt: string | null;
+  appliedAt: string | null;
+  notAppliedHeartbeats: number;
+  problems: Record<string, string>;
+}
+
+export interface AgentSettingsListing {
+  scope: AgentSettingScope;
+  id?: string;
+  name?: string;
+  limits: { minHeartbeatSeconds: number };
+  items: AgentSettingEntry[];
+  device?: { heartbeatSeconds: number; onlineUntil: string | null };
+  document?: AgentSettingsDocument;
+}
+
+export interface AgentSettingsProblemDevice {
+  id: string;
+  name: string;
+  organizationId: string;
+  organizationName: string;
+  agentVersion: string;
+  notAppliedHeartbeats: number;
+}
+
+export interface AgentSettingsProblems {
+  unsupported: AgentSettingsProblemDevice[];
+  notApplied: AgentSettingsProblemDevice[];
+}
+
+/** ADR-0052: the host updater's status, as the Deployment page shows it (GET /updater/status). */
+export interface UpdaterAttempt {
+  id: string;
+  action: "upgrade" | "rollback";
+  by: string;
+  from?: string;
+  to?: string;
+  step: string;
+  result: "running" | "succeeded" | "failed" | string;
+  reason?: string;
+  started: string;
+  ended?: string;
+}
+
+export interface UpdaterStatus {
+  installed: boolean;
+  /** The hold file exists: the server answers its health check and nothing else. */
+  held: boolean;
+  /** This server's own version. */
+  version: string;
+  /** The console can ask the updater for an upgrade or a rollback. */
+  requestsEnabled: boolean;
+  running?: string;
+  previous?: string;
+  channel?: string;
+  attempt?: UpdaterAttempt;
+  rollback?: { to: string; since: string; until: string };
+  needsRoom?: { version: string; short: number; path: string };
+  cutShort?: { version: string; times: number; last: string };
+  updated?: string;
+}
+
+// WinRM module (winrm.status, winrm.enable, winrm.disable)
+
+export interface WinrmServiceInfo {
+  state: string;
+  startType: string;
+}
+
+export interface WinrmListener {
+  address: string;
+  transport: string;
+  port: number;
+  hostname: string;
+  enabled: boolean;
+  certThumbprint: string;
+}
+
+export interface WinrmFirewallRule {
+  name: string;
+  enabled: boolean;
+  direction: string;
+  action: string;
+  port: string;
+  profile: string;
+}
+
+export interface WinrmStatus {
+  service: WinrmServiceInfo;
+  listeners: WinrmListener[];
+  auth: Record<string, boolean>;
+  config: Record<string, unknown>;
+  firewall: WinrmFirewallRule[];
+}
+
+export interface WinrmEnableResult {
+  summary: string;
+  transport: string;
+  port: number;
+  steps: string[];
+}
+
+export interface WinrmDisableResult {
+  summary: string;
+  steps: string[];
+}
+
+// Windows Firewall module (ADR-0089): windows_firewall.* actions, templates and drift
+
+export interface FirewallProfile {
+  name: string;
+  enabled: boolean;
+  defaultInboundAction: string;
+  defaultOutboundAction: string;
+  logAllowed: boolean;
+  logBlocked: boolean;
+  logFileName: string;
+  logMaxSizeKb: number;
+}
+
+export interface FirewallStatus {
+  profiles: FirewallProfile[];
+  rules: { total: number; enabled: number; inbound: number; outbound: number };
+}
+
+export interface FirewallRule {
+  name: string;
+  displayName: string;
+  description: string;
+  group: string;
+  direction: string;
+  action: string;
+  enabled: boolean;
+  /** Comma-separated profiles, or "Any". */
+  profile: string;
+  protocol: string;
+  localPort: string;
+  remotePort: string;
+  program: string;
+  remoteAddress: string;
+}
+
+export interface FirewallRules {
+  total: number;
+  returned: number;
+  truncated: boolean;
+  rules: FirewallRule[];
+}
+
+export interface FirewallTemplate {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  preset: string;
+  profiles: Record<string, { enabled?: boolean; defaultInboundAction?: string; defaultOutboundAction?: string }>;
+  rules: { ensure: "present" | "absent"; displayName: string; direction?: string; action?: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FirewallFinding {
+  kind: "missing" | "mismatch" | "forbidden" | "profile";
+  subject: string;
+  detail: string;
+}
+
+export interface FirewallDrift {
+  deviceId: string;
+  templateId: string | null;
+  templateName: string;
+  status: "compliant" | "drifted" | "unchecked";
+  incomplete: boolean;
+  findings: FirewallFinding[];
+  checkedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inventory history (what changed when)
+// ---------------------------------------------------------------------------------------------
+
+export type InventoryChangeCategory = "hardware" | "software" | "os" | "network";
+
+/** One field that changed in a device's inventory; oldValue is null when it was added, newValue when it was removed. */
+export interface InventoryChange {
+  at: string;
+  category: InventoryChangeCategory;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Patching bulk operations
+// ---------------------------------------------------------------------------------------------
+
+/** What a bulk update action or bulk tag change did, one entry per update or device. */
+export interface PatchBulkOutcome {
+  succeeded: number;
+  failed: number;
+  results: { id: string; ok: boolean; message?: string }[];
+}
+
+/** The filters a scheduled report runs with; the organization and site are the schedule's. */
+export interface ScheduledReportParams {
+  platform?: string;
+  q?: string;
+  days?: number;
+  offlineDays?: number;
+  diskPercent?: number;
+  severity?: string;
+  compliance?: string;
+  posture?: string;
+}
+
+/** A report mailed on a schedule; it runs with the permissions of the user who saved it. */
+export interface ScheduledReport {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string | null;
+  siteName: string;
+  name: string;
+  reportName: ReportName;
+  params: ScheduledReportParams;
+  schedule: TaskSchedule;
+  timezone: string;
+  recipients: string[];
+  format: "csv" | "html";
+  enabled: boolean;
+  createdByEmail: string;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: "" | "sent" | "failed";
+  lastDetail: string;
+}
+
+export interface ScheduledReportInput {
+  organizationId: string;
+  siteId: string | null;
+  name: string;
+  reportName: ReportName;
+  params: ScheduledReportParams;
+  schedule: TaskSchedule;
+  recipients: string[];
+  format: "csv" | "html";
+  enabled: boolean;
+}
+
+/**
+ * Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux, or an
+ * installer uploaded to the server (ADR-0092).
+ */
+export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private";
+
+/** The kind of installer a private package is. */
+export type InstallerType = "msi" | "exe" | "deb" | "rpm";
+
+/** A package in an organization's software catalog. */
+export interface CatalogEntry {
+  id: string;
+  organizationId: string;
+  name: string;
+  identifier: string;
+  source: SoftwareSource;
+  versionConstraint: string;
+  /** Notes for technicians; policy runs never execute them. */
+  installCommand: string;
+  uninstallCommand: string;
+  notes: string;
+  enabled: boolean;
+  /** A private package's file: its size in bytes, SHA-256 and installer type. */
+  fileSize?: number;
+  sha256?: string;
+  installerType?: InstallerType;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The metadata sent with a private package's file (POST /software/packages). */
+export interface PackageUploadMeta {
+  organizationId: string;
+  name: string;
+  identifier: string;
+  version: string;
+  notes: string;
+  /** The file's SHA-256 as the uploader knows it; the server refuses a file that does not match. */
+  sha256: string;
+}
+
+export interface CatalogEntryInput {
+  organizationId: string;
+  name: string;
+  identifier: string;
+  source: SoftwareSource;
+  versionConstraint: string;
+  installCommand: string;
+  uninstallCommand: string;
+  notes: string;
+  enabled: boolean;
+}
+
+export type SoftwarePolicyScope = "org" | "site" | "group";
+export type SoftwarePolicyAction = "install" | "remove" | "update";
+
+/** A rule that installs, updates or removes a catalog entry on the devices of a scope. */
+export interface SoftwarePolicy {
+  id: string;
+  organizationId: string;
+  catalogEntryId: string;
+  entryName: string;
+  identifier: string;
+  source: SoftwareSource;
+  entryEnabled: boolean;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  siteName: string;
+  groupId: string | null;
+  groupName: string;
+  action: SoftwarePolicyAction;
+  enabled: boolean;
+  lastAppliedAt: string | null;
+  lastAppliedDevices: number | null;
+}
+
+export interface SoftwarePolicyInput {
+  catalogEntryId: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  groupId: string | null;
+  action: SoftwarePolicyAction;
+  enabled: boolean;
+}
+
+export interface SoftwareApplyResult {
+  devices: number;
+  compliant: number;
+  jobs: { jobId: string; action: string; devices: number }[];
+}
+
+/** How one policy stands for one device. */
+export interface DeviceSoftwarePolicy {
+  policyId: string;
+  entryName: string;
+  identifier: string;
+  source: SoftwareSource;
+  scope: SoftwarePolicyScope;
+  action: SoftwarePolicyAction;
+  status: "compliant" | "pending" | "unknown" | "disabled";
+  lastAppliedAt: string | null;
+}
+
+// Linux firewall management (ADR-0090).
+
+export type LinuxFirewallBackend = "nftables" | "iptables" | "ufw" | "firewalld";
+
+export interface LinuxFirewallRule {
+  action: "allow" | "deny" | "reject";
+  direction: "in" | "out";
+  protocol: "tcp" | "udp" | "any";
+  port?: string;
+  address?: string;
+  zone?: string;
+  comment?: string;
+}
+
+export interface LinuxFirewallTemplate {
+  id: string;
+  organizationId: string;
+  name: string;
+  backend: LinuxFirewallBackend;
+  rules: LinuxFirewallRule[];
+  createdAt: string;
+}
+
+export interface LinuxFirewallDriftItem {
+  index: number;
+  present: boolean;
+  error?: string;
+}
+
+export interface LinuxFirewallDrift {
+  status: "in_sync" | "drifted";
+  missing: number;
+  items: LinuxFirewallDriftItem[];
+  extras: string[];
+  checkedAt: string;
+}
+
+export interface LinuxFirewallState {
+  deviceId: string;
+  known: boolean;
+  backend: LinuxFirewallBackend | "none" | "unknown";
+  layer: string;
+  active: boolean;
+  version: string;
+  persistent: boolean | null;
+  available: string[];
+  checkedAt: string | null;
+  template: LinuxFirewallTemplate | null;
+  drift: LinuxFirewallDrift | null;
+  canChange: boolean;
+}
+
+export interface LinuxFirewallRuleEntry {
+  id: string;
+  section: string;
+  raw: string;
+}
+
+export interface LinuxFirewallRules {
+  deviceId: string;
+  backend: LinuxFirewallState["backend"];
+  rules: LinuxFirewallRuleEntry[];
+  chains: { name: string; table: string; policy: string }[];
+  appProfiles: string[];
+  listedAt: string | null;
 }

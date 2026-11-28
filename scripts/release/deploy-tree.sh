@@ -25,13 +25,14 @@ if [ -e "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
   exit 1
 fi
 
-mkdir -p "$dir/deploy/scripts" "$dir/deploy/updater" "$dir/docker/postgres/init" "$dir/docker/meshcentral" \
-  "$dir/docker/authentik/blueprints" "$dir/docs/deployment" "$dir/docs/operations"
+mkdir -p "$dir/deploy/scripts" "$dir/deploy/updater" "$dir/docker/postgres/init" "$dir/docker/postgres/logs-init" \
+  "$dir/docker/meshcentral" "$dir/docker/authentik/blueprints" "$dir/docs/deployment" "$dir/docs/operations"
 cp "$root/LICENSE.md" "$root/LICENSING.md" "$root/CHANGELOG.md" "$dir/"
 cp "$root/deploy/docker-compose.yml" "$root/deploy/.env.example" "$dir/deploy/"
 cp "$root/deploy/scripts/setup.sh" "$root/deploy/scripts/setup-mail.sh" "$root/deploy/scripts/import-easypatch.sh" "$dir/deploy/scripts/"
 cp "$root/deploy/updater/easyrmm-updater.service" "$root/deploy/updater/easyrmm-updater.timer" "$dir/deploy/updater/"
 cp "$root/docker/postgres/init/"*.sh "$dir/docker/postgres/init/"
+cp "$root/docker/postgres/logs-init/"*.sh "$dir/docker/postgres/logs-init/"
 cp "$root/docker/postgres/easypatch-db-init.sh" "$dir/docker/postgres/"
 cp "$root/docker/meshcentral/start.sh" "$dir/docker/meshcentral/"
 # Authentik, with setup.sh --with-authentik (ADR-0044).
@@ -52,5 +53,5 @@ fi
 find "$dir" -type d -exec chmod 0755 {} +
 find "$dir" -type f -exec chmod 0644 {} +
 chmod 0755 "$dir/deploy/scripts/setup.sh" "$dir/deploy/scripts/import-easypatch.sh" "$dir/docker/postgres/init/"*.sh \
-  "$dir/docker/postgres/easypatch-db-init.sh" "$dir/docker/meshcentral/start.sh" "$dir/docker/postgres/authentik-db-init.sh" \
-  "$dir/docker/authentik/start.sh"
+  "$dir/docker/postgres/logs-init/"*.sh "$dir/docker/postgres/easypatch-db-init.sh" "$dir/docker/meshcentral/start.sh" \
+  "$dir/docker/postgres/authentik-db-init.sh" "$dir/docker/authentik/start.sh"

@@ -328,6 +328,8 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		ends disposition = "ends with a move to another organization"
 		// owned by an organization or site, not by a device: untouched.
 		owned disposition = "owned by an organization or a site, untouched"
+		// follows the device and its org/site are updated by moveOne.
+		updates disposition = "follows the device with its org and site updated"
 		// the patching engine's links: its reconcile follows the device.
 		engine disposition = "follows through the engine's reconcile"
 	)
@@ -335,22 +337,45 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"devices": moves,
 		// follows
 		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows,
-		"device_hardening": follows, "device_hardening_checks": follows, "device_inventory": follows, "device_metric_samples": follows,
+		"device_hardening": follows, "posture_patching": follows, "posture_log_collection": follows, "posture_history": follows, "device_volume_reports": follows, "device_hardening_checks": follows, "hardening_guards": follows, "device_inventory": follows, "device_metric_samples": follows,
 		"device_metrics": follows, "device_removals": follows, "device_software": follows, "enrollment_requests": follows,
 		"retired_agent_nonces": follows,
+		// what the computer's agent trusts (ADR-0055 5b1) is the computer's own fact
+		"device_tls_state": follows, "device_tls_trust": follows,
+		// the job key ring's per-device facts (ADR-0057): what the computer's agent trusts and logged is the computer's own. issued_instructions
+		// keeps what the server signed for a device id (no foreign key, 90 days) and follows it
+		"device_unknown_keys": follows, "issued_instructions": follows, "device_instruction_log": follows, "device_instruction_flags": follows,
+		// Group Policy (ADR-0083): backups and requests are records of the organization whose domain they are; its setting is its own
+		"gpo_backups": stays, "gpo_change_requests": stays, "gpo_org_settings": owned,
 		// recovery (R1-R3): the machine's own state and repair history
-		"agent_conditions": follows, "agent_repairs": ends,
+		"agent_conditions": follows, "agent_repairs": ends, "alert_suppressions": follows,
+		// the keystore (ADR-0081): the volume rows follow within an organization and end with a move out of it
+		"device_encrypted_volumes": ends,
 		// ends
-		"remote_grants": ends, "alerts": ends,
+		"remote_grants": ends, "alerts": ends, "device_rdp_credentials": ends, "recovery_key_escrows": ends, "recovery_key_requests": ends, "keystore_notices": stays, "notices": stays, "alert_incidents": stays, "site_outages": stays,
 		"agent_log_records": ends, "agent_log_days": ends, "agent_log_follow": ends,
 		// a device's verbose setting ends with any move to another site; a
 		// group's is owned by the group.
 		"agent_log_verbose": ends,
+		// settings (ADR-0058): the platform's, an organization's and a site's are owned; a device's own end with a move to another site, like verbose logging
+		"agent_settings": ends,
+		// what the computer's agent reported it understands and applied of its settings (ADR-0058 slice 2) is the computer's own fact
+		"agent_device_state": follows,
+		// expected-offline state from a restart/shutdown job follows the device
+		"device_expected_offline": follows,
+		// the firewall snapshot names an organization's template (ADR-0090)
+		"linux_firewall_snapshots": ends, "linux_firewall_drift": ends, "linux_firewall_templates": owned,
 		// stays
-		"job_runs": stays, "audit_log": stays, "retired_devices": stays, "mail_sends": stays,
+		"job_runs": stays, "registry_masked_values": stays, "winmod_run_results": stays, "defender_events": stays, "compliance_scans": stays, "compliance_scan_jobs": stays, "compliance_results_history": stays, "quick_assist_sessions": stays, "audit_log": stays, "retired_devices": stays, "mail_sends": stays, "compliance_fix_items": stays, "compliance_fix_agreements": stays, "hardening_setting_results": stays,
 		// owned
-		"alert_policies": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned,
-		"role_assignments": owned, "scripts": owned, "site_places": owned, "sites": owned, "easypatch_organizations": owned, "easypatch_sites": owned,
+		// the assessment workspace (ADR-0078 C5): a record of the organization; a scope entry names a computer and stays with the record
+		"compliance_assessments": owned, "compliance_implementations": owned, "compliance_objective_results": owned, "compliance_attestations": owned,
+		"compliance_evidence": owned, "compliance_evidence_links": owned, "compliance_org_keys": owned, "compliance_poam_items": owned, "compliance_poam_milestones": owned,
+		"compliance_documents": owned, "compliance_document_sections": owned, "compliance_score_snapshots": owned, "compliance_scope_assets": stays,
+		"alert_policies": owned, "posture_policies": owned, "windows_module_settings": owned, "windows_module_snapshots": follows, "windows_module_conditions": follows, "ad_domains": owned, "compliance_packs": owned, "keystore_alerts": owned, "notification_channels": owned, "notification_channel_shares": owned, "notification_quotas": owned, "notification_rules": owned, "notification_rule_orgs": owned, "notification_rule_sites": owned, "notification_rule_groups": owned, "site_maintenance_windows": owned, "keystore_org_settings": owned, "compliance_org_packs": owned, "compliance_org_settings": owned, "quick_assist_links": owned, "quick_assist_orgs": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned, "keystore_org_keys": owned, "compliance_fix_settings": owned,
+		"role_assignments": owned, "scripts": owned, "site_places": owned, "sites": owned, "easypatch_organizations": owned, "easypatch_sites": owned, "automations": owned, "automation_runs": stays, "automation_run_batches": stays,
+		// asset record (ADR-0066 slice 2): the hardware follows the device (org/site updated by moveOne); values follow the asset; the age policy is owned
+		"assets": updates, "asset_field_values": updates, "asset_age_policies": owned,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,
@@ -408,6 +433,12 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 					t.Errorf("%s is not keyed by device_id", tbl)
 				}
 			})
+		case updates:
+			t.Run(tbl, func(t *testing.T) {
+				if !hasOrgOrSite {
+					t.Errorf("%s has no organization or site to update", tbl)
+				}
+			})
 		case stays:
 			t.Run(tbl, func(t *testing.T) {
 				if !hasOrgOrSite {
@@ -459,4 +490,47 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 			t.Errorf("the old site's log has %d move-out records", n)
 		}
 	})
+}
+
+// The keystore's rows (ADR-0081): within an organization the volume and escrow
+// rows follow the device to its new site; a move to another organization
+// deletes them, with one audit event to the old organization that counts them.
+func TestMoveDeviceEscrowRows(t *testing.T) {
+	f := newMoveFixture(t)
+	x := f.device(t, "esc-01", f.acme, f.hq, nil)
+	exec(t, f.h, `INSERT INTO keystore_org_keys (organization_id, purpose, version, public_key, wrapped_private, kek_version)
+		VALUES ($1, 'escrow', 1, decode(repeat('01', 32), 'hex'), 'ks1.1.AAAA', 1)`, f.acme)
+	exec(t, f.h, `INSERT INTO device_encrypted_volumes (device_id, volume_id, organization_id, site_id, protectors)
+		VALUES ($1, 'v1', $2, $3, '[{"id":"p1"}]')`, x, f.acme, f.hq)
+	exec(t, f.h, `INSERT INTO recovery_key_escrows (organization_id, site_id, device_id, volume_id, kind, protector_id, org_key_id, enc, ciphertext, fingerprint, state)
+		SELECT $1, $2, $3, 'v1', 'bitlocker', 'p1', id, decode(repeat('00', 32), 'hex'), decode('00', 'hex'), decode(repeat('00', 16), 'hex'), 'verified'
+		FROM keystore_org_keys LIMIT 1`, f.acme, f.hq, x)
+
+	var res struct{ Moved, OtherOrganization int }
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.branch, nil), &res)
+	for _, table := range []string{"device_encrypted_volumes", "recovery_key_escrows"} {
+		if n := f.count(t, `SELECT count(*) FROM `+table+` WHERE device_id = $1 AND site_id = $2`, x, f.branch); n != 1 {
+			t.Errorf("%s did not follow the device to its new site: %d", table, n)
+		}
+	}
+	if f.count(t, `SELECT count(*) FROM audit_log WHERE action = 'recovery_key.destroyed'`) != 0 {
+		t.Error("a move within the organization destroyed records")
+	}
+
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
+	if res.OtherOrganization != 1 {
+		t.Fatalf("result %+v", res)
+	}
+	for _, table := range []string{"device_encrypted_volumes", "recovery_key_escrows"} {
+		if n := f.count(t, `SELECT count(*) FROM `+table+` WHERE device_id = $1`, x); n != 0 {
+			t.Errorf("%s kept %d rows after a move to another organization", table, n)
+		}
+	}
+	if n := f.count(t, `SELECT count(*) FROM audit_log WHERE action = 'recovery_key.destroyed' AND organization_id = $1
+		AND details->>'records' = '1' AND details->>'volumes' = '1'`, f.acme); n != 1 {
+		t.Errorf("the old organization has %d audit events with the counts", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM keystore_org_keys WHERE organization_id = $1`, f.acme); n != 1 {
+		t.Error("the organization's key went with the device")
+	}
 }

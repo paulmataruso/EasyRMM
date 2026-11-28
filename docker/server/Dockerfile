@@ -29,11 +29,21 @@ COPY internal/ internal/
 COPY server/ server/
 COPY --from=web /src/web/dist/ server/internal/webui/dist/
 ARG VERSION=dev
+# The build edition (ADR-0078, section 10): commercial for releases. A commercial image
+# refuses restricted compliance content; the release script runs packlint -edition commercial.
+ARG EDITION=dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-      -ldflags "-s -w -X github.com/paulmataruso/easyrmm/server/internal/app.Version=${VERSION}" \
+      -ldflags "-s -w -X github.com/paulmataruso/easyrmm/server/internal/app.Version=${VERSION} -X github.com/paulmataruso/easyrmm/server/internal/compliance.Edition=${EDITION}" \
       -o /out/easyrmm-server ./server/cmd/easyrmm-server \
  && setcap cap_net_bind_service=+ep /out/easyrmm-server
+# The keystore (ADR-0081) is this image's second program: the compose file runs
+# it as its own container with no network, so it is pulled and verified with
+# the server and needs no image of its own.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+      -ldflags "-s -w -X main.Version=${VERSION}" \
+      -o /out/easyrmm-keystore ./server/cmd/easyrmm-keystore
 
 # --- Agents ------------------------------------------------------------------
 # The EasyRMM agent for every platform the installers support. The server
@@ -48,7 +58,12 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY internal/ internal/
 COPY agent/ agent/
+COPY LICENSE.md ./
+COPY scripts/release/deb.sh scripts/release/deb.sh
+COPY scripts/release/deb/ scripts/release/deb/
 ARG VERSION=dev
+# The DEBs' dates (ADR-0056); the release's files take the commit's.
+ARG SOURCE_DATE_EPOCH=0
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     set -e; mkdir -p /out/agents; \
     for arch in amd64 arm64; do \
@@ -61,7 +76,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
         -ldflags "-s -w -X main.Version=${VERSION}" \
         -o /out/agents/easyrmm-agent-linux-$arch ./agent/cmd/easyrmm-agent; \
     done; \
-    echo "${VERSION}" > /out/agents/VERSION
+    echo "${VERSION}" > /out/agents/VERSION; \
+    apk add --no-cache dpkg coreutils findutils > /dev/null; \
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" sh scripts/release/deb.sh "${VERSION}" /out/agents /out/agents
 
 # --- Runtime -----------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
@@ -72,7 +89,9 @@ LABEL org.opencontainers.image.title="EasyRMM server" \
       org.opencontainers.image.licenses="FSL-1.1-ALv2" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=server /out/easyrmm-server /usr/local/bin/easyrmm-server
+COPY --from=server /out/easyrmm-keystore /usr/local/bin/easyrmm-keystore
 COPY --from=agents /out/agents/ /usr/share/easyrmm/agents/
+COPY --from=agents /out/agents/ /usr/share/easyrmm/agents-stable/
 USER 65532:65532
 ENV EASYRMM_DATA_DIR=/var/lib/easyrmm
 HEALTHCHECK --interval=30s --timeout=6s --start-period=90s --retries=3 \

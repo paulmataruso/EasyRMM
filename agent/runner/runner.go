@@ -17,9 +17,12 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"runtime"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/channel"
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/state"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
@@ -42,7 +45,27 @@ type MeshAgent interface {
 	// server; Reconfigure applies new ones and restarts MeshAgent.
 	AppliedSettings() string
 	Reconfigure(ctx context.Context, settings []byte) error
+	// MeshServer is the MeshServer line of the installed settings; Retarget
+	// replaces only that line with want after checking fresh, the signed
+	// settings, and restarts MeshAgent (ADR-0061).
+	MeshServer() string
+	Retarget(ctx context.Context, want string, fresh []byte) error
 }
+
+// MoveAgent follows the move instructions of heartbeat answers (agent/move,
+// ADR-0061).
+type MoveAgent interface {
+	// Caps is what the agent announces in its heartbeat.
+	Caps() []string
+	// Answered takes a heartbeat answer's instruction and the nonce of the
+	// request it answers; true means the agent switched address and must
+	// restart.
+	Answered(ctx context.Context, level int, nonce string, s *agentproto.SignedMove) bool
+}
+
+// MeshFollowEvery is the least time between two changes of MeshAgent's
+// address.
+const MeshFollowEvery = 10 * time.Minute
 
 // Updater is the agent's self-update (package update, ADR-0027).
 type Updater interface {
@@ -86,12 +109,96 @@ type Removal interface {
 	Apply(ctx context.Context, u *agentproto.SignedUninstall) bool
 }
 
+// Channel is the agent's WebSocket channel (package channel, ADR-0059). The
+// runner only feeds it each heartbeat answer, reports the connection it
+// holds, and checks in at once when it is woken; the heartbeat's own timer
+// keeps running whatever the channel does.
+type Channel interface {
+	// Answered receives each heartbeat answer.
+	Answered(resp *agentproto.HeartbeatResponse, reported bool)
+	// Report names the connection held, nil for none.
+	Report() *agentproto.ChannelReport
+	// Wakes delivers the server's verified wakes.
+	Wakes() <-chan channel.Wake
+}
+
 // ErrRestart ends Run when the agent must restart into another build of
 // itself.
 var ErrRestart = errors.New("runner: the agent must restart into another build")
 
+// ErrMoved ends Run when the agent changed its server address in this process
+// and must restart to read it (ADR-0061).
+var ErrMoved = errors.New("runner: the agent changed its server address and must restart")
+
 // ErrRemoved ends Run when the agent must uninstall itself in this process.
 var ErrRemoved = errors.New("runner: the agent must uninstall itself")
+
+// RoleScanner detects the roles of a Windows computer, caching the result
+// (agent/roles.Scanner).
+type RoleScanner interface {
+	Roles(ctx context.Context) []agentproto.Role
+	Rescan()
+}
+
+// EscrowAgent escrows recovery keys (agent/escrow.Agent).
+type EscrowAgent interface {
+	// Caps is what the agent announces in its heartbeat.
+	Caps() []string
+	// Answered takes the signed escrow key of a heartbeat answer, nil when it
+	// carried none.
+	Answered(*agentproto.SignedEscrowKey)
+	// Start works in the background and never blocks the heartbeat.
+	Start(ctx context.Context)
+}
+
+// TrustAgent handles ADR-0055's trust instructions (agent/trust.Agent).
+type TrustAgent interface {
+	// Caps is what the agent announces in its heartbeat.
+	Caps() []string
+	// Report is the report of the last instruction handled, nil when none is
+	// to be sent.
+	Report() *agentproto.TrustReport
+	// Answered takes the signed instruction of a heartbeat answer, nil when
+	// it carried none, and the server's protocol level.
+	Answered(ctx context.Context, level int, s *agentproto.SignedTrust)
+}
+
+// KeyFollower is the agent's key store as the runner uses it (ADR-0057).
+type KeyFollower interface {
+	// Caps is what the agent announces in its heartbeat.
+	Caps() []string
+	// Report is each key the agent trusts, with its generation.
+	Report() []agentproto.TrustedKey
+	// Refusal is the statement the agent last refused, nil for none.
+	Refusal() *agentproto.KeyRefusal
+	// Answered handles a heartbeat answer's statements, the hand-over first.
+	Answered(level int, handover, cutover *agentproto.SignedKeyStatement)
+}
+
+// InstructionLog is the agent's log of accepted instructions as the runner
+// uses it (ADR-0057).
+type InstructionLog interface {
+	// Report is what the next heartbeat carries; nil unless the server
+	// listed the feature.
+	Report(featureListed bool) *agentproto.InstructionLogReport
+	// Acknowledged takes the server's acknowledgment.
+	Acknowledged(ack uint64)
+}
+
+// SettingsAgent is the agent's signed settings (agent/settings.Agent,
+// ADR-0058).
+type SettingsAgent interface {
+	// Capabilities and Report are the agent's report for its heartbeat.
+	Capabilities() *agentproto.SettingsCapabilities
+	Report() *agentproto.SettingsReport
+	// Answered takes a heartbeat answer's document, nil when it carried none,
+	// and the server's protocol level; true means what the agent reports
+	// changed.
+	Answered(level int, s *agentproto.SignedSettings) bool
+	// Interval is the heartbeat interval in seconds given the answer's, and
+	// whether a document set it.
+	Interval(answered int) (seconds int, held bool)
+}
 
 // Runner runs an enrolled agent.
 type Runner struct {
@@ -103,14 +210,30 @@ type Runner struct {
 	Mesh  MeshAgent
 	Facts func() agentproto.Facts
 	Log   *slog.Logger
-	// OnJobKey receives the server's job-signing key from each heartbeat.
-	OnJobKey func(key string)
-	// Key returns the pinned job-signing key, nil while none is pinned.
-	// MeshAgent and its settings are installed only when the server signed
-	// them with it.
-	Key func() ed25519.PublicKey
+	// OnJobKey receives the server's job-signing key and its generation from
+	// each heartbeat answer.
+	OnJobKey func(key string, generation int64)
+	// Keys returns the job-signing keys the agent trusts, nil while none is
+	// pinned. MeshAgent and its settings are installed only when the server
+	// signed them with one of them.
+	Keys func() agentproto.Keys
+	// JobKeys follows the server's job key (ADR-0057): the report of the
+	// keys the agent trusts, and the statements that change them; nil
+	// reports nothing and takes no statement.
+	JobKeys KeyFollower
+	// Instructions is the log of the instructions the agent accepted
+	// (ADR-0057); nil keeps none. Record is what the code that verifies an
+	// instruction calls.
+	Instructions InstructionLog
+	Record       agentproto.InstructionRecorder
+	// Authorities are the SHA-256 fingerprints of the certificates in the
+	// ca.pem the agent loaded, sent with the key report (ADR-0057).
+	Authorities []string
 	// Metrics measures the device for each heartbeat; nil sends none.
 	Metrics func(ctx context.Context) agentproto.Metrics
+	// Accepts is the job capabilities this build takes, sent with each
+	// heartbeat; nil sends none.
+	Accepts []string
 	// Inventory collects the device's inventory (ADR-0018); nil never
 	// uploads one.
 	Inventory func(ctx context.Context) agentproto.Inventory
@@ -134,6 +257,19 @@ type Runner struct {
 	// delays a heartbeat.
 	Hardware func(ctx context.Context) agentproto.HardwareReport
 
+	// Channel is the WebSocket channel (ADR-0059); nil never uses one.
+	Channel Channel
+	// Nudge asks for a heartbeat soon, after a pushed repair or settings
+	// change; OnJobsWaiting has the job worker make one ordinary poll. Both
+	// are optional.
+	Nudge         func(reason string)
+	OnJobsWaiting func()
+	// Every, if set, replaces the heartbeat interval the server names (tests).
+	Every time.Duration
+	// MinWake is the least time between a wake's heartbeat and the one
+	// before it (1 s).
+	MinWake time.Duration
+
 	// Timing, shortened by tests.
 	MinRetry    time.Duration // first retry after a failure (5 s)
 	MaxRetry    time.Duration // longest retry interval (5 min)
@@ -147,21 +283,70 @@ type Runner struct {
 	// reading (2 min); HardwareEvery is the wait between readings (30
 	// min), each plus up to HardwareJitter (1 min).
 	HardwareFirst, HardwareEvery, HardwareJitter time.Duration
+	// Defender keeps the Microsoft Defender exclusions (ADR-0070) and
+	// Installed hashes the installed programs; nil never does. Both run
+	// only where the server's last answer allowed it.
+	Defender  DefenderManager
+	Installed InstalledReporter
+	// DefenderLog reads Defender's event log for the server (ADR-0074); nil
+	// reads none. It runs only where the server's last answer said Events.
+	DefenderLog DefenderLogReader
+	// Roles detects the Windows roles reported with each heartbeat
+	// (ADR-0073); nil reports none.
+	Roles RoleScanner
+	// Escrow escrows BitLocker recovery keys (ADR-0081); nil escrows none.
+	// It works only with the escrow key the server's last answer carried.
+	Escrow EscrowAgent
+	// Trust verifies certificate chains and widens the agent's trust when a
+	// signed instruction asks (ADR-0055); nil does neither.
+	Trust TrustAgent
+	// Move carries out the signed move instructions of heartbeat answers
+	// (ADR-0061); nil takes none and announces nothing.
+	Move MoveAgent
+	// Settings holds the signed settings the server sends (ADR-0058); nil
+	// takes none, and the agent follows the answer's interval as before.
+	Settings SettingsAgent
+	// Fallback is called when every heartbeat has failed for FallbackAfter,
+	// and again each FallbackAfter while they go on failing: it checks the
+	// address the agent last moved from and switches back to it if that
+	// address confirms itself, returning true (ADR-0061). Nil never does.
+	Fallback func(ctx context.Context) bool
+	// FallbackAfter is that wait; zero is an hour.
+	FallbackAfter time.Duration
+	// ReportWithin is how soon the next heartbeat comes after a document was
+	// applied or refused, and after the first of a process, so that the
+	// server hears the report (5 s, within the ADR's 10).
+	ReportWithin time.Duration
 
-	status      state.Status
-	failures    int
-	lastInstall time.Time
-	inv         []byte // the inventory's JSON, as hashed and uploaded
-	invHash     string
-	invNew      bool // inv has the fields added after protocol level 2
-	invAt       time.Time
-	invFailed   time.Time
-	invStale    atomic.Bool
+	// instrFeature: the server's last answer listed the instruction log.
+	instrFeature bool
+
+	status   state.Status
+	failures int
+	// down is when the current run of failed heartbeats began, fbTried when
+	// the fall-back was last tried.
+	down, fbTried time.Time
+	lastInstall   time.Time
+	inv           []byte // the inventory's JSON, as hashed and uploaded
+	invHash       string
+	invNew        bool // inv has the fields added after protocol level 2
+	invAt         time.Time
+	invFailed     time.Time
+	invStale      atomic.Bool
 	// meshErr is the last failure of installing MeshAgent, for its state.
 	meshErr string
-	repair  repairs
+	meshMu  sync.Mutex
+	// meshFollowAt is when MeshAgent's address was last changed.
+	meshFollowAt time.Time
+	repair       repairs
 	// settled: Settled has returned true.
 	settled bool
+	defend  defenderState
+	// interval is the interval the agent uses, before jitter, from its last
+	// answer (0 before any); metricsAt is when the last heartbeat whose
+	// metrics the server accepted was sent (ADR-0058).
+	interval  time.Duration
+	metricsAt time.Time
 }
 
 // RefreshInventory has the inventory collected again at the next heartbeat,
@@ -170,6 +355,9 @@ type Runner struct {
 func (r *Runner) RefreshInventory() { r.invStale.Store(true) }
 
 func (r *Runner) defaults() {
+	if r.MinWake == 0 {
+		r.MinWake = time.Second
+	}
 	if r.MinRetry == 0 {
 		r.MinRetry = 5 * time.Second
 	}
@@ -178,6 +366,9 @@ func (r *Runner) defaults() {
 	}
 	if r.InstallWait == 0 {
 		r.InstallWait = 10 * time.Minute
+	}
+	if r.ReportWithin == 0 {
+		r.ReportWithin = 5 * time.Second
 	}
 	if r.AfterSetup == 0 {
 		r.AfterSetup = 15 * time.Second
@@ -223,8 +414,13 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.Log.Error("starting MeshAgent failed", "error", err)
 		}
 	}
+	var wakes <-chan channel.Wake
+	if r.Channel != nil {
+		wakes = r.Channel.Wakes()
+	}
 	for {
-		wait, err := r.beat(ctx)
+		beatAt := time.Now()
+		wait, err := r.safeBeat(ctx)
 		if err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -232,8 +428,31 @@ func (r *Runner) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(wait):
+		case <-wakes:
+			// A wake brings the next heartbeat forward, never past MinWake.
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(max(0, r.MinWake-time.Since(beatAt))):
+			}
 		}
 	}
+}
+
+// safeBeat wraps beat with panic recovery: a panic in the heartbeat kills
+// neither the agent's process nor its heartbeat loop. It is logged and
+// treated as a failed heartbeat (the next one is retried after backoff).
+func (r *Runner) safeBeat(ctx context.Context) (wait time.Duration, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			r.Log.Error("recovered a panic in the heartbeat", "panic", fmt.Sprint(v), "stack", string(buf[:n]))
+			wait = r.failed(fmt.Errorf("panic in heartbeat: %v", v))
+			err = nil
+		}
+	}()
+	return r.beat(ctx)
 }
 
 // beat sends one heartbeat and acts on the answer. It returns how long to
@@ -249,9 +468,17 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		f.MeshSettingsSHA256 = r.Mesh.AppliedSettings()
 		r.status.MeshNodeID = id
 	}
+	if r.Roles != nil {
+		rctx, rcancel := context.WithTimeout(ctx, 30*time.Second)
+		f.Roles = r.Roles.Roles(rctx)
+		rcancel()
+	}
 	req := agentproto.HeartbeatRequest{Facts: f}
-	if r.Metrics != nil {
-		m := r.Metrics(ctx)
+	sentAt := time.Now()
+	if r.Metrics != nil && r.metricsDue(sentAt) {
+		mctx, mcancel := context.WithTimeout(ctx, 2*time.Minute)
+		m := r.Metrics(mctx)
+		mcancel()
 		req.Metrics = &m
 	}
 	if r.Update != nil {
@@ -263,13 +490,58 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 	if r.Client.Level() >= 2 {
 		// Fields added after protocol level 2 (ADR-0009).
 		if r.Mesh != nil {
-			st := r.Mesh.State(ctx)
+			sctx, scancel := context.WithTimeout(ctx, 30*time.Second)
+			st := r.Mesh.State(sctx)
+			scancel()
 			if st.Error == "" {
 				st.Error = r.meshErr
 			}
 			req.MeshAgent = &st
 		}
 		req.Repair = r.repair.report(time.Now())
+		r.defendRequest(ctx, &req)
+		// How the agent was installed (ADR-0056): the package record's
+		// kind, none for an agent the command installed.
+		if rec, err := r.Store.LoadPackage(); err == nil && agentproto.ValidInstaller(rec.Kind) {
+			req.Installer = rec.Kind
+		}
+	}
+	if r.Settings != nil && r.Client.Level() >= 2 {
+		// The report for signed settings (ADR-0058): none before the first
+		// answer of a process, and a heartbeat without it changes nothing on
+		// the server.
+		req.Capabilities, req.Settings = r.Settings.Capabilities(), r.Settings.Report()
+		req.HeartbeatSeconds = int(r.interval / time.Second)
+	}
+	if r.Channel != nil && r.Client.Level() >= 2 {
+		req.Channel = []string{agentproto.ChannelCapability}
+		req.Transport = r.Channel.Report()
+	}
+	if r.Escrow != nil && r.Client.Level() >= 2 {
+		req.Caps = r.Escrow.Caps()
+	}
+	if r.Client.Level() >= 2 {
+		req.Accepts = r.Accepts
+	}
+	if r.Trust != nil && r.Client.Level() >= 2 {
+		// Added after level 2: only a server that reads it hears it (ADR-0009).
+		req.Caps = append(req.Caps, r.Trust.Caps()...)
+		req.Trust = r.Trust.Report()
+	}
+	if r.Move != nil && r.Client.Level() >= 2 {
+		req.Caps = append(req.Caps, r.Move.Caps()...)
+	}
+	if r.JobKeys != nil && r.Client.Level() >= 2 {
+		// The keys the agent trusts, the authorities it loaded, a statement
+		// it refused and its instruction log, by the same rule: none in a
+		// process's first heartbeat, since no answer has been seen.
+		req.Caps = append(req.Caps, r.JobKeys.Caps()...)
+		req.JobKeys = r.JobKeys.Report()
+		req.Authorities = r.Authorities
+		req.KeyRefused = r.JobKeys.Refusal()
+		if r.Instructions != nil {
+			req.InstructionLog = r.Instructions.Report(r.instrFeature)
+		}
 	}
 	resp, err := r.Client.Heartbeat(ctx, req)
 	if err != nil {
@@ -279,9 +551,34 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		if r.Update != nil && r.Update.Unreached() {
 			return 0, ErrRestart
 		}
+		if r.fellBack(ctx) {
+			return 0, ErrMoved
+		}
 		return r.failed(err), nil
 	}
 	r.failures = 0
+	r.down = time.Time{}
+	if r.JobKeys != nil {
+		// Before anything else in the answer: its instructions are checked
+		// with the keys the agent trusts after the statements (ADR-0057).
+		r.JobKeys.Answered(r.Client.Level(), resp.KeyHandover, resp.KeyCutover)
+	}
+	if r.Instructions != nil {
+		r.instrFeature = slices.Contains(resp.Features, agentproto.FeatureInstructionLog)
+		if r.instrFeature {
+			r.Instructions.Acknowledged(resp.InstructionAck)
+		}
+	}
+	if r.Channel != nil {
+		r.Channel.Answered(resp, len(req.Channel) > 0)
+	}
+	if resp.JobsWaiting && r.OnJobsWaiting != nil {
+		r.OnJobsWaiting()
+	}
+	r.defendAnswered(resp.Defender)
+	if resp.RescanRoles && r.Roles != nil {
+		r.Roles.Rescan()
+	}
 	if r.Update != nil {
 		r.Update.Reached()
 		if r.Settled != nil && !r.settled {
@@ -291,11 +588,21 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		}
 	}
 	if r.OnJobKey != nil && resp.JobKey != "" {
-		r.OnJobKey(resp.JobKey)
+		r.OnJobKey(resp.JobKey, resp.JobKeyGeneration)
+	}
+	if req.Metrics != nil {
+		r.metricsAt = sentAt
 	}
 	r.status.LastHeartbeat = time.Now().UTC()
 	r.status.LastError, r.status.LastErrorAt = "", time.Time{}
-	next := jitter(heartbeatInterval(resp.HeartbeatSeconds))
+	r.interval = heartbeatInterval(resp.HeartbeatSeconds)
+	if r.Every > 0 {
+		r.interval = r.Every
+	}
+	next := jitter(r.interval)
+	if r.Every > 0 {
+		next = r.Every
+	}
 	if resp.Uninstall != nil {
 		// The device is being removed: nothing else is done (ADR-0050).
 		r.save()
@@ -304,8 +611,41 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		}
 		return next, nil
 	}
+	soon := time.Duration(0)
+	if r.Settings != nil {
+		// The document is handled after the answer's key hand-over, so one
+		// signed with a new key verifies. The next heartbeat comes soon after
+		// a document was applied or refused, and after the first of a
+		// process, which carried no report.
+		applied := r.Settings.Answered(r.Client.Level(), resp.Settings)
+		// A document's interval, or the answer's when it is shorter, never
+		// below the catalogue's minimum (ADR-0058).
+		if secs, held := r.Settings.Interval(resp.HeartbeatSeconds); held && r.Every == 0 {
+			r.interval = time.Duration(secs) * time.Second
+		}
+		if applied || (req.Capabilities == nil && r.Client.Level() >= 2) {
+			soon = r.ReportWithin
+		}
+	}
+	next = jitter(r.interval)
+	if r.Every > 0 {
+		next = r.Every
+	}
 	if r.OnLogs != nil {
 		r.OnLogs(resp.Logs)
+	}
+	if r.Escrow != nil {
+		r.Escrow.Answered(resp.Escrow)
+		r.Escrow.Start(ctx)
+	}
+	if r.Trust != nil {
+		// After the update was confirmed above: a trust change is made only
+		// by a build that reached the server, so a rollback cannot lose it.
+		r.Trust.Answered(ctx, r.Client.Level(), resp.Trust)
+	}
+	if r.Move != nil && r.Move.Answered(ctx, r.Client.Level(), resp.Nonce, resp.Move) {
+		// The configuration names the new address; the agent restarts to read it.
+		return 0, ErrMoved
 	}
 	if r.Inventory != nil {
 		r.syncInventory(ctx, resp.InventoryHash)
@@ -321,6 +661,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 				} else {
 					r.Log.Info("MeshAgent joined its device group again after the device moved")
 				}
+			}
+			if want := resp.MeshAgent.Server; want != "" {
+				r.followMeshServer(ctx, want)
 			}
 		case !resp.MeshAgent.Available:
 			r.status.MeshAgent = "not available from the server"
@@ -349,7 +692,26 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		return 0, ErrRestart
 	}
 	r.save()
+	if soon > 0 {
+		next = min(next, soon)
+	}
 	return next, nil
+}
+
+// metricsDue says whether a heartbeat sent at now carries metrics: only 0.8 of
+// the interval after the last heartbeat whose metrics the server accepted, so
+// that the extra heartbeats (a document applied, a wake) never make two
+// measurements seconds apart (ADR-0058). A heartbeat that failed counts as
+// carrying none, so the next one carries them.
+func (r *Runner) metricsDue(now time.Time) bool {
+	if r.metricsAt.IsZero() {
+		return true
+	}
+	every := r.interval
+	if every <= 0 {
+		every = time.Minute
+	}
+	return now.Sub(r.metricsAt) >= every*8/10
 }
 
 // syncInventory collects the inventory when it is due and uploads it when
@@ -360,7 +722,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 	newFields := r.Client.Level() >= 2
 	if stale := r.invStale.Swap(false); r.inv == nil || stale || newFields != r.invNew || time.Since(r.invAt) >= r.InventoryEvery {
-		inv := r.Inventory(ctx)
+		ictx, icancel := context.WithTimeout(ctx, 3*time.Minute)
+		inv := r.Inventory(ictx)
+		icancel()
 		if !newFields {
 			inv.PowerShell = nil
 		}
@@ -388,6 +752,26 @@ func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 	r.invFailed = time.Time{}
 	r.status.InventoryUploaded, r.status.InventoryError = time.Now().UTC(), ""
 	r.Log.Info("uploaded the inventory", "bytes", len(r.inv))
+}
+
+// fellBack runs the fall-back once the heartbeats have failed for
+// FallbackAfter, and then at most that often, and reports whether the agent
+// switched address. Downtime of the whole deployment does not trigger it: the
+// address it would go back to confirms nothing then either.
+func (r *Runner) fellBack(ctx context.Context) bool {
+	now := time.Now()
+	if r.down.IsZero() {
+		r.down = now
+	}
+	after := r.FallbackAfter
+	if after <= 0 {
+		after = time.Duration(agentproto.FallbackAfterSeconds) * time.Second
+	}
+	if r.Fallback == nil || now.Sub(r.down) < after || (!r.fbTried.IsZero() && now.Sub(r.fbTried) < after) {
+		return false
+	}
+	r.fbTried = now
+	return r.Fallback(ctx)
 }
 
 func (r *Runner) failed(err error) time.Duration {
@@ -421,15 +805,15 @@ func (r *Runner) installMesh(ctx context.Context) error {
 // meshPackage fetches MeshAgent's settings and returns them with a function
 // that downloads its binary, each checked against the server's signature.
 func (r *Runner) meshPackage(ctx context.Context) (func(io.Writer) error, []byte, error) {
-	key := r.Key()
-	if key == nil {
+	key := r.Keys()
+	if len(key) == 0 {
 		return nil, nil, errors.New("no server key is pinned yet to check MeshAgent with")
 	}
 	settings, signed, err := r.Client.MeshSettings(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := signed.Verify(key); err != nil {
+	if err := r.verifyDownload(signed, key); err != nil {
 		return nil, nil, fmt.Errorf("MeshAgent's settings: %w", err)
 	}
 	return func(w io.Writer) error {
@@ -437,7 +821,7 @@ func (r *Runner) meshPackage(ctx context.Context) (func(io.Writer) error, []byte
 		if err != nil {
 			return err
 		}
-		if err := signed.Verify(key); err != nil {
+		if err := r.verifyDownload(signed, key); err != nil {
 			return fmt.Errorf("MeshAgent: %w", err)
 		}
 		return nil
@@ -449,21 +833,75 @@ func (r *Runner) meshPackage(ctx context.Context) (func(io.Writer) error, []byte
 // the server signed them with the pinned job key and they are the settings
 // the heartbeat announced.
 func (r *Runner) applyMeshSettings(ctx context.Context, want string) error {
-	key := r.Key()
-	if key == nil {
+	r.meshMu.Lock() // a pushed change and a heartbeat's may arrive together
+	defer r.meshMu.Unlock()
+	if want == r.Mesh.AppliedSettings() {
+		return nil
+	}
+	key := r.Keys()
+	if len(key) == 0 {
 		return errors.New("no server key is pinned yet to check MeshAgent's settings with")
 	}
 	settings, signed, err := r.Client.MeshSettings(ctx)
 	if err != nil {
 		return err
 	}
-	if err := signed.Verify(key); err != nil {
+	if err := r.verifyDownload(signed, key); err != nil {
 		return fmt.Errorf("MeshAgent's settings: %w", err)
 	}
 	if sum := sha256.Sum256(settings); hex.EncodeToString(sum[:]) != want {
 		return errors.New("MeshAgent's settings are not the ones the server announced")
 	}
 	return r.Mesh.Reconfigure(ctx, settings)
+}
+
+// followMeshServer makes MeshAgent use MeshCentral's agent address, want, as
+// the heartbeat answer names it (ADR-0061). The answer is only a hint: what is
+// written comes from the signed settings download, which must name the same
+// address. At most once in MeshFollowEvery; a failure is logged and tried
+// again then.
+func (r *Runner) followMeshServer(ctx context.Context, want string) {
+	if r.Mesh.MeshServer() == want {
+		return
+	}
+	r.meshMu.Lock()
+	defer r.meshMu.Unlock()
+	if !r.meshFollowAt.IsZero() && time.Since(r.meshFollowAt) < MeshFollowEvery {
+		return
+	}
+	r.meshFollowAt = time.Now()
+	key := r.Keys()
+	if len(key) == 0 {
+		return
+	}
+	settings, signed, err := r.Client.MeshSettings(ctx)
+	if err == nil {
+		err = r.verifyDownload(signed, key)
+	}
+	if err == nil {
+		err = r.Mesh.Retarget(ctx, want, settings)
+	}
+	if err != nil {
+		r.Log.Warn("MeshAgent did not follow MeshCentral's new address", "address", want, "error", err)
+		r.status.MeshAgent = "address change failed: " + err.Error()
+		return
+	}
+	r.Log.Info("MeshAgent follows MeshCentral's new address", "address", want)
+}
+
+// verifyDownload checks the server's signature on a download with the keys
+// the agent trusts and logs it as an instruction accepted, named by the nonce
+// of the request it answered (ADR-0057).
+func (r *Runner) verifyDownload(signed client.Signed, keys agentproto.Keys) error {
+	if err := signed.Verify(keys); err != nil {
+		return err
+	}
+	if r.Record != nil {
+		r.Record(agentproto.InstructionDownload, signed.Nonce, keys.SignerOf(func(k ed25519.PublicKey) bool {
+			return signed.Verify(agentproto.Keys{k}) == nil
+		}))
+	}
+	return nil
 }
 
 // heartbeatInterval is the server's heartbeat interval, kept within

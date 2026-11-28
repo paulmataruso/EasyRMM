@@ -60,8 +60,20 @@ type server struct {
 	logs string
 	// protocol is the heartbeat answer's level, none when 0 (ADR-0009).
 	protocol int
+	// meshServer is the MeshCentral address the answer names; meshSettings
+	// is the settings download's body when not the default (ADR-0061).
+	meshServer, meshSettings string
 	// settingsSHA is the MeshAgent settings hash the heartbeat announces (ADR-0069).
 	settingsSHA string
+	// rescan makes the heartbeat answer ask for a roles rescan (ADR-0073).
+	rescan bool
+	// escrow is its signed escrow key, JSON (ADR-0081).
+	escrow string
+	// trust is its signed trust instruction, JSON (ADR-0055).
+	trust string
+	// extra is more answer fields, raw JSON ("," first): the job key
+	// statements and features (ADR-0057).
+	extra string
 }
 
 // download serves a signed download, as the server does.
@@ -117,9 +129,22 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.protocol != 0 {
 			update += `,"protocol":` + strconv.Itoa(s.protocol)
 		}
+		if s.rescan {
+			update += `,"rescanRoles":true`
+		}
+		if s.escrow != "" {
+			update += `,"escrow":` + s.escrow
+		}
+		if s.trust != "" {
+			update += `,"trust":` + s.trust
+		}
+		update += s.extra
 		announce := ""
 		if s.settingsSHA != "" {
 			announce = `,"settingsSha256":"` + s.settingsSHA + `"`
+		}
+		if s.meshServer != "" {
+			announce += `,"server":"` + s.meshServer + `"`
 		}
 		_, _ = io.WriteString(w, `{"heartbeatSeconds":60,"inventoryHash":"`+s.invHash+`","meshAgent":{"available":`+map[bool]string{true: "true", false: "false"}[s.available]+announce+`}`+update+`}`)
 	case agentproto.PathInventory:
@@ -132,7 +157,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.uploads = append(s.uploads, b)
 		_, _ = io.WriteString(w, `{"hash":"h"}`)
 	case agentproto.PathMeshSettings:
-		s.download(w, r, "MeshID=0x1")
+		body := "MeshID=0x1"
+		if s.meshSettings != "" {
+			body = s.meshSettings
+		}
+		s.download(w, r, body)
 	case agentproto.PathMeshAgent:
 		s.download(w, r, "ELF")
 	}
@@ -155,6 +184,21 @@ type mesh struct {
 	applied               string
 	reconf                int
 	reconfErr             error
+	// server is the MeshServer line; retargets counts changes of it.
+	server      string
+	retargets   int
+	retargetErr error
+}
+
+func (m *mesh) MeshServer() string { return m.server }
+
+func (m *mesh) Retarget(_ context.Context, want string, _ []byte) error {
+	if m.retargetErr != nil {
+		return m.retargetErr
+	}
+	m.server = want
+	m.retargets++
+	return nil
 }
 
 func (m *mesh) Installed() bool { return m.installed }
@@ -232,7 +276,7 @@ func newRunner(t *testing.T, s *server, m *mesh) *Runner {
 		Client: c, Store: store,
 		Facts:    func() agentproto.Facts { return agentproto.Facts{Hostname: "h"} },
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Key:      func() ed25519.PublicKey { return jobPub },
+		Keys:     func() agentproto.Keys { return agentproto.Keys{jobPub} },
 		DeviceID: "dev-1",
 	}
 	if m != nil {
@@ -295,11 +339,11 @@ func TestBeatRefusesUnsignedMeshAgent(t *testing.T) {
 		prepare func(*Runner, *server)
 		want    string
 	}{
-		"no key pinned yet": {func(r *Runner, _ *server) { r.Key = func() ed25519.PublicKey { return nil } },
+		"no key pinned yet": {func(r *Runner, _ *server) { r.Keys = func() agentproto.Keys { return nil } },
 			"install failed: no server key is pinned yet"},
 		"another server's key": {func(r *Runner, _ *server) {
 			other, _, _ := ed25519.GenerateKey(rand.Reader)
-			r.Key = func() ed25519.PublicKey { return other }
+			r.Keys = func() agentproto.Keys { return agentproto.Keys{other} }
 		}, "install failed: MeshAgent's settings: agentproto: the download's signature does not verify"},
 		"changed on the way": {func(_ *Runner, s *server) { s.tamper = true },
 			"install failed: MeshAgent's settings: agentproto: the download's signature does not verify"},
@@ -546,7 +590,7 @@ func TestBeatAppliesMovedSiteSettings(t *testing.T) {
 	for name, c := range map[string]func(*Runner, *server){
 		"another hash":        func(_ *Runner, s *server) { s.settingsSHA = strings.Repeat("a", 64) },
 		"changed on the way":  func(_ *Runner, s *server) { s.tamper = true },
-		"no key pinned yet":   func(r *Runner, _ *server) { r.Key = func() ed25519.PublicKey { return nil } },
+		"no key pinned yet":   func(r *Runner, _ *server) { r.Keys = func() agentproto.Keys { return nil } },
 		"reconfiguring fails": nil,
 	} {
 		s := &server{available: true, settingsSHA: good}
@@ -564,5 +608,34 @@ func TestBeatAppliesMovedSiteSettings(t *testing.T) {
 		if m.reconf != 0 || m.applied != "old" || !strings.HasPrefix(r.status.MeshAgent, "settings update failed") {
 			t.Errorf("%s: reconfigured %d, applied %q, status %q", name, m.reconf, m.applied, r.status.MeshAgent)
 		}
+	}
+}
+
+type roleScanner struct{ rescans int }
+
+func (r *roleScanner) Roles(context.Context) []agentproto.Role {
+	return []agentproto.Role{{Name: agentproto.RoleDNS, State: agentproto.RolePresent}}
+}
+func (r *roleScanner) Rescan() { r.rescans++ }
+
+// The roles ride on the heartbeat, and a rescan request reaches the
+// scanner (ADR-0073).
+func TestBeatReportsRolesAndHonoursRescan(t *testing.T) {
+	s := &server{}
+	r := newRunner(t, s, nil)
+	rs := &roleScanner{}
+	r.Roles = rs
+	if _, err := r.beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.heartbeats[0].Facts.Roles; len(got) != 1 || got[0].Name != "dns" || rs.rescans != 0 {
+		t.Fatalf("roles = %+v, rescans = %d", got, rs.rescans)
+	}
+	s.rescan = true
+	if _, err := r.beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rs.rescans != 1 {
+		t.Errorf("rescans = %d, want 1", rs.rescans)
 	}
 }

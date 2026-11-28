@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
-import { Bell, Building2, FileBarChart, FileCode2, LayoutDashboard, ListChecks, LogOut, Menu, Monitor, Moon, Settings, ShieldCheck, Sun, UserCircle, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
 import { useApi, useWaitingDevices } from "../api/hooks";
 import type { AlertSummary } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -11,6 +11,8 @@ import { SectionNav } from "../nav/SectionNav";
 import { SECTION_PERMISSION, sectionFor, type SectionId } from "../nav/sections";
 import { sidebarWidth } from "../nav/width";
 import { ALERT_PARAM } from "../pages/alerts/alertLink";
+import { CertificateBanner } from "./CertificateBanner";
+import { UpgradeBanner } from "./UpgradeBanner";
 import { cx } from "./ui";
 
 interface NavItem {
@@ -84,6 +86,7 @@ const SECTION_HOME: Record<SectionId, string> = {
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
+  quickassist: "/quickassist",
   settings: "/settings",
 };
 
@@ -119,7 +122,7 @@ export function AppLayout() {
   // A section's tree may ask for a wider sidebar (nav/width.ts); the main menu and settings keep the standard width.
   // Moving between trees keeps the last width until the next tree has measured itself.
   const [treeWidth, setTreeWidth] = useState<number | null>(null);
-  const wide = section && section !== "settings" ? treeWidth : null;
+  const wide = section && section !== "settings" && section !== "quickassist" ? treeWidth : null;
 
   useEffect(() => {
     if (focusNext !== "menu" || section !== null || !pageSection) return;
@@ -129,6 +132,8 @@ export function AppLayout() {
 
   const alerts = useApi<AlertSummary>(can("alert.view") ? "/alerts/summary" : null, undefined, { refetchInterval: 60_000 });
   const waiting = useWaitingDevices(canGlobal("enrollment.manage"));
+  const quick = useApi<{ waiting: number }>(can("quickassist.view") ? "/quickassist/waiting" : null, undefined, { refetchInterval: 5_000 });
+  const quickWaiting = quick.data?.waiting ?? 0;
 
   const nav: NavItem[] = [
     { to: "/", label: "Dashboard", icon: <LayoutDashboard className="size-4" aria-hidden />, end: true },
@@ -157,11 +162,28 @@ export function AppLayout() {
   if (can("script.view")) {
     nav.push({ to: "/scripts", label: "Scripts", icon: <FileCode2 className="size-4" aria-hidden /> });
   }
+  if (can("script.run")) {
+    nav.push({ to: "/scheduled", label: "Scheduled", icon: <CalendarClock className="size-4" aria-hidden /> });
+  }
   if (can("job.view")) {
     nav.push({ to: "/jobs", label: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> });
   }
+  if (can("software.manage")) {
+    nav.push({ to: "/software", label: "Software", icon: <PackageSearch className="size-4" aria-hidden /> });
+  }
+  if (can("automation.view")) {
+    nav.push({ to: "/automations", label: "Automations", icon: <Workflow className="size-4" aria-hidden /> });
+  }
   if (can("report.view") && (can("device.view") || can("software.view") || can("alert.view"))) {
     nav.push({ to: "/reports", label: "Reports", icon: <FileBarChart className="size-4" aria-hidden /> });
+  }
+  if (can("quickassist.view")) {
+    nav.push({
+      to: "/quickassist",
+      label: "Quick Assist",
+      icon: <LifeBuoy className="size-4" aria-hidden />,
+      count: quickWaiting > 0 ? { value: quickWaiting, label: `${plural(quickWaiting, "support request")} waiting`, critical: false } : undefined,
+    });
   }
   if (can("user.view") || can("audit.view") || can("settings.manage")) {
     nav.push({ to: "/settings", label: "Settings", icon: <Settings className="size-4" aria-hidden /> });
@@ -283,6 +305,8 @@ export function AppLayout() {
             <div className="flex-1" />
             <ThemeToggle />
           </header>
+          <CertificateBanner />
+          <UpgradeBanner />
           <main id="main" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-[1440px]">
               <PageFrame>

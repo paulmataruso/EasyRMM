@@ -1,0 +1,175 @@
+{
+ "version": 1,
+ "files": [
+  {
+   "path": "controls/linux.json",
+   "kind": "library",
+   "licence_class": "ORIGINAL",
+   "source_id": "easyrmm-hardening",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "3ba29ea7d0772ff0ea70f4aee489b89a5a8f6fd159649fa48cb64b6f1d89f319"
+  },
+  {
+   "path": "controls/windows.json",
+   "kind": "library",
+   "licence_class": "ORIGINAL",
+   "source_id": "easyrmm-hardening",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "27536d0e321668a850829a626ca87113ef4c13e4fbc84096bdcd3aa07844d5ba"
+  },
+  {
+   "path": "packs/cis-xref.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "cis-xref",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "4d1d4096dc2da15da62ee5d973751150a6c56ffe6474800a4ae6fde8bdeff6b7"
+  },
+  {
+   "path": "packs/cmmc-l1.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "cmmc-32cfr170",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "ae0123e17cb06c5f844d22336c9f2b03c7ada6a45ccce3342030a8ccad1bf052"
+  },
+  {
+   "path": "packs/cmmc-l2.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "cmmc-32cfr170",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "2e68e63eb9bfedc1cb2937940c211c1251678256bdd916f5e8262d27050936af"
+  },
+  {
+   "path": "packs/gdpr-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "gdpr-reg-2016-679",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "df88f2f9ac9500bef711680f617e93ec3372f0203a6b1f06e0407755b9129479"
+  },
+  {
+   "path": "packs/hipaa-security.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "hipaa-45cfr164",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "bc758f00d45efac838c7b1f606e8fefe659dc326da53b9cc4d09b3d92ae4d344"
+  },
+  {
+   "path": "packs/nist-800-171r2.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "nist-800-171r2",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c828c4595c920a1d8bd9e0a1c1877526248eb7c3c22269abc07e1ac53a31eb22"
+  },
+  {
+   "path": "packs/nist-800-53r5.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "nist-800-53r5",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "4b49be4f2d8556b743ce7de51fe1a5b799b709b85aa1e6b73d3ce86b730b3b0c"
+  },
+  {
+   "path": "packs/nist-csf-2.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "nist-csf-2",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "868b7475da722eaf9255a8bf772b4666a825ecfcac4ff9a6b54c7dbd85c7b0ed"
+  },
+  {
+   "path": "packs/profiles.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "easyrmm-hardening",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "bccadcbc5e5f48e2cfac012d955df77307fb0c3d5d1d4003cd7096e2b3c20831"
+  },
+  {
+   "path": "packs/soc2-tsc-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "aicpa-tsc",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "8f48cf73bd5635d6bde2e1834e14804dca27d8b8451fed1263c4530c75257a11"
+  },
+  {
+   "path": "packs/stig-defender-antivirus.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "disa-stig",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "5a08f79c676dd88788684dac34bcb763ef08b730fa7bbd300c34173f0bb7b505"
+  },
+  {
+   "path": "packs/stig-defender-firewall.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "disa-stig",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "34dcdebd1313c9751c95d217d2bb002feaac9770a650ec681b73160fec379603"
+  },
+  {
+   "path": "packs/stig-windows-11.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "disa-stig",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "4701473c62882737fb11607e69d4de3fd4c2765a1c1504df6a13a07f4b26f882"
+  },
+  {
+   "path": "packs/stig-windows-server-2025.json",
+   "kind": "pack",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "disa-stig",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "6e68242f308ac0faae30f881180b723bde29ce7044731aac6f8cf100e57511ff"
+  },
+  {
+   "path": "sources.json",
+   "kind": "sources",
+   "licence_class": "PUBLIC_DOMAIN",
+   "source_id": "easyrmm-hardening",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c72d3622e4a1c82a9e911ccda63a6d11999e7e47eb5607d05821269db44d0116"
+  }
+ ]
+}

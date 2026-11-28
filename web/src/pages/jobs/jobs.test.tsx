@@ -280,7 +280,7 @@ describe("jobs", () => {
       r3: { ...quiet, id: "r3", canViewOutput: false },
       r4: jobRun("r4", "d1", "PRINT-01", "running", { canViewOutput: true, job: job("j1", "Disk usage") }),
     };
-    installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /job-runs/:id": (r) => ok(runs[r.params.id!]) });
+    installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /job-runs/:id": (r) => ok(runs[r.params.id!]), "GET /job-runs/:id/live-output": ok({ position: 0, tail: "", running: true }) });
     const { unmount } = renderApp("/jobs/j1/runs/r1");
     expect(await screen.findByText("Nothing was written to standard output.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download run" })).toHaveAttribute("href", "/api/v1/job-runs/r1/output?download=json");
@@ -289,7 +289,7 @@ describe("jobs", () => {
     for (const [id, says] of [
       ["r2", /The output was removed/],
       ["r3", /Hidden: needs permission to see job output/],
-      ["r4", /sends the script’s output when it ends/],
+      ["r4", /Nothing written yet/],
     ] as const) {
       const view = renderApp(`/jobs/j1/runs/${id}`);
       expect(await screen.findByText(says)).toBeInTheDocument();

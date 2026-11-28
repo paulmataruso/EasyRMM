@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 )
 
 // MaxMove bounds the devices one move names.
@@ -45,6 +46,10 @@ func (s *Service) SetAudit(a *audit.Logger) { s.audit = a }
 // OnMoved registers a function called after devices moved to another site,
 // so that remote access follows them (ADR-0069).
 func (s *Service) OnMoved(f func()) { s.moved = f }
+
+// OnMovedDevices registers a function called with the devices that moved,
+// after they did, so that their agents are told at once (ADR-0059).
+func (s *Service) OnMovedDevices(f func([]uuid.UUID)) { s.movedDevices = f }
 
 type moving struct {
 	id                  uuid.UUID
@@ -79,8 +84,10 @@ func (s *Service) Move(ctx context.Context, c access.Caller, in MoveInput) (*Mov
 		return nil, err
 	}
 	res := &MoveResult{}
+	var moved []uuid.UUID
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		*res = MoveResult{}
+		moved = nil
 		var tgtOrg uuid.UUID
 		var tgtSite string
 		err := tx.QueryRow(ctx, `SELECT organization_id, name FROM sites WHERE id = $1`, in.SiteID).Scan(&tgtOrg, &tgtSite)
@@ -171,6 +178,9 @@ func (s *Service) Move(ctx context.Context, c access.Caller, in MoveInput) (*Mov
 			}
 		}
 		res.Moved = len(todo)
+		for _, m := range todo {
+			moved = append(moved, m.id)
+		}
 		return nil
 	})
 	if err != nil {
@@ -178,6 +188,9 @@ func (s *Service) Move(ctx context.Context, c access.Caller, in MoveInput) (*Mov
 	}
 	if res.Moved > 0 && s.moved != nil {
 		s.moved()
+	}
+	if len(moved) > 0 && s.movedDevices != nil {
+		s.movedDevices(moved)
 	}
 	return res, nil
 }
@@ -198,7 +211,9 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 				WHEN mesh_node_id IS NULL OR site_id = $3 THEN mesh_from_site_id
 				WHEN coalesce(mesh_from_site_id, site_id) = $3 THEN NULL
 				ELSE coalesce(mesh_from_site_id, site_id) END,
-			mesh_settings_pending = mesh_settings_pending OR (mesh_node_id IS NOT NULL AND site_id <> $3)
+			mesh_settings_pending = mesh_settings_pending OR (mesh_node_id IS NOT NULL AND site_id <> $3),
+			-- Moved out of a Quick Assist site, a device is an ordinary one (ADR-0080).
+			quick_assist = quick_assist AND EXISTS (SELECT 1 FROM sites q WHERE q.id = $3 AND q.kind = 'quick_assist')
 		WHERE id = $1`, m.id, tgtOrg, in.SiteID, in.GroupID); err != nil {
 		return err
 	}
@@ -208,6 +223,28 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 		if _, err := tx.Exec(ctx, `DELETE FROM agent_log_verbose WHERE device_id = $1`, m.id); err != nil {
 			return err
 		}
+		// Likewise the settings set for this device alone (ADR-0058): their
+		// rows name the old site, and the person who set them had rights there.
+		if _, err := tx.Exec(ctx, `DELETE FROM agent_settings WHERE device_id = $1`, m.id); err != nil {
+			return err
+		}
+		// The escrow rows follow the device, and row-level security reads
+		// their site (ADR-0081); a move to another organization deletes them
+		// below.
+		for _, table := range []string{"device_encrypted_volumes", "recovery_key_escrows", "recovery_key_requests"} {
+			if _, err := tx.Exec(ctx, `UPDATE `+table+` SET site_id = $2 WHERE device_id = $1`, m.id, in.SiteID); err != nil {
+				return err
+			}
+		}
+	}
+	// The asset record (ADR-0066) follows the device: the hardware goes
+	// with it. Update the org and site so row-level security stays correct.
+	if _, err := tx.Exec(ctx, `UPDATE assets SET organization_id = $2, site_id = $3 WHERE device_id = $1`, m.id, tgtOrg, in.SiteID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE asset_field_values SET organization_id = $2
+		WHERE asset_id IN (SELECT id FROM assets WHERE device_id = $1)`, m.id, tgtOrg); err != nil {
+		return err
 	}
 	details := map[string]any{
 		"device": m.name, "fromOrganization": m.orgName, "fromSite": m.siteName, "fromGroup": m.groupName,
@@ -285,8 +322,43 @@ func (s *Service) leaveOrganization(ctx context.Context, tx pgx.Tx, c access.Cal
 	// the device, so they go too (ADR-0069).
 	// Repairs name who asked for them and keep their steps' output, so the
 	// history goes as well; a report for a repair that is gone is ignored.
-	for _, table := range []string{"agent_log_records", "agent_log_days", "agent_log_follow", "agent_repairs"} {
+	// A firewall snapshot names the old organization's template (ADR-0090), so
+	// it goes too; the next read builds it again.
+	for _, table := range []string{"agent_log_records", "agent_log_days", "agent_log_follow", "agent_repairs", "linux_firewall_snapshots", "linux_firewall_drift"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE device_id = $1`, m.id); err != nil {
+			return 0, err
+		}
+	}
+	// Saved RDP credentials belong to the old organization's people and are
+	// never carried over: all of them go, each audited (ADR-0079).
+	if err := rdpcreds.PurgeDevice(ctx, tx, s.audit, c.Actor, m.id, m.org, m.site, m.name, "device moved to another organization"); err != nil {
+		return 0, err
+	}
+	// Recovery keys are sealed to the old organization's key and its people
+	// lose the device, so the records and volume rows end; the agent escrows
+	// again to the new organization's key. One audit event gives the count,
+	// never key data (ADR-0081).
+	var records, volumes int64
+	tag, err := tx.Exec(ctx, `DELETE FROM recovery_key_escrows WHERE device_id = $1`, m.id)
+	if err != nil {
+		return 0, err
+	}
+	records = tag.RowsAffected()
+	// Requests to read a key the old organization held end with it; the
+	// audit log keeps what was read (ADR-0081).
+	if _, err := tx.Exec(ctx, `DELETE FROM recovery_key_requests WHERE device_id = $1`, m.id); err != nil {
+		return 0, err
+	}
+	if tag, err = tx.Exec(ctx, `DELETE FROM device_encrypted_volumes WHERE device_id = $1`, m.id); err != nil {
+		return 0, err
+	}
+	volumes = tag.RowsAffected()
+	if records+volumes > 0 {
+		if err := s.audit.Write(ctx, tx, audit.Event{
+			Actor: c.Actor, Action: "recovery_key.destroyed", Outcome: audit.Success,
+			OrganizationID: m.org, SiteID: m.site, DeviceID: m.id, TargetType: "device", TargetID: m.id.String(),
+			Details: map[string]any{"device": m.name, "records": records, "volumes": volumes, "reason": "device moved to another organization"},
+		}); err != nil {
 			return 0, err
 		}
 	}

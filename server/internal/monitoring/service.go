@@ -51,7 +51,26 @@ type Service struct {
 	// mesh says whether EasyRMM's control session to MeshCentral is open and
 	// since when; nil without remote access (ADR-0069).
 	mesh MeshLink
+	// modGate guards the Windows module kinds (UseModules).
+	modGate ModuleGate
+	// onOpened is told of the alerts an evaluation opened, once it has
+	// committed (ADR-0093).
+	onOpened func(ctx context.Context, opened []OpenedAlert)
 }
+
+// OpenedAlert is an alert an evaluation just opened.
+type OpenedAlert struct {
+	ID             uuid.UUID
+	DeviceID       uuid.UUID
+	OrganizationID uuid.UUID
+	Kind           string
+	Severity       string
+	Name           string
+}
+
+// OnOpened registers f to hear of the alerts each evaluation opens, after
+// it commits. f must not block. Call it before Run.
+func (s *Service) OnOpened(f func(ctx context.Context, opened []OpenedAlert)) { s.onOpened = f }
 
 // MeshLink tells whether EasyRMM's connection to MeshCentral is up, and
 // when the current one opened.
@@ -93,6 +112,11 @@ func (s *Service) seenFloor(now time.Time) time.Time {
 	}
 	return since.Add(AgentGrace)
 }
+
+// SeenFloor is the moment before which a device counts as seen no earlier:
+// the notification planner's fleet-wide hold neither starts nor ends while
+// the server is before it (ADR-0053).
+func (s *Service) SeenFloor(now time.Time) time.Time { return s.seenFloor(now) }
 
 // Run evaluates the policies every minute and removes resolved alerts past
 // retention every hour, until ctx ends.

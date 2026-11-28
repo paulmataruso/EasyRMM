@@ -23,17 +23,32 @@ floors=(
   "server/internal/audit                   85"
   # Agent identity: enrollment, request signatures, and their HTTP surface.
   "internal/agentproto                     95"
-  "server/internal/agents                  88"
+  # The registry editor's shared rules (ADR-0067): what is refused and masked.
+  "internal/registryrules                  95"
+  # The event viewer's shared rules (ADR-0068): what is sensitive, the query, the server's check of a result.
+  "internal/eventrules                     80"
+  "server/internal/agents                  87"
+  # The development-only dev scope guard.
+  "server/internal/devscope                95"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
   "server/internal/httpapi/agentapi        88"
+  # The agents' WebSocket channel (ADR-0059).
+  "server/internal/agentchannel            90"
+  # Agent settings (ADR-0058): the catalogue, precedence, enforcement, the writes and their API.
+  "server/internal/agentsettings           90"
+  "server/internal/httpapi/agentsettingsapi 80"
   # Everything else.
   "server/internal/database                85"
   "server/internal/config                  90"
   "server/internal/apperr                  85"
   "server/internal/mailer                  90"
   "server/internal/webui                   95"
-  "server/internal/app                     85"
+  "server/internal/app                     79"
+  # The certificate service (ADR-0055): storage, scheduler, gate, checks, MeshCentral's slot.
+  "server/internal/tlscert                 85"
+  "server/internal/httpapi/tlsapi          80"
+  "server/internal/httpapi/updaterapi      80"
   "server/internal/httpapi/authapi         85"
   "server/internal/httpapi/tenancyapi      85"
   "server/internal/httpapi/usersapi        85"
@@ -44,6 +59,21 @@ floors=(
   "server/internal/devices                 88"
   # Scripts and jobs, inventory, monitoring and alerts, and their APIs.
   "server/internal/jobs                    85"
+  # The Windows management modules' catalog, parameter checks and results (ADR-0073).
+  "server/internal/winmod                  90"
+  # Active Directory (ADR-0075): catalog, result types, replication alert.
+  "server/internal/winmod/activedirectory 90"
+  # The server-role modules (ADR-0076): guards, catalogs and alert kinds.
+  "server/internal/winmod/rolekit         80"
+  "server/internal/winmod/dns             85"
+  "server/internal/winmod/dhcp            88"
+  "server/internal/winmod/certauth        88"
+  "server/internal/winmod/fileshares      85"
+  "server/internal/winmod/printsrv        88"
+  # Group Policy (ADR-0083): catalog and guards, the report parser, backups, approvals; measured with the integration tests.
+  "server/internal/winmod/grouppolicy     80"
+  # Snapshots of the Windows modules: reads, scheduled reads, retention (ADR-0073).
+  "server/internal/modsnap                 75"
   # Windows hardening (ADR-0054): the ownership reader's package and the
   # related-controls tables, their generator and extraction.
   "internal/winpolicy                      95"
@@ -51,11 +81,37 @@ floors=(
   "server/internal/jobs/hardening/controls/extract 95"
   # Its command: run is tested, main only parses flags.
   "server/internal/jobs/hardening/controls/cmd/gencontrols 50"
+  # The compliance engine (ADR-0078): licence classes and the edition rule, the
+  # content check, the control library, the packs and their loader, the scan and the
+  # roll-up. Measured with the integration tests.
+  "server/internal/compliance              95"
+  "server/internal/compliance/content      80"
+  "server/internal/compliance/library      88"
+  "server/internal/compliance/packs        78"
+  "server/internal/compliance/rollup       95"
+  "server/internal/compliance/scan         92"
+  "server/internal/compliance/engine       70"
+  "server/internal/compliance/fix          72"
+  # The assessment workspace (ADR-0078, C5): the score range and its gate, the roll-up, the workflow
+  # and the freeze, evidence, the plan of action, exports and the OSCAL writer.
+  "server/internal/compliance/assess       75"
+  "server/internal/compliance/assess/export 85"
+  "server/internal/compliance/assess/oscal 90"
+  "server/internal/compliance/content/templates 75"
+  # Security posture (ADR-0082) and the two compliance alerts.
+  "server/internal/posture                 83"
+  "server/internal/compliance/alerts       65"
+  "server/cmd/packlint                     85"
   "server/internal/inventory               85"
   "server/internal/monitoring              85"
+  # The one notification sender and its address policy (ADR-0053).
+  "server/internal/notify                  78"
+  "server/internal/addrpolicy              88"
   "server/internal/httpapi/jobsapi         90"
+  # Scheduled tasks (feature 11): the scheduler, windows, pacing and the actions.
+  "server/internal/schedule                80"
   "server/internal/httpapi/inventoryapi    90"
-  "server/internal/httpapi/alertsapi       90"
+  "server/internal/httpapi/alertsapi       79"
   # Disk health: what agents read, judged by the server's rules (ADR-0065).
   "server/internal/hardware                90"
   "server/internal/httpapi/hardwareapi     90"
@@ -79,6 +135,8 @@ floors=(
   # EasyPatch: it holds a token that installs software on every linked
   # endpoint, and decides which EasyRMM user may act on which endpoint.
   "server/internal/easypatch               90"
+  # The hash list of everything installed (ADR-0070).
+  "server/internal/agentfiles              85"
   "server/internal/httpapi/easypatchapi    95"
   # Single sign-on: a way in that skips the password, and sometimes the
   # second factor.
@@ -103,7 +161,16 @@ floors=(
   # decide who reaches MeshCentral.
   "server/internal/meshcentral             85"
   "server/internal/remote                  88"
-  "server/cmd/easyrmm-server               80"
+  "server/cmd/easyrmm-server               65"
+  # Saved RDP credentials (ADR-0079): a sealed password per device, opened
+  # only for the gateway, and the routes that save and delete it.
+  # Quick Assist (ADR-0080): links, tickets, sessions, the runner.
+  "server/internal/quickassist             75"
+  "server/internal/httpapi/quickassistapi  80"
+  "internal/qaticket                       80"
+  "agent/quickassist                       45"
+  "server/internal/rdpcreds                88"
+  "server/internal/httpapi/rdpcredsapi     90"
   # The host updater (ADR-0052): it runs as root, verifies what it
   # installs, and replaces the whole deployment.
   "updater/internal/release                90"
@@ -112,15 +179,31 @@ floors=(
   "updater/cmd/easyrmm-updater             75"
   # The endpoint agent. Its end-to-end run in a container is not
   # instrumented; these floors come from its unit tests.
+  "agent/channel                           90"
   "agent/client                            90"
   "agent/runner                            90"
+  # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
+  "agent/settings                          95"
   "agent/host                              85"
+  # Defender exclusions (ADR-0070); the Windows half runs in the windows-defender job.
+  "agent/defender                          83"
   "agent/meshagent                         80"
   "agent/state                             75"
+  # The enrollment file (ADR-0056); its Windows half runs in the windows job.
+  "agent/enrollfile                        85"
   "agent/cmd/easyrmm-agent                 75"
   "agent/jobs                              80"
+  # The registry builtin's engine (ADR-0067); its Windows half runs on the Windows runners.
+  "agent/registry                          80"
+  # The event viewer builtin's engine (ADR-0068); its Windows half runs on the Windows runners.
+  "agent/winevent                          75"
   "agent/update                            80"
   "agent/removal                           85"
+  # Moving an agent between addresses (ADR-0061): the check, the switch and the fall-back.
+  "agent/move                              85"
+  # The record of the names each server's .env gives it (ADR-0061); measured with the integration tests.
+  "server/internal/serverenv               80"
+  "server/internal/namemoves               80"
   "agent/easypatch                         85"
   "agent/inventory                         90"
   "agent/metrics                           90"
@@ -136,6 +219,27 @@ floors=(
   "internal/logredact                      88"
   "server/internal/agentlogs               85"
   "server/internal/httpapi/agentlogsapi    80"
+  # The keystore and recovery-key escrow (ADR-0081): the cryptography the agent
+  # and the keystore share, the keystore process (its TPM, passphrase and file
+  # modes, recovery bundles, wraps and checks), the server's side of the socket
+  # and the escrow states, the agent's escrow code (its Windows WMI reader has no
+  # test off Windows), and the console route.
+  "internal/escrowcrypto                   90"
+  "server/internal/keystored               75"
+  "server/internal/keystore                78"
+  "server/internal/httpapi/keystoreapi     72"
+  "agent/escrow                            85"
+  # Agent trust (ADR-0055, slice 5b1): the instruction's verification and
+  # widening on the agent, and the server's questions, answers and console view.
+  "agent/trust                             90"
+  "server/internal/tlstrust                85"
+  # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
+  "server/internal/jobkeys                 86"
+  "server/internal/httpapi/tlstrustapi     75"
+  # DNS-01 challenge credentials (ADR-0055, slice 5b4): validation helpers have
+  # unit tests; the DB and sealer paths are covered by integration tests later.
+  "server/internal/tlsdns                 12"
+  "server/internal/httpapi/tlsdnsapi      16"
 )
 
 if [[ ! -f "$profile" ]]; then

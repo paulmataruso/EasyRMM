@@ -22,10 +22,13 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/internal/logredact"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -48,14 +51,8 @@ const (
 	// ManualWaitPatching is the same for the EasyPatch agent, whose check-in
 	// reaches EasyRMM through the engine every 5 minutes.
 	ManualWaitPatching = 7 * time.Minute
-	// DiagnosticsKeep is how long a repair keeps the diagnostics a step
-	// returned (ADR-0069: the engine keeps them 14 days as well).
-	DiagnosticsKeep = 14 * 24 * time.Hour
 	// MaxDiagnostics is the most bytes of diagnostics kept for a repair.
 	MaxDiagnostics = 256 * 1024
-	// AgentFresh is how recently the EasyRMM agent must have checked in to
-	// count as back, as the conditions count a check-in.
-	AgentFresh = 3 * time.Minute
 )
 
 // lockAdvance is the advisory lock that keeps two servers on one database
@@ -146,14 +143,16 @@ type Service struct {
 	audit  *audit.Logger
 	log    *slog.Logger
 	now    func() time.Time
-	key    ed25519.PrivateKey
+	key    jobkeys.Source
 	remote bool
 	link   MeshLink
 	patch  Patching
-	// published lists the SHA-256 of the release's builds for a platform and
-	// architecture (SetBuilds).
-	published func(platform, arch string) []string
+	// published lists the SHA-256 of the release's builds for an
+	// organization's devices, a platform and an architecture (SetBuilds):
+	// the stable set outside the dev scope.
+	published func(org uuid.UUID, platform, arch string) []string
 	wake      chan struct{}
+	stored    func(device uuid.UUID)
 }
 
 // New builds the service. remote says whether this server runs remote
@@ -162,15 +161,17 @@ func New(db *database.DB, auditLog *audit.Logger, remote bool, log *slog.Logger)
 	return &Service{db: db, audit: auditLog, remote: remote, log: log, now: time.Now, wake: make(chan struct{}, 1)}
 }
 
-// SetKey sets the job key repair instructions are signed with. Without it
-// no repair is asked for.
-func (s *Service) SetKey(k ed25519.PrivateKey) { s.key = k }
+// SetKey gives the service the job keys repair instructions are signed with
+// (ADR-0057). Without them no repair is asked for.
+func (s *Service) SetKey(k jobkeys.Source) { s.key = k }
 
 // SetBuilds tells the service which builds the server bundles, by platform
 // and architecture. A recovery copy is only checked against a hash the
 // server itself publishes (ADR-0069); without this no repair step is asked
 // for.
-func (s *Service) SetBuilds(published func(platform, arch string) []string) { s.published = published }
+func (s *Service) SetBuilds(published func(org uuid.UUID, platform, arch string) []string) {
+	s.published = published
+}
 
 // UsePatching gives the service the patching side; without it the EasyPatch
 // agent is not repaired.
@@ -179,6 +180,24 @@ func (s *Service) UsePatching(p Patching) { s.patch = p }
 // FollowMesh makes repairs wait while EasyRMM's connection to MeshCentral
 // is down.
 func (s *Service) FollowMesh(l MeshLink) { s.link = l }
+
+// OnStored has f called with a device once a repair for its EasyRMM agent was
+// stored (asked for, or started automatically): the agent channel pushes the
+// step then (ADR-0059). The heartbeat hands it out anyway.
+func (s *Service) OnStored(f func(device uuid.UUID)) { s.stored = f }
+
+func (s *Service) storedFor(device uuid.UUID, target string) {
+	if s.stored != nil && carriedBy(target) == agentproto.TargetEasyRMMAgent {
+		s.stored(device)
+	}
+}
+
+// Pending returns the repair step the device's agent is to carry out now,
+// nil for none, without settling any report: AgentHeartbeat's reading half,
+// for a push. Like it, it marks the step sent.
+func (s *Service) Pending(ctx context.Context, deviceID uuid.UUID) *agentproto.SignedRepair {
+	return s.AgentHeartbeat(ctx, deviceID, nil)
+}
 
 func (s *Service) kick() {
 	select {
@@ -305,6 +324,7 @@ func (s *Service) Request(ctx context.Context, c access.Caller, deviceID uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	s.storedFor(d.ID, target)
 	return out, nil
 }
 
@@ -459,13 +479,24 @@ func (s *Service) AgentHeartbeat(ctx context.Context, deviceID uuid.UUID, rep *a
 		}
 		p.EasyPatch = offer
 	}
-	sr, err := agentproto.SignRepair(s.key, p)
+	// The key the device trusts, recorded as issued in its own transaction
+	// (ADR-0057): the instruction is not sent unless it is recorded.
+	var key ed25519.PrivateKey
+	if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		k, _, err := s.key.Issue(ctx, tx, deviceID, agentproto.InstructionRepair, cur.stepID)
+		key = k
+		return err
+	}); err != nil {
+		s.log.Error("recovery: choosing the key to sign a repair step failed", "error", err, "device_id", deviceID)
+		return nil
+	}
+	sr, err := agentproto.SignRepair(key, p)
 	if err != nil {
 		s.log.Error("recovery: signing a repair step failed", "error", err, "device_id", deviceID)
 		return nil
 	}
 	// What the agent would refuse is refused here, with its reason.
-	if pub, ok := s.key.Public().(ed25519.PublicKey); ok {
+	if pub, ok := key.Public().(ed25519.PublicKey); ok {
 		if _, err := agentproto.VerifyRepair(pub, sr, deviceID.String(), cur.now); err != nil {
 			s.failStep(ctx, deviceID, cur.stepID, "The patching engine's address or packages are not in a form the agent accepts: "+
 				strings.TrimPrefix(err.Error(), "agentproto: ")+".")
@@ -531,7 +562,16 @@ func (s *Service) settleStep(ctx context.Context, tx pgx.Tx, carrier string, dev
 	now := s.now().UTC()
 	list[step].DoneAt = &now
 	if diagnostics = keepDiagnostics(diagnostics); diagnostics != "" {
-		if _, err := tx.Exec(ctx, `UPDATE agent_repairs SET diagnostics = $2 WHERE id = $1`, id, diagnostics); err != nil {
+		// The step's diagnostics go into the device's agent log, where the
+		// Logs tab shows them with the other sources (ADR-0069, amended
+		// 2026-11-26). The carrier is the EasyPatch agent: it is the only
+		// one that returns them.
+		level := agentproto.LogInfo
+		if !rep.OK {
+			level = agentproto.LogWarn
+		}
+		if err := agentlogs.StoreText(ctx, tx, deviceID, agentproto.LogSourceEasyPatch, level, now, diagnostics,
+			map[string]string{"repair": id.String(), "step": list[step].Step}); err != nil {
 			return err
 		}
 	}
@@ -669,9 +709,7 @@ func (s *Service) purge(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM agent_repairs WHERE state <> 'running' AND ended_at < $1`, s.now().Add(-Keep)); err != nil {
 			return err
 		}
-		// What a step returned is kept for less time than the repair.
-		_, err := tx.Exec(ctx, `UPDATE agent_repairs SET diagnostics = '' WHERE diagnostics <> '' AND state <> 'running' AND ended_at < $1`, s.now().Add(-DiagnosticsKeep))
-		return err
+		return nil
 	})
 }
 
@@ -695,10 +733,10 @@ func (s *Service) Advance(ctx context.Context) error {
 		}
 		patchOK := s.patch != nil && s.patch.AgentsSettled(now)
 		rows, err := tx.Query(ctx, `SELECT r.id, r.target, r.trigger, r.steps, r.step, r.next_at, r.started_at, d.remote_online, d.remote_changed_at,
-				e.agent_seen_at, d.agent_last_seen_at, o.auto_repair, `+patchedSQL+`, `+devices.LeavingSQL+`
+				e.agent_seen_at, d.agent_last_seen_at, coalesce(d.agent_online_until > $1::timestamptz, false), o.auto_repair, `+patchedSQL+`, `+devices.LeavingSQL+`
 			FROM agent_repairs r JOIN devices d ON d.id = r.device_id JOIN organizations o ON o.id = d.organization_id
 			LEFT JOIN easypatch_devices e ON e.device_id = d.id AND e.state = 'linked'
-			WHERE r.state = 'running' ORDER BY r.started_at FOR UPDATE OF r`)
+			WHERE r.state = 'running' ORDER BY r.started_at FOR UPDATE OF r`, now)
 		if err != nil {
 			return err
 		}
@@ -721,7 +759,7 @@ func (s *Service) Advance(ctx context.Context) error {
 		for rows.Next() {
 			var r row
 			if err := rows.Scan(&r.id, &r.target, &r.trigger, &r.steps, &r.step, &r.nextAt, &r.startedAt, &r.facts.online, &r.facts.changedAt,
-				&r.facts.patchSeen, &r.facts.agentSeen, &r.autoRepair, &r.patched, &r.leaving); err != nil {
+				&r.facts.patchSeen, &r.facts.agentSeen, &r.facts.agentOnline, &r.autoRepair, &r.patched, &r.leaving); err != nil {
 				rows.Close()
 				return err
 			}
@@ -793,15 +831,15 @@ func (s *Service) Dispatch(ctx context.Context) error {
 			return err
 		}
 		type row struct {
-			id, device uuid.UUID
-			target     string
-			steps      []byte
-			step       int
-			sha        *string
-			platform   string
-			arch       *string
+			id, device, org uuid.UUID
+			target          string
+			steps           []byte
+			step            int
+			sha             *string
+			platform        string
+			arch            *string
 		}
-		rows, err := tx.Query(ctx, `SELECT r.id, r.device_id, r.target, r.steps, r.step, d.agent_sha256, d.platform, d.agent_arch
+		rows, err := tx.Query(ctx, `SELECT r.id, r.device_id, r.target, r.steps, r.step, d.agent_sha256, d.platform, d.agent_arch, d.organization_id
 			FROM agent_repairs r JOIN devices d ON d.id = r.device_id
 			WHERE r.state = 'running' AND r.carried_by = 'easypatch-agent' AND NOT `+devices.LeavingSQL+` AND `+patchedSQL+`
 			ORDER BY r.started_at LIMIT 100`)
@@ -811,7 +849,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 		var list []row
 		for rows.Next() {
 			var r row
-			if err := rows.Scan(&r.id, &r.device, &r.target, &r.steps, &r.step, &r.sha, &r.platform, &r.arch); err != nil {
+			if err := rows.Scan(&r.id, &r.device, &r.target, &r.steps, &r.step, &r.sha, &r.platform, &r.arch, &r.org); err != nil {
 				rows.Close()
 				return err
 			}
@@ -829,7 +867,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 			cur := steps[r.step]
 			switch cur.State {
 			case StepPending:
-				if err := s.startStep(ctx, tx, r.id, r.device, r.target, r.sha, r.platform, r.arch, steps, r.step); err != nil {
+				if err := s.startStep(ctx, tx, r.id, r.device, r.org, r.target, r.sha, r.platform, r.arch, steps, r.step); err != nil {
 					return err
 				}
 			case StepSent:
@@ -845,7 +883,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 // startStep asks the engine for the job of a step that waits. A refusal
 // ends the step with its reason; an engine that cannot be reached leaves it
 // waiting (Advance fails it after StepValid).
-func (s *Service) startStep(ctx context.Context, tx pgx.Tx, id, device uuid.UUID, target string, sha *string, platform string, arch *string, steps []Step, step int) error {
+func (s *Service) startStep(ctx context.Context, tx pgx.Tx, id, device, org uuid.UUID, target string, sha *string, platform string, arch *string, steps []Step, step int) error {
 	cur := steps[step]
 	expected := ""
 	why := ""
@@ -857,7 +895,7 @@ func (s *Service) startStep(ctx context.Context, tx pgx.Tx, id, device uuid.UUID
 		switch {
 		case sha == nil || *sha == "":
 			why = "EasyRMM has no record of the build this device runs, so there is nothing to check the recovery copy against."
-		case !s.publishes(ctx, tx, platform, arch, strings.ToLower(*sha)):
+		case !s.publishes(ctx, tx, org, platform, arch, strings.ToLower(*sha)):
 			why = "The build this device runs is not one this server publishes, so its recovery copy cannot be trusted to repair it. Update the agent, or reinstall it."
 		default:
 			expected = strings.ToLower(*sha)
@@ -887,19 +925,30 @@ func (s *Service) startStep(ctx context.Context, tx pgx.Tx, id, device uuid.UUID
 
 // publishes says whether the server publishes a build of the platform and
 // architecture with the SHA-256: a bundled one, or a signed Windows build an
-// operator uploaded.
-func (s *Service) publishes(ctx context.Context, tx pgx.Tx, platform string, arch *string, sha string) bool {
+// operator uploaded. org is the device's organization: outside the dev scope
+// only the stable builds count, and a signed build only when it was made from
+// one of them.
+func (s *Service) publishes(ctx context.Context, tx pgx.Tx, org uuid.UUID, platform string, arch *string, sha string) bool {
 	if arch == nil || *arch == "" {
 		return false
 	}
-	if s.published != nil && slices.Contains(s.published(platform, *arch), sha) {
+	var release []string
+	if s.published != nil {
+		release = s.published(org, platform, *arch)
+	}
+	if slices.Contains(release, sha) {
 		return true
 	}
 	if platform != "windows" {
 		return false
 	}
 	var ok bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signed_agent_builds WHERE arch = $1 AND sha256 = $2)`, *arch, sha).Scan(&ok)
+	var err error
+	if devscope.Allowed(org) {
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signed_agent_builds WHERE arch = $1 AND sha256 = $2)`, *arch, sha).Scan(&ok)
+	} else {
+		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signed_agent_builds WHERE arch = $1 AND sha256 = $2 AND release_sha256 = ANY ($3))`, *arch, sha, release).Scan(&ok)
+	}
 	return err == nil && ok
 }
 
@@ -938,8 +987,11 @@ type targetFacts struct {
 	online    bool
 	changedAt *time.Time
 	patchSeen *time.Time
-	// agentSeen is the EasyRMM agent's last heartbeat.
-	agentSeen *time.Time
+	// agentSeen is the EasyRMM agent's last heartbeat; agentOnline says it
+	// has not missed three of its own intervals (ADR-0058), which is how the
+	// conditions count a check-in.
+	agentSeen   *time.Time
+	agentOnline bool
 }
 
 // back reports whether the target is back after a step done at doneAt,
@@ -950,7 +1002,7 @@ func (f targetFacts) back(target string, now time.Time, doneAt *time.Time, waitO
 		if f.agentSeen == nil {
 			return false
 		}
-		return (doneAt != nil && !f.agentSeen.Before(*doneAt)) || (waitOver && now.Sub(*f.agentSeen) < AgentFresh)
+		return (doneAt != nil && !f.agentSeen.Before(*doneAt)) || (waitOver && f.agentOnline)
 	}
 	if target == agentproto.TargetEasyPatchAgent {
 		// Checked in since the step, or, when the wait is over, recently.

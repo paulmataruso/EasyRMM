@@ -27,12 +27,20 @@ import (
 
 // Client is a connection to one EasyRMM server.
 type Client struct {
-	base   *url.URL
-	http   *http.Client
-	device string
-	key    ed25519.PrivateKey
-	now    func() time.Time
-	agent  string
+	base *url.URL
+	// http and ws are replaced as one by Retrust when a trust instruction
+	// widens the agent's trust (ADR-0055).
+	http atomic.Pointer[http.Client]
+	// ws is the HTTP client of the channel's connection: the same transport
+	// and roots, HTTP/1.1 only, and no overall timeout (ADR-0059).
+	ws     atomic.Pointer[http.Client]
+	custom bool // Options.Transport was given: Retrust changes nothing
+	// noRedirect: Options.NoRedirect.
+	noRedirect bool
+	device     string
+	key        ed25519.PrivateKey
+	now        func() time.Time
+	agent      string
 	// level is the protocol level of the last heartbeat answer, 1 for an
 	// answer without one; known is closed at the first answer. Request
 	// fields added after level 2 are sent only while level is 2 or higher
@@ -56,10 +64,18 @@ type Options struct {
 	// CAFile, if set, is a PEM bundle trusted instead of the system roots,
 	// for servers with a private certificate authority.
 	CAFile string
+	// TrustSystem makes CAFile an addition to the system roots instead of
+	// their replacement: the agent's trust after a trust instruction
+	// (ADR-0055). Without a CAFile it changes nothing.
+	TrustSystem bool
 	// Version is the agent version, sent as the User-Agent.
 	Version string
 	// Transport replaces the HTTP transport (tests).
 	Transport http.RoundTripper
+	// NoRedirect makes the client follow no redirect: an answer that is not 2xx,
+	// a redirect included, is an error. The check of an address is made so
+	// (ADR-0061).
+	NoRedirect bool
 }
 
 // New returns a client that is not yet enrolled.
@@ -70,29 +86,107 @@ func New(o Options) (*Client, error) {
 	}
 	rt := o.Transport
 	if rt == nil {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-		if o.CAFile != "" {
-			pem, err := os.ReadFile(o.CAFile) //nolint:gosec // a path the administrator chose
-			if err != nil {
-				return nil, fmt.Errorf("reading the CA file: %w", err)
-			}
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return nil, fmt.Errorf("%s holds no PEM certificates", o.CAFile)
-			}
-			t.TLSClientConfig.RootCAs = pool
+		t, err := transport(o.CAFile, o.TrustSystem, u.Hostname())
+		if err != nil {
+			return nil, err
 		}
 		rt = t
 	}
-	return &Client{
-		base:    u,
-		http:    &http.Client{Transport: rt, Timeout: 5 * time.Minute},
-		now:     time.Now,
-		agent:   "easyrmm-agent/" + o.Version,
-		known:   make(chan struct{}),
-		knownBy: time.Now().Add(LevelWait),
-	}, nil
+	c := &Client{
+		base:       u,
+		custom:     o.Transport != nil,
+		noRedirect: o.NoRedirect,
+		now:        time.Now,
+		agent:      "easyrmm-agent/" + o.Version,
+		known:      make(chan struct{}),
+		knownBy:    time.Now().Add(LevelWait),
+	}
+	c.setTransport(rt)
+	return c, nil
+}
+
+// transport builds the HTTP transport that trusts the system's roots, or, with
+// a CA file, that file alone, or, with trustSystem too, both (ADR-0055). The
+// plain cases use Go's own verification; only the two together need ours.
+func transport(caFile string, trustSystem bool, host string) (*http.Transport, error) {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	if caFile == "" {
+		return t, nil
+	}
+	pem, err := os.ReadFile(caFile) //nolint:gosec // a path the administrator chose
+	if err != nil {
+		return nil, fmt.Errorf("reading the CA file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s holds no PEM certificates", caFile)
+	}
+	if !trustSystem {
+		t.TLSClientConfig.RootCAs = pool
+		return t, nil
+	}
+	// Go verifies against one set of roots. Here the chain is checked on its
+	// own, against the system's roots first (the platform's verifier on
+	// Windows) and then against the CA file, with the server name the
+	// connection was made for; nothing else is relaxed.
+	t.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // VerifyConnection below verifies in full
+	t.TLSClientConfig.VerifyConnection = verifyEither(pool, host)
+	return t, nil
+}
+
+// verifyEither verifies the server's chain for host, the server the client was
+// made for, against the system's roots or, failing that, pool. The host is not
+// read from the connection: it carries no server name for an IP address.
+func verifyEither(pool *x509.CertPool, host string) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 || host == "" {
+			return errors.New("the server sent no certificate, or the client has no server name")
+		}
+		inter := x509.NewCertPool()
+		for _, c := range cs.PeerCertificates[1:] {
+			inter.AddCert(c)
+		}
+		opts := x509.VerifyOptions{DNSName: host, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		if _, err := cs.PeerCertificates[0].Verify(opts); err == nil {
+			return nil
+		}
+		opts.Roots = pool
+		_, err := cs.PeerCertificates[0].Verify(opts)
+		return err
+	}
+}
+
+func (c *Client) setTransport(rt http.RoundTripper) {
+	wsRT := rt
+	if t, ok := rt.(*http.Transport); ok {
+		t = t.Clone()
+		t.ForceAttemptHTTP2 = false
+		t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+		wsRT = t
+	}
+	hc := &http.Client{Transport: rt, Timeout: 5 * time.Minute}
+	if c.noRedirect {
+		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	c.http.Store(hc)
+	c.ws.Store(&http.Client{Transport: wsRT})
+}
+
+// Retrust makes the client trust what a trust instruction widened it to
+// (ADR-0055): the system's roots and caFile together. Connections already
+// open go on; new ones verify as now configured. A client made with a
+// transport of its own keeps it.
+func (c *Client) Retrust(caFile string, trustSystem bool) error {
+	if c.custom {
+		return nil
+	}
+	t, err := transport(caFile, trustSystem, c.base.Hostname())
+	if err != nil {
+		return err
+	}
+	c.setTransport(t)
+	return nil
 }
 
 // Level is the protocol level of the server's last heartbeat answer
@@ -137,6 +231,8 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	// RetryAfter is the answer's Retry-After header, 0 for none.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string {
@@ -174,9 +270,16 @@ func (c *Client) Heartbeat(ctx context.Context, req agentproto.HeartbeatRequest)
 		return nil, err
 	}
 	var out agentproto.HeartbeatResponse
-	if err := c.call(ctx, http.MethodPost, agentproto.PathHeartbeat, body, true, &out); err != nil {
+	resp, nonce, err := c.send(ctx, http.MethodPost, agentproto.PathHeartbeat, body, true)
+	if err != nil {
 		return &out, err
 	}
+	defer func() { _ = resp.Body.Close() }()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return &out, fmt.Errorf("reading the server's answer: %w", err)
+	}
+	// The nonce a move instruction in this answer is bound to (ADR-0061).
+	out.Nonce = nonce
 	c.level.Store(int32(max(min(out.Protocol, 1<<20), 1))) //nolint:gosec // bounded above
 	c.knownOnce.Do(func() { close(c.known) })
 	return &out, nil
@@ -202,9 +305,9 @@ type Signed struct {
 	SHA256                           [sha256.Size]byte
 }
 
-// Verify checks the signature with the pinned job key.
-func (s Signed) Verify(key ed25519.PublicKey) error {
-	return agentproto.VerifyDownload(key, s.Signature, s.Device, s.Target, s.Nonce, s.SHA256)
+// Verify checks the signature with the server keys the agent trusts.
+func (s Signed) Verify(keys agentproto.Keys) error {
+	return agentproto.VerifyDownload(keys, s.Signature, s.Device, s.Target, s.Nonce, s.SHA256)
 }
 
 // MeshAgent downloads the MeshAgent binary for a platform into w and
@@ -235,9 +338,26 @@ func (c *Client) signed(resp *http.Response, target, nonce string, sum [sha256.S
 }
 
 // Download downloads one of the server's agent builds into w (ADR-0027).
-// The caller checks what it got against the update it acts on.
+// The caller checks what it got against the update it acts on. The request is
+// signed, so a server that holds back test builds from some organizations
+// (its dev scope) knows whose build to hand out.
 func (c *Client) Download(ctx context.Context, file string, w io.Writer) error {
-	resp, err := c.do(ctx, http.MethodGet, agentproto.PathAgentDownload(url.PathEscape(file)), nil, false)
+	resp, err := c.do(ctx, http.MethodGet, agentproto.PathAgentDownload(url.PathEscape(file)), nil, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// A body shorter than its Content-Length fails as io.ErrUnexpectedEOF.
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
+// Package downloads a private software package by its catalog id into w
+// (ADR-0092). The request is signed, so the server serves it only to a
+// device of the package's organization. The caller checks the hash the job
+// signed.
+func (c *Client) Package(ctx context.Context, id string, w io.Writer) error {
+	resp, err := c.do(ctx, http.MethodGet, agentproto.PathSoftwarePackage(url.PathEscape(id)), nil, true)
 	if err != nil {
 		return err
 	}
@@ -298,7 +418,7 @@ func (c *Client) send(ctx context.Context, method, target string, body []byte, s
 		a, _ := agentproto.Parse(h) // what Sign wrote parses
 		nonce = a.Nonce
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Load().Do(req)
 	if err != nil {
 		return nil, "", err
 	}
@@ -324,10 +444,13 @@ func (c *Client) send(ctx context.Context, method, target string, body []byte, s
 // (ADR-0064), is sent only while the last heartbeat answer was of protocol
 // level 2 or higher: a process's first poll, before any answer, says
 // nothing, and the server keeps what it was told before.
-func (c *Client) Poll(ctx context.Context, accepts []string) (*agentproto.PollResponse, error) {
+func (c *Client) Poll(ctx context.Context, accepts []string, keys []agentproto.TrustedKey) (*agentproto.PollResponse, error) {
 	var req agentproto.PollRequest
 	if c.newFields() {
 		req.Accepts = append([]string{}, accepts...)
+		// Like Accepts, only while the last answer was of level 2 or higher
+		// (ADR-0009): the server keys the agent trusts (ADR-0057).
+		req.JobKeys = keys
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -344,13 +467,29 @@ func (c *Client) Start(ctx context.Context, runID string) (*agentproto.StartResp
 	return &out, c.call(ctx, http.MethodPost, agentproto.PathJobStart(runID), []byte("{}"), true, &out)
 }
 
-// Result reports how a run ended. The program it started goes only to a
-// server of protocol level 2 or higher; a result that names one waits for
+// LiveOutput posts the tail of a running script's output. It is not
+// retried: the next post carries newer output.
+func (c *Client) LiveOutput(ctx context.Context, runID string, r agentproto.LiveOutputRequest) error {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathJobLiveOutput(runID), body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
+// Result reports how a run ended. The program it started, a structured
+// job's result and the build that ran it go only to a server of protocol
+// level 2 or higher; a result that names one waits for
 // this process's first heartbeat answer to know the level, so a result kept
 // across a restart still carries it (ADR-0064), until LevelWait after the
 // client was made: then it goes without, as to a server of level 1.
 func (c *Client) Result(ctx context.Context, runID string, r agentproto.ResultRequest) error {
-	if r.Interpreter != nil {
+	if r.Interpreter != nil || r.Result != "" || r.AgentVersion != "" {
 		if wait := time.Until(c.knownBy); wait > 0 {
 			t := time.NewTimer(wait)
 			select {
@@ -363,7 +502,9 @@ func (c *Client) Result(ctx context.Context, runID string, r agentproto.ResultRe
 			t.Stop()
 		}
 		if !c.newFields() {
-			r.Interpreter = nil
+			// A server of level 1 reads none of the newer fields; a structured
+			// job only comes from one that does (ADR-0067).
+			r.Interpreter, r.Result, r.ResultCut, r.AgentVersion = nil, "", false, ""
 		}
 	}
 	body, err := json.Marshal(r)
@@ -402,6 +543,43 @@ func (c *Client) AgentLogs(ctx context.Context, b agentproto.LogBatch) (agentpro
 	return out, err
 }
 
+// CollectedLogs sends a batch of the log collector's blocks (ADR-0060) and
+// returns the server's answer. A server without the endpoint answers 404,
+// and one whose log store is down 503, each an *Error the caller may keep the
+// blocks for.
+func (c *Client) CollectedLogs(ctx context.Context, b agentproto.CollectedBatch) (agentproto.CollectedAck, error) {
+	body, err := json.Marshal(b)
+	if err != nil {
+		return agentproto.CollectedAck{}, err
+	}
+	var out agentproto.CollectedAck
+	err = c.call(ctx, http.MethodPost, agentproto.PathCollectedLogs, body, true, &out)
+	return out, err
+}
+
+// EscrowVolumes reports the BitLocker volumes and their recovery-password
+// protectors' IDs and learns which need escrow (ADR-0081). Never a password.
+func (c *Client) EscrowVolumes(ctx context.Context, rep agentproto.EscrowVolumesReport) (agentproto.EscrowVolumesAnswer, error) {
+	body, err := json.Marshal(rep)
+	if err != nil {
+		return agentproto.EscrowVolumesAnswer{}, err
+	}
+	var out agentproto.EscrowVolumesAnswer
+	err = c.call(ctx, http.MethodPost, agentproto.PathEscrowVolumes, body, true, &out)
+	return out, err
+}
+
+// EscrowUpload sends one sealed recovery key (ADR-0081).
+func (c *Client) EscrowUpload(ctx context.Context, rec agentproto.EscrowRecord) (agentproto.EscrowAnswer, error) {
+	body, err := json.Marshal(rec)
+	if err != nil {
+		return agentproto.EscrowAnswer{}, err
+	}
+	var out agentproto.EscrowAnswer
+	err = c.call(ctx, http.MethodPost, agentproto.PathEscrow, body, true, &out)
+	return out, err
+}
+
 // Removed reports how uninstalling the agent on the server's instruction
 // went (ADR-0050).
 func (c *Client) Removed(ctx context.Context, r agentproto.RemovedReport) error {
@@ -433,4 +611,27 @@ func (c *Client) callLimit(ctx context.Context, method, target string, body []by
 		return fmt.Errorf("reading the server's answer: %w", err)
 	}
 	return nil
+}
+
+// UninstalledWait is how long the agent gives the server to hear that it is
+// being uninstalled: best effort, never a reason to fail a removal.
+const UninstalledWait = 10 * time.Second
+
+// Uninstalled tells the server that this agent is being uninstalled without
+// the server's instruction (ADR-0053, ADR-0056). A server that does not have
+// the endpoint answers 404 (ADR-0009); the caller takes any error as "the
+// server did not hear" and goes on.
+func (c *Client) Uninstalled(ctx context.Context, r agentproto.UninstalledReport) error {
+	ctx, cancel := context.WithTimeout(ctx, UninstalledWait)
+	defer cancel()
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathUninstalled, body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
 }

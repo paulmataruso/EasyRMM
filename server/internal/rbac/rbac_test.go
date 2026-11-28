@@ -32,7 +32,7 @@ func TestEveryRolePermissionIsKnown(t *testing.T) {
 			t.Errorf("role %q has mismatched key", role)
 		}
 		for _, perm := range def.Permissions {
-			if !slices.Contains(AllPermissions, perm) {
+			if !slices.Contains(AllPermissions, perm) && !slices.Contains(AddOnPermissions, perm) {
 				t.Errorf("role %q grants unknown permission %q", role, perm)
 			}
 		}
@@ -381,5 +381,116 @@ func TestPlacement(t *testing.T) {
 				t.Errorf("%s, the other way round: %v", c.name, org)
 			}
 		}
+	}
+}
+
+// The Windows module permissions per built-in role (ADR-0073, section 3).
+func TestWindowsModulePermissions(t *testing.T) {
+	all := []Permission{
+		PermDefenderView, PermDefenderManage, PermADView, PermADManage, PermADResetPassword, PermADViewSensitive, PermADHelpdesk,
+		PermDefenderViewSensitive, PermDefenderWeaken,
+		PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
+		PermSharesView, PermSharesManage, PermPrintView, PermPrintManage, PermBackupView, PermBackupManage,
+		PermPrintViewSensitive, PermPrintDestroy,
+	}
+	want := map[Role][]Permission{
+		RoleReadOnly: {},
+		RoleTechnician: {
+			PermDefenderView, PermADView, PermDHCPView, PermPrintView, PermBackupView,
+			PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
+		},
+	}
+	want[RoleSiteAdmin] = append(slices.Clone(want[RoleTechnician]),
+		PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADViewSensitive,
+		PermPrintViewSensitive, PermPrintDestroy,
+		PermDefenderViewSensitive, PermDefenderWeaken)
+	want[RoleOrgAdmin] = append(slices.Clone(want[RoleSiteAdmin]), PermCAManage, PermADManage, PermADResetPassword)
+	want[RoleSuperAdmin] = all
+	for role, held := range want {
+		for _, p := range all {
+			if got := slices.Contains(Roles[role].Permissions, p); got != slices.Contains(held, p) {
+				t.Errorf("%s holds %s = %v, want %v", role, p, got, !got)
+			}
+		}
+	}
+	for _, p := range all {
+		if !slices.Contains(AllPermissions, p) {
+			t.Errorf("%s is missing from AllPermissions", p)
+		}
+	}
+}
+
+func TestScopedPermissions(t *testing.T) {
+	p := mustPrincipal(t,
+		Assignment{Role: RoleTechnician, OrganizationID: orgA},
+		Assignment{Role: RoleReadOnly, OrganizationID: orgB, SiteID: siteB1})
+	got := p.ScopedPermissions()
+	dev := got[PermDeviceView]
+	if !slices.Contains(dev.Orgs, orgA) || !slices.Contains(dev.Sites, siteB1) || dev.All {
+		t.Errorf("device.view scope = %+v", dev)
+	}
+	if _, ok := got[PermTerminal]; !ok {
+		t.Error("terminal scope missing")
+	}
+	if s := got[PermTerminal]; slices.Contains(s.Sites, siteB1) {
+		t.Errorf("read-only site grants terminal: %+v", s)
+	}
+	super := mustPrincipal(t, Assignment{Role: RoleSuperAdmin})
+	if g := super.ScopedPermissions(); len(g) != 0 {
+		t.Errorf("platform-wide permissions listed as scoped: %v", g)
+	}
+}
+
+// The recovery-key permissions are held by the add-on roles alone: no
+// built-in role, the super administrator included, implies them.
+func TestRecoveryKeyPermissionsAreAddOnOnly(t *testing.T) {
+	for role, def := range Roles {
+		for _, perm := range AddOnPermissions {
+			has := slices.Contains(def.Permissions, perm)
+			want := (role == RoleKeyReader && perm == PermRecoveryKeyRead) || (role == RoleKeyApprover && perm == PermRecoveryKeyApprove)
+			if has != want {
+				t.Errorf("%s holds %s = %v, want %v", role, perm, has, want)
+			}
+		}
+	}
+	su := mustPrincipal(t, Assignment{Role: RoleSuperAdmin})
+	if su.CanGlobal(PermRecoveryKeyRead) || su.Can(PermRecoveryKeyApprove, Org(orgA)) {
+		t.Error("a super administrator holds a recovery-key permission without the add-on")
+	}
+	p := mustPrincipal(t, Assignment{Role: RoleTechnician, OrganizationID: orgA}, Assignment{Role: RoleKeyReader, SiteID: siteA1, OrganizationID: orgA})
+	if !p.Can(PermRecoveryKeyRead, Site(orgA, siteA1)) || p.Can(PermRecoveryKeyRead, Site(orgA, siteA2)) || p.Can(PermRecoveryKeyApprove, Site(orgA, siteA1)) {
+		t.Error("the add-on is not scoped like a device permission")
+	}
+}
+
+// The event viewer (ADR-0068): Technicians and above query one computer's
+// logs; the Security log and sensitive fields are for organization
+// administrators and above, from organization-wide grants only.
+func TestEventlogPermissions(t *testing.T) {
+	for _, c := range []struct {
+		role       Role
+		view, sens bool
+	}{{RoleSuperAdmin, true, true}, {RoleOrgAdmin, true, true}, {RoleSiteAdmin, true, false}, {RoleTechnician, true, false}, {RoleReadOnly, false, false}} {
+		if got := slices.Contains(Roles[c.role].Permissions, PermEventlogView); got != c.view {
+			t.Errorf("%s holds eventlog.view: %v", c.role, got)
+		}
+		if got := slices.Contains(Roles[c.role].Permissions, PermLogViewSensitive); got != c.sens {
+			t.Errorf("%s holds log.view_sensitive: %v", c.role, got)
+		}
+	}
+	org := mustPrincipal(t, Assignment{Role: RoleOrgAdmin, OrganizationID: orgA})
+	if !org.Can(PermLogViewSensitive, Org(orgA)) || !org.Can(PermLogViewSensitive, Site(orgA, siteA1)) || org.Can(PermLogViewSensitive, Org(orgB)) {
+		t.Error("an organization administrator holds log.view_sensitive in their organization only")
+	}
+	// A site grant never gives it, whatever the role says.
+	if !orgWideOnly[PermLogViewSensitive] {
+		t.Error("log.view_sensitive is not organization-wide only")
+	}
+	site := mustPrincipal(t, Assignment{Role: RoleSiteAdmin, OrganizationID: orgA, SiteID: siteA1})
+	if site.Can(PermLogViewSensitive, Site(orgA, siteA1)) || site.CanAnywhere(PermLogViewSensitive) {
+		t.Error("a site-scoped grant gave log.view_sensitive")
+	}
+	if !site.Can(PermEventlogView, Site(orgA, siteA1)) {
+		t.Error("a site-scoped administrator reads the logs of their site")
 	}
 }

@@ -150,6 +150,11 @@ type Gateway struct {
 	// questions about it were checked against.
 	pressure map[string]*nodePressure
 	grants   map[grantKey]time.Time
+
+	// creds opens saved RDP credentials, and rdpGrantFor says whose RDP
+	// session a relay belongs to (ADR-0079).
+	creds       CredentialOpener
+	rdpGrantFor func(ctx context.Context, session uuid.UUID, nodeID string) (rdpGrant, error)
 }
 
 type cached struct {
@@ -180,6 +185,7 @@ func NewGateway(svc *Service, cfg GatewayConfig, log *slog.Logger) (*Gateway, er
 	}
 	if svc != nil {
 		g.granted = svc.SessionGranted
+		g.rdpGrantFor = svc.rdpGrant
 	}
 	target := cfg.Upstream
 	g.proxy = &httputil.ReverseProxy{
@@ -329,6 +335,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			tw.check, tw.what = g.controlCheck(r.Context(), session), "control channel"
 		case "/mstscrelay.ashx":
 			tw.check, tw.what = g.rdpCheck(r.Context(), session), "RDP relay"
+			tw.transform = g.rdpTransform(r.Context(), session)
 		case "/meshrelay.ashx":
 			tw.check, tw.what = relayProtocolCheck(relayProto), "relay"
 		}
@@ -469,7 +476,19 @@ func (g *Gateway) launch(w http.ResponseWriter, r *http.Request) {
 		Secure: g.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
 	g.remember(red.Cookie, red.SessionID)
-	http.Redirect(w, r, red.Target, http.StatusSeeOther)
+	//nolint:gosec // the target is the server's own path; the only input added is a validated UUID
+	http.Redirect(w, r, withSavedCredential(red.Target, r.URL.Query().Get("rdpcred")), http.StatusSeeOther)
+}
+
+// withSavedCredential names the saved RDP credential the console chose in an
+// RDP session's page address, for the session view to put in its connection
+// request (ADR-0079). It is only an id: the gateway checks on use that it is
+// the person's own, so a made-up one opens nothing.
+func withSavedCredential(target, id string) string {
+	if _, err := uuid.Parse(id); err != nil || len(id) != 36 || !strings.Contains(target, "&rdp=1") {
+		return target
+	}
+	return target + "&rdpcred=" + strings.ToLower(id)
 }
 
 func cookieKey(v string) [32]byte { return sha256.Sum256([]byte(v)) }
@@ -710,6 +729,8 @@ type trackingWriter struct {
 	// what names the channel in the log.
 	check func([]byte) error
 	what  string
+	// transform rewrites the first message check admits (rdpTransform).
+	transform func([]byte) ([]byte, error)
 	// desktop marks a remote desktop relay, whose unsent bytes are bounded.
 	desktop bool
 	log     *slog.Logger
@@ -728,7 +749,7 @@ func (t *trackingWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	tc := t.g.track(t.session, conn)
 	if t.check != nil {
 		log, check, what := t.log, t.check, t.what
-		tc.reader = newWSGuard(conn, func(msg []byte) error {
+		guard := newWSGuard(conn, func(msg []byte) error {
 			err := check(msg)
 			switch {
 			case err == nil, errors.Is(err, errPassRest):
@@ -739,6 +760,7 @@ func (t *trackingWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 			}
 			return err
 		})
+		tc.reader = guard.withTransform(t.transform)
 	}
 	return tc, rw, nil
 }

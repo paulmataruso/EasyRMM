@@ -1,15 +1,18 @@
 package state
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/host"
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 // open opens the store of a state folder under a test's own root.
@@ -55,7 +58,7 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, k, err := s.Load()
-	if err != nil || *got != *cfg || !k.Equal(key) {
+	if err != nil || !reflect.DeepEqual(*got, *cfg) || !k.Equal(key) {
 		t.Fatalf("loaded %+v, %v", got, err)
 	}
 	// Windows protects the folder with its access list instead
@@ -310,5 +313,96 @@ func TestRecoveryCopy(t *testing.T) {
 	}
 	if err := unopened.RemoveRecovery(); !errors.Is(err, errNotOpened) {
 		t.Errorf("unchecked store: %v", err)
+	}
+}
+
+func TestEscrowKeyVersionIsKept(t *testing.T) {
+	s := open(t)
+	if err := s.protect(); err != nil {
+		t.Fatal(err)
+	}
+	if k := s.LoadEscrowKey(); k != (EscrowKey{}) {
+		t.Fatalf("empty store: %+v", k)
+	}
+	if err := s.SaveEscrowKey(EscrowKey{KeyID: "k1", Version: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if k := s.LoadEscrowKey(); k.KeyID != "k1" || k.Version != 3 {
+		t.Fatalf("loaded: %+v", k)
+	}
+	// A damaged file is no version, not a crash.
+	if err := os.WriteFile(filepath.Join(s.Dir(), escrowFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if k := s.LoadEscrowKey(); k != (EscrowKey{}) {
+		t.Fatalf("damaged file: %+v", k)
+	}
+}
+
+func TestPackageRecord(t *testing.T) {
+	s := Store{dir: t.TempDir()}
+	if _, err := s.LoadPackage(); !errors.Is(err, ErrNoPackage) {
+		t.Fatalf("no record: %v", err)
+	}
+	want := &Package{Kind: "deb", Was: "rpm", Made: true, At: time.Now().UTC().Truncate(time.Second), Note: "x"}
+	if err := s.SavePackage(want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadPackage()
+	if err != nil || got.Kind != "deb" || got.Was != "rpm" || !got.Made || got.Note != "x" {
+		t.Fatalf("LoadPackage = %+v, %v", got, err)
+	}
+	if err := s.RemovePackage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemovePackage(); err != nil {
+		t.Errorf("removing twice: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, packageFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LoadPackage(); err == nil || errors.Is(err, ErrNoPackage) {
+		t.Errorf("a damaged record: %v", err)
+	}
+	// A store that Open did not make reads and writes nothing.
+	if _, err := (Store{}).LoadPackage(); err == nil {
+		t.Error("an unopened store read the record")
+	}
+}
+
+func TestSettingsAreSavedOwnerOnlyAndDamageReadsAsNone(t *testing.T) {
+	s := open(t)
+	if got := s.LoadSettings(); got != nil {
+		t.Fatalf("nothing saved: %+v", got)
+	}
+	if err := os.MkdirAll(s.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := Settings{Document: agentproto.SignedSettings{Payload: "cGF5bG9hZA==", Signature: "c2ln"},
+		Applied: map[string]json.RawMessage{"agent.heartbeat_seconds": json.RawMessage("120")}}
+	if err := s.SaveSettings(in); err != nil {
+		t.Fatal(err)
+	}
+	got := s.LoadSettings()
+	if got == nil || got.Document != in.Document || string(got.Applied["agent.heartbeat_seconds"]) != "120" {
+		t.Fatalf("loaded %+v", got)
+	}
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(filepath.Join(s.Dir(), settingsFile))
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("settings.json mode = %v, %v", st.Mode().Perm(), err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir(), settingsFile), []byte("{damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.LoadSettings(); got != nil {
+		t.Errorf("a damaged file loaded: %+v", got)
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir(), settingsFile), []byte(`{"document":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.LoadSettings(); got != nil {
+		t.Errorf("an empty document loaded: %+v", got)
 	}
 }

@@ -11,6 +11,8 @@ import { useUrlState } from "../../lib/urlState";
 import { categoryLabel, COMPLIANCE } from "../patching/patchText";
 import { UPDATE_CATEGORIES } from "../patching/PatchUpdates";
 import { MonthlyReports, PatchTrendCard } from "./PatchReports";
+import { ScheduledReports } from "./ScheduledReports";
+import { POSTURE_FILTERS } from "../devices/postureText";
 
 interface ReportInfo {
   name: ReportName;
@@ -18,7 +20,7 @@ interface ReportInfo {
   description: string;
   /** What the rows show; report.view is needed as well. */
   permission: Permission;
-  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations")[];
+  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations" | "posture")[];
   search?: { label: string; placeholder: string };
   /** The report comes from EasyPatch, so it is offered once EasyPatch is set up. */
   patching?: true;
@@ -26,6 +28,8 @@ interface ReportInfo {
 
 /** The monthly PDF reports: a tab of their own, not a table report. */
 const MONTHLY = "patch-monthly";
+/** Reports mailed on a schedule: a tab of their own. */
+const SCHEDULES = "schedules";
 
 export const REPORTS: ReportInfo[] = [
   {
@@ -59,6 +63,15 @@ export const REPORTS: ReportInfo[] = [
     filters: ["alerts"],
   },
   {
+    name: "security",
+    label: "Security",
+    description:
+      "Whether each Windows and Linux device meets its security policy, with a score and the reasons: hardening and patching judged as one, where a result that is unknown or too old never counts as passing.",
+    permission: "device.view",
+    filters: ["platform", "posture", "search"],
+    search: { label: "Device", placeholder: "Name or host name" },
+  },
+  {
     name: "contacts",
     label: "Contacts",
     description: "The customers' contacts, organization by organization: who to call, how, and who is primary or for emergencies.",
@@ -88,7 +101,7 @@ export const REPORTS: ReportInfo[] = [
 ];
 
 /** The URL parameters that narrow reports; each report reads its own. */
-const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result"] as const;
+const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result", "posture"] as const;
 
 export function ReportsPage() {
   const { can } = useAuth();
@@ -97,9 +110,15 @@ export function ReportsPage() {
   const patching = useApi<PatchStatus>(seesPatching ? "/patching" : null, undefined, { staleTime: 60_000 });
   const patched = patching.data?.configured === true;
   const available = REPORTS.filter((r) => can("report.view") && can(r.permission) && (!r.patching || patched));
-  const tabs = [...available.map((r) => ({ id: r.name as string, label: r.label })), ...(patched ? [{ id: MONTHLY, label: "Monthly patch reports" }] : [])];
+  const scheduling = can("report.manage") && available.length > 0;
+  const tabs = [
+    ...available.map((r) => ({ id: r.name as string, label: r.label })),
+    ...(patched ? [{ id: MONTHLY, label: "Monthly patch reports" }] : []),
+    ...(scheduling ? [{ id: SCHEDULES, label: "Schedules" }] : []),
+  ];
   const requested = url.get("report");
-  const info = available.find((r) => r.name === requested) ?? (requested === MONTHLY && patched ? undefined : available[0]);
+  const special = (requested === MONTHLY && patched) || (requested === SCHEDULES && scheduling);
+  const info = available.find((r) => r.name === requested) ?? (special ? undefined : available[0]);
 
   // A patch report asked for by the URL waits for patching's status rather than show another report first.
   if (seesPatching && patching.isPending && (requested.startsWith("patch-") || requested === MONTHLY)) return <Spinner />;
@@ -111,6 +130,18 @@ export function ReportsPage() {
         <Tabs tabs={tabs} active={MONTHLY} onChange={(id) => url.set({ report: id === tabs[0]?.id ? null : id, q: null })} />
         <div role="tabpanel" aria-labelledby={`tab-${MONTHLY}`}>
           <MonthlyReports />
+        </div>
+      </>
+    );
+  }
+
+  if (requested === SCHEDULES && scheduling) {
+    return (
+      <>
+        <PageHeader title="Reports" subtitle="Reports emailed on a schedule." />
+        <Tabs tabs={tabs} active={SCHEDULES} onChange={(id) => url.set({ report: id === tabs[0]?.id ? null : id, q: null })} />
+        <div role="tabpanel" aria-labelledby={`tab-${SCHEDULES}`}>
+          <ScheduledReports reports={available.map((r) => ({ name: r.name, label: r.label, filters: r.filters }))} />
         </div>
       </>
     );
@@ -174,6 +205,8 @@ function applies(info: ReportInfo, key: (typeof PARAMS)[number]): boolean {
       return info.filters.includes("alerts");
     case "compliance":
       return info.filters.includes("compliance");
+    case "posture":
+      return info.filters.includes("posture");
     case "category":
     case "result":
       return info.filters.includes("installations");
@@ -261,6 +294,14 @@ function Filters({ info }: { info: ReportInfo }) {
             ...Object.entries(COMPLIANCE).map(([status, c]): [string, string] => [status, c.label]),
             ["unlinked", "Not patched"],
           ]}
+        />
+      )}
+      {info.filters.includes("posture") && (
+        <Choice
+          label="Security"
+          value={url.get("posture")}
+          onChange={(v) => url.set({ posture: v })}
+          options={[["", "Any security"], ...POSTURE_FILTERS.map((f): [string, string] => [f.value, f.label])]}
         />
       )}
       {info.filters.includes("installations") && (

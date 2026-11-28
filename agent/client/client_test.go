@@ -194,10 +194,10 @@ func TestEnrollAndSignedRequests(t *testing.T) {
 	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
 	var buf bytes.Buffer
 	signed, err := c.MeshAgent(ctx, "linux", "arm64", &buf)
-	if err != nil || buf.Len() != 4096 || signed.SHA256 != sha256.Sum256(f.mesh) || signed.Verify(jobPub) != nil {
+	if err != nil || buf.Len() != 4096 || signed.SHA256 != sha256.Sum256(f.mesh) || signed.Verify(agentproto.Keys{jobPub}) != nil {
 		t.Errorf("MeshAgent = %d bytes, %+v, %v", buf.Len(), signed, err)
 	}
-	if err := signed.Verify(otherPub); !errors.Is(err, agentproto.ErrDownloadSignature) {
+	if err := signed.Verify(agentproto.Keys{otherPub}); !errors.Is(err, agentproto.ErrDownloadSignature) {
 		t.Errorf("MeshAgent verified with another key: %v", err)
 	}
 	if _, err := c.MeshAgent(ctx, "plan9", "arm64", &buf); err == nil || Code(err) != "" {
@@ -212,7 +212,7 @@ func TestEnrollAndSignedRequests(t *testing.T) {
 		t.Errorf("an oversized download: %v", err)
 	}
 	b, signed, err := c.MeshSettings(ctx)
-	if err != nil || string(b) != "MeshID=0x1" || signed.Verify(jobPub) != nil {
+	if err != nil || string(b) != "MeshID=0x1" || signed.Verify(agentproto.Keys{jobPub}) != nil {
 		t.Errorf("settings = %q, %+v, %v", b, signed, err)
 	}
 	f.short = true
@@ -220,8 +220,8 @@ func TestEnrollAndSignedRequests(t *testing.T) {
 		t.Errorf("settings cut short: %v", err)
 	}
 	f.short, f.tamper = false, true
-	if b, signed, err := c.MeshSettings(ctx); err != nil || string(b) != "MeshID=0x2" || !errors.Is(signed.Verify(jobPub), agentproto.ErrDownloadSignature) {
-		t.Errorf("settings changed after signing = %q, %v, %v", b, signed.Verify(jobPub), err)
+	if b, signed, err := c.MeshSettings(ctx); err != nil || string(b) != "MeshID=0x2" || !errors.Is(signed.Verify(agentproto.Keys{jobPub}), agentproto.ErrDownloadSignature) {
+		t.Errorf("settings changed after signing = %q, %v, %v", b, signed.Verify(agentproto.Keys{jobPub}), err)
 	}
 	if h, err := c.Inventory(ctx, []byte(`{"os":{}}`)); err != nil || h != "9" {
 		t.Errorf("inventory = %q, %v", h, err)
@@ -312,8 +312,10 @@ func TestPrivateCA(t *testing.T) {
 func TestDownload(t *testing.T) {
 	build := bytes.Repeat([]byte{0x42}, 3000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "" {
-			t.Error("a build download is signed; it needs no identity")
+		// The download names the device, so that a server holding test
+		// builds back from some organizations knows whose build to send.
+		if a, err := agentproto.Parse(r.Header.Get("Authorization")); err != nil || a.Device != "dev-1" {
+			t.Errorf("a build download is signed by the device: %+v, %v", a, err)
 		}
 		switch r.URL.EscapedPath() {
 		case agentproto.PathAgentDownload("easyrmm-agent-linux-amd64"):
@@ -333,6 +335,11 @@ func TestDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, devKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetIdentity("dev-1", devKey)
 	ctx := context.Background()
 
 	var buf bytes.Buffer
@@ -368,7 +375,7 @@ func TestJobCalls(t *testing.T) {
 	}
 	c.SetIdentity("dev-1", key)
 
-	if p, err := c.Poll(ctx, nil); err != nil || len(p.Cancel) != 1 || p.Cancel[0] != "r9" {
+	if p, err := c.Poll(ctx, nil, nil); err != nil || len(p.Cancel) != 1 || p.Cancel[0] != "r9" {
 		t.Errorf("poll = %+v, %v", p, err)
 	}
 	if s, err := c.Start(ctx, "r1"); err != nil || !s.Proceed {
@@ -473,7 +480,7 @@ func TestNewFieldsFollowTheServersLevel(t *testing.T) {
 		Interpreter: &agentproto.Interpreter{Edition: agentproto.EditionCore, Version: "7.6.10", Arch: agentproto.ArchX64, Path: `C:\Program Files\PowerShell\7\pwsh.exe`}}
 	poll := func(want string) {
 		t.Helper()
-		if _, err := c.Poll(ctx, accepts); err != nil {
+		if _, err := c.Poll(ctx, accepts, nil); err != nil {
 			t.Fatalf("poll: %v", err)
 		}
 		if got := s.last("poll"); got != want {
@@ -516,7 +523,7 @@ func TestNewFieldsFollowTheServersLevel(t *testing.T) {
 	if err := c.Result(ctx, "r2", result); err != nil || !strings.Contains(s.last("result"), `"interpreter":{"edition":"Core","version":"7.6.10","arch":"x64"`) {
 		t.Errorf("a level 2 server: %v, result sent %s", err, s.last("result"))
 	}
-	if _, err := c.Poll(ctx, []string{}); err != nil || s.last("poll") != `{"accepts":[]}` {
+	if _, err := c.Poll(ctx, []string{}, nil); err != nil || s.last("poll") != `{"accepts":[]}` {
 		t.Errorf("a build that accepts nothing says so: %v %s", err, s.last("poll"))
 	}
 
@@ -633,5 +640,39 @@ func TestUnreachableServer(t *testing.T) {
 	}
 	if err := c.Download(ctx, "x", io.Discard); err == nil {
 		t.Error("download from a closed server succeeded")
+	}
+}
+
+// TestStructuredResultFollowsTheServersLevel: a structured job's result, its
+// cut flag and the build that ran it (ADR-0067) go only to a server of level
+// 2 or higher, whose decoder ignores what it does not know; a server of the
+// release before, whose decoder is strict, gets the result without them.
+func TestStructuredResultFollowsTheServersLevel(t *testing.T) {
+	s := &levelServer{bodies: map[string][]string{}}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Server: srv.URL, Version: "9.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	c.SetIdentity("dev-1", key)
+	ctx := context.Background()
+	zero := 0
+	result := agentproto.ResultRequest{Status: agentproto.RunSucceeded, ExitCode: &zero, Result: "e30K", ResultCut: true, AgentVersion: "1.5.0"}
+	beat := func(level int) {
+		t.Helper()
+		s.set(level)
+		if _, err := c.Heartbeat(ctx, agentproto.HeartbeatRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beat(2)
+	if err := c.Result(ctx, "r1", result); err != nil || !strings.Contains(s.last("result"), `"result":"e30K","resultCut":true,"agentVersion":"1.5.0"`) {
+		t.Errorf("a level 2 server: %v, result sent %s", err, s.last("result"))
+	}
+	beat(1)
+	if err := c.Result(ctx, "r2", result); err != nil || strings.Contains(s.last("result"), "e30K") || strings.Contains(s.last("result"), "agentVersion") {
+		t.Errorf("a level 1 server: %v, result sent %s", err, s.last("result"))
 	}
 }

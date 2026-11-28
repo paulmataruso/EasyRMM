@@ -6,7 +6,7 @@ import { deviceKey, groupKey, orgKey, siteKey } from "./tree";
  * organizations, sites, device groups and devices that narrows the section's list (ADR-0069), or, for settings, its
  * parts.
  */
-export type SectionId = "organizations" | "devices" | "alerts" | "scripts" | "jobs" | "patching" | "settings";
+export type SectionId = "organizations" | "devices" | "alerts" | "scripts" | "jobs" | "patching" | "quickassist" | "settings";
 
 /** The permission that shows a section in the main menu, and its navigation. */
 export const SECTION_PERMISSION: Record<Exclude<SectionId, "organizations" | "settings">, Permission> = {
@@ -15,16 +15,18 @@ export const SECTION_PERMISSION: Record<Exclude<SectionId, "organizations" | "se
   scripts: "script.view",
   jobs: "job.view",
   patching: "patch.view",
+  quickassist: "quickassist.view",
 };
 
 export function sectionFor(pathname: string): SectionId | null {
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
-  if (under("/organizations") || under("/sites")) return "organizations";
+  if (under("/organizations") || under("/sites") || under("/groups")) return "organizations";
   if (under("/devices")) return "devices";
   if (under("/alerts")) return "alerts";
-  if (under("/scripts")) return "scripts";
+  if (under("/scripts") || under("/scheduled")) return "scripts";
   if (under("/jobs")) return "jobs";
   if (under("/patching")) return "patching";
+  if (under("/quickassist")) return "quickassist";
   if (under("/settings") || under("/users")) return "settings";
   return null;
 }
@@ -68,8 +70,9 @@ export function selectedKey(section: SectionId, pathname: string, search: string
       if (pathname === "/organizations") return "all";
       const org = one(/^\/organizations\/([^/]+)$/, pathname);
       if (org) return orgKey(org);
+      const group = one(/^\/groups\/([^/]+)$/, pathname);
+      if (group) return groupKey(group);
       const site = one(/^\/sites\/([^/]+)$/, pathname);
-      if (site && p.get("groupId")) return groupKey(p.get("groupId")!);
       return site ? siteKey(site) : null;
     }
     case "devices": {
@@ -96,7 +99,13 @@ export function selectedKey(section: SectionId, pathname: string, search: string
     case "jobs":
       return pathname === "/jobs" ? scope() : null;
     case "patching":
-      return pathname === "/patching" ? scope() : null;
+      if (pathname === "/patching") return scope();
+      // A device's own patching page (ADR-0072).
+      {
+        const device = one(/^\/patching\/devices\/([^/]+)$/, pathname);
+        return device ? deviceKey(device) : null;
+      }
+    case "quickassist":
     case "settings":
       return null;
   }
@@ -110,12 +119,14 @@ export function targetHref(section: SectionId, target: Target, pathname: string,
   if (section === "organizations") {
     if (target.kind === "org") return `/organizations/${encodeURIComponent(target.id)}`;
     if (target.kind === "site") return `/sites/${encodeURIComponent(target.id)}`;
-    if (target.kind === "group") return `/sites/${encodeURIComponent(target.siteId)}?groupId=${encodeURIComponent(target.id)}`;
+    if (target.kind === "group") return `/groups/${encodeURIComponent(target.id)}`;
     // A device's own page is its part of this view.
     if (target.kind === "device") return `/devices/${encodeURIComponent(target.id)}`;
     return "/organizations";
   }
   if (section === "devices" && target.kind === "device") return `/devices/${encodeURIComponent(target.id)}`;
+  // In Patching a device has its own page, in the Patching section (ADR-0072).
+  if (section === "patching" && target.kind === "device") return `/patching/devices/${encodeURIComponent(target.id)}`;
   if (target.kind === "approvals") return "/devices/approvals";
   const list = LIST[section];
   if (!list) return "/";

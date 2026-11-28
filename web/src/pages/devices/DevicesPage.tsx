@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -15,7 +15,12 @@ import { endDrag, startDrag } from "../../nav/move";
 import { DiskHealthCell } from "./DeviceDisks";
 import { deviceDiskHealth, DISK_FILTERS } from "./diskHealthText";
 import { HardeningCell } from "./hardeningParts";
+import { PostureCell } from "./PosturePanel";
+import { POSTURE_FILTERS } from "./postureText";
 import { FILTERS } from "./hardeningText";
+import { LeftBehindNotice } from "./leftBehind";
+import { RestartDialog } from "../patching/PatchDialogs";
+import { BulkTagDialog } from "./BulkTagDialog";
 import { platformName } from "./platform";
 
 /** The server's cap on one list response (devices.MaxList). */
@@ -34,8 +39,11 @@ export function DevicesPage() {
   const status = url.get("status");
   const hardening = url.get("hardening");
   const diskHealth = url.get("diskHealth");
+  const compliance = url.get("compliance");
+  const posture = url.get("posture");
+  const settings = url.get("settings");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || compliance || posture || settings);
 
   const params = {
     q: search || undefined,
@@ -45,6 +53,9 @@ export function DevicesPage() {
     status: status || undefined,
     hardening: hardening || undefined,
     diskHealth: diskHealth || undefined,
+    compliance: compliance || undefined,
+    posture: posture || undefined,
+    settings: settings || undefined,
   };
   const list = useList<Device>("/devices", params, { refetchInterval: 30_000, keepPrevious: true });
   // The server lists by name; sorting by disk health keeps that order among devices with the same label.
@@ -53,8 +64,13 @@ export function DevicesPage() {
   // Devices can be moved to another group, site or organization: dragged onto the sidebar's tree, or with Move to…
   // (ADR-0069). A row is dragged with the others chosen with it.
   const canMove = can("device.edit");
+  // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
+  const canPatch = can("patch.manage");
+  const canPick = canMove || canPatch;
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [tagging, setTagging] = useState(false);
   useEffect(() => {
     setChosen((prev) => {
       const ids = new Set(list.items.map((d) => d.id));
@@ -82,6 +98,8 @@ export function DevicesPage() {
   const linux = list.items.some((d) => d.platform === "linux");
   // Disk health comes from the EasyRMM agent (ADR-0065): its column shows when the list has a device with one, or when
   // it filters or sorts by it.
+  // Security posture (ADR-0082) shows when the list has a device it covers, or when it filters by it.
+  const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
 
   return (
@@ -92,6 +110,7 @@ export function DevicesPage() {
         actions={canEnroll ? addLink : undefined}
       />
       <RemoteAccessWarning />
+      <LeftBehindNotice />
       <Toolbar>
         <SearchInput value={search} onChange={(v) => url.set({ q: v })} placeholder="Name or hostname" className="max-w-xs" />
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v, siteId: null, groupId: null })} />
@@ -99,13 +118,28 @@ export function DevicesPage() {
         <GroupSelect siteId={siteId} value={groupId} onChange={(v) => url.set({ groupId: v })} />
         <StatusSelect value={status} onChange={(v) => url.set({ status: v })} />
         <HardeningSelect value={hardening} onChange={(v) => url.set({ hardening: v })} />
+        <SettingsSelect value={settings} onChange={(v) => url.set({ settings: v })} />
+        <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
+        {can("compliance.view") && <ComplianceSelect value={compliance} onChange={(v) => url.set({ compliance: v })} />}
         {picked.length > 0 && (
           <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(picked)}>
             Move {plural(picked.length, "device")} to…
           </Button>
         )}
+        {canPatch && picked.length > 0 && (
+          <>
+            <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
+              Restart {plural(picked.length, "device")}
+            </Button>
+            <Button icon={<TagIcon className="size-4" aria-hidden />} onClick={() => setTagging(true)}>
+              Tag {plural(picked.length, "device")}
+            </Button>
+          </>
+        )}
       </Toolbar>
+      <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
+      <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
 
       {list.isPending ? (
@@ -130,7 +164,7 @@ export function DevicesPage() {
               <table className="table-base">
                 <thead>
                   <tr>
-                    {canMove && (
+                    {canPick && (
                       <th className="w-10">
                         <input
                           type="checkbox"
@@ -145,11 +179,13 @@ export function DevicesPage() {
                     <th className="hidden md:table-cell">Organization / site</th>
                     <th className="hidden lg:table-cell">Operating system</th>
                     <th className="hidden sm:table-cell">Last seen</th>
+                    <th className="hidden xl:table-cell">Server</th>
                     {showDiskHealth && (
                       <th className="hidden lg:table-cell" aria-sort={sort === "worst" ? "ascending" : sort === "best" ? "descending" : "none"}>
                         <SortButton sort={sort} onChange={(next) => url.set({ sort: next })} />
                       </th>
                     )}
+                    {showPosture && <th className="hidden lg:table-cell">Security</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
                     {canMove && (
                       <th className="w-10">
@@ -169,7 +205,7 @@ export function DevicesPage() {
                       onDragStart={canMove ? (e) => startDrag(e.dataTransfer, chosen.has(d.id) ? picked : [d]) : undefined}
                       onDragEnd={canMove ? endDrag : undefined}
                     >
-                      {canMove && (
+                      {canPick && (
                         <td onClick={(e) => e.stopPropagation()}>
                           <input type="checkbox" aria-label={`Choose ${d.name}`} checked={chosen.has(d.id)} onChange={(e) => toggle(d.id, e.target.checked)} />
                         </td>
@@ -202,9 +238,17 @@ export function DevicesPage() {
                       <td className="hidden whitespace-nowrap text-muted sm:table-cell" title={formatDateTime(d.lastSeenAt)}>
                         {d.online ? "Now" : formatRelative(d.lastSeenAt)}
                       </td>
+                      <td className="hidden max-w-52 truncate text-muted xl:table-cell" title="The address the agent last reached the server on">
+                        {d.agent?.server ? d.agent.server.replace(/^https:\/\//, "") : "—"}
+                      </td>
                       {showDiskHealth && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <DiskHealthCell device={d} />
+                        </td>
+                      )}
+                      {showPosture && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <PostureCell posture={d.posture} />
                         </td>
                       )}
                       {linux && (
@@ -267,6 +311,49 @@ function HardeningSelect({ value, onChange }: { value: string; onChange: (v: str
             {f.label}
           </option>
         ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** Devices by whether they meet their security policy: hardening, patching and compliance results judged as one (ADR-0082). */
+function PostureSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="Security" htmlFor={id} className="min-w-40">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any security</option>
+        {POSTURE_FILTERS.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** Devices whose agent has not applied the settings sent to it (ADR-0058, slice 3). */
+function SettingsSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="Agent settings" htmlFor={id} className="min-w-40">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any settings</option>
+        <option value="not_applied">Settings not applied</option>
+      </Select>
+    </Field>
+  );
+}
+
+/** Devices with a stored compliance result that does not meet (ADR-0078, section 7); on a group's list too. */
+function ComplianceSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="Compliance" htmlFor={id} className="min-w-40">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any compliance</option>
+        <option value="failing">Failing</option>
       </Select>
     </Field>
   );

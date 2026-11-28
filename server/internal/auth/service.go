@@ -63,6 +63,10 @@ type Config struct {
 	Issuer           string // shown in authenticator apps
 	PasswordResetTTL time.Duration
 	PublicURL        string // used to build password reset links
+	// Primary, when set, names the console's primary address (ADR-0061): reset
+	// links and the authenticator issuer follow it after a move. Empty or nil
+	// uses PublicURL.
+	Primary func() string
 	// Lockout policy: after LockoutThreshold consecutive failures the
 	// account is locked for LockoutBase, doubling per further failure up to
 	// LockoutMax.
@@ -154,6 +158,11 @@ type Session struct {
 	// went (ADR-0046) they are only recorded, for a later step-up check.
 	AMR             []string   `json:"-"`
 	AuthenticatedAt *time.Time `json:"-"`
+	// SteppedUpAt is when a step-up last confirmed a second factor on this
+	// session (ADR-0055). Only a step-up sets it. SSOProviderID is the
+	// identity provider the session signed in through, if any.
+	SteppedUpAt   *time.Time `json:"-"`
+	SSOProviderID *uuid.UUID `json:"-"`
 }
 
 // Sign-in methods recorded on sessions, as amr values (RFC 8176). "rc" (a
@@ -350,6 +359,18 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 			failure = "disabled"
 			return nil
 		}
+		// Required single sign-on: while an enabled SAML provider asks for
+		// it, passwords sign in no one but super administrators, who keep
+		// the way back in if the identity provider is down.
+		var ssoOnly bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM saml_providers WHERE enabled AND require_sso)
+				AND NOT EXISTS (SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'super_admin')`, userID).Scan(&ssoOnly); err != nil {
+			return err
+		}
+		if ssoOnly {
+			failure = "sso_required"
+			return nil
+		}
 		if rehash {
 			if newHash, err := s.hasher.Hash(ctx, password); err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, newHash); err != nil {
@@ -390,10 +411,16 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 			actor = userActor(userID, email, meta)
 		}
 		_ = s.audit.Record(ctx, audit.Event{Actor: actor, Action: "auth.login", Outcome: audit.Failure, Details: map[string]any{"reason": failure}})
+		if failure == "sso_required" {
+			return "", nil, ErrSSORequired
+		}
 		return "", nil, ErrInvalidCredentials
 	}
 	return token, sess, nil
 }
+
+// ErrSSORequired: single sign-on is required, so passwords do not sign in.
+var ErrSSORequired = errors.New("single sign-on is required")
 
 // ErrAccountUnavailable: the account is disabled or locked, so another
 // system's word that this is its owner is not enough to sign in.
@@ -410,6 +437,9 @@ type ExternalSignIn struct {
 	// SecondFactorDone: the provider is trusted to have asked for a second
 	// factor, so EasyRMM does not ask for its own.
 	SecondFactorDone bool
+	// ProviderID is the identity provider, kept on the session so that a
+	// step-up (ADR-0055) goes back to the same one.
+	ProviderID uuid.UUID
 }
 
 // SignInExternal starts a session for a user another system authenticated.
@@ -472,6 +502,12 @@ func (s *Service) SignInExternal(ctx context.Context, in ExternalSignIn, meta Re
 		token, sess, err = s.createSession(ctx, tx, in.UserID, state, meta, amr...)
 		if err != nil {
 			return err
+		}
+		if in.ProviderID != uuid.Nil {
+			if _, err := tx.Exec(ctx, `UPDATE sessions SET sso_provider_id = $2 WHERE id = $1`, sess.ID, in.ProviderID); err != nil {
+				return err
+			}
+			sess.SSOProviderID = &in.ProviderID
 		}
 		if state == StateActive {
 			if _, err := tx.Exec(ctx, `UPDATE users SET last_login_at = now() WHERE id = $1`, in.UserID); err != nil {
@@ -542,14 +578,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Session, *Us
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			SELECT s.id, s.user_id, s.state, s.created_at, s.last_seen_at, s.expires_at, s.idle_expires_at,
-			       s.revoked_at, s.source_ip, s.user_agent, s.amr, s.authenticated_at,
+			       s.revoked_at, s.source_ip, s.user_agent, s.amr, s.authenticated_at, s.stepped_up_at, s.sso_provider_id,
 			       u.email, u.display_name, u.status, u.totp_enabled_at,
 			       (SELECT count(*) FROM user_webauthn_credentials c WHERE c.user_id = u.id),
 			       u.passkey_prompt_after, u.passkey_prompt_declined_at
 			FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.token_hash = $1`, hash).
 			Scan(&sess.ID, &sess.UserID, &state, &sess.CreatedAt, &sess.LastSeenAt, &sess.ExpiresAt, &sess.IdleExpiresAt,
-				&revokedAt, &sess.SourceIP, &sess.UserAgent, &sess.AMR, &sess.AuthenticatedAt, &user.Email, &user.DisplayName, &user.Status, &totpEnabled, &user.SecurityKeys,
+				&revokedAt, &sess.SourceIP, &sess.UserAgent, &sess.AMR, &sess.AuthenticatedAt, &sess.SteppedUpAt, &sess.SSOProviderID, &user.Email, &user.DisplayName, &user.Status, &totpEnabled, &user.SecurityKeys,
 				&promptAfter, &promptDeclined)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidSession
@@ -784,7 +820,7 @@ func (s *Service) BeginTOTPEnrollment(ctx context.Context, sess *Session, user *
 	if err != nil {
 		return nil, err
 	}
-	return &TOTPEnrollment{Secret: secret, URI: TOTPURI(s.cfg.Issuer, user.Email, secret)}, nil
+	return &TOTPEnrollment{Secret: secret, URI: TOTPURI(s.issuer(), user.Email, secret)}, nil
 }
 
 // ConfirmTOTPEnrollment activates the pending secret once the user proves
@@ -1076,7 +1112,7 @@ func (s *Service) issueToken(ctx context.Context, tx pgx.Tx, userID uuid.UUID, t
 	}
 	// The token travels in the URL fragment so it never reaches server or
 	// proxy access logs.
-	return strings.TrimRight(s.cfg.PublicURL, "/") + path + "#token=" + token, nil
+	return strings.TrimRight(s.publicURL(), "/") + path + "#token=" + token, nil
 }
 
 // Why a link was not emailed, as EmailLink says it.

@@ -21,23 +21,25 @@ type Permission string
 
 // Permissions. Keep this list in sync with docs/security/rbac.md.
 const (
-	PermOrgView       Permission = "org.view"
-	PermOrgManage     Permission = "org.manage"    // edit an organization, create sites in it
-	PermOrgCreate     Permission = "org.create"    // create and delete organizations (platform-wide)
-	PermSiteView      Permission = "site.view"     //
-	PermSiteManage    Permission = "site.manage"   // edit a site and its device groups
-	PermDeviceView    Permission = "device.view"   //
-	PermDeviceEdit    Permission = "device.edit"   // rename, move between groups, tags, custom fields
-	PermDeviceRetire  Permission = "device.retire" // revoke credentials, uninstall, delete
-	PermDeviceHarden  Permission = "device.harden" // apply and undo hardening (ADR-0051)
-	PermRemoteDesktop Permission = "device.remote_desktop"
-	PermTerminal      Permission = "device.terminal"
-	PermFiles         Permission = "device.files"
-	PermScriptView    Permission = "script.view"
-	PermScriptManage  Permission = "script.manage"
-	PermScriptRun     Permission = "script.run"
-	PermJobView       Permission = "job.view"
-	PermJobManage     Permission = "job.manage" // cancel, reschedule
+	PermOrgView      Permission = "org.view"
+	PermOrgManage    Permission = "org.manage"    // edit an organization, create sites in it
+	PermOrgCreate    Permission = "org.create"    // create and delete organizations (platform-wide)
+	PermSiteView     Permission = "site.view"     //
+	PermSiteManage   Permission = "site.manage"   // edit a site and its device groups
+	PermDeviceView   Permission = "device.view"   //
+	PermDeviceEdit   Permission = "device.edit"   // rename, move between groups, tags, custom fields
+	PermDeviceRetire Permission = "device.retire" // revoke credentials, uninstall, delete
+	PermDeviceHarden Permission = "device.harden" // apply and undo hardening (ADR-0051)
+	// PermDeviceConfigure changes devices' agent settings (ADR-0058).
+	PermDeviceConfigure Permission = "device.configure"
+	PermRemoteDesktop   Permission = "device.remote_desktop"
+	PermTerminal        Permission = "device.terminal"
+	PermFiles           Permission = "device.files"
+	PermScriptView      Permission = "script.view"
+	PermScriptManage    Permission = "script.manage"
+	PermScriptRun       Permission = "script.run"
+	PermJobView         Permission = "job.view"
+	PermJobManage       Permission = "job.manage" // cancel, reschedule
 	// PermJobViewSensitive opens what a run printed and a job's argument
 	// values, each read audited (ADR-0063). job.view shows the rest.
 	PermJobViewSensitive Permission = "job.view_sensitive"
@@ -58,6 +60,9 @@ const (
 	PermUserManage     Permission = "user.manage"
 	PermAuditView      Permission = "audit.view"
 	PermReportView     Permission = "report.view"
+	// PermReportManage saves, changes, runs and deletes scheduled reports,
+	// checked at the schedule's organization or site.
+	PermReportManage   Permission = "report.manage"
 	PermSettingsManage Permission = "settings.manage" // platform settings (platform-wide)
 	// PermDocView reads customer documentation: contact information,
 	// contacts, addresses, places and business hours (ADR-0066).
@@ -69,22 +74,172 @@ const (
 	// permission: logs can hold user names, paths and host names, so
 	// Technicians and above hold it, Read-Only does not.
 	PermLogView Permission = "log.view"
+
+	// The Windows management modules (ADR-0073). Each module has a view and
+	// a manage permission; Active Directory adds two more. None is a
+	// view permission: module state is more than a status light, so
+	// Read-Only holds none of them.
+	PermDefenderView    Permission = "defender.view"
+	PermDefenderManage  Permission = "defender.manage"
+	PermADView          Permission = "ad.view"
+	PermADManage        Permission = "ad.manage"
+	PermADResetPassword Permission = "ad.reset_password"
+	PermADViewSensitive Permission = "ad.view_sensitive"
+	PermADHelpdesk      Permission = "ad.helpdesk" // unlock, reset, enable, disable an ordinary user (ADR-0075)
+	PermCAView          Permission = "ca.view"
+	PermCAManage        Permission = "ca.manage"
+	PermDNSView         Permission = "dns.view"
+	PermDNSManage       Permission = "dns.manage"
+	PermDHCPView        Permission = "dhcp.view"
+	PermDHCPManage      Permission = "dhcp.manage"
+	PermSharesView      Permission = "shares.view"
+	PermSharesManage    Permission = "shares.manage"
+	PermPrintView       Permission = "print.view"
+	PermPrintManage     Permission = "print.manage"
+	PermBackupView      Permission = "backup.view"
+	PermBackupManage    Permission = "backup.manage"
+	// Windows Backup adds two (ADR-0077): target paths, shares and accounts
+	// name customers, and tier 3 actions erase, format or stop protecting.
+	PermBackupViewSensitive Permission = "backup.view_sensitive"
+	PermBackupDestroy       Permission = "backup.destroy"
+	// The print server adds two (ADR-0076): job documents, owners and client
+	// computers name people and files; tier 3 print actions clear a queue or
+	// touch a driver.
+	PermPrintViewSensitive Permission = "print.view_sensitive"
+	PermPrintDestroy       Permission = "print.destroy"
+
+	// Group Policy (ADR-0083). gpo.view reads GPOs, reports, links and backups; gpo.edit changes a GPO's content and
+	// requests or approves a change; gpo.link adds, removes or reorders a link and blocks inheritance (a link at the
+	// domain root reaches every computer, so it is its own permission); gpo.manage creates, copies, renames and deletes,
+	// changes security filtering, WMI filters and status, and backs up and restores.
+	PermGPOView   Permission = "gpo.view"
+	PermGPOEdit   Permission = "gpo.edit"
+	PermGPOLink   Permission = "gpo.link"
+	PermGPOManage Permission = "gpo.manage"
+
+	// PermRDPCredentialsSave lets a person save, replace and delete their own
+	// saved RDP credential on a device they may open remote desktop on
+	// (ADR-0079). It is never a way to read one.
+	PermRDPCredentialsSave Permission = "device.rdp_credentials.save" //nolint:gosec // a permission name, not a credential
+
+	// PermAutomationView reads automation workflows and what they ran;
+	// PermAutomationManage builds, changes, enables, deletes and runs them
+	// (ADR-0093). Both are checked at the workflow's organization.
+	PermAutomationView   Permission = "automation.view"
+	PermAutomationManage Permission = "automation.manage"
 )
 
-// AllPermissions lists every permission.
+// Quick Assist (ADR-0080), all at the organization. Permanent links, taking a
+// session over and installing permanently start at Organization
+// Administrator.
+const (
+	PermQAView          Permission = "quickassist.view"
+	PermQALinkCreate    Permission = "quickassist.link.create"
+	PermQALinkPermanent Permission = "quickassist.link.permanent"
+	PermQASession       Permission = "quickassist.session"
+	PermQATakeover      Permission = "quickassist.session.takeover"
+	PermQAInstall       Permission = "quickassist.install"
+)
+
+// ADR-0074's two added Defender permissions: PermDefenderViewSensitive reads
+// file paths, user names and the exclusions an administrator added;
+// PermDefenderWeaken does what lowers protection or restores a threat. Both
+// start at Site Administrator.
+const (
+	PermDefenderViewSensitive Permission = "defender.view_sensitive"
+	PermDefenderWeaken        Permission = "defender.weaken"
+)
+
+// The compliance engine's permissions (ADR-0078, section 8). The ones that
+// need step-up (fix_high, fix_approve, attest, approve, admin) exist, and
+// their actions are refused until step-up ships.
+const (
+	PermComplianceView       Permission = "compliance.view"
+	PermComplianceScan       Permission = "compliance.scan"
+	PermComplianceFix        Permission = "compliance.fix"
+	PermComplianceFixHigh    Permission = "compliance.fix_high"
+	PermComplianceFixApprove Permission = "compliance.fix_approve"
+	PermComplianceEdit       Permission = "compliance.edit"
+	PermComplianceAttest     Permission = "compliance.attest"
+	PermComplianceApprove    Permission = "compliance.approve"
+	PermComplianceExport     Permission = "compliance.export"
+	PermComplianceAdmin      Permission = "compliance.admin"
+)
+
+// The registry editor's permissions (ADR-0067): PermRegistryView browses,
+// reads, searches and exports a Windows computer's registry, and reads
+// changes; PermRegistryEdit changes it. Reading a result needs
+// job.view_sensitive as well.
+const (
+	PermRegistryView Permission = "registry.view"
+	PermRegistryEdit Permission = "registry.edit"
+)
+
+// The event viewer's permissions (ADR-0068): PermEventlogView opens the Logs
+// tab's mode on the computer, for every channel but Security and without
+// sensitive fields; PermLogViewSensitive is ADR-0060's, for the Security log
+// and the sensitive fields, and comes only from organization-wide grants.
+// Reading a result needs job.view_sensitive as well.
+const (
+	PermEventlogView     Permission = "eventlog.view"
+	PermLogViewSensitive Permission = "log.view_sensitive"
+)
+
+// The disk-recovery-key permissions (ADR-0081, section 6). They are held only
+// through the add-on roles below and are implied by no other role: a super
+// administrator can already run anything on every computer, but reading a key
+// must still be an explicit, recorded act of someone who holds the permission.
+const (
+	// PermNotificationManage changes, tests and reveals an organization's
+	// notification channels (ADR-0053): Organization Administrators, from
+	// organization-wide grants only (the role is never assigned at a site),
+	// and super administrators for the platform's own.
+	PermNotificationManage Permission = "notification.manage"
+	PermRecoveryKeyRead    Permission = "device.recovery_key.read"
+	PermRecoveryKeyApprove Permission = "device.recovery_key.approve"
+	// PermBitLockerManage turns BitLocker on for a Windows computer, through
+	// the verified-escrow gate (ADR-0081 section 5). It changes a customer's
+	// computer, so it is held by organization administrators and the super
+	// administrator, and the action also needs a step-up and the computer's
+	// name typed.
+	PermBitLockerManage Permission = "device.bitlocker.manage"
+)
+
+// AddOnPermissions are the permissions only an add-on role grants.
+var AddOnPermissions = []Permission{PermRecoveryKeyRead, PermRecoveryKeyApprove}
+
+// AllPermissions lists every permission a built-in role other than the
+// add-on roles can hold.
 var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
-	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermRemoteDesktop, PermTerminal, PermFiles,
-	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive,
+	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
+	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
+	PermEventlogView, PermLogViewSensitive,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
-	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermSettingsManage,
+	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
 	PermDocView, PermDocManage, PermLogView,
+	PermDefenderView, PermDefenderManage, PermADView, PermADManage, PermADResetPassword, PermADViewSensitive, PermADHelpdesk,
+	PermDefenderViewSensitive, PermDefenderWeaken,
+	PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
+	PermSharesView, PermSharesManage, PermPrintView, PermPrintManage, PermBackupView, PermBackupManage,
+	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
+	PermComplianceView, PermComplianceScan, PermComplianceFix, PermComplianceFixHigh, PermComplianceFixApprove,
+	PermComplianceEdit, PermComplianceAttest, PermComplianceApprove, PermComplianceExport, PermComplianceAdmin,
+	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall,
+	PermNotificationManage,
+	PermBitLockerManage,
+	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
+	PermAutomationView, PermAutomationManage,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
 // granted by an organization- or site-scoped assignment.
-var globalOnly = map[Permission]bool{PermOrgCreate: true, PermSettingsManage: true}
+var globalOnly = map[Permission]bool{PermOrgCreate: true, PermSettingsManage: true, PermComplianceAdmin: true}
+
+// orgWideOnly permissions never come from a site-scoped assignment: what they
+// protect is not a site's to share (ADR-0068, Permissions).
+var orgWideOnly = map[Permission]bool{PermLogViewSensitive: true}
 
 // Role identifies a built-in role.
 type Role string
@@ -95,6 +250,10 @@ const (
 	RoleSiteAdmin  Role = "site_admin"
 	RoleTechnician Role = "technician"
 	RoleReadOnly   Role = "read_only"
+	// The add-on roles (ADR-0081): assigned beside a person's ordinary role,
+	// at an organization or a site, they add one permission and nothing else.
+	RoleKeyReader   Role = "key_reader"
+	RoleKeyApprover Role = "key_approver"
 )
 
 // ScopeKind describes which scopes a role may be assigned at.
@@ -137,6 +296,7 @@ type RoleDef struct {
 var viewPerms = []Permission{
 	PermOrgView, PermSiteView, PermDeviceView, PermScriptView, PermJobView,
 	PermSoftwareView, PermPatchView, PermMonitorView, PermAlertView, PermReportView, PermDocView,
+	PermAutomationView,
 }
 
 func union(sets ...[]Permission) []Permission {
@@ -155,17 +315,36 @@ func union(sets ...[]Permission) []Permission {
 }
 
 var technicianPerms = union(viewPerms, []Permission{
-	PermDeviceEdit, PermRemoteDesktop, PermTerminal, PermFiles,
+	PermDeviceEdit, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
-	PermDocManage, PermLogView,
+	PermDocManage, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
+	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
+	// ca.view, dns.view and shares.view, which start at Site Administrator,
+	// plus the reversible manage permissions. No Active Directory writes.
+	PermDefenderView, PermADView, PermDHCPView, PermPrintView, PermBackupView,
+	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
+	// Group Policy (ADR-0083): Technicians and Site Administrators read it; every write is an Organization Administrator's.
+	PermGPOView,
+	// Compliance (ADR-0078): view, scan and the fixes that need no step-up.
+	PermComplianceView, PermComplianceScan, PermComplianceFix,
+	PermQAView, PermQALinkCreate, PermQASession,
 })
 
 var siteAdminPerms = union(technicianPerms, []Permission{
-	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermScriptManage, PermMonitorManage,
-	PermEnrollManage, PermUserView, PermAuditView,
+	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
+	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
+	PermDefenderViewSensitive, PermDefenderWeaken,
+	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
+	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 })
 
-var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure})
+var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermLogViewSensitive, PermBitLockerManage,
+	PermCAManage, PermADManage, PermADResetPassword, PermGPOEdit, PermGPOLink, PermGPOManage,
+	// Every compliance permission but compliance.admin, which is server-wide.
+	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
+	PermComplianceExport,
+	PermQALinkPermanent, PermQATakeover, PermQAInstall,
+	PermNotificationManage, PermAutomationManage})
 
 // Roles is the catalog of built-in roles.
 var Roles = map[Role]RoleDef{
@@ -188,6 +367,16 @@ var Roles = map[Role]RoleDef{
 		Role: RoleTechnician, Name: "Technician", Rank: 40,
 		Description: "Supports assigned devices: remote access, scripts, software, patches and alerts.",
 		Permissions: technicianPerms, Scopes: []ScopeKind{ScopeOrganization, ScopeSite},
+	},
+	RoleKeyReader: {
+		Role: RoleKeyReader, Name: "Recovery Key Reader", Rank: 10,
+		Description: "Add-on: may read a device's disk recovery key, with a reason and a second factor. Never part of another role.",
+		Permissions: []Permission{PermRecoveryKeyRead}, Scopes: []ScopeKind{ScopeOrganization, ScopeSite},
+	},
+	RoleKeyApprover: {
+		Role: RoleKeyApprover, Name: "Recovery Key Approver", Rank: 10,
+		Description: "Add-on: may approve another person's request to read a disk recovery key, where the organization asks for two people.",
+		Permissions: []Permission{PermRecoveryKeyApprove}, Scopes: []ScopeKind{ScopeOrganization, ScopeSite},
 	},
 	RoleReadOnly: {
 		Role: RoleReadOnly, Name: "Read-Only", Rank: 20,
@@ -317,7 +506,7 @@ func NewPrincipal(userID uuid.UUID, assignments []Assignment) (*Principal, error
 				}
 				p.orgs[perm][a.OrganizationID] = true
 			case ScopeSite:
-				if globalOnly[perm] || perm == PermOrgManage || perm == PermUserManage || perm == PermPatchConfigure {
+				if globalOnly[perm] || orgWideOnly[perm] || perm == PermOrgManage || perm == PermUserManage || perm == PermPatchConfigure {
 					// A site-scoped role cannot manage its parent organization, its
 					// users or its EasyPatch rules, whatever the role definition says.
 					continue
@@ -463,6 +652,21 @@ func (p *Principal) Permissions() []Permission {
 		out = append(out, perm)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// ScopedPermissions returns, for each permission held in some organizations or
+// sites but not platform-wide, where it holds: the organizations with a grant
+// over all their sites, and the individual sites outside those. The frontend
+// checks a permission at the page's own scope with it.
+func (p *Principal) ScopedPermissions() map[Permission]Scope {
+	out := map[Permission]Scope{}
+	for _, perm := range p.Permissions() {
+		if p.global[perm] {
+			continue
+		}
+		out[perm] = p.Scope(perm)
+	}
 	return out
 }
 

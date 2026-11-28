@@ -151,6 +151,8 @@ func TestDeviceRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	p3 := f.uninstallOf(d)
+	// The heartbeat set the platform; this device is a Windows one.
+	f.exec(`UPDATE devices SET platform = 'windows' WHERE id = $1`, d.ID)
 	linked := f.mesh.linked
 	if err := f.svc.Removed(f.ctx, d, agentIP, agentproto.RemovedReport{ID: p3.ID, Removed: true, Error: "MeshAgent was not removed: busy"}); err != nil {
 		t.Fatal(err)
@@ -161,6 +163,12 @@ func TestDeviceRemoval(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_node_id = $2 AND agent_public_key IS NULL
 			AND expires_at > now() + interval '89 days'`, d.ID, node); n != 1 {
 		t.Errorf("retired rows %d", n)
+	}
+	// ADR-0071: a Windows device whose agent could not remove MeshAgent is
+	// marked, so that it is never sent uninstallagent and the console can
+	// offer the script that removes only ours.
+	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND platform = 'windows' AND mesh_may_remain`, d.ID); n != 1 {
+		t.Errorf("windows retired row not marked: %d", n)
 	}
 	if f.mesh.linked == linked {
 		t.Error("MeshCentral's sync not asked to run")
@@ -184,8 +192,10 @@ func TestDeviceRemoval(t *testing.T) {
 	}
 }
 
-// An agent whose removal was canceled after it started uninstalling still
-// has its device deleted when it reports.
+// An agent whose removal was canceled after it started uninstalling: no
+// removal is pending when it reports, so the device is marked Uninstalled
+// and a notice opens, not deleted (ADR-0053 amending ADR-0050; ADR-0053's
+// table of issued instructions, which would delete it, is not built yet).
 func TestRemovalReportAfterCancel(t *testing.T) {
 	f := newUpdates(t, "new build", "v2")
 	d, _ := f.enroll(f.hq, "pc-1")
@@ -199,10 +209,10 @@ func TestRemovalReportAfterCancel(t *testing.T) {
 	if err := f.svc.Removed(f.ctx, d, agentIP, agentproto.RemovedReport{ID: p.ID, Removed: true}); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.count(`SELECT count(*) FROM devices WHERE id = $1`, d.ID); n != 0 {
-		t.Error("device kept")
+	if n := f.count(`SELECT count(*) FROM devices WHERE id = $1 AND agent_uninstalled_at IS NOT NULL`, d.ID); n != 1 {
+		t.Error("device deleted, or not marked Uninstalled")
 	}
-	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'device.remove' AND device_id = $1 AND details->>'removalCanceled' = 'true'`, d.ID); n != 1 {
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'device.agent_uninstalled' AND device_id = $1`, d.ID); n != 1 {
 		t.Errorf("audited %d", n)
 	}
 	// No node and no agent to wait for: nothing remembered.
@@ -271,7 +281,7 @@ func TestForcedRemoval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.JobKey != f.svc.jobKey || resp.MeshAgent.Available || resp.Update != nil {
+		if resp.JobKey != agentproto.EncodeKey(f.pub) || resp.MeshAgent.Available || resp.Update != nil {
 			t.Errorf("answer %+v", resp)
 		}
 		if resp.Uninstall == nil {

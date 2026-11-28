@@ -1,9 +1,11 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -40,6 +42,9 @@ type program struct {
 // cause errCanceled stops it as canceled; any other cancellation stops it
 // as failed.
 func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agentproto.ResultRequest {
+	if p.Executor == agentproto.ExecutorBuiltin {
+		return executeBuiltin(ctx, p, workRoot)
+	}
 	res := agentproto.ResultRequest{StartedAt: time.Now().UTC()}
 	fail := func(msg string) agentproto.ResultRequest {
 		res.Status, res.Error, res.FinishedAt = agentproto.RunFailed, msg, time.Now().UTC()
@@ -63,7 +68,7 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 		return fail("Could not prepare a working directory: " + err.Error())
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	script, err := writeScript(dir, p.Shell, p.Script)
+	script, err := writeScript(dir, p.Shell, scriptBody(p))
 	if err != nil {
 		return fail("Could not write the script: " + err.Error())
 	}
@@ -77,6 +82,14 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 	cmd.Dir = dir
 	cmd.Env = withEnv(environment(p, dir), prog.env)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if live := liveFrom(ctx); live != nil {
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, live), io.MultiWriter(stderr, live)
+	}
+	// Params go to the script's standard input and nowhere else: a pipe,
+	// never the command line, the environment or a file (ADR-0073).
+	if len(p.Params) > 0 {
+		cmd.Stdin = bytes.NewReader(p.Params)
+	}
 	// Background children may hold the output open; stop waiting for them
 	// soon after the script itself exits.
 	cmd.WaitDelay = 5 * time.Second

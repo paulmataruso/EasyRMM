@@ -32,7 +32,9 @@ function page(load: () => Promise<ComponentType>): LazyPage {
 const DashboardPage = page(() => import("./pages/DashboardPage").then((m) => m.DashboardPage));
 const OrganizationsPage = page(() => import("./pages/organizations/OrganizationsPage").then((m) => m.OrganizationsPage));
 const OrganizationDetailPage = page(() => import("./pages/organizations/OrganizationDetailPage").then((m) => m.OrganizationDetailPage));
+const GroupDetailPage = page(() => import("./pages/organizations/GroupDetailPage").then((m) => m.GroupDetailPage));
 const SiteDetailPage = page(() => import("./pages/organizations/SiteDetailPage").then((m) => m.SiteDetailPage));
+const QuickAssistPage = page(() => import("./pages/quickassist/QuickAssistPage").then((m) => m.QuickAssistPage));
 const SettingsPage = page(() => import("./pages/settings/SettingsPage").then((m) => m.SettingsPage));
 const UserDetailPage = page(() => import("./pages/settings/UserDetailPage").then((m) => m.UserDetailPage));
 const AccountPage = page(() => import("./pages/account/AccountPage").then((m) => m.AccountPage));
@@ -45,11 +47,17 @@ const RemoteSessionPage = page(() => import("./pages/devices/RemoteSessionPage")
 const ScriptsPage = page(() => import("./pages/scripts/ScriptsPage").then((m) => m.ScriptsPage));
 const ScriptDetailPage = page(() => import("./pages/scripts/ScriptDetailPage").then((m) => m.ScriptDetailPage));
 const ScriptFormPage = page(() => import("./pages/scripts/ScriptFormPage").then((m) => m.ScriptFormPage));
+const ScheduledTasksPage = page(() => import("./pages/scheduled/ScheduledTasksPage").then((m) => m.ScheduledTasksPage));
 const JobsPage = page(() => import("./pages/jobs/JobsPage").then((m) => m.JobsPage));
 const AlertsPage = page(() => import("./pages/alerts/AlertsPage").then((m) => m.AlertsPage));
 const FromEasyPatchPage = page(() => import("./pages/patching/FromEasyPatch").then((m) => m.FromEasyPatchPage));
 const PatchingPage = page(() => import("./pages/patching/PatchingPage").then((m) => m.PatchingPage));
+const PatchingDevicePage = page(() => import("./pages/patching/PatchingDevicePage").then((m) => m.PatchingDevicePage));
 const UpdatePage = page(() => import("./pages/patching/UpdatePage").then((m) => m.UpdatePage));
+const SoftwareCatalogPage = page(() => import("./pages/software/SoftwareCatalogPage").then((m) => m.SoftwareCatalogPage));
+const AutomationsPage = page(() => import("./pages/automations/AutomationsPage").then((m) => m.AutomationsPage));
+const WorkflowEditor = page(() => import("./pages/automations/WorkflowEditor").then((m) => m.WorkflowEditor));
+const ExecutionHistory = page(() => import("./pages/automations/ExecutionHistory").then((m) => m.ExecutionHistory));
 const ReportsPage = page(() => import("./pages/reports/ReportsPage").then((m) => m.ReportsPage));
 const JobDetailPage = page(() => import("./pages/jobs/JobDetailPage").then((m) => m.JobDetailPage));
 const RunDetailPage = page(() => import("./pages/jobs/RunDetailPage").then((m) => m.RunDetailPage));
@@ -119,6 +127,28 @@ function Gate({ stage: required, children }: { stage: AuthStage; children: React
   return <Navigate to={target} replace />;
 }
 
+/** Old links and bookmarks to /patching?deviceId= open the device's own patching page (ADR-0072). */
+function PatchingRoute() {
+  const [params] = useSearchParams();
+  const deviceId = params.get("deviceId");
+  // The Alerts tab's own device filter stays a filter of that tab.
+  return deviceId && params.get("tab") !== "alerts" ? <Navigate to={`/patching/devices/${encodeURIComponent(deviceId)}`} replace /> : <PatchingPage />;
+}
+
+/** Old links and bookmarks to /sites/:id?groupId= open the group's own page (ADR-0072). */
+function SiteRoute() {
+  const [params] = useSearchParams();
+  const groupId = params.get("groupId");
+  return groupId ? <Navigate to={`/groups/${encodeURIComponent(groupId)}`} replace /> : <SiteDetailPage />;
+}
+
+/** /devices/add?siteId= opens that site's Install tab (ADR-0072). */
+function AddDevicesRoute() {
+  const [params] = useSearchParams();
+  const siteId = params.get("siteId");
+  return siteId ? <Navigate to={`/sites/${encodeURIComponent(siteId)}?tab=install`} replace /> : <AddDevicesPage />;
+}
+
 export function App() {
   useReloadWhenOutdated();
   return (
@@ -141,12 +171,14 @@ export function App() {
         <Route index element={<DashboardPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
         <Route path="organizations/:id" element={<OrganizationDetailPage />} />
-        <Route path="sites/:id" element={<SiteDetailPage />} />
+        <Route path="sites/:id" element={<SiteRoute />} />
+        <Route path="groups/:id" element={<GroupDetailPage />} />
         <Route path="devices" element={<DevicesPage />} />
-        <Route path="devices/add" element={<AddDevicesPage />} />
+        <Route path="devices/add" element={<AddDevicesRoute />} />
         <Route path="devices/approvals" element={<ApprovalsPage />} />
         <Route path="devices/:id" element={<DeviceDetailPage />} />
         <Route path="alerts" element={<AlertsPage />} />
+        <Route path="scheduled" element={<ScheduledTasksPage />} />
         <Route path="scripts" element={<ScriptsPage />} />
         <Route path="scripts/new" element={<ScriptFormPage />} />
         <Route path="scripts/:id" element={<ScriptDetailPage />} />
@@ -154,11 +186,18 @@ export function App() {
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route path="jobs/:jobId/runs/:runId" element={<RunDetailPage />} />
-        <Route path="patching" element={<PatchingPage />} />
+        <Route path="patching" element={<PatchingRoute />} />
+        <Route path="patching/devices/:id" element={<PatchingDevicePage />} />
         <Route path="patching/updates/:guid" element={<UpdatePage />} />
         <Route path="go/from-easypatch/:kind/:id" element={<FromEasyPatchPage />} />
+        <Route path="quickassist" element={<QuickAssistPage />} />
+        <Route path="software" element={<SoftwareCatalogPage />} />
+        <Route path="automations" element={<AutomationsPage />} />
+        <Route path="automations/:id" element={<WorkflowEditor />} />
+        <Route path="automations/:id/history" element={<ExecutionHistory />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/names" element={<Navigate to="/settings?tab=names" replace />} />
         <Route path="users/:id" element={<UserDetailPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<NotFoundPage />} />

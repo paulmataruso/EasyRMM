@@ -39,7 +39,7 @@ func TestComposeEnvironment(t *testing.T) {
 				"EASYRMM_ACME_EMAIL": "ops@example.com",
 			},
 			mesh: "https://mesh.rmm.example.com",
-			cert: "https://127.0.0.1:443",
+			cert: "https://127.0.0.1:18444",
 		},
 		{
 			name: "IP address",
@@ -48,7 +48,7 @@ func TestComposeEnvironment(t *testing.T) {
 				"EASYRMM_ACME_EMAIL": "",
 			},
 			mesh: "https://192.0.2.10:4443",
-			cert: "https://127.0.0.1:4443",
+			cert: "https://127.0.0.1:18444",
 		},
 		{
 			name: "an imported EasyPatch's name",
@@ -57,7 +57,7 @@ func TestComposeEnvironment(t *testing.T) {
 				"EASYRMM_ACME_EMAIL": "ops@example.com", "EASYRMM_PATCHING_AGENT_HOSTNAMES": "patch.example.com",
 			},
 			mesh:  "https://mesh.rmm.example.com",
-			cert:  "https://127.0.0.1:443",
+			cert:  "https://127.0.0.1:18444",
 			extra: []string{"patch.example.com"},
 		},
 		{
@@ -68,7 +68,7 @@ func TestComposeEnvironment(t *testing.T) {
 				"EASYRMM_AUTHENTIK_ADMIN_EMAIL": "admin@example.com", "EASYRMM_AUTHENTIK_CLIENT_SECRET": strings.Repeat("c", 64),
 			},
 			mesh:  "https://mesh.rmm.example.com",
-			cert:  "https://127.0.0.1:443",
+			cert:  "https://127.0.0.1:18444",
 			extra: []string{"auth.example.com"},
 			ak: Authentik{Hostname: "auth.example.com", AdminEmail: "admin@example.com", ClientSecret: strings.Repeat("c", 64),
 				Upstream: DefaultAuthentikUpstream},
@@ -137,8 +137,11 @@ var fixedInCompose = map[string]string{
 	"EASYRMM_MESH_CONFIG_DIR":      "the directory the meshcentral service mounts",
 	"EASYRMM_MESH_INTERNAL_URL":    "the port the meshcentral service's configuration names",
 	"EASYRMM_LISTEN_HEALTH":        "the port the image's health check reads",
+	"EASYRMM_LISTEN_MESH_CERT":     "a loopback port, never published, which only MeshCentral reads the certificate from (ADR-0055)",
 	"EASYRMM_LISTEN_OFFLOAD":       "a loopback port, used only behind a reverse proxy on the host",
 	"EASYRMM_AGENT_DIR":            "the agent builds inside the image",
+	"EASYRMM_AGENT_STABLE_DIR":     "the stable agent builds inside the image (development only, with EASYRMM_DEV_SCOPE_ORG)",
+	"EASYRMM_DEV_SCOPE_ORG":        "development only: set by the local deploy, never in .env",
 	"EASYRMM_WEB_DIR":              "the console is built into the binary",
 	"EASYRMM_DATABASE_MAX_CONNS":   "sized to the postgres service's max_connections",
 	"EASYRMM_LOG_FORMAT":           "JSON for docker logs",
@@ -285,6 +288,14 @@ func TestComposeUpdaterStatus(t *testing.T) {
 	var mounted []string
 	for _, s := range services {
 		for _, v := range composeVolumes(t, s[1]) {
+			if strings.Contains(v, "/updater/requests") {
+				// The console's requests to the updater: read-write, the
+				// server only.
+				if s[1] != "server" || strings.HasSuffix(v, ":ro") {
+					t.Errorf("%s mounts the requests directory as %q", s[1], v)
+				}
+				continue
+			}
 			if strings.Contains(v, "/updater") {
 				if v != want {
 					t.Errorf("%s mounts %q, want %q", s[1], v, want)
@@ -352,8 +363,13 @@ func TestComposeListeners(t *testing.T) {
 	}
 	blocks := regexp.MustCompile(`(?m)^  [a-z][a-z0-9-]*:$`).Split(section, -1)[1:]
 	for i, s := range services {
-		if !strings.Contains(blocks[i], "\n    network_mode: host\n") {
-			t.Errorf("service %s does not use host networking", s[1])
+		// The keystore (ADR-0081) is the one service with no network at all.
+		want, other := "host", "none"
+		if s[1] == "keystore" {
+			want, other = "none", "host"
+		}
+		if !strings.Contains(blocks[i], "\n    network_mode: "+want+"\n") || strings.Contains(blocks[i], "\n    network_mode: "+other+"\n") {
+			t.Errorf("service %s does not use network_mode: %s", s[1], want)
 		}
 		if strings.Contains(blocks[i], "\n    ports:") {
 			t.Errorf("service %s maps ports", s[1])

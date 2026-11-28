@@ -4,8 +4,10 @@ package inventoryapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 )
@@ -26,6 +28,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/inventory", a.device)
 	r("GET /api/v1/devices/{id}/software", a.deviceSoftware)
 	r("GET /api/v1/devices/{id}/metrics", a.history)
+	r("GET /api/v1/devices/{id}/inventory/history", a.changes)
 	r("GET /api/v1/software", a.search)
 	r("GET /api/v1/software/devices", a.softwareDevices)
 }
@@ -120,5 +123,30 @@ func (a *API) softwareDevices(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[inventory.SoftwareDevice]{Items: items})
+	return nil
+}
+
+// changes lists what changed in a device's inventory: ?since= (RFC 3339)
+// and ?limit=.
+func (a *API) changes(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	limit, err := httpapi.QueryCount(r, "limit", 200, 1, inventory.MaxHistoryPage)
+	if err != nil {
+		return err
+	}
+	var since time.Time
+	if v := r.URL.Query().Get("since"); v != "" {
+		if since, err = time.Parse(time.RFC3339, v); err != nil {
+			return apperr.Invalid("since", "must be a time such as 2026-11-23T10:00:00Z")
+		}
+	}
+	items, err := a.svc.GetHistory(r.Context(), httpapi.Caller(r), id, since, limit)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[inventory.Change]{Items: items})
 	return nil
 }

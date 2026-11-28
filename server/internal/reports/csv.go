@@ -73,6 +73,20 @@ func cell(v any) string {
 	}
 }
 
+// DisplayCell is a cell as a person reads it outside a spreadsheet (in an
+// HTML table): without the apostrophe CSV puts before a possible formula,
+// and with the unit of a percentage.
+func DisplayCell(v any, typ string) string {
+	s := cell(v)
+	if str, ok := v.(string); ok {
+		s = str
+	}
+	if typ == TypePercent && s != "" {
+		s += "%"
+	}
+	return s
+}
+
 func defuse(s string) string {
 	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
 		return "'" + s

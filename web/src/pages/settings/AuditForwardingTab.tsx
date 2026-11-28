@@ -7,7 +7,7 @@ import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, Dot, ErrorState, InlineError, KeyValueList, Mono, SelectField, Spinner, TextField, TextareaField, type Tone } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative, plural } from "../../lib/format";
 
-const DEFAULT_PORT: Record<SyslogTransport, number> = { tls: 6514, tcp: 514, udp: 514 };
+const DEFAULT_PORT: Record<SyslogTransport, number> = { tls: 6514, tcp: 514, udp: 514, relp: 2514, relps: 6514 };
 
 const FACILITIES: [number, string][] = [
   [13, "log audit (13)"],
@@ -62,7 +62,7 @@ function ForwardingForm({ settings, className }: { settings: AuditForwarding; cl
   const [form, setForm] = useState<FormState>(() => fromSettings(settings));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
   const turningOn = form.enabled && !(settings.configured && settings.enabled);
-  const tls = form.transport === "tls";
+  const tls = form.transport === "tls" || form.transport === "relps";
   const keyStored = settings.clientKeySet && form.clientCert.trim() === settings.clientCert.trim() && form.clientCert.trim() !== "";
   const startId = useId();
 
@@ -144,7 +144,7 @@ function ForwardingForm({ settings, className }: { settings: AuditForwarding; cl
             hint={
               form.transport === "udp"
                 ? "No delivery confirmation and no encryption. Use only on a network you trust."
-                : form.transport === "tcp"
+                : form.transport === "tcp" || form.transport === "relp"
                   ? "Not encrypted: records cross the network in clear text."
                   : "Encrypted, and the collector's certificate is checked."
             }
@@ -152,6 +152,8 @@ function ForwardingForm({ settings, className }: { settings: AuditForwarding; cl
             <option value="tls">TLS (RFC 5425)</option>
             <option value="tcp">TCP (RFC 6587)</option>
             <option value="udp">UDP (RFC 5426)</option>
+            <option value="relp">RELP</option>
+            <option value="relps">RELP + TLS</option>
           </SelectField>
           <SelectField label="Facility" value={form.facility} onChange={(e) => set("facility", e.target.value)} error={err("facility")}>
             {FACILITIES.map(([v, label]) => (

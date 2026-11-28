@@ -36,7 +36,10 @@ const AUTHENTIK: SsoProvider = {
 const main = () => within(screen.getByRole("main"));
 
 function settingsRoutes(settings: SsoSettings) {
-  return { ...baseRoutes(sessionView()), "GET /settings/sso": ok(settings), "GET /audit": ok({ items: [] }) };
+  return { ...baseRoutes(sessionView()), "GET /settings/sso": ok(settings),
+    "GET /settings/sso/saml": ok({ entityId: "e", acsUrl: "a", metadataUrl: "m", providers: [] }),
+    "GET /organizations": ok({ items: [] }),
+    "GET /audit": ok({ items: [] }) };
 }
 
 describe("single sign-on settings", () => {

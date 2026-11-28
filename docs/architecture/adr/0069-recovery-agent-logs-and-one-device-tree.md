@@ -586,6 +586,177 @@ The owner confirmed (2026-11-23):
   folder, moves the new one in and deletes the old one (at the next restart if
   locked), removes leftover `.meshagent-*` files, and confirms the service
   runs. Linux is unchanged.
+* **Amended 2026-11-26: one Repair button.** The owner: "You have 3 different
+  buttons to repair things. There should just be one repair button, and it
+  should have the logic to know what to repair. If Mesh is offline but the
+  agents are online, then use the agents to repair the mesh. If Patch or RMM is
+  offline and there is still at least one agent running, then use the running
+  agent to repair what is not working." *By hand* above is replaced: the device
+  page has one **Repair** button, and the server decides.
+
+  *What is down.* The EasyRMM agent is down when it has not checked in for 3
+  minutes (`AgentFresh`). MeshAgent is down when this server runs remote access,
+  the device's site has a MeshCentral group and MeshCentral does not see it
+  connected. The EasyPatch agent is down when the device's organization is
+  patched, its agent is linked, and the engine has not heard from it for 10
+  minutes (`SilentAfter`). An agent the device is not meant to have is never
+  down.
+
+  *The decision table.* Only the EasyRMM agent and the EasyPatch agent can
+  carry a repair out (MeshAgent cannot: its program and settings are signed by
+  EasyRMM and carried by the EasyRMM agent).
+
+  | Down | Runs | Repair started now | Waits |
+  |---|---|---|---|
+  | MeshAgent | EasyRMM agent | MeshAgent, by the EasyRMM agent | |
+  | EasyPatch agent | EasyRMM agent | EasyPatch agent, by the EasyRMM agent | |
+  | MeshAgent and EasyPatch agent | EasyRMM agent | both, by the EasyRMM agent, as two repairs | |
+  | EasyRMM agent | EasyPatch agent (and MeshAgent or not) | EasyRMM agent, by the EasyPatch agent | |
+  | EasyRMM agent and MeshAgent | EasyPatch agent | EasyRMM agent, by the EasyPatch agent | MeshAgent: once the EasyRMM agent is back, Repair (or the automatic repair) takes it |
+  | EasyRMM agent and EasyPatch agent | MeshAgent only, or nothing | nothing | refused, `no_running_agent`: reinstall the EasyRMM agent on the device |
+  | all three | nothing | nothing | refused, `no_running_agent` |
+  | none | all | nothing | refused, `nothing_to_repair` |
+
+  Where several are down and a running agent can repair them, they are
+  repaired together, each as its own repair with its own steps. Where the
+  EasyRMM agent is down, the repair that brings it back goes first and the rest
+  wait for it, since only it can repair them; the dialog says so. A target
+  that is being repaired already is left alone; if that is all there is, the
+  press is refused (`repair_running`). A device that is leaving, one without an
+  EasyRMM agent and a server that cannot sign instructions are refused with
+  their own codes.
+
+  *No new trust path.* Each repair the plan names is an ordinary repair made
+  by `Request`: the same preconditions, the same signed instruction in a
+  heartbeat answer (or the same engine job through patching), the
+  `publishes()` check of the hash for the EasyRMM agent's repair step, the same
+  `agent_repairs` record and the same steps and waits. The plan only chooses
+  which targets and carriers; nothing it decides is sent to an agent.
+  Permissions stay those of the repairs: `device.edit` for what the EasyRMM
+  agent carries, `patch.manage` for the EasyRMM agent through patching; a press
+  whose plan needs a permission the caller lacks starts nothing.
+
+  *The endpoint.* `GET /api/v1/devices/{id}/repair-plan` says what pressing
+  Repair would do (the dialog's "what will happen" line, from the server so
+  that the words and the actions cannot differ); `POST /api/v1/devices/{id}/repairs`
+  with an empty object decides again, starts the repairs and audits
+  `device.repair_plan` with the plan's id, what was down, what waits and the
+  ids of the repairs it started (each repair keeps its own `device.repair_request`
+  row). The `target` field is gone from the request.
+
+  *Automatic repairs use the same table.* The conditions of Part R still say
+  when to try (how long, the limits, the organization's switch); before an
+  attempt starts, the table must name the target for the device now. No new
+  automatic behaviour is added, and each attempt is subject to the dev-scope
+  guard (`devscope.Allowed(organization)`) once it lands; the place is marked
+  in `recovery/auto.go` (`evaluateTarget`, before the plan is read).
+
+  *Per-agent actions.* The three buttons go and no per-agent action is kept in
+  the console: the table covers every state in which something can be repaired,
+  and a repair of an agent that is running (a restart nobody needs) has no
+  case. The service's `Request(target)` stays because the plan and automatic
+  repairs build on it, not as an API.
+
+  *Diagnostics into the Logs tab.* Slice R3 kept a step's diagnostics on
+  `agent_repairs.diagnostics`, waiting for the agent log table. They now go
+  into `agent_log_records` as records of the EasyPatch agent (the only carrier
+  that returns diagnostics): one per non-empty line, at the time the step
+  settled, level `info` (`warn` for a failed step), with the repair id and step
+  as attributes, redacted whole and per line as before (the engine's agent
+  redacted them first; `logredact` again here). They are the server's own
+  records (sequence -1) and follow the log's retention (14 days by default)
+  rather than the old column's. The column is dropped; migration `00047`
+  moves what repairs hold into the log first.
+
+  *The Logs tab's order.* The merged view was ordered by arrival, so a source
+  whose batch came late appeared out of time order. It is now ordered by the
+  time a record was logged, newest first, across every source, with the record
+  id (the order the server stored them in) breaking ties, higher first, and the
+  Logs tab shows the newest at the top. `before` pages to older records in that
+  order; `after` still means "stored after this record", which is what the live
+  tail needs, since a late batch can hold records older than the newest shown.
+  A download is in time order, oldest first. Migration `00046` adds the index.
+
+### Amended 2026-11-26 (decided in review), hardening guards
+
+`hardening_guards` (migration `00049`, ADR-0054 W2) holds a device's id and no
+organization or site, so a move leaves its rows alone: they follow the device,
+like `device_hardening` and `device_hardening_checks`. An armed guard describes
+the computer's own rollback timer, which a move does not touch; ending it or
+the confirm job on a move would leave the timer to undo a change nobody saw.
+The disposition test lists it as "follows the device". The other tables added
+by migrations `00045` to `00053` (`agent_file_hashes`, `windows_module_settings`)
+need no new row: the first holds no device, organization or site id, and the
+second is already listed as owned. `device_roles` (columns on `devices`) and `step_up` (columns on `sessions`) add no
+table.
+
+### Amended 2026-11-26 (decided in review), compliance tables
+
+The compliance library's organization tables (ADR-0078 C1, migrations
+`00061` and `00062`): `compliance_packs` (an organization's own packs),
+`compliance_org_packs` and `compliance_org_settings` belong to the
+organization, so a device move leaves them alone; the disposition test lists
+them as owned. A scan is a record of the organization that ran it:
+`compliance_scans`, `compliance_scan_jobs` and `compliance_results_history`
+stay with that organization after a move (listed as stays, like `job_runs`),
+so evidence already shown for it is not rewritten; the device's next scan is
+the new organization's.
+
+The assessment workspace (ADR-0078 C5, migration `00076`): every table an assessment holds (`compliance_assessments`,
+`_implementations`, `_objective_results`, `_attestations`, `_evidence`, `_evidence_links`, `_org_keys`, `_poam_items`,
+`_poam_milestones`, `_documents`, `_document_sections`, `_score_snapshots`) is the organization's own record and is listed as
+owned: a device move leaves it alone. `compliance_scope_assets` names computers: its rows stay with the assessment
+(listed as stays), and a computer that has moved to another organization drops out of that organization's scope reading.
+### Amended 2026-11-26 (decided in review), the registry editor's masked store
+
+`registry_masked_values` (ADR-0067, migration `00072`) holds a copy of the
+organization and site a value was read or typed at, as `job_runs` does, and
+stays with that organization after a move (listed as stays): data kept for a
+change's backup is evidence of what that organization's people did.
+
+### Amended 2026-11-26 (decided in review), Quick Assist tables
+
+ADR-0080's tables (migrations `00063` to `00065`): `quick_assist_links` and
+`quick_assist_orgs` belong to their organization (owned). A session in
+`quick_assist_sessions` is the record of help given under the Quick Assist
+organization and stays with it when the device later moves (installed
+permanently, then placed elsewhere); Quick Assist ends the session itself.
+
+### Amended 2026-11-26 (decided in review), keystore tables
+
+ADR-0081's tables: `keystore_org_keys` belongs to its organization (owned).
+`device_encrypted_volumes` and `recovery_key_escrows` follow the device within
+one organization (`moveOne` updates their `site_id`, which row-level security
+reads) and end with a move to another organization: `leaveOrganization`
+deletes them, with one `recovery_key.destroyed` audit event to the old
+organization giving the counts and no key data. The records are sealed to the
+old organization's key, and its people lose the device; the agent escrows
+again to the new organization's key.
+
+### Amended 2026-11-26 (decided in review), keystore reads
+
+ADR-0081's slice 2 tables (migration `00068`): `keystore_alerts` and
+`keystore_org_settings` belong to the organization (owned).
+`keystore_notices` records a read shown to the organization at the time and
+stays with it. `recovery_key_requests` follow the device's site within an
+organization and end with a move to another one, as the escrow records do;
+the audit log keeps every read.
+
+### Amended 2026-11-26 (decided in review), notification channels
+
+ADR-0053's slice 3 tables (migration `00074`): `notification_channels`,
+`notification_channel_shares` and `notification_quotas` belong to their
+organization (owned). A notice in `notices` was raised to the organization
+of its time and stays with it when a device it names moves.
+
+### Amended 2026-11-26 (decided in review), device alert rules
+
+ADR-0053's slice 4 tables (migration `00077`): `notification_rules` and
+its `notification_rule_orgs`, `notification_rule_sites` and
+`notification_rule_groups`, and `site_maintenance_windows`, belong to
+their organization or site (owned). An incident in `alert_incidents` and a
+site outage in `site_outages` were raised in the organization of their
+time and stay with it when a device they name moves.
 
 ## References
 
@@ -593,3 +764,73 @@ The owner confirmed (2026-11-23):
   `agent/easypatch/easypatch.go`, `easypatch/agent/`,
   `easypatch/backend/API/Endpoints/AgentEndpoints.cs`,
   `server/internal/easypatch/links.go`, `web/src/nav/`.
+
+### Amended 2026-11-26 (decided in review), what agents trust
+
+`device_tls_trust` and `device_tls_state` (migration `00080`, ADR-0055 slice
+5b1) hold what a device's agent trusts and the last answer it gave. That is a
+fact of the computer, not of the organization, so a move leaves the rows alone:
+they follow the device, like `device_hardening`. The disposition test lists
+both as "follows the device".
+
+### Amended 2026-11-26 (decided in review), agent settings
+
+`agent_settings` (migration `00084`, ADR-0058 slice 1) holds the settings
+operators set for agents at the platform, an organization, a site or one
+device. The platform's, an organization's and a site's rows are owned by that
+level, so a device move leaves them alone. A row set for one device names the
+organization and site the device was in, and was written by someone with
+rights there, so it ends with a move to another site, as `agent_log_verbose`
+does: the move deletes it (`moveOne` in `server/internal/devices/move.go`).
+The disposition test lists the table as "ends", the nearest of its
+dispositions; what the code does, and `docs/operations/moving-devices.md`
+says, is the move to another site. ADR-0058's "enrolled devices stay in their
+site" is not true after this ADR, and the device rows do not rely on it.
+
+### Amended 2026-11-26 (decided in review), Group Policy
+
+`gpo_org_settings` (migration `00083`, ADR-0083 slice 1) belongs to the
+organization, so the disposition test lists it as owned. `gpo_backups`
+(`00082`) and `gpo_change_requests` (`00083`) are records of the organization
+whose domain the controller served, so they stay with it when the controller
+moves. A backup is restored, and a request is used, only within the
+organization that holds it (both are looked up by the device's current
+organization), so neither reaches the new one.
+
+### Amended 2026-11-27 (decided in review), the job key ring and its tripwires
+
+ADR-0057 slice 1 adds tables (migrations `00085` and `00086`, renumbered by the
+integrator). The disposition test lists the four that hold a device's id:
+
+* `device_unknown_keys` (a key a device reports that the server never held),
+  `device_instruction_log` (the sequence of the device's instruction log the
+  server recorded) and `device_instruction_flags` (an entry that matched
+  nothing the server issued) are what the computer's agent trusts and did, so a
+  move leaves the rows alone: they **follow the device**, like
+  `device_tls_trust`. None holds an organization or a site.
+* `issued_instructions` holds what the server signed for a device: its kind, its
+  ID, the device's id and the key's generation, and no foreign key, so that
+  removing or deleting a device keeps the rows for their 90 days. It holds no
+  organization or site, so a move changes nothing in it: it **follows the
+  device** too. The audit records of the instructions it names stay with the
+  organization that issued them, as the rest of the audit log does.
+
+`job_keys` (the ring of job keys), `server_instances` (the servers sharing the
+database) and `server_restores` (the restores the server knows of) belong to the
+deployment. They hold no device, organization or site id (`server_restores`
+lists device ids in an array, only to name the devices whose claims raised a
+possible restore), so the disposition test does not list them, and a move leaves
+them alone. The new columns on `devices` (the last report of the keys the device
+trusts, the cut-over sent, the authorities in its `ca.pem`) move with the
+device's row; those on `retired_devices` stay, as that table does.
+
+### Amended 2026-11-28 (decided in review), posture P4
+
+`posture_policies` (migration `00103`, ADR-0082 slice P4) holds an
+organization's weight overrides for posture controls. It belongs to the
+organization, so the disposition test lists it as owned.
+
+`posture_history` (migration `00104`, ADR-0082 slice P4) holds a row each
+time a device's posture word or score changes. It is keyed by `device_id`
+alone with no organization or site, so a move leaves the rows alone: they
+**follow the device**, like `posture_patching`.

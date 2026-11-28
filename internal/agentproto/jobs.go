@@ -3,7 +3,10 @@ package agentproto
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,8 +22,9 @@ const (
 	// MaxPollJobs bounds the jobs in one poll answer.
 	MaxPollJobs = 8
 	// MaxResultBody is the largest result body the server reads: two streams
-	// of MaxStreamBytes, JSON-escaped, and room to spare.
-	MaxResultBody = 4 << 20
+	// of MaxStreamBytes, JSON-escaped, and a structured result of at most
+	// MaxResultFile, base64-encoded (ADR-0067, Sizes).
+	MaxResultBody = 8 << 20
 	// StreamHead and StreamTail are how much of each output stream the agent
 	// keeps from its start and its end.
 	StreamHead = 128 << 10
@@ -38,6 +42,25 @@ func PathJobStart(runID string) string { return "/api/agent/v1/jobs/" + runID + 
 // PathJobResult is where the agent reports a run's result.
 func PathJobResult(runID string) string { return "/api/agent/v1/jobs/" + runID + "/result" }
 
+// PathJobLiveOutput is where the agent posts a running script's output tail.
+func PathJobLiveOutput(runID string) string { return "/api/agent/v1/jobs/" + runID + "/live-output" }
+
+// LiveTail is how much of a running script's combined output the agent
+// posts (ADR-0064), LiveEvery how often, and MaxLiveBody the largest post
+// the server reads (the tail escaped, and its position).
+const (
+	LiveTail    = 64 << 10
+	LiveEvery   = 2 * time.Second
+	MaxLiveBody = 4 * LiveTail
+)
+
+// LiveOutputRequest is the last LiveTail bytes of a run's combined output
+// and the byte offset in the whole output at which it ends.
+type LiveOutputRequest struct {
+	Position int64  `json:"position"`
+	Tail     string `json:"tail"`
+}
+
 // Shells the agent can run scripts with.
 const (
 	// ShellPowerShell is Windows PowerShell 5.1, built into Windows.
@@ -52,20 +75,29 @@ const (
 	ShellSh      = "sh"
 	ShellBash    = "bash"
 	ShellPython3 = "python3"
+	// ShellNative is not a shell: the job's Script names a handler built into
+	// the agent (ADR-0073 as amended by ADR-0081), which receives the job's
+	// Params and answers with the same one result line a script prints. The
+	// server makes such a job only for a cataloged native action; the agent
+	// runs only handlers it was built with. It is not in Shells and not
+	// accepted from a user's script, whatever they type.
+	ShellNative = "native"
 )
 
 // Shells lists every shell, in the order the console offers them.
 var Shells = []string{ShellPowerShell, ShellPwsh, ShellCmd, ShellBash, ShellSh, ShellPython3}
 
-// ValidShell reports whether s is a known shell.
+// ValidShell reports whether s is a shell a person may give a script. The
+// native handler is not one.
 func ValidShell(s string) bool {
-	return ShellPlatforms(s) != nil
+	return s != ShellNative && ShellPlatforms(s) != nil
 }
 
 // ShellPlatforms says which device platforms a shell runs on.
 func ShellPlatforms(shell string) []string {
 	switch shell {
-	case ShellPowerShell, ShellPwsh, ShellCmd:
+	case ShellPowerShell, ShellPwsh, ShellCmd, ShellNative:
+		// Today's native handlers are Windows only (BitLocker).
 		return []string{"windows"}
 	case ShellSh, ShellBash, ShellPython3:
 		return []string{"linux"}
@@ -77,8 +109,11 @@ func ShellPlatforms(shell string) []string {
 // must accept to be sent a job in the shell: none for the shells every
 // agent runs.
 func ShellRequires(shell string) []string {
-	if shell == ShellPwsh {
+	switch shell {
+	case ShellPwsh:
 		return []string{CapJobPwsh}
+	case ShellNative:
+		return []string{CapJobNative}
 	}
 	return []string{}
 }
@@ -88,6 +123,59 @@ const (
 	// CapJobPwsh is the pwsh shell, JobPayload.PwshFallback and
 	// ResultRequest.Interpreter.
 	CapJobPwsh = "job.pwsh"
+	// CapJobParams is JobPayload.Params, delivered on the script's standard
+	// input (ADR-0073), and JobPayloadVersionParams. A build without it
+	// refuses such a job, and the server sends one only to an agent that
+	// lists it.
+	CapJobParams = "job.params"
+	// CapJobNative is ShellNative: a build without it has no handlers and
+	// refuses the shell, and the server sends such a job only to an agent
+	// that lists it.
+	CapJobNative = "job.native"
+	// CapJobStructured is JobPayloadVersionStructured: a payload with an
+	// input, an executor, a builtin and a lane, and ResultRequest.Result
+	// (ADR-0067, F2). Every kind of that sort needs it.
+	CapJobStructured = "job.structured"
+)
+
+// CapBuiltin is the capability of one input version of a builtin, such as
+// builtin.registry.v1 (ADR-0067). A builtin kind needs CapJobStructured and
+// one of its versions.
+func CapBuiltin(name string, version int) string {
+	return fmt.Sprintf("builtin.%s.v%d", name, version)
+}
+
+// Executors of a structured job.
+const (
+	// ExecutorBuiltin is Go code in the agent's own program, run as a child
+	// process of it (ADR-0067).
+	ExecutorBuiltin = "builtin"
+	// BuiltinRegistry is the registry editor's builtin.
+	BuiltinRegistry = "registry"
+	// BuiltinEventlog is the event viewer's builtin (ADR-0068).
+	BuiltinEventlog = "eventlog"
+	// LaneQuick marks a run of at most QuickSeconds, which the agent keeps
+	// slots for beside its others.
+	LaneQuick    = "quick"
+	QuickSeconds = 60
+)
+
+// Bounds of structured jobs (ADR-0067, Sizes, and why one run cannot block
+// a device).
+const (
+	// MaxInputBytes bounds a structured job's input, as JSON.
+	MaxInputBytes = 1 << 20
+	// MaxSignedJob bounds a signed job's real bytes: the payload as
+	// SignJob base64-encodes it, with its signature.
+	MaxSignedJob = 2 << 20
+	// MaxAnswerBytes bounds the signed jobs of one poll answer, but for a
+	// single run, which always fits.
+	MaxAnswerBytes = 6 << 20
+	// MaxResultFile bounds a structured result: JSON lines in a file.
+	MaxResultFile = 2 << 20
+	// MaxDeliveries is how many times a run is delivered without starting
+	// before it fails.
+	MaxDeliveries = 5
 )
 
 // MaxAccepts bounds the capabilities a poll lists, and MaxAcceptLen each
@@ -113,6 +201,10 @@ type PollRequest struct {
 	// heartbeat answer was of level 2 or higher. Nil (absent) says nothing
 	// and leaves what the server keeps; an empty list says "none".
 	Accepts []string `json:"accepts,omitzero"`
+	// JobKeys are the server keys the agent trusts, as a heartbeat reports
+	// them (ADR-0057), under the same rule: only while its last heartbeat
+	// answer was of level 2 or higher.
+	JobKeys []TrustedKey `json:"jobKeys,omitzero"`
 }
 
 // PollResponse carries new jobs and the runs to stop.
@@ -130,8 +222,23 @@ type SignedJob struct {
 	Signature string `json:"signature"`
 }
 
-// JobPayloadVersion is the payload version this code writes and reads.
+// JobPayloadVersion is the payload version of a job without params.
 const JobPayloadVersion = 1
+
+// JobPayloadVersionParams is the payload version of a job with params
+// (ADR-0073): its signature covers the script hash and the params hash. A
+// build that does not know it refuses the job instead of running it without
+// its parameters.
+const JobPayloadVersionParams = 2
+
+// JobPayloadVersionStructured is the payload version of a structured job
+// (ADR-0067): it carries an input and runs as a builtin, with no script and
+// no shell. A build that does not know it refuses the job, which only an
+// agent listing CapJobStructured is sent.
+const JobPayloadVersionStructured = 3
+
+// MaxParamsBytes bounds a job's params, in their canonical form.
+const MaxParamsBytes = 16 << 10
 
 // JobPayload is what the server asks a device to run.
 type JobPayload struct {
@@ -150,6 +257,59 @@ type JobPayload struct {
 	// for ShellPwsh, so only to an agent that accepts CapJobPwsh: a build
 	// before it refuses the field (ADR-0009).
 	PwshFallback bool `json:"pwshFallback,omitempty"`
+	// Params is a JSON object the agent writes to the script's standard
+	// input and closes (ADR-0073), in the canonical form CanonicalParams
+	// gives; it may hold a secret, so nothing logs it. Only in a payload of
+	// version JobPayloadVersionParams.
+	Params json.RawMessage `json:"params,omitempty"`
+	// ScriptSHA256 and ParamsSHA256 are the hex SHA-256 of Script and of
+	// Params, which the signature covers and the agent checks. Only in a
+	// payload of version JobPayloadVersionParams.
+	ScriptSHA256 string `json:"scriptSha256,omitempty"`
+	ParamsSHA256 string `json:"paramsSha256,omitempty"`
+	// Input is the structured job's input: the exact bytes of a JSON
+	// object, which the agent writes to input.json in the run's folder and
+	// names in EASYRMM_JOB_INPUT. Only in a payload of version
+	// JobPayloadVersionStructured; the signature covers it with the rest.
+	Input []byte `json:"input,omitempty"`
+	// Lane is LaneQuick or empty; Executor is ExecutorBuiltin; Builtin
+	// names the builtin. Only in a structured payload.
+	Lane     string `json:"lane,omitempty"`
+	Executor string `json:"executor,omitempty"`
+	Builtin  string `json:"builtin,omitempty"`
+}
+
+// CanonicalParams is params as the job carries and hashes them: a JSON
+// object with its keys sorted and no white space. It refuses anything but an
+// object, and one over MaxParamsBytes.
+func CanonicalParams(params []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(params))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil || dec.More() {
+		return nil, ErrJobParams
+	}
+	out, err := json.Marshal(m)
+	if err != nil || len(out) > MaxParamsBytes {
+		return nil, ErrJobParams
+	}
+	return out, nil
+}
+
+// HashParams is the hex SHA-256 of params in their canonical form.
+func HashParams(params []byte) (string, error) {
+	c, err := CanonicalParams(params)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(c)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// HashScript is the hex SHA-256 of a script body.
+func HashScript(script string) string {
+	sum := sha256.Sum256([]byte(script))
+	return hex.EncodeToString(sum[:])
 }
 
 // StartResponse says whether the agent may run the job.
@@ -174,6 +334,15 @@ type ResultRequest struct {
 	// before (ADR-0064); nil when nothing was started. Added after protocol
 	// level 2: sent only to a server of level 2 or higher.
 	Interpreter *Interpreter `json:"interpreter,omitempty"`
+	// Result is a structured job's result: the JSON lines the builtin wrote
+	// (a cut last line dropped), base64-encoded. Only for a job that carried
+	// an input, and only to a server of level 2 or higher.
+	Result string `json:"result,omitempty"`
+	// ResultCut says the agent dropped result lines from the end to fit
+	// MaxResultBody.
+	ResultCut bool `json:"resultCut,omitempty"`
+	// AgentVersion is the version of the build that ran a structured job.
+	AgentVersion string `json:"agentVersion,omitempty"`
 }
 
 // Editions of PowerShell, as $PSVersionTable.PSEdition names them.
@@ -215,7 +384,22 @@ const (
 	MaxInterpreterPath    = 520
 )
 
-const jobSigContext = "EASYRMM-JOB-SIG-V1\n"
+const (
+	jobSigContext       = "EASYRMM-JOB-SIG-V1\n"
+	jobSigContextParams = "EASYRMM-JOB-SIG-V2\n"
+	jobSigContextStruct = "EASYRMM-JOB-SIG-V3\n"
+)
+
+// jobSigContextFor is the signature context of a payload version.
+func jobSigContextFor(v int) string {
+	switch v {
+	case JobPayloadVersionParams:
+		return jobSigContextParams
+	case JobPayloadVersionStructured:
+		return jobSigContextStruct
+	}
+	return jobSigContext
+}
 
 // Errors from VerifyJob.
 var (
@@ -223,15 +407,33 @@ var (
 	ErrJobMalformed = errors.New("agentproto: the job is malformed")
 	ErrJobDevice    = errors.New("agentproto: the job is for another device")
 	ErrJobExpired   = errors.New("agentproto: the job has expired")
+	ErrJobParams    = errors.New("agentproto: the job's params are not a JSON object of at most 16 KiB")
+	ErrJobHash      = errors.New("agentproto: the job's script or params do not match the hashes its signature covers")
+	ErrJobInput     = errors.New("agentproto: the job's input is missing, or not valid for a structured job")
 )
 
-// SignJob signs a payload with the server's job key.
+// SignJob signs a payload with the server's job key. A payload with an
+// Executor becomes a JobPayloadVersionStructured one. A payload with Params
+// becomes a JobPayloadVersionParams one: its params are put in canonical
+// form and both hashes are set, so the signature covers them.
 func SignJob(key ed25519.PrivateKey, p JobPayload) (SignedJob, error) {
+	if p.Executor != "" {
+		p.V = JobPayloadVersionStructured
+	} else if len(p.Params) > 0 {
+		c, err := CanonicalParams(p.Params)
+		if err != nil {
+			return SignedJob{}, err
+		}
+		p.V, p.Params, p.ScriptSHA256 = JobPayloadVersionParams, c, HashScript(p.Script)
+		if p.ParamsSHA256, err = HashParams(c); err != nil {
+			return SignedJob{}, err
+		}
+	}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return SignedJob{}, err
 	}
-	sig := ed25519.Sign(key, append([]byte(jobSigContext), b...))
+	sig := ed25519.Sign(key, append([]byte(jobSigContextFor(p.V)), b...))
 	return SignedJob{Payload: base64.StdEncoding.EncodeToString(b), Signature: base64.StdEncoding.EncodeToString(sig)}, nil
 }
 
@@ -253,18 +455,26 @@ func DecodeJob(j SignedJob) (JobPayload, []byte, error) {
 
 // VerifyJob checks a signed job with the pinned server key and returns its
 // payload. It refuses jobs for other devices and expired jobs.
-func VerifyJob(key ed25519.PublicKey, j SignedJob, deviceID string, now time.Time) (JobPayload, error) {
+func VerifyJob[K KeyArg](key K, j SignedJob, deviceID string, now time.Time) (JobPayload, error) {
 	p, b, err := DecodeJob(j)
 	if err != nil {
 		return JobPayload{}, err
 	}
 	sig, err := base64.StdEncoding.DecodeString(j.Signature)
-	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, append([]byte(jobSigContext), b...), sig) {
+	if err != nil || !keysOf(key).verify(append([]byte(jobSigContextFor(p.V)), b...), sig) {
 		return p, ErrJobSignature
 	}
+	if err := checkParams(p); err != nil {
+		return p, err
+	}
+	if p.V == JobPayloadVersionStructured {
+		return p, checkStructured(p, deviceID, now)
+	}
 	switch {
-	case p.V != JobPayloadVersion || p.RunID == "" || p.JobID == "" || !ValidShell(p.Shell) || p.Script == "" ||
-		p.TimeoutSeconds < 1 || p.TimeoutSeconds > 4*3600 || p.PwshFallback && p.Shell != ShellPwsh:
+	case (p.V != JobPayloadVersion && p.V != JobPayloadVersionParams) || p.RunID == "" || p.JobID == "" || (!ValidShell(p.Shell) && p.Shell != ShellNative) || p.Script == "" ||
+		p.TimeoutSeconds < 1 || p.TimeoutSeconds > 4*3600 || p.PwshFallback && p.Shell != ShellPwsh ||
+		p.Shell == ShellNative && p.V != JobPayloadVersionParams ||
+		len(p.Input) > 0 || p.Lane != "" || p.Executor != "" || p.Builtin != "":
 		return p, ErrJobMalformed
 	case p.DeviceID != deviceID:
 		return p, ErrJobDevice
@@ -272,6 +482,51 @@ func VerifyJob(key ed25519.PublicKey, j SignedJob, deviceID string, now time.Tim
 		return p, ErrJobExpired
 	}
 	return p, nil
+}
+
+// checkStructured checks a structured payload (the signature is verified):
+// a builtin of the agent with an input, and no script, shell or params.
+func checkStructured(p JobPayload, deviceID string, now time.Time) error {
+	switch {
+	case p.RunID == "" || p.JobID == "" || p.TimeoutSeconds < 1 || p.TimeoutSeconds > 4*3600 ||
+		p.Executor != ExecutorBuiltin || p.Builtin == "" || p.Shell != "" || p.Script != "" || len(p.Params) > 0 || p.PwshFallback ||
+		p.ScriptSHA256 != "" || p.ParamsSHA256 != "" || len(p.Args) > 0:
+		return ErrJobMalformed
+	case len(p.Input) == 0 || len(p.Input) > MaxInputBytes:
+		return ErrJobInput
+	case p.Lane != "" && (p.Lane != LaneQuick || p.TimeoutSeconds > QuickSeconds):
+		return ErrJobMalformed
+	case p.DeviceID != deviceID:
+		return ErrJobDevice
+	case !now.Before(p.ExpiresAt):
+		return ErrJobExpired
+	}
+	return nil
+}
+
+// checkParams checks what a version's payload may carry, and for a params
+// one, that the script and params match the hashes the signature covers.
+func checkParams(p JobPayload) error {
+	switch p.V {
+	case JobPayloadVersionParams:
+		if len(p.Params) == 0 {
+			return ErrJobMalformed
+		}
+		c, err := CanonicalParams(p.Params)
+		if err != nil || !bytes.Equal(c, p.Params) {
+			return ErrJobParams
+		}
+		ph, _ := HashParams(c)
+		if subtle.ConstantTimeCompare([]byte(p.ParamsSHA256), []byte(ph)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p.ScriptSHA256), []byte(HashScript(p.Script))) != 1 {
+			return ErrJobHash
+		}
+	case JobPayloadVersion:
+		if len(p.Params) > 0 || p.ScriptSHA256 != "" || p.ParamsSHA256 != "" {
+			return ErrJobMalformed
+		}
+	}
+	return nil
 }
 
 // EncodeKey is the text form of a job-signing public key.
@@ -285,3 +540,10 @@ func DecodeKey(s string) (ed25519.PublicKey, error) {
 	}
 	return ed25519.PublicKey(b), nil
 }
+
+// ParamsPrologue is put before a PowerShell script that takes parameters
+// (ADR-0073), by the Windows agent after it has verified the signed script:
+// standard input and output are UTF-8 without a byte order mark. Windows
+// PowerShell otherwise reads and writes the console's OEM code page, which
+// would alter a name such as "José Müller" or "日本語" in either direction.
+const ParamsPrologue = "[Console]::InputEncoding = [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\r\n"

@@ -19,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -103,6 +104,8 @@ type Query struct {
 	// Category and Result are EasyPatch's update category and an update's
 	// result (patch-installations).
 	Category, Result string
+	// Posture is meets, does_not_meet or cannot_tell (security).
+	Posture string
 }
 
 // Defaults for the query fields that have them.
@@ -121,6 +124,7 @@ func (q *Query) check() error {
 	f.Check(q.Days >= 1 && q.Days <= MaxDays, "days", "Choose from 1 to 365 days.")
 	f.Check(q.OfflineDays >= 0 && q.OfflineDays <= 3650, "offlineDays", "Choose from 0 to 3650 days.")
 	f.Check(q.DiskPercent >= 0 && q.DiskPercent <= 100, "diskPercent", "Choose a percentage from 0 to 100.")
+	f.Check(posture.ValidFilter(q.Posture), "posture", "Choose meets, does_not_meet or cannot_tell.")
 	f.Check(q.Severity == "" || q.Severity == "warning" || q.Severity == "critical", "severity", "Choose warning or critical.")
 	return f.Err()
 }
@@ -152,6 +156,8 @@ var definitions = map[string]definition{
 	"health":   healthReport,
 	"alerts":   alertsReport,
 
+	"security": securityReport,
+
 	"patch-compliance":    patchComplianceReport,
 	"patch-installations": patchInstallationsReport,
 
@@ -160,7 +166,7 @@ var definitions = map[string]definition{
 
 // Names lists the reports there are.
 func Names() []string {
-	return []string{"devices", "software", "health", "alerts", "patch-compliance", "patch-installations", "contacts"}
+	return []string{"devices", "software", "health", "alerts", "security", "patch-compliance", "patch-installations", "contacts"}
 }
 
 // Service runs reports.
@@ -308,13 +314,24 @@ func (s *Service) Export(ctx context.Context, c access.Caller, name string, q Qu
 	return rep, nil
 }
 
+// Validate checks that a report exists and that q, with its defaults filled
+// in, is a query the report accepts. It returns the permission the report's
+// rows need at their site besides report.view.
+func Validate(name string, q *Query) (rbac.Permission, error) {
+	def, ok := definitions[name]
+	if !ok {
+		return "", apperr.Invalid("reportName", "Choose a report.")
+	}
+	return def.perm, q.check()
+}
+
 // Shared SQL: the scope columns every report filters on.
 const (
 	// online is a device's state as the device list shows it (ADR-0014,
-	// ADR-0018): either agent checked in recently.
-	onlineSQL   = `(d.remote_online OR coalesce(d.agent_last_seen_at > now() - interval '3 minutes', false))`
+	// ADR-0018): either agent checked in recently (an EasyRMM agent within three of its own intervals).
+	onlineSQL   = `(d.remote_online OR coalesce(d.agent_online_until > now(), false))`
 	lastSeenSQL = `greatest(d.last_seen_at, d.agent_last_seen_at)`
-	scopeSQL    = `($1::uuid IS NULL OR d.organization_id = $1) AND ($2::uuid IS NULL OR d.site_id = $2) AND ($3 = '' OR d.platform = $3)`
+	scopeSQL    = `NOT d.quick_assist AND ($1::uuid IS NULL OR d.organization_id = $1) AND ($2::uuid IS NULL OR d.site_id = $2) AND ($3 = '' OR d.platform = $3)`
 	fromSQL     = ` JOIN organizations o ON o.id = d.organization_id JOIN sites st ON st.id = d.site_id`
 )
 

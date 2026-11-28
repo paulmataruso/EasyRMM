@@ -60,6 +60,7 @@ func composeVolumes(t *testing.T, path string) []string {
 // else would be state the updater neither backs up nor restores.
 func TestBackupCoversEveryVolume(t *testing.T) {
 	const dataRootVar = "${EASYRMM_DATA_ROOT:-/srv/easyrmm}/"
+	const keystoreDirVar = "${EASYRMM_KEYSTORE_DIR:-/var/lib/easyrmm-keystore}"
 	var dataRoot []string
 	for _, src := range composeVolumes(t, composeFile) {
 		switch {
@@ -67,11 +68,21 @@ func TestBackupCoversEveryVolume(t *testing.T) {
 			dir := strings.TrimPrefix(src, dataRootVar)
 			if top, _, _ := strings.Cut(dir, "/"); !skippedEntry(top) {
 				dataRoot = append(dataRoot, dir)
-			} else if dir != updaterEntry+"/status" {
+			} else if dir != updaterEntry+"/status" && dir != updaterEntry+"/requests" {
 				t.Errorf("%s mounts %s, which a backup leaves out", composeFile, src)
 			}
 		case strings.HasPrefix(src, "../docker/"):
 		case src == "${EASYRMM_TLS_DIR:-/srv/easyrmm/tls}":
+		// The keystore's state and socket folder are kept out of every backup
+		// on purpose (ADR-0081): the sealed key must not travel with the
+		// database it protects. checkMounts refuses them anywhere a backup
+		// copies (TestKeystoreMountsLieApartFromBackups).
+		case src == keystoreDirVar, src == keystoreDirVar+"/run":
+		// The log store (ADR-0060) lives on EASYRMM_LOGS_ROOT, which
+		// defaults to ${EASYRMM_DATA_ROOT}-logs. It is a separate
+		// database whose data can be re-collected; the updater's backup
+		// covers only the main data root.
+		case strings.HasPrefix(src, "${EASYRMM_LOGS_ROOT:-${EASYRMM_DATA_ROOT:-/srv/easyrmm}-logs}/"):
 		default:
 			t.Errorf("%s mounts %s, which a backup does not hold", composeFile, src)
 		}

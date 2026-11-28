@@ -371,3 +371,33 @@ func TestClip(t *testing.T) {
 		t.Errorf("Clip = %q", got)
 	}
 }
+
+func TestRecordRedactsAndTagsTheSource(t *testing.T) {
+	buf := openBuf(t, t.TempDir(), DefaultMaxBytes)
+	s := New(buf)
+	s.Record(agentproto.LogSourceMeshAgent, agentproto.LogWarn, "token Bearer abcdefghijklmnop stopped", map[string]string{"password": "hunter2"})
+	recs, _ := buf.Next(10, 1<<20)
+	if len(recs) != 1 || recs[0].Source != "meshagent" || recs[0].Level != "warn" ||
+		strings.Contains(recs[0].Message, "abcdefghijklmnop") || recs[0].Attrs["password"] == "hunter2" {
+		t.Errorf("record = %+v", recs)
+	}
+}
+
+func TestFollowingFollowsTheInstruction(t *testing.T) {
+	var none *Shipper
+	if none.Following() {
+		t.Fatal("a nil shipper follows")
+	}
+	s := New(nil)
+	if s.Following() {
+		t.Fatal("following before any instruction")
+	}
+	s.Apply(&agentproto.LogInstructions{FollowUntil: s.Now().Add(time.Minute).Unix()})
+	if !s.Following() {
+		t.Fatal("not following after the instruction")
+	}
+	s.Apply(nil)
+	if s.Following() {
+		t.Fatal("still following after the instruction ended")
+	}
+}

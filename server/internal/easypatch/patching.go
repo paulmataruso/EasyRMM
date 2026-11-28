@@ -324,7 +324,7 @@ func (s *Service) Fleet(ctx context.Context, c access.Caller, q FleetQuery) (Fle
 	var rows []deviceRow
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		list, err := tx.Query(ctx, deviceSelect+`
-			WHERE (l.organization_id IS NOT NULL OR e.device_id IS NOT NULL)
+			WHERE NOT d.quick_assist AND (l.organization_id IS NOT NULL OR e.device_id IS NOT NULL)
 			  AND ($1::uuid IS NULL OR d.organization_id = $1) AND ($2::uuid IS NULL OR d.site_id = $2)
 			  AND ($3::uuid IS NULL OR d.device_group_id = $3)
 			  AND ($4 = '' OR d.name ILIKE $4 OR d.hostname ILIKE $4)
@@ -1272,6 +1272,14 @@ func (s *Service) installChosen(ctx context.Context, c access.Caller, cl *Client
 		return nil
 	}
 	d := devices[0]
+	if held, err := s.hardeningHeld(ctx, d.id); err != nil || held {
+		msg := heldMessage
+		if err != nil {
+			msg = "Not sent: a hardening change on this computer could not be ruled out: " + cut(message(err), 200)
+		}
+		res.add(ActionItem{DeviceID: d.id, DeviceName: d.name, Message: msg})
+		return nil
+	}
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	j, err := cl.Install(s.as(ctx, c, RoleAdmin, orgOf(d)...), *d.endpointID, in.UpdateIDs, in.ScheduledAt, c.Actor.Label)

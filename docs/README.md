@@ -38,12 +38,17 @@ Everything about running, using and building EasyRMM. Start with the
 * [Hardening Linux computers](operations/hardening.md): checks, each
   device's findings, and drift across the fleet.
 * [Reports](operations/reports.md)
+* [Antivirus and EasyRMM](operations/antivirus.md): the Microsoft Defender
+  exclusions the Windows agent adds, what the device page shows, and the hash
+  list for allow-listing.
 * [Forwarding the audit log](operations/audit-forwarding.md)
 * [Mail](operations/mail.md): the mail server in the console or `.env`,
   the test message, and the limits.
 
 ## Secure
 
+* [Notification channels](operations/notifications.md): email and signed webhook
+  channels, who manages them, the address policy, retries and limits.
 * [Signing in](security/sign-in.md): passwords, second factors, security
   keys and passkeys, sessions.
 * [Single sign-on](security/single-sign-on.md) with OpenID Connect.

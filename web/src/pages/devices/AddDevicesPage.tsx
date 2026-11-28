@@ -6,6 +6,7 @@ import { useApi, useApiMutation, useList, useSites } from "../../api/hooks";
 import type {
   AgentBuild,
   AgentDownloads,
+  AgentPackage,
   ApprovalToken,
   ApprovalTokenInput,
   DeviceGroup,
@@ -83,9 +84,27 @@ export function formatBytes(n: number): string {
  * An address with a pin uses the server's own certificate authority, which the computer does not trust yet: curl
  * checks the server's public key instead (--insecure skips only the certificate authority check).
  */
+/** Why an old token cannot show its install command. */
+const OLD_TOKEN = "This token was made before EasyRMM kept tokens, so its install commands cannot be shown. Replace it: make a new token, then revoke this one.";
+
 export function linuxInstallCommand(serverUrl: string, secret: string, pin?: string): string {
   const tls = pin ? `--insecure --pinnedpubkey '${pin}' ` : "";
   return `export EASYRMM_TOKEN='${secret}'; curl -fsSL ${tls}${serverUrl}${AGENT_PATH}/install.sh | sudo --preserve-env=EASYRMM_TOKEN sh; unset EASYRMM_TOKEN`;
+}
+
+/**
+ * The DEB's install steps (ADR-0056): the token read at a prompt, so that it is on no command line and in no shell history,
+ * and the package for this computer's architecture downloaded from the server it enrolls with.
+ */
+export function debInstallCommand(serverUrl: string, version: string): string {
+  const file = `easyrmm-agent_${version}_$(dpkg --print-architecture).deb`;
+  return [
+    "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+    `export EASYRMM_TOKEN EASYRMM_SERVER=${serverUrl}`,
+    `curl -fsSLo easyrmm-agent.deb ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "sudo --preserve-env=EASYRMM_SERVER,EASYRMM_TOKEN apt install ./easyrmm-agent.deb",
+    "unset EASYRMM_TOKEN",
+  ].join("\n");
 }
 
 /** How an address is listed: its host, marked when it is an IP address beside the public name. */
@@ -113,7 +132,7 @@ export function windowsInstallCommand(serverUrl: string, secret: string, keyPin?
   ].join("; ");
 }
 
-type Platform = "windows" | "linux";
+export type Platform = "windows" | "linux";
 
 const PLATFORMS: { value: Platform; label: string }[] = [
   { value: "windows", label: "Windows" },
@@ -140,19 +159,15 @@ const MODES: { value: Mode; label: string }[] = [
 
 type Created = { kind: "site"; value: NewEnrollmentToken } | { kind: "approval"; value: NewApprovalToken };
 
+/** Where the install is fixed to, on an organization's or site's Install tab (ADR-0072); none on /devices/add. */
+export interface InstallScope {
+  organizationId: string;
+  siteId?: string;
+}
+
 export function AddDevicesPage() {
   const { can, canGlobal } = useAuth();
-  const url = useUrlState();
   const approver = canGlobal("enrollment.manage");
-  const mode: Mode = approver && url.get("mode") === "approval" ? "approval" : "site";
-  const [created, setCreated] = useState<Created | null>(null);
-  const top = useRef<HTMLDivElement>(null);
-  // A token shown again from a list below fills the card at the top.
-  const show = (c: Created) => {
-    setCreated(c);
-    top.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-  };
-
   const header = (
     <PageHeader
       breadcrumb={
@@ -183,6 +198,32 @@ export function AddDevicesPage() {
   return (
     <>
       {header}
+      <AddDevices />
+    </>
+  );
+}
+
+/**
+ * Tokens, install steps and downloads. With a scope the token's site is the scope's (the chosen site, or one of the
+ * organization's), the list shows only that scope's tokens, and approval tokens, which belong to no organization, are
+ * left to /devices/add.
+ */
+export function AddDevices({ scope }: { scope?: InstallScope }) {
+  const { canGlobal } = useAuth();
+  const url = useUrlState();
+  const approver = !scope && canGlobal("enrollment.manage");
+  const mode: Mode = approver && url.get("mode") === "approval" ? "approval" : "site";
+  const [created, setCreated] = useState<Created | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  // A token shown again from a list below fills the card at the top.
+  const show = (c: Created) => {
+    setCreated(c);
+    top.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
+  const inScope = (t: EnrollmentToken) => !scope || (t.organizationId === scope.organizationId && (!scope.siteId || t.siteId === scope.siteId));
+
+  return (
+    <>
       <div ref={top} className="grid scroll-mt-4 grid-cols-1 items-start gap-5 xl:grid-cols-5">
         <Card title={created ? "Install the agent" : "New deployment token"} className="xl:col-span-3">
           {created?.kind === "site" ? (
@@ -203,7 +244,7 @@ export function AddDevicesPage() {
               {mode === "approval" ? (
                 <ApprovalTokenForm onCreated={(t) => setCreated({ kind: "approval", value: t })} />
               ) : (
-                <TokenForm initialSiteId={url.get("siteId")} onCreated={(t) => setCreated({ kind: "site", value: t })} />
+                <TokenForm scope={scope} initialSiteId={scope?.siteId ?? url.get("siteId")} onCreated={(t) => setCreated({ kind: "site", value: t })} />
               )}
             </div>
           )}
@@ -216,6 +257,7 @@ export function AddDevicesPage() {
       <TokensCard<EnrollmentToken, NewEnrollmentToken>
         title="Deployment tokens"
         path="/enrollment-tokens"
+        keep={inScope}
         onShown={(value) => show({ kind: "site", value })}
         place={{
           header: "Site",
@@ -324,8 +366,9 @@ function ApprovalTokenForm({ onCreated }: { onCreated: (t: NewApprovalToken) => 
   );
 }
 
-function TokenForm({ initialSiteId, onCreated }: { initialSiteId: string; onCreated: (t: NewEnrollmentToken) => void }) {
-  const sites = useSites(null);
+function TokenForm({ scope, initialSiteId, onCreated }: { scope?: InstallScope; initialSiteId: string; onCreated: (t: NewEnrollmentToken) => void }) {
+  const sites = useSites(scope?.organizationId);
+  const siteFixed = Boolean(scope?.siteId);
   const [siteId, setSiteId] = useState(initialSiteId);
   const [groupId, setGroupId] = useState("");
   const [name, setName] = useState("");
@@ -343,9 +386,9 @@ function TokenForm({ initialSiteId, onCreated }: { initialSiteId: string; onCrea
     return [...m.entries()];
   }, [sites.items]);
 
-  if (sites.isPending) return <Spinner />;
-  if (sites.isError) return <ErrorState error={sites.error} onRetry={() => void sites.refetch()} compact />;
-  if (sites.items.length === 0) {
+  if (!siteFixed && sites.isPending) return <Spinner />;
+  if (!siteFixed && sites.isError) return <ErrorState error={sites.error} onRetry={() => void sites.refetch()} compact />;
+  if (!siteFixed && sites.items.length === 0) {
     return (
       <EmptyState title="No sites yet" compact>
         A device joins a site.{" "}
@@ -364,6 +407,7 @@ function TokenForm({ initialSiteId, onCreated }: { initialSiteId: string; onCrea
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3.5">
+      {!siteFixed && (
       <SelectField
         label="Site"
         value={siteId}
@@ -384,6 +428,7 @@ function TokenForm({ initialSiteId, onCreated }: { initialSiteId: string; onCrea
           </optgroup>
         ))}
       </SelectField>
+      )}
       <SelectField
         label="Device group"
         value={groupId}
@@ -488,17 +533,21 @@ function ApprovalInstallSteps({ created, onDone }: { created: NewApprovalToken; 
   );
 }
 
-function InstallSteps({ secret, serverUrl, notice, details, onDone }: {
+export function InstallSteps({ secret, serverUrl, notice, details, onDone, initialPlatform = "windows" }: {
   secret: string;
   serverUrl: string;
   notice: ReactNode;
   details: [ReactNode, ReactNode][];
   onDone: () => void;
+  /** The operating system whose command is shown first. */
+  initialPlatform?: Platform;
 }) {
   const { addresses, current } = useAddresses(serverUrl);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [platform, setPlatform] = useState<Platform>("windows");
+  const [platform, setPlatform] = useState<Platform>(initialPlatform);
   const address = addresses.find((a) => a.url === chosen) ?? current;
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const msiPackages = (downloads.data?.packages ?? []).filter((p) => p.kind === "msi");
   return (
     <div className="flex flex-col gap-4">
       <OneTimeNotice title="Keep this command to the people installing the agent.">{notice}</OneTimeNotice>
@@ -534,6 +583,28 @@ function InstallSteps({ secret, serverUrl, notice, details, onDone }: {
               </p>
             )}
             <CodeBlock code={windowsInstallCommand(address.url, secret, address.keyPin)} />
+            {msiPackages.length > 0 && !address.pin && (
+              <div className="flex flex-col gap-2" aria-label="MSI install">
+                <p className="text-sm text-muted">
+                  Or install the <strong className="font-medium text-fg">MSI</strong>, for deployment tools (Windows 10/Server 2016 and later). Remove with{" "}
+                  <Mono>msiexec /x</Mono> or Settings, Apps.
+                </p>
+                {msiPackages.map((p) => (
+                  <div key={p.file} className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-muted">{p.arch}</span>
+                    <CodeBlock code={msiInstallCommand(address.url, secret, p.file)} />
+                  </div>
+                ))}
+                <ul className="list-disc pl-5 text-sm text-muted">
+                  <li>
+                    <strong className="font-medium text-fg">Intune</strong>: add the MSI as a line-of-business app with <Mono>SERVERURL=… TOKEN=…</Mono>.
+                  </li>
+                  <li>
+                    <strong className="font-medium text-fg">Group Policy</strong>: assign the MSI to computers and deliver <Mono>install.conf</Mono> with Group Policy Preferences.
+                  </li>
+                </ul>
+              </div>
+            )}
           </>
         ) : (
           <LinuxInstall address={address} secret={secret} />
@@ -568,7 +639,33 @@ function InstallSteps({ secret, serverUrl, notice, details, onDone }: {
   );
 }
 
+/**
+ * The RPM's install steps (ADR-0056): the token read at a prompt, like the DEB,
+ * and the package for this computer's architecture (uname -m matches rpm's arch names).
+ */
+export function rpmInstallCommand(serverUrl: string, version: string): string {
+  const file = `easyrmm-agent-${version}-1.$(uname -m).rpm`;
+  return [
+    "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+    `export EASYRMM_TOKEN EASYRMM_SERVER=${serverUrl}`,
+    `curl -fsSLo easyrmm-agent.rpm ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "sudo EASYRMM_SERVER=$EASYRMM_SERVER EASYRMM_TOKEN=$EASYRMM_TOKEN dnf install -y ./easyrmm-agent.rpm",
+    "unset EASYRMM_TOKEN",
+  ].join("\n");
+}
+
+/** The msiexec line that installs the MSI with the enrollment (Windows Command Prompt or PowerShell, as administrator). */
+export function msiInstallCommand(serverUrl: string, secret: string, file: string): string {
+  return [
+    `curl.exe -fsSLo ${file} ${serverUrl}${AGENT_PATH}/download/${file}`,
+    `msiexec /i ${file} /qn SERVERURL=${serverUrl} TOKEN=${secret}`,
+  ].join("\n");
+}
+
 function LinuxInstall({ address, secret }: { address: ServerAddress; secret: string }) {
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const deb = downloads.data?.packages?.find((p) => p.kind === "deb");
+  const rpm = downloads.data?.packages?.find((p) => p.kind === "rpm");
   return (
     <>
       {address.pin ? (
@@ -584,6 +681,23 @@ function LinuxInstall({ address, secret }: { address: ServerAddress; secret: str
         </p>
       )}
       <CodeBlock code={linuxInstallCommand(address.url, secret, address.pin)} />
+      {deb && !address.pin && (
+        <>
+          <p className="text-sm text-muted">
+            Or install the <strong className="font-medium text-fg">DEB</strong> on Debian or Ubuntu (amd64 and arm64), in bash or zsh. The token is read at a prompt,
+            so it is in no command line or shell history. <Mono>apt remove easyrmm-agent</Mono> removes the agent as well.
+          </p>
+          <CodeBlock code={debInstallCommand(address.url, deb.version)} />
+        </>
+      )}
+      {rpm && !address.pin && (
+        <>
+          <p className="text-sm text-muted">
+            Or install the <strong className="font-medium text-fg">RPM</strong> on Fedora, RHEL, Rocky or AlmaLinux (x86_64 and aarch64).{rpm.edge ? " Edge builds are not signed; Fedora 45 and later refuse unsigned RPMs." : ""}
+          </p>
+          <CodeBlock code={rpmInstallCommand(address.url, rpm.version)} />
+        </>
+      )}
     </>
   );
 }
@@ -722,7 +836,7 @@ interface TokenRow {
   kept: boolean;
 }
 
-function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onShown }: {
+function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onShown, keep }: {
   title: string;
   path: string;
   /** The column that differs: a deployment token's site, an approval token's waiting devices. */
@@ -730,10 +844,13 @@ function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onS
   revokeNote: (t: T) => ReactNode;
   /** Receives an active token with its secret, shown again (ADR-0047). */
   onShown: (r: R) => void;
+  /** Which tokens to list; all of them when absent. */
+  keep?: (t: T) => boolean;
 }) {
   const toast = useToast();
   const [all, setAll] = useState(false);
-  const tokens = useList<T>(path, all ? undefined : { status: "active" }, { refetchInterval: 30_000, keepPrevious: true });
+  const listed = useList<T>(path, all ? undefined : { status: "active" }, { refetchInterval: 30_000, keepPrevious: true });
+  const tokens = { ...listed, items: keep ? listed.items.filter(keep) : listed.items };
   const [revoking, setRevoking] = useState<T | null>(null);
   const revoke = useApiMutation((t: T) => api.post<T>(`${path}/${t.id}/revoke`), {
     invalidate: [path, "/audit"],
@@ -769,6 +886,12 @@ function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onS
           {all ? "Tokens you create are listed here, with how many devices used each." : "Expired, revoked and used-up tokens are under All tokens."}
         </EmptyState>
       ) : (
+        <>
+        {tokens.items.some((t) => t.status === "active" && !t.kept) && (
+          <p className="border-b border-line px-4 py-2 text-sm text-muted">
+            Some tokens were made before EasyRMM kept them, so their install commands cannot be shown. Replace each: make a new token, then revoke the old one.
+          </p>
+        )}
         <TableWrap className="rounded-none border-0">
           <table className="table-base">
             <thead>
@@ -792,7 +915,6 @@ function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onS
                       {t.createdByName ? `${t.createdByName}, ` : ""}
                       <span title={formatDateTime(t.createdAt)}>{formatDate(t.createdAt)}</span>
                     </p>
-                    {t.status === "active" && !t.kept && <p className="text-xs text-muted">Made before tokens could be shown again.</p>}
                   </td>
                   <td className="hidden max-w-64 md:table-cell">{place.cell(t)}</td>
                   <td className="whitespace-nowrap tabular-nums" title={t.lastUsedAt ? `Last used ${formatDateTime(t.lastUsedAt)}` : "Not used yet"}>
@@ -805,16 +927,20 @@ function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onS
                     <TokenStatusBadge status={t.status} />
                   </td>
                   <td className="text-right whitespace-nowrap">
-                    {t.status === "active" && t.kept && (
-                      <IconButton
-                        label={`Show install commands for ${t.name}`}
+                    {t.status === "active" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<SquareTerminal className="size-4" aria-hidden />}
+                        aria-label={`Show install commands for ${t.name}`}
                         onClick={() => reveal.mutate(t, { onError: (err) => toast.error(errorMessage(err)) })}
-                        disabled={reveal.isPending}
-                        className="hover:text-accent"
+                        disabled={!t.kept || reveal.isPending}
+                        title={t.kept ? undefined : OLD_TOKEN}
                       >
-                        <SquareTerminal className="size-4" aria-hidden />
-                      </IconButton>
+                        Show install commands
+                      </Button>
                     )}
+                    {t.status === "active" && !t.kept && <p className="mt-1 text-xs text-muted">{OLD_TOKEN}</p>}
                     {t.status === "active" && (
                       <IconButton label={`Revoke ${t.name}`} onClick={() => setRevoking(t)} className="hover:text-danger">
                         <Ban className="size-4" aria-hidden />
@@ -826,6 +952,7 @@ function TokensCard<T extends TokenRow, R>({ title, path, place, revokeNote, onS
             </tbody>
           </table>
         </TableWrap>
+        </>
       )}
       <ConfirmDialog
         open={revoking !== null}

@@ -55,6 +55,12 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/jobs/software", a.createSoftwareJob)
 	r("POST /api/v1/jobs/hardening", a.createHardeningJob)
 	r("GET /api/v1/devices/{id}/hardening", a.deviceHardening)
+	r("GET /api/v1/devices/{id}/hardening/guards", a.hardeningGuards)
+	r("POST /api/v1/devices/{id}/hardening/guard/keep", a.keepHardeningGuard)
+	r("GET /api/v1/hardening/windows/catalog", a.windowsCatalog)
+	r("GET /api/v1/hardening/windows/fleet", a.windowsFleet)
+	r("POST /api/v1/devices/{id}/winmod/{action}", a.runWinmod)
+	r("GET /api/v1/winmod/runs/{id}", a.winmodResult)
 	r("GET /api/v1/jobs/{id}", a.getJob)
 	r("GET /api/v1/jobs/{id}/arguments", a.jobArguments)
 	r("GET /api/v1/jobs/{id}/output.zip", a.jobOutputZip)
@@ -63,8 +69,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/job-runs", a.listRuns)
 	r("GET /api/v1/job-runs/{id}", a.getRun)
 	r("GET /api/v1/job-runs/{id}/output", a.runOutput)
+	r("GET /api/v1/job-runs/{id}/live-output", a.runLiveOutput)
 	r("DELETE /api/v1/job-runs/{id}/output", a.removeRunOutput)
 	r("POST /api/v1/job-runs/{id}/cancel", a.cancelRun)
+	r("POST /api/v1/devices/{id}/registry/query", a.registryQuery)
+	r("GET /api/v1/job-runs/{id}/result", a.runResult)
+	r("GET /api/v1/job-runs/{id}/export", a.registryExport)
+	r("POST /api/v1/devices/{id}/eventlog", a.eventlogQuery)
+	r("GET /api/v1/job-runs/{id}/eventlog", a.eventlogResult)
 }
 
 func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
@@ -222,6 +234,42 @@ func (a *API) createHardeningJob(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// runWinmod starts one action of a Windows management module (ADR-0073).
+func (a *API) runWinmod(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.WinmodInput{DeviceID: id, Action: r.PathValue("action")}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.RunWinmod(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	if len(run.Generated) > 0 {
+		// A password the server made is shown once, never cached.
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// winmodResult returns a winmod run's typed result.
+func (a *API) winmodResult(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	res, err := a.svc.ReadWinmodResult(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
 func (a *API) deviceHardening(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
@@ -308,6 +356,21 @@ func (a *API) getRun(w http.ResponseWriter, r *http.Request) error {
 
 // runOutput returns what a run printed, each read audited (ADR-0063), or,
 // with ?download=stdout, stderr or json, a file of it (ADR-0064).
+// runLiveOutput answers the tail of a running script's output, for the page
+// to poll while the run is open.
+func (a *API) runLiveOutput(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.ReadLiveOutput(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
 func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
@@ -418,5 +481,149 @@ func (a *API) cancelRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, run)
+	return nil
+}
+
+// hardeningGuards lists a device's connectivity guards (ADR-0054, W3).
+func (a *API) hardeningGuards(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.DeviceGuards(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[jobs.HardeningGuard]{Items: items})
+	return nil
+}
+
+// keepHardeningGuard asks for an armed guard's change to stand now.
+func (a *API) keepHardeningGuard(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	g, err := a.svc.KeepGuard(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, g)
+	return nil
+}
+
+// windowsCatalog lists Windows' hardening modules and their settings.
+func (a *API) windowsCatalog(w http.ResponseWriter, _ *http.Request) error {
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[jobs.WindowsCatalogModule]{Items: jobs.WindowsCatalog()})
+	return nil
+}
+
+// windowsFleet sums up the Windows computers of an organization, site or group.
+func (a *API) windowsFleet(w http.ResponseWriter, r *http.Request) error {
+	var sc jobs.FleetScope
+	var err error
+	if sc.OrganizationID, err = httpapi.QueryID(r, "organizationId"); err != nil {
+		return err
+	}
+	if sc.SiteID, err = httpapi.QueryID(r, "siteId"); err != nil {
+		return err
+	}
+	if sc.GroupID, err = httpapi.QueryID(r, "groupId"); err != nil {
+		return err
+	}
+	f, err := a.svc.HardeningFleet(r.Context(), httpapi.Caller(r), sc)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, f)
+	return nil
+}
+
+// registryQuery starts one read of a Windows device's registry (ADR-0067).
+func (a *API) registryQuery(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryQueryInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryQuery(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// runResult returns a structured run's result (ADR-0067): never cached, as
+// it may hold registry data.
+func (a *API) runResult(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	res, err := a.svc.ReadRegistryResult(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+// registryExport downloads an export read as a .reg or JSON file.
+func (a *API) registryExport(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	f, err := a.svc.ExportRegistry(r.Context(), httpapi.Caller(r), id, r.URL.Query().Get("format"))
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", f.ContentType)
+	h.Set("Content-Disposition", `attachment; filename="`+f.Filename+`"`)
+	h.Set("Content-Length", strconv.Itoa(len(f.Data)))
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(f.Data) //nolint:gosec // an attachment of a text or JSON type, sent with nosniff: never rendered as a page
+	return nil
+}
+
+// eventlogQuery starts one operation of the event viewer on a Windows device
+// (ADR-0068): channels, a query or its next page, an event, or a provider.
+func (a *API) eventlogQuery(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.EventlogRequest{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateEventlogQuery(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// eventlogResult returns an event log run's result: never cached, as it holds
+// events.
+func (a *API) eventlogResult(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	res, err := a.svc.ReadEventlogResult(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, res)
 	return nil
 }
