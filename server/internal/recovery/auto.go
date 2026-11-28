@@ -109,6 +109,16 @@ func (s *Service) Evaluate(ctx context.Context) error {
 			  AND EXISTS (SELECT 1 FROM devices d WHERE d.id = a.device_id AND `+devices.LeavingSQL+`)`, now); err != nil {
 			return err
 		}
+		// An EasyRMM agent that is heartbeating is healthy regardless of
+		// EasyPatch's state: resolve its repair_failed alert directly.
+		if _, err := tx.Exec(ctx, `UPDATE alerts a SET status = 'resolved', resolved_at = $1::timestamptz, resolution = 'cleared'
+			WHERE a.kind = 'repair_failed' AND a.subject = 'easyrmm-agent' AND a.status <> 'resolved'
+			  AND EXISTS (SELECT 1 FROM devices d WHERE d.id = a.device_id
+			    AND d.agent_last_seen_at > now() - make_interval(secs => d.agent_heartbeat_seconds * 3))
+			  AND NOT EXISTS (SELECT 1 FROM agent_repairs r WHERE r.device_id = a.device_id AND r.target = a.subject AND r.state = 'running')`,
+			now); err != nil {
+			return err
+		}
 		meshOK := false
 		if s.remote && s.link != nil {
 			connected, since := s.link()
