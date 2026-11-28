@@ -5518,6 +5518,76 @@ export interface WinrmDisableResult {
   steps: string[];
 }
 
+// Windows Firewall module (ADR-0089): windows_firewall.* actions, templates and drift
+
+export interface FirewallProfile {
+  name: string;
+  enabled: boolean;
+  defaultInboundAction: string;
+  defaultOutboundAction: string;
+  logAllowed: boolean;
+  logBlocked: boolean;
+  logFileName: string;
+  logMaxSizeKb: number;
+}
+
+export interface FirewallStatus {
+  profiles: FirewallProfile[];
+  rules: { total: number; enabled: number; inbound: number; outbound: number };
+}
+
+export interface FirewallRule {
+  name: string;
+  displayName: string;
+  description: string;
+  group: string;
+  direction: string;
+  action: string;
+  enabled: boolean;
+  /** Comma-separated profiles, or "Any". */
+  profile: string;
+  protocol: string;
+  localPort: string;
+  remotePort: string;
+  program: string;
+  remoteAddress: string;
+}
+
+export interface FirewallRules {
+  total: number;
+  returned: number;
+  truncated: boolean;
+  rules: FirewallRule[];
+}
+
+export interface FirewallTemplate {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  preset: string;
+  profiles: Record<string, { enabled?: boolean; defaultInboundAction?: string; defaultOutboundAction?: string }>;
+  rules: { ensure: "present" | "absent"; displayName: string; direction?: string; action?: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FirewallFinding {
+  kind: "missing" | "mismatch" | "forbidden" | "profile";
+  subject: string;
+  detail: string;
+}
+
+export interface FirewallDrift {
+  deviceId: string;
+  templateId: string | null;
+  templateName: string;
+  status: "compliant" | "drifted" | "unchecked";
+  incomplete: boolean;
+  findings: FirewallFinding[];
+  checkedAt: string | null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Inventory history (what changed when)
 // ---------------------------------------------------------------------------------------------

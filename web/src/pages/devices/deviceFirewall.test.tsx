@@ -1,0 +1,257 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FirewallDrift, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate } from "../../api/types";
+import { baseRoutes, fail, installFakeApi, ok, sessionView } from "../../test/fakeApi";
+import { device } from "../../test/fixtures";
+import { renderWithProviders } from "../../test/render";
+import { DeviceFirewall } from "./DeviceFirewall";
+
+// The Firewall tab (ADR-0089): profile cards, the rules table with filters, the rule and profile dialogs and the drift card.
+
+const AGENT = {
+  version: "1.5.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z",
+  enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null,
+};
+const WIN = device("d1", "FRONT-DESK", { platform: "windows", agent: AGENT });
+
+const profile = (name: string, enabled: boolean, inbound: string) => ({
+  name, enabled, defaultInboundAction: inbound, defaultOutboundAction: "Allow", logAllowed: false, logBlocked: name === "Public", logFileName: "", logMaxSizeKb: 4096,
+});
+const STATUS: FirewallStatus = {
+  profiles: [profile("Domain", true, "Block"), profile("Private", true, "Block"), profile("Public", false, "Allow")],
+  rules: { total: 312, enabled: 118, inbound: 200, outbound: 112 },
+};
+const rule = (name: string, over: Partial<FirewallRule> = {}): FirewallRule => ({
+  name: `{${name}}`, displayName: name, description: "", group: "", direction: "Inbound", action: "Allow", enabled: true, profile: "Any",
+  protocol: "TCP", localPort: "443", remotePort: "Any", program: "Any", remoteAddress: "Any", ...over,
+});
+const RULES: FirewallRules = {
+  total: 2, returned: 2, truncated: false,
+  rules: [rule("Allow web", { localPort: "80,443", profile: "Domain,Private" }), rule("Block telnet", { action: "Block", localPort: "23", enabled: false })],
+};
+const TEMPLATE: FirewallTemplate = {
+  id: "t1", organizationId: "o1", name: "Baseline", description: "", preset: "", profiles: {}, rules: [], createdAt: "2026-11-01T10:00:00Z", updatedAt: "2026-11-01T10:00:00Z",
+};
+const UNCHECKED: FirewallDrift = { deviceId: "d1", templateId: null, templateName: "", status: "unchecked", incomplete: false, findings: [], checkedAt: null };
+
+const MANAGER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "device.configure"] });
+const VIEWER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view"] });
+
+function routes(session: ReturnType<typeof sessionView>, over: { rules?: FirewallRules; templates?: FirewallTemplate[]; drift?: FirewallDrift } = {}) {
+  const results: Record<string, unknown> = { "windows_firewall.status": STATUS, "windows_firewall.rules": over.rules ?? RULES };
+  return {
+    ...baseRoutes(session),
+    "POST /devices/:id/winmod-read/:action": (req: { params: Record<string, string> }) =>
+      ok({ action: req.params.action, takenAt: null, stale: true, data: null, refreshing: true, offline: false, runId: req.params.action }),
+    "POST /devices/:id/winmod/:action": (req: { params: Record<string, string> }) =>
+      ok({ jobId: "j", runId: `change-${req.params.action}`, action: req.params.action, status: "queued", expiresAt: "2026-11-26T11:00:00Z" }),
+    "GET /winmod/runs/:id": (req: { params: Record<string, string> }) =>
+      ok({
+        runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: true,
+        data: results[req.params.id!] ?? { summary: "done", name: "x" },
+      }),
+    "GET /firewall/templates": ok({ items: over.templates ?? [] }),
+    "GET /devices/:id/firewall/drift": ok(over.drift ?? UNCHECKED),
+  } as Parameters<typeof installFakeApi>[0];
+}
+
+const change = (api: ReturnType<typeof installFakeApi>, action: string) =>
+  api.callsTo("POST /devices/:id/winmod/:action").find((c) => c.params.action === action);
+
+describe("Firewall tab", () => {
+  it("shows the three profiles, the rules and an unchecked drift state", async () => {
+    installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+
+    const publicCard = (await screen.findByText("Public profile")).closest("section")!;
+    expect(screen.getByText("Domain profile")).toBeInTheDocument();
+    expect(screen.getByText("Private profile")).toBeInTheDocument();
+    expect(within(publicCard).getByText("Off")).toBeInTheDocument();
+    expect(within(publicCard).getByText("blocked")).toBeInTheDocument();
+
+    expect(await screen.findByText("Allow web")).toBeInTheDocument();
+    expect(screen.getByText("Block telnet")).toBeInTheDocument();
+    expect(screen.getByText("Not checked")).toBeInTheDocument();
+    expect(screen.getByText(/2 rules\. The computer has 312 in all, 118 enabled/)).toBeInTheDocument();
+  });
+
+  it("reads again with the filters and the search text", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await screen.findByText("Allow web");
+
+    await userEvent.selectOptions(screen.getByLabelText("Direction"), "Outbound");
+    await userEvent.selectOptions(screen.getByLabelText("Action"), "Block");
+    await userEvent.selectOptions(screen.getByLabelText("State"), "false");
+    await userEvent.type(screen.getByLabelText("Search"), "telnet");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    await waitFor(() => {
+      const last = api.callsTo("POST /devices/:id/winmod-read/:action").filter((c) => c.params.action === "windows_firewall.rules").at(-1)!;
+      expect(last.body).toEqual({ params: { direction: "Outbound", action: "Block", enabled: false, search: "telnet" } });
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByLabelText("Direction")).toHaveValue("");
+  });
+
+  it("says when the list was cut off", async () => {
+    installFakeApi(routes(MANAGER, { rules: { ...RULES, total: 400, returned: 2, truncated: true } }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    expect(await screen.findByText(/Showing 2 of 400 rules; narrow the list/)).toBeInTheDocument();
+  });
+
+  it("creates a rule with only the fields that were set", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
+
+    const dlg = await screen.findByRole("dialog");
+    const create = within(dlg).getByRole("button", { name: "Create rule" });
+    expect(create).toBeDisabled();
+    await userEvent.type(within(dlg).getByLabelText("Name"), "Allow SSH");
+    await userEvent.type(within(dlg).getByLabelText("Local ports"), "22");
+    // Ports need TCP or UDP.
+    expect(within(dlg).getByRole("alert")).toHaveTextContent("Ports need the TCP or UDP protocol.");
+    expect(create).toBeDisabled();
+    await userEvent.selectOptions(within(dlg).getByLabelText("Protocol"), "TCP");
+    await userEvent.type(within(dlg).getByLabelText("Remote addresses"), "LocalSubnet");
+    await userEvent.click(within(dlg).getByLabelText("Domain"));
+    await userEvent.click(create);
+
+    await waitFor(() => expect(change(api, "windows_firewall.rule_create")).toBeTruthy());
+    expect(change(api, "windows_firewall.rule_create")!.body).toEqual({
+      params: { displayName: "Allow SSH", direction: "Inbound", action: "Allow", protocol: "TCP", localPort: "22", remoteAddress: "LocalSubnet", profile: "Domain" },
+      confirm: "windows_firewall.rule_create:Allow SSH",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("edits a rule and sends only what changed", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Allow web" }));
+
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByLabelText("Name")).toHaveValue("Allow web");
+    expect(within(dlg).getByLabelText("Local ports")).toHaveValue("80,443");
+    await userEvent.click(within(dlg).getByLabelText("Rule is enabled"));
+    const ports = within(dlg).getByLabelText("Local ports");
+    await userEvent.clear(ports);
+    await userEvent.type(ports, "8080");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(change(api, "windows_firewall.rule_update")).toBeTruthy());
+    expect(change(api, "windows_firewall.rule_update")!.body).toEqual({
+      params: { displayName: "Allow web", enabled: false, localPort: "8080" },
+      confirm: "windows_firewall.rule_update:Allow web",
+    });
+  });
+
+  it("deletes a rule after the dialog names it", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Block telnet" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg).toHaveTextContent("Block telnet");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete rule" }));
+    await waitFor(() => expect(change(api, "windows_firewall.rule_delete")).toBeTruthy());
+    expect(change(api, "windows_firewall.rule_delete")!.body).toEqual({
+      params: { displayName: "Block telnet" },
+      confirm: "windows_firewall.rule_delete:Block telnet",
+    });
+  });
+
+  it("shows the failure of a change inside the dialog", async () => {
+    const r = routes(MANAGER) as Record<string, unknown>;
+    r["GET /winmod/runs/:id"] = (req: { params: Record<string, string> }) =>
+      req.params.id!.startsWith("change-")
+        ? ok({ runId: req.params.id, deviceId: "d1", action: "x", version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: false, failure: { code: "already_exists", message: "A firewall rule with that name already exists." } })
+        : ok({ runId: req.params.id, deviceId: "d1", action: "x", version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: true, data: req.params.id === "windows_firewall.status" ? STATUS : RULES });
+    installFakeApi(r as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.type(within(dlg).getByLabelText("Name"), "Allow web");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create rule" }));
+    expect(await within(dlg).findByText(/already exists/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("changes a profile and warns when it weakens the firewall", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change the Domain profile" }));
+    const dlg = await screen.findByRole("dialog");
+    const apply = within(dlg).getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+    await userEvent.click(within(dlg).getByLabelText("Firewall is on"));
+    expect(within(dlg).getByRole("alert")).toHaveTextContent(/more exposed/);
+    await userEvent.click(apply);
+    await waitFor(() => expect(change(api, "windows_firewall.profile_set")).toBeTruthy());
+    expect(change(api, "windows_firewall.profile_set")!.body).toEqual({
+      params: { profile: "Domain", enabled: false },
+      confirm: "windows_firewall.profile_set:Domain",
+    });
+  });
+
+  it("offers no changes to someone who may only view", async () => {
+    installFakeApi(routes(VIEWER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await screen.findByText("Allow web");
+    expect(screen.queryByRole("button", { name: "Create rule" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Change the/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
+
+  it("checks drift against a template and lists the findings", async () => {
+    const drifted: FirewallDrift = {
+      deviceId: "d1", templateId: "t1", templateName: "Baseline", status: "drifted", incomplete: false, checkedAt: "2026-11-26T10:00:00Z",
+      findings: [
+        { kind: "missing", subject: "Allow RDP", detail: "No enabled rule with this name exists." },
+        { kind: "profile", subject: "Public", detail: "enabled: expected true, found false" },
+      ],
+    };
+    const r = routes(MANAGER, { templates: [TEMPLATE] }) as Record<string, unknown>;
+    r["POST /devices/:id/firewall/drift"] = ok(drifted);
+    const api = installFakeApi(r as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    expect(await screen.findByText("Drifted from the template")).toBeInTheDocument();
+    expect(screen.getByText("Allow RDP")).toBeInTheDocument();
+    expect(screen.getByText(/enabled: expected true, found false/)).toBeInTheDocument();
+    expect(api.call("POST /devices/:id/firewall/drift").body).toEqual({ templateId: "t1" });
+    // The check read the profiles and the enabled rules just before comparing.
+    const reads = api.callsTo("POST /devices/:id/winmod-read/:action");
+    expect(reads.some((c) => c.params.action === "windows_firewall.rules" && JSON.stringify((c.body as { params: unknown }).params) === '{"enabled":true}')).toBe(true);
+  });
+
+  it("shows why a drift check could not run", async () => {
+    const r = routes(MANAGER, { templates: [TEMPLATE] }) as Record<string, unknown>;
+    r["POST /devices/:id/firewall/drift"] = fail(409, "firewall_not_read", "Read the computer's firewall first.");
+    installFakeApi(r as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Read the computer's firewall first.");
+  });
+
+  it("says there are no templates to compare with", async () => {
+    installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    expect(await screen.findByText(/no firewall templates yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
+
+  it("shows a compliant result", async () => {
+    installFakeApi(routes(MANAGER, {
+      templates: [TEMPLATE],
+      drift: { deviceId: "d1", templateId: "t1", templateName: "Baseline", status: "compliant", incomplete: true, findings: [], checkedAt: "2026-11-26T10:00:00Z" },
+    }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    expect(await screen.findByText("Matches the template")).toBeInTheDocument();
+    expect(screen.getByText(/rule list was cut off/)).toBeInTheDocument();
+  });
+});

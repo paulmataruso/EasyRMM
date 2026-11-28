@@ -40,10 +40,12 @@ const (
 	NTP       Module = "ntp"
 	LAPS      Module = "laps"
 	WinRM     Module = "winrm"
+	// WindowsFirewall is the host firewall module (ADR-0089).
+	WindowsFirewall Module = "windows_firewall"
 )
 
 // nonRole lists the modules that run on any Windows device.
-var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true}
+var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true}
 
 // Known says whether a module is one the framework can run actions of: the
 // catalogue's, or any non-role module.
