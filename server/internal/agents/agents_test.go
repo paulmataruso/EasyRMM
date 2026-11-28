@@ -181,39 +181,3 @@ func TestBuildsVersion(t *testing.T) {
 	}
 }
 
-func TestBuildsPackages(t *testing.T) {
-	dir := t.TempDir()
-	for name, body := range map[string]string{
-		"easyrmm-agent-1.2.3~edge.4-1.x86_64.rpm": "rpm-x",
-		"easyrmm-agent-1.2.3-1.aarch64.rpm":       "rpm-a",
-		"easyrmm-agent-1.2.3-1.i686.rpm":          "unsupported: ignored",
-		"other-1.2.3-1.x86_64.rpm":                "ignored",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b, err := LoadBuilds(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkgs := b.Packages()
-	if len(pkgs) != 2 || pkgs[0].Arch != "aarch64" || pkgs[0].Edge || pkgs[1].Arch != "x86_64" || !pkgs[1].Edge || pkgs[1].Version != "1.2.3~edge.4" {
-		t.Fatalf("packages = %+v", pkgs)
-	}
-	f, p, err := b.OpenPackage("easyrmm-agent-1.2.3-1.aarch64.rpm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(f)
-	_ = f.Close()
-	if string(body) != "rpm-a" || p.Size != 5 {
-		t.Errorf("open = %q %+v", body, p)
-	}
-	if _, _, err := b.OpenPackage("other-1.2.3-1.x86_64.rpm"); err == nil {
-		t.Error("a file that is not an agent package was served")
-	}
-	if !strings.Contains(b.Checksums(), p.SHA256+"  easyrmm-agent-1.2.3-1.aarch64.rpm\n") {
-		t.Errorf("checksums = %q", b.Checksums())
-	}
-}

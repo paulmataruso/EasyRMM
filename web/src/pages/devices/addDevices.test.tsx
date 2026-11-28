@@ -5,7 +5,30 @@ import type { EnrollmentToken, EnrollmentTokenInput } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
 import { group, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { addressLabel, archName, byArch, formatBytes, linuxInstallCommand, rpmInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+import { addressLabel, archName, byArch, debInstallCommand, formatBytes, linuxInstallCommand, rpmInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+
+describe("debInstallCommand", () => {
+  it("reads the token at a prompt and installs the server's own package", () => {
+    const cmd = debInstallCommand("https://rmm.example.com", "1.2.3~rc.1");
+    expect(cmd.split("\n")).toEqual([
+      "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+      "export EASYRMM_TOKEN EASYRMM_SERVER=https://rmm.example.com",
+      "curl -fsSLo easyrmm-agent.deb https://rmm.example.com/api/agent/v1/download/easyrmm-agent_1.2.3~rc.1_$(dpkg --print-architecture).deb",
+      "sudo --preserve-env=EASYRMM_SERVER,EASYRMM_TOKEN apt install ./easyrmm-agent.deb",
+      "unset EASYRMM_TOKEN",
+    ]);
+  });
+});
+
+describe("rpmInstallCommand", () => {
+  it("reads the token at a prompt and installs the server's own RPM", () => {
+    const cmd = rpmInstallCommand("https://rmm.example.com", "1.2.3~rc.1");
+    expect(cmd).toContain("read -rs EASYRMM_TOKEN");
+    expect(cmd).toContain("easyrmm-agent-1.2.3~rc.1-1.$(uname -m).rpm");
+    expect(cmd).toContain("dnf install");
+    expect(cmd).toContain("unset EASYRMM_TOKEN");
+  });
+});
 
 const TLS12 = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072";
 
@@ -376,13 +399,4 @@ describe("deployment helpers", () => {
     ]);
   });
 
-  it("builds the RPM install commands: the enrollment file, then dnf", () => {
-    expect(rpmInstallCommand("https://rmm.example.com", "ert_x", "easyrmm-agent-1.2.3-1.x86_64.rpm")).toBe(
-      [
-        "sudo install -d -m 0700 /etc/easyrmm-agent",
-        "sudo install -m 0600 /dev/stdin /etc/easyrmm-agent/install.conf <<'EOF'\n[enrollment]\nserver=https://rmm.example.com\ntoken=ert_x\nEOF",
-        "sudo dnf install -y https://rmm.example.com/api/agent/v1/download/easyrmm-agent-1.2.3-1.x86_64.rpm",
-      ].join("\n"),
-    );
-  });
 });

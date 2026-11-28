@@ -58,7 +58,12 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY internal/ internal/
 COPY agent/ agent/
+COPY LICENSE.md ./
+COPY scripts/release/deb.sh scripts/release/deb.sh
+COPY scripts/release/deb/ scripts/release/deb/
 ARG VERSION=dev
+# The DEBs' dates (ADR-0056); the release's files take the commit's.
+ARG SOURCE_DATE_EPOCH=0
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     set -e; mkdir -p /out/agents; \
     for arch in amd64 arm64; do \
@@ -71,7 +76,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
         -ldflags "-s -w -X main.Version=${VERSION}" \
         -o /out/agents/easyrmm-agent-linux-$arch ./agent/cmd/easyrmm-agent; \
     done; \
-    echo "${VERSION}" > /out/agents/VERSION
+    echo "${VERSION}" > /out/agents/VERSION; \
+    apk add --no-cache dpkg coreutils findutils > /dev/null; \
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" sh scripts/release/deb.sh "${VERSION}" /out/agents /out/agents
 
 # --- Runtime -----------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}

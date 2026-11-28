@@ -92,6 +92,21 @@ export function linuxInstallCommand(serverUrl: string, secret: string, pin?: str
   return `export EASYRMM_TOKEN='${secret}'; curl -fsSL ${tls}${serverUrl}${AGENT_PATH}/install.sh | sudo --preserve-env=EASYRMM_TOKEN sh; unset EASYRMM_TOKEN`;
 }
 
+/**
+ * The DEB's install steps (ADR-0056): the token read at a prompt, so that it is on no command line and in no shell history,
+ * and the package for this computer's architecture downloaded from the server it enrolls with.
+ */
+export function debInstallCommand(serverUrl: string, version: string): string {
+  const file = `easyrmm-agent_${version}_$(dpkg --print-architecture).deb`;
+  return [
+    "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+    `export EASYRMM_TOKEN EASYRMM_SERVER=${serverUrl}`,
+    `curl -fsSLo easyrmm-agent.deb ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "sudo --preserve-env=EASYRMM_SERVER,EASYRMM_TOKEN apt install ./easyrmm-agent.deb",
+    "unset EASYRMM_TOKEN",
+  ].join("\n");
+}
+
 /** How an address is listed: its host, marked when it is an IP address beside the public name. */
 export function addressLabel(address: ServerAddress, primary: boolean): string {
   const host = new URL(address.url).host;
@@ -600,46 +615,25 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
   );
 }
 
-/** The commands that install the RPM: the enrollment file first, then dnf (yum takes the same). */
-export function rpmInstallCommand(serverUrl: string, secret: string, file: string): string {
+/**
+ * The RPM's install steps (ADR-0056): the token read at a prompt, like the DEB,
+ * and the package for this computer's architecture (uname -m matches rpm's arch names).
+ */
+export function rpmInstallCommand(serverUrl: string, version: string): string {
+  const file = `easyrmm-agent-${version}-1.$(uname -m).rpm`;
   return [
-    "sudo install -d -m 0700 /etc/easyrmm-agent",
-    `sudo install -m 0600 /dev/stdin /etc/easyrmm-agent/install.conf <<'EOF'\n[enrollment]\nserver=${serverUrl}\ntoken=${secret}\nEOF`,
-    `sudo dnf install -y ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+    `export EASYRMM_TOKEN EASYRMM_SERVER=${serverUrl}`,
+    `curl -fsSLo easyrmm-agent.rpm ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "sudo EASYRMM_SERVER=$EASYRMM_SERVER EASYRMM_TOKEN=$EASYRMM_TOKEN dnf install -y ./easyrmm-agent.rpm",
+    "unset EASYRMM_TOKEN",
   ].join("\n");
-}
-
-function RpmInstall({ address, secret, packages }: { address: ServerAddress; secret: string; packages: AgentPackage[] }) {
-  const edge = packages.some((p) => p.edge);
-  return (
-    <div className="flex flex-col gap-2" aria-label="RPM install">
-      <p className="text-sm text-muted">
-        For Rocky Linux, AlmaLinux, RHEL and Fedora, as a user who can use sudo. The file holds the token, so it is made readable by root only; the agent enrolls from it
-        and deletes it. <Mono>yum</Mono> takes the same command. Remove the agent with <Mono>sudo dnf remove easyrmm-agent</Mono>.
-      </p>
-      {address.pin && (
-        <p className="text-sm text-muted">
-          This address uses the server&apos;s own certificate authority, which dnf does not trust yet: use the install script above, or an address with a public certificate.
-        </p>
-      )}
-      {edge && (
-        <p className="text-sm text-muted">
-          These RPMs come from an edge build and are not signed. Fedora 45 and later refuse unsigned packages; Enterprise Linux installs them.
-        </p>
-      )}
-      {packages.map((p) => (
-        <div key={p.file} className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted">{p.arch}</span>
-          <CodeBlock code={rpmInstallCommand(address.url, secret, p.file)} />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function LinuxInstall({ address, secret }: { address: ServerAddress; secret: string }) {
   const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
-  const packages = downloads.data?.packages ?? [];
+  const deb = downloads.data?.packages?.find((p) => p.kind === "deb");
+  const rpm = downloads.data?.packages?.find((p) => p.kind === "rpm");
   return (
     <>
       {address.pin ? (
@@ -655,7 +649,23 @@ function LinuxInstall({ address, secret }: { address: ServerAddress; secret: str
         </p>
       )}
       <CodeBlock code={linuxInstallCommand(address.url, secret, address.pin)} />
-      {packages.length > 0 && <RpmInstall address={address} secret={secret} packages={packages} />}
+      {deb && !address.pin && (
+        <>
+          <p className="text-sm text-muted">
+            Or install the <strong className="font-medium text-fg">DEB</strong> on Debian or Ubuntu (amd64 and arm64), in bash or zsh. The token is read at a prompt,
+            so it is in no command line or shell history. <Mono>apt remove easyrmm-agent</Mono> removes the agent as well.
+          </p>
+          <CodeBlock code={debInstallCommand(address.url, deb.version)} />
+        </>
+      )}
+      {rpm && !address.pin && (
+        <>
+          <p className="text-sm text-muted">
+            Or install the <strong className="font-medium text-fg">RPM</strong> on Fedora, RHEL, Rocky or AlmaLinux (x86_64 and aarch64).{rpm.edge ? " Edge builds are not signed; Fedora 45 and later refuse unsigned RPMs." : ""}
+          </p>
+          <CodeBlock code={rpmInstallCommand(address.url, rpm.version)} />
+        </>
+      )}
     </>
   );
 }

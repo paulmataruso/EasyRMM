@@ -1,0 +1,9 @@
+#!/bin/sh
+# A purge removes the enrollment folder; the package ships no file in it.
+set -u
+case "$1" in
+purge)
+	rm -rf /etc/easyrmm-agent
+	;;
+esac
+exit 0
