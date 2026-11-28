@@ -256,6 +256,7 @@ services:
       EASYRMM_AUTHENTIK_HOSTNAME: ${EASYRMM_AUTHENTIK_HOSTNAME:-}
       EASYRMM_AUTHENTIK_ADMIN_EMAIL: ${EASYRMM_AUTHENTIK_ADMIN_EMAIL:-}
       EASYRMM_AUTHENTIK_CLIENT_SECRET: ${EASYRMM_AUTHENTIK_CLIENT_SECRET:-}
+      EASYRMM_UPDATER_REQUESTS_DIR: /run/easyrmm-updater-requests
     volumes:
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/server:/var/lib/easyrmm
       - ${EASYRMM_TLS_DIR:-/srv/easyrmm/tls}:/etc/easyrmm/tls:ro
@@ -265,6 +266,9 @@ services:
       # The updater's status (ADR-0052), root's: while its hold file exists
       # the server answers its health check and nothing else.
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/updater/status:/run/easyrmm-updater:ro
+      # Where the console leaves upgrade and rollback requests for the
+      # updater (ADR-0052): the one read-write path into it.
+      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/updater/requests:/run/easyrmm-updater-requests
       # Secrets setup.sh keeps out of .env (root:65532, 0750, files 0440).
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/secrets:/run/secrets/easyrmm:ro
       # The keystore's service socket (ADR-0081), nothing else of it: the

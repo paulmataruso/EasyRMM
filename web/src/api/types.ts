@@ -5360,3 +5360,35 @@ export interface AgentSettingsProblems {
   unsupported: AgentSettingsProblemDevice[];
   notApplied: AgentSettingsProblemDevice[];
 }
+
+/** ADR-0052: the host updater's status, as the Deployment page shows it (GET /updater/status). */
+export interface UpdaterAttempt {
+  id: string;
+  action: "upgrade" | "rollback";
+  by: string;
+  from?: string;
+  to?: string;
+  step: string;
+  result: "running" | "succeeded" | "failed" | string;
+  reason?: string;
+  started: string;
+  ended?: string;
+}
+
+export interface UpdaterStatus {
+  installed: boolean;
+  /** The hold file exists: the server answers its health check and nothing else. */
+  held: boolean;
+  /** This server's own version. */
+  version: string;
+  /** The console can ask the updater for an upgrade or a rollback. */
+  requestsEnabled: boolean;
+  running?: string;
+  previous?: string;
+  channel?: string;
+  attempt?: UpdaterAttempt;
+  rollback?: { to: string; since: string; until: string };
+  needsRoom?: { version: string; short: number; path: string };
+  cutShort?: { version: string; times: number; last: string };
+  updated?: string;
+}

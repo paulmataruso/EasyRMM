@@ -27,6 +27,7 @@ import {
   MapPin,
   Monitor,
   MonitorSmartphone,
+  Rocket,
   Send,
   Plus,
   ScreenShare,
@@ -977,7 +978,7 @@ function deviceTitle(d: Device): string {
 }
 
 /** Settings' parts, as the page's tabs list them. */
-export function settingsParts(can: (p: Permission) => boolean): { id: string; label: string; icon: ReactNode }[] {
+export function settingsParts(can: (p: Permission) => boolean, superAdmin = false): { id: string; label: string; icon: ReactNode }[] {
   return [
     { id: "users", label: "Users", icon: <UsersRound className="size-4" aria-hidden />, show: can("user.view") },
     { id: "audit", label: "Audit log", icon: <ScrollText className="size-4" aria-hidden />, show: can("audit.view") },
@@ -993,6 +994,7 @@ export function settingsParts(can: (p: Permission) => boolean): { id: string; la
     { id: "keystore", label: "Keystore", icon: <KeyRound className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "sso", label: "Single sign-on", icon: <LogIn className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "general", label: "General", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "deployment", label: "Deployment", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },
   ]
     .filter((p) => p.show)
     .map(({ id, label, icon }) => ({ id, label, icon }));
@@ -1041,9 +1043,9 @@ function QuickAssistNav() {
 }
 
 function SettingsNav() {
-  const { can } = useAuth();
+  const { can, isSuperAdmin } = useAuth();
   const location = useLocation();
-  const parts = settingsParts(can);
+  const parts = settingsParts(can, isSuperAdmin);
   const first = parts[0]?.id;
   const requested = new URLSearchParams(location.search).get("tab");
   const current = location.pathname.startsWith("/users/") ? "users" : parts.some((p) => p.id === requested) ? requested : first;

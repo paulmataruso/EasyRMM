@@ -91,6 +91,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsdnsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsmoveapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
@@ -820,6 +821,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
+	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)

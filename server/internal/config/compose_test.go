@@ -288,6 +288,14 @@ func TestComposeUpdaterStatus(t *testing.T) {
 	var mounted []string
 	for _, s := range services {
 		for _, v := range composeVolumes(t, s[1]) {
+			if strings.Contains(v, "/updater/requests") {
+				// The console's requests to the updater: read-write, the
+				// server only.
+				if s[1] != "server" || strings.HasSuffix(v, ":ro") {
+					t.Errorf("%s mounts the requests directory as %q", s[1], v)
+				}
+				continue
+			}
 			if strings.Contains(v, "/updater") {
 				if v != want {
 					t.Errorf("%s mounts %q, want %q", s[1], v, want)

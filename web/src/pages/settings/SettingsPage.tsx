@@ -20,6 +20,7 @@ import { PatchingTab } from "./PatchingTab";
 import { AgentSettingsPlatform } from "./AgentSettingsPlatform";
 import { RemoteAccessTab } from "./RemoteAccessTab";
 import { SingleSignOnTab } from "./SingleSignOnTab";
+import { DeploymentTab } from "./DeploymentTab";
 import { UsersTab } from "./UsersTab";
 
 const SUBTITLES: Record<string, string> = {
@@ -36,6 +37,7 @@ const SUBTITLES: Record<string, string> = {
     "The patching engine, the default patch policy and tags every organization starts from, and the engine's own settings, OS lifecycle dates, agent packages, alert rules, notifications and audit log. An organization's or a site's own patching settings are on its page.",
   certificates: "The certificates for this server's names: where they come from, when they renew, and what to do when one is failing.",
   keystore: "The service that holds the key protecting disk recovery keys: its state, its key versions and the alerts about it. An organization's own reads and switches are on its page.",
+  deployment: "The host updater: which version runs, an upgrade under way, and asking it to upgrade or roll back.",
   general: "App-wide defaults, set by super administrators. For now: how long a new Quick Assist link lasts.",
   sso: "Identity providers people can sign in through with OpenID Connect, instead of their EasyRMM password.",
 };
@@ -46,8 +48,8 @@ const SUBTITLES: Record<string, string> = {
  */
 export function SettingsPage() {
   const url = useUrlState();
-  const { can } = useAuth();
-  const parts = settingsParts(can);
+  const { can, isSuperAdmin } = useAuth();
+  const parts = settingsParts(can, isSuperAdmin);
   const first = parts[0];
   if (!first) return <Navigate to="/" replace />;
   const requested = url.get("tab");
@@ -95,6 +97,7 @@ export function SettingsPage() {
       {part.id === "patching" && <PatchingTab />}
       {part.id === "certificates" && <CertificatesTab />}
       {part.id === "keystore" && <KeystoreTab />}
+      {part.id === "deployment" && <DeploymentTab />}
       {part.id === "sso" && <SingleSignOnTab />}
       {part.id === "general" && <GeneralTab />}
     </>

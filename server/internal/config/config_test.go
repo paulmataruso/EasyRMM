@@ -64,6 +64,18 @@ func TestDefaults(t *testing.T) {
 	if c.UpdaterStatusDir != "/run/easyrmm-updater" {
 		t.Errorf("updater status directory: %q", c.UpdaterStatusDir)
 	}
+	if c.UpdaterRequestsDir != "" {
+		t.Errorf("updater requests directory: %q", c.UpdaterRequestsDir)
+	}
+	e := base()
+	e["EASYRMM_UPDATER_REQUESTS_DIR"] = "relative/dir"
+	if _, err := LoadFrom(env(e), noFiles); err == nil {
+		t.Error("a relative requests directory is refused")
+	}
+	e["EASYRMM_UPDATER_REQUESTS_DIR"] = "/run/req"
+	if c, err := LoadFrom(env(e), noFiles); err != nil || c.UpdaterRequestsDir != "/run/req" {
+		t.Errorf("requests directory: %v", err)
+	}
 	// Blank, as from Compose, is the default too; another path is taken.
 	for value, want := range map[string]string{" ": "/run/easyrmm-updater", "/srv/status": "/srv/status"} {
 		e := base()

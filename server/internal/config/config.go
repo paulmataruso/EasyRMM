@@ -142,10 +142,14 @@ type Config struct {
 	// UpdaterStatusDir is the updater's status directory, mounted read-only
 	// (ADR-0052): while its hold file exists the server answers its health
 	// check and nothing else.
-	UpdaterStatusDir  string
-	SMTP              SMTPConfig
-	Mesh              MeshConfig
-	DevInsecureCookie bool // only for local development over plain HTTP
+	UpdaterStatusDir string
+	// UpdaterRequestsDir is where the console leaves upgrade and rollback
+	// requests for the updater (EASYRMM_UPDATER_REQUESTS_DIR), mounted
+	// read-write; empty means requests are disabled.
+	UpdaterRequestsDir string
+	SMTP               SMTPConfig
+	Mesh               MeshConfig
+	DevInsecureCookie  bool // only for local development over plain HTTP
 	// Patching is the patching engine in this deployment.
 	Patching Patching
 	// Authentik is the sign-in service in this deployment (ADR-0044); zero
@@ -280,6 +284,7 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		AgentDir:              l.str("EASYRMM_AGENT_DIR", "/usr/share/easyrmm/agents"),
 		AgentStableDir:        l.orDefault("EASYRMM_AGENT_STABLE_DIR", "/usr/share/easyrmm/agents-stable"),
 		UpdaterStatusDir:      l.orDefault("EASYRMM_UPDATER_STATUS_DIR", DefaultUpdaterStatusDir),
+		UpdaterRequestsDir:    l.orDefault("EASYRMM_UPDATER_REQUESTS_DIR", ""),
 		DevInsecureCookie:     l.boolean("EASYRMM_DEV_INSECURE_COOKIES", false),
 		SMTP: SMTPConfig{
 			Host:     l.str("EASYRMM_SMTP_HOST", ""),
@@ -482,6 +487,9 @@ func (c *Config) validate(l *loader) {
 	}
 	if !filepath.IsAbs(c.UpdaterStatusDir) {
 		add("EASYRMM_UPDATER_STATUS_DIR must be an absolute path")
+	}
+	if c.UpdaterRequestsDir != "" && !filepath.IsAbs(c.UpdaterRequestsDir) {
+		add("EASYRMM_UPDATER_REQUESTS_DIR must be an absolute path")
 	}
 	if c.DatabaseURL == "" {
 		add("EASYRMM_DATABASE_URL is required")
