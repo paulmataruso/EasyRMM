@@ -5589,3 +5589,85 @@ export interface ScheduledReportInput {
   format: "csv" | "html";
   enabled: boolean;
 }
+
+/** Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux. */
+export type SoftwareSource = "winget" | "choco" | "apt" | "dnf";
+
+/** A package in an organization's software catalog. */
+export interface CatalogEntry {
+  id: string;
+  organizationId: string;
+  name: string;
+  identifier: string;
+  source: SoftwareSource;
+  versionConstraint: string;
+  /** Notes for technicians; policy runs never execute them. */
+  installCommand: string;
+  uninstallCommand: string;
+  notes: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CatalogEntryInput {
+  organizationId: string;
+  name: string;
+  identifier: string;
+  source: SoftwareSource;
+  versionConstraint: string;
+  installCommand: string;
+  uninstallCommand: string;
+  notes: string;
+  enabled: boolean;
+}
+
+export type SoftwarePolicyScope = "org" | "site" | "group";
+export type SoftwarePolicyAction = "install" | "remove" | "update";
+
+/** A rule that installs, updates or removes a catalog entry on the devices of a scope. */
+export interface SoftwarePolicy {
+  id: string;
+  organizationId: string;
+  catalogEntryId: string;
+  entryName: string;
+  identifier: string;
+  source: SoftwareSource;
+  entryEnabled: boolean;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  siteName: string;
+  groupId: string | null;
+  groupName: string;
+  action: SoftwarePolicyAction;
+  enabled: boolean;
+  lastAppliedAt: string | null;
+  lastAppliedDevices: number | null;
+}
+
+export interface SoftwarePolicyInput {
+  catalogEntryId: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  groupId: string | null;
+  action: SoftwarePolicyAction;
+  enabled: boolean;
+}
+
+export interface SoftwareApplyResult {
+  devices: number;
+  compliant: number;
+  jobs: { jobId: string; action: string; devices: number }[];
+}
+
+/** How one policy stands for one device. */
+export interface DeviceSoftwarePolicy {
+  policyId: string;
+  entryName: string;
+  identifier: string;
+  source: SoftwareSource;
+  scope: SoftwarePolicyScope;
+  action: SoftwarePolicyAction;
+  status: "compliant" | "pending" | "unknown" | "disabled";
+  lastAppliedAt: string | null;
+}

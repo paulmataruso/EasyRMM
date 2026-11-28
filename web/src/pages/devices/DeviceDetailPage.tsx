@@ -18,6 +18,7 @@ import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceAlertsCard } from "../alerts/DeviceAlertsCard";
 import { SoftwarePanel } from "./DeviceSoftware";
+import { DeviceSoftwarePolicies } from "../software/DeviceSoftwarePolicies";
 import { PatchesPanel } from "./DevicePatches";
 import { HardeningPanel } from "./DeviceHardening";
 import { PosturePanel } from "./PosturePanel";
@@ -226,7 +227,10 @@ export function DeviceDetailPage() {
           ) : inventory.isError ? (
             <ErrorState error={inventory.error} onRetry={() => void inventory.refetch()} />
           ) : (
-            <SoftwarePanel device={d} inventory={inventory.data.inventory} />
+            <>
+              <DeviceSoftwarePolicies device={d} />
+              <SoftwarePanel device={d} inventory={inventory.data.inventory} />
+            </>
           )}
         </div>
       )}

@@ -87,6 +87,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/repairsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/reportsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/scheduleapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/softwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/ssoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tenancyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsaddnameapi"
@@ -118,6 +119,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
 	"github.com/paulmataruso/easyrmm/server/internal/schedule"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
+	"github.com/paulmataruso/easyrmm/server/internal/software"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsaddname"
@@ -217,7 +219,9 @@ type Deps struct {
 	Reports *reports.Service
 	// ReportSched mails scheduled reports.
 	ReportSched *reportsched.Scheduler
-	AuditFwd    *auditfwd.Service
+	// Software is the software catalog and its policies (ADR-0028).
+	Software *software.Service
+	AuditFwd *auditfwd.Service
 	// Mail is the mail server: .env's or the console's, its limits and
 	// account mail (ADR-0053).
 	Mail *mailserver.Service
@@ -426,6 +430,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Reports = reports.New(db, auditLog)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
+	d.Software = software.New(db, auditLog, d.Jobs)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
 	d.QuickAssist.SetPatchIssuer(d.EasyPatch)
@@ -834,6 +839,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
+	softwareapi.New(d.Software).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)

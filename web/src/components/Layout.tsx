@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
-import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, Settings, ShieldCheck, Sun, UserCircle, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, Settings, ShieldCheck, Sun, UserCircle, X } from "lucide-react";
 import { useApi, useWaitingDevices } from "../api/hooks";
 import type { AlertSummary } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -167,6 +167,9 @@ export function AppLayout() {
   }
   if (can("job.view")) {
     nav.push({ to: "/jobs", label: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> });
+  }
+  if (can("software.manage")) {
+    nav.push({ to: "/software", label: "Software", icon: <PackageSearch className="size-4" aria-hidden /> });
   }
   if (can("report.view") && (can("device.view") || can("software.view") || can("alert.view"))) {
     nav.push({ to: "/reports", label: "Reports", icon: <FileBarChart className="size-4" aria-hidden /> });

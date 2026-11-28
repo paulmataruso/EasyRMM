@@ -174,6 +174,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "POST /auth/logout": noContent,
     // Single sign-on: none set up. The sign-in and account pages ask.
     "GET /auth/sso": ok({ providers: [] }),
+    // A device's Software tab asks which software policies cover it (ADR-0028); by default none.
+    "GET /software/devices/:id/policies": ok({ items: [] }),
     // A non-Windows device's page asks for its disk recovery keys (ADR-0081); by default it has none.
     "GET /devices/:id/escrow": ok({ applicable: false, canRead: false, twoPerson: false, keystore: { state: "unavailable", recoveryVerified: false, fileMode: false }, volumes: [] }),
     // A device page asks what its agent trusts (ADR-0055); by default nothing has been asked.

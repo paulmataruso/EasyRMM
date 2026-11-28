@@ -54,6 +54,7 @@ const FromEasyPatchPage = page(() => import("./pages/patching/FromEasyPatch").th
 const PatchingPage = page(() => import("./pages/patching/PatchingPage").then((m) => m.PatchingPage));
 const PatchingDevicePage = page(() => import("./pages/patching/PatchingDevicePage").then((m) => m.PatchingDevicePage));
 const UpdatePage = page(() => import("./pages/patching/UpdatePage").then((m) => m.UpdatePage));
+const SoftwareCatalogPage = page(() => import("./pages/software/SoftwareCatalogPage").then((m) => m.SoftwareCatalogPage));
 const ReportsPage = page(() => import("./pages/reports/ReportsPage").then((m) => m.ReportsPage));
 const JobDetailPage = page(() => import("./pages/jobs/JobDetailPage").then((m) => m.JobDetailPage));
 const RunDetailPage = page(() => import("./pages/jobs/RunDetailPage").then((m) => m.RunDetailPage));
@@ -187,6 +188,7 @@ export function App() {
         <Route path="patching/updates/:guid" element={<UpdatePage />} />
         <Route path="go/from-easypatch/:kind/:id" element={<FromEasyPatchPage />} />
         <Route path="quickassist" element={<QuickAssistPage />} />
+        <Route path="software" element={<SoftwareCatalogPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/names" element={<Navigate to="/settings?tab=names" replace />} />
