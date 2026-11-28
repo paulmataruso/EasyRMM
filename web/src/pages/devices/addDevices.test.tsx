@@ -5,7 +5,20 @@ import type { EnrollmentToken, EnrollmentTokenInput } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
 import { group, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { addressLabel, archName, byArch, formatBytes, linuxInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+import { addressLabel, archName, byArch, debInstallCommand, formatBytes, linuxInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+
+describe("debInstallCommand", () => {
+  it("reads the token at a prompt and installs the server's own package", () => {
+    const cmd = debInstallCommand("https://rmm.example.com", "1.2.3~rc.1");
+    expect(cmd.split("\n")).toEqual([
+      "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+      "export EASYRMM_TOKEN EASYRMM_SERVER=https://rmm.example.com",
+      "curl -fsSLo easyrmm-agent.deb https://rmm.example.com/api/agent/v1/download/easyrmm-agent_1.2.3~rc.1_$(dpkg --print-architecture).deb",
+      "sudo --preserve-env=EASYRMM_SERVER,EASYRMM_TOKEN apt install ./easyrmm-agent.deb",
+      "unset EASYRMM_TOKEN",
+    ]);
+  });
+});
 
 const TLS12 = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072";
 

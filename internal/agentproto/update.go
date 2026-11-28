@@ -72,6 +72,7 @@ var (
 
 var (
 	buildFile  = regexp.MustCompile(`^easyrmm-agent-(linux|windows)-(amd64|arm64|386|arm)(\.exe)?$`)
+	debFile    = regexp.MustCompile(`^easyrmm-agent_([0-9][0-9A-Za-z.+~]{0,62})_(amd64|arm64)\.deb$`)
 	sha256Hex  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	versionStr = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}$`)
 )
@@ -81,6 +82,16 @@ var (
 func BuildFile(name string) (goos, goarch string, ok bool) {
 	m := buildFile.FindStringSubmatch(name)
 	if m == nil || (m[1] == "windows") != (m[3] == ".exe") {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// DebFile parses a DEB's file name, as the server serves it:
+// easyrmm-agent_<version>_<arch>.deb, where arch is amd64 or arm64.
+func DebFile(name string) (version, arch string, ok bool) {
+	m := debFile.FindStringSubmatch(name)
+	if m == nil {
 		return "", "", false
 	}
 	return m[1], m[2], true

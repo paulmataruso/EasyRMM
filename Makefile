@@ -166,18 +166,12 @@ test-vm-updater: ## The host updater on a Debian 12 machine: install, status, up
 check: fmt-check vet lint test-integration ## Everything CI runs for Go code
 
 .PHONY: build-agents
-build-agents: ## Build the Windows and Linux agents into bin/agents (serve them with EASYRMM_AGENT_DIR=bin/agents)
+build-agents: ## Build the Windows and Linux agents, and the DEBs (when dpkg-deb is here), into bin/agents with the release's own scripts (serve them with EASYRMM_AGENT_DIR=bin/agents)
 	@mkdir -p bin/agents
 	@v=$$(git describe --tags --match 'easyrmm-v*' --always --dirty 2>/dev/null || echo dev); v=$${v#easyrmm-}; \
-	for arch in amd64 arm64; do \
-		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch $(GO) build -trimpath -ldflags "-s -w -X main.Version=$$v" \
-			-o bin/agents/easyrmm-agent-windows-$$arch.exe ./agent/cmd/easyrmm-agent || exit 1; \
-	done; \
-	for arch in amd64 arm64 arm 386; do \
-		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch GOARM=7 $(GO) build -trimpath -ldflags "-s -w -X main.Version=$$v" \
-			-o bin/agents/easyrmm-agent-linux-$$arch ./agent/cmd/easyrmm-agent || exit 1; \
-	done; \
-	echo "$$v" > bin/agents/VERSION
+	GO=$(GO) scripts/release/agents.sh "$$v" bin/agents || exit 1; \
+	echo "$$v" > bin/agents/VERSION; \
+	if command -v dpkg-deb >/dev/null; then scripts/release/deb.sh "$$v" bin/agents bin/agents && scripts/release/check-debs.sh bin/agents; fi
 	@ls -l bin/agents
 
 .PHONY: build

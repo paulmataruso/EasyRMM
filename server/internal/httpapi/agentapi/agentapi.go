@@ -972,6 +972,14 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 		_, _ = io.WriteString(w, builds.Checksums()) //nolint:gosec // the sums of the server's own builds, served as text/plain
 		return nil
 	}
+	if pf, p, err := builds.OpenPackage(name); err == nil {
+		defer func() { _ = pf.Close() }()
+		w.Header().Set("Content-Type", "application/vnd.debian.binary-package")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+p.File+`"`)
+		w.Header().Set("X-Checksum-Sha256", p.SHA256)
+		http.ServeContent(w, r, "", p.ModTime(), pf)
+		return nil
+	}
 	f, b, err := builds.Open(name)
 	if err != nil {
 		return httpapi.ErrNotFound

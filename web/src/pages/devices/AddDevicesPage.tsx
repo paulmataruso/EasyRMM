@@ -91,6 +91,21 @@ export function linuxInstallCommand(serverUrl: string, secret: string, pin?: str
   return `export EASYRMM_TOKEN='${secret}'; curl -fsSL ${tls}${serverUrl}${AGENT_PATH}/install.sh | sudo --preserve-env=EASYRMM_TOKEN sh; unset EASYRMM_TOKEN`;
 }
 
+/**
+ * The DEB's install steps (ADR-0056): the token read at a prompt, so that it is on no command line and in no shell history,
+ * and the package for this computer's architecture downloaded from the server it enrolls with.
+ */
+export function debInstallCommand(serverUrl: string, version: string): string {
+  const file = `easyrmm-agent_${version}_$(dpkg --print-architecture).deb`;
+  return [
+    "read -rs EASYRMM_TOKEN    # paste the token; nothing is shown",
+    `export EASYRMM_TOKEN EASYRMM_SERVER=${serverUrl}`,
+    `curl -fsSLo easyrmm-agent.deb ${serverUrl}${AGENT_PATH}/download/${file}`,
+    "sudo --preserve-env=EASYRMM_SERVER,EASYRMM_TOKEN apt install ./easyrmm-agent.deb",
+    "unset EASYRMM_TOKEN",
+  ].join("\n");
+}
+
 /** How an address is listed: its host, marked when it is an IP address beside the public name. */
 export function addressLabel(address: ServerAddress, primary: boolean): string {
   const host = new URL(address.url).host;
@@ -600,6 +615,8 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
 }
 
 function LinuxInstall({ address, secret }: { address: ServerAddress; secret: string }) {
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const deb = downloads.data?.packages?.find((p) => p.kind === "deb");
   return (
     <>
       {address.pin ? (
@@ -615,6 +632,15 @@ function LinuxInstall({ address, secret }: { address: ServerAddress; secret: str
         </p>
       )}
       <CodeBlock code={linuxInstallCommand(address.url, secret, address.pin)} />
+      {deb && !address.pin && (
+        <>
+          <p className="text-sm text-muted">
+            Or install the <strong className="font-medium text-fg">DEB</strong> on Debian or Ubuntu (amd64 and arm64), in bash or zsh. The token is read at a prompt,
+            so it is in no command line or shell history. <Mono>apt remove easyrmm-agent</Mono> removes the agent as well.
+          </p>
+          <CodeBlock code={debInstallCommand(address.url, deb.version)} />
+        </>
+      )}
     </>
   );
 }

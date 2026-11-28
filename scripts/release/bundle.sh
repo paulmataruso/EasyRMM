@@ -5,6 +5,7 @@
 #   easyrmm-<version>-deploy.tar.gz    the Compose deployment, pinned to this version's images
 #   easyrmm-<version>-manifest.json    its version, commit, bundle digest and images (manifest.sh)
 #   easyrmm-agent-<os>-<arch>[.exe]    the agents (agents.sh; the server image carries the same ones)
+#   easyrmm-agent_<version>_<arch>.deb the DEBs, each carrying the agent above (deb.sh, check-debs.sh)
 #   SHA256SUMS
 #
 #   EASYRMM_IMAGE_PIN=ghcr.io/<owner>/easyrmm-server:1.2.3@sha256:<digest> \
@@ -134,6 +135,9 @@ tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --format=g
 
 # --- Agents -------------------------------------------------------------------
 GO=$go "$root/scripts/release/agents.sh" "$version" "$out"
+# The DEBs carry those very files (ADR-0056); the check says so.
+SOURCE_DATE_EPOCH=$epoch "$root/scripts/release/deb.sh" "$version" "$out" "$out"
+"$root/scripts/release/check-debs.sh" "$out"
 
 # --- Checksums ----------------------------------------------------------------
 sums=$(cd "$out" && find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum)

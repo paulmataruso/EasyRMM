@@ -963,9 +963,21 @@ export interface CertificateAuthority {
   certUrl: string;
 }
 
+/** An agent package the server hands out (ADR-0056): a DEB. */
+export interface AgentPackage {
+  kind: "deb";
+  arch: string;
+  file: string;
+  size: number;
+  sha256: string;
+  version: string;
+}
+
 export interface AgentDownloads {
   serverUrl: string;
   items: AgentBuild[];
+  /** The packages this server carries; empty or absent for a server built without them. */
+  packages?: AgentPackage[];
   /** Every address, the public URL first. */
   addresses: ServerAddress[];
   /** The address this console was opened at. */

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Installs the agent, or records this package where one is installed
+# (ADR-0056). Exits 0 whatever the agent says: a failed postinst would leave
+# the package half-configured. The agent's own words are shown.
+set -u
+case "$1" in
+configure)
+	/usr/libexec/easyrmm-agent/easyrmm-agent install --package deb ||
+		echo "easyrmm-agent: the agent was not installed (see above). Fix that, then run: dpkg-reconfigure easyrmm-agent" >&2
+	;;
+esac
+exit 0
