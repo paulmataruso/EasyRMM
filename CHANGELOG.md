@@ -6,7 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-11-28
+
 ### Added
+
+- **Windows Firewall management**
+  ([ADR-0089](docs/architecture/adr/0089-windows-firewall-management.md)).
+  Non-role winmod module: status, rules CRUD, profile settings, drift
+  detection, firewall templates and presets. PowerShell scripts pinned by
+  SHA-256 using the NetSecurity module. Migration 90811.
+
+- **Linux Firewall management**
+  ([ADR-0090](docs/architecture/adr/0090-linux-firewall-management.md)).
+  Manages ufw, nftables, iptables and firewalld from the console.
+  Detection, rule listing, add/remove with SSH safety guard, templates
+  with drift detection. Native job kind for async script execution.
+  Migration 90821.
+
+- **Script editor autocomplete**
+  ([ADR-0091](docs/architecture/adr/0091-script-editor-autocomplete.md)).
+  Textarea-based autocomplete with bundled PowerShell, Bash and cmd word
+  lists. Typing 2+ characters or Ctrl+Space opens the completion list;
+  Tab accepts, arrow keys navigate, Escape closes.
+
+- **Private software package upload and deployment**
+  ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md)).
+  Upload MSI, EXE, DEB, RPM packages to the catalog as a private source.
+  Streaming upload with SHA-256 verification, 500 MB limit, file signature
+  checks. Agent downloads and installs with native job kind. Migration 90831.
+
+- **Visual automation engine**
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)).
+  Drag-and-drop workflow builder with triggers (alert, schedule, manual,
+  device events), conditions, and actions (run script, send notification,
+  suppress alert, add/remove tag, delay). Graph validation, cron scheduler,
+  execution recording and audit. Migration 90841.
+
+### Added (from integration/2026-11)
 
 - **Move an agent between a server's addresses by hand**
   ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md), slice 1).
