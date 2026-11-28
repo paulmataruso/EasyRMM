@@ -248,6 +248,15 @@ func (s *Service) planUpdate(ctx context.Context, tx pgx.Tx, d *Device, f facts,
 		}
 		u = nil
 	}
+	// A build versioned "dev" is a local or CI artifact that was never
+	// released; pushing it to production agents has bricked fleets before.
+	if b.Version == "dev" {
+		if u != nil {
+			_, err := tx.Exec(ctx, `DELETE FROM agent_updates WHERE device_id = $1`, d.ID)
+			return nil, err
+		}
+		return nil, nil
+	}
 	// Nothing to update to, an agent that cannot update itself, or one that
 	// already runs the build.
 	if !haveBuild || f.sha256 == "" || f.sha256 == b.SHA256 {

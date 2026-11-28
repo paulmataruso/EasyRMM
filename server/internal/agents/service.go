@@ -197,7 +197,8 @@ func (s *Service) PruneNonces(ctx context.Context) error {
 }
 
 // Cleanup removes expired nonces, enrollment requests nobody needs any
-// more, and removed devices no longer waited for (ADR-0050).
+// more, removed devices no longer waited for (ADR-0050), and agent
+// updates stuck in "sent" past UpdateTimeout (the agent never came back).
 func (s *Service) Cleanup(ctx context.Context) error {
 	if err := s.PruneNonces(ctx); err != nil {
 		return err
@@ -206,7 +207,15 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		if err := cleanupRequests(ctx, tx); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM retired_devices WHERE expires_at < now()`)
+		if _, err := tx.Exec(ctx, `DELETE FROM retired_devices WHERE expires_at < now()`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx,
+			`UPDATE agent_updates SET state = 'failed', attempts = attempts + 1,
+				error = 'The agent did not come back with the new build.',
+				updated_at = now()
+			 WHERE state = 'sent' AND sent_at < now() - $1::interval`,
+			UpdateTimeout)
 		return err
 	})
 }

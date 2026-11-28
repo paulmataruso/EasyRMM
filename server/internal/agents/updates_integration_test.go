@@ -419,3 +419,18 @@ func TestAgentUpdateSettingsAndAccess(t *testing.T) {
 		t.Error("an instruction without builds")
 	}
 }
+
+func TestDevBuildNeverPushed(t *testing.T) {
+	f := newUpdates(t, "dev build content", "dev")
+	if _, err := f.svc.SetUpdatePolicy(f.ctx, f.sys, UpdatePolicy{Mode: UpdateAutomatic, MaxConcurrent: 10}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := f.enroll(f.hq, "pc-dev")
+
+	if p := f.heartbeat(d, oldSHA, nil); p != nil {
+		t.Fatal("a dev build was pushed to an agent")
+	}
+	if st, _, _ := f.state(d); st != "" {
+		t.Errorf("update record created for dev build: state=%s", st)
+	}
+}
