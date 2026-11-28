@@ -41,6 +41,7 @@ import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
 import { NtpTab } from "./modules/NtpTab";
 import { LapsTab } from "./modules/LapsTab";
+import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
 
 /** The remote-access part of a device, in a few words, and what it means when that is not obvious. */
@@ -115,6 +116,7 @@ export function DeviceDetailPage() {
     // Logs tab above is the agent's own log (ADR-0069), so this one is its own tab.
     { id: "eventlog", label: "Event logs", hidden: !hasAgent || d.platform !== "windows" || !atDevice("eventlog.view") },
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
     { id: "settings", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
@@ -280,6 +282,12 @@ export function DeviceDetailPage() {
       {tab === "settings" && (
         <div role="tabpanel" aria-labelledby="tab-settings">
           <DeviceSettingsTab device={d} />
+        </div>
+      )}
+
+      {tab === "winrm" && (
+        <div role="tabpanel" aria-labelledby="tab-winrm">
+          <WinrmTab device={d} />
         </div>
       )}
 

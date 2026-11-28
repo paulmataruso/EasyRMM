@@ -5392,3 +5392,48 @@ export interface UpdaterStatus {
   cutShort?: { version: string; times: number; last: string };
   updated?: string;
 }
+
+// WinRM module (winrm.status, winrm.enable, winrm.disable)
+
+export interface WinrmServiceInfo {
+  state: string;
+  startType: string;
+}
+
+export interface WinrmListener {
+  address: string;
+  transport: string;
+  port: number;
+  hostname: string;
+  enabled: boolean;
+  certThumbprint: string;
+}
+
+export interface WinrmFirewallRule {
+  name: string;
+  enabled: boolean;
+  direction: string;
+  action: string;
+  port: string;
+  profile: string;
+}
+
+export interface WinrmStatus {
+  service: WinrmServiceInfo;
+  listeners: WinrmListener[];
+  auth: Record<string, boolean>;
+  config: Record<string, unknown>;
+  firewall: WinrmFirewallRule[];
+}
+
+export interface WinrmEnableResult {
+  summary: string;
+  transport: string;
+  port: number;
+  steps: string[];
+}
+
+export interface WinrmDisableResult {
+  summary: string;
+  steps: string[];
+}

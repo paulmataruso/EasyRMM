@@ -39,10 +39,11 @@ const (
 	BitLocker Module = "bitlocker"
 	NTP       Module = "ntp"
 	LAPS      Module = "laps"
+	WinRM     Module = "winrm"
 )
 
 // nonRole lists the modules that run on any Windows device.
-var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true}
+var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true}
 
 // Known says whether a module is one the framework can run actions of: the
 // catalogue's, or any non-role module.
