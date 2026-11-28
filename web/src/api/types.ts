@@ -1387,7 +1387,7 @@ export interface JobArguments {
   args: string[];
 }
 
-export type JobKind = "script" | "software" | "hardening" | "maintenance" | "registry_query" | "registry_change" | "eventlog_query";
+export type JobKind = "script" | "software" | "hardening" | "maintenance" | "registry_query" | "registry_change" | "eventlog_query" | "linux_firewall";
 
 /** A hardening job (ADR-0051): a check reports and changes nothing; apply and undo change the device, then check. */
 export interface HardeningJob {
@@ -5763,4 +5763,71 @@ export interface DeviceSoftwarePolicy {
   action: SoftwarePolicyAction;
   status: "compliant" | "pending" | "unknown" | "disabled";
   lastAppliedAt: string | null;
+}
+
+// Linux firewall management (ADR-0090).
+
+export type LinuxFirewallBackend = "nftables" | "iptables" | "ufw" | "firewalld";
+
+export interface LinuxFirewallRule {
+  action: "allow" | "deny" | "reject";
+  direction: "in" | "out";
+  protocol: "tcp" | "udp" | "any";
+  port?: string;
+  address?: string;
+  zone?: string;
+  comment?: string;
+}
+
+export interface LinuxFirewallTemplate {
+  id: string;
+  organizationId: string;
+  name: string;
+  backend: LinuxFirewallBackend;
+  rules: LinuxFirewallRule[];
+  createdAt: string;
+}
+
+export interface LinuxFirewallDriftItem {
+  index: number;
+  present: boolean;
+  error?: string;
+}
+
+export interface LinuxFirewallDrift {
+  status: "in_sync" | "drifted";
+  missing: number;
+  items: LinuxFirewallDriftItem[];
+  extras: string[];
+  checkedAt: string;
+}
+
+export interface LinuxFirewallState {
+  deviceId: string;
+  known: boolean;
+  backend: LinuxFirewallBackend | "none" | "unknown";
+  layer: string;
+  active: boolean;
+  version: string;
+  persistent: boolean | null;
+  available: string[];
+  checkedAt: string | null;
+  template: LinuxFirewallTemplate | null;
+  drift: LinuxFirewallDrift | null;
+  canChange: boolean;
+}
+
+export interface LinuxFirewallRuleEntry {
+  id: string;
+  section: string;
+  raw: string;
+}
+
+export interface LinuxFirewallRules {
+  deviceId: string;
+  backend: LinuxFirewallState["backend"];
+  rules: LinuxFirewallRuleEntry[];
+  chains: { name: string; table: string; policy: string }[];
+  appProfiles: string[];
+  listedAt: string | null;
 }

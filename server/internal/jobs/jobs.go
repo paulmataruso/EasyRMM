@@ -329,8 +329,10 @@ type spec struct {
 	hardening *Hardening
 	// maintenance is a maintenance job's action (feature 11, slice 3).
 	maintenance *Maintenance
-	name        string
-	shell       string
+	// native is the payload of a kind another package owns (native.go).
+	native json.RawMessage
+	name   string
+	shell  string
 	// pwshFallback is the script's setting, for a pwsh job.
 	pwshFallback bool
 	body         string
@@ -416,12 +418,12 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, script_id, script_name, shell, body, body_sha256, args, timeout_seconds,
 				expires_at, created_by, created_by_label, created_at, kind, software, hardening, pwsh_fallback, requires,
-				params, params_sha256, winmod, hidden, executor, builtin, lane, signed_bytes, maintenance)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)`,
+				params, params_sha256, winmod, hidden, executor, builtin, lane, signed_bytes, maintenance, native)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
 			jobID, sp.scriptID, sp.name, sp.shell, sp.body, sum[:], sp.args, sp.timeout, expires, nullUUID(c.Actor.ID),
 			truncateRunes(c.Actor.Label, 320), now, sp.kind, sp.software, sp.hardening, sp.pwshFallback,
 			requires, params, paramsSum, nullJSON(sp.winmod), !Kinds[sp.kind].Listed,
-			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance); err != nil {
+			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance, sp.native); err != nil {
 			return err
 		}
 		if len(sp.input) > 0 {
@@ -711,9 +713,9 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry or eventlog.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
 	if !c.CanAnywhere(rbac.PermJobView) {
 		return []*Job{}, nil
@@ -873,9 +875,9 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software or hardening.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {

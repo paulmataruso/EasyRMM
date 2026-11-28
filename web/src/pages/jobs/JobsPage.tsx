@@ -156,6 +156,7 @@ function KindSelect({ value, onChange }: { value: string; onChange: (v: string) 
         <option value="maintenance">Restarts and services</option>
         <option value="registry">Registry</option>
         <option value="eventlog">Event logs</option>
+        <option value="linux_firewall">Firewall</option>
       </Select>
     </Field>
   );

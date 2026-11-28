@@ -322,7 +322,9 @@ func (s *Service) leaveOrganization(ctx context.Context, tx pgx.Tx, c access.Cal
 	// the device, so they go too (ADR-0069).
 	// Repairs name who asked for them and keep their steps' output, so the
 	// history goes as well; a report for a repair that is gone is ignored.
-	for _, table := range []string{"agent_log_records", "agent_log_days", "agent_log_follow", "agent_repairs"} {
+	// A firewall snapshot names the old organization's template (ADR-0090), so
+	// it goes too; the next read builds it again.
+	for _, table := range []string{"agent_log_records", "agent_log_days", "agent_log_follow", "agent_repairs", "linux_firewall_snapshots", "linux_firewall_drift"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE device_id = $1`, m.id); err != nil {
 			return 0, err
 		}

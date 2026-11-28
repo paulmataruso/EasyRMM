@@ -24,6 +24,7 @@ import { HardeningPanel } from "./DeviceHardening";
 import { PosturePanel } from "./PosturePanel";
 import { PostureHistory } from "./PostureHistory";
 import { WindowsHardeningPanel } from "../hardening/WindowsHardening";
+import { LinuxFirewallPanel } from "./DeviceLinuxFirewall";
 import { AgentLogsPanel } from "./DeviceLogs";
 import { CollectedLogsPanel } from "./CollectedLogs";
 import { AssetPanel } from "../assets/AssetPanel";
@@ -109,6 +110,8 @@ export function DeviceDetailPage() {
     { id: "patches", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
     // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
     { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
+    // The firewall of a Linux computer (ADR-0090); viewing needs device.view too.
+    { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
     // Agent logs (ADR-0069) need log.view: Technicians and above.
     { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
     // The logs the collector gathered from the computer itself (ADR-0060): the same permission.
@@ -257,6 +260,12 @@ export function DeviceDetailPage() {
         </div>
       )}
 
+      {tab === "firewall" && d.platform === "linux" && (
+        <div role="tabpanel" aria-labelledby="tab-firewall">
+          <LinuxFirewallPanel device={d} />
+        </div>
+      )}
+
       {tab === "logs" && (
         <div role="tabpanel" aria-labelledby="tab-logs">
           <AgentLogsPanel device={d} />
@@ -299,7 +308,7 @@ export function DeviceDetailPage() {
         </div>
       )}
 
-      {tab === "firewall" && (
+      {tab === "firewall" && d.platform === "windows" && (
         <div role="tabpanel" aria-labelledby="tab-firewall">
           <DeviceFirewall device={d} />
         </div>

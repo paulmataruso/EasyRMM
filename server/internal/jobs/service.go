@@ -109,6 +109,8 @@ type Service struct {
 	// escrow is the verified-escrow gate native actions that turn on
 	// encryption ask.
 	escrow EscrowGate
+	// natives read the results of native kinds (native.go).
+	natives map[string]NativeRecorder
 }
 
 // New returns a Service. keys picks the job key that signs each device's job

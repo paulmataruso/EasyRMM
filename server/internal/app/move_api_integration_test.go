@@ -363,6 +363,8 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"agent_device_state": follows,
 		// expected-offline state from a restart/shutdown job follows the device
 		"device_expected_offline": follows,
+		// the firewall snapshot names an organization's template (ADR-0090)
+		"linux_firewall_snapshots": ends, "linux_firewall_drift": ends, "linux_firewall_templates": owned,
 		// stays
 		"job_runs": stays, "registry_masked_values": stays, "winmod_run_results": stays, "defender_events": stays, "compliance_scans": stays, "compliance_scan_jobs": stays, "compliance_results_history": stays, "quick_assist_sessions": stays, "audit_log": stays, "retired_devices": stays, "mail_sends": stays, "compliance_fix_items": stays, "compliance_fix_agreements": stays, "hardening_setting_results": stays,
 		// owned

@@ -78,6 +78,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobkeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/keystoreapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxfwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
@@ -105,6 +106,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
+	"github.com/paulmataruso/easyrmm/server/internal/linuxfw"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
 	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
@@ -185,6 +187,8 @@ type Deps struct {
 	Jobs *jobs.Service
 	// Schedule is scheduled script jobs (feature 11).
 	Schedule *schedule.Service
+	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
+	LinuxFirewall *linuxfw.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
@@ -396,6 +400,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if d.Mesh != nil {
 		d.QuickAssist.SetNodeRemover(d.Mesh.RemoveDevice)
 	}
+	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
 	d.Hardware = hardware.New(db, cfg.MetricsRetention, cfg.HardwareRetention, log)
 	d.AgentLogs = agentlogs.New(db, auditLog, cfg.AgentLogRetentionDays, log)
@@ -840,6 +845,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	jobsapi.New(d.Jobs).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
+	linuxfwapi.New(d.LinuxFirewall).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
 	tlstrustapi.New(d.TLSTrust).Register(mux)

@@ -584,7 +584,11 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 				return eerr
 			}
 			// A hardening run's result is kept per module (ADR-0051).
-			return s.recordHardening(ctx, tx, device, run, job, ran, stdout)
+			if err := s.recordHardening(ctx, tx, device, run, job, ran, stdout); err != nil {
+				return err
+			}
+			// A kind another package owns keeps its own result (native.go).
+			return s.recordNative(ctx, tx, device, run, job, ran, stdout)
 		case err == nil:
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
