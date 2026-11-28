@@ -274,7 +274,9 @@ func (a *API) revoke(w http.ResponseWriter, r *http.Request) error {
 type downloads struct {
 	ServerURL string         `json:"serverUrl"`
 	Items     []agents.Build `json:"items"`
-	Addresses []Address      `json:"addresses"`
+	// Packages are the agent packages handed out beside the builds (ADR-0056).
+	Packages  []agents.Package `json:"packages"`
+	Addresses []Address        `json:"addresses"`
 	// Current is the address this request came to.
 	Current              string     `json:"current"`
 	CertificateAuthority *Authority `json:"certificateAuthority"`
@@ -292,11 +294,13 @@ func (a *API) downloads(w http.ResponseWriter, r *http.Request) error {
 		builds = a.svc.BuildsFor(uuid.Nil)
 	}
 	items := []agents.Build{}
+	packages := []agents.Package{}
 	if builds != nil {
 		items = builds.List()
+		packages = builds.Packages()
 	}
 	httpapi.WriteJSON(w, http.StatusOK, downloads{
-		ServerURL: a.server, Items: items, Addresses: a.addresses,
+		ServerURL: a.server, Items: items, Packages: packages, Addresses: a.addresses,
 		Current: current, CertificateAuthority: a.ca,
 	})
 	return nil

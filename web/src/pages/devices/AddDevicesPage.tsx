@@ -6,6 +6,7 @@ import { useApi, useApiMutation, useList, useSites } from "../../api/hooks";
 import type {
   AgentBuild,
   AgentDownloads,
+  AgentPackage,
   ApprovalToken,
   ApprovalTokenInput,
   DeviceGroup,
@@ -599,7 +600,46 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
   );
 }
 
+/** The commands that install the RPM: the enrollment file first, then dnf (yum takes the same). */
+export function rpmInstallCommand(serverUrl: string, secret: string, file: string): string {
+  return [
+    "sudo install -d -m 0700 /etc/easyrmm-agent",
+    `sudo install -m 0600 /dev/stdin /etc/easyrmm-agent/install.conf <<'EOF'\n[enrollment]\nserver=${serverUrl}\ntoken=${secret}\nEOF`,
+    `sudo dnf install -y ${serverUrl}${AGENT_PATH}/download/${file}`,
+  ].join("\n");
+}
+
+function RpmInstall({ address, secret, packages }: { address: ServerAddress; secret: string; packages: AgentPackage[] }) {
+  const edge = packages.some((p) => p.edge);
+  return (
+    <div className="flex flex-col gap-2" aria-label="RPM install">
+      <p className="text-sm text-muted">
+        For Rocky Linux, AlmaLinux, RHEL and Fedora, as a user who can use sudo. The file holds the token, so it is made readable by root only; the agent enrolls from it
+        and deletes it. <Mono>yum</Mono> takes the same command. Remove the agent with <Mono>sudo dnf remove easyrmm-agent</Mono>.
+      </p>
+      {address.pin && (
+        <p className="text-sm text-muted">
+          This address uses the server&apos;s own certificate authority, which dnf does not trust yet: use the install script above, or an address with a public certificate.
+        </p>
+      )}
+      {edge && (
+        <p className="text-sm text-muted">
+          These RPMs come from an edge build and are not signed. Fedora 45 and later refuse unsigned packages; Enterprise Linux installs them.
+        </p>
+      )}
+      {packages.map((p) => (
+        <div key={p.file} className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted">{p.arch}</span>
+          <CodeBlock code={rpmInstallCommand(address.url, secret, p.file)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function LinuxInstall({ address, secret }: { address: ServerAddress; secret: string }) {
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const packages = downloads.data?.packages ?? [];
   return (
     <>
       {address.pin ? (
@@ -615,6 +655,7 @@ function LinuxInstall({ address, secret }: { address: ServerAddress; secret: str
         </p>
       )}
       <CodeBlock code={linuxInstallCommand(address.url, secret, address.pin)} />
+      {packages.length > 0 && <RpmInstall address={address} secret={secret} packages={packages} />}
     </>
   );
 }

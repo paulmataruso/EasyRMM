@@ -58,9 +58,10 @@ const VersionFile = "VERSION"
 // directory read once at startup, with signed Windows builds in place of
 // some of them (ADR-0049).
 type Builds struct {
-	root    *os.Root
-	items   []Build
-	version string
+	root     *os.Root
+	items    []Build
+	packages []Package
+	version  string
 
 	mu sync.RWMutex
 	// signed is served in place of the release's build of the same file
@@ -121,6 +122,16 @@ func LoadBuilds(dir string) (*Builds, error) {
 		b.items = append(b.items, item)
 	}
 	slices.SortFunc(b.items, func(x, y Build) int { return strings.Compare(x.File, y.File) })
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	if err := b.loadPackages(names); err != nil {
+		_ = root.Close()
+		return nil, err
+	}
 	return b, nil
 }
 
@@ -274,6 +285,9 @@ func (b *Builds) Checksums() string {
 	var sb strings.Builder
 	for _, it := range b.List() {
 		sb.WriteString(it.SHA256 + "  " + it.File + "\n")
+	}
+	for _, p := range b.packages {
+		sb.WriteString(p.SHA256 + "  " + p.File + "\n")
 	}
 	return sb.String()
 }
