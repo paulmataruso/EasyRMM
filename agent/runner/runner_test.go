@@ -60,6 +60,9 @@ type server struct {
 	logs string
 	// protocol is the heartbeat answer's level, none when 0 (ADR-0009).
 	protocol int
+	// meshServer is the MeshCentral address the answer names; meshSettings
+	// is the settings download's body when not the default (ADR-0061).
+	meshServer, meshSettings string
 	// settingsSHA is the MeshAgent settings hash the heartbeat announces (ADR-0069).
 	settingsSHA string
 	// rescan makes the heartbeat answer ask for a roles rescan (ADR-0073).
@@ -140,6 +143,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.settingsSHA != "" {
 			announce = `,"settingsSha256":"` + s.settingsSHA + `"`
 		}
+		if s.meshServer != "" {
+			announce += `,"server":"` + s.meshServer + `"`
+		}
 		_, _ = io.WriteString(w, `{"heartbeatSeconds":60,"inventoryHash":"`+s.invHash+`","meshAgent":{"available":`+map[bool]string{true: "true", false: "false"}[s.available]+announce+`}`+update+`}`)
 	case agentproto.PathInventory:
 		if s.invStatus != 0 {
@@ -151,7 +157,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.uploads = append(s.uploads, b)
 		_, _ = io.WriteString(w, `{"hash":"h"}`)
 	case agentproto.PathMeshSettings:
-		s.download(w, r, "MeshID=0x1")
+		body := "MeshID=0x1"
+		if s.meshSettings != "" {
+			body = s.meshSettings
+		}
+		s.download(w, r, body)
 	case agentproto.PathMeshAgent:
 		s.download(w, r, "ELF")
 	}
@@ -174,6 +184,21 @@ type mesh struct {
 	applied               string
 	reconf                int
 	reconfErr             error
+	// server is the MeshServer line; retargets counts changes of it.
+	server      string
+	retargets   int
+	retargetErr error
+}
+
+func (m *mesh) MeshServer() string { return m.server }
+
+func (m *mesh) Retarget(_ context.Context, want string, _ []byte) error {
+	if m.retargetErr != nil {
+		return m.retargetErr
+	}
+	m.server = want
+	m.retargets++
+	return nil
 }
 
 func (m *mesh) Installed() bool { return m.installed }

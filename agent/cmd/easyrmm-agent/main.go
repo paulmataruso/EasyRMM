@@ -45,6 +45,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/logship"
 	"github.com/paulmataruso/easyrmm/agent/meshagent"
 	"github.com/paulmataruso/easyrmm/agent/metrics"
+	"github.com/paulmataruso/easyrmm/agent/move"
 	"github.com/paulmataruso/easyrmm/agent/removal"
 	"github.com/paulmataruso/easyrmm/agent/roles"
 	"github.com/paulmataruso/easyrmm/agent/runner"
@@ -704,7 +705,11 @@ func (e *env) run(ctx context.Context) error {
 	r.OnJobKey = e.pinJobKey(ks, w)
 	// An hour of failed heartbeats makes the agent ask the address it moved
 	// from, and go back to it if it confirms itself (ADR-0061).
-	r.Fallback = e.moverFor(cfg, key, ks.Keys, busyJobs{w, ep}.Busy).Fallback
+	mover := e.moverFor(cfg, key, ks.Keys, busyJobs{w, ep}.Busy)
+	r.Fallback = mover.Fallback
+	// The server's signed move instruction (ADR-0061, slice 4): the agent
+	// still makes the address check before it switches.
+	r.Move = &move.Follower{DeviceID: cfg.DeviceID, Keys: ks.Keys, Mover: mover, Record: il.Record, Log: e.log}
 	r.Removal = &removal.Remover{
 		DeviceID: cfg.DeviceID, Keys: ks.Keys, Record: il.Record, Dir: e.store.Dir(), Log: e.log,
 		Launch: e.launchRemoval, Report: c.Removed,

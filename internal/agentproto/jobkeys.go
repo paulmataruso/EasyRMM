@@ -71,6 +71,8 @@ const (
 	InstructionCutover   = "cutover"
 	// InstructionAddress is the server confirming an address (ADR-0061).
 	InstructionAddress = "address"
+	// InstructionMove is the server telling an agent to move (ADR-0061).
+	InstructionMove = "move"
 )
 
 // Keys is the set of job-signing public keys an agent trusts. A signature by

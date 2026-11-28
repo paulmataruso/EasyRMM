@@ -66,6 +66,16 @@ func (m *Mover) now() time.Time {
 // where it was and is reported at its current address, as kind. After a
 // switch the caller restarts the agent.
 func (m *Mover) Move(ctx context.Context, kind, to string) error {
+	return m.MoveAt(ctx, kind, to, time.Time{})
+}
+
+// MoveAt is Move recording at, the time of the server's instruction, as when
+// the agent left its address (zero is now): the order of moves is the
+// server's, not the computer's clock's (ADR-0061).
+func (m *Mover) MoveAt(ctx context.Context, kind, to string, at time.Time) error {
+	if at.IsZero() {
+		at = m.now()
+	}
 	target, err := agentproto.MoveTarget(to)
 	if err != nil {
 		return err
@@ -82,7 +92,7 @@ func (m *Mover) Move(ctx context.Context, kind, to string) error {
 	if err := m.waitIdle(ctx); err != nil {
 		return err
 	}
-	if err := m.Store.SetServer(m.Config, target, m.now()); err != nil {
+	if err := m.Store.SetServer(m.Config, target, at); err != nil {
 		err = fmt.Errorf("saving the new address: %w", err)
 		m.report(ctx, from, agentproto.MoveReport{Kind: kind, From: from, To: target, Error: err.Error()})
 		return err
