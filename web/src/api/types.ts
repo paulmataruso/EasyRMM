@@ -5451,3 +5451,18 @@ export interface WinrmDisableResult {
   summary: string;
   steps: string[];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Inventory history (what changed when)
+// ---------------------------------------------------------------------------------------------
+
+export type InventoryChangeCategory = "hardware" | "software" | "os" | "network";
+
+/** One field that changed in a device's inventory; oldValue is null when it was added, newValue when it was removed. */
+export interface InventoryChange {
+  at: string;
+  category: InventoryChangeCategory;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+}

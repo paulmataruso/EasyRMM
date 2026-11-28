@@ -83,6 +83,9 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) (
 	}
 	ps7, blocked := powerShell7(inv.PowerShell)
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := s.recordChanges(ctx, tx, deviceID, inv, pkgs); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO device_inventory (device_id, hash, data, package_manager, package_count, received_at)
 			VALUES ($1, $2, $3, $4, $5, now())
 			ON CONFLICT (device_id) DO UPDATE SET hash = $2, data = $3, package_manager = $4, package_count = $5, received_at = now()`,
@@ -113,6 +116,43 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) (
 		return "", fmt.Errorf("inventory: storing: %w", err)
 	}
 	return hash, nil
+}
+
+// recordChanges diffs an upload against the inventory and packages held for
+// the device (inside the upload's transaction, before they are replaced) and
+// records what changed in the history.
+func (s *Service) recordChanges(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, cur agentproto.Inventory, curPkgs []agentproto.Package) error {
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT data FROM device_inventory WHERE device_id = $1`, deviceID).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var prev agentproto.Inventory
+	if err := json.Unmarshal(data, &prev); err != nil {
+		s.log.Warn("inventory: stored inventory unreadable, history skipped", "device", deviceID, "error", err)
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT name, version, arch FROM device_software WHERE device_id = $1`, deviceID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var prevPkgs []agentproto.Package
+	for rows.Next() {
+		var p agentproto.Package
+		if err := rows.Scan(&p.Name, &p.Version, &p.Arch); err != nil {
+			return err
+		}
+		prevPkgs = append(prevPkgs, p)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	return recordInventoryChanges(ctx, tx, deviceID, &prev, prevPkgs, cur, curPkgs)
 }
 
 // powerShell7 is what the device list says of PowerShell 7 from an
@@ -187,7 +227,10 @@ func (s *Service) Purge(ctx context.Context) error {
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM device_metric_samples WHERE at < now() - $1::interval`, fmt.Sprintf("%d seconds", int64(s.retention.Seconds())))
 		n = tag.RowsAffected()
-		return err
+		if err != nil {
+			return err
+		}
+		return purgeHistory(ctx, tx)
 	})
 	if err == nil && n > 0 {
 		s.log.Info("inventory: removed metric samples past retention", "count", n, "retention", s.retention.String())

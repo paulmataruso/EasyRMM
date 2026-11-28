@@ -29,6 +29,7 @@ import { AssetPanel } from "../assets/AssetPanel";
 import { RegistryPanel } from "./registry/RegistryTab";
 import { EventLogPanel } from "./eventlog/EventLogTab";
 import { DefenderPanel } from "./DeviceDefender";
+import { InventoryHistoryPanel } from "./DeviceInventoryHistory";
 import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
@@ -123,6 +124,7 @@ export function DeviceDetailPage() {
     // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
     { id: "compliance", label: "Compliance", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !complianceOn },
     ...DEVICE_MODULE_TABS.map((m) => ({ id: m.id, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" })),
+    { id: "history", label: "History", hidden: !hasAgent },
   ];
   const requested = url.get("tab");
   // A module that is off is not in the strip, but its URL says so instead of falling back to Overview.
@@ -309,6 +311,12 @@ export function DeviceDetailPage() {
             <m.component device={d} />
           </div>
         ) : null,
+      )}
+
+      {tab === "history" && (
+        <div role="tabpanel" aria-labelledby="tab-history">
+          <InventoryHistoryPanel device={d} />
+        </div>
       )}
 
       {tab === "overview" && (
