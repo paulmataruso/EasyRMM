@@ -68,7 +68,7 @@ func TestBackupCoversEveryVolume(t *testing.T) {
 			dir := strings.TrimPrefix(src, dataRootVar)
 			if top, _, _ := strings.Cut(dir, "/"); !skippedEntry(top) {
 				dataRoot = append(dataRoot, dir)
-			} else if dir != updaterEntry+"/status" {
+			} else if dir != updaterEntry+"/status" && dir != updaterEntry+"/requests" {
 				t.Errorf("%s mounts %s, which a backup leaves out", composeFile, src)
 			}
 		case strings.HasPrefix(src, "../docker/"):

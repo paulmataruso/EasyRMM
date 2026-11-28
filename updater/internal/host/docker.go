@@ -226,8 +226,9 @@ func (d Docker) plan(ctx context.Context, dir string) (running, leaves []string,
 // Where Compose mounts the updater's status directory, and the operator's
 // certificates, into the server.
 const (
-	statusMount = "/run/easyrmm-updater"
-	tlsMount    = "/etc/easyrmm/tls"
+	statusMount   = "/run/easyrmm-updater"
+	requestsMount = "/run/easyrmm-updater-requests"
+	tlsMount      = "/etc/easyrmm/tls"
 	// The keystore's state and its socket folder (ADR-0081): the keystore's
 	// own mounts, and the server's read-only mount of the socket folder.
 	keystoreStateMount = "/var/lib/easyrmm-keystore"
@@ -317,6 +318,7 @@ func checkMounts(mounts []composeMount, dataRoot, deployDir string) error {
 	if err != nil {
 		return err
 	}
+	requests := filepath.Join(dataRoot, "updater", "requests")
 	tree, err := realPath(filepath.Dir(deployDir))
 	if err != nil {
 		return err
@@ -348,6 +350,7 @@ func checkMounts(mounts []composeMount, dataRoot, deployDir string) error {
 		switch {
 		case inDir(to, root) && rel != "." && !skippedEntry(strings.SplitN(rel, "/", 2)[0]):
 		case to == status && m.Target == statusMount && m.ReadOnly:
+		case src == requests && m.Target == requestsMount:
 		case inDir(to, filepath.Join(tree, "deploy")), inDir(to, filepath.Join(tree, "docker")):
 		case to != src:
 			return fmt.Errorf("the service %s mounts %s at %s, which leads, through a link, to %s, outside the data root %s and the deployment's directory %s: a backup copies the link, not what it leads to, and a rollback would not restore it. Put what it leads to in its place (docs/operations/updater.md#the-data-root)", m.Service, src, m.Target, to, dataRoot, filepath.Dir(deployDir))
