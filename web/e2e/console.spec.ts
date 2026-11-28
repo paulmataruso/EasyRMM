@@ -488,7 +488,7 @@ test("a hardening check runs through the device's agent; its findings show on th
   // Across the fleet: the Devices list's column, and its filter on the server.
   await page.goto("/devices");
   const row = page.getByRole("row", { name: /dt-reception-01/ });
-  await expect(row).toContainText("5 of 14 in place");
+  await expect(row).toContainText("5 of 16 in place");
   await page.getByLabel("Hardening").selectOption({ label: "Needs attention" });
   await expect(page).toHaveURL(/\/devices\?hardening=attention$/);
   await expect(row).toBeVisible();
