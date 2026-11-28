@@ -77,6 +77,8 @@ type Button struct {
 	Name string    `json:"name"`
 	// StartURL begins the sign-in, at the public URL.
 	StartURL string `json:"startUrl"`
+	// Protocol is "oidc" or "saml".
+	Protocol string `json:"protocol"`
 }
 
 // Service runs single sign-on.
@@ -208,10 +210,29 @@ func (s *Service) Buttons(ctx context.Context) ([]Button, error) {
 				return err
 			}
 			b.StartURL = strings.TrimSuffix(s.public.String(), "/") + "/api/v1/auth/sso/" + b.ID.String() + "/start"
+			b.Protocol = "oidc"
 			out = append(out, b)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		srows, err := tx.Query(ctx, `SELECT id, name FROM saml_providers WHERE enabled ORDER BY lower(name)`)
+		if err != nil {
+			return err
+		}
+		defer srows.Close()
+		for srows.Next() {
+			var b Button
+			if err := srows.Scan(&b.ID, &b.Name); err != nil {
+				return err
+			}
+			b.StartURL = s.samlURL("/api/v1/auth/saml/" + b.ID.String() + "/start")
+			b.Protocol = "saml"
+			out = append(out, b)
+		}
+		return srows.Err()
 	})
+	slices.SortStableFunc(out, func(a, b Button) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return out, err
 }
 

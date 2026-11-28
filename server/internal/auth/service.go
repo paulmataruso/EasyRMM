@@ -359,6 +359,18 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 			failure = "disabled"
 			return nil
 		}
+		// Required single sign-on: while an enabled SAML provider asks for
+		// it, passwords sign in no one but super administrators, who keep
+		// the way back in if the identity provider is down.
+		var ssoOnly bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM saml_providers WHERE enabled AND require_sso)
+				AND NOT EXISTS (SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'super_admin')`, userID).Scan(&ssoOnly); err != nil {
+			return err
+		}
+		if ssoOnly {
+			failure = "sso_required"
+			return nil
+		}
 		if rehash {
 			if newHash, err := s.hasher.Hash(ctx, password); err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, newHash); err != nil {
@@ -399,10 +411,16 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 			actor = userActor(userID, email, meta)
 		}
 		_ = s.audit.Record(ctx, audit.Event{Actor: actor, Action: "auth.login", Outcome: audit.Failure, Details: map[string]any{"reason": failure}})
+		if failure == "sso_required" {
+			return "", nil, ErrSSORequired
+		}
 		return "", nil, ErrInvalidCredentials
 	}
 	return token, sess, nil
 }
+
+// ErrSSORequired: single sign-on is required, so passwords do not sign in.
+var ErrSSORequired = errors.New("single sign-on is required")
 
 // ErrAccountUnavailable: the account is disabled or locked, so another
 // system's word that this is its owner is not enough to sign in.

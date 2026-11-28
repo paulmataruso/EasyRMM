@@ -202,6 +202,13 @@ func (s *Sessions) CSRF(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The SAML assertion consumer service receives the identity
+		// provider's cross-site POST; it is bound to a sealed flow cookie
+		// and a signed, request-matched assertion instead.
+		if r.URL.Path == "/api/v1/auth/saml/acs" || r.URL.Path == "/api/v1/auth/saml/slo" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.sameOrigin(r) {
 			WriteError(w, r, ErrCSRF)
 			return

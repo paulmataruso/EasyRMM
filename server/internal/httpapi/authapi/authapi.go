@@ -103,6 +103,8 @@ func mapAuthError(err error) error {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return &httpapi.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "Sign-in failed. Check your email and password, or wait a few minutes if you have tried several times."}
+	case errors.Is(err, auth.ErrSSORequired):
+		return &httpapi.Error{Status: http.StatusForbidden, Code: "sso_required", Message: "Your organization requires single sign-on. Use the Sign in with button instead of a password."}
 	case errors.Is(err, auth.ErrRateLimited):
 		return httpapi.ErrTooMany
 	case errors.Is(err, auth.ErrInvalidCode):

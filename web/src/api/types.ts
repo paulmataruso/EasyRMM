@@ -3551,6 +3551,62 @@ export interface SsoButton {
   name: string;
   /** Begins the sign-in, at the public URL. */
   startUrl: string;
+  protocol?: "oidc" | "saml";
+}
+
+/** Gives people in an identity provider's group a role; every role but super_admin is held in an organization. */
+export interface SamlGroupRule {
+  group: string;
+  role: Role;
+  organizationId?: string;
+}
+
+export interface SamlAttributeMapping {
+  email: string;
+  name: string;
+  groups: string;
+}
+
+/** A SAML 2.0 identity provider for single sign-on. */
+export interface SamlProvider {
+  id: string;
+  name: string;
+  metadataUrl: string;
+  entityId: string;
+  ssoUrl: string;
+  sloUrl: string;
+  certificate: string;
+  attributeMapping: SamlAttributeMapping;
+  groupMapping: SamlGroupRule[];
+  allowedDomains: string[];
+  jitProvisioning: boolean;
+  requireSso: boolean;
+  trustMfa: boolean;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt">;
+
+export interface SamlSettings {
+  /** EasyRMM's SAML entity ID, which is also where its metadata is. */
+  entityId: string;
+  acsUrl: string;
+  metadataUrl: string;
+  providers: SamlProvider[];
+}
+
+export interface SamlIdpMetadata {
+  entityId: string;
+  ssoUrl: string;
+  sloUrl: string;
+  certificate: string;
+}
+
+export interface SamlTestResult {
+  ok: boolean;
+  checks: { name: string; ok: boolean; detail: string }[];
 }
 
 /** A provider account linked to the signed-in user. */

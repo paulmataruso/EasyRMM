@@ -41,6 +41,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/auth/identities", httpapi.RequireActive(h(a.identities)))
 	mux.Handle("DELETE /api/v1/auth/identities/{id}", httpapi.RequireActive(h(a.unlink)))
 
+	a.registerSAML(mux)
+
 	settings := func(pattern string, hf httpapi.HandlerFunc) {
 		mux.Handle(pattern, httpapi.RequireActive(h(func(w http.ResponseWriter, r *http.Request) error {
 			if !httpapi.Can(r, rbac.PermSettingsManage, rbac.Resource{}) {
