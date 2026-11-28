@@ -20,5 +20,7 @@ CREATE TABLE api_keys (
 CREATE INDEX idx_api_keys_user ON api_keys (user_id) WHERE revoked_at IS NULL;
 CREATE INDEX idx_api_keys_hash ON api_keys (key_hash) WHERE revoked_at IS NULL;
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON api_keys TO easyrmm_app;
+
 -- +goose Down
 DROP TABLE api_keys;
