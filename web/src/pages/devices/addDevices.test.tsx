@@ -5,7 +5,7 @@ import type { EnrollmentToken, EnrollmentTokenInput } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
 import { group, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { addressLabel, archName, byArch, formatBytes, linuxInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+import { addressLabel, archName, byArch, formatBytes, linuxInstallCommand, rpmInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
 
 const TLS12 = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072";
 
@@ -374,5 +374,15 @@ describe("deployment helpers", () => {
       "rmm.example.com",
       "[2001:db8::10]:8443 (IP address)",
     ]);
+  });
+
+  it("builds the RPM install commands: the enrollment file, then dnf", () => {
+    expect(rpmInstallCommand("https://rmm.example.com", "ert_x", "easyrmm-agent-1.2.3-1.x86_64.rpm")).toBe(
+      [
+        "sudo install -d -m 0700 /etc/easyrmm-agent",
+        "sudo install -m 0600 /dev/stdin /etc/easyrmm-agent/install.conf <<'EOF'\n[enrollment]\nserver=https://rmm.example.com\ntoken=ert_x\nEOF",
+        "sudo dnf install -y https://rmm.example.com/api/agent/v1/download/easyrmm-agent-1.2.3-1.x86_64.rpm",
+      ].join("\n"),
+    );
   });
 });

@@ -963,9 +963,23 @@ export interface CertificateAuthority {
   certUrl: string;
 }
 
+/** An agent package the server hands out beside the builds (ADR-0056): the RPM. */
+export interface AgentPackage {
+  kind: "rpm";
+  /** As rpm names it: x86_64 or aarch64. */
+  arch: string;
+  file: string;
+  size: number;
+  sha256: string;
+  version: string;
+  /** From an edge build: not signed, and Fedora 45 and later refuse it. */
+  edge: boolean;
+}
+
 export interface AgentDownloads {
   serverUrl: string;
   items: AgentBuild[];
+  packages?: AgentPackage[];
   /** Every address, the public URL first. */
   addresses: ServerAddress[];
   /** The address this console was opened at. */
