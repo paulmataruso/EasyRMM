@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -81,6 +82,9 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 	cmd.Dir = dir
 	cmd.Env = withEnv(environment(p, dir), prog.env)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if live := liveFrom(ctx); live != nil {
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, live), io.MultiWriter(stderr, live)
+	}
 	// Params go to the script's standard input and nowhere else: a pipe,
 	// never the command line, the environment or a file (ADR-0073).
 	if len(p.Params) > 0 {

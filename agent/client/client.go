@@ -452,6 +452,21 @@ func (c *Client) Start(ctx context.Context, runID string) (*agentproto.StartResp
 	return &out, c.call(ctx, http.MethodPost, agentproto.PathJobStart(runID), []byte("{}"), true, &out)
 }
 
+// LiveOutput posts the tail of a running script's output. It is not
+// retried: the next post carries newer output.
+func (c *Client) LiveOutput(ctx context.Context, runID string, r agentproto.LiveOutputRequest) error {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathJobLiveOutput(runID), body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
 // Result reports how a run ended. The program it started, a structured
 // job's result and the build that ran it go only to a server of protocol
 // level 2 or higher; a result that names one waits for

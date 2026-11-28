@@ -69,6 +69,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/job-runs", a.listRuns)
 	r("GET /api/v1/job-runs/{id}", a.getRun)
 	r("GET /api/v1/job-runs/{id}/output", a.runOutput)
+	r("GET /api/v1/job-runs/{id}/live-output", a.runLiveOutput)
 	r("DELETE /api/v1/job-runs/{id}/output", a.removeRunOutput)
 	r("POST /api/v1/job-runs/{id}/cancel", a.cancelRun)
 	r("POST /api/v1/devices/{id}/registry/query", a.registryQuery)
@@ -355,6 +356,21 @@ func (a *API) getRun(w http.ResponseWriter, r *http.Request) error {
 
 // runOutput returns what a run printed, each read audited (ADR-0063), or,
 // with ?download=stdout, stderr or json, a file of it (ADR-0064).
+// runLiveOutput answers the tail of a running script's output, for the page
+// to poll while the run is open.
+func (a *API) runLiveOutput(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.ReadLiveOutput(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
 func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {

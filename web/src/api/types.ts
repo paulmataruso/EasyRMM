@@ -1372,6 +1372,13 @@ export interface JobRunOutput {
   stderrTruncated: boolean;
 }
 
+/** The tail of a running script's combined output (GET /job-runs/{id}/live-output). */
+export interface JobRunLiveOutput {
+  position: number;
+  tail: string;
+  running: boolean;
+}
+
 /** A job's argument values (GET /jobs/{id}/arguments). */
 export interface JobArguments {
   args: string[];

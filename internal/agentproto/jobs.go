@@ -42,6 +42,25 @@ func PathJobStart(runID string) string { return "/api/agent/v1/jobs/" + runID + 
 // PathJobResult is where the agent reports a run's result.
 func PathJobResult(runID string) string { return "/api/agent/v1/jobs/" + runID + "/result" }
 
+// PathJobLiveOutput is where the agent posts a running script's output tail.
+func PathJobLiveOutput(runID string) string { return "/api/agent/v1/jobs/" + runID + "/live-output" }
+
+// LiveTail is how much of a running script's combined output the agent
+// posts (ADR-0064), LiveEvery how often, and MaxLiveBody the largest post
+// the server reads (the tail escaped, and its position).
+const (
+	LiveTail    = 64 << 10
+	LiveEvery   = 2 * time.Second
+	MaxLiveBody = 4 * LiveTail
+)
+
+// LiveOutputRequest is the last LiveTail bytes of a run's combined output
+// and the byte offset in the whole output at which it ends.
+type LiveOutputRequest struct {
+	Position int64  `json:"position"`
+	Tail     string `json:"tail"`
+}
+
 // Shells the agent can run scripts with.
 const (
 	// ShellPowerShell is Windows PowerShell 5.1, built into Windows.

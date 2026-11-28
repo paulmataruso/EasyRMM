@@ -63,6 +63,10 @@ func (f *fakeServer) Start(_ context.Context, run string) (*agentproto.StartResp
 	return &agentproto.StartResponse{Proceed: !ok || p}, nil
 }
 
+func (f *fakeServer) LiveOutput(context.Context, string, agentproto.LiveOutputRequest) error {
+	return nil
+}
+
 func (f *fakeServer) Result(_ context.Context, run string, r agentproto.ResultRequest) error {
 	f.mu.Lock()
 	if f.failNext > 0 {

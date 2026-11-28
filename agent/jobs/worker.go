@@ -30,6 +30,8 @@ type Client interface {
 	Poll(ctx context.Context, accepts []string, keys []agentproto.TrustedKey) (*agentproto.PollResponse, error)
 	Start(ctx context.Context, runID string) (*agentproto.StartResponse, error)
 	Result(ctx context.Context, runID string, r agentproto.ResultRequest) error
+	// LiveOutput posts the tail of a running script's output (ADR-0064).
+	LiveOutput(ctx context.Context, runID string, r agentproto.LiveOutputRequest) error
 }
 
 // Worker polls for jobs and runs them.
@@ -410,7 +412,11 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 		return
 	}
 	w.Log.Info("running a job", "run_id", rec.RunID, "job_id", rec.JobID, "shell", p.Shell)
-	res := w.Execute(ctx, p, w.workRoot())
+	live := &liveTail{}
+	streamCtx, stopStream := context.WithCancel(ctx)
+	go w.stream(streamCtx, rec.RunID, live)
+	res := w.Execute(withLive(ctx, live), p, w.workRoot())
+	stopStream()
 	w.Log.Info("job finished", "run_id", rec.RunID, "status", res.Status)
 	w.finish(ctx, rec, res)
 }

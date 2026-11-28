@@ -296,6 +296,7 @@ func (a *API) Handler() http.Handler {
 	if a.jobs != nil {
 		mux.Handle("POST "+agentproto.PathJobsPoll, httpapi.Handle(a.signed(a.poll)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/start", httpapi.Handle(a.signed(a.start)))
+		mux.Handle("POST /api/agent/v1/jobs/{run}/live-output", httpapi.Handle(a.signedLimit(agentproto.MaxLiveBody, a.liveOutput)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/result", httpapi.Handle(a.signedLimit(agentproto.MaxResultBody, a.result)))
 	}
 	if a.inv != nil {
@@ -854,6 +855,22 @@ func (a *API) result(w http.ResponseWriter, r *http.Request, d *agents.Device, b
 		return err
 	}
 	if err := a.jobs.Result(r.Context(), d.ID, run, in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) liveOutput(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	run, err := uuid.Parse(r.PathValue("run"))
+	if err != nil {
+		return errRunNotFound
+	}
+	var in agentproto.LiveOutputRequest
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	if err := a.jobs.PostLiveOutput(r.Context(), d.ID, run, in); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -562,6 +562,10 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 			p.edition, p.version, p.arch, p.path, p.fallback).
 			Scan(&job, &ran)
 		if err == nil {
+			// The live view ends with the result (ADR-0064).
+			if _, derr := tx.Exec(ctx, `DELETE FROM live_output WHERE run_id = $1`, run); derr != nil {
+				return derr
+			}
 			// A structured run's result is checked against its input and
 			// kept as lines (ADR-0067).
 			if handled, herr := s.recordRegistryResult(ctx, tx, device, run, in); handled || herr != nil {

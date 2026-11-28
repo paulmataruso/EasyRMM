@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { CircleStop, Download, Trash2 } from "lucide-react";
 import { api, API_BASE } from "../../api/client";
 import { auditedRead, useApi, useApiMutation } from "../../api/hooks";
-import type { JobRun, JobRunOutput, RunStatus } from "../../api/types";
+import type { JobRun, JobRunLiveOutput, JobRunOutput, RunStatus } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, buttonClasses, Card, ErrorState, KeyValueList, PageHeader, Spinner } from "../../components/ui";
@@ -29,7 +29,7 @@ function waitingFor(r: JobRun): string | null {
   if (r.status === "running") {
     return r.cancelRequested
       ? `Stopping: ${r.deviceName} stops the script the next time it checks in.`
-      : "Running. Output is sent when the script ends; this page updates on its own.";
+      : "Running. The latest output is shown below; this page updates on its own.";
   }
   return null;
 }
@@ -214,8 +214,38 @@ export function RunDetailPage() {
   );
 }
 
+/** The last of a running script's output (ADR-0064), polled every 2 seconds and kept scrolled to the bottom. */
+function LiveOutput({ runId }: { runId: string }) {
+  const live = useApi<JobRunLiveOutput>(`/job-runs/${runId}/live-output`, undefined, {
+    refetchInterval: (d) => (d && !d.running ? false : 2_000),
+  });
+  const box = useRef<HTMLPreElement>(null);
+  const tail = live.data?.tail ?? "";
+  useEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [tail]);
+  if (live.isError) return <ErrorState error={live.error} onRetry={() => void live.refetch()} />;
+  if (live.isPending) return <Spinner label="Loading output…" />;
+  return (
+    <>
+      <pre
+        ref={box}
+        aria-live="off"
+        className="max-h-[32rem] min-h-24 overflow-auto rounded-md border border-line bg-raised px-3 py-2.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-fg"
+      >
+        {tail || "Nothing written yet. The device sends what the script prints every 2 seconds."}
+      </pre>
+      {live.data.position > tail.length && (
+        <p className="mt-2 text-xs text-muted">Showing the last part of the output. The whole of it is kept when the script ends.</p>
+      )}
+    </>
+  );
+}
+
 /** The Output card's content: hidden, removed, empty, or what the run printed. */
 function RunOutput({ run: r, open, output }: { run: JobRun; open: boolean; output: UseQueryResult<JobRunOutput> }) {
+  if (open && r.status === "running" && r.canViewOutput) return <LiveOutput runId={r.id} />;
   if (open) return <p className="text-sm text-muted">The device sends the script&rsquo;s output when it ends.</p>;
   if (!r.canViewOutput) {
     return (
