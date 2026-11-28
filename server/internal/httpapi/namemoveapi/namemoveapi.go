@@ -22,11 +22,20 @@ type API struct {
 	// move.
 	env      namemoves.Pair
 	sessions *httpapi.Sessions
+	// addresses are the console addresses this server is configured to answer on.
+	addresses []string
 }
 
 // New builds the API; sessions asks for the step-up.
 func New(svc *namemoves.Service, env namemoves.Pair, sessions *httpapi.Sessions) *API {
 	return &API{svc: svc, env: env, sessions: sessions}
+}
+
+// WithAddresses gives the console addresses the server is configured on, which
+// the page offers as places to move to.
+func (a *API) WithAddresses(addresses []string) *API {
+	a.addresses = addresses
+	return a
 }
 
 const base = "/api/v1/settings/names"
@@ -64,8 +73,17 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	if moves == nil {
 		moves = []namemoves.Move{}
 	}
+	moved, total, err := a.svc.Progress(r.Context(), primary.Console)
+	if err != nil {
+		return err
+	}
+	addresses := a.addresses
+	if addresses == nil {
+		addresses = []string{}
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"primary": primary, "moves": moves, "generation": namemoves.Generation(moves),
+		"addresses": addresses, "devices": map[string]int{"moved": moved, "total": total},
 	})
 	return nil
 }

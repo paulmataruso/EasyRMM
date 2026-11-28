@@ -71,6 +71,8 @@ type Deps struct {
 	Served func(origin string) bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Env is the pair .env names, the primary until the first move.
+	Env Pair
 }
 
 // Service reads and writes moves.
@@ -204,6 +206,31 @@ func (s *Service) TargetFor(ctx context.Context, origin string) (string, time.Ti
 	}
 	to, at, ok := Target(moves, origin)
 	return to, at, ok, nil
+}
+
+// PrimaryName is the console name the deployment presents: the target of the
+// last move not moved back, else the first configured address (Deps.Env). It
+// reads the cached moves, and falls back to the first address when they cannot
+// be read, so that a link or a command is never empty.
+func (s *Service) PrimaryName() string {
+	moves, err := s.snapshot(context.Background())
+	if err == nil {
+		if p, ok := Primary(moves); ok && p.Console != "" {
+			return p.Console
+		}
+	}
+	return s.d.Env.Console
+}
+
+// Progress counts the devices whose agent last reached the server on the
+// primary console name (moved) among those with an agent that has not been
+// uninstalled (total).
+func (s *Service) Progress(ctx context.Context, primary string) (moved, total int, err error) {
+	err = s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE agent_last_origin = $1), count(*)
+			FROM devices WHERE agent_public_key IS NOT NULL AND agent_uninstalled_at IS NULL`, primary).Scan(&moved, &total)
+	})
+	return moved, total, err
 }
 
 // Status returns the moves and the primary pair (the one .env names when

@@ -31,5 +31,16 @@ func nameMoves(cfg *config.Config, d *Deps, addresses []agentapi.Address) (*name
 	if cfg.Mesh.Enabled && cfg.MeshPublicURL != nil {
 		env.Mesh = recordedOrigin(cfg.MeshPublicURL)
 	}
-	return namemoves.New(namemoves.Deps{DB: d.DB, Audit: d.Audit, HoldDir: cfg.UpdaterStatusDir, Served: served}), env
+	return namemoves.New(namemoves.Deps{DB: d.DB, Audit: d.Audit, HoldDir: cfg.UpdaterStatusDir, Served: served, Env: env}), env
+}
+
+// consoleAddresses are the console addresses the server answers on, as origins.
+func consoleAddresses(addresses []agentapi.Address) []string {
+	var out []string
+	for _, a := range addresses {
+		if o, err := agentproto.MoveTarget(a.URL); err == nil {
+			out = append(out, o)
+		}
+	}
+	return out
 }

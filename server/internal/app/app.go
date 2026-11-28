@@ -801,7 +801,11 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	docsapi.New(d.Docs).Register(mux)
 	assetsapi.New(d.Assets).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
-	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).Register(mux)
+	moves, envPair := nameMoves(cfg, d, agentAddresses)
+	// Install commands, reset links and the authenticator issuer name the
+	// primary console name, which follows a move (ADR-0061).
+	d.Auth.SetPrimary(moves.PrimaryName)
+	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).WithPrimary(moves.PrimaryName).Register(mux)
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
@@ -832,8 +836,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
-	moves, envPair := nameMoves(cfg, d, agentAddresses)
-	namemoveapi.New(moves, envPair, d.Sessions).Register(mux)
+	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
 	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)

@@ -701,6 +701,8 @@ export interface LeftBehindDevice {
 }
 
 export interface DeviceAgent {
+  /** The address the agent last reached the server on; empty until it has checked in since the server began to record it (ADR-0061). */
+  server?: string;
   version: string;
   arch: string;
   /** SHA-256 of the agent's executable; empty for agents too old to update themselves. */

@@ -63,6 +63,10 @@ type Config struct {
 	Issuer           string // shown in authenticator apps
 	PasswordResetTTL time.Duration
 	PublicURL        string // used to build password reset links
+	// Primary, when set, names the console's primary address (ADR-0061): reset
+	// links and the authenticator issuer follow it after a move. Empty or nil
+	// uses PublicURL.
+	Primary func() string
 	// Lockout policy: after LockoutThreshold consecutive failures the
 	// account is locked for LockoutBase, doubling per further failure up to
 	// LockoutMax.
@@ -798,7 +802,7 @@ func (s *Service) BeginTOTPEnrollment(ctx context.Context, sess *Session, user *
 	if err != nil {
 		return nil, err
 	}
-	return &TOTPEnrollment{Secret: secret, URI: TOTPURI(s.cfg.Issuer, user.Email, secret)}, nil
+	return &TOTPEnrollment{Secret: secret, URI: TOTPURI(s.issuer(), user.Email, secret)}, nil
 }
 
 // ConfirmTOTPEnrollment activates the pending secret once the user proves
@@ -1090,7 +1094,7 @@ func (s *Service) issueToken(ctx context.Context, tx pgx.Tx, userID uuid.UUID, t
 	}
 	// The token travels in the URL fragment so it never reaches server or
 	// proxy access logs.
-	return strings.TrimRight(s.cfg.PublicURL, "/") + path + "#token=" + token, nil
+	return strings.TrimRight(s.publicURL(), "/") + path + "#token=" + token, nil
 }
 
 // Why a link was not emailed, as EmailLink says it.

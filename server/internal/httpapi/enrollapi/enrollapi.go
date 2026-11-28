@@ -18,6 +18,7 @@ type API struct {
 	svc       *agents.Service
 	builds    *agents.Builds
 	server    string
+	primary   func() string
 	addresses []Address
 	ca        *Authority
 }
@@ -43,6 +44,22 @@ type Authority struct {
 	// CertURL is the same certificate in DER, a .crt file Windows and macOS
 	// install with a double click.
 	CertURL string `json:"certUrl"`
+}
+
+// WithPrimary has the downloads and the enrollment answers name the console's
+// primary address, which follows a move of the deployment (ADR-0061).
+func (a *API) WithPrimary(f func() string) *API {
+	a.primary = f
+	return a
+}
+
+func (a *API) serverURL() string {
+	if a.primary != nil {
+		if p := strings.TrimSuffix(a.primary(), "/"); p != "" {
+			return p
+		}
+	}
+	return a.server
 }
 
 // New builds the API. server is the public URL agents enroll with;
@@ -104,7 +121,7 @@ func (a *API) createApproval(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusCreated, createdApproval{NewApprovalToken: t, ServerURL: a.server})
+	httpapi.WriteJSON(w, http.StatusCreated, createdApproval{NewApprovalToken: t, ServerURL: a.serverURL()})
 	return nil
 }
 
@@ -118,7 +135,7 @@ func (a *API) revealApproval(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, createdApproval{NewApprovalToken: t, ServerURL: a.server})
+	httpapi.WriteJSON(w, http.StatusOK, createdApproval{NewApprovalToken: t, ServerURL: a.serverURL()})
 	return nil
 }
 
@@ -227,7 +244,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusCreated, created{NewToken: t, ServerURL: a.server})
+	httpapi.WriteJSON(w, http.StatusCreated, created{NewToken: t, ServerURL: a.serverURL()})
 	return nil
 }
 
@@ -254,7 +271,7 @@ func (a *API) reveal(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, created{NewToken: t, ServerURL: a.server})
+	httpapi.WriteJSON(w, http.StatusOK, created{NewToken: t, ServerURL: a.serverURL()})
 	return nil
 }
 
@@ -283,7 +300,7 @@ type downloads struct {
 }
 
 func (a *API) downloads(w http.ResponseWriter, r *http.Request) error {
-	current := a.server
+	current := a.serverURL()
 	if o, ok := httpapi.OriginOf(r); ok {
 		current = o.Console
 	}
@@ -298,7 +315,7 @@ func (a *API) downloads(w http.ResponseWriter, r *http.Request) error {
 		items, packages = builds.List(), builds.Packages()
 	}
 	httpapi.WriteJSON(w, http.StatusOK, downloads{
-		ServerURL: a.server, Items: items, Packages: packages, Addresses: a.addresses,
+		ServerURL: a.serverURL(), Items: items, Packages: packages, Addresses: a.addresses,
 		Current: current, CertificateAuthority: a.ca,
 	})
 	return nil

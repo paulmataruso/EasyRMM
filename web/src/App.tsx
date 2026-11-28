@@ -189,6 +189,7 @@ export function App() {
         <Route path="quickassist" element={<QuickAssistPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/names" element={<Navigate to="/settings?tab=names" replace />} />
         <Route path="users/:id" element={<UserDetailPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<NotFoundPage />} />

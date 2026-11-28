@@ -179,6 +179,7 @@ export function DevicesPage() {
                     <th className="hidden md:table-cell">Organization / site</th>
                     <th className="hidden lg:table-cell">Operating system</th>
                     <th className="hidden sm:table-cell">Last seen</th>
+                    <th className="hidden xl:table-cell">Server</th>
                     {showDiskHealth && (
                       <th className="hidden lg:table-cell" aria-sort={sort === "worst" ? "ascending" : sort === "best" ? "descending" : "none"}>
                         <SortButton sort={sort} onChange={(next) => url.set({ sort: next })} />
@@ -236,6 +237,9 @@ export function DevicesPage() {
                       </td>
                       <td className="hidden whitespace-nowrap text-muted sm:table-cell" title={formatDateTime(d.lastSeenAt)}>
                         {d.online ? "Now" : formatRelative(d.lastSeenAt)}
+                      </td>
+                      <td className="hidden max-w-52 truncate text-muted xl:table-cell" title="The address the agent last reached the server on">
+                        {d.agent?.server ? d.agent.server.replace(/^https:\/\//, "") : "—"}
                       </td>
                       {showDiskHealth && (
                         <td className="hidden whitespace-nowrap lg:table-cell">

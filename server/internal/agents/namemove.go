@@ -63,3 +63,14 @@ func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, nonce, 
 	}
 	return &out, nil
 }
+
+// NoteOrigin records the address a device's agent reached the server on, only
+// when it differs from the last one, so the console can show how far a move
+// has come (ADR-0061).
+func (s *Service) NoteOrigin(ctx context.Context, device uuid.UUID, origin string) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE devices SET agent_last_origin = $2
+			WHERE id = $1 AND agent_last_origin IS DISTINCT FROM $2`, device, origin)
+		return err
+	})
+}

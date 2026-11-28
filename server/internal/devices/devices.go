@@ -28,7 +28,11 @@ type Agent struct {
 	Arch    string `json:"arch"`
 	// SHA256 is the SHA-256 of the agent's executable as it reported it;
 	// empty for agents too old to update themselves (ADR-0027).
-	SHA256     string     `json:"sha256"`
+	SHA256 string `json:"sha256"`
+	// Server is the address the agent last reached the server on, such as
+	// https://rmm.example.com; empty until it has checked in since the server
+	// began to record it (ADR-0061).
+	Server     string     `json:"server"`
 	Online     bool       `json:"online"`
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 	EnrolledAt time.Time  `json:"enrolledAt"`
@@ -327,7 +331,8 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	d.meshagent_state, d.meshagent_state_at, d.remote_changed_at, d.mesh_wrong_group,
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
-	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, '')`
+	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
+	coalesce(d.agent_last_origin, '')`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -378,7 +383,7 @@ func scan(row pgx.Row) (*Device, error) {
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server)
 	if err != nil {
 		return nil, err
 	}
