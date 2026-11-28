@@ -25,6 +25,13 @@ var (
 		Message: "The server cannot confirm its address right now."}
 )
 
+// WithServedNames names the hosts, besides the configured origins, that the
+// server serves agents on and confirms to them: a trusted added name.
+func (a *API) WithServedNames(f func(host string) bool) *API {
+	a.alsoServed = f
+	return a
+}
+
 // hostOf returns the host of an origin or a Host header in the one form two
 // spellings of the same address share: lower case, without the default
 // port.
@@ -44,6 +51,10 @@ func (a *API) served(address string) string {
 		if got, err := agentproto.MoveTarget(origin); err == nil && got == want {
 			return want
 		}
+	}
+	// A name added for a move, once trusted (ADR-0055, ADR-0061).
+	if u, err := url.Parse(want); err == nil && a.alsoServed != nil && a.alsoServed(u.Hostname()) {
+		return want
 	}
 	return ""
 }

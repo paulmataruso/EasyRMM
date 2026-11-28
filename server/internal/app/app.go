@@ -27,8 +27,8 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
-	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
 	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
+	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
 	"github.com/paulmataruso/easyrmm/server/internal/assets"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auditfwd"
@@ -52,10 +52,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentfilesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentlogsapi"
-	"github.com/paulmataruso/easyrmm/server/internal/httpapi/apikeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentupdatesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/alertsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/apikeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/assetsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditfwdapi"
@@ -77,6 +77,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/namemoveapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
@@ -831,6 +832,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
+	moves, envPair := nameMoves(cfg, d, agentAddresses)
+	namemoveapi.New(moves, envPair, d.Sessions).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
 	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
@@ -871,7 +874,14 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves)
+	if d.TLSAdd != nil {
+		agentAPI.WithServedNames(d.TLSAdd.Trusted)
+	}
+	// MeshAgents follow MeshCentral's address when it changes (ADR-0061).
+	if cfg.Mesh.Enabled {
+		d.Agents.SetMeshServer(cfg.MeshPublicURL)
+	}
 	// Agents carry no browser session: their routes skip the session and
 	// CSRF layers and authenticate every request themselves.
 	agentHandler := httpapi.Chain(agentAPI.Handler(), httpapi.SecurityHeaders(!cfg.DevInsecureCookie, ""))

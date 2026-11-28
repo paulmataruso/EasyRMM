@@ -71,7 +71,11 @@ type API struct {
 	qa      QuickAssist
 	escrow  Escrow
 	trust   Trust
-	log     *slog.Logger
+	moves   Moves
+	// alsoServed says whether a host outside the configured origins is one
+	// agents are served on (WithServedNames).
+	alsoServed func(host string) bool
+	log        *slog.Logger
 
 	// Per-device limits on signed requests.
 	requests    *auth.KeyedLimiter
@@ -675,6 +679,11 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 		// Certificate chains to verify, and the answer to the last ask
 		// (ADR-0055); never a reason to fail the heartbeat.
 		out.Trust = a.trustHeartbeat(r, d, in)
+	}
+	if a.moves != nil && out.Uninstall == nil {
+		// Where this agent should be, when the deployment moved to a new name
+		// (ADR-0061); never a reason to fail the heartbeat.
+		out.Move = a.moveInstruction(r, d, in.Caps)
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil

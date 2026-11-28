@@ -203,6 +203,7 @@ floors=(
   "agent/move                              85"
   # The record of the names each server's .env gives it (ADR-0061); measured with the integration tests.
   "server/internal/serverenv               80"
+  "server/internal/namemoves               80"
   "agent/easypatch                         85"
   "agent/inventory                         90"
   "agent/metrics                           90"
