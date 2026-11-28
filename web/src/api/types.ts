@@ -92,6 +92,8 @@ export type Permission =
   | "compliance.approve"
   | "compliance.export"
   | "compliance.admin"
+  | "automation.view"
+  | "automation.manage"
   | "settings.manage";
 
 export type Role =

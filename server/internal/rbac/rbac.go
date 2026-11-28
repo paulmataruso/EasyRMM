@@ -121,6 +121,12 @@ const (
 	// saved RDP credential on a device they may open remote desktop on
 	// (ADR-0079). It is never a way to read one.
 	PermRDPCredentialsSave Permission = "device.rdp_credentials.save" //nolint:gosec // a permission name, not a credential
+
+	// PermAutomationView reads automation workflows and what they ran;
+	// PermAutomationManage builds, changes, enables, deletes and runs them
+	// (ADR-0093). Both are checked at the workflow's organization.
+	PermAutomationView   Permission = "automation.view"
+	PermAutomationManage Permission = "automation.manage"
 )
 
 // Quick Assist (ADR-0080), all at the organization. Permanent links, taking a
@@ -224,6 +230,7 @@ var AllPermissions = []Permission{
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
+	PermAutomationView, PermAutomationManage,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
@@ -289,6 +296,7 @@ type RoleDef struct {
 var viewPerms = []Permission{
 	PermOrgView, PermSiteView, PermDeviceView, PermScriptView, PermJobView,
 	PermSoftwareView, PermPatchView, PermMonitorView, PermAlertView, PermReportView, PermDocView,
+	PermAutomationView,
 }
 
 func union(sets ...[]Permission) []Permission {
@@ -336,7 +344,7 @@ var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserMa
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
 	PermComplianceExport,
 	PermQALinkPermanent, PermQATakeover, PermQAInstall,
-	PermNotificationManage})
+	PermNotificationManage, PermAutomationManage})
 
 // Roles is the catalog of built-in roles.
 var Roles = map[Role]RoleDef{

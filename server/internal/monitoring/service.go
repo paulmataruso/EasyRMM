@@ -53,7 +53,24 @@ type Service struct {
 	mesh MeshLink
 	// modGate guards the Windows module kinds (UseModules).
 	modGate ModuleGate
+	// onOpened is told of the alerts an evaluation opened, once it has
+	// committed (ADR-0093).
+	onOpened func(ctx context.Context, opened []OpenedAlert)
 }
+
+// OpenedAlert is an alert an evaluation just opened.
+type OpenedAlert struct {
+	ID             uuid.UUID
+	DeviceID       uuid.UUID
+	OrganizationID uuid.UUID
+	Kind           string
+	Severity       string
+	Name           string
+}
+
+// OnOpened registers f to hear of the alerts each evaluation opens, after
+// it commits. f must not block. Call it before Run.
+func (s *Service) OnOpened(f func(ctx context.Context, opened []OpenedAlert)) { s.onOpened = f }
 
 // MeshLink tells whether EasyRMM's connection to MeshCentral is up, and
 // when the current one opened.

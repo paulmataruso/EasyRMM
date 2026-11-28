@@ -33,6 +33,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auditfwd"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
@@ -60,6 +61,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditfwdapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/authapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
@@ -217,6 +219,10 @@ type Deps struct {
 	DefenderLog *defenderlog.Store
 	// Recovery repairs agents that stopped working (ADR-0069).
 	Recovery *recovery.Service
+	// Automation keeps workflows; AutomationEngine runs them when events
+	// happen (ADR-0093).
+	Automation       *automation.Service
+	AutomationEngine *automation.Engine
 	// Reports reads devices, software and alerts into tables (ADR-0029).
 	Reports *reports.Service
 	// ReportSched mails scheduled reports.
@@ -430,6 +436,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		d.Monitoring.FollowMesh(d.Mesh.Session)
 		d.Recovery.FollowMesh(d.Mesh.Session)
 	}
+	d.Automation = automation.New(db, auditLog)
+	d.AutomationEngine = automation.NewEngine(db, auditLog, automation.Deps{
+		Scripts: jobScripts{d.Jobs}, Mail: d.Mail, Alerts: alertQuieter{d.Monitoring},
+	}, log)
+	followAlerts(d.Monitoring, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)
@@ -840,6 +851,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	adapi.New(activedirectory.New(d.DB, d.Modules, d.Audit)).Register(mux)
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
+	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
 	softwareapi.New(d.Software).Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
@@ -1042,6 +1054,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.Posture.Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
+	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })
 	deps.Notify.SetHeld(hold.Held)

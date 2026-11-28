@@ -34,9 +34,11 @@ type Result struct {
 // condition cleared or no longer applies, or whose disk is gone.
 func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 	var r Result
+	var opened []OpenedAlert
 	now := s.now()
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		r = Result{}
+		opened = nil
 		var locked bool
 		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, int64(lockEvaluate)).Scan(&locked); err != nil {
 			return err
@@ -76,16 +78,28 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 			}
 		}
 		if len(opens.a) > 0 {
-			tag, err := tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity, value, last_value, opened_at)
+			rows, err := tx.Query(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity, value, last_value, opened_at)
 				SELECT p.id, x.device_id, p.name, p.kind, p.threshold, p.minutes, p.severity, x.value, x.value, $4
 				FROM unnest($1::uuid[], $2::uuid[], $3::float8[]) AS x(policy_id, device_id, value)
 				JOIN alert_policies p ON p.id = x.policy_id
-				ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING`,
+				ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING
+				RETURNING id, device_id, (SELECT organization_id FROM devices WHERE id = device_id), kind, severity, name`,
 				opens.a, opens.b, opens.v, now)
 			if err != nil {
 				return err
 			}
-			r.Opened = int(tag.RowsAffected())
+			for rows.Next() {
+				var o OpenedAlert
+				if err := rows.Scan(&o.ID, &o.DeviceID, &o.OrganizationID, &o.Kind, &o.Severity, &o.Name); err != nil {
+					rows.Close()
+					return err
+				}
+				opened = append(opened, o)
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			r.Opened = len(opened)
 		}
 		if len(updates.a) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE alerts a SET last_value = x.value
@@ -123,6 +137,9 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 		r.Resolved += resolved
 		return err
 	})
+	if err == nil && s.onOpened != nil && len(opened) > 0 {
+		s.onOpened(ctx, opened)
+	}
 	return r, err
 }
 
