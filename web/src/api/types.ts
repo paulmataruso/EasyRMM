@@ -1020,7 +1020,7 @@ export interface RemoteLaunch {
 
 // Audit forwarding (ADR-0023) ---------------------------------------------------------------------
 
-export type SyslogTransport = "tls" | "tcp" | "udp";
+export type SyslogTransport = "tls" | "tcp" | "udp" | "relp" | "relps";
 
 export interface AuditForwarding {
   configured: boolean;
