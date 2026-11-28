@@ -45,6 +45,7 @@ export type Permission =
   | "user.manage"
   | "audit.view"
   | "report.view"
+  | "report.manage"
   | "doc.view"
   | "doc.manage"
   | "log.view"
@@ -5485,4 +5486,50 @@ export interface PatchBulkOutcome {
   succeeded: number;
   failed: number;
   results: { id: string; ok: boolean; message?: string }[];
+}
+
+/** The filters a scheduled report runs with; the organization and site are the schedule's. */
+export interface ScheduledReportParams {
+  platform?: string;
+  q?: string;
+  days?: number;
+  offlineDays?: number;
+  diskPercent?: number;
+  severity?: string;
+  compliance?: string;
+  posture?: string;
+}
+
+/** A report mailed on a schedule; it runs with the permissions of the user who saved it. */
+export interface ScheduledReport {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string | null;
+  siteName: string;
+  name: string;
+  reportName: ReportName;
+  params: ScheduledReportParams;
+  schedule: TaskSchedule;
+  timezone: string;
+  recipients: string[];
+  format: "csv" | "html";
+  enabled: boolean;
+  createdByEmail: string;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: "" | "sent" | "failed";
+  lastDetail: string;
+}
+
+export interface ScheduledReportInput {
+  organizationId: string;
+  siteId: string | null;
+  name: string;
+  reportName: ReportName;
+  params: ScheduledReportParams;
+  schedule: TaskSchedule;
+  recipients: string[];
+  format: "csv" | "html";
+  enabled: boolean;
 }

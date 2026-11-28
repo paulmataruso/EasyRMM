@@ -60,6 +60,9 @@ const (
 	PermUserManage     Permission = "user.manage"
 	PermAuditView      Permission = "audit.view"
 	PermReportView     Permission = "report.view"
+	// PermReportManage saves, changes, runs and deletes scheduled reports,
+	// checked at the schedule's organization or site.
+	PermReportManage   Permission = "report.manage"
 	PermSettingsManage Permission = "settings.manage" // platform settings (platform-wide)
 	// PermDocView reads customer documentation: contact information,
 	// contacts, addresses, places and business hours (ADR-0066).
@@ -208,7 +211,7 @@ var AllPermissions = []Permission{
 	PermEventlogView, PermLogViewSensitive,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
-	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermSettingsManage,
+	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
 	PermDocView, PermDocManage, PermLogView,
 	PermDefenderView, PermDefenderManage, PermADView, PermADManage, PermADResetPassword, PermADViewSensitive, PermADHelpdesk,
 	PermDefenderViewSensitive, PermDefenderWeaken,
@@ -321,7 +324,7 @@ var technicianPerms = union(viewPerms, []Permission{
 
 var siteAdminPerms = union(technicianPerms, []Permission{
 	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
-	PermEnrollManage, PermUserView, PermAuditView,
+	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,

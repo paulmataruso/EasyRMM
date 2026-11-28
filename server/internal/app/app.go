@@ -115,6 +115,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/recovery"
 	"github.com/paulmataruso/easyrmm/server/internal/remote"
 	"github.com/paulmataruso/easyrmm/server/internal/reports"
+	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
 	"github.com/paulmataruso/easyrmm/server/internal/schedule"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
@@ -213,8 +214,10 @@ type Deps struct {
 	// Recovery repairs agents that stopped working (ADR-0069).
 	Recovery *recovery.Service
 	// Reports reads devices, software and alerts into tables (ADR-0029).
-	Reports  *reports.Service
-	AuditFwd *auditfwd.Service
+	Reports *reports.Service
+	// ReportSched mails scheduled reports.
+	ReportSched *reportsched.Scheduler
+	AuditFwd    *auditfwd.Service
 	// Mail is the mail server: .env's or the console's, its limits and
 	// account mail (ADR-0053).
 	Mail *mailserver.Service
@@ -422,6 +425,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		d.Recovery.FollowMesh(d.Mesh.Session)
 	}
 	d.Reports = reports.New(db, auditLog)
+	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
 	d.QuickAssist.SetPatchIssuer(d.EasyPatch)
@@ -829,7 +833,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	adapi.New(activedirectory.New(d.DB, d.Modules, d.Audit)).Register(mux)
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
-	reportsapi.New(d.Reports).Register(mux)
+	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
@@ -1022,6 +1026,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.JobKeys.Run(ctx) })
 	wg.Go(func() { deps.Jobs.Run(ctx) })
 	wg.Go(func() { deps.Schedule.Run(ctx) })
+	wg.Go(func() { deps.ReportSched.Run(ctx) })
 	wg.Go(func() { deps.Compliance.Run(ctx) })
 	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
 	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })

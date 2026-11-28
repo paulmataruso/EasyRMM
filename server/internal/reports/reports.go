@@ -314,6 +314,17 @@ func (s *Service) Export(ctx context.Context, c access.Caller, name string, q Qu
 	return rep, nil
 }
 
+// Validate checks that a report exists and that q, with its defaults filled
+// in, is a query the report accepts. It returns the permission the report's
+// rows need at their site besides report.view.
+func Validate(name string, q *Query) (rbac.Permission, error) {
+	def, ok := definitions[name]
+	if !ok {
+		return "", apperr.Invalid("reportName", "Choose a report.")
+	}
+	return def.perm, q.check()
+}
+
 // Shared SQL: the scope columns every report filters on.
 const (
 	// online is a device's state as the device list shows it (ADR-0014,
