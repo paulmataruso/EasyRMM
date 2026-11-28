@@ -963,9 +963,9 @@ export interface CertificateAuthority {
   certUrl: string;
 }
 
-/** An agent package the server hands out (ADR-0056): a DEB or RPM. */
+/** An agent package the server hands out (ADR-0056): a DEB, RPM or MSI. */
 export interface AgentPackage {
-  kind: "deb" | "rpm";
+  kind: "deb" | "rpm" | "msi";
   arch: string;
   file: string;
   size: number;

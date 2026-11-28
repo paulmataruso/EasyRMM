@@ -5,7 +5,7 @@ import type { EnrollmentToken, EnrollmentTokenInput } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
 import { group, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { addressLabel, archName, byArch, debInstallCommand, formatBytes, linuxInstallCommand, rpmInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
+import { addressLabel, archName, byArch, debInstallCommand, formatBytes, linuxInstallCommand, msiInstallCommand, rpmInstallCommand, windowsInstallCommand } from "./AddDevicesPage";
 
 describe("debInstallCommand", () => {
   it("reads the token at a prompt and installs the server's own package", () => {
@@ -399,4 +399,12 @@ describe("deployment helpers", () => {
     ]);
   });
 
+  it("builds the MSI install commands: download, then msiexec with the enrollment", () => {
+    expect(msiInstallCommand("https://rmm.example.com", "ert_x", "easyrmm-agent-1.2.3-x64.msi")).toBe(
+      [
+        "curl.exe -fsSLo easyrmm-agent-1.2.3-x64.msi https://rmm.example.com/api/agent/v1/download/easyrmm-agent-1.2.3-x64.msi",
+        "msiexec /i easyrmm-agent-1.2.3-x64.msi /qn SERVERURL=https://rmm.example.com TOKEN=ert_x",
+      ].join("\n"),
+    );
+  });
 });

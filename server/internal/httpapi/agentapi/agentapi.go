@@ -992,7 +992,7 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// downloadPackage serves an agent package (the RPM, ADR-0056) from the same
+// downloadPackage serves an agent package (the RPM or the MSI, ADR-0056) from the same
 // directory as the builds.
 func (a *API) downloadPackage(w http.ResponseWriter, r *http.Request, builds *agents.Builds, name string) error {
 	f, p, err := builds.OpenPackage(name)
@@ -1000,7 +1000,11 @@ func (a *API) downloadPackage(w http.ResponseWriter, r *http.Request, builds *ag
 		return httpapi.ErrNotFound
 	}
 	defer func() { _ = f.Close() }()
-	w.Header().Set("Content-Type", "application/x-rpm")
+	if p.Kind == "msi" {
+		w.Header().Set("Content-Type", "application/x-msi")
+	} else {
+		w.Header().Set("Content-Type", "application/x-rpm")
+	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+p.File+`"`)
 	w.Header().Set("X-Checksum-Sha256", p.SHA256)
 	http.ServeContent(w, r, "", time.Time{}, f)

@@ -74,6 +74,7 @@ var (
 	buildFile  = regexp.MustCompile(`^easyrmm-agent-(linux|windows)-(amd64|arm64|386|arm)(\.exe)?$`)
 	debFile    = regexp.MustCompile(`^easyrmm-agent_([0-9][0-9A-Za-z.+~]{0,62})_(amd64|arm64)\.deb$`)
 	rpmFile    = regexp.MustCompile(`^easyrmm-agent-([0-9][0-9A-Za-z.+_~]{0,63})-1\.(x86_64|aarch64)\.rpm$`)
+	msiFile    = regexp.MustCompile(`^easyrmm-agent-([0-9][0-9A-Za-z.+_~-]{0,63})-(x64|arm64)\.msi$`)
 	sha256Hex  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	versionStr = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}$`)
 )
@@ -102,6 +103,16 @@ func DebFile(name string) (version, arch string, ok bool) {
 // easyrmm-agent-<version>-1.<arch>.rpm, where arch is x86_64 or aarch64.
 func RpmFile(name string) (version, arch string, ok bool) {
 	m := rpmFile.FindStringSubmatch(name)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// MsiFile parses an MSI's file name, as the server serves it:
+// easyrmm-agent-<version>-<arch>.msi, where arch is x64 or arm64.
+func MsiFile(name string) (version, arch string, ok bool) {
+	m := msiFile.FindStringSubmatch(name)
 	if m == nil {
 		return "", "", false
 	}

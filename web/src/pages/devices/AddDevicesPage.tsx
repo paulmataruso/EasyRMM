@@ -546,6 +546,8 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
   const [chosen, setChosen] = useState<string | null>(null);
   const [platform, setPlatform] = useState<Platform>(initialPlatform);
   const address = addresses.find((a) => a.url === chosen) ?? current;
+  const downloads = useApi<AgentDownloads>("/agent-downloads", undefined, { staleTime: 60_000 });
+  const msiPackages = (downloads.data?.packages ?? []).filter((p) => p.kind === "msi");
   return (
     <div className="flex flex-col gap-4">
       <OneTimeNotice title="Keep this command to the people installing the agent.">{notice}</OneTimeNotice>
@@ -581,6 +583,28 @@ export function InstallSteps({ secret, serverUrl, notice, details, onDone, initi
               </p>
             )}
             <CodeBlock code={windowsInstallCommand(address.url, secret, address.keyPin)} />
+            {msiPackages.length > 0 && !address.pin && (
+              <div className="flex flex-col gap-2" aria-label="MSI install">
+                <p className="text-sm text-muted">
+                  Or install the <strong className="font-medium text-fg">MSI</strong>, for deployment tools (Windows 10/Server 2016 and later). Remove with{" "}
+                  <Mono>msiexec /x</Mono> or Settings, Apps.
+                </p>
+                {msiPackages.map((p) => (
+                  <div key={p.file} className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-muted">{p.arch}</span>
+                    <CodeBlock code={msiInstallCommand(address.url, secret, p.file)} />
+                  </div>
+                ))}
+                <ul className="list-disc pl-5 text-sm text-muted">
+                  <li>
+                    <strong className="font-medium text-fg">Intune</strong>: add the MSI as a line-of-business app with <Mono>SERVERURL=… TOKEN=…</Mono>.
+                  </li>
+                  <li>
+                    <strong className="font-medium text-fg">Group Policy</strong>: assign the MSI to computers and deliver <Mono>install.conf</Mono> with Group Policy Preferences.
+                  </li>
+                </ul>
+              </div>
+            )}
           </>
         ) : (
           <LinuxInstall address={address} secret={secret} />
@@ -627,6 +651,14 @@ export function rpmInstallCommand(serverUrl: string, version: string): string {
     `curl -fsSLo easyrmm-agent.rpm ${serverUrl}${AGENT_PATH}/download/${file}`,
     "sudo EASYRMM_SERVER=$EASYRMM_SERVER EASYRMM_TOKEN=$EASYRMM_TOKEN dnf install -y ./easyrmm-agent.rpm",
     "unset EASYRMM_TOKEN",
+  ].join("\n");
+}
+
+/** The msiexec line that installs the MSI with the enrollment (Windows Command Prompt or PowerShell, as administrator). */
+export function msiInstallCommand(serverUrl: string, secret: string, file: string): string {
+  return [
+    `curl.exe -fsSLo ${file} ${serverUrl}${AGENT_PATH}/download/${file}`,
+    `msiexec /i ${file} /qn SERVERURL=${serverUrl} TOKEN=${secret}`,
   ].join("\n");
 }
 

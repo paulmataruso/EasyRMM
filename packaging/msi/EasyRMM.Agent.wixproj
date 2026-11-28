@@ -1,0 +1,20 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    Builds the agent MSI (ADR-0056) from an already built agent. Windows only (WiX uses the Windows Installer API); the
+    script is scripts/release/build-msi.sh. WiX 5.0.2 is the version EasyPatch's MSI pins, so the repository has one
+    MSI toolchain.
+
+      dotnet build packaging/msi/EasyRMM.Agent.wixproj -c Release -p:ProductVersion=1.2.3 \
+        -p:AgentExe=<absolute path of easyrmm-agent.exe> -p:InstallerPlatform=x64
+  -->
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <OutputName>EasyRMMAgent</OutputName>
+    <InstallerPlatform Condition="'$(InstallerPlatform)' == ''">x64</InstallerPlatform>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.0.0</ProductVersion>
+    <DefineConstants>ProductVersion=$(ProductVersion);AgentExe=$(AgentExe)</DefineConstants>
+    <!-- An ICE error fails the build; ICE warnings are reported. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <SuppressValidation>false</SuppressValidation>
+  </PropertyGroup>
+</Project>

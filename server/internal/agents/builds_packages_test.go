@@ -24,6 +24,9 @@ func TestBuildsPackages(t *testing.T) {
 		"easyrmm-agent-1.2.3-1.aarch64.rpm":       "rpm-a",
 		"easyrmm-agent-1.2.3-1.i686.rpm":          "unsupported: ignored",
 		"other-1.2.3-1.x86_64.rpm":                "ignored",
+		"easyrmm-agent-1.2.3-x64.msi":             "msi-x",
+		"easyrmm-agent-1.2.3-rc.1-arm64.msi":      "msi-a",
+		"easyrmm-agent-1.2.3-x86.msi":             "unsupported: ignored",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -37,17 +40,19 @@ func TestBuildsPackages(t *testing.T) {
 		t.Errorf("builds = %+v: a package is no build", b.List())
 	}
 	pk := b.Packages()
-	// Expect 4 packages: 2 DEBs + 2 RPMs, sorted by file name.
-	if len(pk) != 4 {
-		t.Fatalf("packages = %+v, want 4", pk)
+	// Expect 6 packages: 2 DEBs + 2 RPMs + 2 MSIs, sorted by file name.
+	if len(pk) != 6 {
+		t.Fatalf("packages = %+v, want 6", pk)
 	}
-	var debs, rpms []Package
+	var debs, rpms, msis []Package
 	for _, p := range pk {
 		switch p.Kind {
 		case "deb":
 			debs = append(debs, p)
 		case "rpm":
 			rpms = append(rpms, p)
+		case "msi":
+			msis = append(msis, p)
 		}
 	}
 	if len(debs) != 2 || debs[0].Arch != "amd64" || debs[0].Version != "1.2.3~rc.1" {
@@ -55,6 +60,18 @@ func TestBuildsPackages(t *testing.T) {
 	}
 	if len(rpms) != 2 {
 		t.Fatalf("rpms = %+v", rpms)
+	}
+	if len(msis) != 2 {
+		t.Fatalf("msis = %+v, want 2", msis)
+	}
+	// MSI arch and version.
+	msiARM := msis[0]
+	msiX64 := msis[1]
+	if msiARM.Arch == "x64" {
+		msiARM, msiX64 = msiX64, msiARM
+	}
+	if msiARM.Arch != "arm64" || msiARM.Version != "1.2.3-rc.1" || msiX64.Arch != "x64" || msiX64.Version != "1.2.3" {
+		t.Errorf("msi packages = %+v %+v", msiARM, msiX64)
 	}
 	// RPM edge detection.
 	edgeRPM := rpms[0]
@@ -106,5 +123,8 @@ func TestBuildsPackages(t *testing.T) {
 	}
 	if _, _, ok := agentproto.RpmFile("easyrmm-agent-1.2.3-1.x86_64.rpm"); !ok {
 		t.Error("RpmFile did not parse an RPM name")
+	}
+	if _, _, ok := agentproto.MsiFile("easyrmm-agent-1.2.3-x64.msi"); !ok {
+		t.Error("MsiFile did not parse an MSI name")
 	}
 }

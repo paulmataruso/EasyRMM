@@ -38,10 +38,10 @@ type Build struct {
 	modTime time.Time
 }
 
-// Package is an agent package the server hands out (ADR-0056): a DEB or RPM,
-// which carries the release's Linux build for its architecture.
+// Package is an agent package the server hands out (ADR-0056): a DEB, RPM or
+// MSI, which carries the release's build for its architecture.
 type Package struct {
-	// Kind is "deb" or "rpm".
+	// Kind is "deb", "rpm" or "msi".
 	Kind string `json:"kind"`
 	// Arch is the package's architecture (amd64/arm64 for DEB, x86_64/aarch64 for RPM).
 	Arch string `json:"arch"`
@@ -152,6 +152,15 @@ func LoadBuilds(dir string) (*Builds, error) {
 				return nil, err
 			}
 			b.packages = append(b.packages, Package{Kind: "rpm", Arch: rpmArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: rpmVer, Edge: strings.Contains(rpmVer, "edge"), modTime: item.modTime})
+			continue
+		}
+		if msiVer, msiArch, ok := agentproto.MsiFile(e.Name()); ok {
+			item, err := b.describe(e.Name())
+			if err != nil {
+				_ = root.Close()
+				return nil, err
+			}
+			b.packages = append(b.packages, Package{Kind: "msi", Arch: msiArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: msiVer, Edge: strings.Contains(msiVer, "edge"), modTime: item.modTime})
 			continue
 		}
 		goos, goarch, ok := agentproto.BuildFile(e.Name())
