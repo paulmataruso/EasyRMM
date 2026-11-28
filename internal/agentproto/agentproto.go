@@ -311,6 +311,12 @@ type HeartbeatResponse struct {
 	// instruction log this server took, read only when Features lists
 	// FeatureInstructionLog.
 	InstructionAck uint64 `json:"instructionAck,omitempty"`
+	// Move tells the agent to move to another address (ADR-0061), only to an
+	// agent that announced CapMoveEasyRMM and only on an old address.
+	Move *SignedMove `json:"move,omitempty"`
+	// Nonce is the nonce of the request this answers. The client sets it; it
+	// is never on the wire.
+	Nonce string `json:"-"`
 }
 
 // MeshAgentInfo tells the agent about remote access.
@@ -324,6 +330,10 @@ type MeshAgentInfo struct {
 	// like every download), rewrites MeshAgent's settings and restarts it
 	// (ADR-0069).
 	SettingsSHA256 string `json:"settingsSha256,omitempty"`
+	// Server is MeshCentral's agent address, wss://name:port, what the
+	// server writes in every MeshAgent settings file (ADR-0061). An agent
+	// acts only when it is present, so a server without it changes nothing.
+	Server string `json:"server,omitempty"`
 }
 
 // MeshArch is MeshCentral's agent identifier for a platform, or 0 when it has

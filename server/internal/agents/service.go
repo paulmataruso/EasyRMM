@@ -91,6 +91,9 @@ type Service struct {
 	// dlog stores the Defender events an agent sends (ADR-0074); nil
 	// ignores them.
 	dlog DefenderLog
+	// meshServer is MeshCentral's agent address, wss://name:port/agent.ashx,
+	// named in heartbeat answers (SetMeshServer, ADR-0061); "" names none.
+	meshServer string
 }
 
 // RoleStore keeps the roles an agent reported (modules.Service). It runs in

@@ -270,9 +270,16 @@ func (c *Client) Heartbeat(ctx context.Context, req agentproto.HeartbeatRequest)
 		return nil, err
 	}
 	var out agentproto.HeartbeatResponse
-	if err := c.call(ctx, http.MethodPost, agentproto.PathHeartbeat, body, true, &out); err != nil {
+	resp, nonce, err := c.send(ctx, http.MethodPost, agentproto.PathHeartbeat, body, true)
+	if err != nil {
 		return &out, err
 	}
+	defer func() { _ = resp.Body.Close() }()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return &out, fmt.Errorf("reading the server's answer: %w", err)
+	}
+	// The nonce a move instruction in this answer is bound to (ADR-0061).
+	out.Nonce = nonce
 	c.level.Store(int32(max(min(out.Protocol, 1<<20), 1))) //nolint:gosec // bounded above
 	c.knownOnce.Do(func() { close(c.known) })
 	return &out, nil

@@ -39,11 +39,13 @@ const (
 	MoveSetServer = "set-server"
 	MoveInstall   = "install"
 	MoveFallback  = "fallback"
+	// MoveInstruction is a move the server told the agent to make.
+	MoveInstruction = "instruction"
 )
 
 // ValidMoveKind reports whether k is a way an agent changes address.
 func ValidMoveKind(k string) bool {
-	return k == MoveSetServer || k == MoveInstall || k == MoveFallback
+	return k == MoveSetServer || k == MoveInstall || k == MoveFallback || k == MoveInstruction
 }
 
 // AddressRequest is what an agent sends to PathAddress, at the address it

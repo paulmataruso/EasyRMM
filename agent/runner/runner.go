@@ -45,7 +45,27 @@ type MeshAgent interface {
 	// server; Reconfigure applies new ones and restarts MeshAgent.
 	AppliedSettings() string
 	Reconfigure(ctx context.Context, settings []byte) error
+	// MeshServer is the MeshServer line of the installed settings; Retarget
+	// replaces only that line with want after checking fresh, the signed
+	// settings, and restarts MeshAgent (ADR-0061).
+	MeshServer() string
+	Retarget(ctx context.Context, want string, fresh []byte) error
 }
+
+// MoveAgent follows the move instructions of heartbeat answers (agent/move,
+// ADR-0061).
+type MoveAgent interface {
+	// Caps is what the agent announces in its heartbeat.
+	Caps() []string
+	// Answered takes a heartbeat answer's instruction and the nonce of the
+	// request it answers; true means the agent switched address and must
+	// restart.
+	Answered(ctx context.Context, level int, nonce string, s *agentproto.SignedMove) bool
+}
+
+// MeshFollowEvery is the least time between two changes of MeshAgent's
+// address.
+const MeshFollowEvery = 10 * time.Minute
 
 // Updater is the agent's self-update (package update, ADR-0027).
 type Updater interface {
@@ -280,6 +300,9 @@ type Runner struct {
 	// Trust verifies certificate chains and widens the agent's trust when a
 	// signed instruction asks (ADR-0055); nil does neither.
 	Trust TrustAgent
+	// Move carries out the signed move instructions of heartbeat answers
+	// (ADR-0061); nil takes none and announces nothing.
+	Move MoveAgent
 	// Settings holds the signed settings the server sends (ADR-0058); nil
 	// takes none, and the agent follows the answer's interval as before.
 	Settings SettingsAgent
@@ -313,7 +336,9 @@ type Runner struct {
 	// meshErr is the last failure of installing MeshAgent, for its state.
 	meshErr string
 	meshMu  sync.Mutex
-	repair  repairs
+	// meshFollowAt is when MeshAgent's address was last changed.
+	meshFollowAt time.Time
+	repair       repairs
 	// settled: Settled has returned true.
 	settled bool
 	defend  defenderState
@@ -503,6 +528,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		req.Caps = append(req.Caps, r.Trust.Caps()...)
 		req.Trust = r.Trust.Report()
 	}
+	if r.Move != nil && r.Client.Level() >= 2 {
+		req.Caps = append(req.Caps, r.Move.Caps()...)
+	}
 	if r.JobKeys != nil && r.Client.Level() >= 2 {
 		// The keys the agent trusts, the authorities it loaded, a statement
 		// it refused and its instruction log, by the same rule: none in a
@@ -615,6 +643,10 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		// by a build that reached the server, so a rollback cannot lose it.
 		r.Trust.Answered(ctx, r.Client.Level(), resp.Trust)
 	}
+	if r.Move != nil && r.Move.Answered(ctx, r.Client.Level(), resp.Nonce, resp.Move) {
+		// The configuration names the new address; the agent restarts to read it.
+		return 0, ErrMoved
+	}
 	if r.Inventory != nil {
 		r.syncInventory(ctx, resp.InventoryHash)
 	}
@@ -629,6 +661,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 				} else {
 					r.Log.Info("MeshAgent joined its device group again after the device moved")
 				}
+			}
+			if want := resp.MeshAgent.Server; want != "" {
+				r.followMeshServer(ctx, want)
 			}
 		case !resp.MeshAgent.Available:
 			r.status.MeshAgent = "not available from the server"
@@ -818,6 +853,40 @@ func (r *Runner) applyMeshSettings(ctx context.Context, want string) error {
 		return errors.New("MeshAgent's settings are not the ones the server announced")
 	}
 	return r.Mesh.Reconfigure(ctx, settings)
+}
+
+// followMeshServer makes MeshAgent use MeshCentral's agent address, want, as
+// the heartbeat answer names it (ADR-0061). The answer is only a hint: what is
+// written comes from the signed settings download, which must name the same
+// address. At most once in MeshFollowEvery; a failure is logged and tried
+// again then.
+func (r *Runner) followMeshServer(ctx context.Context, want string) {
+	if r.Mesh.MeshServer() == want {
+		return
+	}
+	r.meshMu.Lock()
+	defer r.meshMu.Unlock()
+	if !r.meshFollowAt.IsZero() && time.Since(r.meshFollowAt) < MeshFollowEvery {
+		return
+	}
+	r.meshFollowAt = time.Now()
+	key := r.Keys()
+	if len(key) == 0 {
+		return
+	}
+	settings, signed, err := r.Client.MeshSettings(ctx)
+	if err == nil {
+		err = r.verifyDownload(signed, key)
+	}
+	if err == nil {
+		err = r.Mesh.Retarget(ctx, want, settings)
+	}
+	if err != nil {
+		r.Log.Warn("MeshAgent did not follow MeshCentral's new address", "address", want, "error", err)
+		r.status.MeshAgent = "address change failed: " + err.Error()
+		return
+	}
+	r.Log.Info("MeshAgent follows MeshCentral's new address", "address", want)
 }
 
 // verifyDownload checks the server's signature on a download with the keys

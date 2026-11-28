@@ -190,7 +190,7 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 	return &agentproto.HeartbeatResponse{
 		Protocol:         agentproto.Protocol,
 		HeartbeatSeconds: interval,
-		MeshAgent:        agentproto.MeshAgentInfo{Available: available, SettingsSHA256: s.pendingSettings(ctx, d, f, available)},
+		MeshAgent:        s.meshInfo(ctx, d, f, available),
 		JobKey:           encodedOrEmpty(jobKey),
 		JobKeyGeneration: jobKey.Generation,
 		Features:         s.keyFeatures(),
@@ -290,6 +290,17 @@ func (s *Service) movingFrom(ctx context.Context, tx pgx.Tx, d *Device, site uui
 		return false
 	}
 	return from != nil && *from == site
+}
+
+// meshInfo is what the answer says of remote access: whether it is available,
+// the settings pending after a move between sites, and MeshCentral's agent
+// address, which MeshAgents follow when it changes (ADR-0061).
+func (s *Service) meshInfo(ctx context.Context, d *Device, f facts, available bool) agentproto.MeshAgentInfo {
+	info := agentproto.MeshAgentInfo{Available: available, SettingsSHA256: s.pendingSettings(ctx, d, f, available)}
+	if available {
+		info.Server = s.meshServer
+	}
+	return info
 }
 
 // pendingSettings is the hash of the MeshAgent settings an agent must apply

@@ -1,0 +1,366 @@
+// Package namemoves records moves of the deployment from one name pair to
+// another and says where each agent should be (ADR-0061, slice 4).
+//
+// A move changes which pair is the primary; agents on any other pair the
+// deployment has used are offered a signed instruction to move to it as they
+// check in (agents.Service.MoveInstruction), and each decides by its own
+// address check. Starting or reversing a move is serialized against the
+// updater's rollback: inside the move's advisory lock the hold file must not
+// exist.
+package namemoves
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/updater"
+)
+
+// Errors a caller maps to answers.
+var (
+	ErrInvalid   = errors.New("namemoves: not an https address such as https://rmm.example.com")
+	ErrSame      = errors.New("namemoves: that is the name agents already use")
+	ErrNotServed = errors.New("namemoves: this server does not serve agents on that address yet")
+	ErrHeld      = errors.New("namemoves: the server is held for an upgrade or rollback; try again when it ends")
+	ErrNothing   = errors.New("namemoves: there is no move to move back")
+)
+
+// moveLock is the advisory lock steps of a move and a rollback's check share.
+const moveLock = int64(0x6e61_6d65_6d76) // "namemv"
+
+// Pair is a console name and its MeshCentral name, as origins. Mesh is empty
+// without remote access.
+type Pair struct {
+	Console string `json:"console"`
+	Mesh    string `json:"mesh,omitempty"`
+}
+
+// Move is one row.
+type Move struct {
+	ID         uuid.UUID  `json:"id"`
+	Generation int64      `json:"generation"`
+	From       Pair       `json:"from"`
+	To         Pair       `json:"to"`
+	StartedAt  time.Time  `json:"startedAt"`
+	StartedBy  *uuid.UUID `json:"startedBy,omitempty"`
+	Via        string     `json:"via"`
+	MovedBack  *time.Time `json:"movedBackAt,omitempty"`
+}
+
+// Deps is what the service needs.
+type Deps struct {
+	DB    *database.DB
+	Audit *audit.Logger
+	// HoldDir is the updater's status directory, whose hold file a step
+	// checks inside the lock; empty checks nothing.
+	HoldDir string
+	// Served says whether this server serves agents on the origin (a name it
+	// holds a certificate for): a move to anything else is refused.
+	Served func(origin string) bool
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+}
+
+// Service reads and writes moves.
+type Service struct {
+	d Deps
+
+	mu     sync.Mutex
+	loaded time.Time
+	rows   []Move
+}
+
+// New returns a Service.
+func New(d Deps) *Service { return &Service{d: d} }
+
+func (s *Service) now() time.Time {
+	if s.d.Now != nil {
+		return s.d.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// cacheFor bounds how stale a heartbeat's view of the moves may be.
+const cacheFor = 5 * time.Second
+
+// List returns every move, oldest first.
+func (s *Service) List(ctx context.Context) ([]Move, error) {
+	var out []Move
+	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) {
+		out, err = list(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
+func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
+	rows, err := tx.Query(ctx, `SELECT id, generation, from_console, coalesce(from_mesh, ''), to_console, coalesce(to_mesh, ''),
+		started_at, started_by, started_via, moved_back_at FROM name_moves ORDER BY started_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Move
+	for rows.Next() {
+		var m Move
+		if err := rows.Scan(&m.ID, &m.Generation, &m.From.Console, &m.From.Mesh, &m.To.Console, &m.To.Mesh,
+			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// snapshot is the moves as of a few seconds ago.
+func (s *Service) snapshot(ctx context.Context) ([]Move, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.loaded.IsZero() && s.now().Sub(s.loaded) < cacheFor {
+		return s.rows, nil
+	}
+	rows, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.rows, s.loaded = rows, s.now()
+	return rows, nil
+}
+
+func (s *Service) forget() {
+	s.mu.Lock()
+	s.loaded = time.Time{}
+	s.mu.Unlock()
+}
+
+// Primary returns the pair agents are to use: the target of the last move not
+// moved back, else the pair the earliest move left. ok is false while there
+// has been no move; the caller then uses the pair .env names.
+func Primary(moves []Move) (Pair, bool) {
+	for i := len(moves) - 1; i >= 0; i-- {
+		if moves[i].MovedBack == nil {
+			return moves[i].To, true
+		}
+	}
+	if len(moves) > 0 {
+		return moves[0].From, true
+	}
+	return Pair{}, false
+}
+
+// Generation is the largest move generation, 0 with no move.
+func Generation(moves []Move) int64 {
+	var g int64
+	for _, m := range moves {
+		g = max(g, m.Generation)
+	}
+	return g
+}
+
+// Target says where an agent that reached the server on origin should be: the
+// primary console, and the time of the last change of it, which orders the
+// instruction. ok is false when the agent is where it should be, when
+// origin was never part of a move, or when there has been no move.
+func Target(moves []Move, origin string) (to string, issuedAt time.Time, ok bool) {
+	p, any := Primary(moves)
+	if !any || origin == p.Console {
+		return "", time.Time{}, false
+	}
+	old := false
+	for _, m := range moves {
+		if m.From.Console == origin || m.To.Console == origin {
+			old = true
+		}
+		if m.StartedAt.After(issuedAt) {
+			issuedAt = m.StartedAt
+		}
+		if m.MovedBack != nil && m.MovedBack.After(issuedAt) {
+			issuedAt = m.MovedBack.UTC()
+		}
+	}
+	if !old {
+		return "", time.Time{}, false
+	}
+	return p.Console, issuedAt.UTC(), true
+}
+
+// TargetFor is Target over the cached moves, for a heartbeat.
+func (s *Service) TargetFor(ctx context.Context, origin string) (string, time.Time, bool, error) {
+	moves, err := s.snapshot(ctx)
+	if err != nil {
+		return "", time.Time{}, false, err
+	}
+	to, at, ok := Target(moves, origin)
+	return to, at, ok, nil
+}
+
+// Status returns the moves and the primary pair (the one .env names when
+// there has been no move, which the caller gives as env).
+func (s *Service) Status(ctx context.Context, env Pair) (moves []Move, primary Pair, err error) {
+	moves, err = s.List(ctx)
+	if err != nil {
+		return nil, Pair{}, err
+	}
+	if p, ok := Primary(moves); ok {
+		return moves, p, nil
+	}
+	return moves, env, nil
+}
+
+// Origin returns s as an origin the agents move to, or ErrInvalid.
+func Origin(s string) (string, error) {
+	o, err := agentproto.MoveTarget(s)
+	if err != nil {
+		return "", ErrInvalid
+	}
+	return o, nil
+}
+
+// nextGeneration is the larger of the time in milliseconds and the last
+// generation plus one, so that it never goes backwards, even across a restore.
+func nextGeneration(last int64, now time.Time) int64 {
+	return max(now.UnixMilli(), last+1)
+}
+
+func (s *Service) held() bool {
+	if s.d.HoldDir == "" {
+		return false
+	}
+	// The file itself, not the flag the server refreshes every second.
+	_, err := os.Stat(filepath.Join(s.d.HoldDir, updater.HoldFile))
+	return err == nil || !errors.Is(err, os.ErrNotExist)
+}
+
+// Start moves agents to the pair to, from the primary pair (env when there has
+// been no move). The new console name must be one this server serves agents
+// on. via is "console" or "host".
+func (s *Service) Start(ctx context.Context, actor audit.Actor, env, to Pair, via string) (Move, error) {
+	console, err := Origin(to.Console)
+	if err != nil {
+		return Move{}, err
+	}
+	mesh := ""
+	if to.Mesh != "" {
+		if mesh, err = Origin(to.Mesh); err != nil {
+			return Move{}, err
+		}
+	}
+	if s.d.Served != nil && !s.d.Served(console) {
+		return Move{}, ErrNotServed
+	}
+	var m Move
+	err = s.d.DB.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, moveLock); err != nil {
+			return err
+		}
+		if s.held() {
+			return ErrHeld
+		}
+		moves, err := list(ctx, tx)
+		if err != nil {
+			return err
+		}
+		from := env
+		if p, ok := Primary(moves); ok {
+			from = p
+		}
+		if from.Console == console {
+			return ErrSame
+		}
+		m = Move{ID: uuid.New(), Generation: nextGeneration(Generation(moves), s.now()),
+			From: from, To: Pair{Console: console, Mesh: mesh}, StartedAt: s.now(), Via: via}
+		if actor.Type == audit.ActorUser {
+			id := actor.ID
+			m.StartedBy = &id
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO name_moves (id, generation, from_console, from_mesh, to_console, to_mesh, started_by, started_via, started_at)
+			VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), $7, $8, $9)`,
+			m.ID, m.Generation, m.From.Console, m.From.Mesh, m.To.Console, m.To.Mesh, m.StartedBy, m.Via, m.StartedAt); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, actor, "names.move_started", m)
+	})
+	if err == nil {
+		s.forget()
+	}
+	return m, err
+}
+
+// Back moves agents back to the pair the last move not moved back left. The
+// old pair is still trusted and served: nothing is undone at providers.
+func (s *Service) Back(ctx context.Context, actor audit.Actor) (Move, error) {
+	var m Move
+	err := s.d.DB.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, moveLock); err != nil {
+			return err
+		}
+		if s.held() {
+			return ErrHeld
+		}
+		moves, err := list(ctx, tx)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i := len(moves) - 1; i >= 0; i-- {
+			if moves[i].MovedBack == nil {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return ErrNothing
+		}
+		m = moves[idx]
+		// A move back changes the primary, so it takes a new generation.
+		gen := nextGeneration(Generation(moves), s.now())
+		at := s.now()
+		if at.Before(m.StartedAt) {
+			at = m.StartedAt
+		}
+		m.MovedBack = &at
+		var by *uuid.UUID
+		if actor.Type == audit.ActorUser {
+			id := actor.ID
+			by = &id
+		}
+		// The row takes the new generation, so that the newest change of the
+		// primary is always the largest value.
+		if _, err := tx.Exec(ctx, `UPDATE name_moves SET moved_back_at = $2, moved_back_by = $3, generation = $4 WHERE id = $1`,
+			m.ID, at, by, gen); err != nil {
+			return err
+		}
+		m.Generation = gen
+		return s.record(ctx, tx, actor, "names.move_back", m)
+	})
+	if err == nil {
+		s.forget()
+	}
+	return m, err
+}
+
+func (s *Service) record(ctx context.Context, tx pgx.Tx, actor audit.Actor, action string, m Move) error {
+	if s.d.Audit == nil {
+		return nil
+	}
+	return s.d.Audit.Write(ctx, tx, audit.Event{Actor: actor, Action: action, Outcome: audit.Success,
+		TargetType: "name_move", TargetID: m.ID.String(),
+		Details: map[string]any{"from": m.From.Console, "to": m.To.Console, "generation": m.Generation}})
+}
+
+// Describe is a move in a sentence, for logs.
+func (m Move) Describe() string {
+	return fmt.Sprintf("%s to %s", strings.TrimPrefix(m.From.Console, "https://"), strings.TrimPrefix(m.To.Console, "https://"))
+}

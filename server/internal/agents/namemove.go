@@ -1,0 +1,65 @@
+package agents
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+)
+
+// Telling agents about a new name (ADR-0061, slices 3 and 4).
+
+// SetMeshServer names MeshCentral's agent address in every heartbeat answer
+// to a device with remote access, so that MeshAgents follow a change of it.
+// meshURL is MeshCentral's public URL; nil names nothing.
+func (s *Service) SetMeshServer(meshURL *url.URL) {
+	if meshURL == nil || meshURL.Hostname() == "" {
+		s.meshServer = ""
+		return
+	}
+	port := meshURL.Port()
+	if port == "" {
+		port = "443"
+	}
+	// What MeshCentral writes in every settings file it serves.
+	s.meshServer = "wss://" + net.JoinHostPort(meshURL.Hostname(), port) + "/agent.ashx"
+}
+
+// MoveInstruction signs the instruction that moves the device's agent from
+// the address it reached the server on to the address to, bound to the nonce
+// of the heartbeat request it answers, with the job key the device trusts
+// (ADR-0057), and recorded as issued in the transaction that signs. Its ID
+// is the same for the same move of the same device, so that an agent that
+// failed it waits an hour before trying it again.
+func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, nonce, from, to string, issuedAt time.Time) (*agentproto.SignedMove, error) {
+	if s.keys == nil {
+		return nil, ErrNoKey
+	}
+	sum := sha256.Sum256([]byte(from + "\n" + to))
+	id := strconv.FormatInt(issuedAt.UnixMilli(), 36) + "-" + hex.EncodeToString(sum[:6])
+	var out agentproto.SignedMove
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		key, _, err := s.keys.Issue(ctx, tx, device, agentproto.InstructionMove, id)
+		if err != nil {
+			return err
+		}
+		out, err = agentproto.SignMove(key, agentproto.MovePayload{
+			V: agentproto.MovePayloadVersion, ID: id, DeviceID: device.String(), Agent: agentproto.MoveAgentEasyRMM,
+			From: from, To: to, Nonce: nonce, IssuedAt: issuedAt,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
