@@ -66,6 +66,30 @@ func TestMaxACSBytesIs1MB(t *testing.T) {
 	}
 }
 
+func TestStartBadPathID(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/auth/sso/not-uuid/start", nil)
+	r.SetPathValue("id", "not-uuid")
+	w := httptest.NewRecorder()
+	a.start(w, r)
+	loc := w.Header().Get("Location")
+	if loc != "/login?sso_error=unavailable" {
+		t.Errorf("start bad id: %s", loc)
+	}
+}
+
+func TestSAMLStartBadPathID(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/auth/saml/not-uuid/start", nil)
+	r.SetPathValue("id", "not-uuid")
+	w := httptest.NewRecorder()
+	a.samlStart(w, r)
+	loc := w.Header().Get("Location")
+	if loc != "/login?sso_error=unavailable" {
+		t.Errorf("saml start bad id: %s", loc)
+	}
+}
+
 func TestToLoginWithMultipleParams(t *testing.T) {
 	r := httptest.NewRequest("GET", "/callback", nil)
 	w := httptest.NewRecorder()

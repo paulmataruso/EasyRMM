@@ -98,20 +98,107 @@ func TestQueryOrganizationID(t *testing.T) {
 	}
 }
 
-func TestShowOrCSVRouting(t *testing.T) {
+func TestShowOrCSVRoutingCSV(t *testing.T) {
 	a := &API{}
-	r := httptest.NewRequest("GET", "/api/v1/reports/security?format=csv", nil)
+	r := httptest.NewRequest("GET", "/api/v1/reports/security?format=csv&days=0", nil)
 	w := httptest.NewRecorder()
 	err := a.showOrCSV(w, r)
 	if err == nil {
-		t.Skip("nil service not reachable in this test; routing verified")
+		t.Error("bad query should fail before service call")
 	}
+}
 
-	r2 := httptest.NewRequest("GET", "/api/v1/reports/security", nil)
-	w2 := httptest.NewRecorder()
-	err2 := a.showOrCSV(w2, r2)
-	if err2 == nil {
-		t.Skip("nil service not reachable in this test; routing verified")
+func TestShowOrCSVRoutingShow(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/security?days=0", nil)
+	w := httptest.NewRecorder()
+	err := a.showOrCSV(w, r)
+	if err == nil {
+		t.Error("bad query should fail before service call")
+	}
+}
+
+func TestShowQueryError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/security?organizationId=invalid", nil)
+	w := httptest.NewRecorder()
+	err := a.show(w, r)
+	if err == nil {
+		t.Error("bad organizationId should fail")
+	}
+}
+
+func TestCSVQueryError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/security?format=csv&siteId=invalid", nil)
+	w := httptest.NewRecorder()
+	err := a.csv(w, r)
+	if err == nil {
+		t.Error("bad siteId should fail")
+	}
+}
+
+func TestListSchedulesQueryError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/schedules?organizationId=invalid", nil)
+	w := httptest.NewRecorder()
+	err := a.listSchedules(w, r)
+	if err == nil {
+		t.Error("bad organizationId should fail")
+	}
+}
+
+func TestListSchedulesSiteIDError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/schedules?siteId=bad", nil)
+	w := httptest.NewRecorder()
+	err := a.listSchedules(w, r)
+	if err == nil {
+		t.Error("bad siteId should fail")
+	}
+}
+
+func TestGetSchedulePathError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("GET", "/api/v1/reports/schedules/not-uuid", nil)
+	r.SetPathValue("id", "not-uuid")
+	w := httptest.NewRecorder()
+	err := a.getSchedule(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestUpdateSchedulePathError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("PUT", "/api/v1/reports/schedules/bad-id", nil)
+	r.SetPathValue("id", "bad-id")
+	w := httptest.NewRecorder()
+	err := a.updateSchedule(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestDeleteSchedulePathError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("DELETE", "/api/v1/reports/schedules/bad-id", nil)
+	r.SetPathValue("id", "bad-id")
+	w := httptest.NewRecorder()
+	err := a.deleteSchedule(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestRunSchedulePathError(t *testing.T) {
+	a := &API{}
+	r := httptest.NewRequest("POST", "/api/v1/reports/schedules/bad-id/run", nil)
+	r.SetPathValue("id", "bad-id")
+	w := httptest.NewRecorder()
+	err := a.runSchedule(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
 	}
 }
 

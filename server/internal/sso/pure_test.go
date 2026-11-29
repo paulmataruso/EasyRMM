@@ -219,6 +219,45 @@ func TestSAMLRoles(t *testing.T) {
 	}
 }
 
+func TestParseIDPMetadataBad(t *testing.T) {
+	if _, err := ParseIDPMetadata([]byte("not xml")); err == nil {
+		t.Error("bad XML should fail")
+	}
+	if _, err := ParseIDPMetadata([]byte(`<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="x"></EntityDescriptor>`)); err == nil {
+		t.Error("no IDP descriptor should fail")
+	}
+}
+
+func TestHttpsProblemVariants(t *testing.T) {
+	if p := httpsProblem("http://insecure.example.com"); p == "" {
+		t.Error("http should fail")
+	}
+	if p := httpsProblem("https://valid.example.com/metadata"); p != "" {
+		t.Errorf("valid https = %q", p)
+	}
+	if p := httpsProblem(""); p == "" {
+		t.Error("empty should fail")
+	}
+}
+
+func TestIssuerProblemLoopback(t *testing.T) {
+	if p := issuerProblem("http://localhost:8080/dex"); p != "" {
+		t.Errorf("localhost = %q", p)
+	}
+	if p := issuerProblem("http://[::1]:8080/dex"); p != "" {
+		t.Errorf("ipv6 loopback = %q", p)
+	}
+}
+
+func TestNormalizeDomainEdgeCases(t *testing.T) {
+	if _, ok := normalizeDomain("a-b.example.com"); !ok {
+		t.Error("hyphen should be valid")
+	}
+	if _, ok := normalizeDomain("123.456"); !ok {
+		t.Error("numeric should be valid")
+	}
+}
+
 func TestExtractIdentityEdgeCases(t *testing.T) {
 	long := make([]byte, 256)
 	for i := range long {

@@ -62,6 +62,79 @@ func TestSearchRejectsBadOrgID(t *testing.T) {
 	}
 }
 
+func TestDeviceBadPathID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/devices/bad/inventory", nil)
+	r.SetPathValue("id", "bad")
+	w := httptest.NewRecorder()
+	err := a.device(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestDeviceSoftwareBadPathID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/devices/bad/software", nil)
+	r.SetPathValue("id", "bad")
+	w := httptest.NewRecorder()
+	err := a.deviceSoftware(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestHistoryBadPathID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/devices/bad/metrics", nil)
+	r.SetPathValue("id", "bad")
+	w := httptest.NewRecorder()
+	err := a.history(w, r)
+	if err == nil {
+		t.Error("bad id should fail")
+	}
+}
+
+func TestSearchBadSiteID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/software?siteId=bad", nil)
+	w := httptest.NewRecorder()
+	err := a.search(w, r)
+	if err == nil {
+		t.Error("bad siteId should fail")
+	}
+}
+
+func TestSearchBadGroupID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/software?groupId=bad", nil)
+	w := httptest.NewRecorder()
+	err := a.search(w, r)
+	if err == nil {
+		t.Error("bad groupId should fail")
+	}
+}
+
+func TestSoftwareDevicesRejectsBadOrgID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/software/devices?organizationId=bad", nil)
+	w := httptest.NewRecorder()
+	err := a.softwareDevices(w, r)
+	if err == nil {
+		t.Error("bad organizationId should fail")
+	}
+}
+
+func TestSoftwareDevicesRejectsBadSiteID(t *testing.T) {
+	a := New(nil)
+	r := httptest.NewRequest("GET", "/api/v1/software/devices?siteId=bad", nil)
+	w := httptest.NewRecorder()
+	err := a.softwareDevices(w, r)
+	if err == nil {
+		t.Error("bad siteId should fail")
+	}
+}
+
 func TestSoftwareDevicesRejectsBadGroupID(t *testing.T) {
 	a := New(nil)
 	r := httptest.NewRequest("GET", "/api/v1/software/devices?groupId=bad", nil)
