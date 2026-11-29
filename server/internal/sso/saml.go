@@ -230,10 +230,10 @@ func (s *Service) FetchIDPMetadata(ctx context.Context, rawURL string) (*IDPMeta
 func ParseIDPMetadata(data []byte) (*IDPMetadata, error) {
 	ed, err := samlsp.ParseMetadata(data)
 	if err != nil {
-		return nil, errors.New("That is not SAML metadata: " + err.Error())
+		return nil, fmt.Errorf("not valid SAML metadata: %w", err)
 	}
 	if len(ed.IDPSSODescriptors) == 0 {
-		return nil, errors.New("The metadata describes no identity provider.")
+		return nil, errors.New("the metadata describes no identity provider")
 	}
 	d := ed.IDPSSODescriptors[0]
 	out := &IDPMetadata{EntityID: ed.EntityID}
@@ -250,7 +250,7 @@ func ParseIDPMetadata(data []byte) (*IDPMetadata, error) {
 		}
 	}
 	if out.SSOURL == "" {
-		return nil, errors.New("The metadata has no single sign-on URL.")
+		return nil, errors.New("the metadata has no single sign-on URL")
 	}
 	var certs []string
 	for _, k := range d.KeyDescriptors {
@@ -265,7 +265,7 @@ func ParseIDPMetadata(data []byte) (*IDPMetadata, error) {
 		}
 	}
 	if len(certs) == 0 {
-		return nil, errors.New("The metadata has no signing certificate.")
+		return nil, errors.New("the metadata has no signing certificate")
 	}
 	out.Certificate = strings.Join(certs, "")
 	return out, nil
@@ -285,12 +285,12 @@ func httpsProblem(raw string) string {
 func normalizeCertificates(in string) (string, []*x509.Certificate, error) {
 	in = strings.TrimSpace(in)
 	if in == "" {
-		return "", nil, errors.New("Paste the identity provider's signing certificate.")
+		return "", nil, errors.New("a signing certificate is required")
 	}
 	if !strings.Contains(in, "-----BEGIN") {
 		der, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(in), ""))
 		if err != nil {
-			return "", nil, errors.New("That is not a certificate. Paste it as PEM (-----BEGIN CERTIFICATE-----) or base64.")
+			return "", nil, errors.New("not a certificate: provide PEM (-----BEGIN CERTIFICATE-----) or base64")
 		}
 		in = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
@@ -304,20 +304,20 @@ func normalizeCertificates(in string) (string, []*x509.Certificate, error) {
 			break
 		}
 		if b.Type != "CERTIFICATE" {
-			return "", nil, errors.New("Only certificates belong here, not keys.")
+			return "", nil, errors.New("only certificates belong here, not keys")
 		}
 		c, err := x509.ParseCertificate(b.Bytes)
 		if err != nil {
-			return "", nil, errors.New("That is not a valid certificate: " + err.Error())
+			return "", nil, fmt.Errorf("not a valid certificate: %w", err)
 		}
 		certs = append(certs, c)
 		out.Write(pem.EncodeToMemory(b))
 	}
 	if len(certs) == 0 {
-		return "", nil, errors.New("No certificate found. Paste it as PEM (-----BEGIN CERTIFICATE-----) or base64.")
+		return "", nil, errors.New("no certificate found: provide PEM (-----BEGIN CERTIFICATE-----) or base64")
 	}
 	if len(certs) > 5 {
-		return "", nil, errors.New("Paste at most 5 certificates.")
+		return "", nil, errors.New("at most 5 certificates allowed")
 	}
 	return out.String(), certs, nil
 }
