@@ -13,7 +13,7 @@ $script:WmcCommonParams = @('Verbose', 'Debug', 'ErrorAction', 'WarningAction', 
     'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'WhatIf', 'Confirm')
 # Parameters a provider adds to a cmdlet while it runs (the file system's), which Get-Command cannot always list.
 $script:WmcDynamic = @{
-    'Get-ChildItem' = @('Directory', 'File', 'Attributes', 'Hidden', 'ReadOnly', 'System', 'FollowSymlink')
+    'Get-ChildItem' = @('Directory', 'File', 'Attributes', 'Hidden', 'ReadOnly', 'System', 'FollowSymlink', 'SSLServerAuthentication', 'DnsName', 'Eku', 'ExpiringInDays')
     'Get-Content'   = @('Delimiter', 'Wait', 'Stream')
     'Set-Content'   = @('Stream')
     'Add-Content'   = @('Stream')

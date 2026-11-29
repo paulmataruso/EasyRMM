@@ -23,7 +23,7 @@ try {
     $backupDir = [int]$p.backupDirectory
     $applied = [ordered]@{}
 
-    Set-ItemProperty -Path $regPath -Name 'BackupDirectory' -Value $backupDir -Type DWord
+    New-ItemProperty -Path $regPath -Name 'BackupDirectory' -Value $backupDir -PropertyType DWord -Force | Out-Null
     $applied['BackupDirectory'] = $backupDir
 
     $dwords = @{
@@ -38,7 +38,7 @@ try {
     foreach ($param in $dwords.GetEnumerator()) {
         if ($null -ne $p.PSObject.Properties[$param.Key]) {
             $val = [int]$p.($param.Key)
-            Set-ItemProperty -Path $regPath -Name $param.Value -Value $val -Type DWord
+            New-ItemProperty -Path $regPath -Name $param.Value -Value $val -PropertyType DWord -Force | Out-Null
             $applied[$param.Value] = $val
         }
     }
@@ -50,7 +50,7 @@ try {
     foreach ($param in $strings.GetEnumerator()) {
         if ($null -ne $p.PSObject.Properties[$param.Key]) {
             $val = [string]$p.($param.Key)
-            Set-ItemProperty -Path $regPath -Name $param.Value -Value $val -Type String
+            New-ItemProperty -Path $regPath -Name $param.Value -Value $val -PropertyType String -Force | Out-Null
             $applied[$param.Value] = $val
         }
     }

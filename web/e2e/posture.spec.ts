@@ -131,7 +131,7 @@ test("the Devices column and filter, and the Security report with its CSV, read 
   await expect(table.getByRole("row", { name: new RegExp(name) })).toContainText("Does not meet its security policy");
   await expect(table.getByRole("row", { name: new RegExp(name) })).toContainText("Firewall: does not meet");
   await wordsNeverUsed(page);
-  const csv = await page.request.get(`/api/v1/reports/security/csv?q=${encodeURIComponent(name)}`);
+  const csv = await page.request.get(`/api/v1/reports/security?format=csv&q=${encodeURIComponent(name)}`);
   expect(csv.status()).toBe(200);
   const text = await csv.text();
   expect(text).toContain("Security policy");
