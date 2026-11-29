@@ -82,7 +82,7 @@ test("a device that cannot verify the certificate is offered a reinstall, and it
   const section = page.getByRole("region", { name: "Reinstall through a remote session" });
   await expect(section).toContainText("Update the computer's root certificates, or reinstall with --ca-file.");
   await section.getByRole("button", { name: "Create install command" }).click();
-  await expect(section.locator("pre", { hasText: "EASYRMM_TOKEN" })).toBeVisible();
+  await expect(section.locator("pre").filter({ hasText: "EASYRMM_TOKEN" }).first()).toBeVisible();
   const tokens = (await (await page.request.get("/api/v1/enrollment-tokens")).json()) as { items: { name: string; maxUses: number | null; status: string }[] };
   const made = tokens.items.find((t) => t.name === `Reinstall ${name}`);
   expect(made).toMatchObject({ maxUses: 1, status: "active" });

@@ -43,14 +43,14 @@ func TestMapQA(t *testing.T) {
 }
 
 func TestMapError(t *testing.T) {
-	if mapError(agents.ErrTokenInvalid) != errTokenInvalid {
+	if !errors.Is(mapError(agents.ErrTokenInvalid), errTokenInvalid) {
 		t.Error("ErrTokenInvalid")
 	}
-	if mapError(agents.ErrClockSkew) != errClockSkew {
+	if !errors.Is(mapError(agents.ErrClockSkew), errClockSkew) {
 		t.Error("ErrClockSkew")
 	}
 	other := errors.New("other")
-	if mapError(other) != other {
+	if !errors.Is(mapError(other), other) {
 		t.Error("passthrough")
 	}
 }
@@ -101,7 +101,7 @@ func TestEOFReader(t *testing.T) {
 		t.Error("not ended yet")
 	}
 	_, err := e.Read(buf)
-	if err != io.EOF || !e.ended {
+	if !errors.Is(err, io.EOF) || !e.ended {
 		t.Errorf("second read: %v ended=%v", err, e.ended)
 	}
 }
