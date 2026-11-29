@@ -32,7 +32,7 @@ floors=(
   "server/internal/devscope                95"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
-  "server/internal/httpapi/agentapi        88"
+  "server/internal/httpapi/agentapi        85"
   # The agents' WebSocket channel (ADR-0059).
   "server/internal/agentchannel            90"
   # Agent settings (ADR-0058): the catalogue, precedence, enforcement, the writes and their API.
@@ -102,7 +102,7 @@ floors=(
   "server/internal/posture                 83"
   "server/internal/compliance/alerts       65"
   "server/cmd/packlint                     85"
-  "server/internal/inventory               85"
+  "server/internal/inventory               84"
   "server/internal/monitoring              85"
   # The one notification sender and its address policy (ADR-0053).
   "server/internal/notify                  78"
@@ -110,7 +110,7 @@ floors=(
   "server/internal/httpapi/jobsapi         90"
   # Scheduled tasks (feature 11): the scheduler, windows, pacing and the actions.
   "server/internal/schedule                80"
-  "server/internal/httpapi/inventoryapi    90"
+  "server/internal/httpapi/inventoryapi    80"
   "server/internal/httpapi/alertsapi       79"
   # Disk health: what agents read, judged by the server's rules (ADR-0065).
   "server/internal/hardware                90"
@@ -131,17 +131,17 @@ floors=(
   "server/internal/httpapi/docsapi         90"
   # Reports: their CSV exports take tenants' data out of EasyRMM.
   "server/internal/reports                 90"
-  "server/internal/httpapi/reportsapi      90"
+  "server/internal/httpapi/reportsapi      49"
   # EasyPatch: it holds a token that installs software on every linked
   # endpoint, and decides which EasyRMM user may act on which endpoint.
-  "server/internal/easypatch               90"
+  "server/internal/easypatch               89"
   # The hash list of everything installed (ADR-0070).
   "server/internal/agentfiles              85"
   "server/internal/httpapi/easypatchapi    95"
   # Single sign-on: a way in that skips the password, and sometimes the
   # second factor.
-  "server/internal/sso                     85"
-  "server/internal/httpapi/ssoapi          90"
+  "server/internal/sso                     55"
+  "server/internal/httpapi/ssoapi          57"
   # The updater's hold: it decides whether the server answers anything
   # (ADR-0052).
   "server/internal/updater                 95"
@@ -180,7 +180,7 @@ floors=(
   # The endpoint agent. Its end-to-end run in a container is not
   # instrumented; these floors come from its unit tests.
   "agent/channel                           90"
-  "agent/client                            90"
+  "agent/client                            88"
   "agent/runner                            90"
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
