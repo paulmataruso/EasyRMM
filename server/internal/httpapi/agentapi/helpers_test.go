@@ -30,14 +30,14 @@ func TestSafeInScript(t *testing.T) {
 }
 
 func TestMapQA(t *testing.T) {
-	if mapQA(quickassist.ErrTicket) != errQATicket {
+	if !errors.Is(mapQA(quickassist.ErrTicket), errQATicket) {
 		t.Error("ErrTicket")
 	}
-	if mapQA(quickassist.ErrRateLimited) != errRateLimited {
+	if !errors.Is(mapQA(quickassist.ErrRateLimited), errRateLimited) {
 		t.Error("ErrRateLimited")
 	}
 	other := errors.New("other")
-	if mapQA(other) != other {
+	if !errors.Is(mapQA(other), other) {
 		t.Error("passthrough")
 	}
 }
@@ -93,14 +93,14 @@ func TestEOFReader(t *testing.T) {
 	inner := io.NopCloser(strings.NewReader("hello"))
 	e := &eofReader{ReadCloser: inner}
 	buf := make([]byte, 10)
-	n, err := e.Read(buf)
+	n, _ := e.Read(buf)
 	if n != 5 || string(buf[:n]) != "hello" {
 		t.Errorf("first read: %d %q", n, buf[:n])
 	}
 	if e.ended {
 		t.Error("not ended yet")
 	}
-	_, err = e.Read(buf)
+	_, err := e.Read(buf)
 	if err != io.EOF || !e.ended {
 		t.Errorf("second read: %v ended=%v", err, e.ended)
 	}
