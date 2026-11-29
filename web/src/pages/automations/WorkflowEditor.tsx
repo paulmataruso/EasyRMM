@@ -23,7 +23,7 @@ import {
 } from "./model";
 
 const ICON: Record<NodeType, LucideIcon> = { trigger: Zap, condition: GitBranch, action: Play, delay: Timer };
-const ACCENT: Record<NodeType, string> = { trigger: "border-l-accent", condition: "border-l-warn", action: "border-l-ok", delay: "border-l-info" };
+const ACCENT: Record<NodeType, string> = { trigger: "text-accent", condition: "text-warn", action: "text-ok", delay: "text-info" };
 const PALETTE_TYPE = "application/x-easyrmm-node";
 
 export function WorkflowEditor() {
@@ -179,10 +179,10 @@ function Editor({ workflow }: { workflow: Workflow }) {
                     disabled={readOnly}
                     onDragStart={(e) => e.dataTransfer.setData(PALETTE_TYPE, t)}
                     onClick={() => add(t)}
-                    className={cx("flex w-full items-center gap-2 rounded-md border border-line border-l-4 bg-raised px-2.5 py-2 text-left text-sm hover:bg-hover disabled:opacity-55", ACCENT[t])}
+                    className="flex w-full items-center gap-2 rounded-md border border-line bg-raised px-2.5 py-2 text-left text-sm hover:bg-hover disabled:opacity-55"
                     aria-label={`Add ${NODE_LABEL[t].toLowerCase()}`}
                   >
-                    <Icon className="size-4 shrink-0" aria-hidden />
+                    <Icon className={cx("size-4 shrink-0", ACCENT[t])} aria-hidden />
                     {NODE_LABEL[t]}
                   </button>
                 </li>
@@ -312,8 +312,7 @@ function NodeCard({ node, selected, readOnly, onSelect, onMove, onLink }: {
     <div
       data-node={node.id}
       className={cx(
-        "absolute rounded-md border border-l-4 bg-surface shadow-sm",
-        ACCENT[node.type],
+        "absolute rounded-md border bg-surface shadow-sm",
         selected ? "border-accent ring-2 ring-accent/40" : "border-line",
       )}
       style={{ left: node.position.x, top: node.position.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
@@ -331,7 +330,7 @@ function NodeCard({ node, selected, readOnly, onSelect, onMove, onLink }: {
         onPointerCancel={up}
       >
         <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
-          <Icon className="size-3.5" aria-hidden />
+          <Icon className={cx("size-3.5", ACCENT[node.type])} aria-hidden />
           {NODE_LABEL[node.type]}
         </span>
         <span className="w-full truncate text-xs text-muted">{describe(node)}</span>
