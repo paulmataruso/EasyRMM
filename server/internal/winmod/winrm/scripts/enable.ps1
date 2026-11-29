@@ -14,7 +14,7 @@ function Stop-With($fn_code, $fn_message) {
 }
 
 try {
-    $transport = if ($p.transport) { $p.transport } else { 'HTTP' }
+    $useHttps = [string]$p.transport -eq 'HTTPS'
     $steps = @()
 
     $svc = Get-Service -Name WinRM -ErrorAction SilentlyContinue
@@ -37,7 +37,7 @@ try {
         }
     } catch {}
 
-    if ($transport -eq 'HTTPS') {
+    if ($useHttps) {
         if ($existing -notcontains 'HTTPS') {
             $cert = $null
             $fqdn = [System.Net.Dns]::GetHostEntry([Environment]::MachineName).HostName
@@ -68,7 +68,7 @@ try {
 
     & winrm set winrm/config/service/auth '@{Negotiate="true"}' 2>&1 | Out-Null
 
-    if ($transport -eq 'HTTP') {
+    if (-not $useHttps) {
         & winrm set winrm/config/service/auth '@{Basic="true"}' 2>&1 | Out-Null
         $steps += 'Enabled Basic and Negotiate authentication.'
     } else {
@@ -76,18 +76,18 @@ try {
         $steps += 'Enabled Negotiate and Certificate authentication.'
     }
 
-    $port = if ($transport -eq 'HTTPS') { 5986 } else { 5985 }
-    $ruleName = "EasyRMM WinRM $transport"
+    $port = if ($useHttps) { 5986 } else { 5985 }
+    $ruleName = if ($useHttps) { 'EasyRMM WinRM HTTPS' } else { 'EasyRMM WinRM HTTP' }
     $rule = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
     if ($null -eq $rule) {
         New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Domain,Private -Enabled True | Out-Null
-        $steps += "Created firewall rule '$ruleName' for port $port (Domain,Private)."
+        $steps += 'Created firewall rule for WinRM (Domain,Private).'
     } else {
         if ($rule.Enabled -ne 'True') {
             Set-NetFirewallRule -DisplayName $ruleName -Enabled True
-            $steps += "Enabled existing firewall rule '$ruleName'."
+            $steps += 'Enabled existing WinRM firewall rule.'
         } else {
-            $steps += "Firewall rule '$ruleName' already exists and is enabled."
+            $steps += 'WinRM firewall rule already exists and is enabled.'
         }
     }
 
@@ -96,7 +96,7 @@ try {
 
     $data = [ordered]@{
         summary   = ($steps -join ' ')
-        transport = $transport
+        transport = if ($useHttps) { 'HTTPS' } else { 'HTTP' }
         port      = $port
         steps     = $steps
     }
