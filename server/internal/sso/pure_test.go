@@ -111,7 +111,7 @@ func TestFailure(t *testing.T) {
 	if f.Error() != "sso: expired: boom" {
 		t.Errorf("Error() = %q", f.Error())
 	}
-	if f.Unwrap() != inner {
+	if !errors.Is(f, inner) {
 		t.Error("Unwrap mismatch")
 	}
 	f2 := &Failure{Code: "domain"}
