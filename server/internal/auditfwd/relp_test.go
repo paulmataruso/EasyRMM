@@ -144,8 +144,12 @@ func TestRELP(t *testing.T) {
 	}
 	c.close()
 	var cmds []string
-	for len(col.cmds) > 0 {
-		cmds = append(cmds, <-col.cmds)
+	for {
+		cmd := <-col.cmds
+		cmds = append(cmds, cmd)
+		if cmd == "close" {
+			break
+		}
 	}
 	if got := strings.Join(cmds[:2], ","); got != "open,syslog" || cmds[len(cmds)-1] != "close" {
 		t.Errorf("commands %v", cmds)
