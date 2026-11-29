@@ -211,7 +211,7 @@ func privateInstall(ctx context.Context, p agentproto.JobPayload, workRoot strin
 	path := ""
 	// An uninstall by name needs no file; by .msi it needs the file, which
 	// names the product.
-	if !(in.Action == "uninstall" && (in.InstallerType == agentproto.PackageDEB || in.InstallerType == agentproto.PackageRPM)) {
+	if in.Action != "uninstall" || (in.InstallerType != agentproto.PackageDEB && in.InstallerType != agentproto.PackageRPM) {
 		if path, err = download(ctx, src, in, dir); err != nil {
 			if ctx.Err() != nil {
 				return stopped(res, ctx, p.TimeoutSeconds)

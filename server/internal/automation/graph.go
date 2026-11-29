@@ -216,7 +216,7 @@ func (g *WorkflowGraph) Validate() error {
 				f.Add("graph", "Nothing can lead into the trigger.")
 			}
 			if s, _ := g.node(e.Source); s.Type == NodeCondition && e.Label != LabelTrue && e.Label != LabelFalse {
-				f.Add("nodes."+s.ID, `Connections leaving a condition must be labelled "true" or "false".`)
+				f.Add("nodes."+s.ID, `Connections leaving a condition must be labeled "true" or "false".`)
 			}
 		}
 	}
@@ -360,16 +360,16 @@ var termPattern = regexp.MustCompile(`^\s*([A-Za-z]+)\s*(==|!=)\s*(?:"([^"]*)"|(
 
 func parseExpression(s string) ([]term, error) {
 	if strings.TrimSpace(s) == "" {
-		return nil, fmt.Errorf("Enter an expression, such as platform == \"windows\".")
+		return nil, fmt.Errorf("enter an expression, such as platform == \"windows\"")
 	}
 	var terms []term
 	for _, part := range strings.Split(s, "&&") {
 		m := termPattern.FindStringSubmatch(part)
 		if m == nil {
-			return nil, fmt.Errorf("The expression must be terms such as platform == \"windows\" joined with &&.")
+			return nil, fmt.Errorf("expression must be terms such as platform == \"windows\" joined with &&")
 		}
 		if !slices.Contains(exprFields, m[1]) {
-			return nil, fmt.Errorf("The expression can test %s.", strings.Join(exprFields, ", "))
+			return nil, fmt.Errorf("expression can test %s", strings.Join(exprFields, ", "))
 		}
 		v := m[3]
 		if v == "" {

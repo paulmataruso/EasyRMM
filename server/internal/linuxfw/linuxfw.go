@@ -620,12 +620,12 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	}
 	perm, verb, timeout := rbac.PermScriptRun, "check the firewall", readTimeout
 	label := map[string]string{ActionStatus: "Firewall: detect", ActionRules: "Firewall: read rules"}[p.Action]
-	switch {
-	case p.Action == ActionRuleAdd:
+	switch p.Action {
+	case ActionRuleAdd:
 		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: add rule"
-	case p.Action == ActionRuleRemove:
+	case ActionRuleRemove:
 		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove rule"
-	case p.Action == ActionTemplateApply:
+	case ActionTemplateApply:
 		if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
 			return nil, err
 		}

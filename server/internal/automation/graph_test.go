@@ -142,7 +142,7 @@ func TestValidateActionsNeedConfig(t *testing.T) {
 
 func TestValidateConditionsAndDelays(t *testing.T) {
 	for _, cfg := range []string{`{"kind":"platform","value":"beos"}`, `{"kind":"group","value":"x"}`, `{"kind":"tag"}`,
-		`{"kind":"expression","expression":"platform ~ windows"}`, `{"kind":"expression","expression":"colour == \"red\""}`, `{}`} {
+		`{"kind":"expression","expression":"platform ~ windows"}`, `{"kind":"expression","expression":"color == \"red\""}`, `{}`} {
 		g := validGraph()
 		g.Nodes[1] = node("c", NodeCondition, cfg)
 		if p := problems(t, g); p["nodes.c"] == "" {

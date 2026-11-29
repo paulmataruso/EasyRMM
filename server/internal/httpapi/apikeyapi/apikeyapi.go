@@ -3,6 +3,7 @@ package apikeyapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -86,7 +87,7 @@ func (a *API) revoke(w http.ResponseWriter, r *http.Request) error {
 	}
 	id := httpapi.IdentityFrom(r.Context())
 	if err := a.svc.Revoke(r.Context(), id.User.ID, keyID); err != nil {
-		if err == apikeys.ErrKeyNotFound {
+		if errors.Is(err, apikeys.ErrKeyNotFound) {
 			return httpapi.ErrNotFound
 		}
 		return err

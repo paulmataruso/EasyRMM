@@ -213,7 +213,7 @@ func (in *TemplateInput) check() error {
 	if err := f.Err(); err != nil {
 		return err
 	}
-	return in.Content.Normalize()
+	return in.Normalize()
 }
 
 // Finding is one way a device differs from a template.

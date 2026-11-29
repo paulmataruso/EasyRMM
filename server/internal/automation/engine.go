@@ -276,7 +276,7 @@ func (e *Engine) begin(ctx context.Context, w *Workflow, ev Event) (uuid.UUID, e
 }
 
 // run walks the graph. Starting at the trigger, each node runs once: a
-// condition follows the edges labelled with its answer, any other node
+// condition follows the edges labeled with its answer, any other node
 // follows all its edges. A failing node ends the execution, and the nodes
 // not reached are recorded as skipped.
 func (e *Engine) run(ctx context.Context, exec uuid.UUID, w *Workflow, ev Event) error {

@@ -2,6 +2,7 @@ package softwareapi
 
 import (
 	"bytes"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -41,14 +42,13 @@ func upload(t *testing.T, contentType string, b *bytes.Buffer) *httpapi.Error {
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/software/packages", b)
 	r.Header.Set("Content-Type", contentType)
 	err := (&API{}).uploadPackage(httptest.NewRecorder(), r)
-	switch e := err.(type) {
-	case *httpapi.Error:
-		return e
-	case *apperr.Error:
-		// A validation problem is mapped to 422 by the response writer.
-		if e.Kind == apperr.KindInvalid {
-			return &httpapi.Error{Status: http.StatusUnprocessableEntity}
-		}
+	var he *httpapi.Error
+	if errors.As(err, &he) {
+		return he
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) && ae.Kind == apperr.KindInvalid {
+		return &httpapi.Error{Status: http.StatusUnprocessableEntity}
 	}
 	t.Fatalf("error %T %v", err, err)
 	return nil

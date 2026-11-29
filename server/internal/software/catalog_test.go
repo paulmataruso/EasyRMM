@@ -1,8 +1,9 @@
 package software
 
 import (
-	"github.com/google/uuid"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
@@ -72,7 +73,10 @@ func TestPolicyInputCheck(t *testing.T) {
 			t.Errorf("policy %d: %v", i, err)
 		}
 	}
-	if ok[0].check(); ok[0].SiteID != nil {
+	if err := ok[0].check(); err != nil {
+		t.Errorf("policy 0 recheck: %v", err)
+	}
+	if ok[0].SiteID != nil {
 		t.Error("an organization policy keeps its site")
 	}
 	for i, in := range []PolicyInput{

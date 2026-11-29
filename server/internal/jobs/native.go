@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -125,8 +126,8 @@ func (s *Service) recordNative(ctx context.Context, tx pgx.Tx, device, run, job 
 	if rbErr := sub.Rollback(ctx); rbErr != nil {
 		return rbErr
 	}
-	refused, ok := err.(RefusedResult)
-	if !ok {
+	var refused RefusedResult
+	if !errors.As(err, &refused) {
 		return err
 	}
 	s.log.Warn("jobs: a native run's result was refused", "kind", kind, "run", run, "device", device, "error", err)
