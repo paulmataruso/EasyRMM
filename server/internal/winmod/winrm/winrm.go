@@ -24,8 +24,8 @@ func script(name string) string {
 
 // Status is winrm.status's result.
 type Status struct {
-	Service   ServiceInfo    `json:"service"`
-	Listeners []Listener     `json:"listeners"`
+	Service   ServiceInfo     `json:"service"`
+	Listeners []Listener      `json:"listeners"`
 	Auth      map[string]bool `json:"auth"`
 	Config    map[string]any  `json:"config"`
 	Firewall  []FirewallRule  `json:"firewall"`
@@ -89,7 +89,7 @@ func Actions() []winmod.Action {
 		Script: script("enable"), ScriptSHA256: pins["enable"],
 		Permission: rbac.PermDeviceConfigure, Timeout: 120, Changes: true, Confirm: true,
 		Subject: "transport",
-		Keep: 7 * 24 * time.Hour, Decode: winmod.Typed[EnableResult](),
+		Keep:    7 * 24 * time.Hour, Decode: winmod.Typed[EnableResult](),
 		Params: []winmod.Param{
 			{Name: "transport", Type: winmod.Enum, Required: true, Values: []string{"HTTP", "HTTPS"}},
 		},

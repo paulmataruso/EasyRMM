@@ -15,7 +15,7 @@ import (
 func TestBuildsPackages(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"easyrmm-agent-linux-amd64":                "aa",
+		"easyrmm-agent-linux-amd64":               "aa",
 		"easyrmm-agent_1.2.3~rc.1_amd64.deb":      "deb-amd64",
 		"easyrmm-agent_1.2.3~rc.1_arm64.deb":      "deb-arm64",
 		"easyrmm-agent_1.2.3_riscv64.deb":         "ignored",

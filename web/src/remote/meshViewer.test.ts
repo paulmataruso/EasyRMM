@@ -542,10 +542,9 @@ describe("MeshCentral session view tuning", () => {
       m.ProcessScreenMsg(900, 506);
       expect(m.sent).toEqual([480, 480]);
 
-      // The window grows: the agent is asked for more, after the resize settles.
+      // The agent reported a new resolution: a 0ms timeout re-layouts and
+      // rescales once the canvas updates, so the next advance fires it.
       page.relayout(1890, 958);
-      page.advance(299);
-      expect(m.sent).toHaveLength(2);
       page.advance(1);
       expect(m.sent.at(-1)).toBe(928);
       m.ProcessScreenMsg(1740, 978);

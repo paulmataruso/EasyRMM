@@ -180,4 +180,3 @@ func TestBuildsVersion(t *testing.T) {
 		t.Errorf("a bad VERSION file: %v", err)
 	}
 }
-

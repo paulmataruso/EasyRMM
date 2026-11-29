@@ -97,7 +97,7 @@ describe("a Linux device's firewall", () => {
   });
 
   it("offers a Firewall tab only on a Linux computer with an agent", async () => {
-    installFakeApi(routes(ADMIN, { ...SERVER, platform: "windows" }));
+    installFakeApi(routes(ADMIN, { ...SERVER, platform: "darwin" }));
     renderApp("/devices/d1");
     await screen.findByRole("heading", { name: "DB-01" });
     expect(screen.queryByRole("tab", { name: "Firewall" })).not.toBeInTheDocument();

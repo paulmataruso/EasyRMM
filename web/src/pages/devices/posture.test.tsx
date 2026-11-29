@@ -111,6 +111,6 @@ describe("security posture", () => {
     await screen.findByRole("table", { name: "Security" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Security" }), "Does not meet");
     await waitFor(() => expect(server.callsTo("GET /reports/:name").at(-1)?.query.get("posture")).toBe("does_not_meet"));
-    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/security/csv?posture=does_not_meet");
+    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/security?format=csv&posture=does_not_meet");
   });
 });

@@ -53,8 +53,8 @@ type BulkChange struct {
 
 // BulkOutcome sums up a bulk action.
 type BulkOutcome struct {
-	Succeeded int        `json:"succeeded"`
-	Failed    int        `json:"failed"`
+	Succeeded int          `json:"succeeded"`
+	Failed    int          `json:"failed"`
 	Results   []BulkChange `json:"results"`
 }
 
