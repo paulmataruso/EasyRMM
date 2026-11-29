@@ -27,6 +27,7 @@ debversion() {
   '' | *[!0-9A-Za-z.+~-]*) echo "deb: \"$1\" is not a version" >&2; return 1 ;;
   *-rc.* | *-edge.*) echo "$v" | sed 's/-/~/' ;;
   *-*) echo "$v" | sed 's/-/+/; s/-/./g' ;;
+  [!0-9]*) echo "0.0.0+$v" ;;
   *) echo "$v" ;;
   esac
 }
