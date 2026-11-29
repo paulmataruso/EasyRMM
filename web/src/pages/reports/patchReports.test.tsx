@@ -161,11 +161,11 @@ describe("patch reports", () => {
     ]);
     expect(await screen.findByRole("group", { name: /Machines up to date, last 30 days/ })).toBeInTheDocument();
     expect(screen.getByText(/3 of 4 machines were up to date on the last day\./)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/patch-compliance/csv");
+    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/patch-compliance?format=csv");
 
     await user.selectOptions(screen.getByLabelText("Compliance"), "Not patched");
     await waitFor(() => expect(server.callsTo("GET /reports/:name").at(-1)?.query.get("compliance")).toBe("unlinked"));
-    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/patch-compliance/csv?compliance=unlinked");
+    expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/reports/patch-compliance?format=csv&compliance=unlinked");
 
     // A longer period asks for more days; a site says the trend is the whole organization's.
     await user.click(screen.getByRole("radio", { name: "90 days" }));
@@ -192,7 +192,7 @@ describe("patch reports", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Download CSV" })).toHaveAttribute(
         "href",
-        "/api/v1/reports/patch-installations/csv?days=90&category=ServicingStack&result=Failed",
+        "/api/v1/reports/patch-installations?format=csv&days=90&category=ServicingStack&result=Failed",
       ),
     );
     const last = server.callsTo("GET /reports/:name").at(-1)!;

@@ -8,7 +8,7 @@
 -- linux_firewall, {"action","templateId","mode"} for the result's reader.
 ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
 ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'linux_firewall')),
+    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'maintenance', 'linux_firewall')),
     ADD COLUMN native jsonb,
     ADD CONSTRAINT jobs_native_kind CHECK ((kind = 'linux_firewall') = (native IS NOT NULL)),
     ADD CONSTRAINT jobs_native_object CHECK (native IS NULL OR jsonb_typeof(native) = 'object');
@@ -114,4 +114,4 @@ ALTER TABLE jobs
     DROP CONSTRAINT jobs_native_kind,
     DROP COLUMN native,
     DROP CONSTRAINT jobs_kind_check,
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening'));
+    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'maintenance'));

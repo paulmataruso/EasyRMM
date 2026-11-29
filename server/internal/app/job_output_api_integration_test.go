@@ -302,7 +302,7 @@ func TestJobOutputAPI(t *testing.T) {
 	for _, name := range reports.Names() {
 		for _, c := range []*client{viewer, tech} {
 			get(c, "/api/v1/reports/"+name+"?organizationId="+acme, 200)
-			get(c, "/api/v1/reports/"+name+"/csv?organizationId="+acme, 200)
+			get(c, "/api/v1/reports/"+name+"?format=csv&organizationId="+acme, 200)
 		}
 	}
 

@@ -77,7 +77,7 @@ func TestReportsAPI(t *testing.T) {
 	invite(t, h, admin, "rory@acme.example", []map[string]any{{"role": "read_only", "organizationId": acme}})
 	viewer := h.client()
 	viewer.signIn("rory@acme.example", "a long and unusual passphrase", "")
-	r := viewer.do("GET", "/api/v1/reports/devices/csv?organizationId="+acme, nil)
+	r := viewer.do("GET", "/api/v1/reports/devices?format=csv&organizationId="+acme, nil)
 	wantStatus(t, r, http.StatusOK, "")
 	if ct := r.header.Get("Content-Type"); ct != "text/csv; charset=utf-8" {
 		t.Errorf("content type %s", ct)

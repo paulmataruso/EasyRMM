@@ -162,7 +162,7 @@ export function ReportsPage() {
     if (v && applies(info, key)) params[key] = v;
   }
   const query = new URLSearchParams(params).toString();
-  const csv = `${API_BASE}/reports/${info.name}/csv${query ? `?${query}` : ""}`;
+  const csv = `${API_BASE}/reports/${info.name}?format=csv${query ? `&${query}` : ""}`;
 
   return (
     <>

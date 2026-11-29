@@ -121,6 +121,10 @@ func (a agentClient) Result(ctx context.Context, run string, r agentproto.Result
 	return a.s.Result(ctx, a.dev, uuid.MustParse(run), r)
 }
 
+func (a agentClient) LiveOutput(ctx context.Context, run string, r agentproto.LiveOutputRequest) error {
+	return a.s.PostLiveOutput(ctx, a.dev, uuid.MustParse(run), r)
+}
+
 // The real agent worker verifies and runs a params job from the real
 // service: the script reads the params on stdin and finds them nowhere on
 // its command line.

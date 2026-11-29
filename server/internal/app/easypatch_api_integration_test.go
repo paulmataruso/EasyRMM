@@ -855,7 +855,7 @@ func TestEasyPatchAPI(t *testing.T) {
 	if report.Total != 1 || report.Rows[0][4] != "KB5070001" {
 		t.Fatalf("installations report: %+v", report)
 	}
-	if r := viewer.do("GET", "/api/v1/reports/patch-installations/csv", nil); r.status != http.StatusOK || !strings.Contains(string(r.body), "KB5070001") {
+	if r := viewer.do("GET", "/api/v1/reports/patch-installations?format=csv", nil); r.status != http.StatusOK || !strings.Contains(string(r.body), "KB5070001") {
 		t.Fatalf("installations CSV: %d %s", r.status, r.body)
 	}
 	wantStatus(t, viewer.do("GET", "/api/v1/reports/patch-installations?category=Firmware", nil), http.StatusUnprocessableEntity, "validation_failed")

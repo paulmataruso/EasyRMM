@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/reports"
 	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
@@ -48,15 +47,11 @@ func (a *API) Register(mux *http.ServeMux) {
 	}
 	r("GET /api/v1/reports/schedules", a.listSchedules)
 	r("POST /api/v1/reports/schedules", saved(a.createSchedule))
-	// Not a report: keeps "/reports/{name}/csv" from clashing with
-	// "/reports/schedules/{id}".
-	r("GET /api/v1/reports/schedules/csv", func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() })
 	r("GET /api/v1/reports/schedules/{id}", a.getSchedule)
 	r("PUT /api/v1/reports/schedules/{id}", saved(a.updateSchedule))
 	r("DELETE /api/v1/reports/schedules/{id}", a.deleteSchedule)
 	r("POST /api/v1/reports/schedules/{id}/run", saved(a.runSchedule))
-	r("GET /api/v1/reports/{name}", a.show)
-	r("GET /api/v1/reports/{name}/csv", a.csv)
+	r("GET /api/v1/reports/{name}", a.showOrCSV)
 }
 
 func query(r *http.Request) (reports.Query, error) {
@@ -93,6 +88,13 @@ func query(r *http.Request) (reports.Query, error) {
 		*p.dst = n
 	}
 	return q, nil
+}
+
+func (a *API) showOrCSV(w http.ResponseWriter, r *http.Request) error {
+	if r.URL.Query().Get("format") == "csv" {
+		return a.csv(w, r)
+	}
+	return a.show(w, r)
 }
 
 func (a *API) show(w http.ResponseWriter, r *http.Request) error {

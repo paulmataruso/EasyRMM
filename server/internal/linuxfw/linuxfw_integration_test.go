@@ -23,6 +23,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
@@ -49,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	f.pub = pub
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	logger := audit.New(inst.DB, time.Now)
-	f.jobs = jobs.New(inst.DB, logger, priv, 90*24*time.Hour, 30*24*time.Hour, log)
+	f.jobs = jobs.New(inst.DB, logger, jobkeys.Static(priv), 90*24*time.Hour, 30*24*time.Hour, log)
 	f.svc = New(inst.DB, f.jobs, logger, log)
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
