@@ -246,6 +246,9 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 		WHERE asset_id IN (SELECT id FROM assets WHERE device_id = $1)`, m.id, tgtOrg); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE device_tags SET organization_id = $2 WHERE device_id = $1`, m.id, tgtOrg); err != nil {
+		return err
+	}
 	details := map[string]any{
 		"device": m.name, "fromOrganization": m.orgName, "fromSite": m.siteName, "fromGroup": m.groupName,
 		"toSite": tgtSite, "toGroup": tgtGroup, "toOrganizationId": tgtOrg.String(), "toSiteId": in.SiteID.String(),
