@@ -5,6 +5,8 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-30
+
 ### Added
 
 - The worker follows EasyRMM's host updater (EasyRMM's ADR-0052). While the updater's
