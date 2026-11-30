@@ -494,3 +494,117 @@ func TestOnProbation(t *testing.T) {
 		t.Error("still on probation after reaching the server")
 	}
 }
+
+// TestKeepNewBuild: the repair the service manager runs when an update ends
+// the service (ADR-0084) leaves the update's new build in place, once. A
+// second repair of the same unconfirmed update means the new build stopped:
+// the previous build goes back and reports why.
+func TestKeepNewBuild(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	swapped := func(t *testing.T) (*fixture, *Updater) {
+		t.Helper()
+		f := newFixture(t)
+		// As the update leaves it: the new build in place, the previous beside it.
+		f.write(f.exe+".old", oldBuild)
+		f.write(f.exe, newBuild)
+		u := f.updater(oldBuild, "v1")
+		if err := u.saveMarker(&marker{ID: "a1", Target: digest(newBuild), Version: "v2", Previous: digest(oldBuild), PreviousVersion: "v1"}); err != nil {
+			t.Fatal(err)
+		}
+		return f, u
+	}
+
+	t.Run("no update", func(t *testing.T) {
+		f := newFixture(t)
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept a program no update put in place")
+		}
+	})
+
+	t.Run("the update's restart", func(t *testing.T) {
+		f, u := swapped(t)
+		if !KeepNewBuild(f.dir, f.exe, log) {
+			t.Fatal("the repair would put the recovery copy over the update's new build")
+		}
+		if m, err := u.loadMarker(); err != nil || m.Repairs != 1 || m.Error != "" || m.Starts != 0 {
+			t.Fatalf("marker %+v, %v", m, err)
+		}
+		// The new build starts, is on probation and is confirmed as after any update.
+		n := f.updater(newBuild, "v2")
+		if n.Settle() || !n.OnProbation() {
+			t.Fatal("the new build is not on probation")
+		}
+		n.Reached()
+		if exists(n.markerPath()) || exists(f.exe+".old") || f.read(f.exe) != string(newBuild) {
+			t.Error("the update was not completed")
+		}
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept a program after its update was confirmed: a repair must put the recovery copy back")
+		}
+	})
+
+	t.Run("the new build stopped", func(t *testing.T) {
+		f, u := swapped(t)
+		if !KeepNewBuild(f.dir, f.exe, log) {
+			t.Fatal("first repair")
+		}
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Fatal("a second repair left a build that stopped in place")
+		}
+		if m, err := u.loadMarker(); err != nil || m.Error != StoppedEarly {
+			t.Fatalf("marker %+v, %v", m, err)
+		}
+		// The repair puts the recovery copy, the previous build, back; it reports why.
+		f.write(f.exe, oldBuild)
+		if u.Settle() {
+			t.Fatal("restart")
+		}
+		if r := u.Report(); r == nil || r.ID != "a1" || r.Error != StoppedEarly {
+			t.Errorf("report %+v", r)
+		}
+		if exists(u.markerPath()) || exists(f.exe+".old") {
+			t.Error("the failed update's files were kept")
+		}
+	})
+
+	t.Run("another program in place", func(t *testing.T) {
+		f, u := swapped(t)
+		f.write(f.exe, []byte("damaged"))
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept a program that is not the update's build")
+		}
+		if err := os.Remove(f.exe); err != nil {
+			t.Fatal(err)
+		}
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept a missing program")
+		}
+		if m, err := u.loadMarker(); err != nil || m.Repairs != 0 || m.Error != "" {
+			t.Errorf("marker changed: %+v, %v", m, err)
+		}
+	})
+
+	t.Run("an update that was undone", func(t *testing.T) {
+		f, u := swapped(t)
+		if err := u.saveMarker(&marker{ID: "a1", Target: digest(newBuild), Previous: digest(oldBuild), Error: "undone"}); err != nil {
+			t.Fatal(err)
+		}
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept the build of an update that was undone")
+		}
+	})
+
+	t.Run("a marker that cannot be written", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a folder that refuses writes")
+		}
+		f, _ := swapped(t)
+		if err := os.Chmod(f.dir, 0o500); err != nil { //nolint:gosec // a test folder made read-only
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(f.dir, 0o700) }) //nolint:gosec // a test folder
+		if KeepNewBuild(f.dir, f.exe, log) {
+			t.Error("kept the new build without recording the repair")
+		}
+	})
+}

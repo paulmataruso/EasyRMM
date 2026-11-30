@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **An agent update on Windows took effect only at the third attempt**
+  ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md), amended).
+  An update ends the agent's service with an error so that Windows starts it
+  again with the new build. Since the service's recovery runs the recovery
+  copy's `repair-install` after its first two failures in 24 hours, Windows
+  answered an update's restart by putting the previous build back, and the
+  agent reported "The update did not take effect: the previous build started
+  again." The repair now leaves the build an unconfirmed update put in
+  place, once, and starts it; when it is asked again for the same update,
+  the new build stopped before it reached the server, and the previous build
+  goes back and says so. Updates from an agent with this fix take effect at
+  the first attempt. The update *to* the first version with it can still fail
+  up to twice on a computer, because the repair that runs is the one of the
+  version being replaced; the server's later attempts bring it through.
+
 ## [1.0.0-rc.5] - 2026-11-30
 
 ### Added

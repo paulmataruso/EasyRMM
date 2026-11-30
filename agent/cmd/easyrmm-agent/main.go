@@ -417,7 +417,11 @@ func (e *env) rollbackInstall(ctx context.Context) {
 // putService puts this executable in the program directory, registers the
 // agent's service as the installer does and starts it; a service that runs
 // an older build is restarted into this one.
-func (e *env) putService(ctx context.Context) error {
+func (e *env) putService(ctx context.Context) error { return e.putProgram(ctx, false) }
+
+// putProgram is putService. With keep, the program in the program directory
+// stays as it is: it is an update's new build (update.KeepNewBuild).
+func (e *env) putProgram(ctx context.Context, keep bool) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -426,9 +430,11 @@ func (e *env) putService(ctx context.Context) error {
 		return err
 	}
 	_, statErr := os.Stat(e.paths.Binary())
-	changed, err := host.InstallExecutable(self, e.paths.Binary())
-	if err != nil {
-		return fmt.Errorf("installing %s: %w", e.paths.Binary(), err)
+	changed := false
+	if !keep {
+		if changed, err = host.InstallExecutable(self, e.paths.Binary()); err != nil {
+			return fmt.Errorf("installing %s: %w", e.paths.Binary(), err)
+		}
 	}
 	if err := host.Protect(filepath.Dir(e.paths.Binary())); err != nil {
 		return fmt.Errorf("protecting %s: %w", filepath.Dir(e.paths.Binary()), err)
@@ -469,10 +475,19 @@ func (e *env) repairInstall(ctx context.Context) error {
 		return fmt.Errorf("this machine is not enrolled, and a repair makes no enrollment: %w", err)
 	}
 	e.defenderRepair(ctx)
-	if err := e.putService(ctx); err != nil {
+	// An update ends the service with an error so that it is started again,
+	// and the service manager answers that with this repair (ADR-0084). The
+	// update's new build stays, once: putting this build, the recovery
+	// copy, over it would undo the update.
+	keep := update.KeepNewBuild(e.store.Dir(), e.paths.Binary(), e.log)
+	if err := e.putProgram(ctx, keep); err != nil {
 		return err
 	}
 	svc := e.paths.AgentService()
+	if keep {
+		_, _ = fmt.Fprintf(e.stdout, "Left the build an update put in place and started %s, enrolled with %s as device %s.\n", svc.Name, cfg.Server, cfg.DeviceID)
+		return nil
+	}
 	_, _ = fmt.Fprintf(e.stdout, "Put the agent back in place as %s, enrolled with %s as device %s.\n", svc.Name, cfg.Server, cfg.DeviceID)
 	return nil
 }
