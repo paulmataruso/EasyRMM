@@ -1,20 +1,15 @@
-import { useState } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useApi, useApiMutation } from "../../api/hooks";
-import { api } from "../../api/client";
-import type { KeystoreInitResponse, KeystoreStatus } from "../../api/types";
+import { api, ApiError } from "../../api/client";
+import type { KeystoreInitResponse, KeystoreKekVersion, KeystoreStatus } from "../../api/types";
+import { Dialog } from "../../components/Dialog";
 import { KeystoreAlerts } from "../../components/KeystoreAlerts";
 import { keystoreNotice } from "../devices/DeviceRecoveryKeys";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  ErrorState,
-  Spinner,
-  TableWrap,
-  TextField,
-} from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+
+// Settings > Keystore (ADR-0081, amended 2026-11-30): the keystore is set up, opened after a restart and kept from
+// here, with no command at the host. The server asks for a step-up before each of these; the API client shows it.
 
 const STATE_TONE = {
   unsealed: "ok",
@@ -23,170 +18,467 @@ const STATE_TONE = {
   uninitialised: "warn",
 } as const;
 
-function InitWizard({ onDone }: { onDone: () => void }) {
-  const [step, setStep] = useState<"passphrase" | "recovery" | "verify">("passphrase");
+const MODE_WORDS: Record<string, string> = {
+  tpm: "this server's security chip (TPM)",
+  passphrase: "a passphrase",
+  file: "a key file on this server",
+};
+
+const MIN_PASSPHRASE = 16;
+
+type Mode = "tpm" | "passphrase" | "file";
+
+/** A setup under way: the recovery code lives here only, never in storage. */
+interface Setup {
+  code: string;
+  version: number;
+}
+
+function fieldError(error: unknown, field: string): string | undefined {
+  return error instanceof ApiError ? error.fields[field] : undefined;
+}
+
+/** Fetches a version's recovery bundle and hands it to the browser as a file. */
+async function downloadBundle(version: number): Promise<void> {
+  const text = await api.get<string>(`/keystore/bundles/${version}`);
+  const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `easyrmm-keystore-kek-v${version}.bundle`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function BundleButton({ version, onDone, primary = false }: { version: number; onDone?: () => void; primary?: boolean }) {
+  const dl = useApiMutation((v: number) => downloadBundle(v), { onSuccess: () => onDone?.() });
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <Button variant={primary ? "primary" : "secondary"} onClick={() => dl.mutate(version)} disabled={dl.isPending}>
+          {dl.isPending ? "Downloading…" : `Download the recovery bundle (version ${version})`}
+        </Button>
+      </div>
+      <InlineError error={dl.error} />
+    </div>
+  );
+}
+
+/** Step 1: how the keystore's key is protected on this server. */
+function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (s: Setup) => void }) {
+  const name = useId();
+  const [mode, setMode] = useState<Mode>(tpmAvailable ? "tpm" : "passphrase");
   const [passphrase, setPassphrase] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [initResult, setInitResult] = useState<KeystoreInitResponse | null>(null);
-  const [verifyCode, setVerifyCode] = useState("");
-  const [error, setError] = useState("");
-
-  const initMut = useApiMutation(
-    (vars: { mode: string; passphrase: string }) =>
-      api.post<KeystoreInitResponse>("/keystore/init", vars),
-    { invalidate: ["/keystore"] },
+  const [fileAccepted, setFileAccepted] = useState(false);
+  const [problem, setProblem] = useState("");
+  const init = useApiMutation(
+    (vars: { mode: Mode; passphrase: string }) => api.post<KeystoreInitResponse>("/keystore/init", vars),
+    { onSuccess: (r) => onMade({ code: r.recoveryCode, version: r.version }) },
   );
 
-  const verifyMut = useApiMutation(
-    (vars: { bundle: string; code: string }) =>
-      api.post<{ version: number }>("/keystore/verify-recovery", vars),
-    {
-      invalidate: ["/keystore"],
-      onSuccess: () => onDone(),
-    },
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setProblem("");
+    if (mode === "passphrase") {
+      if (passphrase.length < MIN_PASSPHRASE) return setProblem(`The passphrase must be at least ${MIN_PASSPHRASE} characters.`);
+      if (passphrase !== confirm) return setProblem("The two passphrases are not the same.");
+    }
+    if (mode === "file" && !fileAccepted) return setProblem("Tick the box to choose the key file.");
+    init.mutate({ mode, passphrase: mode === "passphrase" ? passphrase : "" });
+  };
+
+  const option = (value: Mode, title: string, text: string) => (
+    <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-3">
+      <input
+        type="radio"
+        name={name}
+        className="mt-1 size-4 accent-accent"
+        checked={mode === value}
+        onChange={() => setMode(value)}
+      />
+      <span className="flex flex-col gap-1">
+        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm text-muted">{text}</span>
+      </span>
+    </label>
   );
-
-  const handleInit = async () => {
-    setError("");
-    if (passphrase.length < 16) {
-      setError("The passphrase must be at least 16 characters.");
-      return;
-    }
-    if (passphrase !== confirm) {
-      setError("The two passphrases do not match.");
-      return;
-    }
-    try {
-      const result = await initMut.mutateAsync({ mode: "passphrase", passphrase });
-      setInitResult(result);
-      setStep("recovery");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Init failed.");
-    }
-  };
-
-  const handleVerify = async () => {
-    setError("");
-    if (!initResult) return;
-    try {
-      await verifyMut.mutateAsync({ bundle: initResult.bundlePath, code: verifyCode });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Verification failed.");
-    }
-  };
-
-  if (step === "passphrase") {
-    return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted">
-          The keystore protects recovery keys. Choose a passphrase that unseals it
-          after each restart. It must be at least 16 characters.
-        </p>
-        {error && <Alert tone="danger">{error}</Alert>}
-        <TextField
-          type="password"
-          label="Passphrase"
-          value={passphrase}
-          onChange={(e) => setPassphrase(e.target.value)}
-          autoComplete="new-password"
-        />
-        <TextField
-          type="password"
-          label="Confirm passphrase"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          autoComplete="new-password"
-        />
-        <div>
-          <Button onClick={handleInit} disabled={initMut.isPending}>
-            {initMut.isPending ? "Initialising…" : "Initialise keystore"}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  if (step === "recovery") {
-    return (
-      <div className="flex flex-col gap-4">
-        <Alert tone="warn">
-          Copy this recovery code now. It is shown once and kept nowhere. Without it
-          and the bundle the keystore cannot be restored.
-        </Alert>
-        <div className="rounded border border-line bg-surface-sunken p-4 font-mono text-lg select-all break-all">
-          {initResult?.recoveryCode}
-        </div>
-        <p className="text-sm text-muted">
-          Bundle path: <code className="text-xs">{initResult?.bundlePath}</code>
-        </p>
-        <div>
-          <Button onClick={() => setStep("verify")}>
-            I have copied the recovery code
-          </Button>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="flex flex-col gap-4">
+    <form className="flex flex-col gap-4" onSubmit={submit}>
       <p className="text-sm text-muted">
-        Type the recovery code to prove you have it.
+        The keystore holds the key that protects BitLocker and LUKS recovery keys. It is not set up yet, so recovery keys are
+        not being kept. Setting it up takes three steps: choose how its key is protected, save the recovery code and bundle,
+        and prove that they work.
       </p>
-      {error && <Alert tone="danger">{error}</Alert>}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">How the keystore's key is protected on this server</legend>
+        {tpmAvailable &&
+          option(
+            "tpm",
+            "This server's security chip (TPM)",
+            "Recommended. The keystore opens by itself after a restart, and its key cannot be used on another machine.",
+          )}
+        {option(
+          "passphrase",
+          "A passphrase",
+          "After every restart of the server, a platform administrator types it on this page. Until then no recovery key can be read or checked.",
+        )}
+        {option(
+          "file",
+          "A key file on this server",
+          "The keystore opens by itself after a restart. Weaker: anyone who gets a copy of this server's disk can open it.",
+        )}
+      </fieldset>
+      {!tpmAvailable && (
+        <p className="text-sm text-muted">This server has no security chip (TPM) the keystore can use, so that protection is not offered.</p>
+      )}
+      {mode === "passphrase" && (
+        <div className="flex flex-col gap-3">
+          <TextField
+            type="password"
+            label="Passphrase"
+            hint={`At least ${MIN_PASSPHRASE} characters. It is stored nowhere: keep it in a password manager.`}
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+            error={fieldError(init.error, "passphrase")}
+            autoComplete="new-password"
+          />
+          <TextField
+            type="password"
+            label="Passphrase again"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            autoComplete="new-password"
+          />
+        </div>
+      )}
+      {mode === "file" && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1 size-4 accent-accent" checked={fileAccepted} onChange={(e) => setFileAccepted(e.target.checked)} />
+          <span>I understand that a copy of this server's disk opens the keystore.</span>
+        </label>
+      )}
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <InlineError error={init.error} fields={["passphrase"]} />
+      <div>
+        <Button type="submit" variant="primary" disabled={init.isPending}>
+          {init.isPending ? "Setting up…" : "Set up the keystore"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The recovery code typed back: the proof that the code and the bundle open the keystore's key. */
+function Prove({ version, onDone, submitLabel = "Prove the recovery" }: { version: number; onDone: () => void; submitLabel?: string }) {
+  const [code, setCode] = useState("");
+  const verify = useApiMutation((vars: { version: number; code: string }) => api.post<{ version: number }>("/keystore/verify-recovery", vars), {
+    invalidate: ["/keystore"],
+    onSuccess: () => onDone(),
+  });
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        verify.mutate({ version, code: code.trim() });
+      }}
+    >
       <TextField
         label="Recovery code"
-        value={verifyCode}
-        onChange={(e) => setVerifyCode(e.target.value)}
+        hint="Type the code you saved. Dashes and spaces do not matter."
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        error={fieldError(verify.error, "code")}
         autoComplete="off"
+        spellCheck={false}
       />
+      <InlineError error={verify.error} fields={["code"]} />
       <div>
-        <Button onClick={handleVerify} disabled={verifyMut.isPending}>
-          {verifyMut.isPending ? "Verifying…" : "Verify recovery code"}
+        <Button type="submit" variant="primary" disabled={verify.isPending || code.trim() === ""}>
+          {verify.isPending ? "Checking…" : submitLabel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Steps 2 and 3 of a setup that was just made: save the code and the bundle, then prove them. */
+function SaveAndProve({ setup, onDone }: { setup: Setup; onDone: () => void }) {
+  const [step, setStep] = useState<"save" | "prove">("save");
+  const [downloaded, setDownloaded] = useState(false);
+  const [saved, setSaved] = useState(false);
+  if (step === "prove") {
+    return (
+      <div className="flex flex-col gap-4">
+        <h3 className="text-sm font-medium">Step 3 of 3: prove the recovery works</h3>
+        <p className="text-sm text-muted">
+          The keystore protects nothing until the code and the bundle have been shown to open its key. Type the recovery code.
+        </p>
+        <Prove version={setup.version} onDone={onDone} submitLabel="Finish setting up" />
+        <div>
+          <Button variant="ghost" onClick={() => setStep("save")}>
+            Show the recovery code again
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <h3 className="text-sm font-medium">Step 2 of 3: save the recovery code and the recovery bundle</h3>
+      <Alert tone="warn" title="This is the only time the recovery code is shown">
+        It is stored nowhere. If this server is lost, the code and the bundle together are the only way to get the recovery
+        keys back.
+      </Alert>
+      <div>
+        <p className="mb-1 text-sm font-medium">Recovery code</p>
+        <div className="select-all break-all rounded border border-line bg-surface-sunken p-4 font-mono text-lg" data-testid="recovery-code">
+          {setup.code}
+        </div>
+      </div>
+      <BundleButton version={setup.version} onDone={() => setDownloaded(true)} primary={!downloaded} />
+      <p className="text-sm text-muted">
+        Keep them in two different places, and neither with this server's backups: the code in a password manager or a safe,
+        the bundle file on offline storage. Either one alone opens nothing.
+      </p>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1 size-4 accent-accent" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
+        <span>I saved the recovery code and the bundle in two different places.</span>
+      </label>
+      <div>
+        <Button variant="primary" onClick={() => setStep("prove")} disabled={!downloaded || !saved}>
+          Continue
         </Button>
       </div>
     </div>
   );
 }
 
-function UnsealForm({ onDone }: { onDone: () => void }) {
-  const [passphrase, setPassphrase] = useState("");
-  const [error, setError] = useState("");
-  const unseal = useApiMutation(
-    (vars: { passphrase: string }) => api.post("/keystore/unseal", vars),
-    {
-      invalidate: ["/keystore"],
-      onSuccess: () => onDone(),
+function StartOver({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const reset = useApiMutation(() => api.post<KeystoreStatus>("/keystore/start-over"), {
+    invalidate: ["/keystore"],
+    onSuccess: () => {
+      setOpen(false);
+      onDone();
     },
+  });
+  return (
+    <>
+      <Button variant="danger-ghost" onClick={() => setOpen(true)}>
+        Start over
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Start the keystore's setup over?"
+        description="This deletes the keystore's key and its recovery bundle. Its recovery was never proved, so it has protected nothing and nothing is lost. You then set it up again and get a new recovery code."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => reset.mutate()} disabled={reset.isPending}>
+              {reset.isPending ? "Starting over…" : "Start over"}
+            </Button>
+          </>
+        }
+      >
+        <InlineError error={reset.error} />
+      </Dialog>
+    </>
   );
+}
 
-  const handleUnseal = async () => {
-    setError("");
-    try {
-      await unseal.mutateAsync({ passphrase });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unseal failed.");
-    }
-  };
-
+/** A keystore that was set up but whose recovery was never proved: finish, or start over. */
+function Finish({ status, onDone }: { status: KeystoreStatus; onDone: () => void }) {
+  const version = status.versions[0]?.version ?? 1;
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">
-        The keystore is sealed. Enter the passphrase to unseal it.
-      </p>
-      {error && <Alert tone="danger">{error}</Alert>}
+      <Alert tone="warn" title="The keystore's setup is not finished">
+        It was set up{status.mode ? `, protected by ${MODE_WORDS[status.mode] ?? status.mode},` : ""} but its recovery was never proved,
+        so it protects nothing yet and no recovery key is being kept.
+      </Alert>
+      <div className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium">If you have the recovery code</h3>
+        <p className="text-sm text-muted">Download the bundle again if you did not keep it, then type the code to finish.</p>
+        <BundleButton version={version} />
+        <Prove version={version} onDone={onDone} submitLabel="Finish setting up" />
+      </div>
+      <div className="flex flex-col gap-3 border-t border-line pt-4">
+        <h3 className="text-sm font-medium">If you do not have the recovery code</h3>
+        <p className="text-sm text-muted">
+          The code was shown once and is stored nowhere. Start over to set the keystore up again with a new code. Nothing is
+          lost: this keystore has protected nothing.
+        </p>
+        <div>
+          <StartOver onDone={onDone} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Unseal({ status, onDone }: { status: KeystoreStatus; onDone: () => void }) {
+  const [passphrase, setPassphrase] = useState("");
+  const unseal = useApiMutation((vars: { passphrase: string }) => api.post<KeystoreStatus>("/keystore/unseal", vars), {
+    invalidate: ["/keystore"],
+    onSuccess: () => {
+      setPassphrase("");
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        unseal.mutate({ passphrase });
+      }}
+    >
+      <Alert tone="warn" title="The keystore is closed">
+        The server restarted{status.sealedSince ? ` (${formatDateTime(status.sealedSince)})` : ""}, and a keystore protected by a
+        passphrase stays closed until the passphrase is typed. Recovery keys already kept are safe; none can be read or checked
+        until it is open.
+      </Alert>
       <TextField
         type="password"
-        label="Passphrase"
+        label="Keystore passphrase"
         value={passphrase}
         onChange={(e) => setPassphrase(e.target.value)}
-        autoComplete="current-password"
+        error={fieldError(unseal.error, "passphrase")}
+        autoComplete="off"
       />
+      <InlineError error={unseal.error} fields={["passphrase"]} />
       <div>
-        <Button onClick={handleUnseal} disabled={unseal.isPending}>
-          {unseal.isPending ? "Unsealing…" : "Unseal"}
+        <Button type="submit" variant="primary" disabled={unseal.isPending || passphrase === ""}>
+          {unseal.isPending ? "Opening…" : "Open the keystore"}
         </Button>
       </div>
+    </form>
+  );
+}
+
+function ProveDialog({ version, onClose }: { version: KeystoreKekVersion | null; onClose: () => void }) {
+  return (
+    <Dialog
+      open={version !== null}
+      onClose={onClose}
+      title={version ? `Prove the recovery of version ${version.version}` : ""}
+      description="Type the keystore's recovery code. The version is used for new keys once its bundle has been shown to open with the code."
+    >
+      {version && <Prove version={version.version} onDone={onClose} />}
+    </Dialog>
+  );
+}
+
+function NewVersion() {
+  const [open, setOpen] = useState(false);
+  const make = useApiMutation(() => api.post<{ version: number }>("/keystore/versions"), {
+    invalidate: ["/keystore"],
+    onSuccess: () => setOpen(false),
+  });
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Make a new key version
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Make a new key version?"
+        description="The keystore makes a new key and its recovery bundle. Download the new bundle and prove its recovery with your recovery code; from then on the new version protects new keys, and the older one stays for what it already protects."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={() => make.mutate()} disabled={make.isPending}>
+              {make.isPending ? "Making…" : "Make the version"}
+            </Button>
+          </>
+        }
+      >
+        <InlineError error={make.error} />
+      </Dialog>
+    </>
+  );
+}
+
+function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: boolean }) {
+  const [proving, setProving] = useState<KeystoreKekVersion | null>(null);
+  const notice = keystoreNotice({
+    state: status.state,
+    recoveryVerified: status.recoveryVerified,
+    detail: status.detail,
+    fileMode: status.mode === "file",
+  });
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone={STATE_TONE[status.state]}>{status.state === "unsealed" ? "open" : status.state}</Badge>
+        {status.mode && <span className="text-muted">protected by {MODE_WORDS[status.mode] ?? status.mode}</span>}
+        {status.detail && <span className="text-muted">({status.detail})</span>}
+      </div>
+      {notice && <Alert tone="warn">{notice}</Alert>}
+      {status.versions.length > 0 && (
+        <TableWrap>
+          <table className="w-full text-sm">
+            <caption className="sr-only">Key versions</caption>
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-muted">
+                <th className="px-3 py-2 font-medium">Version</th>
+                <th className="px-3 py-2 font-medium">Made</th>
+                <th className="px-3 py-2 font-medium">Recovery</th>
+                <th className="px-3 py-2 font-medium">In use</th>
+                <th className="px-3 py-2 font-medium">Keys it wraps</th>
+                {canSetUp && <th className="px-3 py-2 font-medium">Recovery bundle</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {status.versions.map((v) => (
+                <tr key={v.version} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2">
+                    v{v.version}
+                    {v.version === status.primary && <span className="ml-2 text-xs text-muted">primary</span>}
+                  </td>
+                  <td className="px-3 py-2">{formatDateTime(v.createdAt)}</td>
+                  <td className="px-3 py-2">
+                    {v.recoveryVerifiedAt ? (
+                      <Badge tone="ok">verified {formatDateTime(v.recoveryVerifiedAt)}</Badge>
+                    ) : (
+                      <Badge tone="warn">not verified</Badge>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">{v.open ? "yes" : "no"}</td>
+                  <td className="px-3 py-2">{status.kekUsage?.find((u) => u.version === v.version)?.keys ?? 0}</td>
+                  {canSetUp && (
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap items-start gap-2">
+                        <BundleButton version={v.version} />
+                        {!v.recoveryVerifiedAt && (
+                          <Button variant="primary" onClick={() => setProving(v)}>
+                            Prove the recovery of version {v.version}
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+      {canSetUp && status.state === "unsealed" && status.recoveryVerified && (
+        <div>
+          <NewVersion />
+        </div>
+      )}
+      <ProveDialog version={proving} onClose={() => setProving(null)} />
     </div>
   );
 }
@@ -196,81 +488,55 @@ export function KeystoreTab() {
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
-  const notice = q.data
-    ? keystoreNotice({
-        state: q.data.state,
-        recoveryVerified: q.data.recoveryVerified,
-        detail: q.data.detail,
-        fileMode: q.data.mode === "file",
-      })
-    : null;
+  // A setup under way stays on the page until it is finished, whatever the keystore's status becomes meanwhile: the
+  // recovery code is shown once, and leaving the step would lose it.
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const refresh = () => void q.refetch();
+  const finished = () => {
+    setSetup(null);
+    refresh();
+  };
+
+  let body;
+  if (setup) {
+    body = <SaveAndProve setup={setup} onDone={finished} />;
+  } else if (q.isPending) {
+    body = <Spinner />;
+  } else if (q.isError) {
+    body = <ErrorState error={q.error} onRetry={refresh} compact />;
+  } else {
+    const st = q.data;
+    const canSetUp = st.consoleSetup !== false;
+    if (st.state === "unavailable") {
+      body = (
+        <Alert tone="danger" title="The keystore does not answer">
+          Its container may be stopped or still starting. Recovery keys already kept are safe; nothing new is checked until it
+          answers.
+        </Alert>
+      );
+    } else if (!canSetUp && (st.state === "uninitialised" || !st.recoveryVerified || st.state === "sealed")) {
+      body = (
+        <div className="flex flex-col gap-3">
+          <Alert tone="warn" title="This server keeps the keystore's setup at the host">
+            Setting up and opening the keystore from the console is turned off on this server
+            (EASYRMM_KEYSTORE_CONSOLE_SETUP=off). It is done with the easyrmm-keystore command at the host.
+          </Alert>
+          <Overview status={st} canSetUp={false} />
+        </div>
+      );
+    } else if (st.state === "uninitialised") {
+      body = <Choose tpmAvailable={st.tpmAvailable === true} onMade={setSetup} />;
+    } else if (!st.recoveryVerified) {
+      body = <Finish status={st} onDone={finished} />;
+    } else if (st.state === "sealed" && st.mode === "passphrase") {
+      body = <Unseal status={st} onDone={refresh} />;
+    } else {
+      body = <Overview status={st} canSetUp={canSetUp} />;
+    }
+  }
   return (
     <div className="flex flex-col gap-4">
-      <Card title="Keystore">
-        {q.isPending ? (
-          <Spinner />
-        ) : q.isError ? (
-          <ErrorState error={q.error} onRetry={() => void q.refetch()} compact />
-        ) : q.data.state === "uninitialised" ? (
-          <InitWizard onDone={() => void q.refetch()} />
-        ) : q.data.state === "sealed" ? (
-          <UnsealForm onDone={() => void q.refetch()} />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Badge tone={STATE_TONE[q.data.state]}>{q.data.state}</Badge>
-              {q.data.mode && (
-                <span className="text-muted">protected by {q.data.mode}</span>
-              )}
-              {q.data.detail && (
-                <span className="text-muted">({q.data.detail})</span>
-              )}
-            </div>
-            {notice && <Alert tone="warn">{notice}</Alert>}
-            {q.data.versions.length > 0 && (
-              <TableWrap>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-left text-xs text-muted">
-                      <th className="px-3 py-2 font-medium">Version</th>
-                      <th className="px-3 py-2 font-medium">Made</th>
-                      <th className="px-3 py-2 font-medium">Recovery</th>
-                      <th className="px-3 py-2 font-medium">In use</th>
-                      <th className="px-3 py-2 font-medium">Keys it wraps</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {q.data.versions.map((v) => (
-                      <tr key={v.version} className="border-b border-line last:border-0">
-                        <td className="px-3 py-2">
-                          v{v.version}
-                          {v.version === q.data.primary && (
-                            <span className="ml-2 text-xs text-muted">primary</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">{formatDateTime(v.createdAt)}</td>
-                        <td className="px-3 py-2">
-                          {v.recoveryVerifiedAt ? (
-                            <Badge tone="ok">
-                              verified {formatDateTime(v.recoveryVerifiedAt)}
-                            </Badge>
-                          ) : (
-                            <Badge tone="warn">not verified</Badge>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">{v.open ? "yes" : "no"}</td>
-                        <td className="px-3 py-2">
-                          {q.data.kekUsage?.find((u) => u.version === v.version)?.keys ?? 0}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
-            )}
-          </div>
-        )}
-      </Card>
+      <Card title="Keystore">{body}</Card>
       <Card title="Keystore alerts">
         <KeystoreAlerts canResolve />
       </Card>

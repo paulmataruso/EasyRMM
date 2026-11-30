@@ -33,6 +33,14 @@ func fail(code, format string, a ...any) *Error {
 // MinPassphrase is the shortest passphrase init accepts.
 const MinPassphrase = 16
 
+// A console's wrong passphrases and recovery codes are counted: after
+// WrongAttempts of them within WrongWindow the keystore refuses another until
+// the oldest is that old. The host's commands are not counted.
+const (
+	WrongAttempts = 5
+	WrongWindow   = 10 * time.Minute
+)
+
 // Options configure a Keystore.
 type Options struct {
 	// Dir is the state directory.
@@ -68,6 +76,8 @@ type Keystore struct {
 	sealedSince time.Time
 	log         *journal
 	reads       *readCounters
+	// wrong holds the times of the console's wrong passphrases and codes.
+	wrong []time.Time
 }
 
 // Open loads the state directory. An uninitialized directory is fine; the
@@ -167,7 +177,7 @@ func (k *Keystore) unsealAll() {
 		if err != nil {
 			switch {
 			case errors.Is(err, ErrSealed):
-				k.detail = "sealed: waiting for an unseal at the host"
+				k.detail = "sealed: waiting for its passphrase"
 			case errors.Is(err, ErrTPMPolicy):
 				k.detail = "TPM policy changed: restore from the recovery bundle"
 			default:
@@ -202,9 +212,9 @@ func (k *Keystore) Status() keystore.Status {
 
 func (k *Keystore) statusLocked() keystore.Status {
 	if k.st == nil {
-		return keystore.Status{State: keystore.StateUninitialised, Versions: []keystore.KEKVersion{}}
+		return keystore.Status{State: keystore.StateUninitialised, Versions: []keystore.KEKVersion{}, TPMAvailable: k.opts.HasTPM()}
 	}
-	out := keystore.Status{Mode: k.st.Mode, Primary: k.st.primary(), Versions: []keystore.KEKVersion{}}
+	out := keystore.Status{Mode: k.st.Mode, Primary: k.st.primary(), Versions: []keystore.KEKVersion{}, TPMAvailable: k.opts.HasTPM()}
 	for _, r := range k.st.Versions {
 		out.Versions = append(out.Versions, keystore.KEKVersion{
 			Version: r.Version, CheckValue: fmt.Sprintf("%x", r.CheckValue), Mode: r.Mode, State: r.State,
@@ -230,13 +240,15 @@ func (k *Keystore) statusLocked() keystore.Status {
 	return out
 }
 
-// chooseMode picks the protection mode for a new keystore.
-func (k *Keystore) chooseMode(requested string) (string, error) {
-	if requested == keystore.ModeFile && k.opts.Mode != keystore.ModeFile {
+// chooseMode picks the protection mode for a new keystore. File mode is
+// never chosen for the operator: it needs EASYRMM_KEYSTORE_MODE=file, or,
+// with fileOK, the console's request for it by name.
+func (k *Keystore) chooseMode(requested string, fileOK bool) (string, error) {
+	if requested == keystore.ModeFile && k.opts.Mode != keystore.ModeFile && !fileOK {
 		return "", fail(keystore.CodeRefused, "file mode needs EASYRMM_KEYSTORE_MODE=file set on purpose")
 	}
 	mode := k.opts.Mode
-	if requested == keystore.ModeTPM || requested == keystore.ModePassphrase {
+	if requested == keystore.ModeTPM || requested == keystore.ModePassphrase || (requested == keystore.ModeFile && fileOK) {
 		mode = requested
 	}
 	switch mode {
@@ -254,12 +266,27 @@ func (k *Keystore) chooseMode(requested string) (string, error) {
 // stored, and the bundle's path. The version stays pending, and the keystore
 // wraps nothing, until VerifyRecovery proves the bundle opens with the code.
 func (k *Keystore) Init(requestedMode string, passphrase []byte) (code []byte, bundleFile string, err error) {
+	return k.init(requestedMode, passphrase, false)
+}
+
+// InitFromConsole is Init for the console, which names the mode the operator
+// chose: "tpm", "passphrase" or "file". The stand-in file mode is accepted by
+// name, with no setting at the host.
+func (k *Keystore) InitFromConsole(mode string, passphrase []byte) (code []byte, err error) {
+	if mode != keystore.ModeTPM && mode != keystore.ModePassphrase && mode != keystore.ModeFile {
+		return nil, fail(keystore.CodeBadRequest, "choose how the keystore's key is protected: tpm, passphrase or file")
+	}
+	code, _, err = k.init(mode, passphrase, true)
+	return code, err
+}
+
+func (k *Keystore) init(requestedMode string, passphrase []byte, fileOK bool) (code []byte, bundleFile string, err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.st != nil {
 		return nil, "", fail(keystore.CodeRefused, "the keystore is already initialized")
 	}
-	mode, err := k.chooseMode(requestedMode)
+	mode, err := k.chooseMode(requestedMode, fileOK)
 	if err != nil {
 		return nil, "", err
 	}
@@ -379,9 +406,31 @@ func (k *Keystore) NewVersion() (version int, bundleFile string, err error) {
 	return k.st.newest(), bf, nil
 }
 
-// Unseal opens a passphrase keystore. It is offered only on the admin
-// socket, so a person at the host does it.
-func (k *Keystore) Unseal(passphrase []byte) error {
+// tooManyWrong refuses a console's guess while WrongAttempts wrong ones are
+// younger than WrongWindow. The caller holds the lock.
+func (k *Keystore) tooManyWrong() error {
+	now := k.opts.Now()
+	kept := k.wrong[:0]
+	for _, t := range k.wrong {
+		if now.Sub(t) < WrongWindow {
+			kept = append(kept, t)
+		}
+	}
+	k.wrong = kept
+	if len(k.wrong) < WrongAttempts {
+		return nil
+	}
+	wait := WrongWindow - now.Sub(k.wrong[0])
+	return fail(keystore.CodeLimit, "too many wrong attempts: try again in %d minutes", int(wait.Minutes())+1)
+}
+
+// Unseal opens a passphrase keystore for a person at the host.
+func (k *Keystore) Unseal(passphrase []byte) error { return k.unseal(passphrase, false) }
+
+// UnsealFromConsole is Unseal for the console: wrong passphrases are counted.
+func (k *Keystore) UnsealFromConsole(passphrase []byte) error { return k.unseal(passphrase, true) }
+
+func (k *Keystore) unseal(passphrase []byte, counted bool) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.st == nil {
@@ -396,15 +445,24 @@ func (k *Keystore) Unseal(passphrase []byte) error {
 		// would then seal the next KEK version under the wrong key.
 		return fail(keystore.CodeRefused, "the keystore is already unsealed")
 	}
+	if counted {
+		if err := k.tooManyWrong(); err != nil {
+			return err
+		}
+	}
 	if err := p.Unlock(passphrase); err != nil {
 		return err
 	}
 	k.unsealAll()
 	if len(k.keks) == 0 {
 		p.Lock()
+		if counted {
+			k.wrong = append(k.wrong, k.opts.Now())
+		}
 		return fail(keystore.CodeDenied, "the passphrase does not open the keystore")
 	}
 	k.sealedSince = time.Time{}
+	k.wrong = nil
 	return nil
 }
 
@@ -414,6 +472,38 @@ func (k *Keystore) Unseal(passphrase []byte) error {
 func (k *Keystore) VerifyRecovery(path string, code []byte) (int, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	return k.verifyRecoveryLocked(path, code, 0)
+}
+
+// VerifyRecoveryOf is VerifyRecovery for the console: the bundle is the
+// keystore's own of that version, never a path the console names, and wrong
+// codes are counted.
+func (k *Keystore) VerifyRecoveryOf(version int, code []byte) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st == nil {
+		return 0, fail(keystore.CodeUninitialised, "the keystore is not initialized")
+	}
+	if k.st.version(version) == nil {
+		return 0, fail(keystore.CodeBadRequest, "this keystore has no KEK version %d", version)
+	}
+	if err := k.tooManyWrong(); err != nil {
+		return 0, err
+	}
+	v, err := k.verifyRecoveryLocked(bundlePath(k.opts.Dir, version), code, version)
+	var e *Error
+	if errors.As(err, &e) && e.Code == keystore.CodeDenied {
+		k.wrong = append(k.wrong, k.opts.Now())
+	}
+	if err == nil {
+		k.wrong = nil
+	}
+	return v, err
+}
+
+// verifyRecoveryLocked is VerifyRecovery; want, when not 0, is the version
+// the bundle must be of. The caller holds the lock.
+func (k *Keystore) verifyRecoveryLocked(path string, code []byte, want int) (int, error) {
 	if k.st == nil {
 		return 0, fail(keystore.CodeUninitialised, "the keystore is not initialized")
 	}
@@ -422,6 +512,9 @@ func (k *Keystore) VerifyRecovery(path string, code []byte) (int, error) {
 		return 0, fail(keystore.CodeDenied, "%v", err)
 	}
 	zero(kek)
+	if want != 0 && v != want {
+		return 0, fail(keystore.CodeDenied, "keystore: that bundle is of KEK version %d, not %d", v, want)
+	}
 	rec := k.st.version(v)
 	now := k.opts.Now().UTC()
 	prev := *rec
@@ -433,6 +526,57 @@ func (k *Keystore) VerifyRecovery(path string, code []byte) (int, error) {
 	return v, nil
 }
 
+// Bundle returns a KEK version's recovery bundle as the keystore wrote it,
+// for the console's download. It opens nothing without the recovery code.
+func (k *Keystore) Bundle(version int) ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st == nil {
+		return nil, fail(keystore.CodeUninitialised, "the keystore is not initialized")
+	}
+	if k.st.version(version) == nil {
+		return nil, fail(keystore.CodeBadRequest, "this keystore has no KEK version %d", version)
+	}
+	b, err := os.ReadFile(bundlePath(k.opts.Dir, version)) //nolint:gosec // the keystore's own file, named by a version it holds
+	if err != nil {
+		return nil, fail(keystore.CodeVersionLost, "the recovery bundle of KEK version %d is missing from the keystore's state directory", version)
+	}
+	return b, nil
+}
+
+// Reset makes a keystore whose recovery was never proved uninitialised
+// again, for an operator who lost the recovery code or the passphrase before
+// setup was finished. A keystore wraps nothing until a version's recovery is
+// proved (primaryKEK), so no key anywhere depends on what is deleted; once
+// any version is proved, Reset refuses for good.
+func (k *Keystore) Reset() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st == nil {
+		return fail(keystore.CodeUninitialised, "the keystore is not initialized")
+	}
+	for _, v := range k.st.Versions {
+		if v.RecoveryVerifiedAt != nil || v.State != "pending" {
+			return fail(keystore.CodeRefused, "this keystore's recovery was proved and it may hold keys: it cannot be started over")
+		}
+	}
+	// The state file goes first: a crash then leaves files that nothing
+	// names, which the next init writes over, and never a state without them.
+	if err := os.Remove(filepath.Join(k.opts.Dir, stateFileName)); err != nil {
+		return err
+	}
+	for _, v := range k.st.Versions {
+		for _, name := range []string{k.blobPath(v.Version), bundlePath(k.opts.Dir, v.Version)} {
+			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				k.opts.Log.Warn("keystore: a file of the keystore that was started over could not be removed", "file", filepath.Base(name), "error", err)
+			}
+		}
+	}
+	k.lockAll()
+	k.st, k.prot, k.detail, k.sealedSince, k.wrong = nil, nil, "", time.Time{}, nil
+	return nil
+}
+
 // primaryKEK returns the version that wraps and its key, or why there is
 // none. The caller holds the lock and must not keep the bytes.
 func (k *Keystore) primaryKEK() (int, []byte, error) {
@@ -441,7 +585,7 @@ func (k *Keystore) primaryKEK() (int, []byte, error) {
 	}
 	v := k.st.primary()
 	if v == 0 {
-		return 0, nil, fail(keystore.CodeNotVerified, "no KEK version has had its recovery verified: run verify-recovery")
+		return 0, nil, fail(keystore.CodeNotVerified, "no KEK version has had its recovery verified")
 	}
 	s := k.keks[v]
 	if s == nil {

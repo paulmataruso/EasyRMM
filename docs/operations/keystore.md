@@ -6,54 +6,96 @@ socket, so the EasyRMM server, its database and its backups never hold the
 key. The design and its limits are in
 [ADR-0081](../architecture/adr/0081-the-keystore.md).
 
-This is the first slice. The keystore and BitLocker escrow are built; reading
-a recovery key back is not (a read needs its own permission, step-up and a
-reason, and comes with the next slice), nor is LUKS, rotation or restore
-tooling. **Nothing here has run against a real BitLocker volume yet.**
+The keystore is set up, opened after a restart and kept in the console, under
+**Settings → Keystore**, by a platform administrator who confirms a second
+factor first. Nothing needs a command at the host. **Nothing here has run
+against a real BitLocker volume yet**, and restoring a keystore on a new host
+is not built.
 
-## What it does today
+## What it does
 
 * Windows agents with BitLocker read their recovery passwords themselves,
   seal each to your organization's escrow public key and upload the sealed
   record. The server stores it and has the keystore open it to check it
-  matches; the server never sees the password.
+  matches; the server never sees the password. Linux agents do the same for
+  LUKS where the organization turns that on.
 * The device page shows, for each volume, whether its recovery key is
   *missing*, *pending*, *verified*, *stale* or in *conflict*.
-* Escrow is off for an organization until the keystore is initialised and its
-  recovery verified, and off for organizations outside the
-  [dev scope](dev-scope.md) while it is set.
+* Escrow is off until the keystore is set up and its recovery proved.
 
 ## Setting it up
 
 `setup.sh` creates the keystore's state directory (`EASYRMM_KEYSTORE_DIR`,
 `/var/lib/easyrmm-keystore` by default), kept apart from the data root and the
 deployment directory on purpose, and finds a host TPM if there is one. After
-`docker compose up -d`:
+`docker compose up -d`, open **Settings → Keystore**. It takes three steps.
+
+**1. Choose how the keystore's key is protected on the server.**
+
+* **The server's security chip (TPM 2.0)**, offered when the host has one
+  (`/dev/tpmrm0`). The key is sealed to it under a policy on Secure Boot's
+  state (PCR 7), and the keystore opens by itself at every start. A firmware
+  update or a Secure Boot key change makes the TPM refuse; the console then
+  says *TPM policy changed* and the recovery bundle is the way back. A virtual
+  machine's TPM belongs to whoever controls the hypervisor.
+* **A passphrase** of at least 16 characters. After every start (including
+  every upgrade) the keystore is closed until a platform administrator types
+  the passphrase under **Settings → Keystore**. While it is closed everything
+  else works, and agents still upload (the records wait as *pending*).
+* **A key file on the server**, for a host with neither a TPM nor anyone at
+  restarts. The keystore opens by itself; the console shows a standing
+  warning, because a copy of the host's disk opens it.
+
+**2. Save the recovery code and the recovery bundle.** The console shows the
+**recovery code** once (it is stored nowhere) and offers the **recovery
+bundle** as a download. Going on waits until the bundle is downloaded and you
+say both are saved.
+
+**3. Prove the recovery.** Type the recovery code. The keystore opens the
+bundle with it and compares; only then does it protect anything.
+
+A setup that was left before step 3 shows as *not finished*. With the code,
+finish it there; without it, **Start over** deletes the keystore's key (it has
+protected nothing yet) and begins again with a new code. Once the recovery is
+proved the keystore can never be started over.
+
+The same page makes a new key version (**Make a new key version**), offers
+each version's bundle again and proves a new version's recovery.
+
+### Who can, and what passes through the server
+
+Only an account with the platform's settings permission (a Super
+Administrator), after a step-up, and each of these is in the audit log
+(`keystore.set_up`, `keystore.unseal`, `keystore.recovery_verify`,
+`keystore.bundle_download`, `keystore.start_over`, `keystore.new_version`)
+without the passphrase or the code. The keystore itself counts wrong
+passphrases and codes from the console: after 5 within 10 minutes it refuses
+another until the oldest is 10 minutes old.
+
+Setting up in the console means the passphrase and the recovery code pass
+through the EasyRMM server once, over the keystore's socket, on their way to
+or from your browser. The server stores neither. If your threat model includes
+a server that is already compromised at that moment, keep these at the host:
 
 ```bash
-./scripts/easyrmm-keystore init
+# deploy/.env
+EASYRMM_KEYSTORE_CONSOLE_SETUP=off
 ```
 
-* **With a TPM 2.0** (`/dev/tpmrm0`), the key is sealed to it under a policy
-  on Secure Boot's state (PCR 7). The keystore opens by itself at every start.
-  A firmware update or a Secure Boot key change makes the TPM refuse; the
-  console then says *TPM policy changed* and the recovery bundle is the way
-  back. A virtual machine's TPM belongs to whoever controls the hypervisor.
-* **Without one**, `init` asks for a passphrase of at least 16 characters.
-  After every start (including every upgrade) the keystore is **sealed**
-  until someone runs `./scripts/easyrmm-keystore unseal` at the host. The
-  console cannot unseal it: that command is reachable only inside the keystore
-  container. While it is sealed everything else works, and agents still
-  upload (the records wait as *pending*).
-* **`EASYRMM_KEYSTORE_MODE=file`** keeps the key in a file in the state
-  directory, for a host with neither a TPM nor anyone at restarts. It is off
-  unless you set it, and the console shows a standing warning: a copy of the
-  host's disk opens it.
+The keystore then refuses every one of them from the server, the console says
+so, and the host commands are the only way:
 
-`init` shows a **recovery code** once, writes the recovery bundle
-`recovery/kek-v1.bundle` in the state directory and asks you to type the code
-again; only then does the keystore wrap anything. `./scripts/easyrmm-keystore
-status` says how it is, and `verify-recovery --bundle FILE` repeats the proof.
+```bash
+./scripts/easyrmm-keystore init                       # asks as the console does
+./scripts/easyrmm-keystore unseal                     # after a restart, passphrase mode
+./scripts/easyrmm-keystore verify-recovery --bundle FILE
+./scripts/easyrmm-keystore new-version
+./scripts/easyrmm-keystore status
+```
+
+At the host, `init` chooses the TPM where there is one and a passphrase
+otherwise; the key file needs `EASYRMM_KEYSTORE_MODE=file`. The host commands
+work with console setup on, too.
 
 ## The three things to keep apart
 

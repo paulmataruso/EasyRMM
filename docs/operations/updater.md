@@ -454,10 +454,11 @@ restore it (ADR-0081): KEK versions are only ever added, so a database rolled
 back to an older state needs no older keystore state. It starts the `keystore`
 service with the rest and waits for it to answer its health check, which it
 does sealed or unsealed, and never waits for a person to unseal it: after the
-restart of a keystore in passphrase mode, key reads wait until someone runs
-`easyrmm-keystore unseal` at the host. A deployment that upgrades to the first
-release with the keystore gets the service but not an init: the console says
-the keystore is not initialised and escrow is off.
+restart of a keystore in passphrase mode, key reads wait until a platform
+administrator types the passphrase under **Settings → Keystore**. A deployment
+that upgrades to the first release with the keystore gets the service but no
+setup: the console says the keystore is not set up and escrow is off, and
+offers to set it up.
 
 The updater runs Compose with an environment of its own (`PATH`, `HOME`,
 `LANG`), so a `COMPOSE_` variable in root's environment changes nothing.

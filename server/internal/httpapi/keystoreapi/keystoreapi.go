@@ -4,7 +4,9 @@ package keystoreapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -36,9 +38,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/organizations/{id}/keystore-settings", a.settings)
 	r("PUT /api/v1/organizations/{id}/keystore-settings", a.setSettings)
 	r("POST /api/v1/organizations/{id}/keystore/rotate-key", a.rotateKey)
-	r("POST /api/v1/keystore/init", a.keystoreInit)
-	r("POST /api/v1/keystore/unseal", a.keystoreUnseal)
-	r("POST /api/v1/keystore/verify-recovery", a.keystoreVerifyRecovery)
+	// Setting the keystore up and keeping it, from the console (ADR-0081,
+	// amended 2026-11-30). The service asks for a step-up and audits each.
+	r("POST /api/v1/keystore/init", a.setUp)
+	r("POST /api/v1/keystore/unseal", a.unseal)
+	r("POST /api/v1/keystore/verify-recovery", a.verifyRecovery)
+	r("GET /api/v1/keystore/bundles/{version}", a.bundle)
+	r("POST /api/v1/keystore/start-over", a.startOver)
+	r("POST /api/v1/keystore/versions", a.newVersion)
 }
 
 // rotateKey makes a new escrow key for the organization and has the keystore
@@ -234,7 +241,16 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (a *API) keystoreInit(w http.ResponseWriter, r *http.Request) error {
+// noStore keeps an answer out of every cache: these carry a recovery code, a
+// bundle or the keystore's state.
+func noStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+}
+
+// setUp sets the keystore up. The answer carries the recovery code, shown
+// once by the console and stored nowhere.
+func (a *API) setUp(w http.ResponseWriter, r *http.Request) error {
 	var b struct {
 		Mode       string `json:"mode"`
 		Passphrase string `json:"passphrase"`
@@ -242,44 +258,85 @@ func (a *API) keystoreInit(w http.ResponseWriter, r *http.Request) error {
 	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
 		return err
 	}
-	out, err := a.svc.WebInit(r.Context(), httpapi.Caller(r), b.Mode, []byte(b.Passphrase))
+	out, err := a.svc.SetUp(r.Context(), httpapi.Caller(r), b.Mode, []byte(b.Passphrase))
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	noStore(w)
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
-func (a *API) keystoreUnseal(w http.ResponseWriter, r *http.Request) error {
+func (a *API) unseal(w http.ResponseWriter, r *http.Request) error {
 	var b struct {
 		Passphrase string `json:"passphrase"`
 	}
 	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
 		return err
 	}
-	out, err := a.svc.WebUnseal(r.Context(), httpapi.Caller(r), []byte(b.Passphrase))
+	out, err := a.svc.Unseal(r.Context(), httpapi.Caller(r), []byte(b.Passphrase))
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	noStore(w)
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
-func (a *API) keystoreVerifyRecovery(w http.ResponseWriter, r *http.Request) error {
+func (a *API) verifyRecovery(w http.ResponseWriter, r *http.Request) error {
 	var b struct {
-		Bundle string `json:"bundle"`
-		Code   string `json:"code"`
+		Version int    `json:"version"`
+		Code    string `json:"code"`
 	}
 	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
 		return err
 	}
-	version, err := a.svc.WebVerifyRecovery(r.Context(), httpapi.Caller(r), b.Bundle, []byte(b.Code))
+	version, err := a.svc.VerifyRecovery(r.Context(), httpapi.Caller(r), b.Version, []byte(b.Code))
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	noStore(w)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"version": version})
+	return nil
+}
+
+// bundle sends a KEK version's recovery bundle as a file to keep offline.
+func (a *API) bundle(w http.ResponseWriter, r *http.Request) error {
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || version < 1 || version > 1_000_000 {
+		return apperr.NotFound()
+	}
+	b, err := a.svc.RecoveryBundle(r.Context(), httpapi.Caller(r), version)
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="easyrmm-keystore-kek-v%d.bundle"`, version))
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b) //nolint:gosec // the keystore's own bundle file, sent as a download
+	return nil
+}
+
+func (a *API) startOver(w http.ResponseWriter, r *http.Request) error {
+	out, err := a.svc.StartOver(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (a *API) newVersion(w http.ResponseWriter, r *http.Request) error {
+	version, err := a.svc.NewKEKVersion(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{"version": version})
 	return nil
 }

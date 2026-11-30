@@ -563,8 +563,8 @@ for tree in "$data_root" "$deploy_tree"; do
   esac
 done
 # A host TPM 2.0 is offered to the keystore container, by its resource-managed
-# device and the group that may open it. Without one the keystore asks for a
-# passphrase at the host (or, only if EASYRMM_KEYSTORE_MODE=file, uses a file).
+# device and the group that may open it. Without one the keystore is protected
+# by a passphrase or by a file, as the administrator chooses when setting it up.
 if [[ -c /dev/tpmrm0 && -z "$(env_value EASYRMM_TPM_DEVICE)" ]]; then
   set_setting EASYRMM_TPM_DEVICE /dev/tpmrm0
   set_setting EASYRMM_TPM_GID "$(stat -c %g /dev/tpmrm0)"
@@ -722,7 +722,7 @@ fi
 if [[ "$upgrade" == true ]]; then
   echo
   echo "Ready. Next: sudo docker compose pull && sudo docker compose up -d"
-  echo "A keystore that is not initialised keeps recovery-key escrow off: see docs/operations/keystore.md."
+  echo "BitLocker and LUKS recovery keys are kept once the keystore is set up: in the console, under Settings, Keystore (docs/operations/keystore.md)."
   exit 0
 fi
 echo

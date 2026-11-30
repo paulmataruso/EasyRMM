@@ -91,7 +91,7 @@ describe("disk recovery keys (ADR-0081)", () => {
   it("says why escrow is not running, and warns about the file stand-in", async () => {
     installFakeApi(routes({ applicable: true, canRead: false, twoPerson: false, keystore: { state: "uninitialised", recoveryVerified: false, fileMode: false }, volumes: [] }));
     renderApp("/devices/d1?tab=hardware");
-    expect(await screen.findByText(/The keystore is not initialised, so recovery-key escrow is off/)).toBeInTheDocument();
+    expect(await screen.findByText(/The keystore is not set up, so recovery-key escrow is off/)).toBeInTheDocument();
     expect(screen.getByText("No encrypted volumes reported")).toBeInTheDocument();
   });
 
@@ -112,6 +112,6 @@ describe("disk recovery keys (ADR-0081)", () => {
     expect(keystoreNotice(READY)).toBeNull();
     expect(keystoreNotice({ state: "sealed", recoveryVerified: true, fileMode: false, detail: "TPM policy changed" })).toMatch(/sealed \(TPM policy changed\)/);
     expect(keystoreNotice({ state: "unavailable", recoveryVerified: false, fileMode: false })).toMatch(/cannot be reached/);
-    expect(keystoreNotice({ ...READY, recoveryVerified: false })).toMatch(/recovery has not been verified/);
+    expect(keystoreNotice({ ...READY, recoveryVerified: false })).toMatch(/recovery has not been proved/);
   });
 });

@@ -19,7 +19,7 @@ type protector interface {
 // Errors a protector reports.
 var (
 	// ErrSealed means the keystore waits for a person to unseal it.
-	ErrSealed = errors.New("keystore: sealed: waiting for `easyrmm-keystore unseal` at the host")
+	ErrSealed = errors.New("keystore: sealed: waiting for its passphrase")
 	// ErrTPMPolicy means the TPM refused: the PCR policy no longer holds
 	// (firmware or Secure Boot change). The recovery bundle is the way back.
 	ErrTPMPolicy = errors.New("keystore: the TPM refused to unseal: its policy changed (Secure Boot state or firmware); restore from the recovery bundle")

@@ -302,9 +302,14 @@ services:
     entrypoint: ["/usr/local/bin/easyrmm-keystore"]
     command: ["serve"]
     environment:
-      # Empty: a TPM where the host has one, else a passphrase typed at the
-      # host. "file" is the named stand-in, on only when set here on purpose.
+      # What `easyrmm-keystore init` at the host chooses. Empty: a TPM where
+      # the host has one, else a passphrase; "file" is the named stand-in. A
+      # setup from the console names its protection itself.
       EASYRMM_KEYSTORE_MODE: ${EASYRMM_KEYSTORE_MODE:-}
+      # "off" keeps setting up, opening and keeping the keystore at the host
+      # only (./scripts/easyrmm-keystore), so that no passphrase or recovery
+      # code ever passes through the server (ADR-0081, amended 2026-11-30).
+      EASYRMM_KEYSTORE_CONSOLE_SETUP: ${EASYRMM_KEYSTORE_CONSOLE_SETUP:-on}
     volumes:
       - ${EASYRMM_KEYSTORE_DIR:-/var/lib/easyrmm-keystore}:/var/lib/easyrmm-keystore
       - ${EASYRMM_KEYSTORE_DIR:-/var/lib/easyrmm-keystore}/run:/run/easyrmm-keystore

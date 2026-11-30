@@ -40,7 +40,7 @@ test("Settings > Keystore says the keystore is away and lists nothing to resolve
   const page = admin;
   await page.goto("/settings?tab=keystore");
   await expect(page.getByRole("heading", { name: "Keystore" }).first()).toBeVisible();
-  await expect(page.getByText("unavailable")).toBeVisible();
+  await expect(page.getByText("The keystore does not answer")).toBeVisible();
   await expect(page.getByText("No open keystore alerts")).toBeVisible();
 });
 

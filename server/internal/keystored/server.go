@@ -22,15 +22,23 @@ import (
 // The service socket is in a directory the server container also mounts; the
 // kernel's peer credentials (SO_PEERCRED) must name one of ServiceUIDs. The
 // admin socket is inside the keystore container only, and its peer must be
-// the keystore's own user: only a person who runs a command in the container
-// (docker compose exec) reaches init, unseal and verify-recovery, so a
-// compromised console or server process can neither feed nor capture a
-// passphrase.
+// the keystore's own user: a person who runs a command in the container
+// (docker compose exec).
+//
+// With ConsoleSetup the service socket also takes the console operations
+// (init, unseal, verify-recovery, a bundle's download, starting over, a new
+// version), which the server relays for an administrator: a passphrase and
+// the recovery code then pass through the server process once. Without it
+// they are refused there, and a compromised console or server process can
+// neither feed nor capture a passphrase, as ADR-0081 first had it.
 type Server struct {
 	KS          *Keystore
 	ServiceUIDs []uint32
 	AdminUID    uint32
-	Log         *slog.Logger
+	// ConsoleSetup lets the server container's user set the keystore up
+	// (EASYRMM_KEYSTORE_CONSOLE_SETUP, on unless it is "off").
+	ConsoleSetup bool
+	Log          *slog.Logger
 
 	// Timeouts, shortened by tests.
 	ReadTimeout time.Duration
@@ -171,7 +179,7 @@ func errResp(err error) keystore.Response {
 func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 	switch req.Op {
 	case keystore.OpStatus:
-		st := s.KS.Status()
+		st := s.status()
 		return keystore.Response{OK: true, Status: &st}
 	case keystore.OpCreateOrgKey:
 		if admin {
@@ -240,25 +248,14 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Result: result}
-	case keystore.OpWebInit:
-		code, bf, err := s.KS.Init(req.Mode, req.Passphrase)
-		if err != nil {
-			return errResp(err)
+	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion:
+		if admin {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
 		}
-		defer zero(code)
-		return keystore.Response{OK: true, RecoveryCode: string(code), BundlePath: bf, Version: 1}
-	case keystore.OpWebUnseal:
-		if err := s.KS.Unseal(req.Passphrase); err != nil {
-			return errResp(err)
+		if !s.ConsoleSetup {
+			return keystore.Response{Code: keystore.CodeConsoleOff, Error: "setting the keystore up from the console is turned off on this server (EASYRMM_KEYSTORE_CONSOLE_SETUP=off): use the easyrmm-keystore command at the host"}
 		}
-		st := s.KS.Status()
-		return keystore.Response{OK: true, Status: &st}
-	case keystore.OpWebVerifyRecovery:
-		v, err := s.KS.VerifyRecovery(req.Bundle, req.Code)
-		if err != nil {
-			return errResp(err)
-		}
-		return keystore.Response{OK: true, Version: v}
+		return s.console(req)
 	}
 	if !admin {
 		return keystore.Response{Code: keystore.CodeDenied, Error: "this operation is at the host only"}
@@ -291,6 +288,58 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 		return keystore.Response{OK: true, Version: v, BundlePath: bf}
 	}
 	return keystore.Response{Code: keystore.CodeBadRequest, Error: "unknown operation"}
+}
+
+// console runs an operation the server relays from the console (ADR-0081,
+// amended 2026-11-30). None takes a path: a bundle is named by its version.
+func (s *Server) console(req *keystore.Request) keystore.Response {
+	switch req.Op {
+	case keystore.OpWebInit:
+		code, err := s.KS.InitFromConsole(req.Mode, req.Passphrase)
+		if err != nil {
+			return errResp(err)
+		}
+		defer zero(code)
+		return keystore.Response{OK: true, RecoveryCode: string(code), Version: 1}
+	case keystore.OpWebUnseal:
+		if err := s.KS.UnsealFromConsole(req.Passphrase); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
+	case keystore.OpWebVerifyRecovery:
+		v, err := s.KS.VerifyRecoveryOf(req.Version, req.Code)
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Version: v}
+	case keystore.OpWebBundle:
+		b, err := s.KS.Bundle(req.Version)
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Version: req.Version, Bundle: b}
+	case keystore.OpWebReset:
+		if err := s.KS.Reset(); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
+	case keystore.OpWebNewVersion:
+		v, _, err := s.KS.NewVersion()
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Version: v}
+	}
+	return keystore.Response{Code: keystore.CodeBadRequest, Error: "unknown operation"}
+}
+
+// status is the keystore's status with what this server allows.
+func (s *Server) status() keystore.Status {
+	st := s.KS.Status()
+	st.ConsoleSetup = s.ConsoleSetup
+	return st
 }
 
 // Listen makes a Unix socket at path with the mode and removes a stale one.

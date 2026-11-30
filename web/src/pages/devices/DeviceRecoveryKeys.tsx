@@ -85,15 +85,15 @@ export const ESCROW_STATE_TEXT: Record<
 export function keystoreNotice(k: KeystoreSummary): string | null {
   switch (k.state) {
     case "uninitialised":
-      return "The keystore is not initialised, so recovery-key escrow is off. Run easyrmm-keystore init at the host.";
+      return "The keystore is not set up, so recovery-key escrow is off. A platform administrator sets it up under Settings, Keystore.";
     case "sealed":
-      return `The keystore is sealed${k.detail ? ` (${k.detail})` : ""}. Keys already escrowed stay safe; new ones wait until it is unsealed at the host.`;
+      return `The keystore is sealed${k.detail ? ` (${k.detail})` : ""}. Keys already escrowed stay safe; new ones wait until a platform administrator opens it under Settings, Keystore.`;
     case "unavailable":
       return "The keystore cannot be reached, so escrow waits.";
     default:
       return k.recoveryVerified
         ? null
-        : "The keystore's recovery has not been verified, so it wraps nothing yet. Run easyrmm-keystore verify-recovery.";
+        : "The keystore's setup is not finished: its recovery has not been proved, so it protects nothing yet. A platform administrator finishes it under Settings, Keystore.";
   }
 }
 

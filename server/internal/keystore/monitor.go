@@ -74,11 +74,11 @@ func conditionsOf(st Status, down int, sealedFor time.Duration, now time.Time) [
 	}
 	if st.State == StateSealed && sealedFor >= SealedAfter {
 		out = append(out, condition{AlertSealed, "critical", "keystore",
-			"The keystore has been sealed for more than 15 minutes and waits for an unseal at the host. Escrowed keys are safe, but nothing new is checked and no key can be read."})
+			"The keystore has been sealed for more than 15 minutes and waits for its passphrase, which a platform administrator enters under Settings, Keystore. Escrowed keys are safe, but nothing new is checked and no key can be read."})
 	}
 	if strings.Contains(st.Detail, "TPM policy changed") {
 		out = append(out, condition{AlertTPMPolicy, "critical", "keystore",
-			"The TPM refused to unseal the keystore's key: its policy changed (Secure Boot state or firmware). Restore from the recovery bundle at the host."})
+			"The TPM refused to unseal the keystore's key: its policy changed (Secure Boot state or firmware). It has to be restored from its recovery bundle and code."})
 	}
 	if st.Mode == ModeFile {
 		out = append(out, condition{AlertFileMode, "warning", "keystore",
@@ -86,7 +86,7 @@ func conditionsOf(st Status, down int, sealedFor time.Duration, now time.Time) [
 	}
 	if len(st.Versions) > 0 && st.Primary == 0 {
 		out = append(out, condition{AlertRecoveryUnproved, "warning", "keystore",
-			"No KEK version has had its recovery proved, so the keystore wraps nothing. Run verify-recovery at the host with the recovery code."})
+			"No KEK version has had its recovery proved, so the keystore wraps nothing. Finish setting it up under Settings, Keystore, with the recovery code."})
 	}
 	for _, v := range st.Versions {
 		if v.RecoveryVerifiedAt != nil || v.State != "pending" {
@@ -98,7 +98,7 @@ func conditionsOf(st Status, down int, sealedFor time.Duration, now time.Time) [
 				fmt.Sprintf("KEK version %d was made %d days ago and its recovery is still not proved. Until it is, the old version stays primary.", v.Version, int(age.Hours()/24))})
 		} else if age >= UnprovedAfter && st.Primary != 0 {
 			out = append(out, condition{AlertRecoveryUnproved, "warning", fmt.Sprintf("v%d", v.Version),
-				fmt.Sprintf("KEK version %d has waited more than a day for its recovery to be proved (verify-recovery at the host).", v.Version)})
+				fmt.Sprintf("KEK version %d has waited more than a day for its recovery to be proved (Settings, Keystore).", v.Version)})
 		}
 	}
 	return out
