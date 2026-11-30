@@ -104,6 +104,9 @@ type marker struct {
 	AppliedAt       time.Time `json:"appliedAt"`
 	// Starts counts the new build's starts on probation.
 	Starts int `json:"starts"`
+	// Repairs counts the repairs that left the new build in place
+	// (KeepNewBuild).
+	Repairs int `json:"repairs,omitempty"`
 	// Error is set when the update was undone, for the previous build to
 	// report.
 	Error string `json:"error,omitempty"`
@@ -464,14 +467,63 @@ func Self() (exe, sum string, err error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return "", "", err
 	}
-	f, err := os.Open(exe) //nolint:gosec // the agent's own executable
-	if err != nil {
+	if sum, err = fileSHA256(exe); err != nil {
 		return "", "", err
+	}
+	return exe, sum, nil
+}
+
+func fileSHA256(name string) (string, error) {
+	f, err := os.Open(name) //nolint:gosec // the agent's own executable
+	if err != nil {
+		return "", err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return "", "", err
+		return "", err
 	}
-	return exe, hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// StoppedEarly is what the previous build reports when a repair put it back
+// over a new build that stopped before it reached the server.
+const StoppedEarly = "The new build stopped before it reached the server; the agent went back to the previous build."
+
+// KeepNewBuild is asked by a repair that the service manager runs when the
+// agent's service stops with an error (ADR-0084): is the program at exe the
+// new build of an update that has just restarted the service? An update ends
+// the service with an error so that it is started again, which the service
+// manager counts as a failure like any other, and a repair that put the
+// recovery copy back then would undo the update.
+//
+// The answer is yes once for an update: the repair leaves the program and
+// starts it. Asked again while that update is unconfirmed, the new build
+// stopped before it reached the server: the answer is no, the repair puts
+// the previous build back, and the marker tells that build why, to report.
+// dir is the state directory, which holds the marker.
+func KeepNewBuild(dir, exe string, log *slog.Logger) bool {
+	u := &Updater{Dir: dir, Exe: exe, Log: log}
+	m, err := u.loadMarker()
+	if err != nil || m.Error != "" {
+		return false
+	}
+	if sum, err := fileSHA256(exe); err != nil || sum != m.Target {
+		return false
+	}
+	if m.Repairs > 0 {
+		m.Error = StoppedEarly
+		if err := u.saveMarker(m); err != nil {
+			log.Warn("recording the failed update failed", "error", err)
+		}
+		return false
+	}
+	m.Repairs++
+	if err := u.saveMarker(m); err != nil {
+		// Unrecorded, the next repair would leave a build that cannot start
+		// in place again: the previous build goes back now.
+		log.Warn("recording the repair failed; putting the previous build back", "error", err)
+		return false
+	}
+	return true
 }

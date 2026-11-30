@@ -60,3 +60,40 @@ regardless of the installing user or inherited ACLs.
   critical fallback; `KeepRecovery` already maintains it on every startup.
 - Existing agents pick up the new SCM recovery actions on the next service
   update (re-install or `repair-install`).
+
+## Amended 2026-11-30: the repair leaves an update's new build in place
+
+Found on real computers when 1.0.0-rc.5 rolled out: an update puts the new
+build in place and ends the service with an error code, which is how a
+Windows service gets itself started again (ADR-0027). The SCM counts that
+exit as a failure like any other, so on the first two failures within the
+24-hour reset period it ran the recovery command, and `repair-install`
+copied the recovery copy, the previous build, over the new one. The agent
+then reported "The update did not take effect: the previous build started
+again." An update only took effect when its exit happened to be the
+service's third failure of the day, which the server's third attempt, an
+hour and a quarter later, made it.
+
+`repair-install` now asks the update's marker first (`update.KeepNewBuild`):
+
+- When the program in place is the build an unconfirmed update put there and
+  no repair has left it there before, the repair leaves it, registers the
+  service and starts it. The new build is then on probation as after any
+  update (ADR-0027).
+- When a repair runs again for the same unconfirmed update, the new build
+  stopped before it reached the server. The repair puts the recovery copy
+  back as before, and the marker tells the previous build why, which it
+  reports.
+- Without a marker, with one of an update that was undone, or with any other
+  program in place, the repair is as it was.
+
+The repair that runs is the recovery copy's, the build being updated *from*.
+An agent that has this change keeps a recovery copy with it once it is
+confirmed, so updates from it take effect at the first attempt. The update
+*to* the first build with this change is still repaired away by the older
+recovery copy, up to twice per computer.
+
+`TestUpdateTakesEffectAtOnce` updates between two builds of this code under
+the real SCM in CI. The earlier update test starts from a build that
+predates this ADR, with `ServiceRestart` as every failure action, which is
+why it did not see this.
