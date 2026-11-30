@@ -367,6 +367,112 @@ func TestUpdateFromBeforeTheStateCheck(t *testing.T) {
 	t.Logf("the log since the update:\n%s", since)
 }
 
+// TestUpdateTakesEffectAtOnce: an agent of this code is installed with its
+// service, whose recovery makes Windows run the recovery copy's
+// repair-install after the service's first two failures (ADR-0084), and is
+// told to update to another build of this code. The update ends the service
+// so that Windows starts it again; Windows counts that as a failure and runs
+// the repair, which leaves the new build in place and starts it. The new
+// build runs at the first attempt and no failed update is reported. A repair
+// that knew nothing of updates put the recovery copy, the previous build,
+// back: every update failed until the service's third failure of the day.
+//
+// EASYRMM_TEST_AGENT_AFTER and EASYRMM_TEST_AGENT_NEXT name two builds of this
+// code, which must print different versions; CI builds them.
+func TestUpdateTakesEffectAtOnce(t *testing.T) {
+	p := machineTest(t)
+	first, next := os.Getenv("EASYRMM_TEST_AGENT_AFTER"), os.Getenv("EASYRMM_TEST_AGENT_NEXT")
+	if first == "" || next == "" {
+		t.Fatal("set EASYRMM_TEST_AGENT_AFTER and EASYRMM_TEST_AGENT_NEXT to two builds of this code")
+	}
+	if st := (host.WindowsServices{}).State(t.Context(), host.AgentWindowsService); st != "not installed" {
+		t.Fatalf("the %s service is %s: the test needs a computer without the agent", host.AgentWindowsService, st)
+	}
+	oldVersion, newVersion := buildVersion(t, first), buildVersion(t, next)
+	if oldVersion == newVersion {
+		t.Fatalf("both builds say they are %s", oldVersion)
+	}
+	firstBuild, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, err := os.ReadFile(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFleet(t, build, newVersion)
+	dir := p.State()
+	agentLog := filepath.Join(p.Logs(), logName)
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := os.ReadFile(agentLog)
+			t.Logf("the agent's log:\n%s", b)
+		}
+		if out, err := exec.Command(p.Binary(), "uninstall").CombinedOutput(); err != nil {
+			t.Logf("uninstall: %v\n%s", err, out)
+			_ = (host.WindowsServices{}).Remove(context.Background(), host.AgentWindowsService)
+		}
+	})
+
+	cmd := exec.Command(first, "install", "--server", f.URL)
+	cmd.Env = append(os.Environ(), "EASYRMM_TOKEN=ert_good")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "Enrolled with "+f.URL+" as device dev-1") {
+		t.Fatalf("installing the first build: %v\n%s", err, out)
+	}
+
+	// The first build runs as the service, has offered its job's result and
+	// keeps its recovery copy, which it makes once it has reached the server.
+	recovery := filepath.Join(dir, "recovery", "easyrmm-agent.exe")
+	eventually(t, 3*time.Minute, "the first build heartbeats, runs the job and keeps its recovery copy", func() bool {
+		f.mu.Lock()
+		tried := f.tries > 0
+		f.mu.Unlock()
+		kept, err := os.ReadFile(recovery)
+		return f.heartbeats("dev-1", oldVersion) > 0 && tried && err == nil && bytes.Equal(kept, firstBuild)
+	})
+	started := time.Now()
+	f.mu.Lock()
+	f.updating = true
+	f.mu.Unlock()
+
+	eventually(t, 5*time.Minute, "the next build heartbeats and its update is confirmed", func() bool {
+		_, marker := os.Stat(filepath.Join(dir, "update.json"))
+		return f.heartbeats("dev-1", newVersion) > 0 && os.IsNotExist(marker)
+	})
+	f.mu.Lock()
+	devices, failures := len(f.keys), f.failures
+	t.Logf("devices enrolled: %d; heartbeats: %v", devices, f.beats)
+	f.mu.Unlock()
+	if devices != 1 || len(failures) != 0 {
+		t.Errorf("%d devices enrolled, update failures %q; want one device, updated at the first attempt", devices, failures)
+	}
+	if installed, err := os.ReadFile(p.Binary()); err != nil || !bytes.Equal(installed, build) {
+		t.Errorf("the installed build is not the next one: %v", err)
+	}
+	// Confirmed, the next build is the recovery copy: a later repair puts it back, not the first build.
+	eventually(t, 2*time.Minute, "the next build keeps its recovery copy", func() bool {
+		kept, err := os.ReadFile(recovery)
+		return err == nil && bytes.Equal(kept, build)
+	})
+
+	// Windows did run the repair for the update's restart: without that, this
+	// test would pass whatever the repair did.
+	query := `Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'; Id=7031; StartTime=[datetime]::Parse('` +
+		started.Add(-time.Second).UTC().Format(time.RFC3339) + `')} -ErrorAction SilentlyContinue | ForEach-Object { $_.Message -replace '\s+', ' ' }`
+	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query).CombinedOutput()
+	t.Logf("the service manager's corrective actions since the update began:\n%s", out)
+	if err != nil || !strings.Contains(string(out), "EasyRMM Agent") || !strings.Contains(strings.ToLower(string(out)), "recovery program") {
+		t.Errorf("Windows did not run the service's recovery program for the update's restart (%v): the repair was not exercised", err)
+	}
+	all, err := os.ReadFile(agentLog)
+	if err != nil {
+		t.Fatalf("the agent's log: %v", err)
+	}
+	if s := string(all); strings.Contains(s, "did not take effect") || !strings.Contains(s, "version="+newVersion) {
+		t.Errorf("the agent's log tells of a failed update, or not of the next build's start:\n%s", s)
+	}
+}
+
 // TestRepairInstallOnWindows: an installed, enrolled agent loses its
 // program and its service. Its recovery copy, run as the EasyPatch agent
 // runs it, puts the program back, registers the EasyRMMAgent service and
