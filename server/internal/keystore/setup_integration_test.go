@@ -239,6 +239,63 @@ func TestKeystoreSetUpFromTheConsole(t *testing.T) {
 	}
 }
 
+// TestKeystoreFinishedWithoutTypingTheCode: once the bundle was downloaded the
+// setup is finished on the administrator's word, with no code typed back;
+// not before the download, not without a step-up, not by an organization's
+// administrator. The code can still be checked afterwards.
+func TestKeystoreFinishedWithoutTypingTheCode(t *testing.T) {
+	s := newSetupFx(t, true)
+	orgAdmin, octx := s.person("org-admin@example.com", rbac.RoleOrgAdmin)
+	s.step.set(orgAdmin.Actor.ID, true)
+	admin, ctx := s.super("root@example.com")
+	res, err := s.svc.SetUp(ctx, admin, keystore.ModePassphrase, []byte(setupPass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.svc.Platform(ctx, admin)
+	if len(st.Versions) != 1 || !st.Versions[0].CanConfirm || st.Versions[0].BundleTakenAt != nil {
+		t.Fatalf("after setup: %+v", st.Versions)
+	}
+	if kind, code, _ := kindOf(func() error { _, err := s.svc.ConfirmRecovery(ctx, admin, 1); return err }(), ""); kind != apperr.KindConflict || code != "keystore_refused" {
+		t.Fatalf("finished before the bundle was downloaded: %v %s", kind, code)
+	}
+	if _, err := s.svc.RecoveryBundle(ctx, admin, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.ConfirmRecovery(octx, orgAdmin, 1); !errors.Is(err, apperr.ErrForbidden) {
+		t.Fatalf("an organization administrator finished the setup: %v", err)
+	}
+	s.step.set(admin.Actor.ID, false)
+	if _, err := s.svc.ConfirmRecovery(ctx, admin, 1); !errors.Is(err, httpapi.ErrStepUpRequired) {
+		t.Fatalf("finished without a step-up: %v", err)
+	}
+	s.step.set(admin.Actor.ID, true)
+	if _, err := s.svc.ConfirmRecovery(ctx, admin, 0); !errors.Is(err, apperr.ErrInvalid) {
+		t.Errorf("no version named: %v", err)
+	}
+	if v, err := s.svc.ConfirmRecovery(ctx, admin, 1); err != nil || v != 1 {
+		t.Fatalf("finish: %d %v", v, err)
+	}
+	st, _ = s.svc.Platform(ctx, admin)
+	if !st.RecoveryVerified || st.Primary != 1 || st.Versions[0].Proof != keystore.ProofSelfCheck || st.Versions[0].BundleTakenAt == nil {
+		t.Fatalf("after the finish: %+v", st)
+	}
+	// It wraps keys now.
+	if kind, code, _ := kindOf(func() error { _, err := s.svc.StartOver(ctx, admin); return err }(), ""); kind != apperr.KindConflict || code != "keystore_refused" {
+		t.Errorf("start over of a finished keystore: %v %s", kind, code)
+	}
+	// The code is checked later, when its administrator chooses to.
+	if _, err := s.svc.VerifyRecovery(ctx, admin, 1, []byte(res.RecoveryCode)); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.svc.Platform(ctx, admin); st.Versions[0].Proof != keystore.ProofCode {
+		t.Errorf("after the code was checked: %+v", st.Versions[0])
+	}
+	if got := s.audits(keystore.ActionRecoveryConfirm); got != "failure:refused,denied:step_up_required,success:" {
+		t.Errorf("audit: %s", got)
+	}
+}
+
 // TestKeystoreUnsealFromTheConsole: a passphrase keystore that restarted is
 // opened from the console; wrong passphrases are said under the field, and
 // after too many the console is held back, the right passphrase included.
@@ -350,6 +407,9 @@ func TestKeystoreConsoleSetupTurnedOff(t *testing.T) {
 	}
 	if _, err := s.svc.NewKEKVersion(ctx, admin); !off(err) {
 		t.Errorf("new version: %v", err)
+	}
+	if _, err := s.svc.ConfirmRecovery(ctx, admin, 1); !off(err) {
+		t.Errorf("finish: %v", err)
 	}
 	if st, _ := s.svc.Platform(ctx, admin); st.State != keystore.StateUninitialised {
 		t.Errorf("a refused operation changed the keystore: %+v", st)

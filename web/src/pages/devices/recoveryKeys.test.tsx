@@ -112,6 +112,6 @@ describe("disk recovery keys (ADR-0081)", () => {
     expect(keystoreNotice(READY)).toBeNull();
     expect(keystoreNotice({ state: "sealed", recoveryVerified: true, fileMode: false, detail: "TPM policy changed" })).toMatch(/sealed \(TPM policy changed\)/);
     expect(keystoreNotice({ state: "unavailable", recoveryVerified: false, fileMode: false })).toMatch(/cannot be reached/);
-    expect(keystoreNotice({ ...READY, recoveryVerified: false })).toMatch(/recovery has not been proved/);
+    expect(keystoreNotice({ ...READY, recoveryVerified: false })).toMatch(/setup is not finished/);
   });
 });

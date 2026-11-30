@@ -27,9 +27,11 @@ const (
 	ActionSetUp          = "keystore.set_up"
 	ActionUnseal         = "keystore.unseal"
 	ActionRecoveryVerify = "keystore.recovery_verify"
-	ActionBundle         = "keystore.bundle_download"
-	ActionStartOver      = "keystore.start_over"
-	ActionNewVersion     = "keystore.new_version"
+	// ActionRecoveryConfirm: a version made active with no code typed back.
+	ActionRecoveryConfirm = "keystore.recovery_confirm"
+	ActionBundle          = "keystore.bundle_download"
+	ActionStartOver       = "keystore.start_over"
+	ActionNewVersion      = "keystore.new_version"
 )
 
 // MinPassphrase is the shortest passphrase the keystore accepts (the
@@ -181,6 +183,20 @@ func (s *Service) VerifyRecovery(ctx context.Context, c access.Caller, version i
 		return 0, apperr.Invalid("code", "Enter the recovery code.")
 	}
 	r, err := s.console(ctx, c, ActionRecoveryVerify, "code", Request{Op: OpWebVerifyRecovery, Version: version, Code: code})
+	if err != nil {
+		return 0, err
+	}
+	return r.Version, nil
+}
+
+// ConfirmRecovery finishes a KEK version's setup without the recovery code
+// typed back: the keystore proved at setup that the code opens the bundle,
+// the bundle was downloaded, and the operator says both are saved.
+func (s *Service) ConfirmRecovery(ctx context.Context, c access.Caller, version int) (int, error) {
+	if version < 1 {
+		return 0, apperr.Invalid("version", "Say which key version to finish.")
+	}
+	r, err := s.console(ctx, c, ActionRecoveryConfirm, "", Request{Op: OpWebConfirm, Version: version})
 	if err != nil {
 		return 0, err
 	}

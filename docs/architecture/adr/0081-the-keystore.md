@@ -958,6 +958,44 @@ mode) still needed the host. This amendment replaces it.
   at the host or in the console; a TPM whose policy changed still has no way
   back but that.
 
+Amended 2026-11-30, the same day (the owner's requirement after the first
+real setup: "You should not have to enter a recovery code to continue if the
+user has downloaded the recovery bundle"): **a setup is finished without the
+recovery code typed back.**
+
+Section 4 has the operator type the code back before a KEK version wraps
+anything. That did two things: it proved that the bundle opens with the code,
+and it proved that the operator holds the code they think they hold.
+
+* **The keystore now proves the first itself.** At init, while it still has
+  the code, it opens the new bundle with it and compares the key check value,
+  and records that in the version (`selfChecked`). An init whose bundle does
+  not open is discarded and fails.
+* **The second is given up at setup, and offered afterwards.** The console's
+  **Check the recovery code** types the code back against a version's bundle
+  at any time (`web_verify_recovery`, as before). Until someone does, a code
+  that was written down wrong is found only when it is needed. The version's
+  record says which it was: `proof` is `self_check` or `code`.
+* **`web_confirm_recovery`** makes a pending version active with no code. The
+  keystore asks two things: that the version's bundle was downloaded through
+  the console (`web_bundle` records `bundleTakenAt` the first time), and that
+  the code was shown to open a bundle of this keystore, by its own check or
+  by the code typed for any version. Audited as `keystore.recovery_confirm`.
+* **Later versions** are put to use the same way. Their bundles are sealed to
+  the same recovery public key, which the code was shown to open; the new
+  bundle itself is opened by nobody until the code is typed against it.
+* **A keystore 1.0.0-rc.6 set up and left unfinished** has no such record, so
+  it still asks for the code once.
+* **At the host** nothing changes: `easyrmm-keystore init` asks for the code
+  to be typed again, and `verify-recovery` is there.
+* **The code stays out of the bundle** (the owner asked why it is not in it).
+  The keystore keeps every bundle in its state directory, and a downloaded
+  bundle is a file that gets copied; a bundle with its own code inside would
+  let a copy of the server's disk open every key, and the TPM or passphrase
+  would protect nothing. A single-file recovery kit holding both, made in the
+  browser for the operator who wants one thing to keep, is possible and not
+  built.
+
 ## References
 
 ADR-0007, 0009, 0023, 0037, 0047, 0052, 0053, 0054, 0055 (step-up), 0057, 0066,

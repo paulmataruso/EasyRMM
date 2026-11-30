@@ -219,6 +219,8 @@ func (k *Keystore) statusLocked() keystore.Status {
 		out.Versions = append(out.Versions, keystore.KEKVersion{
 			Version: r.Version, CheckValue: fmt.Sprintf("%x", r.CheckValue), Mode: r.Mode, State: r.State,
 			Open: k.keks[r.Version] != nil, CreatedAt: r.CreatedAt, RecoveryVerifiedAt: r.RecoveryVerifiedAt,
+			Proof: r.Proof, BundleTakenAt: r.BundleTakenAt,
+			CanConfirm: r.RecoveryVerifiedAt == nil && (r.SelfChecked || k.st.codeProved()),
 		})
 	}
 	out.RecoveryVerified = out.Primary != 0
@@ -338,7 +340,54 @@ func (k *Keystore) init(requestedMode string, passphrase []byte, fileOK bool) (c
 		zero(code)
 		return nil, "", err
 	}
+	// The keystore opens the bundle with the code itself, now, while it has
+	// the code: that the two restore the KEK is then proved without anyone
+	// typing the code back (ConfirmRecovery).
+	if err := k.selfCheckLocked(bf, code); err != nil {
+		if derr := k.discardLocked(); derr != nil {
+			k.opts.Log.Error("keystore: a keystore whose bundle failed its check could not be removed", "error", derr)
+		}
+		zero(code)
+		return nil, "", err
+	}
 	return code, bf, nil
+}
+
+// selfCheckLocked opens the first version's bundle with the recovery code
+// and records that it did.
+func (k *Keystore) selfCheckLocked(bundleFile string, code []byte) error {
+	v, kek, err := openBundle(bundleFile, code, k.st)
+	if err != nil {
+		return fmt.Errorf("keystore: the new recovery bundle does not open with its code: %w", err)
+	}
+	zero(kek)
+	rec := k.st.version(v)
+	rec.SelfChecked = true
+	if err := saveState(k.opts.Dir, k.st); err != nil {
+		rec.SelfChecked = false
+		return err
+	}
+	return nil
+}
+
+// discardLocked removes everything of a keystore that wraps nothing: the
+// state first, so that a crash leaves files nothing names, which the next
+// init writes over, and never a state without them. When the state cannot be
+// removed nothing is changed.
+func (k *Keystore) discardLocked() error {
+	if err := os.Remove(filepath.Join(k.opts.Dir, stateFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, v := range k.st.Versions {
+		for _, name := range []string{k.blobPath(v.Version), bundlePath(k.opts.Dir, v.Version)} {
+			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+				k.opts.Log.Warn("keystore: a file of a keystore that was discarded could not be removed", "file", filepath.Base(name), "error", err)
+			}
+		}
+	}
+	k.lockAll()
+	k.st, k.prot, k.detail, k.sealedSince, k.wrong = nil, nil, "", time.Time{}, nil
+	return nil
 }
 
 // addVersionLocked makes the next KEK version: random 32 bytes sealed by the
@@ -518,12 +567,49 @@ func (k *Keystore) verifyRecoveryLocked(path string, code []byte, want int) (int
 	rec := k.st.version(v)
 	now := k.opts.Now().UTC()
 	prev := *rec
-	rec.RecoveryVerifiedAt, rec.State = &now, "active"
+	rec.RecoveryVerifiedAt, rec.State, rec.Proof = &now, "active", keystore.ProofCode
 	if err := saveState(k.opts.Dir, k.st); err != nil {
 		*rec = prev
 		return 0, err
 	}
 	return v, nil
+}
+
+// ConfirmRecovery makes a pending KEK version active on the operator's word
+// that the recovery code and the bundle are saved, with no code typed back.
+// It needs the version's bundle to have been downloaded through the console,
+// and the code to have been shown to open a bundle of this keystore: by the
+// keystore itself when it made this version at init, or for another version
+// (a later version's bundle is sealed to the same recovery key). What it
+// does not prove is that the code the operator wrote down is the right one;
+// VerifyRecoveryOf does, at any time.
+func (k *Keystore) ConfirmRecovery(version int) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.st == nil {
+		return 0, fail(keystore.CodeUninitialised, "the keystore is not initialized")
+	}
+	rec := k.st.version(version)
+	if rec == nil {
+		return 0, fail(keystore.CodeBadRequest, "this keystore has no KEK version %d", version)
+	}
+	if rec.RecoveryVerifiedAt != nil {
+		return version, nil
+	}
+	if rec.BundleTakenAt == nil {
+		return 0, fail(keystore.CodeRefused, "download the recovery bundle of version %d first", version)
+	}
+	if !rec.SelfChecked && !k.st.codeProved() {
+		return 0, fail(keystore.CodeNotVerified, "this keystore was set up before it checked its own recovery bundle: type the recovery code to finish")
+	}
+	now := k.opts.Now().UTC()
+	prev := *rec
+	rec.RecoveryVerifiedAt, rec.State, rec.Proof = &now, "active", keystore.ProofSelfCheck
+	if err := saveState(k.opts.Dir, k.st); err != nil {
+		*rec = prev
+		return 0, err
+	}
+	return version, nil
 }
 
 // Bundle returns a KEK version's recovery bundle as the keystore wrote it,
@@ -540,6 +626,15 @@ func (k *Keystore) Bundle(version int) ([]byte, error) {
 	b, err := os.ReadFile(bundlePath(k.opts.Dir, version)) //nolint:gosec // the keystore's own file, named by a version it holds
 	if err != nil {
 		return nil, fail(keystore.CodeVersionLost, "the recovery bundle of KEK version %d is missing from the keystore's state directory", version)
+	}
+	// That the bundle left the keystore is what ConfirmRecovery asks for.
+	if rec := k.st.version(version); rec.BundleTakenAt == nil {
+		now := k.opts.Now().UTC()
+		rec.BundleTakenAt = &now
+		if err := saveState(k.opts.Dir, k.st); err != nil {
+			rec.BundleTakenAt = nil
+			return nil, err
+		}
 	}
 	return b, nil
 }
@@ -560,21 +655,7 @@ func (k *Keystore) Reset() error {
 			return fail(keystore.CodeRefused, "this keystore's recovery was proved and it may hold keys: it cannot be started over")
 		}
 	}
-	// The state file goes first: a crash then leaves files that nothing
-	// names, which the next init writes over, and never a state without them.
-	if err := os.Remove(filepath.Join(k.opts.Dir, stateFileName)); err != nil {
-		return err
-	}
-	for _, v := range k.st.Versions {
-		for _, name := range []string{k.blobPath(v.Version), bundlePath(k.opts.Dir, v.Version)} {
-			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-				k.opts.Log.Warn("keystore: a file of the keystore that was started over could not be removed", "file", filepath.Base(name), "error", err)
-			}
-		}
-	}
-	k.lockAll()
-	k.st, k.prot, k.detail, k.sealedSince, k.wrong = nil, nil, "", time.Time{}, nil
-	return nil
+	return k.discardLocked()
 }
 
 // primaryKEK returns the version that wraps and its key, or why there is

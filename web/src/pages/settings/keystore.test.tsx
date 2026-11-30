@@ -18,6 +18,7 @@ import {
 } from "../../test/fakeApi";
 import { org } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { forgetKeystoreSetup } from "./keystoreSetup";
 
 // The keystore's console pages (ADR-0081): Settings > Keystore and an organization's Recovery keys tab.
 
@@ -87,7 +88,7 @@ describe("Settings > Keystore", () => {
     expect(await main.findByText("open")).toBeInTheDocument();
     expect(main.getByText("protected by this server's security chip (TPM)")).toBeInTheDocument();
     expect(main.getByText("v1")).toBeInTheDocument();
-    expect(main.getByText("not verified")).toBeInTheDocument();
+    expect(main.getByText("not in use yet")).toBeInTheDocument();
     // How many organization keys each version still wraps (slice 4's re-wrap shows here).
     expect(main.getByText("Keys it wraps")).toBeInTheDocument();
     expect(main.getByText("3")).toBeInTheDocument();
@@ -131,6 +132,22 @@ describe("Settings > Keystore, set up from the console", () => {
     recoveryVerified: true,
     versions: [{ ...UNPROVED.versions[0]!, state: "active", recoveryVerifiedAt: "2026-11-30T18:00:00Z" }],
   };
+  // A keystore this version set up: it checked its bundle against the code itself, so it is finished with no code typed.
+  const PENDING: KeystoreStatus = { ...UNPROVED, versions: [{ ...UNPROVED.versions[0]!, canConfirm: true }] };
+  const SAVED: KeystoreStatus = {
+    ...UNPROVED,
+    primary: 1,
+    recoveryVerified: true,
+    versions: [
+      {
+        ...UNPROVED.versions[0]!,
+        state: "active",
+        recoveryVerifiedAt: "2026-11-30T21:08:00Z",
+        proof: "self_check",
+        bundleTakenAt: "2026-11-30T21:07:00Z",
+      },
+    ],
+  };
   const CODE = "0A1B2-C3D4E-5F6G7-H8J9K";
   const PASS = "a long enough passphrase";
   const quiet = { "GET /keystore/alerts": ok({ alerts: [] }) };
@@ -146,18 +163,19 @@ describe("Settings > Keystore, set up from the console", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    forgetKeystoreSetup();
   });
 
-  it("chooses the protection, shows the code once, hands over the bundle and proves the recovery", async () => {
+  it("chooses the protection, shows the code once, hands over the bundle and finishes with no code typed back", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW) }));
     server.on("POST /keystore/init", () => {
-      server.on("GET /keystore", ok(UNPROVED));
+      server.on("GET /keystore", ok(PENDING));
       return ok({ recoveryCode: CODE, version: 1 });
     });
     server.on("GET /keystore/bundles/:version", ok({ format: "easyrmm-kek-bundle-v1" }));
-    server.on("POST /keystore/verify-recovery", () => {
-      server.on("GET /keystore", ok(PROVED));
+    server.on("POST /keystore/confirm-recovery", () => {
+      server.on("GET /keystore", ok(SAVED));
       return ok({ version: 1 });
     });
     renderApp("/settings?tab=keystore");
@@ -183,29 +201,88 @@ describe("Settings > Keystore, set up from the console", () => {
     await user.type(main.getByLabelText("Passphrase again"), PASS);
     await user.click(main.getByRole("button", { name: "Set up the keystore" }));
 
-    // Step 2: the code is on the page, and going on waits for the bundle and the tick.
+    // Step 2, the last: the code is on the page, and finishing waits for the bundle and the tick. Nothing is typed back.
     expect(await main.findByText(CODE)).toBeInTheDocument();
+    expect(main.getByText("Step 2 of 2: save the recovery code and the recovery bundle")).toBeInTheDocument();
     expect(server.call("POST /keystore/init").body).toEqual({ mode: "passphrase", passphrase: PASS });
-    const go = main.getByRole("button", { name: "Continue" });
-    expect(go).toBeDisabled();
+    const done = main.getByRole("button", { name: "Finish setting up" });
+    expect(done).toBeDisabled();
+    expect(main.queryByLabelText("Recovery code")).not.toBeInTheDocument();
     await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 1)" }));
     await waitFor(() => expect(clicked).toEqual(["easyrmm-keystore-kek-v1.bundle"]));
     expect(server.call("GET /keystore/bundles/:version").path).toBe("/keystore/bundles/1");
-    expect(go).toBeDisabled();
+    expect(done).toBeDisabled();
     await user.click(main.getByRole("checkbox", { name: /two different places/ }));
-    await user.click(go);
-
-    // Step 3, and back to the code once more: the keystore's status has changed underneath, the setup stays.
-    expect(await main.findByText("Step 3 of 3: prove the recovery works")).toBeInTheDocument();
-    await user.click(main.getByRole("button", { name: "Show the recovery code again" }));
-    expect(main.getByText(CODE)).toBeInTheDocument();
-    await user.click(main.getByRole("button", { name: "Continue" }));
-    await user.type(main.getByLabelText("Recovery code"), CODE);
-    await user.click(main.getByRole("button", { name: "Finish setting up" }));
+    await user.click(done);
     expect(await main.findByText("open")).toBeInTheDocument();
-    expect(server.call("POST /keystore/verify-recovery").body).toEqual({ version: 1, code: CODE });
+    expect(server.call("POST /keystore/confirm-recovery").body).toEqual({ version: 1 });
     expect(main.queryByText(CODE)).not.toBeInTheDocument();
     expect(main.getByText("protected by a passphrase")).toBeInTheDocument();
+    // The code can be checked later, when its administrator chooses to.
+    expect(main.getByRole("button", { name: "Check the recovery code (version 1)" })).toBeInTheDocument();
+  });
+
+  it("keeps a setup under way when its administrator goes to another settings tab and comes back", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW), "GET /keystore/bundles/:version": ok({}) }));
+    server.on("POST /keystore/init", () => {
+      server.on("GET /keystore", ok(PENDING));
+      return ok({ recoveryCode: CODE, version: 1 });
+    });
+    server.on("POST /keystore/confirm-recovery", () => {
+      server.on("GET /keystore", ok(SAVED));
+      return ok({ version: 1 });
+    });
+    const app = renderApp("/settings?tab=keystore");
+    let main = within(await screen.findByRole("main"));
+    await user.type(await main.findByLabelText("Passphrase"), PASS);
+    await user.type(main.getByLabelText("Passphrase again"), PASS);
+    await user.click(main.getByRole("button", { name: "Set up the keystore" }));
+    expect(await main.findByText(CODE)).toBeInTheDocument();
+    // What the button waits for is said, not left to be guessed.
+    expect(main.getByText("Download the recovery bundle first.")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 1)" }));
+    expect(await main.findByText("Tick the box once both are saved.")).toBeInTheDocument();
+    const before = (event: Event) => event.defaultPrevented;
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(before(leaving)).toBe(true);
+
+    // Away to another page of the console and back: the tab is not on the page meanwhile, and the keystore now says it
+    // is initialised. The code and the step are where they were.
+    app.unmount();
+    renderApp("/settings?tab=keystore");
+    main = within(await screen.findByRole("main"));
+    expect(await main.findByText(CODE)).toBeInTheDocument();
+    expect(main.queryByText("The keystore's setup is not finished")).not.toBeInTheDocument();
+    expect(main.getByText("Tick the box once both are saved.")).toBeInTheDocument();
+    await user.click(main.getByRole("checkbox", { name: /two different places/ }));
+    await user.click(main.getByRole("button", { name: "Finish setting up" }));
+    expect(await main.findByText("open")).toBeInTheDocument();
+    expect(main.queryByText(CODE)).not.toBeInTheDocument();
+    // Finished, the page may be left without a question.
+    const after = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
+  it("shows a setup under way to the administrator who started it only", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW), "POST /keystore/init": ok({ recoveryCode: CODE, version: 1 }) }));
+    const app = renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("radio", { name: /^A key file on this server/ }));
+    await user.click(main.getByRole("checkbox", { name: /copy of this server's disk/ }));
+    await user.click(main.getByRole("button", { name: "Set up the keystore" }));
+    expect(await main.findByText(CODE)).toBeInTheDocument();
+    app.unmount();
+    // Someone else signs in on the same page: the code is not theirs to see, and is forgotten.
+    const other = sessionView();
+    installFakeApi(routes({ ...other, user: { ...other.user, id: "another-administrator" } }, { ...quiet, "GET /keystore": ok(UNPROVED) }));
+    renderApp("/settings?tab=keystore");
+    const theirs = within(await screen.findByRole("main"));
+    expect(await theirs.findByText("The keystore's setup is not finished")).toBeInTheDocument();
+    expect(theirs.queryByText(CODE)).not.toBeInTheDocument();
   });
 
   it("offers the security chip first where there is one, and the key file only with its warning accepted", async () => {
@@ -243,7 +320,63 @@ describe("Settings > Keystore, set up from the console", () => {
     expect(main.getByRole("button", { name: "Set up the keystore" })).toBeEnabled();
   });
 
-  it("finishes a setup that was left before its proof, with the code", async () => {
+  it("finishes a setup that was left before its end, with no code typed", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(PENDING), "GET /keystore/bundles/:version": ok({}) }));
+    server.on("POST /keystore/confirm-recovery", () => {
+      server.on("GET /keystore", ok(SAVED));
+      return ok({ version: 1 });
+    });
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("The keystore's setup is not finished")).toBeInTheDocument();
+    expect(main.queryByLabelText("Recovery code")).not.toBeInTheDocument();
+    const done = main.getByRole("button", { name: "Finish setting up" });
+    expect(done).toBeDisabled();
+    expect(main.getByText("Download the recovery bundle first.")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 1)" }));
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    await user.click(main.getByRole("checkbox", { name: /two different places/ }));
+    await user.click(done);
+    expect(await main.findByText("open")).toBeInTheDocument();
+    expect(server.call("POST /keystore/confirm-recovery").body).toEqual({ version: 1 });
+  });
+
+  it("does not ask for the bundle again when the keystore says it was downloaded", async () => {
+    const taken: KeystoreStatus = { ...PENDING, versions: [{ ...PENDING.versions[0]!, bundleTakenAt: "2026-11-30T20:59:34Z" }] };
+    installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(taken) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("Tick the box once both are saved.")).toBeInTheDocument();
+    expect(main.getByRole("button", { name: "Finish setting up" })).toBeDisabled();
+  });
+
+  it("offers to check the recovery code later, and says so when it is wrong", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(SAVED) }));
+    server.on("POST /keystore/verify-recovery", (req) => {
+      if ((req.body as { code: string }).code !== CODE) {
+        return fail(422, "validation_failed", "Some fields need attention.", { code: "The bundle does not open with this code." });
+      }
+      server.on("GET /keystore", ok(PROVED));
+      return ok({ version: 1 });
+    });
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText(/^saved /)).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Check the recovery code (version 1)" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Check the recovery code against version 1" }));
+    await user.type(dialog.getByLabelText("Recovery code"), "WRONG-CODE");
+    await user.click(dialog.getByRole("button", { name: "Check the code" }));
+    expect(await dialog.findByText("The bundle does not open with this code.")).toBeInTheDocument();
+    await user.clear(dialog.getByLabelText("Recovery code"));
+    await user.type(dialog.getByLabelText("Recovery code"), CODE);
+    await user.click(dialog.getByRole("button", { name: "Check the code" }));
+    expect(await main.findByText(/^verified /)).toBeInTheDocument();
+    expect(main.queryByRole("button", { name: "Check the recovery code (version 1)" })).not.toBeInTheDocument();
+  });
+
+  it("finishes a setup an earlier version left unfinished, with its code typed once", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(UNPROVED), "GET /keystore/bundles/:version": ok({}) }));
     server.on("POST /keystore/verify-recovery", (req) => {
@@ -310,24 +443,32 @@ describe("Settings > Keystore, set up from the console", () => {
     expect(await main.findByText("open")).toBeInTheDocument();
   });
 
-  it("makes a new key version and proves its recovery", async () => {
+  it("makes a new key version and starts using it once its bundle is downloaded", async () => {
     const user = userEvent.setup();
-    const TWO: KeystoreStatus = { ...PROVED, versions: [...PROVED.versions, { version: 2, mode: "passphrase", state: "pending", open: true, createdAt: "2026-11-30T19:00:00Z" }] };
-    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(PROVED), "POST /keystore/verify-recovery": ok({ version: 2 }) }));
+    const v2: KeystoreStatus["versions"][number] = { version: 2, mode: "passphrase", state: "pending", open: true, createdAt: "2026-11-30T19:00:00Z", canConfirm: true };
+    const TWO: KeystoreStatus = { ...PROVED, versions: [...PROVED.versions, v2] };
+    const TAKEN: KeystoreStatus = { ...PROVED, versions: [...PROVED.versions, { ...v2, bundleTakenAt: "2026-11-30T19:01:00Z" }] };
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(PROVED), "POST /keystore/confirm-recovery": ok({ version: 2 }) }));
     server.on("POST /keystore/versions", () => {
       server.on("GET /keystore", ok(TWO));
       return ok({ version: 2 });
+    });
+    server.on("GET /keystore/bundles/:version", () => {
+      server.on("GET /keystore", ok(TAKEN));
+      return ok({});
     });
     renderApp("/settings?tab=keystore");
     const main = within(await screen.findByRole("main"));
     await user.click(await main.findByRole("button", { name: "Make a new key version" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Make a new key version?" })).getByRole("button", { name: "Make the version" }));
-    await user.click(await main.findByRole("button", { name: "Prove the recovery of version 2" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Prove the recovery of version 2" }));
-    await user.type(dialog.getByLabelText("Recovery code"), CODE);
-    await user.click(dialog.getByRole("button", { name: "Prove the recovery" }));
-    await waitFor(() => expect(server.callsTo("POST /keystore/verify-recovery")).toHaveLength(1));
-    expect(server.call("POST /keystore/verify-recovery").body).toEqual({ version: 2, code: CODE });
+    // Its bundle first: the keystore says when it was downloaded.
+    expect(await main.findByRole("button", { name: "Start using version 2" })).toBeDisabled();
+    expect(main.getByText("Download its bundle first.")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 2)" }));
+    await waitFor(() => expect(main.getByRole("button", { name: "Start using version 2" })).toBeEnabled());
+    await user.click(main.getByRole("button", { name: "Start using version 2" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/confirm-recovery")).toHaveLength(1));
+    expect(server.call("POST /keystore/confirm-recovery").body).toEqual({ version: 2 });
   });
 
   it("says so where the server keeps the setup at the host", async () => {

@@ -93,7 +93,7 @@ export function keystoreNotice(k: KeystoreSummary): string | null {
     default:
       return k.recoveryVerified
         ? null
-        : "The keystore's setup is not finished: its recovery has not been proved, so it protects nothing yet. A platform administrator finishes it under Settings, Keystore.";
+        : "The keystore's setup is not finished, so it protects nothing yet. A platform administrator finishes it under Settings, Keystore.";
   }
 }
 

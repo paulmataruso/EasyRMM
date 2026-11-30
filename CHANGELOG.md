@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-11-30
+
+### Changed
+
+- **Finishing the keystore's setup no longer asks for the recovery code to be
+  typed back** ([ADR-0081](docs/architecture/adr/0081-the-keystore.md),
+  amended). The keystore opens a new recovery bundle with its code itself when
+  it makes them, so setting up is two steps: choose the protection, then save
+  the code, download the bundle and press **Finish setting up**. The keystore
+  finishes only once the bundle has been downloaded. A new key version is put
+  to use the same way (**Start using version N**). **Check the recovery
+  code** types the code back against a bundle at any time, for the proof that
+  the code that was saved is the right one; nothing else shows a code that was
+  written down wrong before it is needed. A keystore that 1.0.0-rc.6 set up
+  and left unfinished asks for the code once.
+
+### Fixed
+
+- **Leaving the Keystore tab lost a setup under way.** A setup that had shown
+  its recovery code was kept only while the tab was on the page, so going to
+  another settings tab and back showed "The keystore's setup is not finished"
+  with the code gone. The setup is now kept for as long as the console is
+  loaded, for the administrator who started it only, and comes back at the
+  step it was at; the browser asks before a reload or a closed page discards
+  it. The step also says what **Continue** waits for (the bundle's download,
+  then the tick), and the bundle's download no longer withdraws the file a
+  moment after offering it.
+
 ## [1.0.0-rc.6] - 2026-11-30
 
 ### Changed

@@ -4231,6 +4231,12 @@ export interface KeystoreKekVersion {
   open: boolean;
   createdAt: string;
   recoveryVerifiedAt?: string;
+  /** How its recovery was proved: the code typed back, or the keystore's own check at setup with the bundle downloaded. */
+  proof?: "code" | "self_check";
+  /** It can be finished without the recovery code typed back, once its bundle was downloaded. */
+  canConfirm?: boolean;
+  /** When its recovery bundle was first downloaded from the console. */
+  bundleTakenAt?: string;
 }
 
 /** The keystore's own status, for whoever manages platform settings. */
