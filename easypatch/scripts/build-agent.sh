@@ -10,7 +10,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="1.13.2"
+version="1.13.3"
 run_tests=1
 rids=("win-x64")
 

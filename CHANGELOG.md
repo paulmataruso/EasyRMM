@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-01
+
 ### Added
 
 - **One recovery file for the keystore, and restoring from it**
