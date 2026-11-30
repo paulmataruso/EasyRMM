@@ -152,5 +152,5 @@ create, edit and delete dialogs.
 - The module cannot edit rules that Group Policy owns (the policy store is not
   the local store); `Set-NetFirewallRule` against such a rule fails and the
   error is shown.
-- Migration `90811` also adds `windows_firewall` and the missing `winrm` to the
+- Migration `00114` also adds `windows_firewall` and the missing `winrm` to the
   module name checks of the toggle, snapshot and alert tables.

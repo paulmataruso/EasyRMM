@@ -1,6 +1,6 @@
 # ADR-0061 slices 2 to 4: what was built, what was not
 
-Based on `integration/2026-11`, after slice 1 (`6aafaa5a`). Migration `90722`
+Based on `integration/2026-11`, after slice 1 (`6aafaa5a`). Migration `00106`
 (the integrator renumbers it).
 
 ## Built
@@ -29,7 +29,7 @@ depend on the console's.
   and switch (`Mover.MoveAt`, recording the instruction's time as when it left),
   restarts, reports on `/move` (kind `instruction`), and waits an hour before
   trying the same instruction again. Wired in `main.go`, announced from the runner.
-* Migration `90722_name_moves.sql`, `server/internal/namemoves`: one row per move,
+* Migration `00106_name_moves.sql`, `server/internal/namemoves`: one row per move,
   `Start` and `Back` under an advisory lock that first looks at the updater's `hold`
   file, generation = max(time in ms, last+1), audit records `names.move_started` and
   `names.move_back`; the new console name must be one this server serves agents on
@@ -73,5 +73,5 @@ capability, move back). Coverage floor added for `namemoves`.
   (`POST /api/v1/settings/names/move`, and back): each agent on an old address is
   sent a move signed with the job key, bound to its own heartbeat, and switches only
   after the new address confirms itself with a signature by a key the agent
-  trusts. MeshAgent follows MeshCentral's address when it changes. Migration 90722.
+  trusts. MeshAgent follows MeshCentral's address when it changes. Migration 00106.
 ```

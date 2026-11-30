@@ -182,7 +182,7 @@ same action in `apply` mode: it adds the missing rules (each through the
 lock-out guard), never removes any, then checks again.
 
 ### Storage
-Migration `90821_linux_firewall.sql`:
+Migration `00115_linux_firewall.sql`:
 
 * `jobs.native`, the kind `linux_firewall`, and the column grant (the
   server's role reads every `jobs` column but the arguments, ADR-0063).

@@ -17,7 +17,7 @@ software.
   gains `private`, beside winget, choco, apt and dnf. There is no new table.
   The entry gains `file_path`, `file_size`, `sha256` and `installer_type`
   (`msi`, `exe`, `deb`, `rpm`), all set for a private entry and all empty for
-  any other (a database check enforces both). Migration 90831.
+  any other (a database check enforces both). Migration 00116.
 * **Upload.** `POST /api/v1/software/packages` takes a multipart body: a
   `metadata` part (JSON: organization, name, program name, version, notes and
   an optional SHA-256) and then a `file` part. The file is streamed to disk
