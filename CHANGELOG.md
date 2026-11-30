@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Leaving the Keystore tab lost a setup under way.** A setup that had shown
+  its recovery code was kept only while the tab was on the page, so going to
+  another settings tab and back showed "The keystore's setup is not finished"
+  with the code gone. The setup is now kept for as long as the console is
+  loaded, for the administrator who started it only, and comes back at the
+  step it was at; the browser asks before a reload or a closed page discards
+  it. The step also says what **Continue** waits for (the bundle's download,
+  then the tick), and the bundle's download no longer withdraws the file a
+  moment after offering it.
+
 ## [1.0.0-rc.6] - 2026-11-30
 
 ### Changed

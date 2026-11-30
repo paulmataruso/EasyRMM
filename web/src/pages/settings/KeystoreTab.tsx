@@ -2,11 +2,13 @@ import { useId, useState, type FormEvent } from "react";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { api, ApiError } from "../../api/client";
 import type { KeystoreInitResponse, KeystoreKekVersion, KeystoreStatus } from "../../api/types";
+import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { KeystoreAlerts } from "../../components/KeystoreAlerts";
 import { keystoreNotice } from "../devices/DeviceRecoveryKeys";
 import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+import { useKeystoreSetup, type KeystoreSetup } from "./keystoreSetup";
 
 // Settings > Keystore (ADR-0081, amended 2026-11-30): the keystore is set up, opened after a restart and kept from
 // here, with no command at the host. The server asks for a step-up before each of these; the API client shows it.
@@ -28,12 +30,6 @@ const MIN_PASSPHRASE = 16;
 
 type Mode = "tpm" | "passphrase" | "file";
 
-/** A setup under way: the recovery code lives here only, never in storage. */
-interface Setup {
-  code: string;
-  version: number;
-}
-
 function fieldError(error: unknown, field: string): string | undefined {
   return error instanceof ApiError ? error.fields[field] : undefined;
 }
@@ -48,7 +44,8 @@ async function downloadBundle(version: number): Promise<void> {
   document.body.append(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // Not at once: a browser that has not started the download yet would lose the file.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function BundleButton({ version, onDone, primary = false }: { version: number; onDone?: () => void; primary?: boolean }) {
@@ -66,7 +63,7 @@ function BundleButton({ version, onDone, primary = false }: { version: number; o
 }
 
 /** Step 1: how the keystore's key is protected on this server. */
-function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (s: Setup) => void }) {
+function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (code: string, version: number) => void }) {
   const name = useId();
   const [mode, setMode] = useState<Mode>(tpmAvailable ? "tpm" : "passphrase");
   const [passphrase, setPassphrase] = useState("");
@@ -75,7 +72,7 @@ function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (s: S
   const [problem, setProblem] = useState("");
   const init = useApiMutation(
     (vars: { mode: Mode; passphrase: string }) => api.post<KeystoreInitResponse>("/keystore/init", vars),
-    { onSuccess: (r) => onMade({ code: r.recoveryCode, version: r.version }) },
+    { onSuccess: (r) => onMade(r.recoveryCode, r.version) },
   );
 
   const submit = (e: FormEvent) => {
@@ -205,11 +202,23 @@ function Prove({ version, onDone, submitLabel = "Prove the recovery" }: { versio
   );
 }
 
-/** Steps 2 and 3 of a setup that was just made: save the code and the bundle, then prove them. */
-function SaveAndProve({ setup, onDone }: { setup: Setup; onDone: () => void }) {
-  const [step, setStep] = useState<"save" | "prove">("save");
-  const [downloaded, setDownloaded] = useState(false);
-  const [saved, setSaved] = useState(false);
+/**
+ * Steps 2 and 3 of a setup that was just made: save the code and the bundle, then prove them. Where it stands is the
+ * kept setup's, so leaving the tab and coming back finds the same step and the code still shown.
+ */
+function SaveAndProve({
+  setup,
+  change,
+  onDone,
+}: {
+  setup: KeystoreSetup;
+  change: (patch: Partial<Pick<KeystoreSetup, "step" | "downloaded" | "saved">>) => void;
+  onDone: () => void;
+}) {
+  const { step, downloaded, saved } = setup;
+  const setStep = (to: KeystoreSetup["step"]) => change({ step: to });
+  const setDownloaded = (yes: boolean) => change({ downloaded: yes });
+  const setSaved = (yes: boolean) => change({ saved: yes });
   if (step === "prove") {
     return (
       <div className="flex flex-col gap-4">
@@ -248,11 +257,20 @@ function SaveAndProve({ setup, onDone }: { setup: Setup; onDone: () => void }) {
         <input type="checkbox" className="mt-1 size-4 accent-accent" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
         <span>I saved the recovery code and the bundle in two different places.</span>
       </label>
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="primary" onClick={() => setStep("prove")} disabled={!downloaded || !saved}>
           Continue
         </Button>
+        {(!downloaded || !saved) && (
+          <span className="text-sm text-muted">
+            {!downloaded ? "Download the recovery bundle first." : "Tick the box once both are saved."}
+          </span>
+        )}
       </div>
+      <p className="text-sm text-muted">
+        One step is left after this. You can look at other pages meanwhile and come back; reloading or closing this page loses
+        the code.
+      </p>
     </div>
   );
 }
@@ -304,7 +322,10 @@ function Finish({ status, onDone }: { status: KeystoreStatus; onDone: () => void
       </Alert>
       <div className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">If you have the recovery code</h3>
-        <p className="text-sm text-muted">Download the bundle again if you did not keep it, then type the code to finish.</p>
+        <p className="text-sm text-muted">
+          One step is left: type the recovery code you saved when the keystore was set up. Download the bundle again first if
+          you did not keep it.
+        </p>
         <BundleButton version={version} />
         <Prove version={version} onDone={onDone} submitLabel="Finish setting up" />
       </div>
@@ -488,18 +509,19 @@ export function KeystoreTab() {
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
-  // A setup under way stays on the page until it is finished, whatever the keystore's status becomes meanwhile: the
-  // recovery code is shown once, and leaving the step would lose it.
-  const [setup, setSetup] = useState<Setup | null>(null);
+  // A setup under way stays until it is finished, whatever the keystore's status becomes meanwhile and wherever in
+  // the console its administrator goes: the recovery code is shown once, and losing the step would lose it.
+  const { session } = useAuth();
+  const { setup, begin, change, forget } = useKeystoreSetup(session?.user.id ?? "");
   const refresh = () => void q.refetch();
   const finished = () => {
-    setSetup(null);
+    forget();
     refresh();
   };
 
   let body;
   if (setup) {
-    body = <SaveAndProve setup={setup} onDone={finished} />;
+    body = <SaveAndProve setup={setup} change={change} onDone={finished} />;
   } else if (q.isPending) {
     body = <Spinner />;
   } else if (q.isError) {
@@ -525,7 +547,7 @@ export function KeystoreTab() {
         </div>
       );
     } else if (st.state === "uninitialised") {
-      body = <Choose tpmAvailable={st.tpmAvailable === true} onMade={setSetup} />;
+      body = <Choose tpmAvailable={st.tpmAvailable === true} onMade={begin} />;
     } else if (!st.recoveryVerified) {
       body = <Finish status={st} onDone={finished} />;
     } else if (st.state === "sealed" && st.mode === "passphrase") {
