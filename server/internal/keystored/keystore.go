@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -292,30 +293,11 @@ func (k *Keystore) init(requestedMode string, passphrase []byte, fileOK bool) (c
 	if err != nil {
 		return nil, "", err
 	}
-	st := &stateFile{Format: stateFormat, Mode: mode}
-	var prot protector
-	switch mode {
-	case keystore.ModePassphrase:
-		if len(passphrase) < MinPassphrase {
-			return nil, "", fail(keystore.CodeBadRequest, "the passphrase must be at least %d characters", MinPassphrase)
-		}
-		st.Salt = make([]byte, saltSize)
-		if _, err := rand.Read(st.Salt); err != nil {
-			return nil, "", err
-		}
-		p := &passProtector{salt: st.Salt}
-		if err := p.Unlock(passphrase); err != nil {
-			return nil, "", err
-		}
-		prot = p
-	case keystore.ModeTPM:
-		if !k.opts.HasTPM() {
-			return nil, "", fail(keystore.CodeRefused, "no TPM at %s: use passphrase mode", TPMDevice)
-		}
-		prot = tpmProtector{open: k.opts.OpenTPM}
-	case keystore.ModeFile:
-		prot = fileProtector{}
+	prot, protSalt, err := k.newProtector(mode, passphrase)
+	if err != nil {
+		return nil, "", err
 	}
+	st := &stateFile{Format: stateFormat, Mode: mode, Salt: protSalt}
 	st.RecoverySalt = make([]byte, saltSize)
 	if _, err := rand.Read(st.RecoverySalt); err != nil {
 		return nil, "", err
@@ -403,7 +385,7 @@ func (k *Keystore) addVersionLocked() (bundleFile string, err error) {
 	if err != nil {
 		return "", err
 	}
-	bundleBytes, err := makeBundle(k.st.RecoveryPub, v, kek)
+	bundleBytes, err := makeBundle(k.st.RecoveryPub, k.st.RecoverySalt, v, kek)
 	if err != nil {
 		return "", err
 	}
@@ -623,20 +605,15 @@ func (k *Keystore) Bundle(version int) ([]byte, error) {
 	if k.st.version(version) == nil {
 		return nil, fail(keystore.CodeBadRequest, "this keystore has no KEK version %d", version)
 	}
-	b, err := os.ReadFile(bundlePath(k.opts.Dir, version)) //nolint:gosec // the keystore's own file, named by a version it holds
+	bd, err := k.bundleLocked(version)
 	if err != nil {
 		return nil, fail(keystore.CodeVersionLost, "the recovery bundle of KEK version %d is missing from the keystore's state directory", version)
 	}
 	// That the bundle left the keystore is what ConfirmRecovery asks for.
-	if rec := k.st.version(version); rec.BundleTakenAt == nil {
-		now := k.opts.Now().UTC()
-		rec.BundleTakenAt = &now
-		if err := saveState(k.opts.Dir, k.st); err != nil {
-			rec.BundleTakenAt = nil
-			return nil, err
-		}
+	if err := k.markTakenLocked(version, false); err != nil {
+		return nil, err
 	}
-	return b, nil
+	return json.MarshalIndent(bd, "", "  ")
 }
 
 // Reset makes a keystore whose recovery was never proved uninitialised

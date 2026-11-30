@@ -8,6 +8,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -54,7 +55,7 @@ func main() {
 
 func run(args []string, in io.Reader, out, errOut io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("a command is needed: serve, status, init, unseal, verify-recovery, new-version, version")
+		return errors.New("a command is needed: serve, status, init, unseal, verify-recovery, new-version, restore, version")
 	}
 	switch args[0] {
 	case "serve":
@@ -78,6 +79,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		return h.verifyRecovery(args[1:])
 	case "new-version":
 		return h.newVersion()
+	case "restore":
+		return h.restore(args[1:])
 	}
 	return fmt.Errorf("unknown command %q", args[0])
 }
@@ -263,6 +266,68 @@ func (h *host) verifyRecovery(args []string) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(h.out, "Recovery of KEK version %d verified.\n", r.Version)
+	return nil
+}
+
+// restore gives the keystore its keys back from a recovery file (or one
+// recovery bundle) and the recovery code, under a protection chosen as init
+// chooses it. Where the keystore is set up and only cannot open (a lost
+// passphrase, a TPM whose policy changed) its own bundles serve and no file
+// is needed. A recovery file that carries its code is not asked for one.
+func (h *host) restore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	path := fs.String("file", "", "the recovery file, or a recovery bundle, at a path this container sees (the state directory); not needed where the keystore is set up and cannot open")
+	mode := fs.String("mode", "", "tpm or passphrase (default: tpm where the host has one, else passphrase; file only with EASYRMM_KEYSTORE_MODE=file)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	st, err := h.client.Status(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case st.State == keystore.StateUnsealed:
+		return errors.New("the keystore is open: there is nothing to restore")
+	case st.State == keystore.StateUninitialised && *path == "":
+		return errors.New("--file is needed: this keystore was never set up here")
+	}
+	req := keystore.Request{Op: keystore.OpRestore, Mode: *mode}
+	if *path != "" {
+		if req.File, err = os.ReadFile(*path); err != nil {
+			return err
+		}
+		var in struct {
+			RecoveryCode string `json:"recoveryCode"`
+		}
+		if json.Unmarshal(req.File, &in) == nil && in.RecoveryCode != "" {
+			req.Code = []byte(in.RecoveryCode)
+		}
+	}
+	if len(req.Code) == 0 {
+		if req.Code, err = h.prompt("Recovery code: "); err != nil {
+			return err
+		}
+	}
+	if h.needsPassphrase(*mode) {
+		p1, err := h.prompt("Choose a passphrase of at least 16 characters (it unseals the keystore after each start): ")
+		if err != nil {
+			return err
+		}
+		p2, err := h.prompt("Again: ")
+		if err != nil {
+			return err
+		}
+		if string(p1) != string(p2) {
+			return errors.New("the two passphrases differ")
+		}
+		req.Passphrase = p1
+	}
+	r, err := h.client.Do(ctx, req)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(h.out, "Restored: the keystore is %s, protected by %s, with %d key version(s).\n", r.Status.State, r.Status.Mode, len(r.Status.Versions))
 	return nil
 }
 

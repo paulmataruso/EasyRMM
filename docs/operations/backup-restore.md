@@ -13,7 +13,7 @@ Authentik (`setup.sh --with-authentik`). All are needed to restore.
 | `/srv/easyrmm/tls` (`EASYRMM_TLS_DIR`) | `manual` TLS only | Your certificate and key. Back them up wherever you manage certificates, or include the directory here |
 | `/srv/easyrmm/secrets` | With a Microsoft 365 application in `.env` only | **The application's client secret, or its certificate and private key** (`setup.sh --smtp-*`, [Mail](mail.md#microsoft-365)), which `.env` names by path and never holds. Without them the server does not start until they are given again (a new secret or certificate from Entra). Owned `root:65532`: the directory mode 750, the files 440. Protect the backup as you protect `.env` |
 | `/srv/easyrmm/meshcentral` | MeshCentral's data | **MeshCentral's server identity** (the keys its agents trust), its device records and the downloaded agent binaries. Without it, every remote-access agent has to be reinstalled |
-| The keystore's recovery bundle and recovery code | Not a file in any backup above: setting the keystore up (**Settings → Keystore**) shows the code once and offers the bundle as a download; the keystore also keeps the bundle as `recovery/kek-v<N>.bundle` in its state directory (`/var/lib/easyrmm-keystore`, outside the data root and the deployment, so no backup or updater copy holds it). See [The keystore](keystore.md) | **BitLocker and LUKS recovery keys.** The database holds them only sealed to a key it cannot open; the keystore's key lives in the keystore, sealed to the host's TPM or a passphrase. If the host and its TPM are lost, the bundle and the code are the only way back to that key. Keep the code, the bundle and the database dump in **three different places**: the dump alone opens nothing, the bundle alone opens nothing, and the bundle with the code opens everything |
+| The keystore's recovery bundle and recovery code | Not a file in any backup above: setting the keystore up (**Settings → Keystore**) shows the code once and offers the recovery file (the code and the bundles in one file) or the bundle alone as a download; the keystore also keeps the bundle as `recovery/kek-v<N>.bundle` in its state directory (`/var/lib/easyrmm-keystore`, outside the data root and the deployment, so no backup or updater copy holds it). See [The keystore](keystore.md) | **BitLocker and LUKS recovery keys.** The database holds them only sealed to a key it cannot open; the keystore's key lives in the keystore, sealed to the host's TPM or a passphrase. If the host and its TPM are lost, the bundle and the code are the only way back to that key. Keep the code, the bundle and the database dump in **three different places**: the dump alone opens nothing, the bundle alone opens nothing, and the bundle with the code opens everything |
 | Authentik's database | `authentik`, in the same PostgreSQL, with Authentik only | **Everyone's sign-in**: Authentik's users with their passwords and second factors, its flows, the provider EasyRMM signs in through, and the key pair that signs EasyRMM's ID tokens |
 | `/srv/easyrmm/authentik` | With Authentik only | The password of Authentik's own administrator, `akadmin` (`secrets/`), the files uploaded to Authentik, such as icons (`data/`), and `setup.sh`'s record that it issued the first invitation (`invitation-issued`) |
 
@@ -91,11 +91,11 @@ tar -C /srv/easyrmm -czf /var/backups/easyrmm/meshcentral-$ts.tgz meshcentral
 docker compose start meshcentral
 ```
 
-The keystore's recovery bundle is not in these commands: download it under
-**Settings → Keystore** (or copy
-`/var/lib/easyrmm-keystore/recovery/kek-v*.bundle`) to offline storage once,
-when it is made (and again for each new KEK version), apart from the recovery
-code and from both folders above ([The keystore](keystore.md#the-three-things-to-keep-apart)).
+The keystore's recovery file or bundle is not in these commands: download it
+under **Settings → Keystore** to offline storage once, when the keystore is
+set up (and again for each new KEK version), apart from both folders above,
+and a bundle apart from the recovery code too. After restoring this backup on
+another server, restore the keystore from it on the same page ([The keystore](keystore.md#restoring)).
 
 Run it from cron or a systemd timer, and copy the files off the host. Test a
 restore regularly; an untested backup is a hope, not a backup.

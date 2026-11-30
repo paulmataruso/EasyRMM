@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **One recovery file for the keystore, and restoring from it**
+  ([ADR-0081](docs/architecture/adr/0081-the-keystore.md), amended;
+  [the guide](docs/operations/keystore.md#restoring)).
+  - **The recovery file.** Setting the keystore up now offers **Download the
+    recovery file**: one file with the recovery code and every key version's
+    bundle in it, which alone restores the keystore. Your browser makes it;
+    the keystore gives the bundles and never the code. Keeping the code and
+    the bundle apart is still offered beside it. **Download the recovery
+    file** on the Keystore page makes it later, from the code typed and
+    checked.
+  - **Restore.** A keystore is given its keys back under **Settings →
+    Keystore**: on a server that replaces one whose keystore was set up
+    (**Restore from a recovery file**, after the database backup is
+    restored), and where a keystore cannot open because its passphrase is
+    lost or its TPM refuses (**Restore with the recovery code**, which sets a
+    new protection). At the host: `easyrmm-keystore restore`.
+
+### Fixed
+
+- **A recovery bundle and the recovery code could not restore a keystore on
+  another server.** The code is stretched with a salt that was kept in the
+  keystore's state on the server only, so with the server gone the two opened
+  nothing. Bundles and the recovery file now carry the salt. **Bundles
+  downloaded with 1.0.0-rc.6 or rc.7 do not**: after upgrading, download the
+  recovery file, or the bundles again.
+- A keystore whose passphrase was lost could not be opened again by any
+  means. The recovery code now does (see Restore above).
+
 ## [1.0.0-rc.7] - 2026-11-30
 
 ### Changed

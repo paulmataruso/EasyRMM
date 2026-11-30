@@ -429,7 +429,7 @@ func TestServerSocketsAndPeerCredentials(t *testing.T) {
 		t.Fatalf("create over the socket: %v", err)
 	}
 	// Unseal, init and verify-recovery are not offered on the service socket.
-	for _, op := range []string{keystore.OpUnseal, keystore.OpInit, keystore.OpVerifyRecovery, keystore.OpNewVersion} {
+	for _, op := range []string{keystore.OpUnseal, keystore.OpInit, keystore.OpVerifyRecovery, keystore.OpNewVersion, keystore.OpRestore} {
 		_, err := sc.Do(context.Background(), keystore.Request{Op: op, Passphrase: []byte(testPass)})
 		var re *keystore.RemoteError
 		if !errors.As(err, &re) || re.Code != keystore.CodeDenied {

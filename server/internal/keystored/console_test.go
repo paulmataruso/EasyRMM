@@ -456,7 +456,8 @@ func TestConsoleOperationsOnTheSockets(t *testing.T) {
 		}
 		return ""
 	}
-	webOps := []string{keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm}
+	webOps := []string{keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm,
+		keystore.OpWebRecoveryFile, keystore.OpWebRestore}
 	ctx := context.Background()
 
 	t.Run("on", func(t *testing.T) {

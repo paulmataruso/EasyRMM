@@ -152,11 +152,36 @@ describe("Settings > Keystore, set up from the console", () => {
   const PASS = "a long enough passphrase";
   const quiet = { "GET /keystore/alerts": ok({ alerts: [] }) };
 
+  // What the keystore gives of a recovery file: every version's bundle and the salt, never the code.
+  const EXPORT = {
+    format: "easyrmm-keystore-recovery-file-v1",
+    recoverySalt: "c2FsdHNhbHRzYWx0c2FsdA==",
+    bundles: [{ format: "easyrmm-kek-bundle-v1", version: 1, checkValue: "Y3Y=", enc: "ZW5j", ciphertext: "Y3Q=", recoverySalt: "c2FsdHNhbHRzYWx0c2FsdA==" }],
+  };
+
   // jsdom has no object URLs and does not download: the page's file hand-over is watched instead.
   let clicked: string[] = [];
+  let saved: Blob[] = [];
+  const textOf = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
+      reader.readAsText(blob);
+    });
   beforeEach(() => {
     clicked = [];
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:bundle", revokeObjectURL: () => undefined }));
+    saved = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          saved.push(blob);
+          return "blob:file";
+        },
+        revokeObjectURL: () => undefined,
+      }),
+    );
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       clicked.push(this.download);
     });
@@ -166,14 +191,14 @@ describe("Settings > Keystore, set up from the console", () => {
     forgetKeystoreSetup();
   });
 
-  it("chooses the protection, shows the code once, hands over the bundle and finishes with no code typed back", async () => {
+  it("chooses the protection, shows the code once, hands over the one recovery file and finishes with no code typed back", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW) }));
     server.on("POST /keystore/init", () => {
       server.on("GET /keystore", ok(PENDING));
       return ok({ recoveryCode: CODE, version: 1 });
     });
-    server.on("GET /keystore/bundles/:version", ok({ format: "easyrmm-kek-bundle-v1" }));
+    server.on("GET /keystore/recovery-file", ok(EXPORT));
     server.on("POST /keystore/confirm-recovery", () => {
       server.on("GET /keystore", ok(SAVED));
       return ok({ version: 1 });
@@ -201,17 +226,25 @@ describe("Settings > Keystore, set up from the console", () => {
     await user.type(main.getByLabelText("Passphrase again"), PASS);
     await user.click(main.getByRole("button", { name: "Set up the keystore" }));
 
-    // Step 2, the last: the code is on the page, and finishing waits for the bundle and the tick. Nothing is typed back.
+    // Step 2, the last: the code is on the page, and finishing waits for a download and the tick. Nothing is typed back.
     expect(await main.findByText(CODE)).toBeInTheDocument();
-    expect(main.getByText("Step 2 of 2: save the recovery code and the recovery bundle")).toBeInTheDocument();
+    expect(main.getByText("Step 2 of 2: save what restores the keystore")).toBeInTheDocument();
     expect(server.call("POST /keystore/init").body).toEqual({ mode: "passphrase", passphrase: PASS });
     const done = main.getByRole("button", { name: "Finish setting up" });
     expect(done).toBeDisabled();
+    expect(main.getByText("Download the recovery file or the bundle first.")).toBeInTheDocument();
     expect(main.queryByLabelText("Recovery code")).not.toBeInTheDocument();
-    await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 1)" }));
-    await waitFor(() => expect(clicked).toEqual(["easyrmm-keystore-kek-v1.bundle"]));
-    expect(server.call("GET /keystore/bundles/:version").path).toBe("/keystore/bundles/1");
+    // The two kept apart is still offered beside the one file.
+    expect(main.getByRole("button", { name: "Download the bundle only" })).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Download the recovery file" }));
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(clicked[0]).toMatch(/^easyrmm-keystore-recovery-\d{4}-\d{2}-\d{2}\.json$/);
+    // The one file: what the keystore gave, with the code put in by the browser.
+    const file = JSON.parse(await textOf(saved[0]!)) as Record<string, unknown>;
+    expect(file).toMatchObject({ ...EXPORT, recoveryCode: CODE });
+    expect(String(file.notice)).toMatch(/Keep it offline/);
     expect(done).toBeDisabled();
+    expect(main.getByText("Tick the box once it is saved.")).toBeInTheDocument();
     await user.click(main.getByRole("checkbox", { name: /two different places/ }));
     await user.click(done);
     expect(await main.findByText("open")).toBeInTheDocument();
@@ -240,9 +273,10 @@ describe("Settings > Keystore, set up from the console", () => {
     await user.click(main.getByRole("button", { name: "Set up the keystore" }));
     expect(await main.findByText(CODE)).toBeInTheDocument();
     // What the button waits for is said, not left to be guessed.
-    expect(main.getByText("Download the recovery bundle first.")).toBeInTheDocument();
-    await user.click(main.getByRole("button", { name: "Download the recovery bundle (version 1)" }));
-    expect(await main.findByText("Tick the box once both are saved.")).toBeInTheDocument();
+    expect(main.getByText("Download the recovery file or the bundle first.")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Download the bundle only" }));
+    expect(await main.findByText("Tick the box once it is saved.")).toBeInTheDocument();
+    expect(clicked).toEqual(["easyrmm-keystore-kek-v1.bundle"]);
     const before = (event: Event) => event.defaultPrevented;
     const leaving = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leaving);
@@ -255,7 +289,7 @@ describe("Settings > Keystore, set up from the console", () => {
     main = within(await screen.findByRole("main"));
     expect(await main.findByText(CODE)).toBeInTheDocument();
     expect(main.queryByText("The keystore's setup is not finished")).not.toBeInTheDocument();
-    expect(main.getByText("Tick the box once both are saved.")).toBeInTheDocument();
+    expect(main.getByText("Tick the box once it is saved.")).toBeInTheDocument();
     await user.click(main.getByRole("checkbox", { name: /two different places/ }));
     await user.click(main.getByRole("button", { name: "Finish setting up" }));
     expect(await main.findByText("open")).toBeInTheDocument();
@@ -347,7 +381,7 @@ describe("Settings > Keystore, set up from the console", () => {
     installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(taken) }));
     renderApp("/settings?tab=keystore");
     const main = within(await screen.findByRole("main"));
-    expect(await main.findByText("Tick the box once both are saved.")).toBeInTheDocument();
+    expect(await main.findByText("Tick the box once it is saved.")).toBeInTheDocument();
     expect(main.getByRole("button", { name: "Finish setting up" })).toBeDisabled();
   });
 
@@ -469,6 +503,136 @@ describe("Settings > Keystore, set up from the console", () => {
     await user.click(main.getByRole("button", { name: "Start using version 2" }));
     await waitFor(() => expect(server.callsTo("POST /keystore/confirm-recovery")).toHaveLength(1));
     expect(server.call("POST /keystore/confirm-recovery").body).toEqual({ version: 2 });
+  });
+
+  it("makes the recovery file later, from the code typed and checked", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(PROVED), "GET /keystore/recovery-file": ok(EXPORT) }));
+    server.on("POST /keystore/verify-recovery", (req) =>
+      (req.body as { code: string }).code === CODE
+        ? ok({ version: 1 })
+        : fail(422, "validation_failed", "Some fields need attention.", { code: "The bundle does not open with this code." }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Download the recovery file" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Download the recovery file" }));
+    // A code the keystore does not know makes no file.
+    await user.type(dialog.getByLabelText("Recovery code"), "WRONG-CODE");
+    await user.click(dialog.getByRole("button", { name: "Check the code and download" }));
+    expect(await dialog.findByText("The bundle does not open with this code.")).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    await user.clear(dialog.getByLabelText("Recovery code"));
+    await user.type(dialog.getByLabelText("Recovery code"), CODE);
+    await user.click(dialog.getByRole("button", { name: "Check the code and download" }));
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(JSON.parse(await textOf(saved[0]!))).toMatchObject({ ...EXPORT, recoveryCode: CODE });
+    expect(server.call("POST /keystore/verify-recovery", 1).body).toEqual({ version: 1, code: CODE });
+  });
+
+  it("restores a keystore on a new server from its recovery file", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW) }));
+    server.on("POST /keystore/restore", () => {
+      server.on("GET /keystore", ok(PROVED));
+      return ok(PROVED);
+    });
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Restore from a recovery file" }));
+    await user.click(main.getByRole("radio", { name: /^A key file on this server/ }));
+    await user.click(main.getByRole("checkbox", { name: /copy of this server's disk/ }));
+    // Not without the file, and not with something that is not one.
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(main.getByText("Choose the recovery file.")).toBeInTheDocument();
+    await user.upload(main.getByLabelText("Recovery file"), new File(['{"format":"a-photo"}'], "photo.json", { type: "application/json" }));
+    expect(await main.findByText("That is not a keystore recovery file.")).toBeInTheDocument();
+    expect(server.callsTo("POST /keystore/restore")).toHaveLength(0);
+    // The one file carries its code: none is asked for, and it is sent beside the file, not in it.
+    const kit = { ...EXPORT, notice: "kept offline", server: "rmm.example.test", madeAt: "2026-11-30T23:00:00Z", recoveryCode: CODE };
+    await user.upload(
+      main.getByLabelText("Recovery file"),
+      new File([JSON.stringify(kit)], "easyrmm-keystore-recovery-2026-11-30.json", { type: "application/json" }),
+    );
+    expect(await main.findByText(/1 key version, with its recovery code\./)).toBeInTheDocument();
+    expect(main.queryByLabelText("Recovery code")).not.toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(await main.findByText("open")).toBeInTheDocument();
+    const sent = server.call("POST /keystore/restore").body as { mode: string; passphrase: string; code: string; file: Record<string, unknown> };
+    expect(sent).toMatchObject({ mode: "file", passphrase: "", code: CODE });
+    expect(sent.file).toMatchObject(EXPORT);
+    expect(sent.file).not.toHaveProperty("recoveryCode");
+  });
+
+  it("restores from one bundle and the code typed, where the file has no code in it", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW), "POST /keystore/restore": ok(PROVED) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Restore from a recovery file" }));
+    await user.upload(
+      main.getByLabelText("Recovery file"),
+      new File([JSON.stringify(EXPORT.bundles[0])], "easyrmm-keystore-kek-v1.bundle", { type: "application/octet-stream" }),
+    );
+    expect(await main.findByText(/1 key version, without a recovery code\./)).toBeInTheDocument();
+    await user.click(main.getByRole("radio", { name: /^A key file on this server/ }));
+    await user.click(main.getByRole("checkbox", { name: /copy of this server's disk/ }));
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(main.getByText("Enter the recovery code.")).toBeInTheDocument();
+    await user.type(main.getByLabelText("Recovery code"), CODE);
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/restore")).toHaveLength(1));
+    expect(server.call("POST /keystore/restore").body).toEqual({ mode: "file", passphrase: "", code: CODE, file: EXPORT.bundles[0] });
+  });
+
+  it("opens a keystore whose passphrase is lost, with the recovery code and a new passphrase", async () => {
+    const user = userEvent.setup();
+    const SEALED: KeystoreStatus = { ...PROVED, state: "sealed", detail: "sealed: waiting for its passphrase" };
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(SEALED) }));
+    server.on("POST /keystore/restore", (req) => {
+      if ((req.body as { code: string }).code !== CODE) return fail(409, "keystore_denied", "That recovery code is not this keystore's.");
+      server.on("GET /keystore", ok(PROVED));
+      return ok(PROVED);
+    });
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    // Asked for, given up, asked for again.
+    await user.click(await main.findByRole("button", { name: "Restore with the recovery code" }));
+    await user.click(main.getByRole("button", { name: "Cancel" }));
+    expect(main.getByText("The keystore is closed")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Restore with the recovery code" }));
+    // Its own bundles serve: no file is needed, only the code and a new passphrase.
+    expect(main.getByText(/Not needed if you have the recovery code/)).toBeInTheDocument();
+    await user.type(main.getByLabelText("Passphrase"), PASS);
+    await user.type(main.getByLabelText("Passphrase again"), PASS);
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(main.getByText("Enter the recovery code.")).toBeInTheDocument();
+    await user.type(main.getByLabelText("Recovery code"), "WRONG-CODE");
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(await main.findByText("That recovery code is not this keystore's.")).toBeInTheDocument();
+    await user.clear(main.getByLabelText("Recovery code"));
+    await user.type(main.getByLabelText("Recovery code"), CODE);
+    await user.click(main.getByRole("button", { name: "Restore the keystore" }));
+    expect(await main.findByText("open")).toBeInTheDocument();
+    expect(server.call("POST /keystore/restore", 1).body).toEqual({ mode: "passphrase", passphrase: PASS, code: CODE });
+  });
+
+  it("offers a restore where the security chip no longer opens the keystore", async () => {
+    const stuck: KeystoreStatus = {
+      ...PROVED,
+      mode: "tpm",
+      state: "sealed",
+      tpmAvailable: true,
+      detail: "TPM policy changed: restore from the recovery bundle",
+      versions: [{ ...PROVED.versions[0]!, mode: "tpm", open: false }],
+    };
+    installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(stuck) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText(/cannot open its key on this server/)).toBeInTheDocument();
+    expect(main.getByRole("button", { name: "Restore with the recovery code" })).toBeInTheDocument();
+    // A keystore that cannot open makes no new key version.
+    expect(main.queryByRole("button", { name: "Make a new key version" })).not.toBeInTheDocument();
   });
 
   it("says so where the server keeps the setup at the host", async () => {

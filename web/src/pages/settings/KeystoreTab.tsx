@@ -1,12 +1,12 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { api, ApiError } from "../../api/client";
-import type { KeystoreInitResponse, KeystoreKekVersion, KeystoreStatus } from "../../api/types";
+import type { KeystoreInitResponse, KeystoreKekVersion, KeystoreRecoveryFile, KeystoreStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { KeystoreAlerts } from "../../components/KeystoreAlerts";
 import { keystoreNotice } from "../devices/DeviceRecoveryKeys";
-import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { useKeystoreSetup, type KeystoreSetup } from "./keystoreSetup";
 
@@ -34,13 +34,15 @@ function fieldError(error: unknown, field: string): string | undefined {
   return error instanceof ApiError ? error.fields[field] : undefined;
 }
 
-/** Fetches a version's recovery bundle and hands it to the browser as a file. */
-async function downloadBundle(version: number): Promise<void> {
-  const text = await api.get<string>(`/keystore/bundles/${version}`);
+const RECOVERY_FILE_FORMAT = "easyrmm-keystore-recovery-file-v1";
+const BUNDLE_FORMAT = "easyrmm-kek-bundle-v1";
+
+/** Hands text to the browser as a file to save. */
+function saveFile(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = `easyrmm-keystore-kek-v${version}.bundle`;
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
@@ -48,14 +50,85 @@ async function downloadBundle(version: number): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function BundleButton({ version, onDone, primary = false }: { version: number; onDone?: () => void; primary?: boolean }) {
+/** Fetches a version's recovery bundle and hands it to the browser as a file. */
+async function downloadBundle(version: number): Promise<void> {
+  saveFile(`easyrmm-keystore-kek-v${version}.bundle`, await api.get<string>(`/keystore/bundles/${version}`));
+}
+
+/**
+ * The recovery file: one file that restores the keystore. The keystore gives every key version's bundle and the salt
+ * the code is stretched with; the code is added here, in the browser, so that the server never holds the two together.
+ */
+async function downloadRecoveryFile(code: string): Promise<void> {
+  const part = await api.get<KeystoreRecoveryFile>("/keystore/recovery-file");
+  const file = {
+    format: part.format,
+    notice:
+      "This one file restores the EasyRMM keystore: with a backup of the database it opens every BitLocker and LUKS recovery key. Keep it offline, and never on the EasyRMM server.",
+    server: window.location.host,
+    madeAt: new Date().toISOString(),
+    recoveryCode: code,
+    recoverySalt: part.recoverySalt,
+    bundles: part.bundles,
+  };
+  saveFile(`easyrmm-keystore-recovery-${file.madeAt.slice(0, 10)}.json`, JSON.stringify(file, null, 2) + "\n");
+}
+
+function readText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("The file could not be read."));
+    reader.readAsText(file);
+  });
+}
+
+/** A recovery file (or one recovery bundle) chosen for a restore. Its code, when it carries one, is sent beside it. */
+interface ChosenFile {
+  name: string;
+  doc: Record<string, unknown>;
+  code: string;
+  versions: number;
+}
+
+async function readRecoveryFile(file: File): Promise<ChosenFile> {
+  const not = new Error("That is not a keystore recovery file.");
+  if (file.size > 30_000) throw new Error("That file is too large to be a keystore recovery file.");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readText(file));
+  } catch {
+    throw not;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw not;
+  const { recoveryCode, ...doc } = parsed as Record<string, unknown>;
+  if (doc.format !== RECOVERY_FILE_FORMAT && doc.format !== BUNDLE_FORMAT) throw not;
+  return {
+    name: file.name,
+    doc,
+    code: typeof recoveryCode === "string" ? recoveryCode : "",
+    versions: Array.isArray(doc.bundles) ? doc.bundles.length : 1,
+  };
+}
+
+function BundleButton({
+  version,
+  onDone,
+  primary = false,
+  label,
+}: {
+  version: number;
+  onDone?: () => void;
+  primary?: boolean;
+  label?: string;
+}) {
   // The keystore records that the bundle was downloaded, which is what lets a version be finished: its status is asked again.
   const dl = useApiMutation((v: number) => downloadBundle(v), { invalidate: ["/keystore"], onSuccess: () => onDone?.() });
   return (
     <div className="flex flex-col gap-2">
       <div>
         <Button variant={primary ? "primary" : "secondary"} onClick={() => dl.mutate(version)} disabled={dl.isPending}>
-          {dl.isPending ? "Downloading…" : `Download the recovery bundle (version ${version})`}
+          {dl.isPending ? "Downloading…" : (label ?? `Download the recovery bundle (version ${version})`)}
         </Button>
       </div>
       <InlineError error={dl.error} />
@@ -63,55 +136,60 @@ function BundleButton({ version, onDone, primary = false }: { version: number; o
   );
 }
 
-/** Step 1: how the keystore's key is protected on this server. */
-function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (code: string, version: number) => void }) {
-  const name = useId();
+/** How the keystore's key is protected on this server, as its administrator is choosing it. */
+function useProtection(tpmAvailable: boolean) {
   const [mode, setMode] = useState<Mode>(tpmAvailable ? "tpm" : "passphrase");
   const [passphrase, setPassphrase] = useState("");
   const [confirm, setConfirm] = useState("");
   const [fileAccepted, setFileAccepted] = useState(false);
-  const [problem, setProblem] = useState("");
-  const init = useApiMutation(
-    (vars: { mode: Mode; passphrase: string }) => api.post<KeystoreInitResponse>("/keystore/init", vars),
-    { onSuccess: (r) => onMade(r.recoveryCode, r.version) },
-  );
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setProblem("");
-    if (mode === "passphrase") {
-      if (passphrase.length < MIN_PASSPHRASE) return setProblem(`The passphrase must be at least ${MIN_PASSPHRASE} characters.`);
-      if (passphrase !== confirm) return setProblem("The two passphrases are not the same.");
-    }
-    if (mode === "file" && !fileAccepted) return setProblem("Tick the box to choose the key file.");
-    init.mutate({ mode, passphrase: mode === "passphrase" ? passphrase : "" });
+  return {
+    mode,
+    setMode,
+    passphrase,
+    setPassphrase,
+    confirm,
+    setConfirm,
+    fileAccepted,
+    setFileAccepted,
+    /** The passphrase to send: only the passphrase protection has one. */
+    sent: mode === "passphrase" ? passphrase : "",
+    /** What is wrong with the choice as it stands, or "". */
+    problem: (): string => {
+      if (mode === "passphrase") {
+        if (passphrase.length < MIN_PASSPHRASE) return `The passphrase must be at least ${MIN_PASSPHRASE} characters.`;
+        if (passphrase !== confirm) return "The two passphrases are not the same.";
+      }
+      if (mode === "file" && !fileAccepted) return "Tick the box to choose the key file.";
+      return "";
+    },
   };
+}
 
+function ProtectionFields({
+  p,
+  tpmAvailable,
+  legend,
+  passphraseError,
+}: {
+  p: ReturnType<typeof useProtection>;
+  tpmAvailable: boolean;
+  legend: string;
+  passphraseError?: string;
+}) {
+  const name = useId();
   const option = (value: Mode, title: string, text: string) => (
     <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-3">
-      <input
-        type="radio"
-        name={name}
-        className="mt-1 size-4 accent-accent"
-        checked={mode === value}
-        onChange={() => setMode(value)}
-      />
+      <input type="radio" name={name} className="mt-1 size-4 accent-accent" checked={p.mode === value} onChange={() => p.setMode(value)} />
       <span className="flex flex-col gap-1">
         <span className="text-sm font-medium">{title}</span>
         <span className="text-sm text-muted">{text}</span>
       </span>
     </label>
   );
-
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
-      <p className="text-sm text-muted">
-        The keystore holds the key that protects BitLocker and LUKS recovery keys. It is not set up yet, so recovery keys are
-        not being kept. Setting it up takes two steps: choose how its key is protected, then save the recovery code and the
-        recovery bundle.
-      </p>
+    <>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-medium">How the keystore's key is protected on this server</legend>
+        <legend className="mb-2 text-sm font-medium">{legend}</legend>
         {tpmAvailable &&
           option(
             "tpm",
@@ -132,32 +210,72 @@ function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (code
       {!tpmAvailable && (
         <p className="text-sm text-muted">This server has no security chip (TPM) the keystore can use, so that protection is not offered.</p>
       )}
-      {mode === "passphrase" && (
+      {p.mode === "passphrase" && (
         <div className="flex flex-col gap-3">
           <TextField
             type="password"
             label="Passphrase"
             hint={`At least ${MIN_PASSPHRASE} characters. It is stored nowhere: keep it in a password manager.`}
-            value={passphrase}
-            onChange={(e) => setPassphrase(e.target.value)}
-            error={fieldError(init.error, "passphrase")}
+            value={p.passphrase}
+            onChange={(e) => p.setPassphrase(e.target.value)}
+            error={passphraseError}
             autoComplete="new-password"
           />
           <TextField
             type="password"
             label="Passphrase again"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
+            value={p.confirm}
+            onChange={(e) => p.setConfirm(e.target.value)}
             autoComplete="new-password"
           />
         </div>
       )}
-      {mode === "file" && (
+      {p.mode === "file" && (
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1 size-4 accent-accent" checked={fileAccepted} onChange={(e) => setFileAccepted(e.target.checked)} />
+          <input type="checkbox" className="mt-1 size-4 accent-accent" checked={p.fileAccepted} onChange={(e) => p.setFileAccepted(e.target.checked)} />
           <span>I understand that a copy of this server's disk opens the keystore.</span>
         </label>
       )}
+    </>
+  );
+}
+
+/** Step 1: how the keystore's key is protected on this server. */
+function Choose({
+  tpmAvailable,
+  onMade,
+  onRestore,
+}: {
+  tpmAvailable: boolean;
+  onMade: (code: string, version: number) => void;
+  onRestore: () => void;
+}) {
+  const p = useProtection(tpmAvailable);
+  const [problem, setProblem] = useState("");
+  const init = useApiMutation(
+    (vars: { mode: Mode; passphrase: string }) => api.post<KeystoreInitResponse>("/keystore/init", vars),
+    { onSuccess: (r) => onMade(r.recoveryCode, r.version) },
+  );
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = p.problem();
+    setProblem(wrong);
+    if (!wrong) init.mutate({ mode: p.mode, passphrase: p.sent });
+  };
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <p className="text-sm text-muted">
+        The keystore holds the key that protects BitLocker and LUKS recovery keys. It is not set up yet, so recovery keys are
+        not being kept. Setting it up takes two steps: choose how its key is protected, then save the recovery file.
+      </p>
+      <ProtectionFields
+        p={p}
+        tpmAvailable={tpmAvailable}
+        legend="How the keystore's key is protected on this server"
+        passphraseError={fieldError(init.error, "passphrase")}
+      />
       {problem && <Alert tone="danger">{problem}</Alert>}
       <InlineError error={init.error} fields={["passphrase"]} />
       <div>
@@ -165,7 +283,139 @@ function Choose({ tpmAvailable, onMade }: { tpmAvailable: boolean; onMade: (code
           {init.isPending ? "Setting up…" : "Set up the keystore"}
         </Button>
       </div>
+      <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <h3 className="text-sm font-medium">Replacing a server whose keystore was set up?</h3>
+        <p className="text-sm text-muted">
+          Restore that keystore from its recovery file, so that the recovery keys in the restored database open again. A new
+          setup cannot open them.
+        </p>
+        <div>
+          <Button variant="secondary" onClick={onRestore}>
+            Restore from a recovery file
+          </Button>
+        </div>
+      </div>
     </form>
+  );
+}
+
+/**
+ * Gives a keystore its keys back from its recovery file and code, under a protection chosen now: on a server whose
+ * keystore was never set up (the file is needed), or for a keystore that is set up and cannot open, such as one whose
+ * passphrase is lost (the code alone does: the keystore still has its bundles).
+ */
+function Restore({
+  tpmAvailable,
+  needsFile,
+  onDone,
+  onCancel,
+}: {
+  tpmAvailable: boolean;
+  needsFile: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const fileId = useId();
+  const p = useProtection(tpmAvailable);
+  const [chosen, setChosen] = useState<ChosenFile | null>(null);
+  const [code, setCode] = useState("");
+  const [problem, setProblem] = useState("");
+  const restore = useApiMutation(
+    (vars: { mode: Mode; passphrase: string; code: string; file?: Record<string, unknown> }) => api.post<KeystoreStatus>("/keystore/restore", vars),
+    { invalidate: ["/keystore"], onSuccess: () => onDone() },
+  );
+  const theCode = chosen?.code || code.trim();
+
+  const pick = async (file: File | undefined) => {
+    setProblem("");
+    setChosen(null);
+    if (!file) return;
+    try {
+      setChosen(await readRecoveryFile(file));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The file could not be read.");
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = (needsFile && !chosen && "Choose the recovery file.") || (!theCode && "Enter the recovery code.") || p.problem();
+    setProblem(wrong || "");
+    if (!wrong) restore.mutate({ mode: p.mode, passphrase: p.sent, code: theCode, file: chosen?.doc });
+  };
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <h3 className="text-sm font-medium">Restore the keystore</h3>
+      <p className="text-sm text-muted">
+        {needsFile
+          ? "Choose the recovery file of the keystore this server replaces. It gives the keystore's keys back, so that the recovery keys in the restored database open again."
+          : "The recovery code opens the keystore again and puts its key under a protection you choose now. The lost passphrase stops working."}
+      </p>
+      <Field
+        label="Recovery file"
+        htmlFor={fileId}
+        hint={
+          needsFile
+            ? "The file saved when the keystore was set up, or a recovery bundle downloaded since."
+            : "Not needed if you have the recovery code: this keystore still has its bundles."
+        }
+      >
+        <input
+          id={fileId}
+          type="file"
+          accept=".json,.bundle,application/json"
+          className="text-sm"
+          onChange={(e) => void pick(e.target.files?.[0])}
+        />
+      </Field>
+      {chosen && (
+        <p className="text-sm text-muted">
+          {chosen.name}: {chosen.versions === 1 ? "1 key version" : `${chosen.versions} key versions`}
+          {chosen.code ? ", with its recovery code." : ", without a recovery code."}
+        </p>
+      )}
+      {!chosen?.code && (
+        <TextField
+          label="Recovery code"
+          hint="Dashes and spaces do not matter."
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      )}
+      <ProtectionFields
+        p={p}
+        tpmAvailable={tpmAvailable}
+        legend="How the restored keystore's key is protected on this server"
+        passphraseError={fieldError(restore.error, "passphrase")}
+      />
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <InlineError error={restore.error} fields={["passphrase"]} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={restore.isPending}>
+          {restore.isPending ? "Restoring…" : "Restore the keystore"}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Offers a restore where the keystore is set up and cannot open. */
+function RestoreOffer({ children, onRestore }: { children: ReactNode; onRestore: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
+      <p className="text-sm text-muted">{children}</p>
+      <div>
+        <Button variant="secondary" onClick={onRestore}>
+          Restore with the recovery code
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -222,19 +472,23 @@ function SavedAndFinish({
   saved,
   onSaved,
   onDone,
+  what = "the recovery bundle",
+  tick = "I saved the recovery code and the bundle in two different places.",
 }: {
   version: number;
   downloaded: boolean;
   saved: boolean;
   onSaved: (yes: boolean) => void;
   onDone: () => void;
+  what?: string;
+  tick?: string;
 }) {
   const finish = useFinish(onDone);
   return (
     <>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1 size-4 accent-accent" checked={saved} onChange={(e) => onSaved(e.target.checked)} />
-        <span>I saved the recovery code and the bundle in two different places.</span>
+        <span>{tick}</span>
       </label>
       <InlineError error={finish.error} />
       <div className="flex flex-wrap items-center gap-3">
@@ -243,7 +497,7 @@ function SavedAndFinish({
         </Button>
         {(!downloaded || !saved) && (
           <span className="text-sm text-muted">
-            {!downloaded ? "Download the recovery bundle first." : "Tick the box once both are saved."}
+            {!downloaded ? `Download ${what} first.` : "Tick the box once it is saved."}
           </span>
         )}
       </div>
@@ -251,9 +505,25 @@ function SavedAndFinish({
   );
 }
 
+/** Makes the recovery file with a code that is already in hand, and hands it over. */
+function RecoveryFileButton({ code, onDone, primary = false }: { code: string; onDone?: () => void; primary?: boolean }) {
+  const dl = useApiMutation(() => downloadRecoveryFile(code), { invalidate: ["/keystore"], onSuccess: () => onDone?.() });
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <Button variant={primary ? "primary" : "secondary"} onClick={() => dl.mutate()} disabled={dl.isPending}>
+          {dl.isPending ? "Downloading…" : "Download the recovery file"}
+        </Button>
+      </div>
+      <InlineError error={dl.error} />
+    </div>
+  );
+}
+
 /**
- * Step 2 of a setup that was just made: save the code and the bundle, then finish. Where it stands is the kept
- * setup's, so leaving the tab and coming back finds the code still shown.
+ * Step 2 of a setup that was just made: save what restores the keystore, then finish. One file with the code and the
+ * bundle in it, or the two kept apart. Where it stands is the kept setup's, so leaving the tab and coming back finds
+ * the code still shown.
  */
 function Save({
   setup,
@@ -267,10 +537,10 @@ function Save({
   const { downloaded, saved } = setup;
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="text-sm font-medium">Step 2 of 2: save the recovery code and the recovery bundle</h3>
+      <h3 className="text-sm font-medium">Step 2 of 2: save what restores the keystore</h3>
       <Alert tone="warn" title="This is the only time the recovery code is shown">
-        It is stored nowhere, and it is not inside the bundle. If this server is lost, the code and the bundle together are
-        the only way to get the recovery keys back.
+        It is stored nowhere. If this server is lost, or the keystore's passphrase is, the recovery code and the recovery
+        bundle are the only way to get the recovery keys back.
       </Alert>
       <div>
         <p className="mb-1 text-sm font-medium">Recovery code</p>
@@ -278,17 +548,29 @@ function Save({
           {setup.code}
         </div>
       </div>
-      <BundleButton version={setup.version} onDone={() => change({ downloaded: true })} primary={!downloaded} />
-      <p className="text-sm text-muted">
-        Keep them in two different places, and neither with this server's backups: the code in a password manager or a safe,
-        the bundle file on offline storage. The bundle is locked with the code, so either one alone opens nothing.
-      </p>
+      <div className="flex flex-col gap-2">
+        <h4 className="text-sm font-medium">One file</h4>
+        <p className="text-sm text-muted">
+          The recovery file has the code and the bundle in it, and alone restores the keystore. Whoever has it can open
+          every recovery key: keep it offline, on an encrypted stick or in a safe, and never on this server.
+        </p>
+        <RecoveryFileButton code={setup.code} onDone={() => change({ downloaded: true })} primary={!downloaded} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <h4 className="text-sm font-medium">Or two things, kept apart</h4>
+        <p className="text-sm text-muted">
+          Write the code down and keep the bundle file somewhere else. Neither opens anything alone.
+        </p>
+        <BundleButton version={setup.version} onDone={() => change({ downloaded: true })} label="Download the bundle only" />
+      </div>
       <SavedAndFinish
         version={setup.version}
         downloaded={downloaded}
         saved={saved}
         onSaved={(yes) => change({ saved: yes })}
         onDone={onDone}
+        what="the recovery file or the bundle"
+        tick="I saved it off this server: the recovery file, or the code and the bundle in two different places."
       />
       <p className="text-sm text-muted">
         You can look at other pages meanwhile and come back; reloading or closing this page loses the code.
@@ -386,7 +668,7 @@ function Finish({ status, onDone }: { status: KeystoreStatus; onDone: () => void
   );
 }
 
-function Unseal({ status, onDone }: { status: KeystoreStatus; onDone: () => void }) {
+function Unseal({ status, onDone, onRestore }: { status: KeystoreStatus; onDone: () => void; onRestore: () => void }) {
   const [passphrase, setPassphrase] = useState("");
   const unseal = useApiMutation((vars: { passphrase: string }) => api.post<KeystoreStatus>("/keystore/unseal", vars), {
     invalidate: ["/keystore"],
@@ -422,6 +704,9 @@ function Unseal({ status, onDone }: { status: KeystoreStatus; onDone: () => void
           {unseal.isPending ? "Opening…" : "Open the keystore"}
         </Button>
       </div>
+      <RestoreOffer onRestore={onRestore}>
+        Lost the passphrase? The recovery code, or the recovery file, opens the keystore again and sets a new passphrase.
+      </RestoreOffer>
     </form>
   );
 }
@@ -456,6 +741,65 @@ function StartUsing({ version }: { version: KeystoreKekVersion }) {
   );
 }
 
+/**
+ * The recovery file for a keystore that is already set up: its administrator types the code, which is checked against
+ * the keystore before a file is made with it.
+ */
+function RecoveryFileLater({ version }: { version: number }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const make = useApiMutation(
+    async (typed: string) => {
+      await api.post("/keystore/verify-recovery", { version, code: typed });
+      await downloadRecoveryFile(typed);
+    },
+    {
+      invalidate: ["/keystore"],
+      onSuccess: () => {
+        setCode("");
+        setOpen(false);
+      },
+    },
+  );
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Download the recovery file
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Download the recovery file"
+        description="One file that restores the keystore: every key version's bundle and the recovery code. Type the code: it is checked against the keystore, then put in the file by this browser. Whoever has the file can open every recovery key, so keep it offline and never on this server."
+      >
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            make.mutate(code.trim());
+          }}
+        >
+          <TextField
+            label="Recovery code"
+            hint="Dashes and spaces do not matter."
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            error={fieldError(make.error, "code")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <InlineError error={make.error} fields={["code"]} />
+          <div>
+            <Button type="submit" variant="primary" disabled={make.isPending || code.trim() === ""}>
+              {make.isPending ? "Checking…" : "Check the code and download"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
+  );
+}
+
 function NewVersion() {
   const [open, setOpen] = useState(false);
   const make = useApiMutation(() => api.post<{ version: number }>("/keystore/versions"), {
@@ -471,7 +815,7 @@ function NewVersion() {
         open={open}
         onClose={() => setOpen(false)}
         title="Make a new key version?"
-        description="The keystore makes a new key and its recovery bundle. Download the new bundle and keep it with the others, then start using the version: from then on it protects new keys, and the older one stays for what it already protects. Your recovery code stays the same."
+        description="The keystore makes a new key and its recovery bundle. Download the new bundle, or a new recovery file (an older one does not have the new version), then start using the version: from then on it protects new keys, and the older one stays for what it already protects. Your recovery code stays the same."
         footer={
           <>
             <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -559,9 +903,10 @@ function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: bool
           </table>
         </TableWrap>
       )}
-      {canSetUp && status.state === "unsealed" && status.recoveryVerified && (
-        <div>
-          <NewVersion />
+      {canSetUp && status.recoveryVerified && status.versions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <RecoveryFileLater version={status.primary || status.versions[0]!.version} />
+          {status.state === "unsealed" && <NewVersion />}
         </div>
       )}
       <CheckDialog version={checking} onClose={() => setChecking(null)} />
@@ -578,9 +923,12 @@ export function KeystoreTab() {
   // the console its administrator goes: the recovery code is shown once, and losing the step would lose it.
   const { session } = useAuth();
   const { setup, begin, change, forget } = useKeystoreSetup(session?.user.id ?? "");
+  // A restore that was asked for: on a keystore that was never set up, or one that is set up and cannot open.
+  const [restoring, setRestoring] = useState(false);
   const refresh = () => void q.refetch();
   const finished = () => {
     forget();
+    setRestoring(false);
     refresh();
   };
 
@@ -611,12 +959,31 @@ export function KeystoreTab() {
           <Overview status={st} canSetUp={false} />
         </div>
       );
+    } else if (restoring && (st.state === "uninitialised" || st.state === "sealed")) {
+      body = (
+        <Restore
+          tpmAvailable={st.tpmAvailable === true}
+          needsFile={st.state === "uninitialised"}
+          onDone={finished}
+          onCancel={() => setRestoring(false)}
+        />
+      );
     } else if (st.state === "uninitialised") {
-      body = <Choose tpmAvailable={st.tpmAvailable === true} onMade={begin} />;
+      body = <Choose tpmAvailable={st.tpmAvailable === true} onMade={begin} onRestore={() => setRestoring(true)} />;
     } else if (!st.recoveryVerified) {
       body = <Finish status={st} onDone={finished} />;
     } else if (st.state === "sealed" && st.mode === "passphrase") {
-      body = <Unseal status={st} onDone={refresh} />;
+      body = <Unseal status={st} onDone={refresh} onRestore={() => setRestoring(true)} />;
+    } else if (st.state === "sealed" && canSetUp) {
+      body = (
+        <div className="flex flex-col gap-3">
+          <Overview status={st} canSetUp={canSetUp} />
+          <RestoreOffer onRestore={() => setRestoring(true)}>
+            The keystore cannot open its key on this server. The recovery code, or the recovery file, opens it again and
+            puts its key under a protection you choose.
+          </RestoreOffer>
+        </div>
+      );
     } else {
       body = <Overview status={st} canSetUp={canSetUp} />;
     }

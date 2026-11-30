@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
@@ -53,7 +55,8 @@ func newSetupFx(t *testing.T, consoleSetup bool) *setupFx {
 	s := &setupFx{fx: f, step: &stepper{ok: map[uuid.UUID]bool{}}, state: filepath.Join(dir, "state"), consoleSetup: consoleSetup}
 	s.start()
 	t.Cleanup(s.stopKeystore)
-	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.signPub = pub
 	f.svc = keystore.New(f.db, audit.New(f.db, nil), &keystore.Client{Path: f.sock, Timeout: 30 * time.Second}, jobkeys.Static(priv), slog.New(slog.DiscardHandler))
 	f.svc.SetStepUp(s.step)
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
@@ -296,6 +299,186 @@ func TestKeystoreFinishedWithoutTypingTheCode(t *testing.T) {
 	}
 }
 
+// TestKeystoreRestoredFromItsRecoveryFile: the server's keystore is lost with
+// a recovery key in escrow. The recovery file and the code, given in the
+// console, bring a keystore back under which the key the database still holds
+// is read again; nothing else does, and only a platform administrator who has
+// stepped up may.
+func TestKeystoreRestoredFromItsRecoveryFile(t *testing.T) {
+	s := newSetupFx(t, true)
+	s.hq = s.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, s.acme)
+	s.vol, s.prot = `\\?\Volume{11111111-1111-1111-1111-111111111111}\`, "{AAAAAAAA-0000-0000-0000-000000000001}"
+	s.dev = s.device(s.acme, s.hq, "pc1", "windows")
+	s.svc.SetNotifier(&notifier{})
+	orgAdmin, octx := s.person("org-admin@example.com", rbac.RoleOrgAdmin)
+	s.step.set(orgAdmin.Actor.ID, true)
+	admin, ctx := s.super("root@example.com")
+
+	res, err := s.svc.SetUp(ctx, admin, keystore.ModePassphrase, []byte(setupPass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The recovery file: for a platform administrator who has stepped up, and
+	// with no code in it. Taking it is what finishing the setup waits for.
+	if _, err := s.svc.RecoveryFile(octx, orgAdmin); !errors.Is(err, apperr.ErrForbidden) {
+		t.Fatalf("an organization administrator took the recovery file: %v", err)
+	}
+	s.step.set(admin.Actor.ID, false)
+	if _, err := s.svc.RecoveryFile(ctx, admin); !errors.Is(err, httpapi.ErrStepUpRequired) {
+		t.Fatalf("the recovery file without a step-up: %v", err)
+	}
+	s.step.set(admin.Actor.ID, true)
+	file, err := s.svc.RecoveryFile(ctx, admin)
+	if err != nil || !bytes.Contains(file, []byte(keystore.RecoveryFileFormat)) || bytes.Contains(file, []byte(res.RecoveryCode)) {
+		t.Fatalf("recovery file: %v", err)
+	}
+	if _, err := s.svc.ConfirmRecovery(ctx, admin, 1); err != nil {
+		t.Fatalf("finish after the recovery file was taken: %v", err)
+	}
+
+	// A recovery key in escrow, and a person who may read it.
+	dev := s.dv(s.dev, s.acme, s.hq)
+	key, pub := s.instruction(dev)
+	s.report(dev, s.vol, s.prot)
+	if ans, err := s.svc.Upload(s.ctx, dev, netip.Addr{}, s.record(dev, key, pub, s.vol, s.prot, password1)); err != nil || ans.State != agentproto.EscrowVerified {
+		t.Fatalf("escrow: %+v %v", ans, err)
+	}
+	raeID := s.id(`INSERT INTO users (email, display_name) VALUES ('rae@example.com', 'rae@example.com') RETURNING id`)
+	var as []rbac.Assignment
+	for _, role := range []rbac.Role{rbac.RoleTechnician, rbac.RoleKeyReader} {
+		s.exec(`INSERT INTO role_assignments (user_id, role, organization_id) VALUES ($1, $2, $3)`, raeID, role, s.acme)
+		as = append(as, rbac.Assignment{Role: role, OrganizationID: s.acme})
+	}
+	p, err := rbac.NewPrincipal(raeID, as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rae := access.User(p, auth.DataScope(p), audit.Actor{Type: audit.ActorUser, ID: raeID, Label: "rae@example.com"})
+	rctx := context.WithValue(s.ctx, ctxUser{}, raeID)
+	s.step.set(raeID, true)
+	read := func(reason string) (string, error) {
+		r, err := s.svc.Read(rctx, rae, s.dev, keystore.ReadInput{Volume: s.vol, Protector: s.prot, Reason: reason, Ticket: "T-1"})
+		if err != nil {
+			return "", err
+		}
+		defer r.Wipe()
+		return string(r.Key), nil
+	}
+	if k, err := read("The disk asks for its key at start"); err != nil || k != password1 {
+		t.Fatalf("read before the loss: %v", err)
+	}
+
+	// An open keystore is never restored over. (Restore clears what it is
+	// given, the file too, which may carry the code: each call gets a copy.)
+	if kind, code, _ := kindOf(func() error {
+		_, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte(res.RecoveryCode), bytes.Clone(file))
+		return err
+	}(), ""); kind != apperr.KindConflict || code != "keystore_refused" {
+		t.Fatalf("a restore over an open keystore: %v %s", kind, code)
+	}
+
+	// The host is lost: a keystore that was never set up answers in its place.
+	s.stopKeystore()
+	if err := os.RemoveAll(s.state); err != nil {
+		t.Fatal(err)
+	}
+	s.start()
+	if st, _ := s.svc.Platform(ctx, admin); st.State != keystore.StateUninitialised {
+		t.Fatalf("the new keystore: %+v", st)
+	}
+	if _, err := read("The disk asks for its key at start"); err == nil {
+		t.Fatal("a key was read with no keystore set up")
+	}
+
+	if _, err := s.svc.Restore(octx, orgAdmin, keystore.ModeFile, nil, []byte(res.RecoveryCode), bytes.Clone(file)); !errors.Is(err, apperr.ErrForbidden) {
+		t.Fatalf("an organization administrator restored the keystore: %v", err)
+	}
+	s.step.set(admin.Actor.ID, false)
+	if _, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte(res.RecoveryCode), bytes.Clone(file)); !errors.Is(err, httpapi.ErrStepUpRequired) {
+		t.Fatalf("a restore without a step-up: %v", err)
+	}
+	s.step.set(admin.Actor.ID, true)
+	for name, in := range map[string]struct{ mode, code, file string }{
+		"no code":         {keystore.ModeFile, " ", string(file)},
+		"no protection":   {"", res.RecoveryCode, string(file)},
+		"not a file":      {keystore.ModeFile, res.RecoveryCode, `"recovery"`},
+		"another format":  {keystore.ModeFile, res.RecoveryCode, `{"format":"something-else"}`},
+		"too large a one": {keystore.ModeFile, res.RecoveryCode, `{"format":"` + keystore.RecoveryFileFormat + `","x":"` + strings.Repeat("a", 40<<10) + `"}`},
+	} {
+		if _, err := s.svc.Restore(ctx, admin, in.mode, nil, []byte(in.code), []byte(in.file)); !errors.Is(err, apperr.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if kind, code, _ := kindOf(func() error {
+		_, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte(res.RecoveryCode), nil)
+		return err
+	}(), ""); kind != apperr.KindConflict || code != "keystore_bad_request" {
+		t.Errorf("a restore of a new keystore without its file: %v %s", kind, code)
+	}
+	wrong := strings.Repeat("0", len(res.RecoveryCode))
+	if kind, code, _ := kindOf(func() error {
+		_, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte(wrong), bytes.Clone(file))
+		return err
+	}(), ""); kind != apperr.KindConflict || code != "keystore_denied" {
+		t.Errorf("a restore with another code: %v %s", kind, code)
+	}
+	if st, _ := s.svc.Platform(ctx, admin); st.State != keystore.StateUninitialised {
+		t.Fatalf("a refused restore set the keystore up: %+v", st)
+	}
+
+	st, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte(res.RecoveryCode), bytes.Clone(file))
+	if err != nil || st.State != keystore.StateUnsealed || st.Mode != keystore.ModeFile || st.Primary != 1 || !st.RecoveryVerified {
+		t.Fatalf("restore: %+v %v", st, err)
+	}
+	// The key the database held all along is read again.
+	if k, err := read("The disk asks for its key after the server was replaced"); err != nil || k != password1 {
+		t.Fatalf("read after the restore: %v", err)
+	}
+	if got := s.audits(keystore.ActionRestore); got != "failure:refused,denied:step_up_required,failure:bad_request,failure:denied,success:" {
+		t.Errorf("audit of the restores: %s", got)
+	}
+	if got := s.audits(keystore.ActionRecoveryFile); got != "denied:step_up_required,success:" {
+		t.Errorf("audit of the recovery file: %s", got)
+	}
+	if n := s.str(`SELECT count(*)::text FROM audit_log WHERE details::text LIKE '%' || $1 || '%'`, res.RecoveryCode); n != "0" {
+		t.Errorf("the recovery code is in %s audit records", n)
+	}
+}
+
+// TestKeystoreGivenANewPassphrase: a passphrase keystore whose passphrase is
+// lost is opened again from the console with the recovery code alone, under a
+// new passphrase.
+func TestKeystoreGivenANewPassphrase(t *testing.T) {
+	s := newSetupFx(t, true)
+	admin, ctx := s.super("root@example.com")
+	res, err := s.svc.SetUp(ctx, admin, keystore.ModePassphrase, []byte(setupPass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.RecoveryBundle(ctx, admin, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.ConfirmRecovery(ctx, admin, 1); err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	if st, _ := s.svc.Platform(ctx, admin); st.State != keystore.StateSealed {
+		t.Fatalf("after a restart: %+v", st)
+	}
+	const newPass = "the passphrase that replaces the lost one"
+	st, err := s.svc.Restore(ctx, admin, keystore.ModePassphrase, []byte(newPass), []byte(res.RecoveryCode), nil)
+	if err != nil || st.State != keystore.StateUnsealed || st.Primary != 1 || st.Versions[0].Proof != keystore.ProofSelfCheck {
+		t.Fatalf("restore with the code alone: %+v %v", st, err)
+	}
+	s.restart()
+	if _, err := s.svc.Unseal(ctx, admin, []byte(setupPass)); err == nil {
+		t.Error("the lost passphrase still opens the keystore")
+	}
+	if st, err := s.svc.Unseal(ctx, admin, []byte(newPass)); err != nil || st.State != keystore.StateUnsealed {
+		t.Errorf("the new passphrase: %+v %v", st, err)
+	}
+}
+
 // TestKeystoreUnsealFromTheConsole: a passphrase keystore that restarted is
 // opened from the console; wrong passphrases are said under the field, and
 // after too many the console is held back, the right passphrase included.
@@ -410,6 +593,12 @@ func TestKeystoreConsoleSetupTurnedOff(t *testing.T) {
 	}
 	if _, err := s.svc.ConfirmRecovery(ctx, admin, 1); !off(err) {
 		t.Errorf("finish: %v", err)
+	}
+	if _, err := s.svc.RecoveryFile(ctx, admin); !off(err) {
+		t.Errorf("recovery file: %v", err)
+	}
+	if _, err := s.svc.Restore(ctx, admin, keystore.ModeFile, nil, []byte("code"), nil); !off(err) {
+		t.Errorf("restore: %v", err)
 	}
 	if st, _ := s.svc.Platform(ctx, admin); st.State != keystore.StateUninitialised {
 		t.Errorf("a refused operation changed the keystore: %+v", st)

@@ -10,10 +10,11 @@ import (
 	"path/filepath"
 
 	"github.com/paulmataruso/easyrmm/internal/escrowcrypto"
+	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 )
 
 // bundleFormat names the recovery bundle's layout; a later one is a new name.
-const bundleFormat = "easyrmm-kek-bundle-v1"
+const bundleFormat = keystore.BundleFormat
 
 // bundle is recovery/kek-v<N>.bundle: the KEK sealed (HPKE) to the recovery
 // public key. It opens only with the recovery code; the keystore holds no
@@ -25,19 +26,24 @@ type bundle struct {
 	CheckValue []byte `json:"checkValue"`
 	Enc        []byte `json:"enc"`
 	Ciphertext []byte `json:"ciphertext"`
+	// RecoverySalt is the salt the recovery code is stretched with. Without
+	// it the code derives nothing, so a bundle carries it: bundles written
+	// before 1.0.0-rc.8 do not, and restore only where the keystore's own
+	// state still has the salt.
+	RecoverySalt []byte `json:"recoverySalt,omitempty"`
 }
 
 func bundleInfo(version int, cv []byte) []byte {
 	return []byte(fmt.Sprintf("%s|%d|%x", bundleFormat, version, cv))
 }
 
-func makeBundle(recoveryPub []byte, version int, kek []byte) ([]byte, error) {
+func makeBundle(recoveryPub, recoverySalt []byte, version int, kek []byte) ([]byte, error) {
 	cv := checkValue(kek)
 	enc, ct, err := escrowcrypto.SealRaw(recoveryPub, bundleInfo(version, cv), kek)
 	if err != nil {
 		return nil, err
 	}
-	return json.MarshalIndent(bundle{Format: bundleFormat, Version: version, CheckValue: cv, Enc: enc, Ciphertext: ct}, "", "  ")
+	return json.MarshalIndent(bundle{Format: bundleFormat, Version: version, CheckValue: cv, Enc: enc, Ciphertext: ct, RecoverySalt: recoverySalt}, "", "  ")
 }
 
 // recoveryKey derives the recovery key pair from the typed code and the

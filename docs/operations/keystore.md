@@ -9,8 +9,7 @@ key. The design and its limits are in
 The keystore is set up, opened after a restart and kept in the console, under
 **Settings → Keystore**, by a platform administrator who confirms a second
 factor first. Nothing needs a command at the host. **Nothing here has run
-against a real BitLocker volume yet**, and restoring a keystore on a new host
-is not built.
+against a real BitLocker volume yet.**
 
 ## What it does
 
@@ -46,13 +45,23 @@ deployment directory on purpose, and finds a host TPM if there is one. After
   restarts. The keystore opens by itself; the console shows a standing
   warning, because a copy of the host's disk opens it.
 
-**2. Save the recovery code and the recovery bundle, and finish.** The console
-shows the **recovery code** once (it is stored nowhere) and offers the
-**recovery bundle** as a download. **Finish setting up** waits until the
-bundle has been downloaded and you say both are saved. Nothing is typed back:
-the keystore opened the new bundle with the code itself when it made them, so
-that the two restore its key is already proved, and only then does it protect
-anything.
+**2. Save what restores the keystore, and finish.** The console shows the
+**recovery code** once (it is stored nowhere) and offers two ways to keep what
+a restore needs:
+
+* **The recovery file**: one file with the code and every key version's
+  bundle in it. It alone restores the keystore, so whoever has it can open
+  every recovery key. Keep it offline (an encrypted stick, a safe), never on
+  the server and never with its backups. Your browser makes it: the keystore
+  gives the bundles, the code is added on your computer, and the server never
+  holds the two together.
+* **The code and the bundle, kept apart**: write the code down and download
+  the bundle only. Neither opens anything alone.
+
+**Finish setting up** waits until one of them has been downloaded and you say
+it is saved. Nothing is typed back: the keystore opened the new bundle with
+the code itself when it made them, so that the two restore its key is already
+proved, and only then does it protect anything.
 
 What that does not prove is that the code you wrote down is the right one.
 **Check the recovery code**, on the same page, types it back against the
@@ -67,14 +76,55 @@ for the code once, because that version did not check its bundle itself.
 
 The same page makes a new key version (**Make a new key version**), offers
 each version's bundle again, and starts using a new version once its bundle
-has been downloaded. The recovery code is the same for every version.
+has been downloaded. The recovery code is the same for every version. A
+recovery file holds the versions there were when it was made: after a new
+version, download a new one.
+
+**Download the recovery file**, on the same page, makes the one file at any
+later time. It asks for the recovery code, checks it against the keystore, and
+only then makes the file.
+
+## Restoring
+
+A restore gives the keystore its keys back from the recovery file, or from a
+bundle and the code, and puts them under a protection you choose then. It is
+under **Settings → Keystore** in two places:
+
+* **A server that replaces one whose keystore was set up.** Restore the
+  [backup](backup-restore.md) first. The keystore page then says the keystore
+  is not set up: choose **Restore from a recovery file**, not a new setup (a
+  new setup makes new keys, which open nothing in the restored database). Give
+  the recovery file, or a bundle and the code. The recovery keys the database
+  holds open again.
+* **A keystore that is set up and cannot open**: the passphrase is lost, or
+  the TPM refuses after a firmware or Secure Boot change. Choose **Restore
+  with the recovery code**. The code alone does, because the keystore still
+  has its bundles; the old passphrase stops working.
+
+A keystore that is open is never restored over. A restore needs the same
+permission and step-up as the setup, and is in the audit log
+(`keystore.restore`).
+
+**Bundles downloaded with 1.0.0-rc.6 or rc.7 cannot restore a keystore on
+another server.** A key comes back from three things: its bundle, the code,
+and a salt the code is stretched with, and those versions kept the salt in the
+keystore's state on the server only. From 1.0.0-rc.8 every bundle and the
+recovery file carry it. If you set a keystore up before that, download the
+recovery file, or the bundles again, after upgrading.
+
+A restored keystore knows only the versions the file had. Recovery keys that
+were escrowed under a version made after the file are not readable until a
+file with that version is restored. Checking every device's escrow again after
+a restore is not built.
 
 ### Who can, and what passes through the server
 
 Only an account with the platform's settings permission (a Super
 Administrator), after a step-up, and each of these is in the audit log
-(`keystore.set_up`, `keystore.unseal`, `keystore.recovery_confirm`, `keystore.recovery_verify`,
-`keystore.bundle_download`, `keystore.start_over`, `keystore.new_version`)
+(`keystore.set_up`, `keystore.unseal`, `keystore.recovery_confirm`,
+`keystore.recovery_verify`, `keystore.bundle_download`,
+`keystore.recovery_file_download`, `keystore.restore`, `keystore.start_over`,
+`keystore.new_version`)
 without the passphrase or the code. The keystore itself counts wrong
 passphrases and codes from the console: after 5 within 10 minutes it refuses
 another until the oldest is 10 minutes old.
@@ -97,6 +147,8 @@ so, and the host commands are the only way:
 ./scripts/easyrmm-keystore unseal                     # after a restart, passphrase mode
 ./scripts/easyrmm-keystore verify-recovery --bundle FILE
 ./scripts/easyrmm-keystore new-version
+./scripts/easyrmm-keystore restore --file FILE         # a new host; FILE in the state directory
+./scripts/easyrmm-keystore restore                     # a lost passphrase: the code alone
 ./scripts/easyrmm-keystore status
 ```
 
@@ -104,28 +156,31 @@ At the host, `init` chooses the TPM where there is one and a passphrase
 otherwise; the key file needs `EASYRMM_KEYSTORE_MODE=file`. The host commands
 work with console setup on, too.
 
-## The three things to keep apart
+## What to keep, and where
 
-Keep these in three different places:
+Two things must never be in one place: **the database backup** (it holds the
+wrapped keys and the sealed recovery keys, and opens nothing by itself) and
+**what restores the keystore**. Together they open every recovery key.
 
-1. **The database dump** (and the rest of the [backup](backup-restore.md)):
-   it holds wrapped keys and sealed records, and opens nothing by itself.
-2. **The recovery bundle** (`recovery/kek-v*.bundle`): copy it to offline
-   storage when it is made. It opens nothing without the code.
-3. **The recovery code**: a password manager or a safe, never with the bundle.
+What restores the keystore is either:
 
-The code is not inside the bundle, on purpose. The keystore keeps a copy of
-every bundle in its state directory on the server, and a downloaded bundle is
-an ordinary file that gets copied about; a bundle that carried its own code
-would let any copy of it, or of the server's disk, open every recovery key,
-whatever protects the keystore's key. The bundle is the lock and the code is
-its key.
+1. **The recovery file**, alone. One thing to keep, and one thing to lose: it
+   opens the keystore's keys by itself. Offline, encrypted or locked away, and
+   never on the server, in its backups, in mail or on a shared drive.
+2. **The recovery bundle and the recovery code**, in two places: the bundle on
+   offline storage, the code in a password manager or a safe. Either one alone
+   opens nothing.
 
-Together, bundle and code open everything. If the host and its TPM are lost
-and the bundle or the code is also lost, the escrowed keys are gone. The
-state directory is not in the updater's backup or the backup guide's commands
-on purpose. A restore command for a new host is not built yet; until it is, a
-keystore cannot be moved to another machine.
+The code is never inside a bundle, and the keystore never writes it anywhere.
+The keystore keeps a copy of every bundle in its state directory on the
+server; a bundle that carried its own code would let a copy of the server's
+disk open every recovery key, whatever protects the keystore's key. The
+recovery file holds the code because your browser put it there, on your
+computer, at your request.
+
+If the server is lost and so is the recovery file, or the bundle, or the code,
+the escrowed keys are gone. The keystore's state directory is not in the
+updater's backup or the backup guide's commands on purpose.
 
 ## What it does not protect against
 

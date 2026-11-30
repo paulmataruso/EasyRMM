@@ -4257,6 +4257,16 @@ export interface KeystoreStatus {
   kekUsage?: { version: number; keys: number }[];
 }
 
+/**
+ * GET /api/v1/keystore/recovery-file: everything a restore needs but the recovery code. The console adds the code in
+ * the browser for the one file its administrator keeps; the server never has both.
+ */
+export interface KeystoreRecoveryFile {
+  format: string;
+  recoverySalt: string;
+  bundles: unknown[];
+}
+
 /** Response from POST /api/v1/keystore/init: the recovery code, shown once and stored nowhere. */
 export interface KeystoreInitResponse {
   recoveryCode: string;

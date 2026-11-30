@@ -51,6 +51,12 @@ const (
 	OpWebReset = "web_reset"
 	// OpWebNewVersion makes the next KEK version (OpNewVersion).
 	OpWebNewVersion = "web_new_version"
+	// OpWebRecoveryFile returns everything a restore needs but the recovery
+	// code: the recovery salt and every KEK version's bundle.
+	OpWebRecoveryFile = "web_recovery_file"
+	// OpWebRestore gives a keystore that was never set up, or one that cannot
+	// open, its KEK versions back from a recovery file and the code (OpRestore).
+	OpWebRestore = "web_restore"
 	// OpWebConfirm makes a pending KEK version active on the operator's word
 	// that the recovery code and the bundle are saved, with no code typed:
 	// the keystore proved at setup that the code opens the bundle, and the
@@ -65,6 +71,8 @@ const (
 	OpUnseal         = "unseal"
 	OpVerifyRecovery = "verify_recovery"
 	OpNewVersion     = "new_version"
+	// OpRestore restores the keystore from its recovery bundles and code.
+	OpRestore = "restore"
 )
 
 // Error codes in Response.Code.
@@ -86,6 +94,14 @@ const (
 	// key and cannot be reconciled.
 	CodeLogBroken = "log_broken"
 	CodeInternal  = "internal"
+)
+
+// Formats of the files a restore reads: one KEK version's recovery bundle,
+// and the recovery file, which is every version's bundle with the recovery
+// salt (and, where the console's operator chose one file to keep, the code).
+const (
+	BundleFormat       = "easyrmm-kek-bundle-v1"
+	RecoveryFileFormat = "easyrmm-keystore-recovery-file-v1"
 )
 
 // Escrow check results.
@@ -172,6 +188,8 @@ type Request struct {
 	// Version names a KEK version to the console operations, which take no
 	// path.
 	Version int `json:"version,omitempty"`
+	// File is a recovery file's contents, for a restore.
+	File []byte `json:"file,omitempty"`
 }
 
 // Response is the answer.
@@ -210,6 +228,8 @@ type Response struct {
 
 	// web_bundle: the recovery bundle file's bytes.
 	Bundle []byte `json:"bundle,omitempty"`
+	// web_recovery_file: the recovery file, without the code.
+	File []byte `json:"file,omitempty"`
 }
 
 // KEKVersion is the metadata of one KEK version; no key material.
