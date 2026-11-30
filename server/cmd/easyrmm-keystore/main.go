@@ -108,11 +108,14 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	srv := &keystored.Server{KS: ks, ServiceUIDs: []uint32{uint32(serverUID)}, AdminUID: uint32(os.Getuid()), Log: log} //nolint:gosec // a uid
+	// The console may set the keystore up unless the operator keeps that at
+	// the host (ADR-0081, amended 2026-11-30).
+	consoleSetup := env("EASYRMM_KEYSTORE_CONSOLE_SETUP", "on") != "off"
+	srv := &keystored.Server{KS: ks, ServiceUIDs: []uint32{uint32(serverUID)}, AdminUID: uint32(os.Getuid()), ConsoleSetup: consoleSetup, Log: log} //nolint:gosec // a uid
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	st := ks.Status()
-	log.Info("keystore started", "version", Version, "state", st.State, "mode", st.Mode)
+	log.Info("keystore started", "version", Version, "state", st.State, "mode", st.Mode, "console_setup", consoleSetup)
 	return srv.Serve(ctx, service, admin)
 }
 

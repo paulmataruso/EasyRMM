@@ -6,7 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-11-30
+
+### Changed
+
+- **The keystore is set up and kept in the console, with no command at the
+  host** ([ADR-0081](docs/architecture/adr/0081-the-keystore.md), amended;
+  [the guide](docs/operations/keystore.md)). Under **Settings → Keystore** a
+  platform administrator, after a step-up, chooses how the keystore's key is
+  protected (the server's TPM where it has one, a passphrase, or a key file),
+  saves the recovery code and downloads the recovery bundle, and proves the
+  recovery. The same page finishes a setup that was left before its proof,
+  starts one over when its code was lost (only while the keystore has
+  protected nothing), opens a passphrase keystore after a restart, makes a
+  new key version and offers each version's bundle again. Every one is
+  audited without the passphrase or the code, and the keystore counts wrong
+  passphrases and codes. The console's messages no longer send anyone to
+  `easyrmm-keystore` at the host.
+
+### Security
+
+- Setting the keystore up in the console means its passphrase and recovery
+  code pass through the EasyRMM server once. The server stores neither. To
+  keep them at the host as before, set `EASYRMM_KEYSTORE_CONSOLE_SETUP=off`
+  in `deploy/.env`: the keystore then refuses every console operation and
+  `./scripts/easyrmm-keystore` is the only way.
+- The console's first keystore operations took the recovery bundle's path
+  from the browser and asked for no step-up. A bundle is now named by its
+  key version and read by the keystore itself, and each operation needs a
+  step-up.
+
 ### Fixed
+
+- **The keystore's setup in the console lost the recovery code.** The page
+  showed the setup only while the keystore was not initialised, so the code
+  disappeared as soon as the keystore answered, before it could be saved or
+  proved, and the unfinished setup could only be completed at the host. A
+  setup under way now stays on the page until it is finished.
 
 - **An agent update on Windows took effect only at the third attempt**
   ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md), amended).

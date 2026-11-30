@@ -4241,14 +4241,19 @@ export interface KeystoreStatus {
   versions: KeystoreKekVersion[];
   recoveryVerified: boolean;
   detail?: string;
+  /** When a sealed keystore started waiting to be opened. */
+  sealedSince?: string;
+  /** The keystore sees a TPM, so that protection can be chosen at setup. */
+  tpmAvailable?: boolean;
+  /** False where the server keeps setup at the host (EASYRMM_KEYSTORE_CONSOLE_SETUP=off). */
+  consoleSetup?: boolean;
   /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
   kekUsage?: { version: number; keys: number }[];
 }
 
-/** Response from POST /api/v1/keystore/init. */
+/** Response from POST /api/v1/keystore/init: the recovery code, shown once and stored nowhere. */
 export interface KeystoreInitResponse {
   recoveryCode: string;
-  bundlePath: string;
   version: number;
 }
 

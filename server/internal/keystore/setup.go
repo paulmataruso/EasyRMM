@@ -1,0 +1,220 @@
+package keystore
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+)
+
+// Setting the keystore up and keeping it from the console (ADR-0081, amended
+// 2026-11-30): nothing here needs a command at the host. Every operation asks
+// for the platform's settings permission and a step-up, is audited without
+// any secret, and is relayed to the keystore, which decides: it refuses them
+// all where EASYRMM_KEYSTORE_CONSOLE_SETUP is off, counts wrong passphrases
+// and codes, and starts over only a keystore that has wrapped nothing.
+
+// Audit actions of the console's keystore operations.
+const (
+	ActionSetUp          = "keystore.set_up"
+	ActionUnseal         = "keystore.unseal"
+	ActionRecoveryVerify = "keystore.recovery_verify"
+	ActionBundle         = "keystore.bundle_download"
+	ActionStartOver      = "keystore.start_over"
+	ActionNewVersion     = "keystore.new_version"
+)
+
+// MinPassphrase is the shortest passphrase the keystore accepts (the
+// keystore checks it again).
+const MinPassphrase = 16
+
+// maxSecret bounds a passphrase or a recovery code the console sends.
+const maxSecret = 1024
+
+// SetUpResult is the answer to setting the keystore up: the recovery code,
+// which the console shows once and nothing stores.
+type SetUpResult struct {
+	RecoveryCode string `json:"recoveryCode"`
+	Version      int    `json:"version"`
+}
+
+// say turns the keystore's message into a sentence for a person.
+func say(msg string) string {
+	msg = strings.TrimSpace(strings.TrimPrefix(msg, "keystore: "))
+	if msg == "" {
+		return "The keystore refused."
+	}
+	r, n := utf8.DecodeRuneInString(msg)
+	msg = string(unicode.ToUpper(r)) + msg[n:]
+	if !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+	return msg
+}
+
+// setupError is the keystore's answer as the console shows it. field is the
+// input a wrong passphrase or code belongs to.
+func setupError(err error, field string) error {
+	var re *RemoteError
+	if !errors.As(err, &re) {
+		return apperr.Unavailable("keystore_unavailable", "The keystore did not answer. Its container may be stopped or still starting.")
+	}
+	msg := say(re.Msg)
+	switch re.Code {
+	case CodeDenied, CodeBadRequest:
+		if field == "" {
+			return apperr.Conflict("keystore_"+re.Code, msg)
+		}
+		return apperr.Invalid(field, msg)
+	case CodeLimit:
+		return apperr.TooMany("keystore_attempts", msg, 10*time.Minute)
+	case CodeConsoleOff, CodeRefused, CodeSealed, CodeUninitialised, CodeNotVerified, CodeVersionLost, CodeTPMPolicy:
+		return apperr.Conflict("keystore_"+re.Code, msg)
+	}
+	return err
+}
+
+// console checks the caller, relays one operation to the keystore and audits
+// what came of it. The request's secrets are cleared before it returns.
+func (s *Service) console(ctx context.Context, c access.Caller, action, field string, req Request) (*Response, error) {
+	defer clear(req.Passphrase)
+	defer clear(req.Code)
+	if c.Principal == nil || !c.CanGlobal(rbac.PermSettingsManage) {
+		return nil, apperr.Forbidden()
+	}
+	details := map[string]any{}
+	if req.Mode != "" {
+		details["mode"] = req.Mode
+	}
+	if req.Version != 0 {
+		details["version"] = req.Version
+	}
+	record := func(o audit.Outcome, code string) {
+		d := maps.Clone(details)
+		if code != "" {
+			d["code"] = code
+		}
+		s.warn("auditing "+action, s.audit.Record(context.WithoutCancel(ctx), audit.Event{
+			Actor: c.Actor, Action: action, Outcome: o, TargetType: "keystore", Details: d,
+		}))
+	}
+	if s.stepUp == nil {
+		record(audit.Denied, "no_step_up")
+		return nil, apperr.Forbidden()
+	}
+	if err := s.stepUp.VerifyStepUp(ctx); err != nil {
+		record(audit.Denied, "step_up_required")
+		return nil, err
+	}
+	d, ok := s.ks.(Doer)
+	if !ok {
+		record(audit.Failure, StateUnavailable)
+		return nil, apperr.Unavailable("keystore_unavailable", "This deployment has no keystore.")
+	}
+	r, err := d.Do(ctx, req)
+	s.RefreshStatus(ctx)
+	if err != nil {
+		code := StateUnavailable
+		var re *RemoteError
+		if errors.As(err, &re) {
+			code = re.Code
+		}
+		record(audit.Failure, code)
+		return nil, setupError(err, field)
+	}
+	record(audit.Success, "")
+	return r, nil
+}
+
+// SetUp makes the keystore with the protection the operator chose:
+// "tpm", "passphrase" or "file". The answer carries the recovery code. The
+// keystore wraps nothing until VerifyRecovery proves the code and the bundle.
+func (s *Service) SetUp(ctx context.Context, c access.Caller, mode string, passphrase []byte) (*SetUpResult, error) {
+	defer clear(passphrase)
+	switch mode {
+	case ModePassphrase:
+		if utf8.RuneCount(passphrase) < MinPassphrase || len(passphrase) > maxSecret {
+			return nil, apperr.Invalid("passphrase", "The passphrase must be at least 16 characters.")
+		}
+	case ModeTPM, ModeFile:
+		if len(passphrase) != 0 {
+			return nil, apperr.Invalid("passphrase", "Only the passphrase protection takes a passphrase.")
+		}
+	default:
+		return nil, apperr.Invalid("mode", "Choose how the keystore's key is protected.")
+	}
+	r, err := s.console(ctx, c, ActionSetUp, "passphrase", Request{Op: OpWebInit, Mode: mode, Passphrase: passphrase})
+	if err != nil {
+		return nil, err
+	}
+	return &SetUpResult{RecoveryCode: r.RecoveryCode, Version: r.Version}, nil
+}
+
+// Unseal opens a passphrase keystore after a restart.
+func (s *Service) Unseal(ctx context.Context, c access.Caller, passphrase []byte) (PlatformStatus, error) {
+	defer clear(passphrase)
+	if len(passphrase) == 0 || len(passphrase) > maxSecret {
+		return PlatformStatus{}, apperr.Invalid("passphrase", "Enter the keystore's passphrase.")
+	}
+	if _, err := s.console(ctx, c, ActionUnseal, "passphrase", Request{Op: OpWebUnseal, Passphrase: passphrase}); err != nil {
+		return PlatformStatus{}, err
+	}
+	return s.Platform(ctx, c)
+}
+
+// VerifyRecovery proves that a KEK version's bundle opens with the recovery
+// code. The bundle is the keystore's own of that version.
+func (s *Service) VerifyRecovery(ctx context.Context, c access.Caller, version int, code []byte) (int, error) {
+	defer clear(code)
+	if version < 1 {
+		return 0, apperr.Invalid("version", "Say which key version to verify.")
+	}
+	if len(code) == 0 || len(code) > maxSecret {
+		return 0, apperr.Invalid("code", "Enter the recovery code.")
+	}
+	r, err := s.console(ctx, c, ActionRecoveryVerify, "code", Request{Op: OpWebVerifyRecovery, Version: version, Code: code})
+	if err != nil {
+		return 0, err
+	}
+	return r.Version, nil
+}
+
+// RecoveryBundle returns a KEK version's recovery bundle for the operator to
+// keep offline. It opens nothing without the recovery code.
+func (s *Service) RecoveryBundle(ctx context.Context, c access.Caller, version int) ([]byte, error) {
+	if version < 1 {
+		return nil, apperr.NotFound()
+	}
+	r, err := s.console(ctx, c, ActionBundle, "", Request{Op: OpWebBundle, Version: version})
+	if err != nil {
+		return nil, err
+	}
+	return r.Bundle, nil
+}
+
+// StartOver makes a keystore whose recovery was never proved uninitialised
+// again. The keystore refuses once it may hold keys.
+func (s *Service) StartOver(ctx context.Context, c access.Caller) (PlatformStatus, error) {
+	if _, err := s.console(ctx, c, ActionStartOver, "", Request{Op: OpWebReset}); err != nil {
+		return PlatformStatus{}, err
+	}
+	return s.Platform(ctx, c)
+}
+
+// NewKEKVersion makes the next KEK version. It is pending, and the older one
+// stays in use, until its recovery is verified.
+func (s *Service) NewKEKVersion(ctx context.Context, c access.Caller) (int, error) {
+	r, err := s.console(ctx, c, ActionNewVersion, "", Request{Op: OpWebNewVersion})
+	if err != nil {
+		return 0, err
+	}
+	return r.Version, nil
+}

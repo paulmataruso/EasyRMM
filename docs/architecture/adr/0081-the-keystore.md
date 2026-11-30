@@ -899,6 +899,65 @@ Amended 2026-11-26 (decided in review, while building slice 4):
   from a fixed one, so the console may offer the action for a USB drive with a
   letter (its TPM step would then fail after the key is escrowed).
 
+Amended 2026-11-30 (the owner's requirement: "it must be able to be setup 100%
+via GUI"): **the keystore is set up, opened and kept from the console.**
+
+Sections 2 and 4 kept init, unseal and verify-recovery at the host, "so a
+compromised console administrator can neither feed nor capture the
+passphrase". In practice that made the keystore a feature nobody finished
+setting up: it needs a shell on the host at install and, in passphrase mode,
+after every restart and upgrade. A first console wizard (2026-11-28) relayed
+init, unseal and verify-recovery, but it left the page the moment the keystore
+reported itself initialised, so the recovery code was gone before it could be
+proved, and what remained (proving later, the bundle, starting over, the file
+mode) still needed the host. This amendment replaces it.
+
+* **What the console does** (Settings → Keystore): chooses the protection
+  (TPM where the keystore sees one, a passphrase, or the key file, each named
+  with what it costs), shows the recovery code once, downloads the recovery
+  bundle, proves the recovery, finishes a setup that was left before its
+  proof, starts over a setup whose code was lost, opens a passphrase keystore
+  after a restart, makes a new KEK version and proves it.
+* **Console operations on the service socket**: `web_init`, `web_unseal`,
+  `web_verify_recovery`, `web_bundle`, `web_reset`, `web_new_version`. None
+  takes a path: a bundle is named by its KEK version, and the keystore reads
+  its own file. They are refused on the admin socket, which keeps its own.
+* **Who**: the platform's settings permission, after a step-up (ADR-0055),
+  for every one of them, the download included. Each is audited
+  (`keystore.set_up`, `.unseal`, `.recovery_verify`, `.bundle_download`,
+  `.start_over`, `.new_version`) with the mode or version and the keystore's
+  answer, never the passphrase or the code, and is in the keystore's own log.
+* **The file mode is chosen by name.** Section 2 wanted
+  `EASYRMM_KEYSTORE_MODE=file` set on purpose; choosing it in the console,
+  with its warning ticked, is that purpose. `easyrmm-keystore init` at the
+  host still needs the setting. The standing warning stays.
+* **Wrong passphrases and codes from the console are counted in the
+  keystore**: after 5 within 10 minutes it refuses another, the right one
+  too, until the oldest is 10 minutes old. Each try costs an Argon2id run
+  (64 MiB), so this also bounds what a caller can make the keystore spend.
+  The host's commands are not counted.
+* **Starting over** (`web_reset`) deletes the state, the sealed key and the
+  bundle of a keystore **none of whose versions has had its recovery proved**.
+  Section 4's rule that nothing is wrapped before that proof is what makes
+  this safe: no key anywhere depends on what is deleted. Once any version is
+  proved the keystore refuses for good, whatever the server says.
+* **What this gives up, and the switch that keeps it.** The passphrase (at
+  setup and at each unseal) and the recovery code (once, at setup, and when
+  typed back) now pass through the server process and the administrator's
+  browser. A server that is already compromised at that moment can capture
+  them; with the code and the bundle it holds every key the keystore ever
+  wraps. The server stores neither, and a later compromise finds neither.
+  An operator for whom that is not acceptable sets
+  `EASYRMM_KEYSTORE_CONSOLE_SETUP=off`: the keystore then refuses every
+  console operation (`console_setup_off`), the console says so, and sections
+  2 and 4 hold as first written. It is on by default.
+* **Unchanged**: the keystore has no network, the server holds no KEK, reads
+  have their own permission, limits and log (sections 6 and 7), and the
+  recovery proof is still mandatory before anything is wrapped.
+* **Not built**: restoring a keystore on a new host (section 4's `restore`),
+  at the host or in the console; a TPM whose policy changed still has no way
+  back but that.
+
 ## References
 
 ADR-0007, 0009, 0023, 0037, 0047, 0052, 0053, 0054, 0055 (step-up), 0057, 0066,

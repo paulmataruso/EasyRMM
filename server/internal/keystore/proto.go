@@ -32,14 +32,25 @@ const (
 	OpResealEscrow = "reseal_escrow"
 )
 
-// Web operations: relayed by the server from the HTTP API to the service
-// socket so that init, unseal and verify-recovery can be done from the
-// console instead of the CLI (ADR-0081 amendment). The server gates them
-// behind PermSettingsManage and an active session.
+// Console operations: the server relays them from the HTTP API to the service
+// socket, so that the keystore is set up, opened and kept from the console
+// with no command at the host (ADR-0081, amended 2026-11-30). The server asks
+// for the platform's settings permission and a step-up and audits each; the
+// keystore refuses them all when it runs with console setup turned off, names
+// a bundle by its version and never by a path, and counts wrong passphrases
+// and codes.
 const (
 	OpWebInit           = "web_init"
 	OpWebUnseal         = "web_unseal"
 	OpWebVerifyRecovery = "web_verify_recovery" //nolint:gosec // Not a credential.
+	// OpWebBundle returns a KEK version's recovery bundle, to download. A
+	// bundle opens nothing without the recovery code.
+	OpWebBundle = "web_bundle"
+	// OpWebReset makes a keystore whose recovery was never proved
+	// uninitialised again: nothing can have been wrapped by it.
+	OpWebReset = "web_reset"
+	// OpWebNewVersion makes the next KEK version (OpNewVersion).
+	OpWebNewVersion = "web_new_version"
 )
 
 // Operations only the admin socket accepts: it exists inside the keystore
@@ -61,6 +72,9 @@ const (
 	CodeBadRequest    = "bad_request"
 	CodeDenied        = "denied"
 	CodeRefused       = "refused"
+	// CodeConsoleOff: the keystore runs with console setup turned off, so
+	// the console operations are at the host only.
+	CodeConsoleOff = "console_setup_off"
 	// CodeLimit: the keystore's own limit on plaintext-returning calls.
 	CodeLimit = "rate_limited"
 	// CodeLogBroken: the keystore\'s own log does not verify, so it returns no
@@ -150,6 +164,9 @@ type Request struct {
 	Passphrase []byte `json:"passphrase,omitempty"`
 	Code       []byte `json:"code,omitempty"`
 	Bundle     string `json:"bundle,omitempty"`
+	// Version names a KEK version to the console operations, which take no
+	// path.
+	Version int `json:"version,omitempty"`
 }
 
 // Response is the answer.
@@ -185,6 +202,9 @@ type Response struct {
 	RecoveryCode string `json:"recoveryCode,omitempty"`
 	BundlePath   string `json:"bundlePath,omitempty"`
 	Version      int    `json:"version,omitempty"`
+
+	// web_bundle: the recovery bundle file's bytes.
+	Bundle []byte `json:"bundle,omitempty"`
 }
 
 // KEKVersion is the metadata of one KEK version; no key material.
@@ -215,6 +235,11 @@ type Status struct {
 	Detail string `json:"detail,omitempty"`
 	// SealedAt is when a sealed keystore started waiting for an unseal.
 	SealedSince *time.Time `json:"sealedSince,omitempty"`
+	// TPMAvailable says the keystore sees a TPM, so TPM mode can be chosen.
+	TPMAvailable bool `json:"tpmAvailable"`
+	// ConsoleSetup says the keystore takes the console operations; false
+	// where EASYRMM_KEYSTORE_CONSOLE_SETUP=off keeps them at the host.
+	ConsoleSetup bool `json:"consoleSetup"`
 }
 
 // MaxMessage bounds one request or answer on either socket.
