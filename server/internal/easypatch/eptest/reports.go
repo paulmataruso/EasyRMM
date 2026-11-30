@@ -275,7 +275,8 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request, body map
 		return
 	}
 	end := start.AddDate(0, 1, -1)
-	toDate := end.After(now)
+	// The month so far until the month has ended, on its last day too.
+	toDate := now.Before(start.AddDate(0, 1, 0))
 	if toDate {
 		end = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	}
