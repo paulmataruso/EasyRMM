@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-11-30
+
 ### Changed
 
 - **The keystore is set up and kept in the console, with no command at the
