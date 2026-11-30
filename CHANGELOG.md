@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-11-30
+
 ### Fixed
 
 - **Leaving the Keystore tab lost a setup under way.** A setup that had shown
