@@ -27,8 +27,16 @@ type versionRecord struct {
 	State      string    `json:"state"` // "active" or "pending"
 	CreatedAt  time.Time `json:"createdAt"`
 	// RecoveryVerifiedAt is set when verify-recovery proved the version's
-	// bundle opens with the code.
+	// bundle opens with the code, or the operator confirmed a version the
+	// keystore had checked itself.
 	RecoveryVerifiedAt *time.Time `json:"recoveryVerifiedAt,omitempty"`
+	// SelfChecked: the keystore opened this version's bundle with the
+	// recovery code when it made both, at init.
+	SelfChecked bool `json:"selfChecked,omitempty"`
+	// BundleTakenAt is when the console first downloaded the bundle.
+	BundleTakenAt *time.Time `json:"bundleTakenAt,omitempty"`
+	// Proof is keystore.ProofCode or keystore.ProofSelfCheck.
+	Proof string `json:"proof,omitempty"`
 }
 
 // stateFile is state.json. It holds no key.
@@ -60,6 +68,18 @@ func (s *stateFile) newest() int {
 		n = max(n, v.Version)
 	}
 	return n
+}
+
+// codeProved says the recovery code was shown to open a bundle of this
+// keystore: typed back for some version, or by the keystore itself at init.
+// A later version's bundle is sealed to the same recovery key.
+func (s *stateFile) codeProved() bool {
+	for _, v := range s.Versions {
+		if v.SelfChecked || v.RecoveryVerifiedAt != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // primary is the newest version whose recovery was proved, or 0.

@@ -10,7 +10,6 @@ export interface KeystoreSetup {
   owner: string;
   code: string;
   version: number;
-  step: "save" | "prove";
   downloaded: boolean;
   saved: boolean;
 }
@@ -57,8 +56,8 @@ export function useKeystoreSetup(user: string) {
   if (held && !setup) queueMicrotask(forgetKeystoreSetup);
   return {
     setup,
-    begin: (code: string, version: number) => set({ owner: user, code, version, step: "save", downloaded: false, saved: false }),
-    change: (patch: Partial<Pick<KeystoreSetup, "step" | "downloaded" | "saved">>) => {
+    begin: (code: string, version: number) => set({ owner: user, code, version, downloaded: false, saved: false }),
+    change: (patch: Partial<Pick<KeystoreSetup, "downloaded" | "saved">>) => {
       if (current) set({ ...current, ...patch });
     },
     forget: forgetKeystoreSetup,

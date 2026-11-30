@@ -51,6 +51,11 @@ const (
 	OpWebReset = "web_reset"
 	// OpWebNewVersion makes the next KEK version (OpNewVersion).
 	OpWebNewVersion = "web_new_version"
+	// OpWebConfirm makes a pending KEK version active on the operator's word
+	// that the recovery code and the bundle are saved, with no code typed:
+	// the keystore proved at setup that the code opens the bundle, and the
+	// bundle was downloaded.
+	OpWebConfirm = "web_confirm_recovery" //nolint:gosec // Not a credential.
 )
 
 // Operations only the admin socket accepts: it exists inside the keystore
@@ -218,7 +223,21 @@ type KEKVersion struct {
 	Open               bool       `json:"open"`
 	CreatedAt          time.Time  `json:"createdAt"`
 	RecoveryVerifiedAt *time.Time `json:"recoveryVerifiedAt,omitempty"`
+	// Proof says how the recovery was proved: ProofCode (the recovery code
+	// was typed back) or ProofSelfCheck (the keystore opened the bundle with
+	// the code itself when it made it, and the operator confirmed).
+	Proof string `json:"proof,omitempty"`
+	// CanConfirm says the version can be made active without the code typed,
+	// once its bundle was downloaded (BundleTakenAt).
+	CanConfirm    bool       `json:"canConfirm"`
+	BundleTakenAt *time.Time `json:"bundleTakenAt,omitempty"`
 }
+
+// How a KEK version's recovery was proved.
+const (
+	ProofCode      = "code"
+	ProofSelfCheck = "self_check"
+)
 
 // Status is what the keystore says of itself.
 type Status struct {

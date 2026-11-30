@@ -43,6 +43,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/keystore/init", a.setUp)
 	r("POST /api/v1/keystore/unseal", a.unseal)
 	r("POST /api/v1/keystore/verify-recovery", a.verifyRecovery)
+	r("POST /api/v1/keystore/confirm-recovery", a.confirmRecovery)
 	r("GET /api/v1/keystore/bundles/{version}", a.bundle)
 	r("POST /api/v1/keystore/start-over", a.startOver)
 	r("POST /api/v1/keystore/versions", a.newVersion)
@@ -292,6 +293,23 @@ func (a *API) verifyRecovery(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	version, err := a.svc.VerifyRecovery(r.Context(), httpapi.Caller(r), b.Version, []byte(b.Code))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"version": version})
+	return nil
+}
+
+// confirmRecovery finishes a version's setup with no recovery code typed back.
+func (a *API) confirmRecovery(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		Version int `json:"version"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	version, err := a.svc.ConfirmRecovery(r.Context(), httpapi.Caller(r), b.Version)
 	if err != nil {
 		return err
 	}

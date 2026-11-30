@@ -268,6 +268,154 @@ func TestStartOver(t *testing.T) {
 	}
 }
 
+// TestFinishWithoutTypingTheCode: the keystore opens a new bundle with its
+// code itself at init, so a setup is finished on the operator's word once the
+// bundle was downloaded, with no code typed back. Not before the download,
+// and not for a keystore made before it checked its own bundle.
+func TestFinishWithoutTypingTheCode(t *testing.T) {
+	version := func(t *testing.T, k *Keystore, n int) keystore.KEKVersion {
+		t.Helper()
+		for _, v := range k.Status().Versions {
+			if v.Version == n {
+				return v
+			}
+		}
+		t.Fatalf("no version %d", n)
+		return keystore.KEKVersion{}
+	}
+
+	t.Run("a new keystore", func(t *testing.T) {
+		dir := t.TempDir()
+		k := openPlain(t, dir, nil)
+		if _, err := k.ConfirmRecovery(1); code(t, err) != keystore.CodeUninitialised {
+			t.Errorf("before init: %v", err)
+		}
+		rc, err := k.InitFromConsole(keystore.ModeFile, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := version(t, k, 1); !v.CanConfirm || v.BundleTakenAt != nil || v.State != "pending" || v.Proof != "" {
+			t.Fatalf("after init: %+v", v)
+		}
+		// The bundle has to have left the keystore first.
+		if _, err := k.ConfirmRecovery(1); code(t, err) != keystore.CodeRefused {
+			t.Fatalf("finished before the bundle was downloaded: %v", err)
+		}
+		if _, err := k.ConfirmRecovery(2); code(t, err) != keystore.CodeBadRequest {
+			t.Errorf("a version it does not have: %v", err)
+		}
+		if st := k.Status(); st.Primary != 0 || st.RecoveryVerified {
+			t.Fatalf("a refused finish changed the keystore: %+v", st)
+		}
+		if _, _, _, err := k.CreateOrgKey("org1", "key1", "escrow"); code(t, err) != keystore.CodeNotVerified {
+			t.Errorf("a key was wrapped before the setup was finished: %v", err)
+		}
+		if _, err := k.Bundle(1); err != nil {
+			t.Fatal(err)
+		}
+		taken := version(t, k, 1).BundleTakenAt
+		if taken == nil {
+			t.Fatal("the download was not recorded")
+		}
+		if v, err := k.ConfirmRecovery(1); err != nil || v != 1 {
+			t.Fatalf("finish: %d %v", v, err)
+		}
+		st := k.Status()
+		if v := version(t, k, 1); st.Primary != 1 || !st.RecoveryVerified || v.State != "active" || v.Proof != keystore.ProofSelfCheck || v.CanConfirm || v.RecoveryVerifiedAt == nil {
+			t.Fatalf("after the finish: %+v %+v", st, v)
+		}
+		// Again changes nothing, and it wraps now and is never started over.
+		at := version(t, k, 1).RecoveryVerifiedAt
+		if v, err := k.ConfirmRecovery(1); err != nil || v != 1 || !version(t, k, 1).RecoveryVerifiedAt.Equal(*at) {
+			t.Errorf("finishing twice: %d %v", v, err)
+		}
+		if _, _, _, err := k.CreateOrgKey("org1", "key1", "escrow"); err != nil {
+			t.Errorf("no key is wrapped after the finish: %v", err)
+		}
+		if err := k.Reset(); code(t, err) != keystore.CodeRefused {
+			t.Errorf("start over after the finish: %v", err)
+		}
+		// A second download does not move the first one's time.
+		if _, err := k.Bundle(1); err != nil || !version(t, k, 1).BundleTakenAt.Equal(*taken) {
+			t.Errorf("the download's time moved: %v", err)
+		}
+		// The code can be checked at any time, and that is then on record.
+		if _, err := k.VerifyRecoveryOf(1, rc); err != nil {
+			t.Fatal(err)
+		}
+		if v := version(t, k, 1); v.Proof != keystore.ProofCode {
+			t.Errorf("after the code was typed: %+v", v)
+		}
+
+		// A later version: its bundle is sealed to the same recovery key, so the
+		// same rule holds, download first.
+		if _, _, err := k.NewVersion(); err != nil {
+			t.Fatal(err)
+		}
+		if v := version(t, k, 2); !v.CanConfirm || v.State != "pending" {
+			t.Fatalf("the new version: %+v", v)
+		}
+		if _, err := k.ConfirmRecovery(2); code(t, err) != keystore.CodeRefused {
+			t.Errorf("the new version put to use before its bundle was downloaded: %v", err)
+		}
+		if _, err := k.Bundle(2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.ConfirmRecovery(2); err != nil {
+			t.Fatal(err)
+		}
+		if st := k.Status(); st.Primary != 2 {
+			t.Errorf("the new version is not primary: %+v", st)
+		}
+		// It is all in the state file: a restart finds it.
+		k.Close()
+		again := openPlain(t, dir, nil)
+		if st, v := again.Status(), version(t, again, 2); st.Primary != 2 || v.Proof != keystore.ProofSelfCheck || v.BundleTakenAt == nil {
+			t.Errorf("after a restart: %+v %+v", st, v)
+		}
+	})
+
+	t.Run("a keystore made before it checked its own bundle", func(t *testing.T) {
+		k := openPlain(t, t.TempDir(), nil)
+		rc, err := k.InitFromConsole(keystore.ModeFile, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.mu.Lock()
+		k.st.Versions[0].SelfChecked = false // as 1.0.0-rc.6 wrote it
+		k.mu.Unlock()
+		if v := version(t, k, 1); v.CanConfirm {
+			t.Fatalf("it says it can be finished without the code: %+v", v)
+		}
+		if _, err := k.Bundle(1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.ConfirmRecovery(1); code(t, err) != keystore.CodeNotVerified {
+			t.Fatalf("finished without anyone having opened its bundle: %v", err)
+		}
+		if st := k.Status(); st.Primary != 0 {
+			t.Fatalf("status: %+v", st)
+		}
+		// The code typed back finishes it, as before.
+		if _, err := k.VerifyRecoveryOf(1, rc); err != nil {
+			t.Fatal(err)
+		}
+		if v := version(t, k, 1); k.Status().Primary != 1 || v.Proof != keystore.ProofCode {
+			t.Errorf("after the code: %+v", v)
+		}
+	})
+
+	t.Run("the host's init checks its bundle too", func(t *testing.T) {
+		k := openPass(t, t.TempDir())
+		if _, _, err := k.Init(keystore.ModePassphrase, []byte(testPass)); err != nil {
+			t.Fatal(err)
+		}
+		if v := version(t, k, 1); !v.CanConfirm {
+			t.Errorf("after the host's init: %+v", v)
+		}
+	})
+}
+
 // TestConsoleOperationsOnTheSockets: the service socket takes the console's
 // operations when console setup is on and refuses each when it is off; the
 // admin socket never takes them, and the console's verify takes no path.
@@ -308,7 +456,7 @@ func TestConsoleOperationsOnTheSockets(t *testing.T) {
 		}
 		return ""
 	}
-	webOps := []string{keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion}
+	webOps := []string{keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm}
 	ctx := context.Background()
 
 	t.Run("on", func(t *testing.T) {

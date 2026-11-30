@@ -28,7 +28,7 @@ is not built.
 `setup.sh` creates the keystore's state directory (`EASYRMM_KEYSTORE_DIR`,
 `/var/lib/easyrmm-keystore` by default), kept apart from the data root and the
 deployment directory on purpose, and finds a host TPM if there is one. After
-`docker compose up -d`, open **Settings → Keystore**. It takes three steps.
+`docker compose up -d`, open **Settings → Keystore**. It takes two steps.
 
 **1. Choose how the keystore's key is protected on the server.**
 
@@ -46,27 +46,34 @@ deployment directory on purpose, and finds a host TPM if there is one. After
   restarts. The keystore opens by itself; the console shows a standing
   warning, because a copy of the host's disk opens it.
 
-**2. Save the recovery code and the recovery bundle.** The console shows the
-**recovery code** once (it is stored nowhere) and offers the **recovery
-bundle** as a download. Going on waits until the bundle is downloaded and you
-say both are saved.
+**2. Save the recovery code and the recovery bundle, and finish.** The console
+shows the **recovery code** once (it is stored nowhere) and offers the
+**recovery bundle** as a download. **Finish setting up** waits until the
+bundle has been downloaded and you say both are saved. Nothing is typed back:
+the keystore opened the new bundle with the code itself when it made them, so
+that the two restore its key is already proved, and only then does it protect
+anything.
 
-**3. Prove the recovery.** Type the recovery code. The keystore opens the
-bundle with it and compares; only then does it protect anything.
+What that does not prove is that the code you wrote down is the right one.
+**Check the recovery code**, on the same page, types it back against the
+bundle at any time; do it once if you copied the code by hand.
 
-A setup that was left before step 3 shows as *not finished*. With the code,
-finish it there; without it, **Start over** deletes the keystore's key (it has
-protected nothing yet) and begins again with a new code. Once the recovery is
-proved the keystore can never be started over.
+A setup that was left before it was finished shows as *not finished*. If you
+saved the code, finish it there (the bundle can be downloaded again); if not,
+**Start over** deletes the keystore's key (it has protected nothing yet) and
+begins again with a new code. Once a setup is finished the keystore can never
+be started over. A keystore that 1.0.0-rc.6 set up and left unfinished asks
+for the code once, because that version did not check its bundle itself.
 
 The same page makes a new key version (**Make a new key version**), offers
-each version's bundle again and proves a new version's recovery.
+each version's bundle again, and starts using a new version once its bundle
+has been downloaded. The recovery code is the same for every version.
 
 ### Who can, and what passes through the server
 
 Only an account with the platform's settings permission (a Super
 Administrator), after a step-up, and each of these is in the audit log
-(`keystore.set_up`, `keystore.unseal`, `keystore.recovery_verify`,
+(`keystore.set_up`, `keystore.unseal`, `keystore.recovery_confirm`, `keystore.recovery_verify`,
 `keystore.bundle_download`, `keystore.start_over`, `keystore.new_version`)
 without the passphrase or the code. The keystore itself counts wrong
 passphrases and codes from the console: after 5 within 10 minutes it refuses
@@ -106,6 +113,13 @@ Keep these in three different places:
 2. **The recovery bundle** (`recovery/kek-v*.bundle`): copy it to offline
    storage when it is made. It opens nothing without the code.
 3. **The recovery code**: a password manager or a safe, never with the bundle.
+
+The code is not inside the bundle, on purpose. The keystore keeps a copy of
+every bundle in its state directory on the server, and a downloaded bundle is
+an ordinary file that gets copied about; a bundle that carried its own code
+would let any copy of it, or of the server's disk, open every recovery key,
+whatever protects the keystore's key. The bundle is the lock and the code is
+its key.
 
 Together, bundle and code open everything. If the host and its TPM are lost
 and the bundle or the code is also lost, the escrowed keys are gone. The

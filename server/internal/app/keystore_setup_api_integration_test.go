@@ -56,8 +56,10 @@ type keystoreView struct {
 	TPMAvailable     bool   `json:"tpmAvailable"`
 	ConsoleSetup     bool   `json:"consoleSetup"`
 	Versions         []struct {
-		Version int    `json:"version"`
-		State   string `json:"state"`
+		Version    int    `json:"version"`
+		State      string `json:"state"`
+		Proof      string `json:"proof"`
+		CanConfirm bool   `json:"canConfirm"`
 	} `json:"versions"`
 }
 
@@ -66,7 +68,8 @@ type keystoreView struct {
 // makes and nothing else: no command at the host, no file read there. Each
 // needs a step-up, the code and the bundle come back uncached, a setup left
 // before its proof is started over, and the audit log holds neither the
-// passphrase nor the recovery code.
+// passphrase nor the recovery code. The setup is finished with no code typed
+// back, once the bundle was downloaded; the code is checked afterwards.
 func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	const pass = "typed into the console, never at the host"
 	sock := newKeystore(t, true)
@@ -90,6 +93,7 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		{"POST", "/api/v1/keystore/init", map[string]string{"mode": "passphrase", "passphrase": pass}},
 		{"POST", "/api/v1/keystore/unseal", map[string]string{"passphrase": pass}},
 		{"POST", "/api/v1/keystore/verify-recovery", map[string]any{"version": 1, "code": "0000"}},
+		{"POST", "/api/v1/keystore/confirm-recovery", map[string]any{"version": 1}},
 		{"GET", "/api/v1/keystore/bundles/1", nil},
 		{"POST", "/api/v1/keystore/start-over", nil},
 		{"POST", "/api/v1/keystore/versions", nil},
@@ -125,6 +129,11 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	if made.Version != 1 || len(made.RecoveryCode) < 20 || made.RecoveryCode == lost.RecoveryCode || r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("setup: version %d, cache %q", made.Version, r.header.Get("Cache-Control"))
 	}
+	// Not finished before the bundle has been downloaded.
+	if st := status(); !st.Versions[0].CanConfirm {
+		t.Fatalf("a new setup cannot be finished without the code: %+v", st)
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/confirm-recovery", map[string]any{"version": 1}), http.StatusConflict, "keystore_refused")
 	b := admin.do("GET", "/api/v1/keystore/bundles/1", nil)
 	if b.status != http.StatusOK || !bytes.Contains(b.body, []byte("easyrmm-kek-bundle-v1")) ||
 		b.header.Get("Content-Disposition") != `attachment; filename="easyrmm-keystore-kek-v1.bundle"` ||
@@ -134,11 +143,16 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	wantStatus(t, admin.do("GET", "/api/v1/keystore/bundles/0", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, admin.do("GET", "/api/v1/keystore/bundles/..%2Fstate.json", nil), http.StatusNotFound, "not_found")
 
-	// The first keystore's code proves nothing of this one; its own does.
+	// Finished, with no code typed back.
+	admin.expect(http.StatusOK, "POST", "/api/v1/keystore/confirm-recovery", map[string]any{"version": 1}, nil)
+	if st := status(); st.State != "unsealed" || st.Mode != "passphrase" || !st.RecoveryVerified || st.Primary != 1 || st.Versions[0].Proof != "self_check" {
+		t.Fatalf("after the finish: %+v", st)
+	}
+	// The code is checked when its administrator chooses to: the first keystore's proves nothing of this one; its own does.
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/verify-recovery", map[string]any{"version": 1, "code": lost.RecoveryCode}), http.StatusUnprocessableEntity, "validation_failed")
 	admin.expect(http.StatusOK, "POST", "/api/v1/keystore/verify-recovery", map[string]any{"version": 1, "code": made.RecoveryCode}, nil)
-	if st := status(); st.State != "unsealed" || st.Mode != "passphrase" || !st.RecoveryVerified || st.Primary != 1 {
-		t.Fatalf("after the proof: %+v", st)
+	if st := status(); !st.RecoveryVerified || st.Primary != 1 || st.Versions[0].Proof != "code" {
+		t.Fatalf("after the code was checked: %+v", st)
 	}
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/start-over", nil), http.StatusConflict, "keystore_refused")
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/unseal", map[string]string{"passphrase": pass}), http.StatusConflict, "keystore_refused")
@@ -161,7 +175,8 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"keystore.set_up=failure", "keystore.set_up=success", "keystore.start_over=success", "keystore.set_up=success",
-		"keystore.bundle_download=success", "keystore.recovery_verify=failure", "keystore.recovery_verify=success",
+		"keystore.recovery_confirm=failure", "keystore.bundle_download=success", "keystore.recovery_confirm=success",
+		"keystore.recovery_verify=failure", "keystore.recovery_verify=success",
 		"keystore.start_over=failure", "keystore.unseal=failure", "keystore.new_version=success",
 	}, " ")
 	if actions != want {

@@ -86,7 +86,7 @@ func conditionsOf(st Status, down int, sealedFor time.Duration, now time.Time) [
 	}
 	if len(st.Versions) > 0 && st.Primary == 0 {
 		out = append(out, condition{AlertRecoveryUnproved, "warning", "keystore",
-			"No KEK version has had its recovery proved, so the keystore wraps nothing. Finish setting it up under Settings, Keystore, with the recovery code."})
+			"No KEK version has had its recovery proved, so the keystore wraps nothing. Finish setting it up under Settings, Keystore."})
 	}
 	for _, v := range st.Versions {
 		if v.RecoveryVerifiedAt != nil || v.State != "pending" {
@@ -98,7 +98,7 @@ func conditionsOf(st Status, down int, sealedFor time.Duration, now time.Time) [
 				fmt.Sprintf("KEK version %d was made %d days ago and its recovery is still not proved. Until it is, the old version stays primary.", v.Version, int(age.Hours()/24))})
 		} else if age >= UnprovedAfter && st.Primary != 0 {
 			out = append(out, condition{AlertRecoveryUnproved, "warning", fmt.Sprintf("v%d", v.Version),
-				fmt.Sprintf("KEK version %d has waited more than a day for its recovery to be proved (Settings, Keystore).", v.Version)})
+				fmt.Sprintf("KEK version %d has waited more than a day to be put to use: download its recovery bundle and start using it (Settings, Keystore).", v.Version)})
 		}
 	}
 	return out
