@@ -78,6 +78,9 @@ type rdpGrant struct {
 // useSavedKey is the option the console sets to name a saved credential.
 const useSavedKey = "useSavedCredential"
 
+// maxConnectRequest bounds an RDP connection request's options.
+const maxConnectRequest = 1 << 20
+
 // rdpTransform returns the transform for the first message of the browser's
 // RDP relay (the one rdpCheck has just admitted). It forces MeshCentral's own
 // credential saving and server-side credentials off on every first message
@@ -170,6 +173,11 @@ func rewriteInfos(msg []byte, open func(id uuid.UUID, node string) (*OpenedCrede
 	optBytes, err := json.Marshal(opts)
 	if err != nil {
 		return nil, err
+	}
+	// A connection request is a few hundred bytes; the bound keeps the size
+	// sum below from growing without limit.
+	if len(optBytes) > maxConnectRequest {
+		return nil, refused("RDP connection request that is too large")
 	}
 	keys := make([]string, 0, len(obj))
 	size := len(optBytes) + 64

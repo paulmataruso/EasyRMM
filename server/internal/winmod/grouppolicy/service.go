@@ -116,7 +116,11 @@ var contentChange = map[string]bool{"gpo_rename": true, "gpo_delete": true, "gpo
 // root, to the Domain Controllers OU or to a site. A GPO the console has no readable record of counts as linked there:
 // the guard fails closed (decided in review), and the console reads a GPO before it offers to change it.
 func linkedSensitive(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string) bool {
-	key, err := winmod.ParamsKey([]byte(`{"id":"` + id + `"}`))
+	raw, err := json.Marshal(map[string]string{"id": id})
+	if err != nil {
+		return true
+	}
+	key, err := winmod.ParamsKey(raw)
 	if err != nil {
 		return true
 	}

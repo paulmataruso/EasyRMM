@@ -133,11 +133,11 @@ func (a *API) scans(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	limit, err := httpapi.QueryInt(r, "limit", 20, 1, 100)
+	limit, err := httpapi.QueryCount(r, "limit", 20, 1, 100)
 	if err != nil {
 		return err
 	}
-	items, err := a.svc.Scans(r.Context(), httpapi.Caller(r), id, int(limit))
+	items, err := a.svc.Scans(r.Context(), httpapi.Caller(r), id, limit)
 	if err != nil {
 		return err
 	}

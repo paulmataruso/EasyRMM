@@ -50,11 +50,11 @@ func (a *API) history(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apperr.NotFound()
 	}
-	days, err := httpapi.QueryInt(r, "days", posture.DefaultHistoryDays, 1, posture.MaxHistoryDays)
+	days, err := httpapi.QueryCount(r, "days", posture.DefaultHistoryDays, 1, posture.MaxHistoryDays)
 	if err != nil {
 		return err
 	}
-	list, err := a.svc.History(r.Context(), httpapi.Caller(r), id, int(days))
+	list, err := a.svc.History(r.Context(), httpapi.Caller(r), id, days)
 	if err != nil {
 		return err
 	}
