@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EasyRMM Agent MSI (WiX Toolset v5, ADR-0056).
+
+  Public properties, all optional (a deployment tool may deliver install.conf instead):
+    SERVERURL  https:// address of the EasyRMM server; with TOKEN or not at all
+    TOKEN      deployment token (hidden: Windows Installer keeps it out of its log, except with the Debug policy at 7)
+    CACERT     the server's own certificate authority, base64 DER, for servers with a private CA
+
+  When SERVERURL and TOKEN are given the MSI writes them to Enrollment\install.conf, which the agent reads, uses and
+  deletes. The MSI never writes the token to the registry or to a custom action's command line.
+
+  The UpgradeCode is agent/host's MSIUpgradeCode and must never change.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="EasyRMM Agent"
+           Manufacturer="EasyRMM"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="DA28A5EF-C528-4A43-9375-59DF190A02E2"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <SummaryInformation Description="EasyRMM Agent $(var.ProductVersion)" Manufacturer="EasyRMM" />
+
+    <!-- A release replaces its candidate, whose MSI version has no room for -rc: the same version may upgrade. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPCOMMENTS" Value="Remote monitoring and management agent." />
+
+    <Property Id="SERVERURL" Secure="yes" />
+    <Property Id="TOKEN" Secure="yes" Hidden="yes" />
+    <Property Id="CACERT" Secure="yes" />
+
+    <!-- The default WriteIniValues template ends with the value, which would put the token into verbose logs:
+         [1] file, [2] folder, [3] section, [4] key, [5] value. -->
+    <UI>
+      <ProgressText Action="WriteIniValues" Message="Writing the enrollment file" Template="File: [1], Section: [3], Key: [4]" />
+    </UI>
+
+    <Launch Condition="Privileged" Message="The EasyRMM Agent must be installed by an administrator." />
+    <Launch Condition="VersionNT &gt;= 1000" Message="The EasyRMM Agent requires Windows 10 or Windows Server 2016 or later." />
+    <?if $(sys.BUILDARCH) = arm64?>
+    <Launch Condition="Installed OR NativeMachine = 43620" Message="This package is for ARM64 Windows; use the x64 package on this computer." />
+    <?else?>
+    <Launch Condition="Installed OR NativeMachine = 34404" Message="This package is for x64 Windows; use the ARM64 package on this computer." />
+    <?endif?>
+    <Launch Condition="Installed OR (SERVERURL AND TOKEN) OR (NOT SERVERURL AND NOT TOKEN)"
+            Message="SERVERURL and TOKEN go together: give both or neither." />
+    <Launch Condition="Installed OR NOT SERVERURL OR (SERVERURL ~&lt;&lt; &quot;https://&quot;)"
+            Message="SERVERURL must start with https://." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="EASYRMMFOLDER" Name="EasyRMM">
+        <Directory Id="PACKAGEFOLDER" Name="Package">
+          <Directory Id="ENROLLMENTFOLDER" Name="Enrollment" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Agent" Title="EasyRMM Agent" Level="1">
+      <ComponentGroupRef Id="AgentComponents" />
+    </Feature>
+
+    <!-- Three custom actions, each the package's own copy with fixed arguments, deferred, as LocalSystem. -->
+    <CustomAction Id="AgentInstall" Directory="PACKAGEFOLDER" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; install --package msi" />
+    <CustomAction Id="AgentInstallRollback" Directory="PACKAGEFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; uninstall --package msi --rollback" />
+    <CustomAction Id="AgentUninstall" Directory="PACKAGEFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; uninstall --package msi" />
+
+    <InstallExecuteSequence>
+      <!-- A first install and each major upgrade's new product; never a repair. -->
+      <Custom Action="AgentInstallRollback" Before="AgentInstall" Condition="NOT Installed" />
+      <Custom Action="AgentInstall" After="WriteIniValues" Condition="NOT Installed" />
+      <!-- A removal, not an upgrade's removal of the version it replaces. -->
+      <Custom Action="AgentUninstall" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="AgentComponents">
+
+      <!-- The release's build, byte for byte. The service is the agent's own, made by `install`; the MSI owns no service. -->
+      <Component Id="AgentProgram" Directory="PACKAGEFOLDER" Bitness="always64">
+        <File Id="AgentExe" Source="$(var.AgentExe)" Name="easyrmm-agent.exe" KeyPath="yes" />
+      </Component>
+
+      <!-- Owned by Administrators, full control for SYSTEM and Administrators only, nothing inherited: no user can
+           create the folder, a file in it or a link to one beforehand. -->
+      <Component Id="EnrollmentFolder" Directory="ENROLLMENTFOLDER" Guid="3C7E5A19-62B4-4D08-9A1F-8B4E2D6C0F37" Bitness="always64">
+        <CreateFolder>
+          <PermissionEx Sddl="O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+        </CreateFolder>
+      </Component>
+
+      <!-- install.conf, in components of their own and unregistered: no component code, so that a repair or an upgrade
+           without the properties writes and removes nothing. The agent's uninstall deletes the file. -->
+      <Component Id="EnrollmentIni" Directory="ENROLLMENTFOLDER" Guid="" Bitness="always64" Condition="SERVERURL AND TOKEN">
+        <IniFile Id="IniServer" Action="addLine" Directory="ENROLLMENTFOLDER" Name="install.conf" Section="enrollment" Key="server" Value="[SERVERURL]" />
+        <IniFile Id="IniToken" Action="addLine" Directory="ENROLLMENTFOLDER" Name="install.conf" Section="enrollment" Key="token" Value="[TOKEN]" />
+      </Component>
+      <Component Id="EnrollmentIniCa" Directory="ENROLLMENTFOLDER" Guid="" Bitness="always64" Condition="SERVERURL AND TOKEN AND CACERT">
+        <IniFile Id="IniCa" Action="addLine" Directory="ENROLLMENTFOLDER" Name="install.conf" Section="enrollment" Key="ca" Value="[CACERT]" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

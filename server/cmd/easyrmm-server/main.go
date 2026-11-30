@@ -4,6 +4,7 @@
 //	easyrmm-server migrate           apply database migrations and exit
 //	easyrmm-server recover [--email] print a one-time sign-in link for a super administrator
 //	easyrmm-server mail check        sign in to the mail server in force, sending nothing
+//	easyrmm-server incident restored record that the server was restored from a backup (ADR-0057)
 //	easyrmm-server healthcheck       exit 0 when the local server is ready
 //	easyrmm-server version           print the version
 package main
@@ -49,8 +50,14 @@ func run(args []string) int {
 		return recoverCommand(args[1:], os.Stdout, os.Stderr)
 	case "mail":
 		return mailCommand(args[1:], os.Stdout, os.Stderr)
+	case "tls":
+		return tlsCommand(args[1:], os.Stdout, os.Stderr)
+	case "incident":
+		return incidentCommand(args[1:], os.Stdout, os.Stderr)
+	case "job-key":
+		return jobKeyCommand(args[1:], os.Stdout, os.Stderr)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (expected serve, migrate, import-easypatch, recover, mail, healthcheck or version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (expected serve, migrate, import-easypatch, recover, mail, tls, incident, job-key, healthcheck or version)\n", cmd)
 		return 2
 	}
 
@@ -126,6 +133,53 @@ func recoverCommand(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// incidentCommand records what happened to the server for the job key's
+// tripwires (ADR-0057):
+//
+//	docker compose exec server easyrmm-server incident restored [--at TIME]
+//
+// restored is for after pg_restore: the instruction logs the agents send are
+// no longer compared with what the restored database could not have kept.
+func incidentCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "restored" {
+		fmt.Fprintln(stderr, "usage: easyrmm-server incident restored [--at RFC3339-TIME]")
+		return 2
+	}
+	fs := flag.NewFlagSet("incident restored", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	at := fs.String("at", "", "when the restore happened (default: now)")
+	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	when := time.Now()
+	if *at != "" {
+		t, err := time.Parse(time.RFC3339, *at)
+		if err != nil {
+			fmt.Fprintf(stderr, "incident restored: --at must be an RFC 3339 time, such as 2026-11-27T12:00:00Z\n")
+			return 2
+		}
+		when = t
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "configuration error:\n%v\n", err)
+		return 1
+	}
+	log := app.NewLogger(cfg.LogFormat, "warn")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := app.IncidentRestored(ctx, cfg, log, when, stdout); err != nil {
+		fmt.Fprintf(stderr, "incident restored: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 // mailCommand checks the mail server in force (ADR-0053): it connects and
 // signs in, getting a token first when a Microsoft 365 application signs
 // in, and quits without sending; it prints the answer, and exits 1 when it
@@ -149,6 +203,34 @@ func mailCommand(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	if err := app.MailCheck(ctx, cfg, log, stdout); err != nil {
 		fmt.Fprintf(stderr, "mail check: %s\n", strings.TrimPrefix(err.Error(), "mailer: "))
+		return 1
+	}
+	return 0
+}
+
+// tlsCommand runs the certificate checks of the Certificates page (ADR-0055)
+// and prints them; it exits 1 when a check failed (a warning does not fail it).
+//
+//	docker compose exec server easyrmm-server tls check
+func tlsCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || args[0] != "check" {
+		fmt.Fprintln(stderr, "usage: easyrmm-server tls check")
+		return 2
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "configuration error:\n%v\n", err)
+		return 1
+	}
+	log := app.NewLogger(cfg.LogFormat, "warn")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if err := app.TLSCheck(ctx, cfg, log, stdout); err != nil {
+		if !errors.Is(err, app.ErrTLSChecksFailed) {
+			fmt.Fprintf(stderr, "tls check: %v\n", err)
+		}
 		return 1
 	}
 	return 0
@@ -183,6 +265,31 @@ func healthcheck() int {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		fmt.Fprintln(os.Stderr, "not ready:", resp.Status)
+		return 1
+	}
+	return 0
+}
+
+// jobKeyCommand rotates the server's job key from the host (ADR-0057):
+//
+//	docker compose exec server easyrmm-server job-key rotate --reason planned
+func jobKeyCommand(args []string, stdout, stderr io.Writer) int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "configuration error:\n%v\n", err)
+		return 1
+	}
+	log := app.NewLogger(cfg.LogFormat, "warn")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := app.JobKey(ctx, cfg, log, args, stdout); err != nil {
+		if errors.Is(err, app.ErrJobKeyUsage) {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		fmt.Fprintf(stderr, "job-key: %v\n", err)
 		return 1
 	}
 	return 0

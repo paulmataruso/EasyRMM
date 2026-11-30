@@ -1,7 +1,9 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,6 +88,15 @@ func acceptName(a string) bool {
 	return true
 }
 
+// KeepAccepts stores the list a heartbeat carries, as a poll's is kept; a
+// heartbeat without one leaves what the device keeps.
+func (s *Service) KeepAccepts(ctx context.Context, device uuid.UUID, accepts []string) error {
+	if accepts = cleanAccepts(accepts); accepts == nil {
+		return nil
+	}
+	return s.keepAccepts(ctx, device, accepts)
+}
+
 // keepAccepts stores a poll's list on its device with the build the device
 // runs now, writing only when either changed.
 func (s *Service) keepAccepts(ctx context.Context, device uuid.UUID, accepts []string) error {
@@ -100,6 +111,65 @@ func (s *Service) keepAccepts(ctx context.Context, device uuid.UUID, accepts []s
 	})
 }
 
+// oneEventlogAtATime holds an event log query back while another one of the
+// device is running, or was delivered and has not yet been given up on: the
+// claim delivers one to a device only while none is running there, so that at
+// most one of the quick lane's two slots holds an event log query and registry
+// reads are not starved by searches (ADR-0068, Settings per kind). $2 is the
+// time after which a delivered run is sent again.
+const oneEventlogAtATime = `(j.kind <> 'eventlog_query' OR NOT EXISTS (
+	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id AND j2.kind = 'eventlog_query'
+	  AND (r2.status = 'running' OR (r2.status = 'sent' AND r2.sent_at >= now() - make_interval(secs => $2)))
+))`
+
+// oneChangeAtATime holds a hardening apply or undo back while another
+// hardening or software run of the device is sent, running or queued
+// before it, and holds those back while an apply or undo is (ADR-0054, One
+// change at a time on a device). A confirm job, which ends a hardening
+// guard, waits for nothing, and an apply or undo waits for one: the change
+// before it is not yet shown to be safe. r and j are the run and job of
+// the candidate.
+const oneChangeAtATime = `NOT EXISTS (
+	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id
+	  AND j.hardening->>'mode' IS DISTINCT FROM 'confirm'
+	  AND j2.kind IN ('hardening', 'software')
+	  AND (
+	    -- the candidate changes the computer: every other run of these kinds is ahead of it or in its way
+	    (j.kind = 'hardening' AND j.hardening->>'mode' IN ('apply', 'undo')
+	     AND (r2.status IN ('sent', 'running')
+	          OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
+	              AND (j2.hardening->>'mode' = 'confirm' OR (r2.created_at, r2.id) < (r.created_at, r.id)))))
+	    OR
+	    -- the candidate only reads or installs: an apply or undo that is active or earlier is ahead of it
+	    (j.kind IN ('hardening', 'software') AND NOT (j.kind = 'hardening' AND j.hardening->>'mode' IN ('apply', 'undo'))
+	     AND j2.kind = 'hardening' AND j2.hardening->>'mode' IN ('apply', 'undo')
+	     AND (r2.status IN ('sent', 'running')
+	          OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
+	              AND (r2.created_at, r2.id) < (r.created_at, r.id))))
+	  )
+)`
+
+// oneMaintenanceAtATime holds a maintenance run (restart, shutdown, service
+// action) back while another change of the device (hardening, software or
+// maintenance) is sent, running or queued before it, and holds those back
+// while a maintenance run is sent or running, or queued before them
+// (feature 11, slice 3: exclusivity per device). A hardening confirm waits
+// for nothing. r and j are the run and job of the candidate.
+const oneMaintenanceAtATime = `NOT EXISTS (
+	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id
+	  AND j.hardening->>'mode' IS DISTINCT FROM 'confirm'
+	  AND (
+	    (j.kind = 'maintenance' AND j2.kind IN ('hardening', 'software', 'maintenance'))
+	    OR (j.kind IN ('hardening', 'software') AND j2.kind = 'maintenance')
+	  )
+	  AND (r2.status IN ('sent', 'running')
+	       OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
+	           AND (r2.created_at, r2.id) < (r.created_at, r.id)))
+)`
+
 // claim marks the device's due runs delivered and signs them, and collects
 // cancellations to send. A run whose job requires a capability the poll's
 // list lacks is left queued.
@@ -110,25 +180,92 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 		accepts = []string{}
 	}
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `WITH due AS (
-				SELECT r.id FROM job_runs r JOIN jobs j ON j.id = r.job_id
-				WHERE r.device_id = $1 AND r.expires_at > now() AND r.cancel_requested_at IS NULL
-				  AND (r.status = 'queued' OR (r.status = 'sent' AND r.sent_at < now() - make_interval(secs => $2)))
-				  AND j.requires <@ $4::text[]
-				ORDER BY r.created_at, r.id LIMIT $3
-				FOR UPDATE OF r SKIP LOCKED
-			)
-			UPDATE job_runs r SET status = 'sent', sent_at = now(), deliveries = r.deliveries + 1
-			FROM due, jobs j
-			WHERE r.id = due.id AND j.id = r.job_id
-			RETURNING r.id, r.job_id, r.expires_at, j.shell, j.body, j.timeout_seconds, j.pwsh_fallback`,
+		// A run delivered MaxDeliveries times without starting fails, so a run
+		// whose answer the agent cannot take never holds a device's runs back
+		// for good (ADR-0067).
+		if _, err := tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', finished_at = now(),
+				error = 'The agent did not take it after '||$3::text||' deliveries.'
+			WHERE device_id = $1 AND status = 'sent' AND deliveries >= $3 AND sent_at < now() - make_interval(secs => $2)`,
+			device, RedeliverAfter.Seconds(), agentproto.MaxDeliveries); err != nil {
+			return err
+		}
+		// Due runs, quick ones first, then oldest first.
+		rows, err := tx.Query(ctx, `SELECT r.id, r.status = 'sent',
+				coalesce(nullif(j.signed_bytes, 0), octet_length(j.body) * 2 + 4096), j.kind = 'eventlog_query'
+			FROM job_runs r JOIN jobs j ON j.id = r.job_id
+			WHERE r.device_id = $1 AND r.expires_at > now() AND r.cancel_requested_at IS NULL
+			  AND (r.status = 'queued' OR (r.status = 'sent' AND r.sent_at < now() - make_interval(secs => $2)))
+			  AND j.requires <@ $4::text[]
+			  AND `+oneChangeAtATime+`
+			  AND `+oneMaintenanceAtATime+`
+			  AND `+oneEventlogAtATime+`
+			ORDER BY (j.lane IS NOT NULL) DESC, r.created_at, r.id LIMIT $3
+			FOR UPDATE OF r SKIP LOCKED`,
 			device, RedeliverAfter.Seconds(), agentproto.MaxPollJobs, accepts)
+		if err != nil {
+			return err
+		}
+		type candidate struct {
+			id       uuid.UUID
+			resent   bool
+			size     int
+			eventlog bool
+		}
+		var cands []candidate
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.id, &c.resent, &c.size, &c.eventlog); err != nil {
+				rows.Close()
+				return err
+			}
+			cands = append(cands, c)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// An answer holds up to 8 runs and 6 MiB of signed jobs, and at
+		// least one run, which always fits. A run being sent again goes in
+		// an answer of its own, never with others.
+		var chosen []uuid.UUID
+		total := 0
+		eventlogChosen := false
+		for i, c := range cands {
+			if i == 0 && c.resent {
+				chosen = append(chosen, c.id)
+				break
+			}
+			if c.resent {
+				continue
+			}
+			if len(chosen) > 0 && total+c.size > agentproto.MaxAnswerBytes {
+				break
+			}
+			if c.eventlog && eventlogChosen {
+				continue // one event log query runs on a device at a time (ADR-0068)
+			}
+			eventlogChosen = eventlogChosen || c.eventlog
+			chosen = append(chosen, c.id)
+			total += c.size
+		}
+		order := make(map[uuid.UUID]int, len(chosen))
+		for i, id := range chosen {
+			order[id] = i
+		}
+		rows, err = tx.Query(ctx, `UPDATE job_runs r SET status = 'sent', sent_at = now(), deliveries = r.deliveries + 1,
+				ran_agent_sha256 = (SELECT d.agent_sha256 FROM devices d WHERE d.id = r.device_id)
+			FROM jobs j
+			WHERE r.id = ANY($1) AND j.id = r.job_id
+			RETURNING r.id, r.job_id, r.expires_at, j.shell, j.body, j.timeout_seconds, j.pwsh_fallback, j.params, j.winmod,
+				j.executor, j.builtin, j.lane`, chosen)
 		if err != nil {
 			return err
 		}
 		var (
 			payloads []agentproto.JobPayload
 			runIDs   []uuid.UUID
+			// winmods holds each payload's winmod record, nil for other kinds.
+			winmods []json.RawMessage
 		)
 		for rows.Next() {
 			var (
@@ -136,26 +273,94 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 				runID, jobID   uuid.UUID
 				expires        time.Time
 				timeoutSeconds int
+				wm             json.RawMessage
+				builtin, lane  *string
 			)
-			if err := rows.Scan(&runID, &jobID, &expires, &p.Shell, &p.Script, &timeoutSeconds, &p.PwshFallback); err != nil {
+			if err := rows.Scan(&runID, &jobID, &expires, &p.Shell, &p.Script, &timeoutSeconds, &p.PwshFallback, &p.Params, &wm,
+				&p.Executor, &builtin, &lane); err != nil {
 				rows.Close()
 				return err
 			}
 			p.V, p.RunID, p.JobID, p.DeviceID = agentproto.JobPayloadVersion, runID.String(), jobID.String(), device.String()
 			p.TimeoutSeconds, p.IssuedAt, p.ExpiresAt = timeoutSeconds, now, expires.UTC()
-			payloads, runIDs = append(payloads, p), append(runIDs, runID)
+			if p.Executor == ExecBuiltin {
+				p.Builtin, p.Lane = deref(builtin), deref(lane)
+			} else {
+				p.Executor = ""
+			}
+			payloads, runIDs, winmods = append(payloads, p), append(runIDs, runID), append(winmods, wm)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		// UPDATE ... RETURNING does not keep the order the runs were chosen in.
+		idx := make([]int, len(payloads))
+		for i := range idx {
+			idx[i] = i
+		}
+		slices.SortFunc(idx, func(a, b int) int { return order[runIDs[a]] - order[runIDs[b]] })
+		payloads, runIDs, winmods = permute(payloads, idx), permute(runIDs, idx), permute(winmods, idx)
+		inputs, err := deliveryInputs(ctx, tx, device, runIDs)
+		if err != nil {
+			return err
+		}
+		for i := range payloads {
+			if payloads[i].Executor == ExecBuiltin {
+				in, ok := inputs[payloads[i].RunID]
+				if !ok {
+					// The input was removed with its results: nothing to run.
+					if err := refuseDelivery(ctx, tx, uuid.MustParse(payloads[i].RunID), StatusFailed, "The job's input is no longer kept, so it was not sent."); err != nil {
+						return err
+					}
+					payloads[i].RunID = ""
+					continue
+				}
+				payloads[i].Input = in
+			}
+		}
+		keep := make([]int, 0, len(payloads))
+		for i, p := range payloads {
+			if p.RunID != "" {
+				keep = append(keep, i)
+			}
+		}
+		payloads, runIDs, winmods = permute(payloads, keep), permute(runIDs, keep), permute(winmods, keep)
 		args, err := deliveryArgs(ctx, tx, device, runIDs)
 		if err != nil {
 			return err
 		}
-		for _, p := range payloads {
+		for i, p := range payloads {
 			p.Args = args[p.RunID]
-			signed, err := agentproto.SignJob(s.key, p)
+			if len(winmods) > i && len(winmods[i]) > 0 {
+				// A winmod job's script is checked against its pin and its
+				// secrets are placed in the params, for this delivery only.
+				jobID, _ := uuid.Parse(p.JobID)
+				switch err := s.winmodDeliver(ctx, tx, jobID, &p, winmods[i]); {
+				case err == nil:
+				case errors.Is(err, errSecretGone):
+					if err := refuseDelivery(ctx, tx, uuid.MustParse(p.RunID), StatusExpired,
+						"The request's secret was already delivered or has expired. Ask for the action again."); err != nil {
+						return err
+					}
+					continue
+				case errors.Is(err, errWinmodPin):
+					s.log.Error("jobs: a winmod script does not match its pinned hash; the run was not sent", "run", p.RunID)
+					if err := refuseDelivery(ctx, tx, uuid.MustParse(p.RunID), StatusFailed, "The script does not match the hash the job pinned, so it was not sent."); err != nil {
+						return err
+					}
+					continue
+				default:
+					return err
+				}
+			}
+			// The key this device trusts, recorded as issued in this transaction
+			// (ADR-0057): a redelivery signed with another key adds a row.
+			key, _, err := s.keys.Issue(ctx, tx, device, agentproto.InstructionJob, p.RunID)
+			if err != nil {
+				return err
+			}
+			signed, err := agentproto.SignJob(key, p)
 			if err != nil {
 				return err
 			}
@@ -182,6 +387,52 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 		return nil, fmt.Errorf("jobs: claiming runs: %w", err)
 	}
 	return resp, nil
+}
+
+// deref is the text a nullable column holds, or "".
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// permute returns list in the order idx gives.
+func permute[T any](list []T, idx []int) []T {
+	out := make([]T, len(idx))
+	for i, j := range idx {
+		out[i] = list[j]
+	}
+	return out
+}
+
+// deliveryInputs reads the inputs of the structured runs just delivered, by
+// run, compacted: the bytes the payload carries and the signature covers.
+// Like the arguments, they are read through a function that answers only
+// under the system scope.
+func deliveryInputs(ctx context.Context, tx pgx.Tx, device uuid.UUID, runs []uuid.UUID) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	if len(runs) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT run_id, run_input FROM easyrmm_job_delivery_inputs($1, $2)`, device, runs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var in []byte
+		if err := rows.Scan(&id, &in); err != nil {
+			return nil, err
+		}
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, in); err != nil {
+			return nil, err
+		}
+		out[id.String()] = buf.Bytes()
+	}
+	return out, rows.Err()
 }
 
 // deliveryArgs reads the arguments of the runs just delivered, by run.
@@ -295,7 +546,7 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 		started = &t
 	}
 	p := cleanProgram(in.Interpreter)
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var job uuid.UUID
 		var ran time.Time
 		err := tx.QueryRow(ctx, `UPDATE job_runs SET status = $3, exit_code = $4,
@@ -310,10 +561,34 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 			run, device, in.Status, in.ExitCode, stdout, stderr, in.StdoutTruncated || cutOut, in.StderrTruncated || cutErr, msg, started,
 			p.edition, p.version, p.arch, p.path, p.fallback).
 			Scan(&job, &ran)
+		if err == nil {
+			// The live view ends with the result (ADR-0064).
+			if _, derr := tx.Exec(ctx, `DELETE FROM live_output WHERE run_id = $1`, run); derr != nil {
+				return derr
+			}
+			// A structured run's result is checked against its input and
+			// kept as lines (ADR-0067).
+			if handled, herr := s.recordRegistryResult(ctx, tx, device, run, in); handled || herr != nil {
+				return herr
+			}
+			// A winmod run's result is kept typed, not as text (ADR-0073).
+			if handled, herr := s.recordWinmod(ctx, tx, device, run, in.Status, stdout); handled || herr != nil {
+				return herr
+			}
+		}
 		switch {
 		case err == nil && in.Status == StatusSucceeded:
+			// A restart or shutdown that went through says the device is
+			// about to be offline (feature 11, slice 3).
+			if eerr := s.expectOffline(ctx, tx, device, job); eerr != nil {
+				return eerr
+			}
 			// A hardening run's result is kept per module (ADR-0051).
-			return s.recordHardening(ctx, tx, device, run, job, ran, stdout)
+			if err := s.recordHardening(ctx, tx, device, run, job, ran, stdout); err != nil {
+				return err
+			}
+			// A kind another package owns keeps its own result (native.go).
+			return s.recordNative(ctx, tx, device, run, job, ran, stdout)
 		case err == nil:
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
@@ -328,6 +603,12 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 		}
 		return nil
 	})
+	if err == nil {
+		// A run that ended may release work held behind it (one change at a
+		// time on a device) or queue the confirmation of a hardening guard.
+		s.hub.notify(device)
+	}
+	return err
 }
 
 // program is a result's interpreter as a run keeps it: NULL columns for

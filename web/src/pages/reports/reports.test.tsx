@@ -58,6 +58,15 @@ function report(name: ReportName, extra: Partial<Report> = {}): Report {
       ],
       rows: [["2026-11-16T10:00:00Z", "WEB-01", "Disk nearly full"]],
     },
+    security: {
+      title: "Security",
+      columns: [
+        { key: "device", label: "Device", type: "text" },
+        { key: "posture", label: "Security policy", type: "text" },
+        { key: "score", label: "Score", type: "percent" },
+      ],
+      rows: [["WEB-01", "Does not meet its security policy", 50]],
+    },
     contacts: {
       title: "Contacts",
       columns: [
@@ -128,7 +137,7 @@ describe("reports", () => {
     const printer = within(rows[2]!).getAllByRole("cell").map((c) => c.textContent);
     expect(printer.slice(3)).toEqual(["No", "—", "—", "—"]);
     expect(screen.getByText(/^2 rows\./)).toBeInTheDocument();
-    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/devices/csv");
+    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/devices?format=csv");
     expect(csvLink()).toHaveAttribute("download");
     expect(screen.getByRole("tab", { name: "Device inventory" })).toHaveAttribute("aria-selected", "true");
   });
@@ -140,7 +149,7 @@ describe("reports", () => {
     await screen.findByRole("table");
     await user.selectOptions(screen.getByLabelText("Platform"), "Linux");
     await waitFor(() => expect(server.callsTo("GET /reports/:name").at(-1)?.query.get("platform")).toBe("linux"));
-    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/devices/csv?platform=linux");
+    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/devices?format=csv&platform=linux");
     expect(location()).toBe("/reports?platform=linux");
 
     // Another report keeps the scope, drops the search, and takes its own filters.
@@ -151,23 +160,23 @@ describe("reports", () => {
     expect(location()).toBe("/reports?platform=linux&report=software");
     expect(screen.getByLabelText("Package")).toHaveValue("");
     await user.type(screen.getByLabelText("Package"), "openssl");
-    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/software/csv?platform=linux&q=openssl"));
+    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/software?format=csv&platform=linux&q=openssl"));
 
     await user.click(screen.getByRole("tab", { name: "Device health" }));
     await screen.findByRole("table", { name: "Device health" });
     expect(screen.queryByLabelText("Package")).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Not seen for"), "A week or more");
     await user.selectOptions(screen.getByLabelText("Fullest disk"), "90% full or more");
-    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/health/csv?platform=linux&offlineDays=7&diskPercent=90"));
+    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/health?format=csv&platform=linux&offlineDays=7&diskPercent=90"));
     expect(within(screen.getByRole("table")).getByText("95%")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Alert history" }));
     await screen.findByRole("table", { name: "Alert history" });
     expect(screen.queryByLabelText("Platform")).not.toBeInTheDocument();
-    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/alerts/csv");
+    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/alerts?format=csv");
     await user.selectOptions(screen.getByLabelText("Opened in"), "The last 90 days");
     await user.selectOptions(screen.getByLabelText("Severity"), "Critical");
-    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/alerts/csv?days=90&severity=critical"));
+    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/alerts?format=csv&days=90&severity=critical"));
     const last = server.callsTo("GET /reports/:name").at(-1)!;
     expect(last.params.name).toBe("alerts");
     expect(last.query.get("platform")).toBeNull();
@@ -177,7 +186,7 @@ describe("reports", () => {
     installFakeApi(routes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "report.view"] })));
     renderApp("/reports?report=alerts");
     await screen.findByRole("table", { name: "Device inventory" });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security"]);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("Reports");
   });
 

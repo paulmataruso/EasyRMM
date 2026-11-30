@@ -4,7 +4,6 @@ package agents
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"log/slog"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/meshcentral"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 )
@@ -55,23 +55,68 @@ type Service struct {
 	enroll, lookups, polls *auth.KeyedLimiter
 	waits                  *waitHub
 	approvalWait           time.Duration
-	jobKey                 string
-	// Agent updates (ADR-0027); nil without builds. updateKey is the job
-	// key, which also signs uninstall instructions (ADR-0050).
-	builds    *Builds
-	updateKey ed25519.PrivateKey
+	// keys picks the job key that signs for each device and records what is
+	// signed (ADR-0057); nil signs nothing. It signs updates (ADR-0027),
+	// uninstall instructions (ADR-0050) and MeshAgent's downloads, and hears
+	// what each device's heartbeat says it trusts.
+	keys jobkeys.Source
+	// Agent updates (ADR-0027); nil without builds.
+	builds *Builds
+	// stable is what organizations outside the dev scope are offered
+	// (SetStable).
+	stable *Builds
 	// tokens seals the secrets of new deployment and approval tokens, so
 	// they can be shown again (ADR-0047); nil keeps only their hashes.
 	tokens *secrets.Sealer
 	// removed is called once a device was deleted (ADR-0050); nil for none.
 	removed func()
+	// gone is called with a device's id once it was deleted.
+	gone func(uuid.UUID)
+	// wake is called when something a heartbeat answer carries became due
+	// for a device (OnWake).
+	wake func(id uuid.UUID, reason string)
 	// meshBins keeps the MeshAgent binaries fetched from MeshCentral.
 	meshBins meshCache
+	// scope decides where the agent may manage Defender exclusions and
+	// report installed-file hashes (ADR-0070); nil allows every device.
+	scope DefenderScope
+	// version is called with an agent version the first heartbeat reports
+	// for a device (ADR-0070); nil for none.
+	version func(version string)
+	// builtChanged is called after the served builds were loaded.
+	builtChanged func()
+	// roles stores what a heartbeat reports of the device's Windows roles
+	// (ADR-0073); nil ignores them.
+	roles RoleStore
+	// dlog stores the Defender events an agent sends (ADR-0074); nil
+	// ignores them.
+	dlog DefenderLog
+	// meshServer is MeshCentral's agent address, wss://name:port/agent.ashx,
+	// named in heartbeat answers (SetMeshServer, ADR-0061); "" names none.
+	meshServer string
 }
+
+// RoleStore keeps the roles an agent reported (modules.Service). It runs in
+// the heartbeat's transaction and says whether the agent is to rescan.
+type RoleStore interface {
+	StoreRoles(ctx context.Context, tx pgx.Tx, deviceID, orgID uuid.UUID, reported []agentproto.Role) (rescan bool, err error)
+}
+
+// SetRoleStore has heartbeats' roles stored in rs (ADR-0073).
+func (s *Service) SetRoleStore(rs RoleStore) { s.roles = rs }
 
 // OnRemoved has f called after a device is deleted, such as to have the
 // patching engine told at once to remove the device's EasyPatch agent.
 func (s *Service) OnRemoved(f func()) { s.removed = f }
+
+// OnDeviceGone has f called with a device's id once it was deleted, such as
+// to close its agent channel connection (ADR-0059).
+func (s *Service) OnDeviceGone(f func(uuid.UUID)) { s.gone = f }
+
+// OnWake has f called when something the heartbeat answer carries became due
+// for a device, such as its removal, so that its agent can check in at once
+// (ADR-0059). The heartbeat carries it anyway.
+func (s *Service) OnWake(f func(id uuid.UUID, reason string)) { s.wake = f }
 
 // SetSealer keeps new tokens' secrets, sealed with sl, so that their install
 // commands can be shown again (ADR-0047).
@@ -94,9 +139,10 @@ func New(db *database.DB, auditLog *audit.Logger, mesh MeshAgents, log *slog.Log
 	}
 }
 
-// SetJobKey sets the job-signing public key (agentproto.EncodeKey) that
-// enrollment and heartbeat answers carry for agents to pin (ADR-0017).
-func (s *Service) SetJobKey(key string) { s.jobKey = key }
+// SetKeys gives the service the job keys (ADR-0057): enrollment and heartbeat
+// answers carry the key each device is signed for, for agents to pin
+// (ADR-0017), and instructions are signed with it.
+func (s *Service) SetKeys(keys jobkeys.Source) { s.keys = keys }
 
 // Errors the agent API maps to responses.
 var (
@@ -154,7 +200,8 @@ func (s *Service) PruneNonces(ctx context.Context) error {
 }
 
 // Cleanup removes expired nonces, enrollment requests nobody needs any
-// more, and removed devices no longer waited for (ADR-0050).
+// more, removed devices no longer waited for (ADR-0050), and agent
+// updates stuck in "sent" past UpdateTimeout (the agent never came back).
 func (s *Service) Cleanup(ctx context.Context) error {
 	if err := s.PruneNonces(ctx); err != nil {
 		return err
@@ -163,7 +210,15 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		if err := cleanupRequests(ctx, tx); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM retired_devices WHERE expires_at < now()`)
+		if _, err := tx.Exec(ctx, `DELETE FROM retired_devices WHERE expires_at < now()`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx,
+			`UPDATE agent_updates SET state = 'failed', attempts = attempts + 1,
+				error = 'The agent did not come back with the new build.',
+				updated_at = now()
+			 WHERE state = 'sent' AND sent_at < now() - $1::interval`,
+			UpdateTimeout)
 		return err
 	})
 }
@@ -171,9 +226,11 @@ func (s *Service) Cleanup(ctx context.Context) error {
 // facts are validated, cleaned device facts.
 type facts struct {
 	hostname, os, platform, arch, version string
-	meshNode                              string // MeshCentral encoding, "" if none
-	sha256                                string // the agent's executable, "" if not reported
-	meshSettings                          string // the MeshAgent settings the agent applied, "" if not reported
+	meshNode                              string            // MeshCentral encoding, "" if none
+	sha256                                string            // the agent's executable, "" if not reported
+	meshSettings                          string            // the MeshAgent settings the agent applied, "" if not reported
+	role                                  string            // server or workstation, "" if not reported (ADR-0053)
+	roles                                 []agentproto.Role // the roles the agent detected, nil if not reported (ADR-0073)
 }
 
 // cleanFacts validates what an agent reports. Free text is cut to the
@@ -197,6 +254,10 @@ func cleanFacts(f agentproto.Facts) (facts, error) {
 	}
 	if agentproto.ValidSHA256(f.AgentSHA256) {
 		out.sha256 = f.AgentSHA256
+	}
+	out.roles = f.Roles
+	if f.Role == "server" || f.Role == "workstation" {
+		out.role = f.Role
 	}
 	if agentproto.ValidSHA256(f.MeshSettingsSHA256) {
 		out.meshSettings = f.MeshSettingsSHA256

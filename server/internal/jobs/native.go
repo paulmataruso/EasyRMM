@@ -1,0 +1,137 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+)
+
+// Native jobs are jobs of a kind another package owns (ADR-0090): that
+// package supplies the script, the arguments and a JSON payload the job
+// keeps, and reads the result of each successful run. The jobs package
+// signs, delivers, audits and reports them like any other job.
+
+// KindLinuxFirewall is the kind of a Linux firewall job (ADR-0090).
+const KindLinuxFirewall = "linux_firewall"
+
+// NativeJob is what a native job does, on one device.
+type NativeJob struct {
+	// Kind is a native kind (KindLinuxFirewall).
+	Kind string
+	// Name labels the job in lists.
+	Name string
+	// Shell and Body are the interpreter and the script; Args its arguments.
+	Shell string
+	Body  string
+	Args  []string
+	// Timeout is the job's time limit, in seconds.
+	Timeout int
+	// Payload is a JSON object the job keeps for the result's reader.
+	Payload json.RawMessage
+	// Perm is the permission the caller needs on the device; Verb names the
+	// action in refusals ("change the firewall").
+	Perm rbac.Permission
+	Verb string
+	// Platform is the device platform the job runs on.
+	Platform string
+	// AuditAction and Details describe the run in the audit log.
+	AuditAction string
+	Details     map[string]any
+	// WaitHours is how long to wait for an offline device; zero is the
+	// default.
+	WaitHours int
+}
+
+// NativeResult is a successful run of a native job.
+type NativeResult struct {
+	Device, Run, Job uuid.UUID
+	StartedAt        time.Time
+	// Payload is what the job kept (NativeJob.Payload).
+	Payload json.RawMessage
+	Stdout  string
+}
+
+// NativeRecorder reads a native job's result in the result's transaction
+// (with the system scope). A result it cannot use is returned as a
+// RefusedResult, which fails the run with the reason; any other error
+// aborts the report.
+type NativeRecorder func(ctx context.Context, tx pgx.Tx, r NativeResult) error
+
+// RefusedResult is an error for a result that cannot be used. Its text
+// completes "The script finished, but ".
+type RefusedResult string
+
+func (e RefusedResult) Error() string { return string(e) }
+
+// RegisterNative sets who reads the results of a native kind. It is called
+// while the server starts, before jobs are delivered.
+func (s *Service) RegisterNative(kind string, rec NativeRecorder) {
+	if s.natives == nil {
+		s.natives = map[string]NativeRecorder{}
+	}
+	s.natives[kind] = rec
+}
+
+// CreateNativeJob starts a native job on one device the caller may act on.
+func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device uuid.UUID, in NativeJob) (*Job, error) {
+	if _, ok := s.natives[in.Kind]; !ok {
+		return nil, fmt.Errorf("jobs: no recorder for the kind %q", in.Kind)
+	}
+	f := apperr.Fields{}
+	wait := checkWait(f, in.WaitHours)
+	if err := f.Err(); err != nil {
+		return nil, err
+	}
+	sp := &spec{
+		kind: in.Kind, native: in.Payload, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
+		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details,
+	}
+	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}
+	ids := []uuid.UUID{device}
+	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+		return s.targets(ctx, tx, c, ids, r)
+	})
+}
+
+// recordNative hands a successful run of a native kind to its recorder; a
+// result the recorder refuses fails the run, with the reason.
+func (s *Service) recordNative(ctx context.Context, tx pgx.Tx, device, run, job uuid.UUID, started time.Time, stdout string) error {
+	var kind string
+	var payload json.RawMessage
+	if err := tx.QueryRow(ctx, `SELECT kind, native FROM jobs WHERE id = $1`, job).Scan(&kind, &payload); err != nil {
+		return err
+	}
+	rec, ok := s.natives[kind]
+	if !ok {
+		return nil
+	}
+	// A savepoint keeps a refused result's partial writes out.
+	sub, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	err = rec(ctx, sub, NativeResult{Device: device, Run: run, Job: job, StartedAt: started, Payload: payload, Stdout: stdout})
+	if err == nil {
+		return sub.Commit(ctx)
+	}
+	if rbErr := sub.Rollback(ctx); rbErr != nil {
+		return rbErr
+	}
+	var refused RefusedResult
+	if !errors.As(err, &refused) {
+		return err
+	}
+	s.log.Warn("jobs: a native run's result was refused", "kind", kind, "run", run, "device", device, "error", err)
+	_, err = tx.Exec(ctx, `UPDATE job_runs SET status = 'failed', error = $2 WHERE id = $1`,
+		run, truncateRunes("The script finished, but "+string(refused)+".", 2000))
+	return err
+}

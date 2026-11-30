@@ -1,6 +1,7 @@
 package auditfwd
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -21,6 +22,9 @@ const (
 	UDP = "udp"
 	TCP = "tcp"
 	TLS = "tls"
+	// RELP is the Reliable Event Logging Protocol over TCP, RELPS over TLS.
+	RELP  = "relp"
+	RELPS = "relps"
 )
 
 const (
@@ -71,6 +75,7 @@ func (d Destination) tlsConfig() (*tls.Config, error) {
 // conn is an open connection to a collector.
 type conn struct {
 	nc    net.Conn
+	relp  *relpSession // set for RELP and RELPS
 	udp   bool
 	limit int
 }
@@ -102,6 +107,31 @@ func dial(ctx context.Context, d Destination) (*conn, error) {
 			return nil, err
 		}
 		return accepted(&conn{nc: nc, limit: maxFrame})
+	case RELP, RELPS:
+		var nc net.Conn
+		var err error
+		if d.Transport == RELPS {
+			var cfg *tls.Config
+			if cfg, err = d.tlsConfig(); err != nil {
+				return nil, err
+			}
+			nc, err = (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, "tcp", d.Address())
+		} else {
+			nc, err = dialer.DialContext(ctx, "tcp", d.Address())
+		}
+		if err != nil {
+			return nil, err
+		}
+		// The collector speaks only after "open", so there is no acceptWait.
+		c := &conn{nc: nc, limit: maxFrame, relp: &relpSession{nc: nc, br: bufio.NewReader(nc)}}
+		if err := c.relp.open(); err != nil {
+			_ = nc.Close()
+			if errors.Is(err, io.EOF) {
+				err = errClosed
+			}
+			return nil, err
+		}
+		return c, nil
 	}
 	return nil, fmt.Errorf("unknown transport %q", d.Transport)
 }
@@ -131,6 +161,9 @@ func (c *conn) alive() bool {
 	if c.udp {
 		return true
 	}
+	if c.relp != nil && c.relp.br.Buffered() > 0 {
+		return false // unsolicited data: a serverclose
+	}
 	_ = c.nc.SetReadDeadline(time.Now().Add(time.Millisecond))
 	var b [64]byte
 	_, err := c.nc.Read(b[:])
@@ -140,8 +173,11 @@ func (c *conn) alive() bool {
 }
 
 // send writes messages: one datagram each over UDP, octet-counted frames in
-// one write over TCP and TLS.
+// one write over TCP and TLS, acknowledged RELP frames over RELP and RELPS.
 func (c *conn) send(msgs [][]byte) error {
+	if c.relp != nil {
+		return c.relp.send(msgs)
+	}
 	_ = c.nc.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if c.udp {
 		for _, m := range msgs {
@@ -177,7 +213,12 @@ func (c *conn) refused(wait time.Duration) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func (c *conn) close() { _ = c.nc.Close() }
+func (c *conn) close() {
+	if c.relp != nil {
+		c.relp.close()
+	}
+	_ = c.nc.Close()
+}
 
 // describe turns a connection error into a sentence for the console.
 func describe(d Destination, err error) string {
@@ -203,7 +244,7 @@ func describe(d Destination, err error) string {
 		msg = "The collector's certificate could not be verified: " + verify.Err.Error() + "."
 	case errors.As(err, &ne) && ne.Timeout():
 		msg = fmt.Sprintf("Timed out reaching %s.", d.Address())
-	case errors.Is(err, errClosed) && d.Transport == TLS:
+	case errors.Is(err, errClosed) && (d.Transport == TLS || d.Transport == RELPS):
 		msg = "The collector closed the connection as soon as it was opened. It may require a client certificate, or not accept this one."
 	case strings.Contains(err.Error(), "remote error: tls: "):
 		msg = "The collector refused the TLS connection (" + strings.TrimPrefix(err.Error()[strings.Index(err.Error(), "remote error: tls: "):], "remote error: tls: ") + "). It may require a client certificate, or not accept this one."
@@ -224,6 +265,10 @@ func transportName(t string) string {
 		return "UDP"
 	case TLS:
 		return "TLS"
+	case RELP:
+		return "RELP"
+	case RELPS:
+		return "RELP over TLS"
 	}
 	return "TCP"
 }

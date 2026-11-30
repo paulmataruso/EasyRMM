@@ -1,0 +1,470 @@
+//go:build integration
+
+package linuxfw
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
+	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/testdb"
+)
+
+type fixture struct {
+	t      *testing.T
+	ctx    context.Context
+	db     *database.DB
+	jobs   *jobs.Service
+	svc    *Service
+	pub    ed25519.PublicKey
+	acme   uuid.UUID
+	hq     uuid.UUID
+	globex uuid.UUID
+	plant  uuid.UUID
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	inst := testdb.New(t)
+	f := &fixture{t: t, ctx: context.Background(), db: inst.DB}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.pub = pub
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := audit.New(inst.DB, time.Now)
+	f.jobs = jobs.New(inst.DB, logger, jobkeys.Static(priv), 90*24*time.Hour, 30*24*time.Hour, log)
+	f.svc = New(inst.DB, f.jobs, logger, log)
+	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
+	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
+	f.globex = f.id(`INSERT INTO organizations (name) VALUES ('Globex') RETURNING id`)
+	f.plant = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Plant') RETURNING id`, f.globex)
+	return f
+}
+
+func (f *fixture) id(sql string, args ...any) uuid.UUID {
+	f.t.Helper()
+	var id uuid.UUID
+	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, sql, args...).Scan(&id)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) exec(sql string, args ...any) {
+	f.t.Helper()
+	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.ctx, sql, args...)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) str(sql string, args ...any) string {
+	f.t.Helper()
+	var s string
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, sql, args...).Scan(&s)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return s
+}
+
+func (f *fixture) user(email string, as ...rbac.Assignment) access.Caller {
+	f.t.Helper()
+	id := f.id(`INSERT INTO users (email, display_name) VALUES ($1, $1) RETURNING id`, email)
+	for _, a := range as {
+		var org, site *uuid.UUID
+		if a.OrganizationID != uuid.Nil {
+			org = &a.OrganizationID
+		}
+		if a.SiteID != uuid.Nil {
+			site = &a.SiteID
+		}
+		f.exec(`INSERT INTO role_assignments (user_id, role, organization_id, site_id) VALUES ($1, $2, $3, $4)`, id, string(a.Role), org, site)
+	}
+	p, err := rbac.NewPrincipal(id, as)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return access.User(p, auth.DataScope(p), audit.Actor{Type: audit.ActorUser, ID: id, Label: email})
+}
+
+func (f *fixture) device(site uuid.UUID, name, platform string) uuid.UUID {
+	f.t.Helper()
+	org := uuid.MustParse(f.str(`SELECT organization_id::text FROM sites WHERE id = $1`, site))
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return f.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at, agent_last_seen_at)
+		VALUES ($1, $2, $3, $3, $4, $5, now(), now()) RETURNING id`, org, site, name, platform, key)
+}
+
+// begin takes a job's run on a device and starts it, as the agent does.
+func (f *fixture) begin(c access.Caller, j *jobs.Job, device uuid.UUID) uuid.UUID {
+	f.t.Helper()
+	got, err := f.jobs.GetJob(f.ctx, c, j.ID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var run uuid.UUID
+	for _, r := range got.Runs {
+		if r.DeviceID == device {
+			run = r.ID
+		}
+	}
+	if run == uuid.Nil {
+		f.t.Fatalf("no run of %s on %s", j.ID, device)
+	}
+	if _, err := f.jobs.Start(f.ctx, device, run); err != nil {
+		f.t.Fatal(err)
+	}
+	return run
+}
+
+// report sends a started run's result.
+func (f *fixture) report(device, run uuid.UUID, stdout string) {
+	f.t.Helper()
+	zero := 0
+	if err := f.jobs.Result(f.ctx, device, run, agentproto.ResultRequest{
+		Status: jobs.StatusSucceeded, ExitCode: &zero, Stdout: stdout,
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// finish runs a job on a device from start to result.
+func (f *fixture) finish(c access.Caller, j *jobs.Job, device uuid.UUID, stdout string) uuid.UUID {
+	f.t.Helper()
+	run := f.begin(c, j, device)
+	f.report(device, run, stdout)
+	return run
+}
+
+func (f *fixture) runStatus(run uuid.UUID) (status, errText string) {
+	f.t.Helper()
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT status, error FROM job_runs WHERE id = $1`, run).Scan(&status, &errText)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return
+}
+
+func result(json string) string { return "output\n" + ResultPrefix + json + "\n" }
+
+const ufwRules = `{"action":"rules","ok":true,"error":"","message":"2 rules","backend":"ufw","layer":"","active":true,"version":"ufw 0.36","available":["ufw"],"persistent":null,"note":"",` +
+	`"rules":[{"id":"22/tcp ALLOW IN Anywhere","section":"ufw","raw":"22/tcp ALLOW IN Anywhere"},{"id":"443/tcp ALLOW IN Anywhere","section":"ufw","raw":"443/tcp ALLOW IN Anywhere"}],` +
+	`"chains":[{"name":"default","table":"ufw","policy":"deny (incoming)"}],"appProfiles":["OpenSSH"]}`
+
+func wantInvalid(t *testing.T, err error, field, contains string) {
+	t.Helper()
+	e, ok := apperr.As(err)
+	if !ok || e.Kind != apperr.KindInvalid || !strings.Contains(e.Fields[field], contains) {
+		t.Fatalf("want %s error containing %q, got %v (%+v)", field, contains, err, e)
+	}
+}
+
+func TestLinuxFirewall(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.hq})
+	viewer := f.user("viewer@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
+	outsider := f.user("globex@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.globex})
+	lnx := f.device(f.hq, "HQ-LNX", "linux")
+	win := f.device(f.hq, "HQ-WIN", "windows")
+	other := f.device(f.plant, "PLANT-LNX", "linux")
+
+	// Nothing is known before a job reports.
+	st, err := f.svc.Status(f.ctx, viewer, lnx)
+	if err != nil || st.Known || st.Backend != "unknown" || st.Template != nil || st.CanChange {
+		t.Fatalf("before: %+v, %v", st, err)
+	}
+	if st, _ := f.svc.Status(f.ctx, admin, lnx); !st.CanChange {
+		t.Error("an organization administrator can change the firewall")
+	}
+	// Only Linux, and only what the caller can see.
+	if _, err := f.svc.Status(f.ctx, viewer, win); err == nil {
+		t.Error("a Windows device has a Linux firewall")
+	}
+	if _, err := f.svc.Status(f.ctx, outsider, lnx); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another organization's device: %v", err)
+	}
+
+	// Reading the rules: a technician may run it, a read-only user may not.
+	_, err = f.svc.Start(f.ctx, viewer, lnx, Params{Action: ActionRules})
+	wantInvalid(t, err, "deviceIds", "You cannot check the firewall on HQ-LNX.")
+	read, err := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Kind != jobs.KindLinuxFirewall || read.Shell != agentproto.ShellBash || read.Body != script || read.ScriptName != "Firewall: read rules" ||
+		read.TimeoutSeconds != readTimeout {
+		t.Errorf("job %+v", read)
+	}
+	// The agent gets EasyRMM's script, signed, with the action as argument.
+	resp, err := f.jobs.Poll(f.ctx, lnx, nil)
+	if err != nil || len(resp.Jobs) != 1 {
+		t.Fatalf("poll %+v, %v", resp, err)
+	}
+	p, err := agentproto.VerifyJob(f.pub, resp.Jobs[0], lnx.String(), time.Now())
+	if err != nil || p.Script != script || p.Shell != agentproto.ShellBash || !slices.Equal(p.Args, []string{"rules", "time-limit=120"}) {
+		t.Errorf("payload %+v, %v", p, err)
+	}
+	if n := f.str(`SELECT count(*)::text FROM audit_log WHERE action = 'device.linux_firewall' AND device_id = $1`, lnx); n != "1" {
+		t.Errorf("%s audit records", n)
+	}
+
+	f.finish(tech, read, lnx, result(ufwRules))
+	st, err = f.svc.Status(f.ctx, viewer, lnx)
+	if err != nil || !st.Known || st.Backend != "ufw" || !st.Active || st.CheckedAt == nil || !slices.Equal(st.Available, []string{"ufw"}) {
+		t.Fatalf("status: %+v, %v", st, err)
+	}
+	rules, err := f.svc.ListRules(f.ctx, viewer, lnx)
+	if err != nil || len(rules.Rules) != 2 || rules.Rules[1].ID != "443/tcp ALLOW IN Anywhere" || len(rules.Chains) != 1 ||
+		!slices.Equal(rules.AppProfiles, []string{"OpenSSH"}) || rules.ListedAt == nil {
+		t.Fatalf("rules: %+v, %v", rules, err)
+	}
+
+	// A result of a run that started earlier does not replace a newer one.
+	older := strings.Replace(ufwRules, `"rules":[{"id":"22/tcp ALLOW IN Anywhere","section":"ufw","raw":"22/tcp ALLOW IN Anywhere"},`, `"rules":[`, 1)
+	late, err := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lateRun := f.begin(tech, late, lnx)
+	newer, err := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(tech, newer, lnx, result(ufwRules))
+	f.report(lnx, lateRun, result(older))
+	if rules, _ := f.svc.ListRules(f.ctx, viewer, lnx); len(rules.Rules) != 2 {
+		t.Errorf("an older result replaced a newer one: %+v", rules.Rules)
+	}
+	// A status run keeps the rules.
+	statusJob, err := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionStatus})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(tech, statusJob, lnx, result(`{"action":"status","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw","nftables"],"persistent":null,"note":""}`))
+	if rules, _ := f.svc.ListRules(f.ctx, viewer, lnx); len(rules.Rules) != 2 {
+		t.Errorf("a status run dropped the rules: %+v", rules.Rules)
+	}
+	if st, _ := f.svc.Status(f.ctx, viewer, lnx); st.Version != "ufw 0.37" || len(st.Available) != 2 {
+		t.Errorf("status after status: %+v", st)
+	}
+
+	// Changing needs device.harden, and the rule is checked first.
+	rule := Rule{Action: "allow", Protocol: "tcp", Port: "8443", Address: "10.0.0.0/8", Comment: "console"}
+	_, err = f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRuleAdd, Rule: &rule})
+	wantInvalid(t, err, "deviceIds", "You cannot change the firewall on HQ-LNX.")
+	_, err = f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleAdd, Rule: &Rule{Action: "allow", Protocol: "tcp", Port: "99999"}})
+	wantInvalid(t, err, "rule.port", "1 to 65535")
+	add, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleAdd, Rule: &rule})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if add.TimeoutSeconds != changeTimeout || add.ScriptName != "Firewall: add rule" {
+		t.Errorf("add job %+v", add)
+	}
+	args, err := f.jobs.ReadArguments(f.ctx, admin, add.ID)
+	want := []string{"rule_add", "r-action=allow", "r-dir=in", "r-proto=tcp", "r-port=8443", "r-addr=10.0.0.0/8", "r-zone=", "r-comment=console", "time-limit=300"}
+	if err != nil || !slices.Equal(args.Args, want) {
+		t.Errorf("args %+v, %v", args, err)
+	}
+	audited := f.str(`SELECT details::text FROM audit_log WHERE action = 'device.linux_firewall' AND details->>'action' = 'rule_add'`)
+	if !strings.Contains(audited, `"port": "8443"`) || !strings.Contains(audited, "10.0.0.0/8") {
+		t.Errorf("audit %s", audited)
+	}
+	afterAdd := strings.Replace(ufwRules, `"action":"rules"`, `"action":"rule_add"`, 1)
+	afterAdd = strings.Replace(afterAdd, `"persistent":null`, `"persistent":true`, 1)
+	afterAdd = strings.Replace(afterAdd, `"appProfiles":["OpenSSH"]`, `"appProfiles":["OpenSSH","Nginx Full"]`, 1)
+	f.finish(admin, add, lnx, result(afterAdd))
+	if st, _ := f.svc.Status(f.ctx, viewer, lnx); st.Persistent == nil || !*st.Persistent {
+		t.Errorf("persistent not kept: %+v", st)
+	}
+	if rules, _ := f.svc.ListRules(f.ctx, viewer, lnx); len(rules.AppProfiles) != 2 {
+		t.Errorf("a change's rules are kept: %+v", rules)
+	}
+
+	rm, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleRemove, RuleID: "443/tcp ALLOW IN Anywhere"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A result for another action is refused, and fails the run.
+	run := f.finish(admin, rm, lnx, result(ufwRules))
+	if status, msg := f.runStatus(run); status != "failed" || !strings.Contains(msg, "another action") {
+		t.Errorf("mismatched result: %s %q", status, msg)
+	}
+	bad, _ := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRules})
+	run = f.finish(tech, bad, lnx, "no result line\n")
+	if status, msg := f.runStatus(run); status != "failed" || !strings.Contains(msg, "did not report a result") {
+		t.Errorf("no result: %s %q", status, msg)
+	}
+
+	// Templates: an organization administrator makes them, anyone in the
+	// organization reads them, nobody else sees them.
+	in := TemplateInput{OrganizationID: f.acme, Name: "Web server", Backend: "ufw", Rules: []Rule{
+		{Action: "allow", Protocol: "tcp", Port: "22", Address: "10.0.0.0/8"},
+		{Action: "allow", Protocol: "tcp", Port: "443"},
+	}}
+	if _, err := f.svc.CreateTemplate(f.ctx, tech, in); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("technician creates: %v", err)
+	}
+	if _, err := f.svc.CreateTemplate(f.ctx, outsider, in); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("outsider creates: %v", err)
+	}
+	bad2 := in
+	bad2.Backend = "pf"
+	_, err = f.svc.CreateTemplate(f.ctx, admin, bad2)
+	wantInvalid(t, err, "backend", "nftables")
+	tmpl, err := f.svc.CreateTemplate(f.ctx, admin, in)
+	if err != nil || tmpl.ID == uuid.Nil {
+		t.Fatalf("create: %+v, %v", tmpl, err)
+	}
+	dup := in
+	dup.Name = "WEB SERVER"
+	if _, err := f.svc.CreateTemplate(f.ctx, admin, dup); err == nil || !strings.Contains(err.Error(), "already has") {
+		t.Errorf("duplicate name: %v", err)
+	}
+	nft, err := f.svc.CreateTemplate(f.ctx, admin, TemplateInput{OrganizationID: f.acme, Name: "nft base", Backend: "nftables"})
+	if err != nil || len(nft.Rules) != 0 {
+		t.Fatalf("empty template: %+v, %v", nft, err)
+	}
+	globexT, err := f.svc.CreateTemplate(f.ctx, outsider, TemplateInput{OrganizationID: f.globex, Name: "Globex", Backend: "ufw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for who, c := range map[string]access.Caller{"admin": admin, "tech": tech, "viewer": viewer} {
+		list, err := f.svc.ListTemplates(f.ctx, c, uuid.Nil)
+		if err != nil || len(list) != 2 || list[0].Name != "nft base" || list[1].Name != "Web server" || len(list[1].Rules) != 2 {
+			t.Errorf("%s lists %+v, %v", who, list, err)
+		}
+	}
+	if list, _ := f.svc.ListTemplates(f.ctx, outsider, uuid.Nil); len(list) != 1 || list[0].ID != globexT.ID {
+		t.Errorf("outsider lists %+v", list)
+	}
+	if list, _ := f.svc.ListTemplates(f.ctx, admin, f.globex); len(list) != 0 {
+		t.Errorf("another organization's templates: %+v", list)
+	}
+
+	// Assignment: needs device.harden, the organization's template, and the
+	// device's backend.
+	id := tmpl.ID
+	if _, err := f.svc.AssignTemplate(f.ctx, tech, lnx, &id); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("technician assigns: %v", err)
+	}
+	_, err = f.svc.AssignTemplate(f.ctx, admin, lnx, &globexT.ID)
+	if err == nil {
+		t.Error("another organization's template assigned")
+	}
+	_, err = f.svc.AssignTemplate(f.ctx, admin, lnx, &nft.ID)
+	wantInvalid(t, err, "templateId", "nftables; this computer uses ufw")
+	_, err = f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeCheck})
+	wantInvalid(t, err, "templateId", "No firewall template")
+	st, err = f.svc.AssignTemplate(f.ctx, admin, lnx, &id)
+	if err != nil || st.Template == nil || st.Template.ID != id || st.Drift != nil || st.Backend != "ufw" {
+		t.Fatalf("assign: %+v, %v", st, err)
+	}
+
+	// A drift check changes nothing and needs only script.run.
+	check, err := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionTemplateApply, Mode: ModeCheck})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _ = f.jobs.ReadArguments(f.ctx, tech, check.ID)
+	if !slices.Equal(args.Args, []string{"template_apply", "mode=check", "backend=ufw", "t-rule=allow|in|tcp|22|10.0.0.0/8||", "t-rule=allow|in|tcp|443|||", "time-limit=120"}) {
+		t.Errorf("drift args %q", args.Args)
+	}
+	tpl := func(mode, items, extras string) string {
+		return result(`{"action":"template_apply","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],` +
+			`"persistent":null,"note":"","rules":[],"chains":[],"appProfiles":[],"template":{"mode":"` + mode + `","items":[` + items + `],"extras":[` + extras + `]}}`)
+	}
+	f.finish(tech, check, lnx, tpl("check", `{"index":0,"present":true},{"index":1,"present":false}`, ``))
+	st, _ = f.svc.Status(f.ctx, viewer, lnx)
+	if st.Drift == nil || st.Drift.Status != "drifted" || st.Drift.Missing != 1 || len(st.Drift.Items) != 2 || st.Drift.Items[1].Present {
+		t.Fatalf("drift: %+v", st.Drift)
+	}
+	// Applying needs device.harden; its result puts the device in step.
+	_, err = f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionTemplateApply, Mode: ModeApply})
+	wantInvalid(t, err, "deviceIds", "You cannot change the firewall")
+	apply, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeApply})
+	if err != nil || apply.ScriptName != "Firewall: apply template" {
+		t.Fatalf("apply: %+v, %v", apply, err)
+	}
+	f.finish(admin, apply, lnx, tpl("apply", `{"index":0,"present":true},{"index":1,"present":true}`, ``))
+	if st, _ = f.svc.Status(f.ctx, viewer, lnx); st.Drift == nil || st.Drift.Status != "in_sync" || st.Drift.Missing != 0 {
+		t.Errorf("after apply: %+v", st.Drift)
+	}
+	// An extra rule is drift too.
+	again, _ := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionTemplateApply, Mode: ModeCheck})
+	f.finish(tech, again, lnx, tpl("check", `{"index":0,"present":true},{"index":1,"present":true}`, `"0123456789ab"`))
+	if st, _ = f.svc.Status(f.ctx, viewer, lnx); st.Drift.Status != "drifted" || len(st.Drift.Extras) != 1 {
+		t.Errorf("extras: %+v", st.Drift)
+	}
+	// Taking the template away clears the comparison.
+	if st, err = f.svc.AssignTemplate(f.ctx, admin, lnx, nil); err != nil || st.Template != nil || st.Drift != nil {
+		t.Errorf("unassign: %+v, %v", st, err)
+	}
+
+	// Row-level security: a device of another organization is invisible
+	// to the snapshot tables, whatever the service asks.
+	if err := f.db.ReadTx(f.ctx, outsider.Scope, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(f.ctx, `SELECT count(*) FROM linux_firewall_snapshots`).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			t.Errorf("outsider sees %d snapshots", n)
+		}
+		if err := tx.QueryRow(f.ctx, `SELECT count(*) FROM linux_firewall_templates WHERE organization_id = $1`, f.acme).Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			t.Errorf("outsider sees %d of Acme's templates", n)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The runtime role cannot write a snapshot with a user's scope.
+	if err := f.db.InTx(f.ctx, admin.Scope, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO linux_firewall_snapshots (device_id) VALUES ($1)`, other)
+		return err
+	}); err == nil {
+		t.Error("a user's scope wrote a snapshot")
+	}
+	// An organization's administrator cannot write another's template.
+	if err := f.db.InTx(f.ctx, outsider.Scope, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO linux_firewall_templates (organization_id, name, backend, rules) VALUES ($1, 'x', 'ufw', '[]')`, f.acme)
+		return err
+	}); err == nil {
+		t.Error("another organization's template written")
+	}
+	// Removing a device removes its firewall state.
+	f.exec(`DELETE FROM devices WHERE id = $1`, lnx)
+	if n := f.str(`SELECT count(*)::text FROM linux_firewall_snapshots WHERE device_id = $1`, lnx); n != "0" {
+		t.Errorf("%s snapshots of a removed device", n)
+	}
+}

@@ -260,11 +260,16 @@ public sealed class MonthlyReportService(
             [new EmailAttachment(report.FileName, ContentType, report.Content)], ct);
     }
 
+    /// <summary>The period a stored report covers. A report made before its month ended is of the month to date, on the
+    /// month's last day too, when its dates alone are the whole month's.</summary>
     public static ReportPeriod PeriodOf(GeneratedReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        var monthEnd = report.PeriodStart.AddMonths(1).AddDays(-1);
-        return new ReportPeriod(report.PeriodStart, report.PeriodEnd, report.PeriodEnd < monthEnd);
+        var nextMonth = report.PeriodStart.AddMonths(1);
+        var monthEnd = nextMonth.AddDays(-1);
+        var monthEndedUtc = new DateTimeOffset(nextMonth.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var madeBeforeItEnded = report.GeneratedAt != default && report.GeneratedAt < monthEndedUtc;
+        return new ReportPeriod(report.PeriodStart, report.PeriodEnd, report.PeriodEnd < monthEnd || madeBeforeItEnded);
     }
 
     /// <summary>"EasyPatch-acme-corp-2026-10.pdf"; "...-2026-11-to-14.pdf" for a month to date.</summary>

@@ -6,7 +6,63 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-11-30
+
 ### Added
+
+- **Windows Firewall management**
+  ([ADR-0089](docs/architecture/adr/0089-windows-firewall-management.md)).
+  Non-role winmod module: status, rules CRUD, profile settings, drift
+  detection, firewall templates and presets. PowerShell scripts pinned by
+  SHA-256 using the NetSecurity module. Migration 00114.
+
+- **Linux Firewall management**
+  ([ADR-0090](docs/architecture/adr/0090-linux-firewall-management.md)).
+  Manages ufw, nftables, iptables and firewalld from the console.
+  Detection, rule listing, add/remove with SSH safety guard, templates
+  with drift detection. Native job kind for async script execution.
+  Migration 00115.
+
+- **Script editor autocomplete**
+  ([ADR-0091](docs/architecture/adr/0091-script-editor-autocomplete.md)).
+  Textarea-based autocomplete with bundled PowerShell, Bash and cmd word
+  lists. Typing 2+ characters or Ctrl+Space opens the completion list;
+  Tab accepts, arrow keys navigate, Escape closes.
+
+- **Private software package upload and deployment**
+  ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md)).
+  Upload MSI, EXE, DEB, RPM packages to the catalog as a private source.
+  Streaming upload with SHA-256 verification, 500 MB limit, file signature
+  checks. Agent downloads and installs with native job kind. Migration 00116.
+
+- **Visual automation engine**
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)).
+  Drag-and-drop workflow builder with triggers (alert, schedule, manual,
+  device events), conditions, and actions (run script, send notification,
+  suppress alert, add/remove tag, delay). Graph validation, cron scheduler,
+  execution recording and audit. Migration 00117.
+
+### Added (from integration/2026-11)
+
+- **Move an agent between a server's addresses by hand**
+  ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md), slice 1).
+  `easyrmm-agent set-server https://rmm.example.com` asks the address to
+  confirm itself with a signature by a job key the agent trusts, over the
+  agent's own request, and only then makes it the agent's server; `install`
+  run again on an enrolled computer does the same for an address it was not
+  given before, and succeeds quietly for one the agent moved from. An agent
+  whose server has not answered for an hour goes back to the address it
+  moved from if that confirms itself. The server answers the check on
+  `/api/agent/v1/address` for the addresses it serves agents on, takes the
+  agent's reports on `/api/agent/v1/move` and audits them. Nothing moves
+  agents by itself yet.
+
+- **A record of the names each server's `.env` gives it**
+  ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md), slice 1).
+  Each server keeps a random ID in its data directory and records its
+  `EASYRMM_PUBLIC_URL` and `EASYRMM_MESH_PUBLIC_URL` pair under it, at every
+  start and hourly (migration 00102). Nothing acts on it yet; the release that
+  moves agents starts from it.
 
 - **Repair the EasyRMM agent through patching**
   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md),

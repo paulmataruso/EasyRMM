@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bytes"
+	"crypto/md5" //nolint:gosec // shown next to SHA-256 for allow lists that ask for MD5; never used to trust anything (ADR-0070)
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -24,6 +25,9 @@ type Build struct {
 	File   string `json:"file"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	// MD5 is shown beside SHA-256 for allow lists that ask for it; nothing
+	// is ever trusted by it (ADR-0070).
+	MD5 string `json:"md5"`
 	// Version is what the build's "version" command prints, from the
 	// directory's VERSION file; empty without one.
 	Version string `json:"version"`
@@ -33,6 +37,28 @@ type Build struct {
 
 	modTime time.Time
 }
+
+// Package is an agent package the server hands out (ADR-0056): a DEB, RPM or
+// MSI, which carries the release's build for its architecture.
+type Package struct {
+	// Kind is "deb", "rpm" or "msi".
+	Kind string `json:"kind"`
+	// Arch is the package's architecture (amd64/arm64 for DEB, x86_64/aarch64 for RPM).
+	Arch string `json:"arch"`
+	File string `json:"file"`
+	Size int64  `json:"size"`
+	// SHA256 is the package's own digest.
+	SHA256 string `json:"sha256"`
+	// Version is the package's version, as its file name has it.
+	Version string `json:"version"`
+	// Edge says it comes from an edge build, whose packages are not signed.
+	Edge bool `json:"edge,omitempty"`
+
+	modTime time.Time
+}
+
+// ModTime is when the package was written.
+func (p Package) ModTime() time.Time { return p.modTime }
 
 // Signer describes the certificate that signed a build, as the console
 // shows it.
@@ -57,6 +83,9 @@ type Builds struct {
 	root    *os.Root
 	items   []Build
 	version string
+	// packages are the agent packages in the directory, served beside the
+	// builds. They are no build: nothing updates to them.
+	packages []Package
 
 	mu sync.RWMutex
 	// signed is served in place of the release's build of the same file
@@ -104,8 +133,38 @@ func LoadBuilds(dir string) (*Builds, error) {
 		return nil, fmt.Errorf("agent builds: %w", err)
 	}
 	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		if debVer, debArch, ok := agentproto.DebFile(e.Name()); ok {
+			item, err := b.describe(e.Name())
+			if err != nil {
+				_ = root.Close()
+				return nil, err
+			}
+			b.packages = append(b.packages, Package{Kind: "deb", Arch: debArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: debVer, modTime: item.modTime})
+			continue
+		}
+		if rpmVer, rpmArch, ok := agentproto.RpmFile(e.Name()); ok {
+			item, err := b.describe(e.Name())
+			if err != nil {
+				_ = root.Close()
+				return nil, err
+			}
+			b.packages = append(b.packages, Package{Kind: "rpm", Arch: rpmArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: rpmVer, Edge: strings.Contains(rpmVer, "edge"), modTime: item.modTime})
+			continue
+		}
+		if msiVer, msiArch, ok := agentproto.MsiFile(e.Name()); ok {
+			item, err := b.describe(e.Name())
+			if err != nil {
+				_ = root.Close()
+				return nil, err
+			}
+			b.packages = append(b.packages, Package{Kind: "msi", Arch: msiArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: msiVer, Edge: strings.Contains(msiVer, "edge"), modTime: item.modTime})
+			continue
+		}
 		goos, goarch, ok := agentproto.BuildFile(e.Name())
-		if !ok || !e.Type().IsRegular() {
+		if !ok {
 			continue
 		}
 		item, err := b.describe(e.Name())
@@ -130,11 +189,11 @@ func (b *Builds) describe(name string) (Build, error) {
 	if err != nil {
 		return Build{}, fmt.Errorf("agent builds: %w", err)
 	}
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	h, m := sha256.New(), md5.New() //nolint:gosec // see the import
+	if _, err := io.Copy(io.MultiWriter(h, m), f); err != nil {
 		return Build{}, fmt.Errorf("agent builds: reading %s: %w", name, err)
 	}
-	return Build{File: name, Size: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil)), modTime: st.ModTime()}, nil
+	return Build{File: name, Size: st.Size(), SHA256: hex.EncodeToString(h.Sum(nil)), MD5: hex.EncodeToString(m.Sum(nil)), modTime: st.ModTime()}, nil
 }
 
 // List returns the builds the server serves, by file name: a signed build
@@ -151,6 +210,23 @@ func (b *Builds) List() []Build {
 		}
 	}
 	return out
+}
+
+// Packages returns the agent packages the server serves, by file name.
+func (b *Builds) Packages() []Package {
+	out := append([]Package{}, b.packages...)
+	slices.SortFunc(out, func(x, y Package) int { return strings.Compare(x.File, y.File) })
+	return out
+}
+
+// OpenPackage opens an agent package for reading.
+func (b *Builds) OpenPackage(file string) (io.ReadSeekCloser, Package, error) {
+	i := slices.IndexFunc(b.packages, func(p Package) bool { return p.File == file })
+	if i < 0 {
+		return nil, Package{}, fs.ErrNotExist
+	}
+	f, err := b.root.Open(file)
+	return f, b.packages[i], err
 }
 
 // Release returns the release's builds, by file name, whatever is served.
@@ -270,6 +346,9 @@ func (b *Builds) Checksums() string {
 	var sb strings.Builder
 	for _, it := range b.List() {
 		sb.WriteString(it.SHA256 + "  " + it.File + "\n")
+	}
+	for _, p := range b.Packages() {
+		sb.WriteString(p.SHA256 + "  " + p.File + "\n")
 	}
 	return sb.String()
 }

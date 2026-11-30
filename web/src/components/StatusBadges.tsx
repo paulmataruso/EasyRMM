@@ -7,6 +7,8 @@ export const ROLE_NAMES: Record<Role, string> = {
   site_admin: "Site Administrator",
   technician: "Technician",
   read_only: "Read-Only",
+  key_reader: "Recovery Key Reader",
+  key_approver: "Recovery Key Approver",
 };
 
 export function roleName(role: Role): string {
@@ -57,6 +59,7 @@ const ACTIONS: Record<string, string> = {
   "auth.password_reset_request": "Requested password reset",
   "auth.recovery_codes_regenerate": "Replaced recovery codes",
   "auth.session_revoke": "Ended a session",
+  "auth.step_up": "Confirmed a second factor again",
   "auth.webauthn_add": "Added a security key",
   "auth.webauthn_remove": "Removed a security key",
   "auth.sso_link": "Linked a single sign-on account",
@@ -76,6 +79,10 @@ const ACTIONS: Record<string, string> = {
   "contact.create": "Added contact",
   "contact.update": "Changed contact",
   "contact.delete": "Deleted contact",
+  "asset.create": "Added asset",
+  "asset.update": "Changed asset",
+  "asset.delete": "Deleted asset",
+  "asset.policy_update": "Changed asset age policy",
   "site_place.create": "Added place",
   "site_place.update": "Changed place",
   "site_place.delete": "Deleted place",
@@ -108,6 +115,7 @@ const ACTIONS: Record<string, string> = {
   "script.delete": "Deleted script",
   "device.script_run": "Ran script",
   "device.software_action": "Software action",
+  "device.maintenance_action": "Maintenance action",
   "device.hardening": "Hardening job",
   "device.package_recovery": "Package database recovery",
   "device.agent_update": "Updated agent",
@@ -117,6 +125,8 @@ const ACTIONS: Record<string, string> = {
   "device.removal_request": "Asked to remove device",
   "device.removal_cancel": "Cancelled device removal",
   "device.removal_failed": "Agent could not remove itself",
+  "device.address_change": "Agent changed server address",
+  "device.address_change_failed": "Agent could not change server address",
   "device.remove": "Removed device",
   "device.retired_cleanup": "Removed agent of a removed device",
   "agent_updates.update": "Changed agent update settings",
@@ -126,6 +136,15 @@ const ACTIONS: Record<string, string> = {
   "report.export": "Downloaded report",
   "job.cancel": "Stopped script run",
   "job_run.output_view": "Viewed job output",
+  "job_run.result_view": "Read a structured job's result",
+  "registry.read": "Read the registry",
+  "registry.export": "Exported registry keys",
+  "registry.refused": "Registry path refused",
+  "registry.refused_on_device": "Registry path refused on the device",
+  "eventlog.query": "Read event logs",
+  "eventlog.export": "Exported event log events",
+  "eventlog.refused": "Event log request refused",
+  "eventlog.refused_on_device": "Event log result refused on the device",
   "job.arguments_view": "Viewed job arguments",
   "job.results_export": "Downloaded job results",
   "job_run.output_remove": "Removed job output",
@@ -293,6 +312,13 @@ export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | 
         title={failed ? `The agent could not uninstall itself: ${device.removal.error}` : "Waiting for the agent to uninstall itself."}
       >
         {failed ? "Removal failed" : "Removing"}
+      </Badge>
+    );
+  }
+  if (device.agent?.uninstalledAt) {
+    return (
+      <Badge tone="danger" icon={<Dot tone="danger" />} title="The agent was removed from this computer without a request from the console.">
+        Uninstalled
       </Badge>
     );
   }

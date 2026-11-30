@@ -3,6 +3,7 @@ package recovery
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 )
 
 // Automatic repairs (ADR-0069, Part R). The server watches for the
@@ -59,7 +61,7 @@ var conditionSQL = map[string]string{
 	// its state), and MeshCentral has a group for the device's site but does
 	// not see MeshAgent connected.
 	agentproto.TargetMeshAgent: `SELECT d.id FROM devices d
-		WHERE d.agent_public_key IS NOT NULL AND d.agent_last_seen_at > $1::timestamptz - interval '3 minutes'
+		WHERE d.agent_public_key IS NOT NULL AND d.agent_online_until > $1::timestamptz
 		  AND d.meshagent_state IS NOT NULL AND NOT d.remote_online AND $2::int >= 0
 		  AND EXISTS (SELECT 1 FROM mesh_sites ms WHERE ms.site_id = d.site_id)
 		  AND NOT ` + devices.LeavingSQL,
@@ -69,10 +71,10 @@ var conditionSQL = map[string]string{
 	agentproto.TargetEasyPatchAgent: `SELECT d.id FROM devices d
 		JOIN easypatch_organizations lo ON lo.organization_id = d.organization_id
 		JOIN easypatch_devices e ON e.device_id = d.id AND e.state = 'linked'
-		WHERE d.agent_public_key IS NOT NULL AND d.agent_last_seen_at > $1::timestamptz - interval '3 minutes'
+		WHERE d.agent_public_key IS NOT NULL AND d.agent_online_until > $1::timestamptz
 		  AND e.agent_seen_at IS NOT NULL AND e.agent_seen_at < $1::timestamptz - make_interval(secs => $2::int)
 		  AND NOT ` + devices.LeavingSQL,
-	// The EasyRMM agent has not checked in for 3 minutes, though it did
+	// The EasyRMM agent has not checked in for three of its intervals, though it did
 	// before (it is enrolled and has been seen), while the device is
 	// patched and its EasyPatch agent is linked and checking in: the engine
 	// heard from it within the last SilentAfter. $2 is SilentAfter in
@@ -82,7 +84,7 @@ var conditionSQL = map[string]string{
 		JOIN easypatch_organizations lo ON lo.organization_id = d.organization_id
 		JOIN easypatch_devices e ON e.device_id = d.id AND e.state = 'linked'
 		WHERE d.agent_public_key IS NOT NULL AND d.agent_last_seen_at IS NOT NULL
-		  AND d.agent_last_seen_at <= $1::timestamptz - interval '3 minutes'
+		  AND d.agent_online_until <= $1::timestamptz
 		  AND e.agent_seen_at IS NOT NULL AND e.agent_seen_at > $1::timestamptz - make_interval(secs => $2::int)
 		  AND NOT ` + devices.LeavingSQL,
 }
@@ -105,6 +107,16 @@ func (s *Service) Evaluate(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, `UPDATE alerts a SET status = 'resolved', resolved_at = $1, resolution = 'not_covered'
 			WHERE a.kind = 'repair_failed' AND a.status <> 'resolved'
 			  AND EXISTS (SELECT 1 FROM devices d WHERE d.id = a.device_id AND `+devices.LeavingSQL+`)`, now); err != nil {
+			return err
+		}
+		// An EasyRMM agent that is heartbeating is healthy regardless of
+		// EasyPatch's state: resolve its repair_failed alert directly.
+		if _, err := tx.Exec(ctx, `UPDATE alerts a SET status = 'resolved', resolved_at = $1::timestamptz, resolution = 'cleared'
+			WHERE a.kind = 'repair_failed' AND a.subject = 'easyrmm-agent' AND a.status <> 'resolved'
+			  AND EXISTS (SELECT 1 FROM devices d WHERE d.id = a.device_id
+			    AND d.agent_last_seen_at > now() - make_interval(secs => d.agent_heartbeat_seconds * 3))
+			  AND NOT EXISTS (SELECT 1 FROM agent_repairs r WHERE r.device_id = a.device_id AND r.target = a.subject AND r.state = 'running')`,
+			now); err != nil {
 			return err
 		}
 		meshOK := false
@@ -157,13 +169,14 @@ func (s *Service) evaluateTarget(ctx context.Context, tx pgx.Tx, now time.Time, 
 	rows, err := tx.Query(ctx, `SELECT k.device_id, d.name, d.organization_id, d.site_id
 		FROM agent_conditions k JOIN devices d ON d.id = k.device_id JOIN organizations o ON o.id = d.organization_id
 		WHERE k.target = $2::text AND k.since <= $1::timestamptz - make_interval(secs => $3::int) AND o.auto_repair
+		  AND ($6::uuid IS NULL OR d.organization_id = $6::uuid)
 		  AND NOT EXISTS (SELECT 1 FROM agent_repairs r WHERE r.device_id = k.device_id AND r.target = k.target AND r.state = 'running')
 		  AND NOT EXISTS (SELECT 1 FROM agent_repairs r WHERE r.device_id = k.device_id AND r.target = k.target AND r.trigger = 'automatic'
 			AND r.started_at > $1::timestamptz - make_interval(secs => $4::int))
 		  AND (SELECT count(*) FROM agent_repairs r WHERE r.device_id = k.device_id AND r.target = k.target AND r.trigger = 'automatic'
 			AND r.started_at > $1::timestamptz - interval '24 hours') < $5::int
 		ORDER BY k.since, k.device_id LIMIT 200`,
-		now, target, int(seenFor.Seconds()), int(AttemptEvery.Seconds()), PerDay)
+		now, target, int(seenFor.Seconds()), int(AttemptEvery.Seconds()), PerDay, scopeArg())
 	if err != nil {
 		return err
 	}
@@ -185,6 +198,21 @@ func (s *Service) evaluateTarget(ctx context.Context, tx pgx.Tx, now time.Time, 
 		return err
 	}
 	for _, d := range list {
+		// The query already keeps to the dev scope (scopeArg); checked again
+		// before anything starts.
+		if !devscope.Allowed(d.org) {
+			continue
+		}
+		// The table of the one Repair button decides, as for a person: the
+		// target is repaired only when the plan names it.
+		var f Facts
+		if err := s.loadFacts(ctx, tx, d.id, &f); err != nil {
+			return err
+		}
+		f.Running = nil
+		if !slices.ContainsFunc(Decide(f).Repairs, func(a Action) bool { return a.Target == target }) {
+			continue
+		}
 		r, err := s.insert(ctx, tx, d.id, target, TriggerAutomatic, nil)
 		if errors.Is(err, errRunning) {
 			continue
@@ -199,6 +227,16 @@ func (s *Service) evaluateTarget(ctx context.Context, tx pgx.Tx, now time.Time, 
 		}); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// scopeArg is the organization automatic repairs are limited to while a dev
+// scope is set, or nil: the server starts no automatic action on a device
+// outside the scope.
+func scopeArg() *uuid.UUID {
+	if org, ok := devscope.Org(); ok {
+		return &org
 	}
 	return nil
 }

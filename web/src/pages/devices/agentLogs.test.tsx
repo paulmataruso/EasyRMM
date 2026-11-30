@@ -5,7 +5,7 @@ import type { AgentLogPage, AgentLogRecord } from "../../api/types";
 import { baseRoutes, installFakeApi, noContent, ok, sessionView } from "../../test/fakeApi";
 import { device, history, inventory, metrics } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { clock } from "./agentLogsText";
+import { clock, mergeNewestFirst } from "./agentLogsText";
 
 const AGENT = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
 const SERVER = device("d1", "DB-01", { platform: "linux", agent: AGENT, canUpdateAgent: true, deviceGroupId: "g1", deviceGroupName: "Servers" });
@@ -39,7 +39,7 @@ describe("the Logs tab", () => {
     expect(screen.queryByRole("tab", { name: "Logs" })).not.toBeInTheDocument();
   });
 
-  it("shows the newest records oldest first, with source, level and details", async () => {
+  it("shows the records newest first, with source, level and details", async () => {
     installFakeApi(
       routes(
         TECH,
@@ -96,34 +96,29 @@ describe("the Logs tab", () => {
     expect(clicked[0]).toContain("level=error");
   });
 
-  it("turns verbose logging on for the device, or its group, and off again", async () => {
+  it("turns verbose logging on for the device, and offers no group choice (ADR-0072)", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({
       ...routes(TECH, page([rec(1, "hello")])),
       "PUT /devices/:id/agent-logs/verbose": ok({ until: "2026-11-23T12:00:00Z" }),
-      "PUT /device-groups/:id/agent-logs/verbose": ok({ until: "2026-11-23T14:00:00Z" }),
-      "DELETE /device-groups/:id/agent-logs/verbose": noContent,
     });
     renderApp("/devices/d1?tab=logs");
     await screen.findByText("hello");
     await user.click(screen.getByRole("button", { name: "Verbose for…" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("For")).toHaveValue("2");
+    expect(within(dialog).queryByLabelText("On")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(server.call("PUT /devices/:id/agent-logs/verbose").body).toEqual({ hours: 2 }));
     expect(await screen.findByText("Verbose logging is on")).toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole("button", { name: "Verbose for…" }));
-    const second = await screen.findByRole("dialog");
-    await user.selectOptions(within(second).getByLabelText("For"), "4");
-    await user.selectOptions(within(second).getByLabelText("On"), "group");
-    await user.click(within(second).getByRole("button", { name: "Turn on" }));
-    await waitFor(() => expect(server.call("PUT /device-groups/:id/agent-logs/verbose").body).toEqual({ hours: 4 }));
-    expect(server.call("PUT /device-groups/:id/agent-logs/verbose").params.id).toBe("g1");
-    expect(await screen.findByText(/set on the group Servers/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(server.callsTo("DELETE /device-groups/:id/agent-logs/verbose")).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByText("Verbose logging is on")).not.toBeInTheDocument());
+  it("says a group's setting is on and links to the group, without a way to turn it off here", async () => {
+    installFakeApi(routes(TECH, { ...page([rec(1, "hello")]), verbose: { until: "2026-11-23T14:00:00Z", scope: "group", groupId: "g1" } }));
+    renderApp("/devices/d1?tab=logs");
+    expect(await screen.findByText(/set on the group\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Change it on the group Servers/ })).toHaveAttribute("href", "/groups/g1?tab=settings");
+    expect(screen.queryByRole("button", { name: "Turn off" })).not.toBeInTheDocument();
   });
 
   it("offers no verbose button without device.edit", async () => {
@@ -161,5 +156,27 @@ describe("the live tail", () => {
     });
     expect(server.callsTo("GET /devices/:id/agent-logs")).toHaveLength(n);
     expect(screen.getByText(/Paused/)).toBeInTheDocument();
+  });
+});
+
+describe("the merged order of the Logs tab", () => {
+  it("is by logged time, newest first, across sources, with the later-stored record first among equal times", () => {
+    const at = (s: number) => `2026-11-23T10:00:0${s}.000Z`;
+    // The easypatch records arrived in a late batch: higher ids, older times.
+    const a = [rec(3, "agent 5s", { time: at(5) }), rec(1, "agent 1s", { time: at(1) })];
+    const b = [rec(5, "mesh 3s", { time: at(3), source: "meshagent" }), rec(4, "patch 4s", { time: at(4), source: "easypatch" }), rec(2, "patch 1s", { time: at(1), source: "easypatch" })];
+    expect(mergeNewestFirst(a, b).map((r) => r.message)).toEqual(["agent 5s", "patch 4s", "mesh 3s", "patch 1s", "agent 1s"]);
+    // A record that is shown already is kept once.
+    expect(mergeNewestFirst(a, a)).toHaveLength(2);
+  });
+
+  it("shows what the server sent, newest at the top", async () => {
+    installFakeApi(
+      routes(TECH, page([rec(9, "newest", { time: "2026-11-23T10:00:09.000Z" }), rec(2, "oldest", { time: "2026-11-23T10:00:01.000Z", source: "meshagent" })])),
+    );
+    renderApp("/devices/d1?tab=logs");
+    const log = await screen.findByRole("log", { name: "Agent log records" });
+    const text = log.textContent ?? "";
+    expect(text.indexOf("newest")).toBeLessThan(text.indexOf("oldest"));
   });
 });

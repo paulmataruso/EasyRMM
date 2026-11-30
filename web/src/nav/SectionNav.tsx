@@ -4,14 +4,18 @@ import { Link, useLocation, useNavigate } from "react-router";
 import {
   ArrowLeft,
   ArrowUpCircle,
+  Globe,
   Bell,
   Building2,
   ChevronRight,
   ChevronsDownUp,
   FileCode2,
+  Fingerprint,
   FolderTree,
   Hourglass,
+  KeyRound,
   Library,
+  LifeBuoy,
   ListChecks,
   LoaderCircle,
   MoreHorizontal,
@@ -24,6 +28,7 @@ import {
   MapPin,
   Monitor,
   MonitorSmartphone,
+  Rocket,
   Send,
   Plus,
   ScreenShare,
@@ -61,10 +66,11 @@ const META: Record<SectionId, { title: string; icon: ReactNode }> = {
   scripts: { title: "Scripts", icon: <FileCode2 className="size-4" aria-hidden /> },
   jobs: { title: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> },
   patching: { title: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> },
+  quickassist: { title: "Quick Assist", icon: <LifeBuoy className="size-4" aria-hidden /> },
   settings: { title: "Settings", icon: <Settings className="size-4" aria-hidden /> },
 };
 
-const ALL_LABEL: Record<Exclude<SectionId, "settings">, string> = {
+const ALL_LABEL: Record<Exclude<SectionId, "settings" | "quickassist">, string> = {
   organizations: "All organizations",
   devices: "All devices",
   alerts: "All alerts",
@@ -111,7 +117,7 @@ export function SectionNav({
           Back
         </button>
       </div>
-      {section === "settings" ? <SettingsNav /> : <SectionTree section={section} onWidth={onWidth} />}
+      {section === "settings" ? <SettingsNav /> : section === "quickassist" ? <QuickAssistNav /> : <SectionTree section={section} onWidth={onWidth} />}
     </div>
   );
 }
@@ -202,7 +208,7 @@ function onlineBadge(online: number, total: number): Badge {
   };
 }
 
-function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settings">; onWidth?: (px: number) => void }) {
+function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settings" | "quickassist">; onWidth?: (px: number) => void }) {
   const { can, canGlobal } = useAuth();
   const waiting = useWaitingDevices(section === "devices" && canGlobal("enrollment.manage"));
   const navigate = useNavigate();
@@ -973,26 +979,75 @@ function deviceTitle(d: Device): string {
 }
 
 /** Settings' parts, as the page's tabs list them. */
-export function settingsParts(can: (p: Permission) => boolean): { id: string; label: string; icon: ReactNode }[] {
+export function settingsParts(can: (p: Permission) => boolean, superAdmin = false): { id: string; label: string; icon: ReactNode }[] {
   return [
     { id: "users", label: "Users", icon: <UsersRound className="size-4" aria-hidden />, show: can("user.view") },
     { id: "audit", label: "Audit log", icon: <ScrollText className="size-4" aria-hidden />, show: can("audit.view") },
     { id: "remote", label: "Remote access", icon: <MonitorSmartphone className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "agent-updates", label: "Agent updates", icon: <ArrowUpCircle className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "agent-settings", label: "Agent settings", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "agent-files", label: "Agent files", icon: <Fingerprint className="size-4" aria-hidden />, show: can("org.view") },
     { id: "notifications", label: "Notifications", icon: <Mail className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "forwarding", label: "Audit forwarding", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
-    { id: "easypatch", label: "Patching engine", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
+    { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "names", label: "Names", icon: <Globe className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "keystore", label: "Keystore", icon: <KeyRound className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "sso", label: "Single sign-on", icon: <LogIn className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "general", label: "General", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "deployment", label: "Deployment", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },
   ]
     .filter((p) => p.show)
     .map(({ id, label, icon }) => ({ id, label, icon }));
 }
 
-function SettingsNav() {
-  const { can } = useAuth();
+/** Quick Assist's own tree (ADR-0080): its links, the requests waiting, the sessions running and the ones that ended. */
+export const QUICK_ASSIST_VIEWS = [
+  { id: "requests", label: "Requests" },
+  { id: "active", label: "Active" },
+  { id: "links", label: "Links" },
+  { id: "ended", label: "Ended" },
+] as const;
+
+function QuickAssistNav() {
   const location = useLocation();
-  const parts = settingsParts(can);
+  const waiting = useApi<{ waiting: number }>("/quickassist/waiting", undefined, { refetchInterval: 5_000 });
+  const requested = new URLSearchParams(location.search).get("view");
+  const current = QUICK_ASSIST_VIEWS.some((v) => v.id === requested) ? requested : "requests";
+  const count = waiting.data?.waiting ?? 0;
+  return (
+    <>
+      <SectionHeader section="quickassist" />
+      <ul className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+        {QUICK_ASSIST_VIEWS.map((v) => (
+          <li key={v.id}>
+            <Link
+              to={v.id === "requests" ? "/quickassist" : `/quickassist?view=${v.id}`}
+              aria-current={current === v.id ? "page" : undefined}
+              className={cx(
+                "flex items-center justify-between gap-2.5 rounded-md px-3 py-2 text-sm",
+                current === v.id ? "bg-sidebar-active font-medium text-white" : "text-sidebar-fg hover:bg-sidebar-active/60 hover:text-white",
+              )}
+            >
+              {v.label}
+              {v.id === "requests" && count > 0 && (
+                <span className="rounded-full bg-accent px-1.5 text-xs text-white" aria-label={`${count} waiting`}>
+                  {count}
+                </span>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function SettingsNav() {
+  const { can, isSuperAdmin } = useAuth();
+  const location = useLocation();
+  const parts = settingsParts(can, isSuperAdmin);
   const first = parts[0]?.id;
   const requested = new URLSearchParams(location.search).get("tab");
   const current = location.pathname.startsWith("/users/") ? "users" : parts.some((p) => p.id === requested) ? requested : first;

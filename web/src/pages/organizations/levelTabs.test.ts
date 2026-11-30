@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import type { Permission } from "../../api/types";
+import {
+  activeTab,
+  LEVEL_TABS,
+  visibleTabs,
+  type Level,
+  type LevelTab,
+} from "./levelTabs";
+
+// The tab registry (ADR-0072, S4): order, levels, permission gating at the selection's level, and ?tab= resolution.
+
+const ids = (
+  level: Level,
+  held: Permission[],
+  patchingConfigured = false,
+  tabs: readonly LevelTab[] = LEVEL_TABS,
+) =>
+  visibleTabs(
+    { level, can: (p) => held.includes(p), patchingConfigured },
+    tabs,
+  ).map((t) => t.id);
+
+describe("visibleTabs", () => {
+  it("shows Compliance at the organization only, to who may view it (ADR-0078)", () => {
+    expect(ids("organization", ["compliance.view"])).toEqual(["overview", "compliance"]);
+    expect(ids("site", ["compliance.view"])).toEqual(["overview"]);
+    expect(ids("group", ["compliance.view"])).toEqual([]);
+    expect(ids("organization", [])).toEqual(["overview"]);
+  });
+
+  it("shows only Overview to a viewer with no further permission", () => {
+    expect(ids("organization", [])).toEqual(["overview"]);
+    expect(ids("site", [])).toEqual(["overview"]);
+  });
+
+  it("orders the organization's tabs and hides what the viewer may not see", () => {
+    expect(ids("organization", ["doc.view", "patch.configure"], true)).toEqual([
+      "overview",
+      "contacts",
+      "assets",
+      "patching",
+    ]);
+    expect(ids("organization", ["doc.view"], true)).toEqual([
+      "overview",
+      "contacts",
+      "assets",
+    ]);
+    expect(ids("organization", ["patch.configure"], true)).toEqual([
+      "overview",
+      "patching",
+    ]);
+  });
+
+  it("shows People at the organization only and Install at both, each by its own permission", () => {
+    expect(ids("organization", ["user.view", "enrollment.manage", "doc.view"])).toEqual([
+      "overview",
+      "contacts",
+      "assets",
+      "people",
+      "install",
+    ]);
+    expect(ids("organization", ["enrollment.manage"])).toEqual(["overview", "install"]);
+    expect(ids("site", ["user.view", "enrollment.manage"])).toEqual(["overview", "install"]);
+    expect(ids("site", ["user.view"])).toEqual(["overview"]);
+  });
+
+  it("puts Alert policies between People and Patching, and Install last", () => {
+    expect(
+      ids("organization", ["doc.view", "user.view", "monitoring.view", "patch.configure", "enrollment.manage"], true),
+    ).toEqual(["overview", "contacts", "assets", "people", "alert-policies", "patching", "install"]);
+    expect(ids("site", ["monitoring.view", "patch.configure", "enrollment.manage"], true)).toEqual([
+      "overview",
+      "alert-policies",
+      "patching",
+      "install",
+    ]);
+  });
+
+  it("shows Contacts at the organization only, and Patching at the site only with the engine set up", () => {
+    expect(ids("site", ["doc.view", "patch.configure"], true)).toEqual([
+      "overview",
+      "assets",
+      "patching",
+    ]);
+    expect(ids("site", ["doc.view", "patch.configure"], false)).toEqual([
+      "overview",
+      "assets",
+    ]);
+    expect(ids("organization", ["patch.configure"], false)).toEqual(["overview"]);
+  });
+
+  it("shows Windows modules at the organization and the site to whoever may view the organization", () => {
+    expect(ids("organization", ["org.view"])).toEqual([
+      "overview",
+      "windows-modules",
+    ]);
+    expect(ids("site", ["org.view"])).toEqual(["overview", "windows-modules"]);
+  });
+
+  it("puts Windows modules after Patching and before Install (ADR-0072 amendment)", () => {
+    const all: Permission[] = ["org.view", "patch.configure", "enrollment.manage", "monitoring.view"];
+    expect(ids("organization", all, true).slice(-3)).toEqual(["patching", "windows-modules", "install"]);
+    expect(ids("site", all, true).slice(-3)).toEqual(["patching", "windows-modules", "install"]);
+  });
+
+  it("checks the permission at the level asked: the same holder differs per level", () => {
+    const tabs: LevelTab[] = [
+      {
+        id: "overview",
+        label: "Overview",
+        permission: null,
+        levels: ["organization", "site", "group"],
+      },
+      {
+        id: "x",
+        label: "X",
+        permission: "user.view",
+        levels: ["organization", "site"],
+      },
+    ];
+    const at = (level: Level) =>
+      visibleTabs(
+        {
+          level,
+          can: (p) => p === "user.view" && level === "organization",
+          patchingConfigured: false,
+        },
+        tabs,
+      ).map((t) => t.id);
+    expect(at("organization")).toEqual(["overview", "x"]);
+    expect(at("site")).toEqual(["overview"]);
+    expect(at("group")).toEqual(["overview"]);
+  });
+
+  it("keeps ids unique and Overview first", () => {
+    expect(new Set(LEVEL_TABS.map((t) => t.id)).size).toBe(LEVEL_TABS.length);
+    expect(LEVEL_TABS[0]?.id).toBe("overview");
+    expect(LEVEL_TABS.every((t) => t.id === "overview" || t.component)).toBe(
+      true,
+    );
+  });
+});
+
+describe("activeTab", () => {
+  const visible = visibleTabs({
+    level: "organization",
+    can: () => true,
+    patchingConfigured: true,
+  });
+  it("honours ?tab= for a shown tab", () => {
+    expect(activeTab(visible, "contacts").id).toBe("contacts");
+  });
+  it("falls back to Overview for no, unknown or hidden tabs", () => {
+    expect(activeTab(visible, null).id).toBe("overview");
+    expect(activeTab(visible, "nope").id).toBe("overview");
+    const site = visibleTabs({
+      level: "site",
+      can: () => true,
+      patchingConfigured: true,
+    });
+    expect(activeTab(site, "contacts").id).toBe("overview");
+  });
+});

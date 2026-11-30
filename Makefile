@@ -70,6 +70,7 @@ vet: ## go vet (including integration-, contract-, bundle-, vm- and updatertest-
 .PHONY: lint
 lint: ## golangci-lint, also over the agent built for Windows and the updater's test build
 	golangci-lint run ./...
+	$(GO) run ./server/cmd/packlint
 	golangci-lint run --build-tags updatertest ./updater/...
 	GOOS=windows golangci-lint run ./agent/... ./internal/...
 
@@ -140,7 +141,7 @@ test-integration: agent-release-before ## Go unit + integration tests against Po
 	EASYRMM_TEST_OIDC_DIR="$${EASYRMM_TEST_OIDC_DIR:-$(TEST_OIDC_DIR)}" \
 	EASYRMM_TEST_AGENT_RELEASE_BEFORE="$(RELEASE_BEFORE_AGENT)" \
 	EASYRMM_TEST_MAIL_DIR="$${EASYRMM_TEST_MAIL_DIR:-$(TEST_MAIL_DIR)}" \
-		$(GO) test -race -count=1 -tags integration -covermode=atomic -coverpkg=./... -coverprofile=coverage.txt ./...
+		$(GO) test -race -count=1 -timeout 25m -tags integration -covermode=atomic -coverpkg=./... -coverprofile=coverage.txt ./...
 	./scripts/ci/check-coverage.sh coverage.txt
 
 .PHONY: test-updater-published
@@ -165,18 +166,12 @@ test-vm-updater: ## The host updater on a Debian 12 machine: install, status, up
 check: fmt-check vet lint test-integration ## Everything CI runs for Go code
 
 .PHONY: build-agents
-build-agents: ## Build the Windows and Linux agents into bin/agents (serve them with EASYRMM_AGENT_DIR=bin/agents)
+build-agents: ## Build the Windows and Linux agents, and the DEBs (when dpkg-deb is here), into bin/agents with the release's own scripts (serve them with EASYRMM_AGENT_DIR=bin/agents)
 	@mkdir -p bin/agents
 	@v=$$(git describe --tags --match 'easyrmm-v*' --always --dirty 2>/dev/null || echo dev); v=$${v#easyrmm-}; \
-	for arch in amd64 arm64; do \
-		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch $(GO) build -trimpath -ldflags "-s -w -X main.Version=$$v" \
-			-o bin/agents/easyrmm-agent-windows-$$arch.exe ./agent/cmd/easyrmm-agent || exit 1; \
-	done; \
-	for arch in amd64 arm64 arm 386; do \
-		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch GOARM=7 $(GO) build -trimpath -ldflags "-s -w -X main.Version=$$v" \
-			-o bin/agents/easyrmm-agent-linux-$$arch ./agent/cmd/easyrmm-agent || exit 1; \
-	done; \
-	echo "$$v" > bin/agents/VERSION
+	GO=$(GO) scripts/release/agents.sh "$$v" bin/agents || exit 1; \
+	echo "$$v" > bin/agents/VERSION; \
+	if command -v dpkg-deb >/dev/null; then scripts/release/deb.sh "$$v" bin/agents bin/agents && scripts/release/check-debs.sh bin/agents; fi
 	@ls -l bin/agents
 
 .PHONY: build
@@ -223,3 +218,7 @@ e2e-import: ## Import a standalone EasyPatch 1.10 server, with a real agent, int
 .PHONY: e2e-authentik
 e2e-authentik: ## The deployment with Authentik as its sign-in, end to end: invitation, second factor, refusal, recovery (needs Docker and root or sudo)
 	./scripts/e2e/authentik.sh
+
+.PHONY: packlint
+packlint: ## The compliance content check (ADR-0078): EDITION=commercial checks what a release may carry
+	$(GO) run ./server/cmd/packlint -edition $(or $(EDITION),dev)

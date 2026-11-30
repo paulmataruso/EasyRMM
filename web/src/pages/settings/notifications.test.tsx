@@ -36,6 +36,15 @@ function routes(view: MailServerView = NONE) {
     ...baseRoutes(sessionView()),
     "GET /settings/mail-server": ok(view),
     "GET /audit": ok({ items: [] }),
+    // The platform's channels, below the mail server (ADR-0053).
+    "GET /organizations": ok({ items: [] }),
+    "GET /notifications/channels": ok({ channels: [] }),
+    "GET /notices": ok({ notices: [] }),
+    "GET /notifications/deliveries": ok({ deliveries: [], retentionDays: 30 }),
+    "GET /notifications/rules": ok({ rules: [] }),
+    "GET /maintenance-windows": ok({ windows: [] }),
+    "GET /notifications/silence": ok({ silence: null }),
+    "GET /notifications/quarantined": ok({ rows: [] }),
   };
 }
 

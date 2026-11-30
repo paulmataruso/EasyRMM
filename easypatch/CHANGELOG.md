@@ -5,6 +5,8 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-30
+
 ### Added
 
 - The worker follows EasyRMM's host updater (EasyRMM's ADR-0052). While the updater's
@@ -34,6 +36,9 @@ and the agents share one version number.
   Windows (`build-agent.ps1` → `build-installer.ps1`), which until now checked only the package's
   platform, so a change to `Package.wxs` that exposed the token would have shipped. The packages
   released so far are not affected: their source sets both.
+- A monthly report of the month so far, made on the month's last day (UTC), is listed and sent as
+  the month to date. It was shown as the whole month, because only its dates were compared; the
+  time it was made is now compared with the month's end.
 
 ## [1.12.1] - 2026-11-21
 

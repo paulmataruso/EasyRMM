@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +12,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/meshcentral"
 )
 
@@ -198,9 +202,65 @@ func (s *Service) MeshAgentSettings(ctx context.Context, d *Device) ([]byte, err
 // settings) with the job key it pinned, back to the verified request p for
 // target (agentproto.SignDownload). Without the key it signs nothing, and
 // agents refuse the download.
-func (s *Service) SignDownload(p *SignedRequest, target string, body []byte) string {
-	if s.updateKey == nil {
+func (s *Service) SignDownload(ctx context.Context, p *SignedRequest, target string, body []byte) string {
+	if s.keys == nil {
 		return ""
 	}
-	return agentproto.SignDownload(s.updateKey, p.auth, target, sha256.Sum256(body))
+	// The key the device trusts, recorded as issued by the request's nonce in
+	// the transaction that signs (ADR-0057): nothing leaves unrecorded, so a
+	// download that cannot be recorded is not signed, and the agent refuses it.
+	var sig string
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		key, _, err := s.keys.Issue(ctx, tx, p.device.ID, agentproto.InstructionDownload, p.auth.Nonce)
+		if err != nil {
+			return err
+		}
+		sig = agentproto.SignDownload(key, p.auth, target, sha256.Sum256(body))
+		return nil
+	})
+	if err != nil {
+		s.log.Error("agents: signing a download failed", "error", err, "device_id", p.device.ID)
+		return ""
+	}
+	return sig
+}
+
+// ChannelSettings is what a settings push carries for a device (ADR-0059):
+// the heartbeat answer's interval and MeshAgent fields, read the way a
+// heartbeat reads them but without the agent's report, so it settles
+// nothing: the hash of the settings the device must apply after a move,
+// until a heartbeat says it did. It is nil when the device is gone.
+func (s *Service) ChannelSettings(ctx context.Context, id uuid.UUID) (*agentproto.ChannelSettings, error) {
+	d := &Device{ID: id}
+	var pending bool
+	interval := int(HeartbeatInterval.Seconds())
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT organization_id, site_id, mesh_settings_pending FROM devices WHERE id = $1`, id).
+			Scan(&d.OrganizationID, &d.SiteID, &pending); err != nil {
+			return err
+		}
+		// The interval operators set for the device (ADR-0058).
+		var err error
+		interval, err = agentsettings.EffectiveHeartbeat(ctx, tx, d.OrganizationID, d.SiteID, id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("agents: reading a device's settings: %w", err)
+	}
+	out := &agentproto.ChannelSettings{HeartbeatSeconds: interval}
+	available, err := s.meshAvailable(ctx, d.SiteID)
+	if err != nil {
+		s.log.Warn("agents: checking remote access failed", "error", err, "device_id", id)
+	}
+	out.MeshAgent.Available = available
+	if available && pending {
+		if b, err := s.MeshAgentSettings(ctx, d); err == nil {
+			sum := sha256.Sum256(b)
+			out.MeshAgent.SettingsSHA256 = hex.EncodeToString(sum[:])
+		}
+	}
+	return out, nil
 }

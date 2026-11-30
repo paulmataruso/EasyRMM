@@ -127,7 +127,7 @@ with their risk stated beside them.
 | `shared-memory` | `/dev/shm` mounted `nodev,nosuid,noexec`, in `/etc/fstab` (the new file checked with `findmnt --verify --tab-file` before it replaces the old one) and remounted. Some programs run code from shared memory | No |
 | `usb-storage` | USB mass storage kept from loading. USB disks and backup drives stop working. Refused when any mounted filesystem or swap is on a USB disk (`lsblk -o TRAN`): the setting reaches the initramfs, and such a computer would not boot | No |
 | `mac` | SELinux from permissive to enforcing (never from disabled, which needs a relabel and a restart), refused when there were AVC denials in the last 7 days (`ausearch -m AVC`) or sshd listens on a port without the `ssh_port_t` label. AppArmor: profiles in complain mode are listed, not changed; enforcing them all at once would turn on experimental profiles | No |
-| `integrity` | AIDE installed, a baseline built and checked daily (the distribution's timer where it has one, else EasyRMM's). The baseline runs as its own transient unit (`systemd-run`) outside the job's timeout, and the job reports that it started; the next check reports whether it finished. `/var/lib/docker` and `/var/lib/containers` are left out | No |
+| `integrity` | AIDE installed, a baseline built and checked daily (the distribution's timer where it has one, else EasyRMM's). The baseline runs as its own unit (`easyrmm-aide-init.service`, installed by apply, run only while no baseline exists, started at boot and at apply, so a restart does not lose it) outside the job's timeout, and the job reports that it started; the next check reports whether it finished. `/var/lib/docker` and `/var/lib/containers` are left out | No |
 
 Not offered: operating system updates (the patching engine), password
 ageing (NIST SP 800-63B), removing SUID bits, restricting compilers, a
@@ -208,6 +208,14 @@ log collection feature will).
   services that are enabled but not running as *ports unknown* (they
   would be cut off when they start: the operator adds their ports or
   starts them first), and the result records them.
+  *Amended 2026-11-26 (decided in review):* apply still leaves open every
+  UDP socket listening when it runs, ephemeral range included (WireGuard,
+  Tailscale and Mosh listen there; closing them would cut the server off).
+  Only the check's "open in the table" comparison skips UDP ports in the
+  local ephemeral range (`net.ipv4.ip_local_port_range`; port 68 still
+  counts), since they may be client sockets that come and go and made the
+  check flap. The trade-off: a UDP service started after apply on such a
+  port is not reported as cut off.
 * **Managed elsewhere**, left alone and reported: an active ufw or
   firewalld (EasyRMM never turns either on: ufw drops forwarded traffic by
   default, and firewalld started after Docker breaks container

@@ -31,6 +31,9 @@ internal static class Cli
     public const int ExitDeferred = 6;
     public const int ExitBusy = 7;
 
+    /// <summary>The ad-hoc mode refused because an EasyPatch agent is installed on this computer.</summary>
+    public const int ExitExistingInstall = 8;
+
     private const string TokenEnvironmentVariable = "EASYPATCH_ENROLLMENT_TOKEN";
     private static readonly TimeSpan ServiceTimeout = TimeSpan.FromSeconds(90);
     private static readonly JsonSerializerOptions IndentedJson = new(ContractJson.Options) { WriteIndented = true };
@@ -259,6 +262,13 @@ internal static class Cli
 
     // ================================================================== misc
 
+    /// <summary><c>defender add|remove|status</c> (ADR-0070).</summary>
+    public static async Task<int> DefenderAsync(string[] args)
+    {
+        using var loggerFactory = CreateCliLoggerFactory(AgentComposition.DataDirectory);
+        return await DefenderSupport.RunAsync(args, loggerFactory);
+    }
+
     public static int Version()
     {
         Console.WriteLine(AgentComposition.AgentVersion);
@@ -279,6 +289,8 @@ internal static class Cli
               status [--json]           Show enrollment and agent status.
               unenroll [--reason <text>]
                                         Notify the server (best effort) and delete the agent identity.
+              defender add|remove|status
+                                        Add, remove or show the Microsoft Defender exclusions of this agent's folders.
               version                   Print the agent version.
 
             Exit codes: 0 success, 1 failure, 2 usage, 3 enrolled with another server (use --force),

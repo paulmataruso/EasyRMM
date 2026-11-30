@@ -37,7 +37,7 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt
           koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
-          -s sh internal/vmtest/runner.sh server/internal/jobs/hardening/linux.sh
+          -s sh internal/vmtest/runner.sh server/internal/jobs/hardening/linux.sh server/internal/jobs/logmeasure/measure_logs.sh
       - name: shellcheck setup.sh and its mail options
         run: shellcheck -x deploy/scripts/setup.sh deploy/scripts/setup-mail.sh deploy/scripts/setup-mail_test.sh
       # Workflow files are code too: actionlint (with shellcheck) catches
@@ -86,7 +86,53 @@ jobs:
       # The software and hardening scripts' functions, and the ownership
       # reader's (ADR-0054), as the runner's administrator.
       - name: Windows software and hardening scripts
-        run: go test -count=1 -v -run 'OnWindows' ./server/internal/jobs/ ./internal/winpolicy/
+        run: go test -count=1 -v -run 'OnWindows' ./server/internal/jobs/ ./server/internal/jobs/logmeasure/ ./internal/winpolicy/
+      # ADR-0073: defender.status's pinned script runs in Windows PowerShell on
+      # stdin params, and its output is decoded by the catalogue's schema.
+      # The runner's Defender may be in any state: the test logs what it says
+      # (-v) and accepts module_missing, so the job summary records it.
+      - name: Windows module scripts (defender.status, hostile values)
+        run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/...
+      # ADR-0083, slice 1: the Group Policy report parser on sample Get-GPOReport XML (no domain is needed), and every
+      # Group Policy script run in Windows PowerShell on empty parameters, which must answer with a typed refusal.
+      - name: Group Policy module (report parser, scripts)
+        run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/grouppolicy/
+      # ADR-0073, slice 9: the AST check over every catalogue script (no
+      # Invoke-Expression, parameters only from standard input, no string or
+      # filter built from a value, -AsPlainText only in the pinned helper),
+      # then its self-test over the good and bad fixtures. The hostile-value
+      # test above sends quotes, $(), backticks, newlines and Unicode through
+      # the real parameter path and fails if any is evaluated.
+      - name: Windows module scripts (AST check)
+        shell: pwsh
+        run: ./scripts/ci/check-winmod-ast.ps1
+      # ADR-0083: the command-parameter check. The Group Policy tools (GPMC) and the Active Directory module (RSAT) are
+      # installed so their commands have metadata; the DNS, DHCP and certificate tools are tried too, and a command whose
+      # module is missing is listed as not checked. No domain is needed.
+      - name: Install the Group Policy and Active Directory tools
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $r = Install-WindowsFeature -Name GPMC, RSAT-AD-PowerShell
+          $r | Format-List Success, RestartNeeded, ExitCode, FeatureResult | Out-String | Write-Host
+          if (-not $r.Success) { throw 'GPMC or RSAT-AD-PowerShell did not install' }
+          foreach ($f in 'RSAT-DNS-Server', 'RSAT-DHCP', 'RSAT-ADCS-Mgmt', 'Windows-Server-Backup') {
+            $x = Install-WindowsFeature -Name $f
+            Write-Host "$f : success=$($x.Success)"
+          }
+      - name: Windows module scripts (command parameters, Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory
+      - name: Windows module scripts (command parameters, PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory
+      # The Group Policy scripts' shared helpers on sample data, in Windows PowerShell 5.1 and in 7 (no domain).
+      - name: Group Policy helpers on sample data (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/test-gpo-helpers.ps1
+      - name: Group Policy helpers on sample data (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/test-gpo-helpers.ps1
       # ADR-0065: the disk reader on the runner's disks, through the same
       # IOCTLs the agent sends. They are Azure virtual disks: NVMe ones,
       # which the NVMe path reads, or, on some runners, Hyper-V's virtual
@@ -119,6 +165,11 @@ jobs:
           EASYRMM_TEST_AGENT_BEFORE: ${{ runner.temp }}\easyrmm-agent-before.exe
           EASYRMM_TEST_AGENT_AFTER: ${{ runner.temp }}\easyrmm-agent-after.exe
         run: go test -count=1 -v -run '^(TestStandardUserPlantsState|TestUpdateFromBeforeTheStateCheck|TestRepairInstallOnWindows)$' ./agent/cmd/easyrmm-agent/
+      # ADR-0056: the enrollment file is read only where the owner, the access
+      # list and every folder above it are the administration's. Elevated, as
+      # the runner is: the tests make files owned by another account.
+      - name: Enrollment file checks (access lists, links, held open)
+        run: go test -count=1 -v -run 'OpenPrivate' ./agent/host/
       - name: Build the Windows agents
         run: |
           go build -trimpath -o easyrmm-agent-windows-amd64.exe ./agent/cmd/easyrmm-agent
@@ -276,6 +327,22 @@ jobs:
             -Arguments '-test.v', '-test.count=1', '-test.run=AsSystem', "-test.coverprofile=$env:RUNNER_TEMP\jobs-cover.txt" -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\jobs" `
             -Environment 'EASYRMM_TEST_SYSTEM=1'
           exit $LASTEXITCODE
+      # ADR-0081, slice 4: BitLocker's WMI as the agent calls it, as LocalSystem,
+      # on a 64 MiB file-backed virtual disk made for the test: recovery-password
+      # protectors are added, read and removed (a rotation's steps), the
+      # computer's preconditions are read. Nothing is encrypted and the system
+      # drive is never touched; there is no TPM here, so the TPM protector and
+      # encryption are not exercised. The tests skip, and say so, on an image
+      # whose edition has no BitLocker WMI class.
+      - name: BitLocker's WMI on a virtual disk, as LocalSystem
+        run: |
+          go test -c -o "$env:RUNNER_TEMP\escrow.test.exe" ./agent/escrow
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\escrow.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.run=TestWindows' -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\escrow" `
+            -Environment 'EASYRMM_TEST_BITLOCKER=1'
+          exit $LASTEXITCODE
       # The Windows half of agent/powershell runs only here, as LocalSystem,
       # so its floor is kept here rather than in check-coverage.sh: the
       # statements of powershell_windows.go that either test binary ran.
@@ -305,6 +372,175 @@ jobs:
           # Worded so that setup-go's problem matcher, which reads "<file>.go: <text>" as an error, does not.
           Write-Output "Run as LocalSystem: $percent% of the $total statements of agent/powershell/powershell_windows.go (floor $floor%)"
           if ($percent -lt $floor) { throw "Below the floor of $floor%." }
+
+  # ADR-0067: the registry editor's builtin on a real Windows, as LocalSystem,
+  # on x64 and ARM64. The test binaries of agent/registry and agent/jobs run
+  # through a scheduled task with EASYRMM_TEST_SYSTEM set; the tests make keys
+  # under a random name below HKLM\SOFTWARE (links, copies of a test hive saved
+  # and loaded under other names, 100,000 subkeys) and remove them. The agent
+  # program is built here too, so that a job runs "easyrmm-agent.exe builtin
+  # registry" as it does on a computer.
+  windows-registry:
+    name: Registry editor as LocalSystem (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: powershell
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the tests and the agent
+        run: |
+          go test -c -o "$env:RUNNER_TEMP\registry.test.exe" ./agent/registry
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -o "$env:RUNNER_TEMP\jobs.test.exe" ./agent/jobs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags "-X main.Version=0.0.0-registry-test" -o "$env:RUNNER_TEMP\easyrmm-agent.exe" ./agent/cmd/easyrmm-agent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: The builtin's reads, as LocalSystem
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\registry.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.timeout=35m', '-test.run=AsSystem' -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\registry" `
+            -Environment 'EASYRMM_TEST_SYSTEM=1' -TimeoutMinutes 38
+          exit $LASTEXITCODE
+      - name: A job runs the agent's builtin, as LocalSystem
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\jobs.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.run=RegistryBuiltinAsSystem' -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\jobs" `
+            -Environment 'EASYRMM_TEST_SYSTEM=1', "EASYRMM_TEST_AGENT_EXE=$env:RUNNER_TEMP\easyrmm-agent.exe"
+          exit $LASTEXITCODE
+
+  # ADR-0068: the event viewer's builtin on a real Windows, as LocalSystem, on
+  # x64 and ARM64. The test binaries of agent/winevent and agent/jobs run
+  # through a scheduled task with EASYRMM_TEST_SYSTEM set; the tests write
+  # events into the Application log under a source of their own, read the
+  # channel list, the Security log (allowed and refused), a provider's metadata
+  # and cancel a search of a large log. The agent program is built here too, so
+  # that a job runs "easyrmm-agent.exe builtin eventlog" as it does on a
+  # computer, with a pipe on its input.
+  windows-eventlog:
+    name: Event viewer as LocalSystem (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: powershell
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the tests and the agent
+        run: |
+          go test -c -o "$env:RUNNER_TEMP\winevent.test.exe" ./agent/winevent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -o "$env:RUNNER_TEMP\jobs.test.exe" ./agent/jobs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags "-X main.Version=0.0.0-eventlog-test" -o "$env:RUNNER_TEMP\easyrmm-agent.exe" ./agent/cmd/easyrmm-agent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: The builtin's reads, as LocalSystem
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\winevent.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.timeout=20m', '-test.run=AsSystem' -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\winevent" `
+            -Environment 'EASYRMM_TEST_SYSTEM=1' -TimeoutMinutes 22
+          exit $LASTEXITCODE
+      - name: A job runs the agent's builtin and cancels it through its input, as LocalSystem
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\jobs.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.run=EventlogBuiltinAsSystem' -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\jobs" `
+            -Environment 'EASYRMM_TEST_SYSTEM=1', "EASYRMM_TEST_AGENT_EXE=$env:RUNNER_TEMP\easyrmm-agent.exe"
+          exit $LASTEXITCODE
+
+  # ADR-0070: the agent's Microsoft Defender exclusions on a real Windows
+  # with Defender running, not mocked. Step 0 runs the install script a
+  # server hands out against a stand-in and proves its order and its
+  # clean-up; the rest runs as LocalSystem, as the agent does: exclusions of
+  # all four kinds added and removed (a path added by hand survives), a
+  # folder Users may write never excluded, DisableLocalAdminMerge reported,
+  # not_applicable where Defender is not active, the installed-file hashes,
+  # and the AMSI probe, whose result is logged for the ADR and which fails if
+  # AMSI is not what it was. Real-time protection is on where the image
+  # allows it; where it does not, the tests that need it skip and say why.
+  # Not here, for want of a MeshAgent and the EasyPatch agent's slice: the
+  # moved work of the winget and agent-update runs, MeshAgent's update, and
+  # the .NET extraction folders (steps 5, 7 and 8; the EasyPatch side is
+  # slice B). They are untested until run on real devices.
+  windows-defender:
+    name: Defender exclusions on Windows (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Defender as the image leaves it
+        run: |
+          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected | Format-List | Out-String | Write-Output
+          Get-MpPreference | Select-Object DisableLocalAdminMerge, EnableControlledFolderAccess | Format-List | Out-String | Write-Output
+      - name: Build the agent, the install script and the tests
+        run: |
+          go build -o "$env:RUNNER_TEMP\easyrmm-agent.exe" ./agent/cmd/easyrmm-agent
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:EASYRMM_WRITE_INSTALL_PS1 = "$env:RUNNER_TEMP\install.ps1"
+          go test -count=1 -run TestWriteInstallScriptForCI ./server/internal/httpapi/agentapi/
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -c -o "$env:RUNNER_TEMP\defender.test.exe" ./agent/defender
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Step 0, the install script's order and its clean-up
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/defender-install-order.ps1 -Script "$env:RUNNER_TEMP\install.ps1" -Agent "$env:RUNNER_TEMP\easyrmm-agent.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Steps 1 to 4, 6, 8a and 9, as LocalSystem
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          ./scripts/ci/run-as-system.ps1 -Program "$env:RUNNER_TEMP\defender.test.exe" `
+            -Arguments '-test.v', '-test.count=1', '-test.run=AsSystem', '-test.timeout=30m' `
+            -WorkingDirectory "$env:GITHUB_WORKSPACE\agent\defender" -Environment 'EASYRMM_TEST_SYSTEM=1' -TimeoutMinutes 35
+          exit $LASTEXITCODE
+      - name: Defender is as the image left it
+        if: always()
+        run: |
+          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled | Format-List | Out-String | Write-Output
+          $left = (Get-MpPreference).ExclusionPath | Where-Object { $_ -like '*EasyRMM*' }
+          if ($left) { throw "Exclusions were left behind: $left" }
 
   build:
     name: Build server
@@ -350,6 +586,25 @@ jobs:
         if: matrix.runner == 'windows-2025'
         shell: pwsh
         run: ./scripts/ci/check-powershell.ps1
+      # Windows PowerShell 5.1, which runs on every matrix runner (this
+      # job's shell), must parse the scripts the agent runs: the hardening
+      # script, the ownership reader and the software script. The hardening
+      # script's apply and undo logic also runs here on a registry that is a
+      # hashtable (TestWindowsApplyUndoFlowOnWindows); the AsSystem tests
+      # below run it for real, with TestWindowsHardeningApplyUndoAsSystem.
+      - name: Windows PowerShell 5.1 parses the scripts
+        run: |
+          $bad = 0
+          foreach ($f in (Get-ChildItem -Recurse -Filter '*.ps1' -Path server/internal/jobs, internal/winpolicy)) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            foreach ($x in $e) { Write-Host "$($f.FullName):$($x.Extent.StartLineNumber): $($x.Message)"; $bad++ }
+          }
+          Write-Host "PowerShell $($PSVersionTable.PSVersion): $bad parse error(s)"
+          if ($PSVersionTable.PSVersion.Major -ne 5) { Write-Error 'This step is to run Windows PowerShell 5.1.'; exit 1 }
+          exit $bad
+      - name: Apply and undo logic of the hardening script on PowerShell 5.1
+        run: go test -count=1 -v -run 'TestWindowsApplyUndoFlowOnWindows' ./server/internal/jobs/
       - name: Build the tests
         run: |
           go test -c -o "$env:RUNNER_TEMP\winpolicy.test.exe" ./internal/winpolicy

@@ -422,7 +422,7 @@ func TestValidation(t *testing.T) {
 		return func() error { _, err := f.svc.Update(f.ctx, f.admin, in); return err }
 	}
 	wantFields(t, up(Input{}), "transport", "host", "port")
-	wantFields(t, up(Input{Transport: "relp", Host: "https://siem", Port: 70000, Facility: 3, StartFrom: "later"}),
+	wantFields(t, up(Input{Transport: "bogus", Host: "https://siem", Port: 70000, Facility: 3, StartFrom: "later"}),
 		"transport", "host", "port", "facility", "startFrom")
 	wantFields(t, up(Input{Transport: UDP, Host: "siem", Port: 514, CACert: pki.caPEM, ClientCert: cert}), "caCert", "clientCert")
 	wantFields(t, up(Input{Transport: TLS, Host: "siem", Port: 6514, CACert: "nope"}), "caCert")

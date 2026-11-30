@@ -28,8 +28,11 @@ func TestFacts(t *testing.T) {
 	if f.Hostname == "" || f.AgentVersion != "1.2.3" || f.Arch != runtime.GOARCH || f.OS == "" {
 		t.Errorf("facts = %+v", f)
 	}
-	if runtime.GOOS == "linux" && f.Platform != "linux" {
-		t.Errorf("platform = %s", f.Platform)
+	if runtime.GOOS == "linux" && (f.Platform != "linux" || f.Role != "server") {
+		t.Errorf("platform = %s, role = %s", f.Platform, f.Role)
+	}
+	if runtime.GOOS == "darwin" && f.Role != "workstation" {
+		t.Errorf("role = %s", f.Role)
 	}
 	p := Paths{Root: "/x", OS: "linux"}
 	is := func(got, want string) bool { return got == filepath.FromSlash(want) }
@@ -138,7 +141,7 @@ func TestUnitContent(t *testing.T) {
 		t.Skip("systemd units name Linux paths")
 	}
 	agent := UnitContent(Paths{Root: "/", OS: "linux"}.AgentService())
-	want := "[Unit]\nDescription=EasyRMM agent\nDocumentation=https://github.com/paulmataruso/easyrmm\nAfter=network-online.target\nWants=network-online.target\n\n" +
+	want := "[Unit]\nDescription=EasyRMM agent\nDocumentation=https://github.com/paulmataruso/easyrmm\nAfter=network-online.target time-sync.target\nWants=network-online.target\n\n" +
 		"[Service]\nType=simple\nExecStart=/usr/local/bin/easyrmm-agent run\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n"
 	if agent != want {
 		t.Errorf("agent unit:\n%s", agent)

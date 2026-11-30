@@ -107,6 +107,14 @@ plans are [the feature plan](docs/architecture/feature-plan.md) and
    * **Keeping it:** with the user's agreement, the technician can install the
      agents permanently. The device then stays in Quick Assist or is moved to any
      organization, site or group.
+   * **Ending a session:** when the user ends a session it leaves the Requests
+     and Active lists at once. The program tells the server before it cleans
+     up, and the console is told without waiting for its next refresh.
+   * **A quicker start:** measure each step from the user's Allow to a remote
+     session the technician can use, and shorten the slow ones.
+   * **A second remote engine:** research a quicker alternative to MeshAgent
+     for Quick Assist only, chosen in the console. MeshAgent stays, as the
+     default and for every installed device.
 5. **The agent's live channel** (WebSockets)
    ([ADR-0059](docs/architecture/adr/0059-the-agents-websocket-channel.md),
    [ADR-0009](docs/architecture/adr/0009-agent-protocol.md)): jobs and

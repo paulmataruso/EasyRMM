@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -325,13 +327,33 @@ type spec struct {
 	scriptID  *uuid.UUID
 	software  *Software
 	hardening *Hardening
-	name      string
-	shell     string
+	// maintenance is a maintenance job's action (feature 11, slice 3).
+	maintenance *Maintenance
+	// native is the payload of a kind another package owns (native.go).
+	native json.RawMessage
+	name   string
+	shell  string
 	// pwshFallback is the script's setting, for a pwsh job.
 	pwshFallback bool
 	body         string
 	args         []string
-	timeout      int
+	// params is a JSON object for the script's standard input (ADR-0073),
+	// without secrets; the job requires agentproto.CapJobParams, and the
+	// audit gets its hash, never its content.
+	params  json.RawMessage
+	timeout int
+	// winmod is a winmod job's record (ADR-0073); such a job is hidden from
+	// the Jobs list and expires after ttl, not after the wait in hours.
+	winmod json.RawMessage
+	ttl    time.Duration
+	// executor, builtin, lane and input are a structured job's (ADR-0067):
+	// a builtin of the agent run with the input, kept in job_inputs. The
+	// job requires what its kind's table entry says instead of a shell's.
+	executor, builtin, lane string
+	input                   json.RawMessage
+	// inserted runs in the job's transaction after its runs are written:
+	// a winmod job seals its secrets there.
+	inserted func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, expires time.Time) error
 	// auditAction and details describe each run in the audit log, with the
 	// device, job, script hash and timeout added.
 	auditAction string
@@ -349,16 +371,66 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if len(sp.params) > 0 {
+			// A job with params goes only to an agent that lists
+			// CapJobParams: one from before them would refuse it.
+			var unable []string
+			for _, t := range targets {
+				if !slices.Contains(t.accepts, agentproto.CapJobParams) {
+					unable = append(unable, t.name)
+				}
+			}
+			if len(unable) > 0 {
+				return apperr.Invalid("deviceIds", "The agents of "+names(unable)+" are too old to take parameters; update them.")
+			}
+		}
 		now := s.now()
 		expires := now.Add(time.Duration(wait) * time.Hour)
+		if sp.ttl > 0 {
+			expires = now.Add(sp.ttl)
+		}
 		sum := sha256.Sum256([]byte(sp.body))
+		requires := agentproto.ShellRequires(sp.shell)
+		if isStructured(sp.kind) {
+			requires = Kinds[sp.kind].needs()
+		}
+		var params, paramsSum []byte
+		if len(sp.params) > 0 {
+			if params, err = agentproto.CanonicalParams(sp.params); err != nil {
+				return apperr.Invalid("params", "The parameters must be a JSON object of at most 16 KiB.")
+			}
+			h := sha256.Sum256(params)
+			paramsSum = h[:]
+			requires = append(slices.Clone(requires), agentproto.CapJobParams)
+		}
+		// The signed job's real bytes are bounded when it is created, for
+		// every kind (ADR-0067): what the claim will sign, at its longest.
+		signed, err := s.signedSize(sp, params, now, expires)
+		if err != nil {
+			return err
+		}
+		if signed > agentproto.MaxSignedJob {
+			return apperr.Invalid("input", "The job is too large to send to a device once it is signed and encoded.")
+		}
+		executor := sp.executor
+		if executor == "" {
+			executor = ExecScript
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, script_id, script_name, shell, body, body_sha256, args, timeout_seconds,
-				expires_at, created_by, created_by_label, created_at, kind, software, hardening, pwsh_fallback, requires)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+				expires_at, created_by, created_by_label, created_at, kind, software, hardening, pwsh_fallback, requires,
+				params, params_sha256, winmod, hidden, executor, builtin, lane, signed_bytes, maintenance, native)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
 			jobID, sp.scriptID, sp.name, sp.shell, sp.body, sum[:], sp.args, sp.timeout, expires, nullUUID(c.Actor.ID),
 			truncateRunes(c.Actor.Label, 320), now, sp.kind, sp.software, sp.hardening, sp.pwshFallback,
-			agentproto.ShellRequires(sp.shell)); err != nil {
+			requires, params, paramsSum, nullJSON(sp.winmod), !Kinds[sp.kind].Listed,
+			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance, sp.native); err != nil {
 			return err
+		}
+		if len(sp.input) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO job_inputs (job_id, input, input_bytes) VALUES ($1, $2, $3)`,
+				jobID, []byte(sp.input), len(sp.input)); err != nil {
+				return err
+			}
 		}
 		for _, t := range targets {
 			var runID uuid.UUID
@@ -369,8 +441,16 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 			details := map[string]any{
 				"device": t.name, "jobId": jobID.String(), "sha256": hex.EncodeToString(sum[:]), "timeoutSeconds": sp.timeout,
 			}
+			if paramsSum != nil {
+				details["paramsSha256"] = hex.EncodeToString(paramsSum)
+			}
 			for k, v := range sp.details {
 				details[k] = v
+			}
+			if sp.auditAction == "" {
+				// A next page of an event query is covered by its first page's
+				// record (ADR-0068, Audit).
+				continue
 			}
 			if err := s.audit.Write(ctx, tx, audit.Event{
 				Actor: c.Actor, Action: sp.auditAction, Outcome: audit.Success,
@@ -380,13 +460,56 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 				return err
 			}
 		}
+		if sp.inserted != nil {
+			if err := sp.inserted(ctx, tx, jobID, expires); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.hub.notify(ids...)
-	return s.GetJob(ctx, c, jobID)
+	return s.getJob(ctx, c, jobID, !Kinds[sp.kind].Listed)
+}
+
+// nullText is NULL for an empty string.
+func nullText(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// signedSize is the size of the signed job a claim of this job will build,
+// with the run's own fields at their longest: the payload as SignJob
+// base64-encodes it, its signature and the framing around them.
+func (s *Service) signedSize(sp *spec, params []byte, now, expires time.Time) (int, error) {
+	id := uuid.Max.String()
+	p := agentproto.JobPayload{
+		V: agentproto.JobPayloadVersion, RunID: id, JobID: id, DeviceID: id, Shell: sp.shell, Script: sp.body, Args: sp.args,
+		TimeoutSeconds: sp.timeout, IssuedAt: now.UTC(), ExpiresAt: expires.UTC(), PwshFallback: sp.pwshFallback,
+		Params: params, Input: sp.input,
+	}
+	if sp.executor == ExecBuiltin {
+		p.Executor, p.Builtin, p.Lane = sp.executor, sp.builtin, sp.lane
+	}
+	// Only the size matters here: the real signature is made at delivery, with
+	// the key the device trusts (ADR-0057).
+	signed, err := agentproto.SignJob(s.keys.Newest().Private, p)
+	if err != nil {
+		return 0, apperr.Invalid("params", "The job's parameters cannot be signed.")
+	}
+	return len(signed.Payload) + len(signed.Signature) + 64, nil
+}
+
+// nullJSON is NULL for an empty document.
+func nullJSON(b json.RawMessage) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return []byte(b)
 }
 
 // rule is who may start a job on which devices.
@@ -401,6 +524,9 @@ type rule struct {
 	// (agentproto.ShellRequires); what names the jobs that need them.
 	requires []string
 	what     string // "PowerShell 7 scripts"
+	// cannot, when set, is what an agent that lacks a capability "cannot do",
+	// in place of "run " + what: "open the registry editor".
+	cannot string
 }
 
 // targets resolves and checks the devices of a new job.
@@ -423,6 +549,9 @@ func (s *Service) targets(ctx context.Context, tx pgx.Tx, c access.Caller, ids [
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := quickassist.GuardTx(ctx, tx, c, ids...); err != nil {
 		return nil, err
 	}
 	if missing := len(ids) - len(found); missing > 0 {
@@ -460,15 +589,23 @@ func (s *Service) targets(ctx context.Context, tx pgx.Tx, c access.Caller, ids [
 		os := platformName(r.platforms)
 		return nil, apperr.Invalid("deviceIds", r.runsOn+" "+os+"; "+names(wrongOS)+" "+pick(len(wrongOS), "is", "are")+" not "+article(os)+" "+os+" device.")
 	case len(unable) == 1:
-		return nil, apperr.Invalid("deviceIds", unable[0]+"'s agent cannot run "+r.what+"; update the agent.")
+		return nil, apperr.Invalid("deviceIds", unable[0]+"'s agent cannot "+r.cannotDo()+"; update the agent.")
 	case len(unable) > 0:
-		return nil, apperr.Invalid("deviceIds", "The agents of "+names(unable)+" cannot run "+r.what+"; update them.")
+		return nil, apperr.Invalid("deviceIds", "The agents of "+names(unable)+" cannot "+r.cannotDo()+"; update them.")
 	case len(unreported) == 1:
 		return nil, apperr.Invalid("deviceIds", unreported[0]+"'s agent has not yet said whether it can run "+r.what+"; try again in a minute, and update the agent if it still has not.")
 	case len(unreported) > 0:
 		return nil, apperr.Invalid("deviceIds", "The agents of "+names(unreported)+" have not yet said whether they can run "+r.what+"; try again in a minute, and update them if they still have not.")
 	}
 	return found, nil
+}
+
+// cannotDo is what an agent without the rule's capabilities cannot do.
+func (r rule) cannotDo() string {
+	if r.cannot != "" {
+		return r.cannot
+	}
+	return "run " + r.what
 }
 
 // containsAll reports whether list holds every one of want.
@@ -576,9 +713,9 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software or hardening.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
 	if !c.CanAnywhere(rbac.PermJobView) {
 		return []*Job{}, nil
@@ -598,12 +735,13 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 			  AND ($3 = '' OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running')) = ($3 = 'open'))
 			  AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.organization_id = $5))
 			  AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.site_id = $6))
-			  AND ($7 = '' OR j.kind = $7)
+			  AND ($7 = '' OR j.kind = $7 OR ($7 = 'registry' AND j.kind IN ('registry_query', 'registry_change')) OR ($7 = 'eventlog' AND j.kind = 'eventlog_query'))
 			  AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r JOIN devices rd ON rd.id = r.device_id
 			        WHERE r.job_id = j.id AND rd.device_group_id = $8))
+			  AND (NOT j.hidden OR $9)
 			ORDER BY j.created_at DESC, j.id LIMIT $4`,
 			nullUUID(q.DeviceID), nullUUID(q.ScriptID), q.Status, MaxList, nullUUID(q.OrganizationID), nullUUID(q.SiteID), q.Kind,
-			nullUUID(q.GroupID))
+			nullUUID(q.GroupID), (q.Kind == KindWinmod || q.Kind == KindFilterRegistry || q.Kind == KindFilterEventlog || isStructured(q.Kind)) && c.CanAnywhere(rbac.PermJobViewSensitive))
 		if err != nil {
 			return err
 		}
@@ -659,12 +797,17 @@ func canCancelAny(c access.Caller, pairs []string) bool {
 
 // GetJob returns a job with its script and the runs the caller can see.
 func (s *Service) GetJob(ctx context.Context, c access.Caller, id uuid.UUID) (*Job, error) {
+	return s.getJob(ctx, c, id, c.CanAnywhere(rbac.PermJobViewSensitive))
+}
+
+// getJob is GetJob; a hidden job (winmod) is found only when showHidden.
+func (s *Service) getJob(ctx context.Context, c access.Caller, id uuid.UUID, showHidden bool) (*Job, error) {
 	var j *Job
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var body string
 		var err error
 		detail := &JobDetail{}
-		j, err = scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+`, j.body, j.arg_count FROM jobs j WHERE j.id = $1`, id), &body, &detail.ArgCount)
+		j, err = scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+`, j.body, j.arg_count FROM jobs j WHERE j.id = $1 AND (NOT j.hidden OR $2)`, id, showHidden), &body, &detail.ArgCount)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
 		}
@@ -732,13 +875,13 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software or hardening.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+runColumns+runFrom+` WHERE ($1::uuid IS NULL OR r.device_id = $1) AND ($3 = '' OR j.kind = $3)
+		rows, err := tx.Query(ctx, `SELECT `+runColumns+runFrom+` WHERE ($1::uuid IS NULL OR r.device_id = $1) AND ($3 = '' OR j.kind = $3) AND NOT j.hidden
 			  AND ($4::uuid IS NULL OR r.device_id IN (SELECT gd.id FROM devices gd WHERE gd.device_group_id = $4))
 			ORDER BY r.created_at DESC, r.id LIMIT $2`,
 			nullUUID(q.DeviceID), MaxList, q.Kind, nullUUID(q.GroupID))
@@ -787,7 +930,7 @@ func (s *Service) GetRun(ctx context.Context, c access.Caller, id uuid.UUID) (*R
 		return nil, err
 	}
 	at := rbac.Site(r.OrganizationID, r.SiteID)
-	if !c.Can(rbac.PermJobView, at) {
+	if !c.Can(rbac.PermJobView, at) || (r.Job.Kind == KindWinmod && !c.Can(rbac.PermJobViewSensitive, at)) {
 		return nil, apperr.NotFound()
 	}
 	s.decorateRun(c, r)

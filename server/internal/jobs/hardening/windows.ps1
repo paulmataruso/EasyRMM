@@ -1,21 +1,33 @@
 # EasyRMM hardening for Windows computers and servers (ADR-0054), run by the
 # EasyRMM agent as LocalSystem with Windows PowerShell 5.1. This release has
-# one mode, check: for each chosen module it reports whether the module's
+# four modes. check: for each chosen module it reports whether the module's
 # settings are in effect, who else owns each (Group Policy, Tamper
 # Protection, another antivirus or firewall) or why that cannot be told (an
 # MDM, OSConfig and the others of internal/winpolicy, whose reader this
 # script includes), and what apply would change on this computer. It
-# changes nothing (see "What check writes").
+# changes nothing (see "What check writes"). apply and undo (ADR-0054, W2)
+# write and put back the registry settings, keeping each value's earlier
+# state in the manifest; confirm ends the connectivity guard (see "Apply,
+# undo and the guard").
 #
 # Arguments, which are never part of this script's text. The EasyRMM server
 # accepts only the names and forms below, and this script checks them again:
-#   check <modules> [option ...]
+#   check|apply|undo <modules> [option ...]
+#   check|apply|undo --settings ID,ID [option ...]
+#   confirm
+#   --settings             setting ids from windows-settings.json instead of
+#                          modules (ADR-0078): only those settings are read,
+#                          changed or put back
+#   guard-minutes=N        apply only: after a change, a task on the computer
+#                          undoes it in N minutes (1 to 60) unless confirm
+#                          ends it first; rolled-back marks that undo
 #   <modules>              all, or a comma-separated list of accounts,
 #                          firewall, defender, asr, smb, smb-signing, ntlm,
 #                          wdigest, lsa-protection, name-resolution,
 #                          powershell, rdp, uac, autoplay, anonymous, winrm,
 #                          printing, features, tls, audit, device-guard,
-#                          bitlocker and laps
+#                          bitlocker, laps, session, removable, mobile-code,
+#                          rights, time, app-control, office and dc
 #   allow-tcp=LIST         ports or ranges (8080,9000-9100) the firewall would
 #   allow-udp=LIST         allow besides those in use
 #   asr-block=LIST         attack surface reduction rules (GUIDs) to block
@@ -42,7 +54,19 @@
 # back to the protected one, or move a file that fails the folder check
 # aside within the folder.
 #
-# The record, which apply and undo are to write (W2) and check reads:
+# Apply, undo and the guard. Apply writes only registry settings in this
+# release (the other kinds are reported as skipped, with why). Before a
+# module changes it writes its intent and each value's earlier state to
+# the manifest, writes each value, reads it back and puts it back when it
+# is not as intended; undo puts back each value that is still as apply
+# left it and leaves, and reports, any other. When apply changed something
+# and guard-minutes was given, a scheduled task (SYSTEM, from the script's
+# copy in the Hardening folder) undoes exactly those settings when its
+# time comes. The server queues a confirm job after each such apply; the
+# job can only run where the agent is reachable, and removes the task. An
+# agent that is cut off therefore loses the change by itself.
+#
+# The record, which apply and undo write and check reads:
 #   %ProgramData%\EasyRMM\Hardening\               SYSTEM and Administrators
 #   %ProgramData%\EasyRMM\Hardening\manifest.json  {"formatVersion":1,...}
 #   %ProgramData%\EasyRMM\Hardening\easyrmm-hardening.ps1  the script's copy
@@ -70,7 +94,7 @@ $ErScriptArgs = @($args)
 $ErResultTag = 'EASYRMM-HARDENING-RESULT-V1'
 $ErAllModules = @('accounts', 'firewall', 'defender', 'asr', 'smb', 'smb-signing', 'ntlm', 'wdigest', 'lsa-protection',
     'name-resolution', 'powershell', 'rdp', 'uac', 'autoplay', 'anonymous', 'winrm', 'printing', 'features', 'tls',
-    'audit', 'device-guard', 'bitlocker', 'laps')
+    'audit', 'device-guard', 'bitlocker', 'laps', 'session', 'removable', 'mobile-code', 'rights', 'time', 'app-control', 'office', 'dc')
 # Each option and the module it belongs to; domain-controller belongs to
 # every module.
 $ErOptionModule = @{
@@ -79,18 +103,38 @@ $ErOptionModule = @{
     'cloud-block-high' = 'defender'; 'asr-block' = 'asr'; 'lsa-uefi-lock' = 'lsa-protection'
     'lsa-unaudited' = 'lsa-protection'; 'lockout-exposed' = 'accounts'; 'uac-enable' = 'uac'
     'uac-builtin-admin' = 'uac'; 'deny-user-elevation' = 'uac'; 'winrm-basic-off' = 'winrm'; 'spooler-off' = 'printing'
+    'guard-minutes' = ''; 'rolled-back' = ''
 }
 $ErListOptions = @('allow-tcp', 'allow-udp', 'asr-block')
 
 function Read-ErArguments {
     param([string[]]$Arguments)
-    $r = @{ Mode = ''; Modules = @(); Options = @{}; Error = '' }
+    $r = @{ Mode = ''; Modules = @(); Settings = @(); Options = @{}; Error = '' }
     if ($Arguments.Count -lt 1) { $r.Error = 'no mode given.'; return $r }
     $r.Mode = $Arguments[0]
-    if ($r.Mode -ne 'check') { $r.Error = "unknown mode: $($r.Mode) (this release has check only)."; return $r }
+    if (@('check', 'apply', 'undo', 'confirm') -notcontains $r.Mode) { $r.Error = "unknown mode: $($r.Mode)."; return $r }
+    if ($r.Mode -eq 'confirm') {
+        if ($Arguments.Count -gt 1) { $r.Error = 'confirm takes no arguments.' }
+        return $r
+    }
     if ($Arguments.Count -lt 2) { $r.Error = 'no modules given.'; return $r }
     $chosen = @()
-    if ($Arguments[1] -eq 'all') {
+    $next = 2
+    if ($Arguments[1] -eq '--settings') {
+        # Setting ids, checked against the settings file; the modules are
+        # those the settings belong to.
+        if ($Arguments.Count -lt 3 -or $Arguments[2] -eq '') { $r.Error = 'no setting ids given.'; return $r }
+        $known = @((ConvertFrom-Json $ErSettingsJson).settings)
+        $ids = @()
+        foreach ($id in ($Arguments[2] -split ',')) {
+            $def = @($known | Where-Object { $_.id -eq $id })
+            if ($def.Count -ne 1) { $r.Error = "unknown setting: $id."; return $r }
+            if ($ids -notcontains $id) { $ids += $id; $chosen += [string]$def[0].module }
+        }
+        # The settings file's order, whatever the order given.
+        $r.Settings = @($known | Where-Object { $ids -contains $_.id } | ForEach-Object { [string]$_.id })
+        $next = 3
+    } elseif ($Arguments[1] -eq 'all') {
         $chosen = $ErAllModules
     } else {
         foreach ($m in ($Arguments[1] -split ',')) {
@@ -100,11 +144,19 @@ function Read-ErArguments {
     }
     # The script's own order, whatever the order given.
     $r.Modules = @($ErAllModules | Where-Object { $chosen -contains $_ })
-    for ($i = 2; $i -lt $Arguments.Count; $i++) {
+    for ($i = $next; $i -lt $Arguments.Count; $i++) {
         $name, $value = $Arguments[$i] -split '=', 2
         if (-not $ErOptionModule.ContainsKey($name)) { $r.Error = "unknown option: $name."; return $r }
         $module = $ErOptionModule[$name]
         if ($module -and $r.Modules -notcontains $module) { $r.Error = "option $name needs module $module."; return $r }
+        if ($name -eq 'guard-minutes') {
+            if ($r.Mode -ne 'apply') { $r.Error = 'guard-minutes is for apply.'; return $r }
+            if ($value -notmatch '^[1-9][0-9]?$' -or [int]$value -gt 60) { $r.Error = 'guard-minutes is a number of minutes from 1 to 60.'; return $r }
+            $r.Options[$name] = [int]$value
+            continue
+        }
+        if ($name -eq 'rolled-back' -and $r.Mode -ne 'undo') { $r.Error = 'rolled-back is for undo.'; return $r }
+        if ($r.Mode -eq 'undo' -and @('domain-controller', 'rolled-back') -notcontains $name) { $r.Error = 'undo takes no options but domain-controller.'; return $r }
         if ($ErListOptions -contains $name) {
             if ($null -eq $value -or $value -eq '') { $r.Error = "option $name needs a list."; return $r }
             $list = @($value -split ',')
@@ -251,10 +303,16 @@ if ($ErLanguageMode -ne 'FullLanguage') {
     # script cannot read or set what it needs, and must not try to get
     # around the computer's own control.
     if ($ErArgs.Error) { Write-Error "windows.ps1: $($ErArgs.Error)"; exit 2 }
+    if ($ErArgs.Mode -eq 'confirm') {
+        # The guard's end needs only cmdlets.
+        Unregister-ScheduledTask -TaskName 'EasyRMM Hardening Rollback' -TaskPath '\EasyRMM\' -Confirm:$false -ErrorAction SilentlyContinue
+        exit 0
+    }
     $p = Get-ErPlatform
     $mods = @()
     foreach ($m in $ErArgs.Modules) {
         $mods += @{ module = $m; state = 'not_supported'; reason = "PowerShell runs in $ErLanguageMode mode here (App Control or AppLocker), in which this script cannot read what it checks." }
+        if ($ErArgs.Mode -eq 'apply' -or $ErArgs.Mode -eq 'undo') { $mods[-1].outcome = 'refused'; $mods[-1].outcomeReason = $mods[-1].reason }
     }
     $line = @{ version = 1; mode = $ErArgs.Mode; platform = (ConvertTo-ErPlatformJson $p (Get-ErSupport $p) $ErLanguageMode $null); modules = $mods } | ConvertTo-Json -Depth 8 -Compress
     Write-Output "$ErResultTag $line"
@@ -274,7 +332,7 @@ function Say {
 
 if ($ErArgs.Error) {
     [Console]::Error.WriteLine("windows.ps1: $($ErArgs.Error)")
-    [Console]::Error.WriteLine('Usage: windows.ps1 check <all|module,...> [allow-tcp=LIST] [allow-udp=LIST] [asr-block=LIST] [switch ...]')
+    [Console]::Error.WriteLine('Usage: windows.ps1 check|apply|undo <all|module,...|--settings id,...> [allow-tcp=LIST] [allow-udp=LIST] [asr-block=LIST] [guard-minutes=N] [switch ...]; windows.ps1 confirm')
     exit 2
 }
 $ErIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -623,6 +681,7 @@ function Test-ErWant {
         'range' { return [int64]$Value -ge [int64]$d -and [int64]$Value -le [int64]$Def.max }
         'in' { return @($d | ForEach-Object { "$_" }) -contains "$Value" }
         'bits' { return ([int64]$Value -band [int64]$d) -eq [int64]$d }
+        'nonempty' { return "$Value".Trim() -ne '' }
     }
     return $false
 }
@@ -635,6 +694,7 @@ function Get-ErWantText {
         'range' { return "$($Def.data) to $($Def.max)" }
         'in' { return (@($Def.data) -join ' or ') }
         'bits' { return "bits $($Def.data)" }
+        'nonempty' { return 'a text' }
     }
     return ''
 }
@@ -682,6 +742,10 @@ function Get-ErApplies {
     if ($o.notRoles) {
         if ($ErPlatform.Role -eq 'unknown') { return 'unknown' }
         if (@($o.notRoles) -contains $ErPlatform.Role) { return 'not_applicable' }
+    }
+    if ($o.roles) {
+        if ($ErPlatform.Role -eq 'unknown') { return 'unknown' }
+        if (@($o.roles) -notcontains $ErPlatform.Role) { return 'not_applicable' }
     }
     return ''
 }
@@ -949,10 +1013,42 @@ function Test-ErCustomSetting {
         'device-guard-vbs' { return Test-ErDeviceGuard $Def 'vbs' }
         'device-guard-hvci' { return Test-ErDeviceGuard $Def 2 }
         'device-guard-credential-guard' { return Test-ErDeviceGuard $Def 1 }
+        'defender-signature-age' { return Test-ErDefenderAge $Def 'signature' }
+        'defender-last-scan' { return Test-ErDefenderAge $Def 'scan' }
         'bitlocker-protected' { return Test-ErBitLocker $Def 'protected' }
         'bitlocker-preboot-pin' { return Test-ErBitLocker $Def 'pin' }
         'bitlocker-recovery-password' { return Test-ErBitLocker $Def 'recovery' }
         'laps-managed' { return Test-ErLaps $Def }
+        'rights-local-admins' { return Test-ErLocalAdmins $Def }
+        'rights-debug' { return Test-ErUserRight $Def }
+        'rights-take-ownership' { return Test-ErUserRight $Def }
+        'rights-load-driver' { return Test-ErUserRight $Def }
+        'rights-act-as-os' { return Test-ErUserRight $Def }
+        'rights-remote-logon' { return Test-ErUserRight $Def }
+        'rights-security-log' { return Test-ErUserRight $Def }
+        'rights-audit-generate' { return Test-ErUserRight $Def }
+        'time-service-running' { return Test-ErTimeService $Def }
+        'time-synchronized' { return Test-ErTimeSync $Def }
+        'app-control-enforced' { return Test-ErAppControl $Def }
+        'office-internet-macros' { return Test-ErOfficeMacros $Def }
+        'dc-password-length' { return Test-ErDomainPolicy $Def }
+        'dc-password-complexity' { return Test-ErDomainPolicy $Def }
+        'dc-password-history' { return Test-ErDomainPolicy $Def }
+        'dc-lockout-threshold' { return Test-ErDomainPolicy $Def }
+        'dc-lockout-duration' { return Test-ErDomainPolicy $Def }
+        'dc-krbtgt-age' { return Test-ErKrbtgtAge $Def }
+        'dc-domain-admins' { return Test-ErPrivilegedGroup $Def }
+        'dc-enterprise-admins' { return Test-ErPrivilegedGroup $Def }
+        'dc-schema-admins' { return Test-ErPrivilegedGroup $Def }
+        'dc-administrators' { return Test-ErPrivilegedGroup $Def }
+        'dc-stale-accounts' { return Test-ErAccountHygiene $Def 'stale' }
+        'dc-password-never-expires' { return Test-ErAccountHygiene $Def 'never-expires' }
+        'dc-replication' { return Test-ErReplication $Def }
+        'dc-sysvol' { return Test-ErSysvol $Def }
+        'dc-backup' { return Test-ErAdBackup $Def }
+        'dc-time-hierarchy' { return Test-ErTimeHierarchy $Def }
+        'dc-kerberos-types' { return Test-ErKerberosTypes $Def $Module }
+        'dc-kdc-default-types' { return Test-ErKerberosTypes $Def $Module }
         'audit-subcategories' { return Test-ErAuditSubcategories $Def $Module }
         'audit-legacy-overridden' { return Test-ErAuditValue $Def $Module 'legacy-categories-overridden' }
         'audit-command-lines' { return Test-ErAuditValue $Def $Module 'process-command-lines' }
@@ -961,9 +1057,508 @@ function Test-ErCustomSetting {
     throw "no check for $($Def.id)"
 }
 
+# ---------------------------------------------------------------------------
+# ADR-0078, C3: user rights, local administrators, the time source,
+# application control and Office. Each only reads.
+
+# secedit's export of the user rights assignments: each right's holders, as
+# SIDs (or names where Windows has no SID), without their asterisks; $null
+# where secedit failed.
+function Get-ErUserRights {
+    if ($ErCache.ContainsKey('rights')) { return $ErCache.rights }
+    $file = Join-Path $ErWork 'rights.inf'
+    $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/export', '/cfg', $file, '/areas', 'USER_RIGHTS', '/quiet') 120
+    $r = $null
+    if ($run.ExitCode -eq 0 -and (Test-Path -LiteralPath $file)) {
+        $r = @{}
+        foreach ($line in [IO.File]::ReadAllLines($file)) {
+            if ($line -match '^\s*(Se[A-Za-z]+)\s*=\s*(.*?)\s*$') {
+                $r[$Matches[1]] = @($Matches[2].Split(',') | ForEach-Object { $_.Trim().Trim('"').TrimStart('*') } | Where-Object { $_ -ne '' })
+            }
+        }
+        Remove-Item -LiteralPath $file -Force
+    }
+    $ErCache.rights = $r
+    return $r
+}
+
+# One right: in place where everyone who holds it is among the setting's
+# data (SIDs); nobody holding it is in place.
+function Test-ErUserRight {
+    param($Def)
+    $r = Get-ErUserRights
+    if ($null -eq $r) { return New-ErSetting $Def 'unknown' $null '' 'secedit did not export the user rights assignments.' }
+    $names = @{ 'S-1-5-32-544' = 'Administrators'; 'S-1-5-32-555' = 'Remote Desktop Users'; 'S-1-5-19' = 'LOCAL SERVICE'; 'S-1-5-20' = 'NETWORK SERVICE' }
+    $allowed = @($Def.data | ForEach-Object { "$_" })
+    $held = @()
+    if ($r.ContainsKey([string]$Def.key)) { $held = @($r[[string]$Def.key]) }
+    $others = @($held | Where-Object { $allowed -notcontains $_ })
+    $want = $(if ($allowed.Count -eq 0) { 'no one' } else { 'only ' + ((@($allowed | ForEach-Object { if ($names[$_]) { $names[$_] } else { $_ } })) -join ', ') })
+    $shown = $(if ($held.Count -eq 0) { 'no one' } elseif ($others.Count -eq 0) { 'only those' } else { "$($others.Count) other account(s)" })
+    return New-ErSetting $Def $(if ($others.Count -eq 0) { 'in_place' } else { 'not_in_place' }) $shown $want
+}
+
+# The direct members of the local Administrators group, counted; no names
+# leave the computer.
+function Test-ErLocalAdmins {
+    param($Def)
+    $max = [int]$Def.data
+    try {
+        $name = (New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([System.Security.Principal.NTAccount]).Value
+        $name = $name.Substring($name.LastIndexOf('\') + 1)
+        $group = [ADSI]"WinNT://./$name,group"
+        $count = @($group.psbase.Invoke('Members')).Count
+    } catch {
+        return New-ErSetting $Def 'unknown' $null '' "The Administrators group could not be read: $($_.Exception.Message)"
+    }
+    return New-ErSetting $Def $(if ($count -le $max) { 'in_place' } else { 'not_in_place' }) "$count members" "at most $max"
+}
+
+function Test-ErTimeService {
+    param($Def)
+    $svc = Get-ErServiceState 'W32Time'
+    if (-not $svc.Read) { return New-ErSetting $Def 'unknown' $null '' "The Windows Time service could not be read: $($svc.Error)" }
+    if (-not $svc.Installed) { return New-ErSetting $Def 'not_in_place' 'not installed' 'running' }
+    $ok = $svc.Status -eq 'Running' -and $svc.StartType -ne 'Disabled'
+    return New-ErSetting $Def $(if ($ok) { 'in_place' } else { 'not_in_place' }) "$($svc.Status), $($svc.StartType)" 'running'
+}
+
+# The last successful synchronization, from w32tm's status: the one line
+# whose text is a date in the computer's own format, whatever the language
+# of its label.
+function Test-ErTimeSync {
+    param($Def)
+    $max = [int]$Def.data
+    $want = "within $max hours"
+    $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\w32tm.exe') @('/query', '/status') 30
+    if ($run.ExitCode -ne 0) {
+        $svc = Get-ErServiceState 'W32Time'
+        if ($svc.Read -and $svc.Installed -and $svc.Status -ne 'Running') { return New-ErSetting $Def 'not_in_place' 'the Windows Time service is not running' $want }
+        return New-ErSetting $Def 'unknown' $null '' (Limit-ErText "w32tm did not report its status (exit $($run.ExitCode)): $($run.Error) $($run.Output)" 300)
+    }
+    $when = $null
+    foreach ($line in ([string]$run.Output -split "`r?`n")) {
+        $i = $line.IndexOf(':')
+        if ($i -lt 1) { continue }
+        $t = [datetime]::MinValue
+        if ([datetime]::TryParse($line.Substring($i + 1).Trim(), [ref]$t)) { $when = $t; break }
+    }
+    if ($null -eq $when) { return New-ErSetting $Def 'not_in_place' 'no successful synchronization reported' $want }
+    $hours = [int][math]::Floor(([datetime]::Now - $when).TotalHours)
+    return New-ErSetting $Def $(if ($hours -le $max) { 'in_place' } else { 'not_in_place' }) "$([math]::Max($hours, 0)) hours ago" $want
+}
+
+# Application control: App Control for Business (Device Guard's code
+# integrity enforcement status: 1 audit, 2 enforced) or AppLocker's
+# executable rules enforcing, with its service running. Audit mode is not
+# enforcing and says so.
+function Test-ErAppControl {
+    param($Def)
+    $want = 'enforced'
+    $dg = Get-ErDeviceGuard
+    $wdac = $(if ($dg.State) { [int]$dg.State.CodeIntegrityPolicyEnforcementStatus } else { -1 })
+    if ($wdac -eq 2) { return New-ErSetting $Def 'in_place' 'App Control for Business enforced' $want }
+    $mode = Get-ErRegistryValue 'HKLM\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe' 'EnforcementMode'
+    $svc = Get-ErServiceState 'AppIDSvc'
+    $enforced = $mode.Exists -and "$($mode.Data)" -eq '1'
+    if ($enforced -and $svc.Read -and $svc.Installed -and $svc.Status -eq 'Running') { return New-ErSetting $Def 'in_place' 'AppLocker enforced' $want }
+    if ($mode.Error -or ($null -eq $dg.State -and $wdac -lt 0 -and -not $mode.Exists)) {
+        $why = $(if ($mode.Error) { $mode.Error } else { $dg.Error })
+        return New-ErSetting $Def 'unknown' $null '' (Limit-ErText "Application control could not be read: $why" 300)
+    }
+    if ($enforced) { return New-ErSetting $Def 'not_in_place' 'AppLocker rules set, its service is not running' $want }
+    if ($wdac -eq 1 -or ($mode.Exists -and "$($mode.Data)" -eq '0')) {
+        return New-ErSetting $Def 'not_in_place' 'audit mode' $want 'A policy only logs what it would block; it blocks nothing.'
+    }
+    return New-ErSetting $Def 'not_in_place' 'no policy' $want
+}
+
+# Office's block on macros in files from the internet, for each of Word,
+# Excel and PowerPoint that is installed, from the machine policy; a policy
+# set per user is not seen.
+function Test-ErOfficeMacros {
+    param($Def)
+    $apps = @(
+        @{ Exe = 'WINWORD.EXE'; Key = 'word' },
+        @{ Exe = 'EXCEL.EXE'; Key = 'excel' },
+        @{ Exe = 'POWERPNT.EXE'; Key = 'powerpoint' })
+    $installed = 0
+    $open = 0
+    $reads = @()
+    foreach ($a in $apps) {
+        $found = $false
+        foreach ($root in 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths') {
+            $p = Get-ErRegistryValue "$root\$($a.Exe)" ''
+            $reads += $p
+            if ($p.Exists) { $found = $true }
+        }
+        if (-not $found) { continue }
+        $installed++
+        $v = Get-ErRegistryValue "HKLM\SOFTWARE\Policies\Microsoft\Office\16.0\$($a.Key)\security" 'BlockContentExecutionFromInternet'
+        $reads += $v
+        if (-not ($v.Exists -and "$($v.Data)" -eq '1')) { $open++ }
+    }
+    $unread = Get-ErUnread $Def $reads
+    if ($unread) { return $unread }
+    if ($installed -eq 0) { return New-ErSetting $Def 'not_applicable' $null '' }
+    return New-ErSetting $Def $(if ($open -eq 0) { 'in_place' } else { 'not_in_place' }) "$open of $installed applications allow them" 'none allow them' 'Reads the machine policy only; a policy set per user is not seen.'
+}
+
 # Remote Desktop's setting in effect, from its WMI provider; from the
 # listener's registry value where Windows has no such provider or listener.
 # A read that fails otherwise is unknown.
+# ---------------------------------------------------------------------------
+# ADR-0078, C4: domain controller checks. Each one reads, on a domain
+# controller only (its settings carry only.roles), from the controller's own
+# directory through ADSI, which every Windows has: nothing needs the Active
+# Directory module. They report counts, ages and settings, never the name of
+# an account or a group member. None of them changes anything.
+
+# One LDAP search of the controller's own directory. Properties come back in
+# lower case; a SID as its text; a multivalued 'member' as its count
+# (memberMore: the directory paged the list, so there are 1500 or more).
+# Truncated: the search stopped at Limit rows.
+function Invoke-ErSearch {
+    param([string]$BaseDn, [string]$Scope, [string]$Filter, [string[]]$Properties, [int]$Limit = 0)
+    $r = @{ Read = $false; Error = ''; Rows = @(); Truncated = $false }
+    $found = $null
+    try {
+        $entry = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$BaseDn")
+        $s = New-Object System.DirectoryServices.DirectorySearcher($entry, $Filter, $Properties)
+        $s.SearchScope = $Scope
+        $s.PageSize = 500
+        $s.ServerTimeLimit = [TimeSpan]::FromSeconds(60)
+        $found = $s.FindAll()
+        $rows = @()
+        foreach ($hit in $found) {
+            if ($Limit -gt 0 -and $rows.Count -ge $Limit) { $r.Truncated = $true; break }
+            $row = @{}
+            foreach ($p in $Properties) {
+                $v = $hit.Properties[$p]
+                if ($p -eq 'member') {
+                    $row.member = $v.Count
+                    foreach ($n in $hit.Properties.PropertyNames) { if ([string]$n -like 'member;range=*') { $row.member = 1500; $row.memberMore = $true } }
+                } elseif ($v.Count -gt 0) {
+                    $x = $v[0]
+                    if ($x -is [byte[]]) { $x = (New-Object System.Security.Principal.SecurityIdentifier($x, 0)).Value }
+                    $row[$p] = $x
+                }
+            }
+            $rows += $row
+        }
+        $r.Rows = $rows
+        $r.Read = $true
+    } catch {
+        $r.Error = Limit-ErText "The directory could not be searched: $($_.Exception.Message)" 250
+    } finally {
+        if ($null -ne $found) { $found.Dispose() }
+    }
+    return $r
+}
+
+# The naming contexts the controller serves: its domain and the forest root.
+function Get-ErRootDse {
+    $root = New-Object System.DirectoryServices.DirectoryEntry('LDAP://RootDSE')
+    return @{ DomainDn = [string]$root.Properties['defaultNamingContext'].Value; ForestDn = [string]$root.Properties['rootDomainNamingContext'].Value }
+}
+
+# The domain and the forest root as the controller names them, with their
+# SIDs.
+function Get-ErDirectoryContext {
+    if ($ErCache.ContainsKey('directory')) { return $ErCache.directory }
+    $r = @{ Read = $false; Error = ''; DomainDn = ''; ForestDn = ''; DomainSid = ''; ForestSid = '' }
+    try {
+        $root = Get-ErRootDse
+        $r.DomainDn = $root.DomainDn
+        $r.ForestDn = $root.ForestDn
+        if (-not $r.DomainDn -or -not $r.ForestDn) { throw 'the directory did not name its domain' }
+        $d = Invoke-ErSearch $r.DomainDn 'Base' '(objectClass=*)' @('objectsid')
+        $f = Invoke-ErSearch $r.ForestDn 'Base' '(objectClass=*)' @('objectsid')
+        if (-not $d.Read) { throw $d.Error }
+        if (-not $f.Read) { throw $f.Error }
+        $r.DomainSid = [string]$d.Rows[0].objectsid
+        $r.ForestSid = [string]$f.Rows[0].objectsid
+        $r.Read = $true
+    } catch {
+        $r.Error = Limit-ErText "The directory could not be read: $($_.Exception.Message)" 250
+    }
+    $ErCache.directory = $r
+    return $r
+}
+
+# The domain's password and lockout policy, which is what the Default Domain
+# Policy sets; a fine-grained policy for some accounts is not read.
+function Get-ErDomainPolicy {
+    if ($ErCache.ContainsKey('domainPolicy')) { return $ErCache.domainPolicy }
+    $c = Get-ErDirectoryContext
+    if ($c.Read) {
+        $q = Invoke-ErSearch $c.DomainDn 'Base' '(objectClass=*)' @('minpwdlength', 'pwdproperties', 'pwdhistorylength', 'lockoutthreshold', 'lockoutduration')
+    } else {
+        $q = @{ Read = $false; Error = $c.Error; Rows = @() }
+    }
+    $ErCache.domainPolicy = $q
+    return $q
+}
+
+# Windows' domain password and lockout policy against EasyRMM's baseline.
+function Test-ErDomainPolicy {
+    param($Def)
+    $q = Get-ErDomainPolicy
+    if (-not $q.Read -or $q.Rows.Count -eq 0) { return New-ErSetting $Def 'unknown' $null '' $(if ($q.Error) { $q.Error } else { 'The domain policy was not returned.' }) }
+    $p = $q.Rows[0]
+    $note = 'The Default Domain Policy; a fine-grained password policy for some accounts is not read.'
+    switch ([string]$Def.id) {
+        'dc-password-length' {
+            $v = [int64]$p.minpwdlength
+            return New-ErSetting $Def $(if ($v -ge [int64]$Def.data) { 'in_place' } else { 'not_in_place' }) "$v characters" ">= $($Def.data) characters" $note
+        }
+        'dc-password-complexity' {
+            $on = ([int64]$p.pwdproperties -band 1) -eq 1
+            return New-ErSetting $Def $(if ($on) { 'in_place' } else { 'not_in_place' }) $(if ($on) { 'on' } else { 'off' }) 'on' $note
+        }
+        'dc-password-history' {
+            $v = [int64]$p.pwdhistorylength
+            return New-ErSetting $Def $(if ($v -ge [int64]$Def.data) { 'in_place' } else { 'not_in_place' }) "$v passwords" ">= $($Def.data) passwords" $note
+        }
+        'dc-lockout-threshold' {
+            $v = [int64]$p.lockoutthreshold
+            $ok = $v -ge 1 -and $v -le [int64]$Def.data
+            return New-ErSetting $Def $(if ($ok) { 'in_place' } else { 'not_in_place' }) $(if ($v -eq 0) { 'never locks out' } else { "$v failed attempts" }) "1 to $($Def.data) failed attempts" $note
+        }
+        'dc-lockout-duration' {
+            # Stored as a negative count of 100-nanosecond intervals; 0 is
+            # until an administrator unlocks the account.
+            $raw = [int64]$p.lockoutduration
+            if ($raw -eq 0) { return New-ErSetting $Def 'in_place' 'until an administrator unlocks' "at least $($Def.data) minutes" $note }
+            $minutes = [int64][math]::Round([math]::Abs($raw) / 600000000)
+            return New-ErSetting $Def $(if ($minutes -ge [int64]$Def.data) { 'in_place' } else { 'not_in_place' }) "$minutes minutes" "at least $($Def.data) minutes" $note
+        }
+    }
+    throw "no domain policy check for $($Def.id)"
+}
+
+# The age of the krbtgt password, which signs every Kerberos ticket of the
+# domain: from pwdLastSet, in days.
+function Test-ErKrbtgtAge {
+    param($Def)
+    $c = Get-ErDirectoryContext
+    $want = "at most $($Def.data) days"
+    if (-not $c.Read) { return New-ErSetting $Def 'unknown' $null '' $c.Error }
+    $q = Invoke-ErSearch $c.DomainDn 'Subtree' '(&(objectCategory=person)(objectClass=user)(sAMAccountName=krbtgt))' @('pwdlastset')
+    if (-not $q.Read) { return New-ErSetting $Def 'unknown' $null '' $q.Error }
+    if ($q.Rows.Count -eq 0 -or -not $q.Rows[0].pwdlastset -or [int64]$q.Rows[0].pwdlastset -le 0) {
+        return New-ErSetting $Def 'unknown' $null '' 'The directory did not report when the krbtgt password was set.'
+    }
+    $set = [datetime]::FromFileTimeUtc([int64]$q.Rows[0].pwdlastset)
+    $days = [int][math]::Floor(([datetime]::UtcNow - $set).TotalDays)
+    return New-ErSetting $Def $(if ($days -le [int]$Def.data) { 'in_place' } else { 'not_in_place' }) "$([math]::Max($days, 0)) days" $want
+}
+
+# The members of one privileged group, counted: key is domain-admins,
+# enterprise-admins, schema-admins or administrators; data is the most
+# members it should have. Direct members only: a nested group counts as one.
+function Test-ErPrivilegedGroup {
+    param($Def)
+    $c = Get-ErDirectoryContext
+    if (-not $c.Read) { return New-ErSetting $Def 'unknown' $null '' $c.Error }
+    switch ([string]$Def.key) {
+        'domain-admins' { $base = $c.DomainDn; $sid = "$($c.DomainSid)-512" }
+        'enterprise-admins' { $base = $c.ForestDn; $sid = "$($c.ForestSid)-519" }
+        'schema-admins' { $base = $c.ForestDn; $sid = "$($c.ForestSid)-518" }
+        'administrators' { $base = $c.DomainDn; $sid = 'S-1-5-32-544' }
+        default { throw "no privileged group $($Def.key)" }
+    }
+    $max = [int]$Def.data
+    $want = $(if ($max -eq 0) { 'no members' } else { "at most $max members" })
+    $q = Invoke-ErSearch $base 'Subtree' "(objectSid=$sid)" @('member')
+    if (-not $q.Read) { return New-ErSetting $Def 'unknown' $null $want $q.Error }
+    if ($q.Rows.Count -eq 0) { return New-ErSetting $Def 'unknown' $null $want 'The directory did not return the group.' }
+    $n = [int]$q.Rows[0].member
+    $shown = $(if ($q.Rows[0].memberMore) { '1500 or more members' } else { "$n member(s)" })
+    return New-ErSetting $Def $(if ($n -le $max) { 'in_place' } else { 'not_in_place' }) $shown $want 'Direct members only; a nested group counts as one.'
+}
+
+# Enabled user accounts that have not signed in for data days (kind stale),
+# or whose password never expires (kind never-expires): counted, none named.
+# lastLogonTimestamp is replicated every 9 to 14 days, so a limit under 14
+# days would count accounts that did sign in.
+function Test-ErAccountHygiene {
+    param($Def, [string]$Kind)
+    $c = Get-ErDirectoryContext
+    if (-not $c.Read) { return New-ErSetting $Def 'unknown' $null '' $c.Error }
+    $enabled = '(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))'
+    if ($Kind -eq 'stale') {
+        $cut = [datetime]::UtcNow.AddDays(-[int]$Def.data)
+        $filter = $enabled + '(|(lastLogonTimestamp<=' + $cut.ToFileTimeUtc() + ')(&(!(lastLogonTimestamp=*))(whenCreated<=' + $cut.ToString('yyyyMMddHHmmss') + '.0Z))))'
+        $want = "none for $($Def.data) days"
+        $word = 'enabled account(s) with no sign-in'
+    } else {
+        $filter = $enabled + '(userAccountControl:1.2.840.113556.1.4.803:=65536))'
+        $want = 'none'
+        $word = 'enabled account(s) whose password never expires'
+    }
+    $q = Invoke-ErSearch $c.DomainDn 'Subtree' $filter @('distinguishedname') 20000
+    if (-not $q.Read) { return New-ErSetting $Def 'unknown' $null $want $q.Error }
+    $n = $q.Rows.Count
+    $shown = $(if ($q.Truncated) { "20000 or more $word" } else { "$n $word" })
+    return New-ErSetting $Def $(if ($n -eq 0) { 'in_place' } else { 'not_in_place' }) $shown $want
+}
+
+# The controller's replication partners, from the directory's own view.
+function Get-ErReplicationNeighbors {
+    $r = @{ Read = $false; Error = ''; Neighbors = @() }
+    try {
+        $name = [System.Net.Dns]::GetHostEntry([string]$env:COMPUTERNAME).HostName
+        $ctx = New-Object System.DirectoryServices.ActiveDirectory.DirectoryContext('DirectoryServer', $name)
+        $dc = [System.DirectoryServices.ActiveDirectory.DomainController]::GetDomainController($ctx)
+        $list = @()
+        foreach ($n in $dc.GetAllReplicationNeighbors()) {
+            $list += @{ Failures = [int]$n.ConsecutiveFailureCount; LastSuccess = $n.LastSuccessfulSync; Result = [int]$n.LastSyncResult }
+        }
+        $r.Neighbors = $list
+        $r.Read = $true
+    } catch {
+        $r.Error = Limit-ErText "Replication could not be read: $($_.Exception.Message)" 250
+    }
+    return $r
+}
+
+function Test-ErReplication {
+    param($Def)
+    $max = [int]$Def.data
+    $want = "no failures, each partner within $max hours"
+    $n = Get-ErReplicationNeighbors
+    if (-not $n.Read) { return New-ErSetting $Def 'unknown' $null $want $n.Error }
+    if ($n.Neighbors.Count -eq 0) { return New-ErSetting $Def 'not_applicable' 'no replication partners' '' }
+    $failing = @($n.Neighbors | Where-Object { $_.Failures -gt 0 -or $_.Result -ne 0 }).Count
+    $late = @($n.Neighbors | Where-Object { $null -eq $_.LastSuccess -or ([datetime]::UtcNow - ([datetime]$_.LastSuccess).ToUniversalTime()).TotalHours -gt $max }).Count
+    $total = $n.Neighbors.Count
+    if ($failing -gt 0) { return New-ErSetting $Def 'not_in_place' "$failing of $total partner link(s) failing" $want }
+    if ($late -gt 0) { return New-ErSetting $Def 'not_in_place' "$late of $total partner link(s) not synchronized within $max hours" $want }
+    return New-ErSetting $Def 'in_place' "$total partner link(s) succeeding" $want
+}
+
+# SYSVOL and NETLOGON shared, and the service that replicates SYSVOL (DFS
+# Replication, or File Replication on a domain that never moved) running.
+function Get-ErShareNames {
+    $r = @{ Read = $false; Error = ''; Names = @() }
+    try {
+        $r.Names = @(Get-CimInstance -ClassName Win32_Share -ErrorAction Stop -OperationTimeoutSec 30 | ForEach-Object { [string]$_.Name })
+        $r.Read = $true
+    } catch {
+        $r.Error = Limit-ErText "The shares could not be read: $($_.Exception.Message)" 250
+    }
+    return $r
+}
+
+function Test-ErSysvol {
+    param($Def)
+    $want = 'SYSVOL and NETLOGON shared, replication running'
+    $sh = Get-ErShareNames
+    if (-not $sh.Read) { return New-ErSetting $Def 'unknown' $null $want $sh.Error }
+    $missing = @(@('SYSVOL', 'NETLOGON') | Where-Object { $sh.Names -notcontains $_ })
+    if ($missing.Count -gt 0) { return New-ErSetting $Def 'not_in_place' "not shared: $($missing -join ', ')" $want }
+    $dfsr = Get-ErServiceState 'DFSR'
+    $frs = Get-ErServiceState 'NtFrs'
+    if (-not $dfsr.Read -or -not $frs.Read) { return New-ErSetting $Def 'unknown' $null $want 'A replication service could not be read.' }
+    if (($dfsr.Installed -and $dfsr.Status -eq 'Running') -or ($frs.Installed -and $frs.Status -eq 'Running')) {
+        return New-ErSetting $Def 'in_place' 'shared, replication running' $want
+    }
+    return New-ErSetting $Def 'not_in_place' 'shared, but neither DFS Replication nor File Replication runs' $want
+}
+
+# When the directory was last backed up, from repadmin's /showbackup: the
+# latest date in its answer, read in ISO form or in this computer's own
+# format. A date before 2000 is the directory saying it was never backed up.
+function Get-ErAdBackupTime {
+    $r = @{ Read = $false; Error = ''; When = $null; Never = $false }
+    $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\repadmin.exe') @('/showbackup', 'localhost') 60
+    if ($run.ExitCode -ne 0) {
+        $r.Error = Limit-ErText "repadmin did not report the backup (exit $($run.ExitCode)): $($run.Error) $($run.Output)" 250
+        return $r
+    }
+    $latest = $null
+    foreach ($m in [regex]::Matches([string]$run.Output, '\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}|\d{1,2}/\d{1,2}/\d{4}[ ,]+\d{1,2}:\d{2}(:\d{2})?( [AaPp][Mm])?')) {
+        $t = [datetime]::MinValue
+        $ok = [datetime]::TryParseExact($m.Value, @('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm:ss'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t)
+        if (-not $ok) { $ok = [datetime]::TryParse($m.Value, [ref]$t) }
+        if ($ok -and ($null -eq $latest -or $t -gt $latest)) { $latest = $t }
+    }
+    if ($null -eq $latest) {
+        $r.Error = 'repadmin gave no backup date to read.'
+        return $r
+    }
+    $r.Read = $true
+    if ($latest.Year -lt 2000) { $r.Never = $true } else { $r.When = $latest }
+    return $r
+}
+
+function Test-ErAdBackup {
+    param($Def)
+    $want = "within $($Def.data) days"
+    $b = Get-ErAdBackupTime
+    if (-not $b.Read) { return New-ErSetting $Def 'unknown' $null $want $b.Error }
+    if ($b.Never) { return New-ErSetting $Def 'not_in_place' 'never backed up' $want }
+    $days = [int][math]::Floor(([datetime]::Now - $b.When).TotalDays)
+    return New-ErSetting $Def $(if ($days -le [int]$Def.data) { 'in_place' } else { 'not_in_place' }) "$([math]::Max($days, 0)) days ago" $want
+}
+
+# Whether this controller holds the PDC emulator role.
+function Get-ErPdcRole {
+    $r = @{ Read = $false; Error = ''; IsPdc = $false }
+    try {
+        $own = [System.Net.Dns]::GetHostEntry([string]$env:COMPUTERNAME).HostName
+        $pdc = [string][System.DirectoryServices.ActiveDirectory.Domain]::GetCurrentDomain().PdcRoleOwner.Name
+        $r.IsPdc = $pdc -ieq $own
+        $r.Read = $true
+    } catch {
+        $r.Error = Limit-ErText "The PDC emulator could not be found: $($_.Exception.Message)" 250
+    }
+    return $r
+}
+
+# The time hierarchy: the PDC emulator takes its time from a source outside
+# the domain (NTP, with a server named); every other controller follows the
+# domain (NT5DS).
+function Test-ErTimeHierarchy {
+    param($Def)
+    $pdc = Get-ErPdcRole
+    if (-not $pdc.Read) { return New-ErSetting $Def 'unknown' $null '' $pdc.Error }
+    $path = 'HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
+    $type = Get-ErRegistryValue $path 'Type'
+    $ntp = Get-ErRegistryValue $path 'NtpServer'
+    $unread = Get-ErUnread $Def @($type, $ntp)
+    if ($unread) { return $unread }
+    $kind = $(if ($type.Exists) { [string]$type.Data } else { 'NT5DS' })
+    if ($pdc.IsPdc) {
+        $ok = @('NTP', 'AllSync') -contains $kind -and $ntp.Exists -and "$($ntp.Data)".Trim() -ne ''
+        return New-ErSetting $Def $(if ($ok) { 'in_place' } else { 'not_in_place' }) "PDC emulator, source type $kind" 'PDC emulator on an outside source (NTP, a server named)'
+    }
+    return New-ErSetting $Def $(if ($kind -eq 'NT5DS') { 'in_place' } else { 'not_in_place' }) "not the PDC emulator, source type $kind" 'follows the domain hierarchy (NT5DS)'
+}
+
+# Kerberos encryption types as a policy value: AES present, DES and RC4 off.
+# Bits: DES-CRC 1, DES-MD5 2, RC4 4, AES128 8, AES256 16.
+function Test-ErKerberosTypes {
+    param($Def, $Module)
+    $v = Get-ErRegistryValue $Def.path $Def.name
+    $unread = Get-ErUnread $Def @($v)
+    $want = 'AES only (no RC4, no DES)'
+    if ($unread) { return $unread }
+    if (-not $v.Exists) {
+        return New-ErSetting $Def 'not_in_place' 'not set' $want 'Not set: the build''s default applies, which does not show that RC4 is off.'
+    }
+    $bits = [int64]$v.Data
+    $names = @()
+    if ($bits -band 1) { $names += 'DES-CRC' }
+    if ($bits -band 2) { $names += 'DES-MD5' }
+    if ($bits -band 4) { $names += 'RC4' }
+    if ($bits -band 8) { $names += 'AES128' }
+    if ($bits -band 16) { $names += 'AES256' }
+    $ok = ($bits -band 7) -eq 0 -and ($bits -band 24) -ne 0
+    return Test-ErValue $Def $Module "$($v.Data): $($names -join ', ')" $ok $want
+}
+
 function Test-ErRdpSetting {
     param($Def, $Module, [string]$WmiName, [string]$RegName, [string]$Want)
     $v = $null
@@ -1044,8 +1639,8 @@ function Test-ErSpooler {
     return New-ErSetting $Def $(if ($off) { 'in_place' } else { 'not_in_place' }) $shown 'stopped and disabled'
 }
 
-function Test-ErDeviceGuard {
-    param($Def, $What)
+# Device Guard's state, read once: State, or Error where it could not be read.
+function Get-ErDeviceGuard {
     if (-not $ErCache.ContainsKey('dg')) {
         try {
             $ErCache.dg = @{ State = (Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop); Error = '' }
@@ -1053,8 +1648,14 @@ function Test-ErDeviceGuard {
             $ErCache.dg = @{ State = $null; Error = "Device Guard's state could not be read: $($_.Exception.Message)" }
         }
     }
-    $dg = $ErCache.dg.State
-    if ($null -eq $dg) { return New-ErSetting $Def 'unknown' $null '' $(if ($ErCache.dg.Error) { $ErCache.dg.Error } else { 'Windows did not report Device Guard''s state.' }) }
+    return $ErCache.dg
+}
+
+function Test-ErDeviceGuard {
+    param($Def, $What)
+    $read = Get-ErDeviceGuard
+    $dg = $read.State
+    if ($null -eq $dg) { return New-ErSetting $Def 'unknown' $null '' $(if ($read.Error) { $read.Error } else { 'Windows did not report Device Guard''s state.' }) }
     if ($What -eq 'vbs') {
         $v = [int]$dg.VirtualizationBasedSecurityStatus
         $names = @{ 0 = 'off'; 1 = 'on, not running'; 2 = 'running' }
@@ -1112,6 +1713,28 @@ function Test-ErBitLocker {
         }
         'recovery' { return New-ErSetting $Def $(if ($bl.Types -contains 3) { 'in_place' } else { 'not_in_place' }) $(if ($bl.Types -contains 3) { 'yes' } else { 'no' }) 'yes' }
     }
+}
+
+# Defender's signature currency and last scan, from Get-MpComputerStatus
+# (ADR-0082, P3). Report-only: a check never changes either. Both want at
+# most 7 days; a status that did not report the value is unknown.
+function Test-ErDefenderAge {
+    param($Def, [string]$What)
+    $st = (Get-ErMpStatus).Status
+    if ($null -eq $st) { return New-ErSetting $Def 'unknown' $null '' 'Microsoft Defender did not report its status.' }
+    if ($What -eq 'signature') {
+        $age = $st.AntivirusSignatureAge
+        if ($null -eq $age) { return New-ErSetting $Def 'unknown' $null '<= 7 days' 'Defender did not report the signature age.' }
+        return New-ErSetting $Def $(if ([int]$age -le 7) { 'in_place' } else { 'not_in_place' }) "$age days" '<= 7 days'
+    }
+    $when = $null
+    foreach ($n in 'QuickScanEndTime', 'FullScanEndTime') {
+        $t = $st.$n
+        if ($t -is [datetime] -and $t.Year -gt 1970 -and ($null -eq $when -or $t -gt $when)) { $when = $t }
+    }
+    if ($null -eq $when) { return New-ErSetting $Def 'not_in_place' 'never' 'within 7 days' }
+    $days = [int][math]::Floor(((Get-Date) - $when).TotalDays)
+    return New-ErSetting $Def $(if ($days -le 7) { 'in_place' } else { 'not_in_place' }) "$days days ago" 'within 7 days'
 }
 
 # Windows LAPS, by its policy (from Group Policy or the LAPS CSP), or
@@ -1378,7 +2001,7 @@ function Get-ErModuleGate {
 }
 
 function Invoke-ErModule {
-    param([string]$Name)
+    param([string]$Name, [string[]]$Only = @())
     $m = @{ module = $Name; settings = @(); managed = @(); notes = @() }
     $gate = Get-ErModuleGate $Name $m
     if ($gate) {
@@ -1386,7 +2009,7 @@ function Invoke-ErModule {
         $m.reason = Limit-ErText $gate.reason 300
         return $m
     }
-    foreach ($def in @($ErSettings | Where-Object { $_.module -eq $Name })) {
+    foreach ($def in @($ErSettings | Where-Object { $_.module -eq $Name -and ($Only.Count -eq 0 -or $Only -contains $_.id) })) {
         $applies = Get-ErApplies $def
         if ($applies -eq 'not_applicable') {
             $m.settings += New-ErSetting $def 'not_applicable' $null ''
@@ -1437,6 +2060,513 @@ function Invoke-ErModule {
 }
 
 # ---------------------------------------------------------------------------
+# Apply, undo and the guard (ADR-0054, W2). The record is the manifest:
+#   modules.<name> = { intent, done, settings.<id> = { kind, path, name,
+#     before = {exists, kind, data}, target, after = {exists, kind, data}, at } }
+# Only registry settings are written in this release.
+
+$ErReportOnly = @('audit', 'device-guard', 'bitlocker', 'laps', 'rights', 'time', 'app-control', 'office', 'dc')
+$ErTaskName = 'EasyRMM Hardening Rollback'
+$ErTaskPath = '\EasyRMM\'
+
+function Get-ErHardeningDir {
+    return (Join-Path (Join-Path $env:ProgramData 'EasyRMM') 'Hardening')
+}
+
+# ConvertTo-ErPlain: a manifest read as JSON, as hashtables.
+function ConvertTo-ErPlain {
+    param($Object)
+    if ($Object -is [System.Management.Automation.PSCustomObject]) {
+        $h = @{}
+        foreach ($p in $Object.PSObject.Properties) { $h[$p.Name] = ConvertTo-ErPlain $p.Value }
+        return $h
+    }
+    return $Object
+}
+
+function New-ErManifest {
+    return @{ formatVersion = 1; copySha256 = ''; modules = @{} }
+}
+
+# Where apply makes the Hardening folder: a plain folder for SYSTEM and
+# Administrators only. The chain above it is checked by Open-ErHardening.
+function New-ErHardeningFolder {
+    $base = Join-Path $env:ProgramData 'EasyRMM'
+    if (-not (Test-Path -LiteralPath $base)) { [void][IO.Directory]::CreateDirectory($base) }
+    $dir = Join-Path $base 'Hardening'
+    if (-not (Test-Path -LiteralPath $dir)) {
+        $sec = New-Object Security.AccessControl.DirectorySecurity
+        $sec.SetSecurityDescriptorSddlForm($ErProtectedFolder)
+        [void][IO.Directory]::CreateDirectory($dir, $sec)
+    }
+}
+
+# Save-ErManifest: written beside the old one and put in its place.
+function Save-ErManifest {
+    param($Manifest)
+    $dest = Join-Path (Get-ErHardeningDir) 'manifest.json'
+    $tmp = $dest + '.new'
+    $json = $Manifest | ConvertTo-Json -Depth 10
+    [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
+    if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($tmp, $dest, $null) } else { [IO.File]::Move($tmp, $dest) }
+}
+
+# Keep-ErCopy: the script's copy, for undo on the computer itself and the
+# guard's task; its hash goes in the manifest.
+function Save-ErCopy {
+    param($Manifest)
+    $copy = Join-Path (Get-ErHardeningDir) 'easyrmm-hardening.ps1'
+    $self = $PSCommandPath
+    if ($self -and ([IO.Path]::GetFullPath($self) -ne [IO.Path]::GetFullPath($copy))) {
+        [IO.File]::Copy($self, $copy, $true)
+    }
+    if (Test-Path -LiteralPath $copy) { $Manifest.copySha256 = Get-ErSha256 $copy }
+}
+
+function ConvertTo-ErDwordValue {
+    param($Value)
+    return [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32][int64]$Value), 0)
+}
+
+function Set-ErRegistryData {
+    param([string]$Path, [string]$Name, [string]$Kind, $Data)
+    $sub = $Path -replace '^HKLM\\', ''
+    $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($sub)
+    try {
+        if ($Kind -eq 'DWord') {
+            $k.SetValue($Name, (ConvertTo-ErDwordValue $Data), [Microsoft.Win32.RegistryValueKind]::DWord)
+        } else {
+            $k.SetValue($Name, [string]$Data, [Microsoft.Win32.RegistryValueKind]::String)
+        }
+    } finally {
+        $k.Close()
+    }
+}
+
+function Remove-ErRegistryData {
+    param([string]$Path, [string]$Name)
+    $sub = $Path -replace '^HKLM\\', ''
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub, $true)
+    if ($null -eq $k) { return }
+    try {
+        $k.DeleteValue($Name, $false)
+    } finally {
+        $k.Close()
+    }
+}
+
+# A value as the manifest keeps it.
+function ConvertTo-ErValueRecord {
+    param($Read)
+    if ($Read.Exists) { return @{ exists = $true; kind = [string]$Read.Kind; data = $Read.Data } }
+    return @{ exists = $false; kind = ''; data = $null }
+}
+
+# The stores apply writes. A record (in the manifest, and as built from a
+# setting) names one: registry (path, name), secedit (key: a value of the
+# security policy's System Access) or smb (side, property: a value of the
+# SMB server's or client's configuration). Reads return Exists, Data, Kind
+# and Error as Get-ErRegistryValue does.
+function Read-ErStore {
+    param($Rec)
+    switch ([string]$Rec.store) {
+        'registry' { return Get-ErRegistryValue $Rec.path $Rec.name }
+        'secedit' {
+            $null = $ErCache.Remove('secedit')
+            $p = Get-ErSecurityPolicy
+            if ($null -eq $p) { return @{ Exists = $false; Data = $null; Kind = ''; Error = 'secedit did not export the security policy.' } }
+            if ($p.ContainsKey([string]$Rec.key)) { return @{ Exists = $true; Data = $p[[string]$Rec.key]; Kind = 'Secedit'; Error = '' } }
+            return @{ Exists = $false; Data = $null; Kind = ''; Error = '' }
+        }
+        'smb' {
+            try {
+                $null = $ErCache.Remove('smb-' + $Rec.side)
+                $c = $(if ($Rec.side -eq 'server') { Get-SmbServerConfiguration -ErrorAction Stop } else { Get-SmbClientConfiguration -ErrorAction Stop })
+                return @{ Exists = $true; Data = $c.($Rec.property); Kind = 'Smb'; Error = '' }
+            } catch {
+                return @{ Exists = $false; Data = $null; Kind = ''; Error = "SMB's configuration could not be read: $($_.Exception.Message)" }
+            }
+        }
+    }
+    return @{ Exists = $false; Data = $null; Kind = ''; Error = 'unknown store' }
+}
+
+function Set-ErSecurityValue {
+    param([string]$Key, $Data)
+    $inf = Join-Path $ErWork 'apply.inf'
+    $db = Join-Path $ErWork 'apply.sdb'
+    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[System Access]', "$Key = $Data")
+    [IO.File]::WriteAllText($inf, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
+    try {
+        $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/quiet') 120
+        if ($run.ExitCode -ne 0) { throw "secedit /configure exited with $($run.ExitCode)." }
+    } finally {
+        Remove-Item -LiteralPath $inf, $db -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Set-ErSmbValue {
+    param([string]$Side, [string]$Property, $Data)
+    $a = @{ Force = $true }
+    $a[$Property] = [bool]$Data
+    if ($Side -eq 'server') { Set-SmbServerConfiguration @a } else { Set-SmbClientConfiguration @a }
+}
+
+# Write-ErStore: a value; Restore-ErStore: what the record held before.
+function Write-ErStore {
+    param($Rec, $Data, [string]$Kind = 'DWord')
+    switch ([string]$Rec.store) {
+        'registry' { Set-ErRegistryData $Rec.path $Rec.name $Kind $Data }
+        'secedit' { Set-ErSecurityValue $Rec.key $Data }
+        'smb' { Set-ErSmbValue $Rec.side $Rec.property $Data }
+    }
+}
+
+function Restore-ErStore {
+    param($Rec, $Before)
+    if ([string]$Rec.store -eq 'registry' -and -not $Before.exists) { Remove-ErRegistryData $Rec.path $Rec.name; return }
+    Write-ErStore $Rec $Before.data $Before.kind
+}
+
+# Whether a read value is the manifest's value record.
+function Test-ErValueIs {
+    param($Read, $Record)
+    if (-not $Record.exists) { return (-not $Read.Exists) }
+    return ($Read.Exists -and "$($Read.Data)" -eq "$($Record.data)")
+}
+
+# The record apply makes of a setting that is not in place, with what it
+# would write: $null where this release writes nothing for it (the second
+# value says why).
+function Get-ErStoreRecord {
+    param($Def)
+    switch ([string]$Def.kind) {
+        'registry' { return @{ store = 'registry'; path = [string]$Def.path; name = [string]$Def.name } }
+        'winrm' { return @{ store = 'registry'; path = [string]$Def.path; name = [string]$Def.name } }
+        'schannel' { return @{ store = 'registry'; path = [string]$Def.path; name = 'Enabled' } }
+        'secedit' { return @{ store = 'secedit'; key = [string]$Def.key } }
+        'smb' { return @{ store = 'smb'; side = [string]$Def.side; property = [string]$Def.property } }
+    }
+    return $null
+}
+
+# What apply writes for a setting, from what it holds now.
+function Get-ErTarget {
+    param($Def, $Current)
+    $d = $Def.data
+    if ([string]$Def.kind -eq 'schannel') { return 0 }
+    switch ([string]$Def.want) {
+        'eq' { return $d }
+        'min' { return $d }
+        'in' { return @($d)[0] }
+        'range' { return $Def.max }
+        'bits' {
+            if ($Current.Exists) { return [uint32](([int64]$Current.Data) -bor ([int64]$d)) }
+            return $d
+        }
+    }
+    return $null
+}
+
+# Set-ErOutcome: a module's outcome and why.
+function Set-ErOutcome {
+    param($Module, [string]$Outcome, [string]$Reason = '')
+    $Module.outcome = $Outcome
+    if ($Reason) { $Module.outcomeReason = Limit-ErText $Reason 300 }
+    return $Module
+}
+
+function Add-ErSettingOutcome {
+    param($Module, [string]$Id, [string]$Outcome, [string]$Note = '', $Before = $null, [string]$At = '')
+    foreach ($s in $Module.settings) {
+        if ($s.id -eq $Id) {
+            $s.outcome = $Outcome
+            if ($Note) { $s.note = Limit-ErText $Note 300 }
+            if ($null -ne $Before) { $s.before = Limit-ErText ([string]$Before) 120 }
+            if ($At) { $s.changedAt = $At }
+            return
+        }
+    }
+}
+
+# Invoke-ErApply: one module. Reads it, writes each setting that is not in
+# place and that no other owner holds, reads each back, and reads the
+# module again for its state. The ids written are added to $Changed.
+function Invoke-ErApply {
+    param([string]$Name, [string[]]$Only, $Manifest, [string]$Now, [System.Collections.ArrayList]$Changed)
+    if ($ErReportOnly -contains $Name) {
+        return Set-ErOutcome (Invoke-ErModule $Name $Only) 'skipped' 'This module only reports; it has nothing to apply.'
+    }
+    $had = $Manifest.modules[$Name]
+    if ($had -and $had.intent -and -not $had.done) {
+        return Set-ErOutcome (Invoke-ErModule $Name $Only) 'refused' 'An earlier apply or undo of this module did not finish; undo it first.'
+    }
+    $pre = Invoke-ErModule $Name $Only
+    if (@($pre.settings).Count -eq 0) {
+        return Set-ErOutcome $pre 'skipped' $(if ($pre.reason) { $pre.reason } else { 'Nothing to apply.' })
+    }
+    $plans = @()
+    $skipped = 0
+    $readFailed = 0
+    $lockoutHeld = [bool]($pre.exposure -and $pre.exposure.exposed -and -not (Test-ErOption 'lockout-exposed'))
+    foreach ($s in @($pre.settings)) {
+        if ($s.state -eq 'in_place') { continue }
+        $def = @($ErSettings | Where-Object { $_.id -eq $s.id })[0]
+        if ($s.state -ne 'not_in_place') {
+            if (@('reported', 'not_applicable') -notcontains $s.state) {
+                $skipped++
+                Add-ErSettingOutcome $pre $s.id 'skipped' "Left as it is: $($s.state)."
+            }
+            continue
+        }
+        $d = Get-ErOptionDef $def
+        $rec = Get-ErStoreRecord $d
+        if ($null -eq $rec) {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' "This release only checks settings of kind $($d.kind) (ADR-0054, W2): each needs its machine test before it is written."
+            continue
+        }
+        if ($lockoutHeld -and [string]$d.id -like 'accounts-lockout-*') {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' 'Failed sign-ins from public addresses were seen: no lockout is set here without lockout-exposed.'
+            continue
+        }
+        $cur = Read-ErStore $rec
+        if ($cur.Error) {
+            $readFailed++
+            Add-ErSettingOutcome $pre $s.id 'failed' $cur.Error
+            continue
+        }
+        if ($rec.store -eq 'registry' -and $cur.Exists -and @('DWord', 'String') -notcontains [string]$cur.Kind) {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' "The value holds a $($cur.Kind), which this release does not restore."
+            continue
+        }
+        $target = Get-ErTarget $d $cur
+        if ($null -eq $target) {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' 'What to write is not defined for this setting.'
+            continue
+        }
+        $rec.kind = $rec.store
+        $plans += @{ id = [string]$d.id; rec = $rec; cur = $cur; target = $target; vkind = $(if ($target -is [string]) { 'String' } else { 'DWord' }) }
+    }
+    $mod = $pre
+    if ($plans.Count -gt 0) {
+        # Intent first, with every earlier value, so that an interruption
+        # leaves what undo needs.
+        $entry = @{ intent = $Now; done = $null; settings = @{} }
+        if ($had -and $had.settings) { foreach ($k in $had.settings.Keys) { $entry.settings[$k] = $had.settings[$k] } }
+        foreach ($p in $plans) {
+            $r = @{}
+            foreach ($k in $p.rec.Keys) { $r[$k] = $p.rec[$k] }
+            $r.before = ConvertTo-ErValueRecord $p.cur
+            $r.target = $p.target
+            $r.vkind = $p.vkind
+            $r.after = $null
+            $r.at = $null
+            $entry.settings[$p.id] = $r
+        }
+        $Manifest.modules[$Name] = $entry
+        Save-ErManifest $Manifest
+        foreach ($p in $plans) {
+            $rec = $entry.settings[$p.id]
+            $note = ''
+            try {
+                Write-ErStore $rec $p.target $p.vkind
+                $back = Read-ErStore $rec
+                if ($back.Exists -and "$($back.Data)" -eq "$($p.target)") {
+                    $rec.after = ConvertTo-ErValueRecord $back
+                    $rec.at = $Now
+                    [void]$Changed.Add($p.id)
+                    continue
+                }
+                $note = 'Read back, the value was not as written; it was put back.'
+            } catch {
+                $note = 'Writing failed: ' + $_.Exception.Message
+            }
+            try { Restore-ErStore $rec $rec.before } catch { $note += ' It could not be put back: ' + $_.Exception.Message }
+            $entry.settings.Remove($p.id)
+            $p.failed = $note
+        }
+        $entry.done = $Now
+        if ($entry.settings.Count -eq 0) { $Manifest.modules.Remove($Name) }
+        Save-ErManifest $Manifest
+        $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client')
+        $mod = Invoke-ErModule $Name $Only
+        foreach ($p in $plans) {
+            if ($p.failed) {
+                Add-ErSettingOutcome $mod $p.id 'failed' $p.failed
+            } else {
+                Add-ErSettingOutcome $mod $p.id 'applied' '' $(if ($p.cur.Exists) { $p.cur.Data } else { 'not set' }) $Now
+            }
+        }
+        foreach ($s in @($pre.settings)) {
+            if ($s.outcome -and -not ($plans | Where-Object { $_.id -eq $s.id })) { Add-ErSettingOutcome $mod $s.id $s.outcome $s.note }
+        }
+        # A change that waits for a restart (Schannel's protocols).
+        if ($Name -eq 'tls' -and @($plans | Where-Object { -not $_.failed }).Count -gt 0) { $mod.restart = $true }
+    } else {
+        foreach ($s in @($pre.settings)) {
+            if ($s.state -eq 'in_place' -and -not $s.outcome) { $s.outcome = 'unchanged' }
+        }
+    }
+    $wrote = @($plans | Where-Object { -not $_.failed }).Count
+    $failed = @($plans | Where-Object { $_.failed }).Count + $readFailed
+    $mod.recorded = [bool]$Manifest.modules.ContainsKey($Name)
+    $mod.done = @($plans | Where-Object { -not $_.failed } | ForEach-Object { $_.id } | Select-Object -First 50)
+    if ($wrote -gt 0) {
+        $why = ''
+        if ($failed -gt 0) { $why = "$failed setting(s) failed and were put back." }
+        return Set-ErOutcome $mod 'applied' $why
+    }
+    if ($failed -gt 0) { return Set-ErOutcome $mod 'failed' 'No setting could be written.' }
+    if ($skipped -gt 0) { return Set-ErOutcome $mod 'skipped' "$skipped setting(s) were left as they are; each says why." }
+    return Set-ErOutcome $mod 'unchanged' ''
+}
+
+# Get-ErLeave: whether undo leaves a value because an owner the reader
+# cannot read may write it again (ADR-0054, Before anything changes), and
+# a note where it restores one that an owner may set again.
+#   Store   registry or secedit (or smb, which no owner but an MDM sets)
+#   returns @{ Leave = $bool; Why = text }
+function Get-ErLeave {
+    param([string]$Store, [string]$Path)
+    $r = @($ErCannotTell)
+    # Group Policy's preference items set any registry value; an MDM, an
+    # OSConfig scenario or a reader that failed may set any value no other
+    # owner holds.
+    if ($r -contains 'mdm' -or $r -contains 'osconfig' -or $r -contains 'unreadable') {
+        return @{ Leave = $true; Why = 'An owner this script cannot read (' + (($r | Where-Object { @('mdm', 'osconfig', 'unreadable') -contains $_ }) -join ', ') + ') may write it.' }
+    }
+    if ($Store -eq 'registry' -and $r -contains 'group_policy_preferences') {
+        return @{ Leave = $true; Why = 'A Group Policy preference item may set it.' }
+    }
+    # Group Policy with its record turned off: every value it can set, the
+    # registry policy values and the security policy.
+    if ($r -contains 'group_policy_record_off' -and ($Store -eq 'secedit' -or ($Store -eq 'registry' -and $Path -match '\\Policies\\'))) {
+        return @{ Leave = $true; Why = 'Group Policy, whose record is turned off, may write it.' }
+    }
+    # DSC and Azure machine configuration: nothing is left; the owner may
+    # set the value again. Configuration Manager's baselines too.
+    $again = @($r | Where-Object { @('dsc', 'azure_machine_configuration', 'configmgr') -contains $_ })
+    if ($again.Count -gt 0) { return @{ Leave = $false; Why = 'Restored; ' + ($again -join ', ') + ' may set it again.' } }
+    return @{ Leave = $false; Why = '' }
+}
+
+# Invoke-ErUndo: one module, from the manifest.
+function Invoke-ErUndo {
+    param([string]$Name, [string[]]$Only, $Manifest, [string]$Now)
+    $e = $Manifest.modules[$Name]
+    $mod = Invoke-ErModule $Name $Only
+    if (-not $e -or -not $e.settings -or $e.settings.Count -eq 0) {
+        return Set-ErOutcome $mod 'nothing_to_undo' 'EasyRMM has no record of applying this module.'
+    }
+    $ids = @($e.settings.Keys | Where-Object { $Only.Count -eq 0 -or $Only -contains $_ } | Sort-Object)
+    if ($ids.Count -eq 0) { return Set-ErOutcome $mod 'nothing_to_undo' 'EasyRMM has no record of applying these settings.' }
+    $restored = @()
+    $left = @()
+    $failed = @()
+    foreach ($id in $ids) {
+        $rec = $e.settings[$id]
+        if (-not $rec.store) { $rec.store = 'registry' }
+        $note = ''
+        $cur = Read-ErStore $rec
+        if ($cur.Error) {
+            $left += $id
+            $note = 'Left: ' + $cur.Error
+        } elseif ($cur.Exists -and "$($cur.Data)" -eq "$($rec.target)") {
+            $lv = Get-ErLeave ([string]$rec.store) ([string]$rec.path)
+            if ($lv.Leave) {
+                $left += $id
+                $note = 'Left: ' + $lv.Why
+            } else {
+                try {
+                    Restore-ErStore $rec $rec.before
+                    $back = Read-ErStore $rec
+                    if (Test-ErValueIs $back $rec.before) {
+                        $restored += $id
+                        $e.settings.Remove($id)
+                        Add-ErSettingOutcome $mod $id 'restored' $lv.Why $null $Now
+                        continue
+                    }
+                    $failed += $id
+                    $note = 'Read back, the value was not as it was before.'
+                } catch {
+                    $failed += $id
+                    $note = 'Putting it back failed: ' + $_.Exception.Message
+                }
+            }
+        } elseif (Test-ErValueIs $cur $rec.before) {
+            # Still, or again, as it was: nothing to put back.
+            $e.settings.Remove($id)
+            Add-ErSettingOutcome $mod $id 'unchanged' 'Already as it was before EasyRMM changed it.'
+            $restored += $id
+            continue
+        } else {
+            $left += $id
+            $note = 'Left: it was changed after EasyRMM set it.'
+            $e.settings.Remove($id)
+        }
+        Add-ErSettingOutcome $mod $id $(if ($failed -contains $id) { 'failed' } else { 'left' }) $note
+    }
+    if ($e.settings.Count -eq 0) { $Manifest.modules.Remove($Name) }
+    Save-ErManifest $Manifest
+    $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client')
+    $fresh = Invoke-ErModule $Name $Only
+    foreach ($s in @($mod.settings)) { if ($s.outcome) { Add-ErSettingOutcome $fresh $s.id $s.outcome $s.note } }
+    $mod = $fresh
+    $mod.recorded = [bool]$Manifest.modules.ContainsKey($Name)
+    $mod.done = @($restored | Select-Object -First 50)
+    if ($failed.Count -gt 0 -and $restored.Count -eq 0) { return Set-ErOutcome $mod 'failed' "$($failed.Count) setting(s) could not be put back." }
+    if ($left.Count -gt 0 -or $failed.Count -gt 0) { return Set-ErOutcome $mod 'partly_undone' "$($left.Count + $failed.Count) setting(s) were left; each says why." }
+    return Set-ErOutcome $mod 'undone' ''
+}
+
+# The guard: a scheduled task that undoes what apply just changed.
+function Register-ErRollback {
+    param([int]$Minutes, [string[]]$Ids)
+    $copy = Join-Path (Get-ErHardeningDir) 'easyrmm-hardening.ps1'
+    $argText = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $copy + '" undo --settings ' + ($Ids -join ',') + ' rolled-back'
+    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $argText
+    $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes($Minutes))
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+    [void](Register-ScheduledTask -TaskName $ErTaskName -TaskPath $ErTaskPath -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force)
+}
+
+function Unregister-ErRollback {
+    $t = Get-ScheduledTask -TaskName $ErTaskName -TaskPath $ErTaskPath -ErrorAction SilentlyContinue
+    if ($t) {
+        Unregister-ScheduledTask -TaskName $ErTaskName -TaskPath $ErTaskPath -Confirm:$false
+        return $true
+    }
+    return $false
+}
+
+# What a rolled-back undo leaves for the next check to report.
+function Save-ErRollbackNote {
+    param([string[]]$Ids, [string]$Now)
+    $f = Join-Path (Get-ErHardeningDir) 'last-rollback.json'
+    $json = @{ at = $Now; ids = @($Ids) } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($f, $json, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Get-ErRollbackWarning {
+    $f = Join-Path (Get-ErHardeningDir) 'last-rollback.json'
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    try {
+        $n = ConvertFrom-Json ([IO.File]::ReadAllText($f))
+        $ids = @($n.ids) -join ', '
+        return "A change was undone by the guard at $($n.at), because the agent did not confirm it in time: $ids."
+    } catch {
+        return $null
+    }
+}
+
+
+# ---------------------------------------------------------------------------
 # The run.
 
 function Write-ErResult {
@@ -1447,7 +2577,7 @@ function Write-ErResult {
         # Too long: settings in place are left out, then every setting.
         foreach ($m in $Modules) {
             if ($m.settings) {
-                $m.settings = @($m.settings | Where-Object { $_.state -ne 'in_place' })
+                $m.settings = @($m.settings | Where-Object { $_.state -ne 'in_place' -or $_.outcome })
                 $m.settingsOmitted = 'in_place'
             }
         }
@@ -1487,38 +2617,133 @@ function Get-ErPlatformExtra {
     }
 }
 
+# New-ErRefused: a module an apply or undo did not touch, as the check
+# reports modules it cannot read; apply and undo name the refusal.
+function New-ErRefused {
+    param([string]$Name, [string]$Why)
+    $m = @{ module = $Name; state = 'not_supported'; reason = Limit-ErText $Why 300 }
+    if ($ErMode -eq 'apply' -or $ErMode -eq 'undo') { $m.outcome = 'refused'; $m.outcomeReason = Limit-ErText $Why 300 }
+    return $m
+}
+
+# Disarm the guard: what the server's confirm job runs, where the agent
+# is reachable.
+function Invoke-ErConfirm {
+    try {
+        $was = Unregister-ErRollback
+        Say $(if ($was) { 'The guard was ended: the change stands.' } else { 'No guard was armed.' })
+    } catch {
+        [Console]::Error.WriteLine('windows.ps1: the guard could not be ended: ' + $_.Exception.Message)
+        exit 1
+    }
+}
+
 Say "EasyRMM hardening ($ErMode) on Windows build $($ErPlatform.Build).$($ErPlatform.Ubr), $($ErPlatform.Role), support: $ErSupport"
+if ($ErMode -eq 'confirm') {
+    Invoke-ErConfirm
+    exit 0
+}
 $ErWork = New-ErWorkFolder 'easyrmm-hardening-'
 $ErFolder = $null
+$ErNow = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 try {
-    try {
-        $ErFolder = Open-ErHardening
-    } catch {
-        $ErFolder = @{ Folder = 'refused'; Refusal = 'The Hardening folder could not be checked: ' + $_.Exception.Message; Warnings = @(); SetAside = @(); Lock = $null; Manifest = $null; CopySha256 = '' }
+    if ($ErMode -eq 'apply') {
+        # The folder is made here and nowhere else; check never makes it.
+        try { New-ErHardeningFolder } catch { $ErFolder = @{ Folder = 'refused'; Refusal = 'The Hardening folder could not be made: ' + $_.Exception.Message; Warnings = @(); SetAside = @(); Lock = $null; Manifest = $null; CopySha256 = '' } }
+    }
+    if (-not $ErFolder) {
+        try {
+            $ErFolder = Open-ErHardening
+        } catch {
+            $ErFolder = @{ Folder = 'refused'; Refusal = 'The Hardening folder could not be checked: ' + $_.Exception.Message; Warnings = @(); SetAside = @(); Lock = $null; Manifest = $null; CopySha256 = '' }
+        }
     }
     $ErPolicy = Get-ErPolicyContext $ErWork
+    $ErCannotTell = @(Get-ErComputerReasons $ErPolicy)
+    if ($ErPolicy.GpPreferences) { $ErCannotTell += 'group_policy_preferences' }
+    if (@($ErPlatform.Unread).Count -gt 0 -and $ErCannotTell -notcontains 'unreadable') { $ErCannotTell += 'unreadable' }
     $modules = @()
+    $changed = New-Object System.Collections.ArrayList
+    $refusal = ''
     if ($ErFolder.Refusal) {
-        Say "Refused: $($ErFolder.Refusal)"
-        foreach ($name in $ErArgs.Modules) { $modules += @{ module = $name; state = 'not_supported'; reason = Limit-ErText $ErFolder.Refusal 300 } }
-    } elseif ($ErSupport -eq 'unsupported') {
-        foreach ($name in $ErArgs.Modules) { $modules += @{ module = $name; state = 'not_supported'; reason = "Windows build $($ErPlatform.Build) has not been tested with this script." } }
+        $refusal = $ErFolder.Refusal
+    } elseif ($ErSupport -eq 'unsupported' -and $ErMode -ne 'undo') {
+        $refusal = "Windows build $($ErPlatform.Build) has not been tested with this script."
+    } elseif ($ErMode -eq 'apply' -and $ErSupport -ne 'full') {
+        $refusal = 'This computer is check only (Windows, edition or architecture not yet tested for apply).'
+    } elseif ($ErMode -eq 'apply' -and $ErCannotTell.Count -gt 0) {
+        $refusal = 'An owner of this computer''s settings cannot be read yet (' + ($ErCannotTell -join ', ') + '), so apply is check only here.'
+    } elseif ($ErMode -eq 'apply' -and $ErPlatform.Role -eq 'unknown') {
+        $refusal = 'Windows did not report the computer''s role, which apply needs.'
+    } elseif (@('apply', 'undo') -contains $ErMode -and $ErPlatform.Role -eq 'domain_controller' -and -not (Test-ErOption 'domain-controller')) {
+        $refusal = 'This is a domain controller: some changes affect every computer that signs in to the domain; choose the domain-controller option.'
+    }
+    if ($refusal) {
+        Say "Refused: $refusal"
+        foreach ($name in $ErArgs.Modules) { $modules += New-ErRefused $name $refusal }
     } else {
-        foreach ($name in $ErArgs.Modules) {
-            Say "Checking $name"
-            try {
-                $m = Invoke-ErModule $name
-            } catch {
-                $m = @{ module = $name; state = 'failed'; reason = Limit-ErText ("The check stopped: " + $_.Exception.Message) 300 }
+        $manifest = $null
+        if (@('apply', 'undo') -contains $ErMode) {
+            $manifest = $(if ($ErFolder.Manifest) { ConvertTo-ErPlain $ErFolder.Manifest } else { New-ErManifest })
+            if ($ErMode -eq 'apply') {
+                Save-ErCopy $manifest
+                # The copy's hash is in the manifest, which therefore exists.
+                Save-ErManifest $manifest
+                Remove-Item -LiteralPath (Join-Path (Get-ErHardeningDir) 'last-rollback.json') -Force -ErrorAction SilentlyContinue
             }
-            if (Test-ErHalfApplied $ErFolder.Manifest $name) {
+        }
+        foreach ($name in $ErArgs.Modules) {
+            Say "$($ErMode): $name"
+            try {
+                if ($ErMode -eq 'apply') {
+                    $m = Invoke-ErApply $name $ErArgs.Settings $manifest $ErNow $changed
+                } elseif ($ErMode -eq 'undo') {
+                    $m = Invoke-ErUndo $name $ErArgs.Settings $manifest $ErNow
+                } else {
+                    $m = Invoke-ErModule $name $ErArgs.Settings
+                }
+            } catch {
+                $m = @{ module = $name; state = 'failed'; reason = Limit-ErText ("The $ErMode stopped: " + $_.Exception.Message) 300 }
+                if ($ErMode -ne 'check') { $m.outcome = 'failed'; $m.outcomeReason = $m.reason }
+            }
+            if ($ErMode -eq 'check' -and (Test-ErHalfApplied $ErFolder.Manifest $name)) {
                 $m.state = 'half_applied'
                 $m.reason = 'An apply or undo of this module began and did not finish.'
             }
-            Say "  $($m.state)"
+            Say "  $($m.state)$(if ($m.outcome) { ', ' + $m.outcome })"
             $modules += $m
         }
+        if ($ErMode -eq 'apply' -and $changed.Count -gt 0) {
+            Save-ErManifest $manifest
+            $minutes = $ErOptions['guard-minutes']
+            if ($minutes) {
+                try {
+                    Register-ErRollback ([int]$minutes) @($changed)
+                    Say "The guard is armed: these changes are undone in $minutes minutes unless confirmed."
+                } catch {
+                    # Without its guard a change that may cut access is
+                    # put back at once.
+                    $why = $_.Exception.Message
+                    Say 'The guard could not be armed; undoing what this apply changed.'
+                    foreach ($name in $ErArgs.Modules) { [void](Invoke-ErUndo $name @($changed) $manifest $ErNow) }
+                    foreach ($m in $modules) { $m.outcome = 'failed'; $m.outcomeReason = Limit-ErText ('The guard could not be armed, so the change was undone: ' + $why) 300 }
+                }
+            }
+        }
+        if ($ErMode -eq 'undo') {
+            if ($manifest.modules.Count -eq 0) {
+                # The record is consumed; so is the copy.
+                Remove-Item -LiteralPath (Join-Path (Get-ErHardeningDir) 'manifest.json') -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath (Join-Path (Get-ErHardeningDir) 'easyrmm-hardening.ps1') -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-ErOption 'rolled-back') {
+                if (Test-Path -LiteralPath (Get-ErHardeningDir)) { Save-ErRollbackNote @($ErArgs.Settings) $ErNow }
+                try { [void](Unregister-ErRollback) } catch { Say "The guard's task could not be removed: $($_.Exception.Message)" }
+            }
+        }
     }
+    $rolled = Get-ErRollbackWarning
+    if ($rolled) { $ErFolder.Warnings = @($ErFolder.Warnings) + $rolled }
     # After the modules: some records are read only when a setting needs
     # them, and add their notes.
     $platformJson = ConvertTo-ErPlatformJson $ErPlatform $ErSupport $ErLanguageMode (Get-ErPlatformExtra $ErFolder)

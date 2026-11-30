@@ -78,7 +78,7 @@ export function alertGuide(a: Kind): AlertGuide {
       return {
         means: `The EasyRMM agent checks in from this device, but MeshAgent has not been connected to MeshCentral for ${span} or more, so no remote session can start. The alert's details say why: MeshAgent is not installed, not running, has settings for another server, or its node is in another site's MeshCentral group.`,
         next: [
-          "The device page says the same, and its Reconnect remote access button has the EasyRMM agent restart MeshAgent and, if that does not help, put its program and settings back, keeping its identity.",
+          "The device page says the same, and its Repair button has the EasyRMM agent restart MeshAgent and, if that does not help, put its program and settings back, keeping its identity.",
           "EasyRMM does this by itself where the organization allows it; the repairs tried since the alert opened are listed below.",
           "It resolves as soon as MeshCentral sees MeshAgent connected.",
         ],
@@ -101,6 +101,26 @@ export function alertGuide(a: Kind): AlertGuide {
           "The repairs tried since the alert opened are listed below, each with its steps.",
           "The device page's repair buttons try again by hand; automatic repairs wait 6 hours between attempts and make at most 3 a day.",
           "It resolves on its own once the agent is back. An organization administrator can turn automatic repairs off in the organization's settings.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    case "compliance_fix_failed":
+      return {
+        means: `A fix from the compliance queue was made on this computer for ${a.subjectLabel || "a control"}, and the change did not stand. The alert's details say why.`,
+        next: [
+          "Open the computer's Compliance tab and look at the item: it keeps the value before and after.",
+          "Undo the fix there, or fix the cause and try again.",
+          "It resolves once the item is undone, set aside or no longer failed.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    case "compliance_scan_stale":
+      return {
+        means: "The newest compliance result for this computer is older than the organization's freshness window, so it no longer counts as meeting anything: stale results are treated as not passing.",
+        next: [
+          "Start a scan for the organization from its Compliance tab, or check that scheduled scans are on.",
+          "Check that the computer is online and its agent checks in.",
+          "It resolves once a newer result arrives.",
         ],
         tabs: [OVERVIEW],
       };

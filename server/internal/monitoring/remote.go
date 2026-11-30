@@ -32,6 +32,7 @@ type remoteFacts struct {
 	hasGroup           bool
 	leaving            bool
 	agentSeen          *time.Time // the agent's last check-in, or its enrollment
+	agentOnline        bool       // the agent has not missed three of its intervals
 	changedAt          *time.Time // MeshCentral's view last changed, or the enrollment
 	state              []byte
 }
@@ -58,11 +59,16 @@ func decideRemote(f remoteFacts, now, floor time.Time, judge bool) remoteAction 
 		}
 		return remoteAction{}
 	}
+	// agent_silent resolves on the agent's own heartbeat, not on
+	// MeshCentral's view, so it must not wait for RemoteSettle.
+	if f.kind == KindAgentSilent && f.agentOnline && f.alertID != nil {
+		return remoteAction{act: actResolve, detail: "The EasyRMM agent checks in again."}
+	}
 	if !judge {
 		return remoteAction{}
 	}
 	limit := time.Duration(f.minutes) * time.Minute
-	agentOnline := f.agentSeen != nil && now.Sub(*f.agentSeen) < devices.AgentOnlineWindow
+	agentOnline := f.agentOnline
 	switch f.kind {
 	case KindRemoteDown:
 		if f.remoteOnline {
@@ -117,13 +123,18 @@ func loadRemoteFacts(ctx context.Context, tx pgx.Tx, now time.Time) ([]remoteFac
 				EXISTS (SELECT 1 FROM mesh_sites ms WHERE ms.site_id = d.site_id) AS has_group,
 				`+devices.LeavingSQL+` AS leaving,
 				coalesce(d.agent_last_seen_at, d.enrolled_at) AS agent_seen,
+				coalesce(d.agent_online_until > $1::timestamptz, false) AS agent_online,
 				coalesce(d.remote_changed_at, d.enrolled_at) AS changed_at,
 				d.meshagent_state
 			FROM alert_policies p
 			JOIN devices d ON d.agent_public_key IS NOT NULL
 				AND (p.organization_id IS NULL OR (p.organization_id = d.organization_id AND (p.site_id IS NULL OR p.site_id = d.site_id)))
 			LEFT JOIN alerts a ON a.policy_id = p.id AND a.device_id = d.id AND a.status <> 'resolved'
+			LEFT JOIN alert_suppressions sup ON sup.device_id = d.id AND sup.kind = p.kind AND sup.subject = ''
+			LEFT JOIN device_expected_offline eo ON eo.device_id = d.id AND eo.until_at > $1::timestamptz
 			WHERE p.enabled AND p.kind IN ('remote_down', 'agent_silent')
+			  AND sup.id IS NULL
+			  AND (a.id IS NOT NULL OR eo.device_id IS NULL) -- a restart or shutdown in hand: no new alert
 		) f
 		WHERE alert_id IS NOT NULL
 		   OR (kind = 'remote_down' AND NOT remote_online AND has_group AND NOT leaving)
@@ -137,7 +148,7 @@ func loadRemoteFacts(ctx context.Context, tx pgx.Tx, now time.Time) ([]remoteFac
 	for rows.Next() {
 		var f remoteFacts
 		if err := rows.Scan(&f.policyID, &f.deviceID, &f.kind, &f.minutes, &f.alertID, &f.remoteOnline, &f.wrongGroup, &f.hasGroup,
-			&f.leaving, &f.agentSeen, &f.changedAt, &f.state); err != nil {
+			&f.leaving, &f.agentSeen, &f.agentOnline, &f.changedAt, &f.state); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

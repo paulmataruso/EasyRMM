@@ -24,3 +24,4 @@ docs
 tests
 **/*.md
 !web/**/*.md
+!LICENSE.md

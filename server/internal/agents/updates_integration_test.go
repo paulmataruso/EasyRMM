@@ -24,6 +24,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -68,7 +69,7 @@ func (f *updates) serve(body, version string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.svc.SetUpdates(b, f.priv)
+	f.svc.SetUpdates(b, jobkeys.Static(f.priv))
 	f.build, _ = b.For("linux", "amd64")
 }
 
@@ -244,6 +245,9 @@ func TestAgentUpdateModes(t *testing.T) {
 	f := newUpdates(t, "new build", "")
 	d1, _ := f.enroll(f.hq, "pc-1")
 	d2, _ := f.enroll(f.hq, "pc-2")
+	// Devices that have run the server's build before: When asked holds them
+	// (a new device is updated at once, ADR-0056).
+	f.exec(`UPDATE devices SET ran_server_build_at = now()`)
 
 	if _, err := f.svc.SetUpdatePolicy(f.ctx, f.sys, UpdatePolicy{Mode: UpdateManual, MaxConcurrent: 5}); err != nil {
 		t.Fatal(err)
@@ -307,6 +311,7 @@ func TestAgentUpdateSettingsAndAccess(t *testing.T) {
 	d2, _ := f.enroll(f.hq, "pc-2")
 	d3, _ := f.enroll(f.hq, "pc-3")
 	old, _ := f.enroll(f.hq, "pc-old")
+	f.exec(`UPDATE devices SET ran_server_build_at = now()`) // not new devices (ADR-0056)
 	f.heartbeat(old, "", nil)
 	f.heartbeat(d3, f.build.SHA256, nil)
 	if _, err := f.svc.SetUpdatePolicy(f.ctx, f.sys, UpdatePolicy{Mode: UpdateManual, MaxConcurrent: 1}); err != nil {
@@ -400,7 +405,7 @@ func TestAgentUpdateSettingsAndAccess(t *testing.T) {
 	// Without builds, nothing is offered; without the key, no download is
 	// signed.
 	f.svc.SetUpdates(nil, nil)
-	if sig := f.svc.SignDownload(&SignedRequest{}, agentproto.PathMeshSettings, []byte("MeshID=0x1")); sig != "" {
+	if sig := f.svc.SignDownload(f.ctx, &SignedRequest{}, agentproto.PathMeshSettings, []byte("MeshID=0x1")); sig != "" {
 		t.Errorf("signed without a key: %q", sig)
 	}
 	var ae *apperr.Error
@@ -412,5 +417,20 @@ func TestAgentUpdateSettingsAndAccess(t *testing.T) {
 	}
 	if p := f.heartbeat(d2, oldSHA, nil); p != nil {
 		t.Error("an instruction without builds")
+	}
+}
+
+func TestDevBuildNeverPushed(t *testing.T) {
+	f := newUpdates(t, "dev build content", "dev")
+	if _, err := f.svc.SetUpdatePolicy(f.ctx, f.sys, UpdatePolicy{Mode: UpdateAutomatic, MaxConcurrent: 10}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := f.enroll(f.hq, "pc-dev")
+
+	if p := f.heartbeat(d, oldSHA, nil); p != nil {
+		t.Fatal("a dev build was pushed to an agent")
+	}
+	if st, _, _ := f.state(d); st != "" {
+		t.Errorf("update record created for dev build: state=%s", st)
 	}
 }

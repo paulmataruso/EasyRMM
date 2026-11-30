@@ -8,7 +8,9 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, Dot, EmptyState, ErrorState, InlineError, Mono, Spinner, TableWrap, TextField, TextareaField } from "../../components/ui";
 
-const KEYS = ["/settings/sso", "/auth/sso", "/audit"];
+import { SamlSection } from "./SamlSection";
+
+const KEYS = ["/settings/sso", "/settings/sso/saml", "/auth/sso", "/audit"];
 
 /** Platform settings: the identity providers people can sign in through (ADR-0034). */
 export function SingleSignOnTab() {
@@ -142,6 +144,8 @@ export function SingleSignOnTab() {
         Nobody can sign in through it any more, and its links to EasyRMM accounts are forgotten. People already signed in stay signed in until their session
         ends. Their EasyRMM accounts and passwords are not affected.
       </ConfirmDialog>
+
+      <SamlSection />
     </div>
   );
 }

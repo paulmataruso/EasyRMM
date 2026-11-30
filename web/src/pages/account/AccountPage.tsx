@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { KeyRound, LogIn, LogOut, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, KeyRound, LogIn, LogOut, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, fieldError } from "../../api/client";
+import { api, ApiError, errorMessage, fieldError } from "../../api/client";
 import { pathKey, useApi, useApiMutation, useList } from "../../api/hooks";
 import type { AuthOptions, LinkedIdentity, RecoveryCodes, SecurityKey, SessionItem, SessionView, SsoButton } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -25,6 +25,7 @@ export function AccountPage() {
         <SecondFactorCard />
         <SecurityKeysCard />
         <SingleSignOnCard />
+        <APIKeysCard />
         <SessionsCard />
       </div>
     </>
@@ -136,8 +137,19 @@ function SecondFactorCard() {
   const { session, applySession } = useAuth();
   const [codesOpen, setCodesOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
+  const toast = useToast();
   if (!session) return null;
   const { totp, mfaEnabled } = session.user;
+
+  // Step-up ahead of what needs it (ADR-0055): the API client asks for the second factor and sends this again.
+  async function confirm() {
+    try {
+      await api.post("/auth/step-up/check");
+      toast.success("Confirmed. Actions that need a second factor are allowed for the next 5 minutes.");
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === "step_up_required")) toast.error(errorMessage(err));
+    }
+  }
   return (
     <Card title="Two-factor authentication">
       <div className="flex flex-col gap-3.5">
@@ -169,6 +181,9 @@ function SecondFactorCard() {
               New recovery codes
             </Button>
           )}
+          <Button icon={<ShieldCheck className="size-4" aria-hidden />} onClick={() => void confirm()}>
+            Confirm it is you
+          </Button>
         </div>
       </div>
       <RecoveryCodesDialog open={codesOpen} onClose={() => setCodesOpen(false)} />
@@ -484,6 +499,183 @@ function SingleSignOnCard() {
         confirmLabel="Unlink"
       >
         This session stays signed in. Signing in with {unlinking?.providerName} again links the account again, if its email address is still this one.
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  expiresAt?: string;
+}
+
+interface ApiKeyCreateResult {
+  key: ApiKey;
+  plaintext: string;
+}
+
+const MAX_API_KEYS = 25;
+
+function APIKeysCard() {
+  const toast = useToast();
+  const keys = useList<ApiKey>("/api-keys");
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [plaintext, setPlaintext] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [revoking, setRevoking] = useState<ApiKey | null>(null);
+
+  const create = useApiMutation(
+    (n: string) => api.post<ApiKeyCreateResult>("/api-keys", { name: n }),
+    {
+      invalidate: ["/api-keys"],
+      onSuccess: (res) => {
+        setPlaintext(res.plaintext);
+        setName("");
+        toast.success("API key created.");
+      },
+    },
+  );
+
+  const revoke = useApiMutation(
+    (id: string) => api.del(`/api-keys/${id}`),
+    {
+      invalidate: ["/api-keys"],
+      onSuccess: () => {
+        setRevoking(null);
+        toast.success("API key revoked.");
+      },
+    },
+  );
+
+  function closeCreate() {
+    setCreating(false);
+    setPlaintext(null);
+    setName("");
+    setCopied(false);
+    create.reset();
+  }
+
+  async function copyKey() {
+    if (!plaintext) return;
+    await navigator.clipboard.writeText(plaintext);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  const full = keys.items.length >= MAX_API_KEYS;
+
+  return (
+    <Card title="API keys">
+      <div className="flex flex-col gap-3.5">
+        <p className="text-sm text-muted">
+          API keys let scripts and tools call EasyRMM's API with your permissions. The key is shown once when created.
+        </p>
+        {keys.isPending ? (
+          <Spinner />
+        ) : keys.isError ? (
+          <ErrorState error={keys.error} onRetry={() => void keys.refetch()} compact />
+        ) : keys.items.length > 0 ? (
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {keys.items.map((k) => (
+              <li key={k.id} className="flex items-center gap-3 px-3 py-2.5">
+                <KeyRound className="size-4 shrink-0 text-muted" aria-hidden />
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium">{k.name}</p>
+                  <p className="text-xs text-muted">
+                    <span className="font-mono">{k.prefix}…</span> · created {formatDateTime(k.createdAt)}
+                    {k.lastUsedAt && (
+                      <>
+                        {" "}· <span title={formatDateTime(k.lastUsedAt)}>last used {formatRelative(k.lastUsedAt)}</span>
+                      </>
+                    )}
+                    {k.expiresAt && <> · expires {formatDateTime(k.expiresAt)}</>}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="danger-ghost"
+                  icon={<Trash2 className="size-3.5" aria-hidden />}
+                  onClick={() => setRevoking(k)}
+                  aria-label={`Revoke ${k.name}`}
+                >
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">No API keys yet.</p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="secondary"
+            icon={<Plus className="size-4" aria-hidden />}
+            onClick={() => setCreating(true)}
+            disabled={full || keys.isPending}
+          >
+            Create API key
+          </Button>
+          {full && <span className="text-xs text-muted">You have {MAX_API_KEYS}, the most allowed. Revoke one to create another.</span>}
+        </div>
+      </div>
+      <Dialog open={creating} onClose={closeCreate} title={plaintext ? "Copy your API key" : "Create API key"} dismissible={!plaintext}>
+        {plaintext ? (
+          <div className="flex flex-col gap-3.5">
+            <p className="text-sm">Copy this key now. You will not be able to see it again.</p>
+            <div className="flex items-center gap-2 rounded-md border border-line bg-surface-sunken p-3">
+              <code className="flex-1 break-all text-xs">{plaintext}</code>
+              <Button size="sm" variant="ghost" icon={copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />} onClick={() => void copyKey()}>
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="primary" onClick={closeCreate}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) create.mutate(name.trim());
+            }}
+            className="flex flex-col gap-3.5"
+          >
+            <TextField
+              label="Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              error={fieldError(create.error, "name")}
+              hint="A label for this key, such as the tool or script using it."
+              required
+              maxLength={120}
+              autoFocus
+            />
+            <InlineError error={create.error} fields={["name"]} />
+            <div className="flex justify-end gap-2">
+              <Button onClick={closeCreate}>Cancel</Button>
+              <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>
+                Create
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+      <ConfirmDialog
+        open={revoking !== null}
+        onClose={() => setRevoking(null)}
+        onConfirm={() => revoking && revoke.mutate(revoking.id)}
+        loading={revoke.isPending}
+        error={revoke.error}
+        title={`Revoke ${revoking?.name ?? ""}?`}
+        confirmLabel="Revoke"
+        tone="danger"
+      >
+        Any script or tool using this key will stop working immediately.
       </ConfirmDialog>
     </Card>
   );

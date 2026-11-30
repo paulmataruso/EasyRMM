@@ -28,13 +28,16 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 )
 
 //go:embed install.sh.tmpl
@@ -50,25 +53,39 @@ var (
 
 // API serves the agent routes.
 type API struct {
-	svc     *agents.Service
-	builds  *agents.Builds
-	scripts map[string]installers // per console origin
-	primary installers
-	ca      []byte
-	caDER   []byte
-	jobs    *jobs.Service
-	inv     *inventory.Service
-	hw      *hardware.Service
-	logs    *agentlogs.Service
-	ep      EasyPatchInstalls
-	repairs Repairs
-	log     *slog.Logger
+	svc      *agents.Service
+	builds   *agents.Builds
+	scripts  map[string]installers // per console origin
+	primary  installers
+	ca       []byte
+	caDER    []byte
+	jobs     *jobs.Service
+	inv      *inventory.Service
+	hw       *hardware.Service
+	logs     *agentlogs.Service
+	collect  *logstore.Store
+	logPost  LogPosture
+	ep       EasyPatchInstalls
+	repairs  Repairs
+	channel  *agentchannel.Hub
+	qa       QuickAssist
+	escrow   Escrow
+	trust    Trust
+	packages Packages
+	moves    Moves
+	// alsoServed says whether a host outside the configured origins is one
+	// agents are served on (WithServedNames).
+	alsoServed func(host string) bool
+	log        *slog.Logger
 
 	// Per-device limits on signed requests.
 	requests    *auth.KeyedLimiter
 	inventories *auth.KeyedLimiter
 	hardware    *auth.KeyedLimiter
 	logLimit    *auth.KeyedLimiter
+	collectLim  *auth.KeyedLimiter
+	upgrades    *auth.KeyedLimiter
+	escrowLimit *auth.KeyedLimiter
 	pollMu      sync.Mutex
 	polls       map[uuid.UUID]int
 }
@@ -89,7 +106,11 @@ const (
 	// An agent sends logs every 30 seconds, every 2 while someone watches.
 	logEvery = time.Second
 	logBurst = 10
-	maxPolls = 4
+	// The collector's blocks go up once a minute, in as many requests as the
+	// spool needs to catch up.
+	collectedEvery = 2 * time.Second
+	collectedBurst = 20
+	maxPolls       = 4
 	// maxTracked bounds the devices the limits remember; idle ones are
 	// forgotten first.
 	maxTracked = 200_000
@@ -144,6 +165,8 @@ func New(svc *agents.Service, builds *agents.Builds, addresses []Address, ca []b
 		inventories: auth.NewKeyedLimiter(inventoryEvery, inventoryBurst, maxTracked),
 		hardware:    auth.NewKeyedLimiter(hardwareEvery, hardwareBurst, maxTracked),
 		logLimit:    auth.NewKeyedLimiter(logEvery, logBurst, maxTracked),
+		collectLim:  auth.NewKeyedLimiter(collectedEvery, collectedBurst, maxTracked),
+		upgrades:    auth.NewKeyedLimiter(agentproto.ChannelUpgradeEvery, agentproto.ChannelUpgradeBurst, maxTracked),
 		polls:       map[uuid.UUID]int{},
 	}
 	if ca != nil {
@@ -221,6 +244,26 @@ func (a *API) WithAgentLogs(logs *agentlogs.Service) *API {
 	return a
 }
 
+// LogPosture is told when a device's collected log blocks were accepted, for the
+// security posture's log collection control (ADR-0082, slice P5).
+type LogPosture interface {
+	RecordLogs(ctx context.Context, device uuid.UUID) error
+}
+
+// WithLogPosture sets what is told of accepted log blocks.
+func (a *API) WithLogPosture(p LogPosture) *API {
+	a.logPost = p
+	return a
+}
+
+// WithCollectedLogs stores the blocks agents' collectors send in the log
+// store (ADR-0060). With none, or a store that is down, the route answers
+// 404 or 503 and agents keep their blocks.
+func (a *API) WithCollectedLogs(st *logstore.Store) *API {
+	a.collect = st
+	return a
+}
+
 // WithEasyPatch has heartbeats carry EasyPatch agent installs (ADR-0031).
 func (a *API) WithEasyPatch(ep EasyPatchInstalls) *API {
 	a.ep = ep
@@ -233,17 +276,28 @@ func (a *API) WithRepairs(r Repairs) *API {
 	return a
 }
 
+// WithChannel serves the agent's WebSocket channel from h (ADR-0059). With
+// the channel off the route is not served and nothing else changes.
+func (a *API) WithChannel(h *agentchannel.Hub) *API {
+	a.channel = h
+	return a
+}
+
 // Handler returns the handler for everything under agentproto.PathPrefix.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST "+agentproto.PathEnroll, httpapi.Handle(a.enroll))
 	mux.Handle("POST "+agentproto.PathHeartbeat, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.heartbeat)))
 	mux.Handle("POST "+agentproto.PathRemoved, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.removed)))
+	mux.Handle("POST "+agentproto.PathUninstalled, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.uninstalled)))
+	mux.Handle("POST "+agentproto.PathAddress, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, false, a.address)))
+	mux.Handle("POST "+agentproto.PathMove, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, false, a.moved)))
 	mux.Handle("GET "+agentproto.PathMeshAgent, httpapi.Handle(a.signed(a.meshAgent)))
 	mux.Handle("GET "+agentproto.PathMeshSettings, httpapi.Handle(a.signed(a.meshSettings)))
 	if a.jobs != nil {
 		mux.Handle("POST "+agentproto.PathJobsPoll, httpapi.Handle(a.signed(a.poll)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/start", httpapi.Handle(a.signed(a.start)))
+		mux.Handle("POST /api/agent/v1/jobs/{run}/live-output", httpapi.Handle(a.signedLimit(agentproto.MaxLiveBody, a.liveOutput)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/result", httpapi.Handle(a.signedLimit(agentproto.MaxResultBody, a.result)))
 	}
 	if a.inv != nil {
@@ -255,11 +309,23 @@ func (a *API) Handler() http.Handler {
 	if a.logs != nil {
 		mux.Handle("POST "+agentproto.PathAgentLogs, httpapi.Handle(a.signedWith(agentproto.MaxLogBody, a.logLimit, a.agentLogs)))
 	}
+	if a.collect != nil {
+		mux.Handle("POST "+agentproto.PathCollectedLogs, httpapi.Handle(a.signedWith(agentproto.MaxCollectedBody, a.collectLim, a.collectedLogs)))
+	}
+	if a.escrow != nil {
+		mux.Handle("POST "+agentproto.PathEscrowVolumes, httpapi.Handle(a.signedWith(agentproto.MaxEscrowVolumesBody, a.escrowLimit, a.escrowVolumes)))
+		mux.Handle("POST "+agentproto.PathEscrow, httpapi.Handle(a.signedWith(agentproto.MaxEscrowBody, a.escrowLimit, a.escrowUpload)))
+	}
+	if a.channel.Enabled() {
+		mux.Handle("GET "+agentproto.PathChannel, httpapi.Handle(a.signedWith(1024, a.upgrades, a.channelUpgrade)))
+	}
+	a.registerQuickAssist(mux)
 	mux.Handle("GET /api/agent/v1/install.sh", httpapi.Handle(a.installer))
 	mux.Handle("GET /api/agent/v1/install.ps1", httpapi.Handle(a.installer))
 	mux.Handle("GET "+agentproto.PathCA, httpapi.Handle(a.authority))
 	mux.Handle("GET "+agentproto.PathCACert, httpapi.Handle(a.authorityCert))
 	mux.Handle("GET /api/agent/v1/download/{file}", httpapi.Handle(a.download))
+	mux.Handle("GET /api/agent/v1/software/packages/{id}", httpapi.Handle(a.signedWith(1024, nil, a.downloadSoftwarePackage)))
 	mux.Handle("/", httpapi.Handle(func(http.ResponseWriter, *http.Request) error { return httpapi.ErrNotFound }))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -299,6 +365,10 @@ var (
 		Message: "The inventory is not valid JSON."}
 	errBadHardware = &httpapi.Error{Status: http.StatusBadRequest, Code: "hardware_invalid",
 		Message: "The hardware report is not valid JSON."}
+	errBadCollected = &httpapi.Error{Status: http.StatusBadRequest, Code: "collected_logs_invalid",
+		Message: "That batch of log blocks is not valid."}
+	errLogStoreDown = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "logs_unavailable",
+		Message: "The log store is not available.", RetryAfter: time.Minute}
 	errBadLogs = &httpapi.Error{Status: http.StatusBadRequest, Code: "logs_invalid",
 		Message: "The log batch is not valid."}
 	errTooFrequent = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited",
@@ -503,7 +573,7 @@ type signedCallKey struct{}
 // settings) back to the signed request it answers.
 func (a *API) signDownload(w http.ResponseWriter, r *http.Request, body []byte) {
 	c, _ := r.Context().Value(signedCallKey{}).(signedCall)
-	w.Header().Set(agentproto.HeaderDownloadSignature, a.svc.SignDownload(c.req, c.target, body))
+	w.Header().Set(agentproto.HeaderDownloadSignature, a.svc.SignDownload(r.Context(), c.req, c.target, body))
 }
 
 // enterPoll counts an open job poll for a device, unless it has maxPolls
@@ -531,6 +601,10 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	if err := decode(r, body, &in); err != nil {
 		return err
 	}
+	// The time in the signature: a report of the keys the agent trusts is
+	// stored only when it is newer than the stored one (ADR-0057).
+	sc, _ := r.Context().Value(signedCallKey{}).(signedCall)
+	r = r.WithContext(agents.WithSignedAt(r.Context(), sc.req.SignedAt()))
 	if d.Retired {
 		out, err := a.svc.RetiredHeartbeat(r.Context(), d)
 		if err != nil {
@@ -542,6 +616,34 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	out, err := a.svc.Heartbeat(r.Context(), d, httpapi.ClientIP(r), in)
 	if err != nil {
 		return mapError(err)
+	}
+	if a.jobs != nil {
+		// What the build takes, with the build the heartbeat just stored:
+		// an agent on the channel does not poll (ADR-0059).
+		if err := a.jobs.KeepAccepts(r.Context(), d.ID, in.Accepts); err != nil {
+			return err
+		}
+	}
+	if a.channel.Enabled() {
+		// The heartbeat confirms the connection it names (ADR-0059).
+		c, _ := r.Context().Value(signedCallKey{}).(signedCall)
+		a.channel.Heartbeat(d.ID, in.Transport, c.req.SignedAt())
+		if in.Transport != nil && in.Transport.LastReplayed != 0 {
+			a.log.Warn("agent: an upgrade of this device's channel was replayed by someone else", "device_id", d.ID)
+		}
+		if devscope.Allowed(d.OrganizationID) {
+			out.Features = append(out.Features, agentproto.FeatureChannel)
+			out.Instance = a.channel.Instance()
+			out.JobsWaiting = a.channel.TakeJobsWaiting(d.ID)
+			if !out.JobsWaiting && a.jobs != nil {
+				// Work the channel has not carried: a lost push, a
+				// held-back run, or a job queued while the channel was
+				// down and the agent's poll has not reached the server.
+				if w, err := a.jobs.Waiting(r.Context(), d.ID); err == nil {
+					out.JobsWaiting = w
+				}
+			}
+		}
 	}
 	if a.inv != nil {
 		// Metrics and the inventory hash are extras: a failure here is
@@ -571,8 +673,40 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	if a.repairs != nil && out.Uninstall == nil {
 		out.Repair = a.repairs.AgentHeartbeat(r.Context(), d.ID, in.Repair)
 	}
+	if a.escrow != nil && out.Uninstall == nil {
+		// The organization's escrow key, to an agent that announced it
+		// (ADR-0081); never a reason to fail the heartbeat.
+		out.Escrow = a.escrow.Instruction(r.Context(), escrowDevice(d), in.Facts.Platform, in.Caps)
+	}
+	if a.trust != nil && out.Uninstall == nil {
+		// Certificate chains to verify, and the answer to the last ask
+		// (ADR-0055); never a reason to fail the heartbeat.
+		out.Trust = a.trustHeartbeat(r, d, in)
+	}
+	if origin, err := agentproto.MoveTarget("https://" + r.Host); err == nil {
+		// Which address the agent used, for the console's view of a move
+		// (ADR-0061); never a reason to fail the heartbeat.
+		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin); err != nil {
+			a.log.Warn("agent: recording the address failed", "error", err, "device_id", d.ID)
+		}
+	}
+	if a.moves != nil && out.Uninstall == nil {
+		// Where this agent should be, when the deployment moved to a new name
+		// (ADR-0061); never a reason to fail the heartbeat.
+		out.Move = a.moveInstruction(r, d, in.Caps)
+	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// channelUpgrade opens the agent's WebSocket channel (ADR-0059). The
+// request is verified; the connection stays pending until a heartbeat names
+// it.
+func (a *API) channelUpgrade(w http.ResponseWriter, r *http.Request, d *agents.Device, _ []byte) error {
+	c, _ := r.Context().Value(signedCallKey{}).(signedCall)
+	return a.channel.Upgrade(w, r, agentchannel.Peer{
+		Device: d.ID, Org: d.OrganizationID, Key: c.req.PublicKey(), Nonce: c.req.Nonce(), SignedAt: c.req.SignedAt(),
+	})
 }
 
 // removed takes an agent's report on uninstalling itself (ADR-0050).
@@ -586,6 +720,25 @@ func (a *API) removed(w http.ResponseWriter, r *http.Request, d *agents.Device, 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), removedWait)
 	defer cancel()
 	if err := a.svc.Removed(ctx, d, httpapi.ClientIP(r), in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// uninstalled records an agent's report that it is being uninstalled without
+// the server's instruction (ADR-0053, ADR-0056).
+func (a *API) uninstalled(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in agentproto.UninstalledReport
+	if len(body) > 0 {
+		if err := decode(r, body, &in); err != nil {
+			return err
+		}
+	}
+	// Recorded to the end even if the agent hangs up: it is deleting itself.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), removedWait)
+	defer cancel()
+	if err := a.svc.Uninstalled(ctx, d, httpapi.ClientIP(r), in); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -631,6 +784,32 @@ func (a *API) agentLogs(w http.ResponseWriter, r *http.Request, d *agents.Device
 	return nil
 }
 
+// collectedLogs stores a batch of a device's collector blocks and answers with
+// the stream's position.
+func (a *API) collectedLogs(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in agentproto.CollectedBatch
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	ack, err := a.collect.Ingest(r.Context(), logstore.Device{ID: d.ID, Organization: d.OrganizationID, Site: d.SiteID}, in)
+	switch {
+	case errors.Is(err, logstore.ErrNotAllowed):
+		return httpapi.ErrNotFound
+	case errors.Is(err, logstore.ErrBadBatch):
+		return errBadCollected
+	case err != nil:
+		a.log.Warn("storing collected logs failed", "device_id", d.ID, "error", err)
+		return errLogStoreDown
+	}
+	if a.logPost != nil && len(in.Blocks) > ack.Refused {
+		if err := a.logPost.RecordLogs(r.Context(), d.ID); err != nil {
+			a.log.Warn("noting collected logs for posture failed", "device_id", d.ID, "error", err)
+		}
+	}
+	httpapi.WriteJSON(w, http.StatusOK, ack)
+	return nil
+}
+
 func (a *API) poll(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
 	var in agentproto.PollRequest
 	if err := decode(r, body, &in); err != nil {
@@ -640,6 +819,10 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, d *agents.Device, bod
 		return errTooManyPolls
 	}
 	defer a.leavePoll(d.ID)
+	// What the agent trusts, before the poll claims anything: a job it
+	// delivers is signed with a key the agent trusts (ADR-0057).
+	sc, _ := r.Context().Value(signedCallKey{}).(signedCall)
+	a.svc.ObservePoll(agents.WithSignedAt(r.Context(), sc.req.SignedAt()), d, in.JobKeys)
 	out, err := a.jobs.Poll(r.Context(), d.ID, in.Accepts)
 	if err != nil && r.Context().Err() != nil {
 		return nil //nolint:nilerr // the agent went away; there is no one to answer
@@ -674,6 +857,22 @@ func (a *API) result(w http.ResponseWriter, r *http.Request, d *agents.Device, b
 		return err
 	}
 	if err := a.jobs.Result(r.Context(), d.ID, run, in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) liveOutput(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	run, err := uuid.Parse(r.PathValue("run"))
+	if err != nil {
+		return errRunNotFound
+	}
+	var in agentproto.LiveOutputRequest
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	if err := a.jobs.PostLiveOutput(r.Context(), d.ID, run, in); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -751,21 +950,98 @@ func (a *API) authorityCert(w http.ResponseWriter, _ *http.Request) error {
 	return nil
 }
 
+// HeaderDeployToken is the header an installer sends its deployment token
+// in when it downloads the agent: the server hands a build to the
+// organization the token belongs to (package devscope).
+const HeaderDeployToken = "X-Easyrmm-Token" //nolint:gosec // a header name, not a credential
+
+// servedBuilds are the builds this download is for. Without a dev scope
+// they are the server's, as ever. With one, a request that names a device by
+// its signature, or an organization by a deployment token, within the scope
+// gets the server's builds; every other gets the stable ones.
+func (a *API) servedBuilds(r *http.Request) (*agents.Builds, error) {
+	if !devscope.Active() {
+		return a.builds, nil
+	}
+	org := uuid.Nil
+	switch h := r.Header.Get("Authorization"); {
+	case h != "":
+		p, err := a.svc.BeginSigned(r.Context(), h)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		if !a.requests.Allow(p.DeviceID().String()) {
+			return nil, errTooFrequent
+		}
+		target := r.RequestURI
+		if target == "" {
+			target = r.URL.RequestURI()
+		}
+		d, err := a.svc.FinishSigned(r.Context(), p, r.Method, target, nil)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		org = d.OrganizationID
+	case r.Header.Get(HeaderDeployToken) != "":
+		if o, ok := a.svc.TokenOrg(r.Context(), r.Header.Get(HeaderDeployToken)); ok {
+			org = o
+		}
+	}
+	if devscope.Allowed(org) {
+		return a.builds, nil
+	}
+	return a.svc.BuildsFor(org), nil
+}
+
 func (a *API) download(w http.ResponseWriter, r *http.Request) error {
+	builds, err := a.servedBuilds(r)
+	if err != nil {
+		return err
+	}
+	if builds == nil {
+		return httpapi.ErrNotFound
+	}
 	name := r.PathValue("file")
 	if name == "SHA256SUMS" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, a.builds.Checksums())
+		_, _ = io.WriteString(w, builds.Checksums()) //nolint:gosec // the sums of the server's own builds, served as text/plain
 		return nil
 	}
-	f, b, err := a.builds.Open(name)
+	if pf, p, err := builds.OpenPackage(name); err == nil {
+		defer func() { _ = pf.Close() }()
+		w.Header().Set("Content-Type", "application/vnd.debian.binary-package")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+p.File+`"`)
+		w.Header().Set("X-Checksum-Sha256", p.SHA256)
+		http.ServeContent(w, r, "", p.ModTime(), pf)
+		return nil
+	}
+	f, b, err := builds.Open(name)
 	if err != nil {
-		return httpapi.ErrNotFound
+		return a.downloadPackage(w, r, builds, name)
 	}
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+b.File+`"`)
 	w.Header().Set("X-Checksum-Sha256", b.SHA256)
 	http.ServeContent(w, r, "", b.ModTime(), f)
+	return nil
+}
+
+// downloadPackage serves an agent package (the RPM or the MSI, ADR-0056) from the same
+// directory as the builds.
+func (a *API) downloadPackage(w http.ResponseWriter, r *http.Request, builds *agents.Builds, name string) error {
+	f, p, err := builds.OpenPackage(name)
+	if err != nil {
+		return httpapi.ErrNotFound
+	}
+	defer func() { _ = f.Close() }()
+	if p.Kind == "msi" {
+		w.Header().Set("Content-Type", "application/x-msi")
+	} else {
+		w.Header().Set("Content-Type", "application/x-rpm")
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="`+p.File+`"`)
+	w.Header().Set("X-Checksum-Sha256", p.SHA256)
+	http.ServeContent(w, r, "", time.Time{}, f)
 	return nil
 }

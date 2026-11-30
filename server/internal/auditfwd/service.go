@@ -238,7 +238,7 @@ func (s *Service) check(in *Input, stored *row) (Destination, error) {
 	if in.Facility == 0 {
 		in.Facility = DefaultFacility
 	}
-	f.Check(in.Transport == UDP || in.Transport == TCP || in.Transport == TLS, "transport", "must be udp, tcp or tls")
+	f.Check(in.Transport == UDP || in.Transport == TCP || in.Transport == TLS || in.Transport == RELP || in.Transport == RELPS, "transport", "must be udp, tcp, tls, relp or relps")
 	switch {
 	case in.Host == "":
 		f.Add("host", "is required")
@@ -248,9 +248,9 @@ func (s *Service) check(in *Input, stored *row) (Destination, error) {
 	f.Check(in.Port >= 1 && in.Port <= 65535, "port", "must be between 1 and 65535")
 	f.Check(slices.Contains(Facilities, in.Facility), "facility", "must be auth (4), authpriv (10), log audit (13) or local0 to local7 (16 to 23)")
 	f.Check(in.StartFrom == "" || in.StartFrom == "now" || in.StartFrom == "beginning", "startFrom", "must be now or beginning")
-	if in.Transport != TLS {
-		f.Check(in.CACert == "", "caCert", "is used only with TLS")
-		f.Check(in.ClientCert == "" && in.ClientKey == "", "clientCert", "is used only with TLS")
+	if in.Transport != TLS && in.Transport != RELPS {
+		f.Check(in.CACert == "", "caCert", "is used only with TLS and RELP over TLS")
+		f.Check(in.ClientCert == "" && in.ClientKey == "", "clientCert", "is used only with TLS and RELP over TLS")
 	}
 	if len(in.CACert) > 65536 || len(in.ClientCert) > 65536 || len(in.ClientKey) > 65536 {
 		f.Add("caCert", "certificates and keys must be under 64 KiB")
@@ -426,6 +426,10 @@ func (s *Service) sendTest(ctx context.Context, d Destination, facility int, act
 	switch d.Transport {
 	case UDP:
 		return TestResult{OK: true, Message: "Sent. UDP does not confirm delivery: check that the collector received it."}
+	case RELP:
+		return TestResult{OK: true, Message: "Connected over RELP and the collector acknowledged the message."}
+	case RELPS:
+		return TestResult{OK: true, Message: "Connected over RELP with TLS, the collector's certificate checked out, and it acknowledged the message."}
 	case TLS:
 		return TestResult{OK: true, Message: "Connected over TLS, the collector's certificate checked out, and the message was sent."}
 	}

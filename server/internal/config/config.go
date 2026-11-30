@@ -4,6 +4,7 @@
 package config
 
 import (
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/paulmataruso/easyrmm/server/internal/m365"
@@ -59,18 +61,36 @@ type Config struct {
 	ListenHTTP    string // ":80", or "" to disable
 	ListenOffload string // "127.0.0.1:18080"
 	// ListenHealth serves liveness and readiness probes on loopback.
-	ListenHealth  string // "127.0.0.1:18081"
-	CertFile      string
-	KeyFile       string
+	ListenHealth string // "127.0.0.1:18081"
+	CertFile     string
+	KeyFile      string
+	// ACMEEmail is the optional contact address of the ACME account; empty
+	// means none (ADR-0055). ACMEDirectory is the CA's directory. ACMECAFile
+	// is the PEM file of roots to trust for that directory's own HTTPS and
+	// for the server's connections to its names (another ACME CA, Pebble).
 	ACMEEmail     string
 	ACMEDirectory string
+	ACMECAFile    string
+	ACMERoots     []byte
+	// ListenMeshCert is the loopback listener MeshCentral reads the
+	// certificate its agents see from (certUrl); never published.
+	ListenMeshCert string
+	// Notes are warnings about the configuration that do not stop the server;
+	// they are logged and shown on the Certificates page.
+	Notes []string
 	// TrustedProxies are the addresses whose X-Forwarded-For header is
 	// believed. Only meaningful in offload mode.
 	TrustedProxies []netip.Prefix
 
 	DatabaseURL          string
 	DatabaseMigrationURL string
-	DatabaseMaxConns     int32
+	// LogsDatabaseURL and LogsDatabaseMigrationURL connect to the log store
+	// (ADR-0060), a PostgreSQL instance of its own, as easyrmm_logs_app and
+	// easyrmm_logs_owner. Both are optional: without the first the server
+	// takes and shows no collected logs and nothing else changes.
+	LogsDatabaseURL          string
+	LogsDatabaseMigrationURL string
+	DatabaseMaxConns         int32
 
 	SecretKeys []secrets.Key // first is primary
 	DataDir    string
@@ -96,20 +116,40 @@ type Config struct {
 	// AgentLogRetentionDays is how many days agents' log records are kept,
 	// 1 to 90 (ADR-0069).
 	AgentLogRetentionDays int
-	PasswordResetTTL      time.Duration
-	LogLevel              string
-	LogFormat             string // "json" or "text"
-	ArgonMaxParallel      int
-	WebDir                string // optional override of the embedded UI
+	// AgentChannel is the agent WebSocket channel's server-wide switch
+	// (EASYRMM_AGENT_CHANNEL, "on" or "off", off by default), and
+	// AgentConnectionsMax the most connections it holds (ADR-0059).
+	AgentChannel        bool
+	AgentConnectionsMax int
+	// KeystoreSocket is the keystore's Unix socket (EASYRMM_KEYSTORE_SOCKET,
+	// ADR-0081); empty means no keystore, and escrow is off.
+	KeystoreSocket   string
+	PasswordResetTTL time.Duration
+	LogLevel         string
+	LogFormat        string // "json" or "text"
+	ArgonMaxParallel int
+	WebDir           string // optional override of the embedded UI
 	// AgentDir holds the EasyRMM agent builds the server hands out.
 	AgentDir string
+	// DevScopeOrg limits test builds and automatic actions to one
+	// organization (EASYRMM_DEV_SCOPE_ORG, a development-only control);
+	// uuid.Nil when unset. Every other organization gets the builds in
+	// AgentStableDir.
+	DevScopeOrg uuid.UUID
+	// AgentStableDir holds the stable agent builds, laid out like AgentDir
+	// (EASYRMM_AGENT_STABLE_DIR). Only read while DevScopeOrg is set.
+	AgentStableDir string
 	// UpdaterStatusDir is the updater's status directory, mounted read-only
 	// (ADR-0052): while its hold file exists the server answers its health
 	// check and nothing else.
-	UpdaterStatusDir  string
-	SMTP              SMTPConfig
-	Mesh              MeshConfig
-	DevInsecureCookie bool // only for local development over plain HTTP
+	UpdaterStatusDir string
+	// UpdaterRequestsDir is where the console leaves upgrade and rollback
+	// requests for the updater (EASYRMM_UPDATER_REQUESTS_DIR), mounted
+	// read-write; empty means requests are disabled.
+	UpdaterRequestsDir string
+	SMTP               SMTPConfig
+	Mesh               MeshConfig
+	DevInsecureCookie  bool // only for local development over plain HTTP
 	// Patching is the patching engine in this deployment.
 	Patching Patching
 	// Authentik is the sign-in service in this deployment (ADR-0044); zero
@@ -220,6 +260,8 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		KeyFile:               l.str("EASYRMM_TLS_KEY_FILE", ""),
 		ACMEEmail:             l.str("EASYRMM_ACME_EMAIL", ""),
 		ACMEDirectory:         l.orDefault("EASYRMM_ACME_DIRECTORY", "https://acme-v02.api.letsencrypt.org/directory"),
+		ACMECAFile:            l.str("EASYRMM_ACME_CA_FILE", ""),
+		ListenMeshCert:        l.orDefault("EASYRMM_LISTEN_MESH_CERT", "127.0.0.1:18444"),
 		DatabaseURL:           l.secret("EASYRMM_DATABASE_URL"),
 		DataDir:               l.str("EASYRMM_DATA_DIR", "/var/lib/easyrmm"),
 		RequireMFA:            l.boolean("EASYRMM_REQUIRE_MFA", true),
@@ -231,13 +273,18 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		AlertRetention:        l.duration("EASYRMM_ALERT_RETENTION", 90*24*time.Hour),
 		HardwareRetention:     l.duration("EASYRMM_HARDWARE_RETENTION", 730*24*time.Hour),
 		AgentLogRetentionDays: l.integer("EASYRMM_AGENT_LOG_RETENTION_DAYS", 14),
+		AgentChannel:          l.onOff("EASYRMM_AGENT_CHANNEL", false),
+		AgentConnectionsMax:   l.integer("EASYRMM_AGENT_CONNECTIONS_MAX", 10_000),
+		KeystoreSocket:        l.str("EASYRMM_KEYSTORE_SOCKET", ""),
 		PasswordResetTTL:      l.duration("EASYRMM_PASSWORD_RESET_TTL", 30*time.Minute),
 		LogLevel:              l.str("EASYRMM_LOG_LEVEL", "info"),
 		LogFormat:             l.str("EASYRMM_LOG_FORMAT", "json"),
 		ArgonMaxParallel:      l.integer("EASYRMM_ARGON2_MAX_PARALLEL", 4),
 		WebDir:                l.str("EASYRMM_WEB_DIR", ""),
 		AgentDir:              l.str("EASYRMM_AGENT_DIR", "/usr/share/easyrmm/agents"),
+		AgentStableDir:        l.orDefault("EASYRMM_AGENT_STABLE_DIR", "/usr/share/easyrmm/agents-stable"),
 		UpdaterStatusDir:      l.orDefault("EASYRMM_UPDATER_STATUS_DIR", DefaultUpdaterStatusDir),
+		UpdaterRequestsDir:    l.orDefault("EASYRMM_UPDATER_REQUESTS_DIR", ""),
 		DevInsecureCookie:     l.boolean("EASYRMM_DEV_INSECURE_COOKIES", false),
 		SMTP: SMTPConfig{
 			Host:     l.str("EASYRMM_SMTP_HOST", ""),
@@ -250,6 +297,13 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 			TenantID: l.str("EASYRMM_SMTP_TENANT_ID", ""),
 			ClientID: l.str("EASYRMM_SMTP_CLIENT_ID", ""),
 		},
+	}
+	if raw := l.orDefault("EASYRMM_DEV_SCOPE_ORG", ""); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			l.errs = append(l.errs, errors.New("EASYRMM_DEV_SCOPE_ORG must be an organization's UUID"))
+		}
+		c.DevScopeOrg = id
 	}
 	errs := len(l.errs)
 	c.SMTP.ClientSecretFile, c.SMTP.ClientSecret = l.fileOnly("EASYRMM_SMTP_CLIENT_SECRET")
@@ -264,6 +318,8 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		}
 	}
 	c.DatabaseMigrationURL = l.secret("EASYRMM_DATABASE_MIGRATION_URL")
+	c.LogsDatabaseURL = l.secret("EASYRMM_LOGS_DATABASE_URL")
+	c.LogsDatabaseMigrationURL = l.secret("EASYRMM_LOGS_DATABASE_MIGRATION_URL")
 	c.JobOutputRetention = l.duration("EASYRMM_JOB_OUTPUT_RETENTION", min(DefaultJobOutputRetention, c.JobRetention))
 	c.Mesh = MeshConfig{
 		Enabled:   l.boolean("EASYRMM_MESH_ENABLED", true),
@@ -353,6 +409,17 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 	}
 
 	c.Mesh.CertURL = l.orDefault("EASYRMM_MESH_CERT_URL", defaultCertURL(c))
+	if c.ACMECAFile != "" {
+		b, err := l.readFile(c.ACMECAFile)
+		switch {
+		case err != nil:
+			l.errs = append(l.errs, fmt.Errorf("EASYRMM_ACME_CA_FILE: %w", err))
+		case !x509.NewCertPool().AppendCertsFromPEM(b):
+			l.errs = append(l.errs, errors.New("EASYRMM_ACME_CA_FILE holds no PEM certificate"))
+		default:
+			c.ACMERoots = b
+		}
+	}
 	// EasyPatch on this server behind the edge (ADR-0035) was retired
 	// (ADR-0046): an .env that still names it is refused, not ignored.
 	if l.str("EASYRMM_EASYPATCH_HOSTNAME", "") != "" {
@@ -377,6 +444,12 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 	}
 	c.loadAuthentik(l)
 	c.validate(l)
+	if c.TLSMode != TLSOffload && c.Mesh.CertURL != defaultCertURL(c) {
+		// EasyRMM could not see MeshCentral's reads of any other address, and
+		// they decide when a new certificate may be applied (ADR-0055).
+		c.Notes = append(c.Notes, fmt.Sprintf("EASYRMM_MESH_CERT_URL is ignored unless EASYRMM_TLS_MODE=offload: MeshCentral reads %s", defaultCertURL(c)))
+		c.Mesh.CertURL = defaultCertURL(c)
+	}
 	if len(l.errs) > 0 {
 		return nil, errors.Join(l.errs...)
 	}
@@ -387,9 +460,7 @@ func (c *Config) validate(l *loader) {
 	add := func(format string, args ...any) { l.errs = append(l.errs, fmt.Errorf(format, args...)) }
 	switch c.TLSMode {
 	case TLSAcme:
-		if c.ACMEEmail == "" {
-			add("EASYRMM_ACME_EMAIL is required when EASYRMM_TLS_MODE=acme")
-		}
+		// EASYRMM_ACME_EMAIL is optional: Let's Encrypt sends nothing to it.
 	case TLSManual:
 		if c.CertFile == "" || c.KeyFile == "" {
 			add("EASYRMM_TLS_CERT_FILE and EASYRMM_TLS_KEY_FILE are required when EASYRMM_TLS_MODE=manual")
@@ -411,8 +482,14 @@ func (c *Config) validate(l *loader) {
 	if c.ListenHealth != "" {
 		requireLoopback(add, "EASYRMM_LISTEN_HEALTH", c.ListenHealth)
 	}
+	if c.ListenMeshCert != "" {
+		requireLoopback(add, "EASYRMM_LISTEN_MESH_CERT", c.ListenMeshCert)
+	}
 	if !filepath.IsAbs(c.UpdaterStatusDir) {
 		add("EASYRMM_UPDATER_STATUS_DIR must be an absolute path")
+	}
+	if c.UpdaterRequestsDir != "" && !filepath.IsAbs(c.UpdaterRequestsDir) {
+		add("EASYRMM_UPDATER_REQUESTS_DIR must be an absolute path")
 	}
 	if c.DatabaseURL == "" {
 		add("EASYRMM_DATABASE_URL is required")
@@ -453,6 +530,9 @@ func (c *Config) validate(l *loader) {
 	}
 	if c.AgentLogRetentionDays < 1 || c.AgentLogRetentionDays > 90 {
 		add("EASYRMM_AGENT_LOG_RETENTION_DAYS must be between 1 and 90")
+	}
+	if c.AgentConnectionsMax < 1 || c.AgentConnectionsMax > 1_000_000 {
+		add("EASYRMM_AGENT_CONNECTIONS_MAX must be between 1 and 1000000")
 	}
 	if c.PasswordResetTTL < 5*time.Minute || c.PasswordResetTTL > 24*time.Hour {
 		add("EASYRMM_PASSWORD_RESET_TTL must be between 5m and 24h")
@@ -580,11 +660,15 @@ func validHostname(h string) bool {
 	return true
 }
 
-// defaultCertURL is a local address of the listener that serves the
-// MeshCentral origin: our own HTTPS listener (or the one for MeshCentral's
-// port), or in offload mode the reverse proxy, assumed on 443.
+// defaultCertURL is where MeshCentral reads the certificate its agents see:
+// in every mode in which EasyRMM terminates TLS, the dedicated loopback
+// listener (EASYRMM_LISTEN_MESH_CERT), which only MeshCentral uses and which
+// records its reads; in offload mode the reverse proxy, assumed on 443.
 func defaultCertURL(c *Config) string {
 	host, port := "127.0.0.1", "443"
+	if c.TLSMode != TLSOffload && c.ListenMeshCert != "" {
+		return "https://" + c.ListenMeshCert
+	}
 	if c.TLSMode != TLSOffload {
 		if h, p, err := net.SplitHostPort(c.ListenHTTPS); err == nil {
 			if p != "" {
@@ -799,6 +883,21 @@ func (l *loader) boolean(key string, def bool) bool {
 		return def
 	}
 	return b
+}
+
+// onOff reads a switch that is "on" or "off".
+func (l *loader) onOff(key string, def bool) bool {
+	v, _ := l.getenv(key)
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return def
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	l.errs = append(l.errs, fmt.Errorf("%s must be on or off", key))
+	return def
 }
 
 func (l *loader) integer(key string, def int) int {

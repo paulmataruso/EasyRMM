@@ -20,7 +20,8 @@
 #   <modules>           all, or a comma-separated list of ssh, firewall,
 #                       fail2ban, kernel, audit, permissions, services,
 #                       kernel-modules, sudo, time, shared-memory,
-#                       usb-storage, mac and integrity
+#                       usb-storage, mac, integrity, lockout, luks,
+#                       host-firewall, selinux-apparmor and auto-updates
 #   allow-tcp=LIST      ports or ranges (8080,9000-9100) the firewall leaves
 #   allow-udp=LIST      open besides those in use
 #   trusted=LIST        IPv4 or IPv6 addresses or CIDR ranges fail2ban never
@@ -95,7 +96,7 @@ unset CDPATH
 
 RESULT_TAG=EASYRMM-HARDENING-RESULT-V1
 # The modules in the order they are checked and reported.
-ALL_MODULES='ssh firewall fail2ban kernel audit permissions services kernel-modules sudo time shared-memory usb-storage mac integrity'
+ALL_MODULES='ssh firewall fail2ban kernel audit permissions services kernel-modules sudo time shared-memory usb-storage mac integrity lockout luks host-firewall selinux-apparmor auto-updates'
 STATE_DIR=/var/lib/easyrmm-hardening
 # EasyRMM's own files, which apply writes and undo removes.
 SSH_DROPIN=/etc/ssh/sshd_config.d/00-easyrmm-hardening.conf
@@ -791,6 +792,7 @@ begin_module() {
 	M_REASON=
 	M_MISSING=
 	M_CHANGES=
+	M_SETTINGS=
 	M_OK=0
 	M_BAD=0
 	M_TCP=
@@ -822,6 +824,23 @@ in_place() { M_OK=$((M_OK + 1)); }
 missing() {
 	M_BAD=$((M_BAD + 1))
 	append M_MISSING "$1"
+}
+# set_ok ID VALUE WANT and set_bad ID VALUE WANT TEXT: a setting by its id
+# (linux-settings.json), in effect or not; set_bad's TEXT is what missing
+# lists. VALUE is what the computer has now, WANT what the check wants. The
+# result's settings list carries them next to the text lists (ADR-0078 C0).
+setting() {
+	st_v=$(printf '%s' "$3" | tr '\t\n\r' '   ')
+	st_w=$(printf '%s' "$4" | tr '\t\n\r' '   ')
+	append M_SETTINGS "$1	$2	$st_v	$st_w"
+}
+set_ok() {
+	in_place
+	setting "$1" in_place "$2" "$3"
+}
+set_bad() {
+	missing "$4"
+	setting "$1" not_in_place "$2" "$3"
 }
 # What apply would change, or (starting "Left as it is" or "Refused") what it
 # would not, and why.
@@ -874,6 +893,7 @@ finish_module() {
 	keep "R_$fm_v" "$M_REASON"
 	keep "MI_$fm_v" "$M_MISSING"
 	keep "CH_$fm_v" "$M_CHANGES"
+	keep "ST_$fm_v" "$M_SETTINGS"
 	keep "PT_$fm_v" "$M_TCP"
 	keep "PU_$fm_v" "$M_UDP"
 	keep "PD_$fm_v" "$M_DOCKER"
@@ -898,12 +918,13 @@ WEAK_MACS='^hmac-md5|^hmac-ripemd160|^hmac-sha1-96|^umac-64'
 # entries the extended regular expression WEAK matches.
 ssh_algorithms() {
 	sa_now=$(sshd_val "$1")
+	sa_id=ssh-$(printf '%s' "$1" | sed 's/algorithms$//')
 	sa_weak=$(printf '%s\n' "$sa_now" | tr ',' '\n' | grep -E -- "$3" | tr '\n' ' ')
 	sa_weak=${sa_weak% }
 	if [ -z "$sa_weak" ]; then
-		in_place
+		set_ok "$sa_id" '' 'no weak algorithms'
 	else
-		missing "$2 without weak algorithms (now also $sa_weak)"
+		set_bad "$sa_id" "$sa_weak" 'no weak algorithms' "$2 without weak algorithms (now also $sa_weak)"
 		change "$2: remove $sa_weak"
 		todo "$2 $(printf '%s\n' "$sa_now" | tr ',' '\n' | grep -Ev -- "$3" | tr '\n' ',' | sed 's/,$//')"
 	fi
@@ -1126,9 +1147,9 @@ check_ssh() {
 	cs_prl=$(sshd_val permitrootlogin)
 	cs_root_after=$cs_prl
 	case $cs_prl in
-	prohibit-password | without-password | forced-commands-only | no) in_place ;;
+	prohibit-password | without-password | forced-commands-only | no) set_ok ssh-permit-root-login "$cs_prl" prohibit-password ;;
 	*)
-		missing "PermitRootLogin prohibit-password (now $cs_prl)"
+		set_bad ssh-permit-root-login "$cs_prl" prohibit-password "PermitRootLogin prohibit-password (now $cs_prl)"
 		root_password_used
 		cs_rp=$?
 		if [ "$cs_rp" -eq 1 ] || [ "$OPT_ROOT_PASSWORD_OFF" = yes ]; then
@@ -1146,8 +1167,8 @@ check_ssh() {
 
 	# PermitEmptyPasswords no.
 	cs_v=$(sshd_val permitemptypasswords)
-	if [ "$cs_v" = no ]; then in_place; else
-		missing "PermitEmptyPasswords no (now $cs_v)"
+	if [ "$cs_v" = no ]; then set_ok ssh-permit-empty-passwords "$cs_v" no; else
+		set_bad ssh-permit-empty-passwords "$cs_v" no "PermitEmptyPasswords no (now $cs_v)"
 		change 'PermitEmptyPasswords no'
 		todo 'PermitEmptyPasswords no'
 		cs_changes=yes
@@ -1156,8 +1177,8 @@ check_ssh() {
 	# LoginGraceTime 30 or less, never 0, which is no limit.
 	cs_v=$(sshd_val logingracetime)
 	case $cs_v in '' | *[!0-9]*) cs_n=0 ;; *) cs_n=$cs_v ;; esac
-	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 30 ]; then in_place; else
-		missing "LoginGraceTime 30 (now $cs_v)"
+	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 30 ]; then set_ok ssh-login-grace-time "$cs_v" 30; else
+		set_bad ssh-login-grace-time "$cs_v" 30 "LoginGraceTime 30 (now $cs_v)"
 		change 'LoginGraceTime 30'
 		todo 'LoginGraceTime 30'
 		cs_changes=yes
@@ -1165,8 +1186,8 @@ check_ssh() {
 
 	# X11Forwarding no.
 	cs_v=$(sshd_val x11forwarding)
-	if [ "$cs_v" = no ]; then in_place; else
-		missing "X11Forwarding no (now $cs_v)"
+	if [ "$cs_v" = no ]; then set_ok ssh-x11-forwarding "$cs_v" no; else
+		set_bad ssh-x11-forwarding "$cs_v" no "X11Forwarding no (now $cs_v)"
 		change 'X11Forwarding no'
 		todo 'X11Forwarding no'
 		cs_changes=yes
@@ -1176,18 +1197,29 @@ check_ssh() {
 	# 3, or shorter; 0 turns either off.
 	cs_v=$(sshd_val clientaliveinterval)
 	case $cs_v in '' | *[!0-9]*) cs_n=0 ;; *) cs_n=$cs_v ;; esac
-	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 300 ]; then in_place; else
-		missing "ClientAliveInterval 300 (now $cs_v)"
+	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 300 ]; then set_ok ssh-client-alive-interval "$cs_v" 300; else
+		set_bad ssh-client-alive-interval "$cs_v" 300 "ClientAliveInterval 300 (now $cs_v)"
 		change 'ClientAliveInterval 300'
 		todo 'ClientAliveInterval 300'
 		cs_changes=yes
 	fi
 	cs_v=$(sshd_val clientalivecountmax)
 	case $cs_v in '' | *[!0-9]*) cs_n=0 ;; *) cs_n=$cs_v ;; esac
-	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 3 ]; then in_place; else
-		missing "ClientAliveCountMax 3 (now $cs_v)"
+	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 3 ]; then set_ok ssh-client-alive-count-max "$cs_v" 3; else
+		set_bad ssh-client-alive-count-max "$cs_v" 3 "ClientAliveCountMax 3 (now $cs_v)"
 		change 'ClientAliveCountMax 3'
 		todo 'ClientAliveCountMax 3'
+		cs_changes=yes
+	fi
+
+	# MaxSessions 10 or fewer (ADR-0078, C3): the sessions one connection may
+	# open; sshd's own default is 10, and 0 would refuse every session.
+	cs_v=$(sshd_val maxsessions)
+	case $cs_v in '' | *[!0-9]*) cs_n=0 ;; *) cs_n=$cs_v ;; esac
+	if [ "$cs_n" -ge 1 ] && [ "$cs_n" -le 10 ]; then set_ok ssh-max-sessions "$cs_v" 10; else
+		set_bad ssh-max-sessions "$cs_v" 10 "MaxSessions 10 (now $cs_v)"
+		change 'MaxSessions 10'
+		todo 'MaxSessions 10'
 		cs_changes=yes
 	fi
 
@@ -1203,10 +1235,10 @@ check_ssh() {
 	if [ -n "$cs_policy" ]; then
 		case ":$cs_policy:" in
 		:LEGACY:* | *:SHA1:*)
-			missing "A crypto policy without weak ciphers, key exchanges and MACs (now $cs_policy)"
+			set_bad ssh-crypto-policy "$cs_policy" 'no weak algorithms' "A crypto policy without weak ciphers, key exchanges and MACs (now $cs_policy)"
 			change "Left as it is: the system's crypto policy $cs_policy, which sets SSH's algorithms here; change it with update-crypto-policies"
 			;;
-		*) in_place ;;
+		*) set_ok ssh-crypto-policy "$cs_policy" 'no weak algorithms' ;;
 		esac
 	else
 		cs_before=$M_BAD
@@ -1228,12 +1260,12 @@ check_ssh() {
 		cs_pw=$(sshd_val passwordauthentication)
 		cs_kv=$(sshd_val $cs_kbd)
 		cs_pw_missing=no
-		if [ "$cs_pw" = no ]; then in_place; else
-			missing "PasswordAuthentication no (now $cs_pw)"
+		if [ "$cs_pw" = no ]; then set_ok ssh-password-authentication "$cs_pw" no; else
+			set_bad ssh-password-authentication "$cs_pw" no "PasswordAuthentication no (now $cs_pw)"
 			cs_pw_missing=yes
 		fi
-		if [ "$cs_kv" = no ]; then in_place; else
-			missing "$cs_kbd_name no (now $cs_kv)"
+		if [ "$cs_kv" = no ]; then set_ok ssh-kbd-interactive-authentication "$cs_kv" no; else
+			set_bad ssh-kbd-interactive-authentication "$cs_kv" no "$cs_kbd_name no (now $cs_kv)"
 			cs_pw_missing=yes
 		fi
 		if [ "$cs_pw_missing" = yes ]; then
@@ -1540,22 +1572,37 @@ check_firewall() {
 	cf_nft=no
 	have nft && cf_nft=yes
 	if [ "$cf_nft" = yes ] && nf_tables_present && cf_table=$(t 30 nft -n list table inet easyrmm 2>/dev/null); then
-		in_place
+		set_ok firewall-table "loaded" 'table inet easyrmm loaded'
 		# Every port apply would leave open must be open in the table: a
 		# service that started listening since is cut off until it is.
+		# UDP ports in the local ephemeral range may be client sockets that
+		# come and go, so one missing from the table is not reported (a
+		# service started there after apply is not reported cut off).
+		# Apply still leaves open every UDP socket listening when it runs.
+		cf_lo=32768
+		cf_hi=60999
+		if [ -r /proc/sys/net/ipv4/ip_local_port_range ]; then
+			read -r cf_a cf_b </proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || cf_a=
+			case $cf_a$cf_b in *[!0-9]* | '') ;; *) cf_lo=$cf_a cf_hi=$cf_b ;; esac
+		fi
+		cf_closed=
 		for cf_pr in tcp udp; do
 			if [ "$cf_pr" = tcp ]; then cf_want=$M_TCP; else cf_want=$M_UDP; fi
 			for cf_p in $cf_want; do
+				if [ "$cf_pr" = udp ] && [ "$cf_p" != 68 ] && [ "$cf_p" -ge "$cf_lo" ] 2>/dev/null && [ "$cf_p" -le "$cf_hi" ] 2>/dev/null; then continue; fi
 				if fw_table_allows "$cf_table" "$cf_pr" "$cf_p"; then in_place; else
 					missing "$cf_pr port $cf_p open in table inet easyrmm (it is dropped now)"
+					cf_closed="$cf_closed $cf_pr/$cf_p"
 				fi
 			done
 		done
+		if [ -z "$cf_closed" ]; then setting firewall-ports-open in_place 'all open' 'every port apply leaves open is open'
+		else setting firewall-ports-open not_in_place "dropped:${cf_closed%  }" 'every port apply leaves open is open'; fi
 	else
-		missing 'nftables table inet easyrmm loaded'
+		set_bad firewall-table 'not loaded' 'table inet easyrmm loaded' 'nftables table inet easyrmm loaded'
 	fi
-	if [ -f "$FW_FILE" ]; then in_place; else missing "$FW_FILE"; fi
-	if unit_enabled "$FW_UNIT"; then in_place; else missing "$FW_UNIT enabled"; fi
+	if [ -f "$FW_FILE" ]; then set_ok firewall-rules-file present 'rules file present'; else set_bad firewall-rules-file absent 'rules file present' "$FW_FILE"; fi
+	if unit_enabled "$FW_UNIT"; then set_ok firewall-unit-enabled enabled 'unit enabled at boot'; else set_bad firewall-unit-enabled 'not enabled' 'unit enabled at boot' "$FW_UNIT enabled"; fi
 
 	if [ "$M_BAD" -gt 0 ]; then
 		[ "$cf_nft" = yes ] || change 'Install nftables'
@@ -1667,8 +1714,8 @@ check_fail2ban() {
 		return
 	fi
 	if [ "$ck_installed" = no ]; then
-		missing 'fail2ban installed and running'
-		missing 'An sshd jail'
+		set_bad fail2ban-installed 'not installed' installed 'fail2ban installed and running'
+		set_bad fail2ban-sshd-jail 'no jail' 'sshd jail running' 'An sshd jail'
 		if [ "$FAMILY" = rhel ] && ! epel_enabled; then
 			change 'Add the EPEL repository (epel-release); the patching engine then updates its packages too'
 		fi
@@ -1678,56 +1725,57 @@ check_fail2ban() {
 	fi
 
 	ck_fix=no
-	if unit_enabled fail2ban.service; then in_place; else
-		missing 'fail2ban starts at boot'
+	setting fail2ban-installed in_place installed installed
+	if unit_enabled fail2ban.service; then set_ok fail2ban-enabled enabled 'enabled at boot'; else
+		set_bad fail2ban-enabled 'not enabled' 'enabled at boot' 'fail2ban starts at boot'
 		ck_fix=yes
 	fi
 	if ! t 20 fail2ban-client ping >/dev/null 2>&1; then
-		missing 'fail2ban running'
-		missing 'An sshd jail running'
+		set_bad fail2ban-running 'not running' running 'fail2ban running'
+		set_bad fail2ban-sshd-jail 'no jail' 'sshd jail running' 'An sshd jail running'
 		change 'Start fail2ban'
 		f2b_changes
 		return
 	fi
-	in_place
+	set_ok fail2ban-running running running
 	if ! t 20 fail2ban-client status sshd >/dev/null 2>&1; then
-		missing 'An sshd jail running'
+		set_bad fail2ban-sshd-jail 'no jail' 'sshd jail running' 'An sshd jail running'
 		f2b_changes
 		return
 	fi
-	in_place
+	set_ok fail2ban-sshd-jail running 'sshd jail running'
 
 	# Each value as strict as the jail's, or stricter.
 	ck_v=$(t 20 fail2ban-client get sshd maxretry 2>/dev/null | tail -n 1)
 	case $ck_v in '' | *[!0-9]*) ck_n=999 ;; *) ck_n=$ck_v ;; esac
-	if [ "$ck_n" -le 5 ]; then in_place; else
-		missing "sshd jail maxretry 5 (now $ck_v)"
+	if [ "$ck_n" -le 5 ]; then set_ok fail2ban-maxretry "$ck_v" '5 or fewer'; else
+		set_bad fail2ban-maxretry "$ck_v" '5 or fewer' "sshd jail maxretry 5 (now $ck_v)"
 		ck_fix=yes
 	fi
 	ck_v=$(t 20 fail2ban-client get sshd findtime 2>/dev/null | tail -n 1)
 	case $ck_v in '' | *[!0-9]*) ck_n=0 ;; *) ck_n=$ck_v ;; esac
-	if [ "$ck_n" -ge 600 ]; then in_place; else
-		missing "sshd jail findtime 600 seconds (now $ck_v)"
+	if [ "$ck_n" -ge 600 ]; then set_ok fail2ban-findtime "$ck_v" '600 or more'; else
+		set_bad fail2ban-findtime "$ck_v" '600 or more' "sshd jail findtime 600 seconds (now $ck_v)"
 		ck_fix=yes
 	fi
 	ck_v=$(t 20 fail2ban-client get sshd bantime 2>/dev/null | tail -n 1)
 	case $ck_v in -[0-9]*) ck_n=999999999 ;; '' | *[!0-9]*) ck_n=0 ;; *) ck_n=$ck_v ;; esac
-	if [ "$ck_n" -ge 3600 ]; then in_place; else
-		missing "sshd jail bantime 3600 seconds (now $ck_v)"
+	if [ "$ck_n" -ge 3600 ]; then set_ok fail2ban-bantime "$ck_v" '3600 or more'; else
+		set_bad fail2ban-bantime "$ck_v" '3600 or more' "sshd jail bantime 3600 seconds (now $ck_v)"
 		ck_fix=yes
 	fi
 	ck_v=$(t 20 fail2ban-client get sshd bantime.increment 2>/dev/null | tail -n 1)
 	case $ck_v in
-	True | true | 1) in_place ;;
+	True | true | 1) set_ok fail2ban-bantime-increment "$ck_v" true ;;
 	False | false | 0)
-		missing 'Longer bans for repeat offenders (bantime.increment)'
+		set_bad fail2ban-bantime-increment "$ck_v" true 'Longer bans for repeat offenders (bantime.increment)'
 		ck_fix=yes
 		;;
 	*) change 'Whether repeat offenders get longer bans could not be read from this fail2ban' ;;
 	esac
 	# A jail without a ban action lists its bans and blocks nothing.
-	if [ -n "$(f2b_jail_actions)" ]; then in_place; else
-		missing 'The sshd jail bans with an action (it has none)'
+	if [ -n "$(f2b_jail_actions)" ]; then set_ok fail2ban-ban-action present 'an action'; else
+		set_bad fail2ban-ban-action none 'an action' 'The sshd jail bans with an action (it has none)'
 		ck_fix=yes
 	fi
 	# The trusted ranges, compared in the form fail2ban prints them.
@@ -1735,12 +1783,16 @@ check_fail2ban() {
 		ck_ign=$(t 20 fail2ban-client get sshd ignoreip 2>/dev/null | sed -n 's/^[|`]- *//p')
 		ck_ign_canon=
 		for ck_i in $ck_ign; do ck_ign_canon="$ck_ign_canon $(canon_net "$ck_i")"; done
+		ck_lost=
 		for ck_t in $(printf '%s' "$OPT_TRUSTED" | tr ',' ' '); do
 			if in_words "$(canon_net "$ck_t")" "$ck_ign_canon"; then in_place; else
 				missing "sshd jail never bans $ck_t"
+				ck_lost="$ck_lost $ck_t"
 				ck_fix=yes
 			fi
 		done
+		if [ -z "$ck_lost" ]; then setting fail2ban-trusted-ranges in_place 'all listed' 'every trusted range ignored'
+		else setting fail2ban-trusted-ranges not_in_place "not ignored:$ck_lost" 'every trusted range ignored'; fi
 	fi
 	[ "$ck_fix" = no ] || f2b_changes
 }
@@ -1816,21 +1868,28 @@ check_kernel() {
 		ck_kind=${ck_rest#*:}
 		# In a container only the network settings are its own.
 		if [ "$IN_CONTAINER" = yes ] && [ "$ck_kind" = K ]; then continue; fi
+		ck_id=kernel-$(printf '%s' "$ck_name" | tr '._' '--')
 		if [ "$ck_rule" = rp ] && is_k8s_node; then
+			setting "$ck_id" reported 'Kubernetes node' "$ck_want"
 			change "Left as it is: $ck_name, because this is a Kubernetes node (Calico refuses to run with it loose)"
 			continue
 		fi
 		ck_path=/proc/sys/$(printf '%s' "$ck_name" | tr '.' '/')
 		if [ ! -r "$ck_path" ]; then
+			setting "$ck_id" not_applicable 'not on this kernel' "$ck_want"
 			ck_skipped="$ck_skipped $ck_name"
 			continue
 		fi
 		ck_now=$(head -n 1 "$ck_path" 2>/dev/null)
-		case $ck_now in '' | *[!0-9-]* | ?*-*) ck_skipped="$ck_skipped $ck_name" && continue ;; esac
+		case $ck_now in '' | *[!0-9-]* | ?*-*)
+			setting "$ck_id" not_applicable 'not a number' "$ck_want"
+			ck_skipped="$ck_skipped $ck_name" && continue
+			;;
+		esac
 		if kernel_value_ok "$ck_rule" "$ck_now" "$ck_want"; then
-			in_place
+			set_ok "$ck_id" "$ck_now" "$ck_want"
 		else
-			missing "$ck_name = $ck_want (now $ck_now)"
+			set_bad "$ck_id" "$ck_now" "$ck_want" "$ck_name = $ck_want (now $ck_now)"
 			change "$ck_name = $ck_want"
 			todo "$ck_name $ck_want"
 			ck_set=yes
@@ -1869,7 +1928,7 @@ check_audit() {
 		return
 	fi
 	if ! have auditctl; then
-		missing 'auditd installed and running'
+		set_bad audit-service 'not installed' 'running and enabled at boot' 'auditd installed and running'
 		missing "EasyRMM's audit rules"
 		change 'Install auditd and start it at boot'
 		change "Add rules for accounts, sudoers, SSH and PAM configuration, time, kernel modules, mounts and commands run with raised privileges in $AUDIT_FILE, loaded with augenrules --load (never immutable, never panic)"
@@ -1878,8 +1937,8 @@ check_audit() {
 		todo rules
 		return
 	fi
-	if unit_active auditd.service && unit_enabled auditd.service; then in_place; else
-		missing 'auditd running and started at boot'
+	if unit_active auditd.service && unit_enabled auditd.service; then set_ok audit-service running 'running and enabled at boot'; else
+		set_bad audit-service 'not running or not enabled' 'running and enabled at boot' 'auditd running and started at boot'
 		change 'Start auditd and start it at boot'
 		todo start
 	fi
@@ -1891,13 +1950,25 @@ check_audit() {
 	ca_oifs=$IFS
 	IFS=$nl
 	set -f
+	ca_n=0
 	for ca_rule in $AUDIT_RULES; do
 		set +f
+		ca_n=$((ca_n + 1))
+		case $ca_n in
+		1) ca_id=audit-rules-accounts ;;
+		2) ca_id=audit-rules-sudoers ;;
+		3) ca_id=audit-rules-ssh ;;
+		4) ca_id=audit-rules-pam ;;
+		5) ca_id=audit-rules-time ;;
+		6) ca_id=audit-rules-kernel-modules ;;
+		7) ca_id=audit-rules-mounts ;;
+		*) ca_id=audit-rules-privileged-commands ;;
+		esac
 		IFS=$ca_oifs
 		ca_what=${ca_rule%%|*}
 		ca_re=${ca_rule#*|}
-		if text_has "$ca_live" -E -- "$ca_re"; then in_place; else
-			missing "Audit rules for $ca_what"
+		if text_has "$ca_live" -E -- "$ca_re"; then set_ok "$ca_id" loaded "a rule for $ca_what"; else
+			set_bad "$ca_id" 'not loaded' "a rule for $ca_what" "Audit rules for $ca_what"
 			ca_missing=yes
 		fi
 		IFS=$nl
@@ -1921,17 +1992,18 @@ check_audit() {
 # and groups are left alone.
 perm_max() {
 	[ -e "$1" ] || return 0
+	pm_id=${3:-permissions$(printf '%s' "$1" | tr '/._' '---')}
 	pm_m=$(stat -L -c %a "$1" 2>/dev/null)
 	case $pm_m in '' | *[!0-7]*)
-		missing "$1 at most $2 (its mode could not be read)"
+		set_bad "$pm_id" unreadable "$2 or stricter" "$1 at most $2 (its mode could not be read)"
 		return
 		;;
 	esac
 	pm_extra=$((0$pm_m & ~0$2 & 07777))
-	if [ "$pm_extra" -eq 0 ]; then in_place; else
+	pm_now=$(printf '%04o' $((0$pm_m)))
+	if [ "$pm_extra" -eq 0 ]; then set_ok "$pm_id" "$pm_now" "$2 or stricter"; else
 		pm_new=$(printf '%04o' $((0$pm_m & 0$2)))
-		pm_now=$(printf '%04o' $((0$pm_m)))
-		missing "$1 mode $2 or stricter (now $pm_now)"
+		set_bad "$pm_id" "$pm_now" "$2 or stricter" "$1 mode $2 or stricter (now $pm_now)"
 		change "$1: mode $pm_now to $pm_new"
 		todo "$1 $pm_new"
 	fi
@@ -1961,8 +2033,8 @@ check_permissions() {
 		cp_opts=$(awk '$2 == "/boot/efi" { o = $4 } END { print o }' /proc/self/mounts)
 		cp_mask=$(printf '%s\n' "$cp_opts" | tr ',' '\n' | sed -n 's/^fmask=//p;s/^umask=//p' | tail -n 1)
 		case $cp_mask in '' | *[!0-7]*) cp_mask=0022 ;; esac
-		if [ $((0$cp_mask & 077)) -eq $((077)) ]; then in_place; else
-			missing "$cp_efi readable by root only: /boot/efi mounted with fmask=0077 (now $cp_opts)"
+		if [ $((0$cp_mask & 077)) -eq $((077)) ]; then set_ok permissions-grub-cfg "$cp_opts" 'fmask 0077'; else
+			set_bad permissions-grub-cfg "$cp_opts" 'fmask 0077' "$cp_efi readable by root only: /boot/efi mounted with fmask=0077 (now $cp_opts)"
 			change "Left as it is: $cp_efi is on the FAT EFI partition, whose modes come from the mount; set fmask=0077 for /boot/efi in /etc/fstab"
 		fi
 	else
@@ -1974,7 +2046,7 @@ check_permissions() {
 			[ -e "$cp_cfg" ] || cp_cfg=/boot/grub2/grub.cfg
 			;;
 		esac
-		perm_max "$cp_cfg" 0600
+		perm_max "$cp_cfg" 0600 permissions-grub-cfg
 	fi
 	if [ "$M_OK" -eq 0 ] && [ "$M_BAD" -eq 0 ]; then
 		not_applicable 'None of the files this module checks exists here.'
@@ -2055,9 +2127,14 @@ check_services() {
 		IFS=$cv_oifs
 		cv_name=${cv_e%%|*}
 		cv_how=$(service_on "$cv_e")
+		case $cv_name in the*) cv_sid=services-ypserv ;; *) cv_sid=services-$cv_name ;; esac
 		if [ -n "$cv_how" ]; then
+			# Not set_bad: the module is in place or not, never partly.
 			missing "$cv_name off (on through $cv_how)"
+			setting "$cv_sid" not_in_place "on through $cv_how" off
 			change "Turn $cv_name off: $cv_how"
+		else
+			setting "$cv_sid" in_place off off
 		fi
 		IFS=$nl
 	done
@@ -2104,21 +2181,23 @@ check_kernel_modules() {
 	modprobe_config
 	km_set=
 	for km in $KERNEL_MODULES; do
+		km_id=kernel-modules-$km
 		if kept_from_loading "$km"; then
-			in_place
+			set_ok "$km_id" 'kept from loading' 'kept from loading'
 			continue
 		fi
 		km_file=$(t 20 modinfo -F filename "$km" 2>/dev/null | head -n 1)
 		if [ -z "$km_file" ]; then
 			# Not on this kernel at all, so it cannot load.
-			in_place
+			set_ok "$km_id" 'not on this kernel' 'kept from loading'
 		elif [ "$km_file" = '(builtin)' ]; then
+			setting "$km_id" reported 'built into this kernel' 'kept from loading'
 			change "Left as it is: $km is built into this kernel"
 		elif module_loaded "$km"; then
-			missing "$km kept from loading (it is loaded now)"
+			set_bad "$km_id" loaded 'kept from loading' "$km kept from loading (it is loaded now)"
 			change "Left as it is: $km is loaded now, so something uses it (Oracle RAC uses rds)"
 		else
-			missing "$km kept from loading"
+			set_bad "$km_id" 'can load' 'kept from loading' "$km kept from loading"
 			km_set="$km_set $km"
 		fi
 	done
@@ -2165,16 +2244,16 @@ check_usb_storage() {
 	fi
 	modprobe_config
 	if kept_from_loading usb_storage || kept_from_loading usb-storage; then
-		in_place
+		set_ok usb-storage-kept-from-loading 'kept from loading' 'kept from loading'
 		return
 	fi
 	us_file=$(t 20 modinfo -F filename usb_storage 2>/dev/null | head -n 1)
 	if [ "$us_file" = '(builtin)' ]; then
-		missing 'usb-storage kept from loading'
+		set_bad usb-storage-kept-from-loading 'built into this kernel' 'kept from loading' 'usb-storage kept from loading'
 		change 'Left as it is: usb-storage is built into this kernel'
 		return
 	fi
-	missing 'usb-storage kept from loading'
+	set_bad usb-storage-kept-from-loading 'can load' 'kept from loading' 'usb-storage kept from loading'
 	# Refused where a mounted filesystem or swap is on a USB disk: the setting
 	# reaches the initramfs, and such a computer would not boot.
 	if ! have lsblk; then
@@ -2265,34 +2344,34 @@ check_sudo() {
 	set +f
 	IFS=$cu_oifs
 	# Commands run in a pseudo-terminal.
-	if [ "$cu_pty" = yes ]; then in_place; else
-		missing 'sudo runs commands in a pseudo-terminal (use_pty)'
+	if [ "$cu_pty" = yes ]; then set_ok sudo-use-pty yes yes; else
+		set_bad sudo-use-pty "$cu_pty" yes 'sudo runs commands in a pseudo-terminal (use_pty)'
 		change 'Defaults use_pty'
 		todo use_pty
 	fi
 	# Commands logged to a file of their own, with a logrotate
 	# entry for it.
 	if [ -n "$cu_logfile" ]; then
-		in_place
-		if grep -Fqs "$cu_logfile" /etc/logrotate.conf /etc/logrotate.d/*; then in_place; else
-			missing "A logrotate entry for $cu_logfile"
+		set_ok sudo-logfile "$cu_logfile" 'a log file'
+		if grep -Fqs "$cu_logfile" /etc/logrotate.conf /etc/logrotate.d/*; then set_ok sudo-logrotate present 'a logrotate entry'; else
+			set_bad sudo-logrotate absent 'a logrotate entry' "A logrotate entry for $cu_logfile"
 			change "Add a logrotate entry for $cu_logfile"
 			todo "logrotate $cu_logfile"
 		fi
 	else
-		missing "sudo logs commands to $SUDO_LOG (logfile)"
-		missing "A logrotate entry for $SUDO_LOG"
+		set_bad sudo-logfile none 'a log file' "sudo logs commands to $SUDO_LOG (logfile)"
+		set_bad sudo-logrotate absent 'a logrotate entry' "A logrotate entry for $SUDO_LOG"
 		change "Defaults logfile=$SUDO_LOG, with a logrotate entry for it"
 		todo logfile
 		todo "logrotate $SUDO_LOG"
 	fi
 	if [ -e "$SUDO_FILE" ]; then
 		cu_mode=$(stat -c %a "$SUDO_FILE" 2>/dev/null)
-		[ "$cu_mode" = 440 ] || {
-			missing "$SUDO_FILE mode 0440 (now $cu_mode)"
+		if [ "$cu_mode" = 440 ]; then set_ok sudo-file-mode "$cu_mode" 440; else
+			set_bad sudo-file-mode "$cu_mode" 440 "$SUDO_FILE mode 0440 (now $cu_mode)"
 			change "$SUDO_FILE: mode 0440"
 			todo mode
-		}
+		fi
 	fi
 	if [ "$M_BAD" -gt 0 ]; then
 		change "The settings go in $SUDO_FILE (mode 0440), checked with visudo -c before it is put in place"
@@ -2340,9 +2419,9 @@ check_time() {
 		[ -n "$ct_installed" ] || ! unit_exists "$ct_u" || ct_installed=$ct_u
 	done
 	if [ -n "$ct_running" ]; then
-		in_place
-		if unit_enabled "$ct_running"; then in_place; else
-			missing "$ct_running started at boot"
+		set_ok time-service-running "$ct_running" 'a time service running'
+		if unit_enabled "$ct_running"; then set_ok time-service-enabled enabled 'enabled at boot'; else
+			set_bad time-service-enabled 'not enabled' 'enabled at boot' "$ct_running started at boot"
 			change "Start $ct_running at boot"
 			M_TODO="unit $ct_running"
 		fi
@@ -2350,7 +2429,7 @@ check_time() {
 		[ "$M_BAD" -eq 0 ] || reason "$ct_running keeps the time but is not started at boot."
 		return
 	fi
-	missing 'A time synchronisation service running'
+	set_bad time-service-running none 'a time service running' 'A time synchronisation service running'
 	if [ -n "$ct_installed" ]; then
 		change "Start $ct_installed, and start it at boot"
 		M_TODO="unit $ct_installed"
@@ -2361,6 +2440,36 @@ check_time() {
 		esac
 		ct_p=${M_TODO#install }
 		change "Install ${ct_p%% *}, and start it at boot"
+	fi
+}
+
+# ---------------------------------------------------------------------------
+# lockout (ADR-0078, C3): account lockout after failed sign-ins, which only
+# reports: a wrong change to the sign-in stack can lock everyone out, so
+# the person makes it (authselect on RHEL and Fedora, pam-auth-update or
+# the files on Debian and Ubuntu).
+
+check_lockout() {
+	if [ ! -d /etc/pam.d ]; then
+		not_applicable 'This computer has no /etc/pam.d.'
+		return
+	fi
+	# The auth line that loads pam_faillock, with its own deny= if it has one.
+	cl_line=$(grep -hs '^[[:space:]]*auth[[:space:]].*pam_faillock\.so' /etc/pam.d/* | head -n 1)
+	if [ -z "$cl_line" ]; then
+		set_bad lockout-faillock-active 'not in the sign-in stack' 'pam_faillock in the sign-in stack' 'Failed sign-ins counted by pam_faillock'
+		set_bad lockout-deny-threshold 'no lockout' '1 to 10 failures' 'Lockout after 10 failed sign-ins or fewer'
+		change 'Left as it is: no pam_faillock in /etc/pam.d. Turn it on with authselect (RHEL, Fedora) or pam-auth-update (Debian, Ubuntu) and set deny in /etc/security/faillock.conf'
+		return
+	fi
+	set_ok lockout-faillock-active 'in the sign-in stack' 'pam_faillock in the sign-in stack'
+	cl_v=$(printf '%s\n' "$cl_line" | sed -n 's/.*[[:space:]]deny=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	[ -n "$cl_v" ] || cl_v=$(sed -n 's/^[[:space:]]*deny[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' /etc/security/faillock.conf 2>/dev/null | tail -n 1)
+	# pam_faillock's own default is 3.
+	[ -n "$cl_v" ] || cl_v=3
+	if [ "$cl_v" -ge 1 ] && [ "$cl_v" -le 10 ]; then set_ok lockout-deny-threshold "$cl_v" '1 to 10 failures'; else
+		set_bad lockout-deny-threshold "$cl_v" '1 to 10 failures' "Lockout after 10 failed sign-ins or fewer (now $cl_v)"
+		change "Left as it is: deny is $cl_v; set 1 to 10 in /etc/security/faillock.conf"
 	fi
 }
 
@@ -2379,9 +2488,9 @@ check_shared_memory() {
 	cm_fix=no
 	for cm_o in nodev nosuid noexec; do
 		case ",$cm_live," in
-		*",$cm_o,"*) in_place ;;
+		*",$cm_o,"*) set_ok "shared-memory-$cm_o" "${cm_live:-not mounted}" "$cm_o" ;;
 		*)
-			missing "/dev/shm mounted $cm_o (now ${cm_live:-not mounted})"
+			set_bad "shared-memory-$cm_o" "${cm_live:-not mounted}" "$cm_o" "/dev/shm mounted $cm_o (now ${cm_live:-not mounted})"
 			cm_fix=yes
 			;;
 		esac
@@ -2390,8 +2499,8 @@ check_shared_memory() {
 	*,nodev,*) case ",$cm_tab," in *,nosuid,*) case ",$cm_tab," in *,noexec,*) cm_tabok=yes ;; *) cm_tabok=no ;; esac ;; *) cm_tabok=no ;; esac ;;
 	*) cm_tabok=no ;;
 	esac
-	if [ "$cm_tabok" = yes ]; then in_place; else
-		missing "/etc/fstab mounts /dev/shm nodev,nosuid,noexec (now ${cm_tab:-no entry})"
+	if [ "$cm_tabok" = yes ]; then set_ok shared-memory-fstab "$cm_tab" nodev,nosuid,noexec; else
+		set_bad shared-memory-fstab "${cm_tab:-no entry}" nodev,nosuid,noexec "/etc/fstab mounts /dev/shm nodev,nosuid,noexec (now ${cm_tab:-no entry})"
 		cm_fix=yes
 	fi
 	if [ "$cm_fix" = yes ]; then
@@ -2429,19 +2538,19 @@ check_mac() {
 		cm_cfg=$(sed -n 's/^[[:space:]]*SELINUX=[[:space:]]*\([a-z]*\).*/\1/p' /etc/selinux/config 2>/dev/null | tail -n 1)
 		case $cm_mode in
 		enforcing)
-			in_place
-			if [ "$cm_cfg" = enforcing ]; then in_place; else
-				missing "SELINUX=enforcing in /etc/selinux/config (now ${cm_cfg:-not set})"
+			set_ok mac-selinux-mode enforcing enforcing
+			if [ "$cm_cfg" = enforcing ]; then set_ok mac-selinux-config enforcing enforcing; else
+				set_bad mac-selinux-config "${cm_cfg:-not set}" enforcing "SELINUX=enforcing in /etc/selinux/config (now ${cm_cfg:-not set})"
 				change 'SELINUX=enforcing in /etc/selinux/config'
 				todo config
 			fi
 			;;
 		disabled)
-			missing 'SELinux enforcing (now disabled)'
+			set_bad mac-selinux-mode disabled enforcing 'SELinux enforcing (now disabled)'
 			change 'Left as it is: SELinux is disabled, and turning it on needs a relabel and a restart'
 			;;
 		permissive)
-			missing 'SELinux enforcing (now permissive)'
+			set_bad mac-selinux-mode permissive enforcing 'SELinux enforcing (now permissive)'
 			cm_refused=
 			avc_denials
 			case $? in
@@ -2482,14 +2591,16 @@ check_mac() {
 			fi
 			;;
 		esac
-		[ "$cm_mode" = enforcing ] || [ "$cm_cfg" = enforcing ] || missing "SELINUX=enforcing in /etc/selinux/config (now ${cm_cfg:-not set})"
+		if [ "$cm_mode" = enforcing ]; then :
+		elif [ "$cm_cfg" = enforcing ]; then setting mac-selinux-config in_place enforcing enforcing
+		else set_bad mac-selinux-config "${cm_cfg:-not set}" enforcing "SELINUX=enforcing in /etc/selinux/config (now ${cm_cfg:-not set})"; fi
 		return
 	fi
 	if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
 		# AppArmor: profiles in complain mode are
 		# listed, not enforced; enforcing them all at once would turn on
 		# experimental ones.
-		in_place
+		set_ok mac-apparmor enabled enabled
 		cm_prof=/sys/kernel/security/apparmor/profiles
 		if [ -r "$cm_prof" ]; then
 			cm_complain=$(sed -n 's/^\(.*\) (complain)$/\1/p' "$cm_prof" | sort)
@@ -2500,7 +2611,10 @@ check_mac() {
 				for cm_p in $cm_complain; do missing "AppArmor profile $cm_p enforcing (now complain)"; done
 				set +f
 				IFS=$cm_oifs
+				setting mac-apparmor-profiles not_in_place "$(printf '%s\n' "$cm_complain" | grep -c .) in complain mode" 'every profile enforcing'
 				change 'Left as it is: AppArmor profiles in complain mode are listed, not enforced; enforcing them all at once would turn on experimental profiles'
+			else
+				setting mac-apparmor-profiles in_place 'all enforcing' 'every profile enforcing'
 			fi
 			reason "AppArmor is on, with $(grep -c ' (enforce)$' "$cm_prof") profiles enforcing."
 			[ -z "$cm_complain" ] || reason "AppArmor is on, with $(grep -c ' (enforce)$' "$cm_prof") profiles enforcing and $(printf '%s\n' "$cm_complain" | grep -c .) in complain mode."
@@ -2509,7 +2623,7 @@ check_mac() {
 		fi
 		return
 	fi
-	missing 'SELinux or AppArmor on'
+	set_bad mac-enabled off 'SELinux or AppArmor on' 'SELinux or AppArmor on'
 	change 'Left as it is: turning SELinux or AppArmor on needs the boot configuration changed and a restart'
 }
 
@@ -2520,9 +2634,9 @@ check_integrity() {
 	# AIDE installed, a baseline, a daily check. Debian's aide comes without
 	# its configuration and aideinit, which are aide-common's.
 	if ! have aide || { [ "$FAMILY" = debian ] && ! have aideinit; }; then
-		missing 'AIDE installed'
-		missing 'An AIDE baseline'
-		missing 'A daily AIDE check'
+		set_bad integrity-aide-installed 'not installed' installed 'AIDE installed'
+		set_bad integrity-aide-baseline none 'a baseline' 'An AIDE baseline'
+		set_bad integrity-aide-daily none 'a daily check' 'A daily AIDE check'
 		change 'Install AIDE'
 		todo install
 		for ci_d in /var/lib/docker /var/lib/containers; do
@@ -2530,37 +2644,52 @@ check_integrity() {
 			change "Leave $ci_d out of AIDE's checks"
 			todo "exclude $ci_d"
 		done
-		change "Build the baseline in a unit of its own (systemd-run), outside the job's time limit; the next check reports whether it finished"
+		change "Build the baseline in a unit of its own (it starts again after a restart), outside the job's time limit; the next check reports whether it finished"
 		change "Check daily, with the distribution's timer where it has one"
 		todo baseline
 		todo daily
 		return
 	fi
-	in_place
+	set_ok integrity-aide-installed installed installed
+	ci_inc=
+	ci_exc=
 	for ci_d in /var/lib/docker /var/lib/containers; do
 		[ -d "$ci_d" ] || continue
 		if grep -Eqs "^[[:space:]]*!$ci_d" /etc/aide/aide.conf /etc/aide/aide.conf.d/* /etc/aide.conf; then in_place; else
 			missing "AIDE leaves out $ci_d"
+			ci_inc="$ci_inc $ci_d"
 			change "Leave $ci_d out of AIDE's checks"
 			todo "exclude $ci_d"
 		fi
+		ci_exc="$ci_exc $ci_d"
 	done
+	if [ -z "$ci_exc" ]; then :
+	elif [ -z "$ci_inc" ]; then setting integrity-aide-excludes in_place 'left out' 'container storage left out'
+	else setting integrity-aide-excludes not_in_place "checked:$ci_inc" 'container storage left out'; fi
 	ci_db=no
 	for ci_f in /var/lib/aide/aide.db /var/lib/aide/aide.db.gz; do
 		[ -s "$ci_f" ] && ci_db=yes
 	done
-	if [ "$ci_db" = yes ]; then in_place; else
-		case $(unit_states "$AIDE_INIT_UNIT.service") in
+	if [ "$ci_db" = yes ]; then set_ok integrity-aide-baseline present 'a baseline'; else
+		ci_us=$(unit_states "$AIDE_INIT_UNIT.service")
+		# Queued at boot: enabled, and not started since this boot began.
+		ci_queued=no
+		case $ci_us in
+		enabled*) [ "$SYSTEMD_UP" = yes ] && [ "$(t 20 systemctl show -p InactiveExitTimestampMonotonic --value "$AIDE_INIT_UNIT.service" 2>/dev/null)" = 0 ] && ci_queued=yes ;;
+		esac
+		case $ci_us in
 		*' active')
-			missing 'An AIDE baseline (being built now)'
+			set_bad integrity-aide-baseline 'being built' 'a baseline' 'An AIDE baseline (being built now)'
 			;;
 		*)
-			if [ "$SYSTEMD_UP" = yes ] && t 20 systemctl is-failed "$AIDE_INIT_UNIT.service" >/dev/null 2>&1; then
-				missing "An AIDE baseline (the last build failed: journalctl -u $AIDE_INIT_UNIT)"
+			if [ "$ci_queued" = yes ]; then
+				set_bad integrity-aide-baseline 'being built' 'a baseline' 'An AIDE baseline (being built now)'
+			elif [ "$SYSTEMD_UP" = yes ] && t 20 systemctl is-failed "$AIDE_INIT_UNIT.service" >/dev/null 2>&1; then
+				set_bad integrity-aide-baseline 'last build failed' 'a baseline' "An AIDE baseline (the last build failed: journalctl -u $AIDE_INIT_UNIT)"
 			else
-				missing 'An AIDE baseline'
+				set_bad integrity-aide-baseline none 'a baseline' 'An AIDE baseline'
 			fi
-			change "Build the baseline in a unit of its own (systemd-run), outside the job's time limit; the next check reports whether it finished"
+			change "Build the baseline in a unit of its own (it starts again after a restart), outside the job's time limit; the next check reports whether it finished"
 			todo baseline
 			;;
 		esac
@@ -2571,8 +2700,8 @@ check_integrity() {
 	elif grep -qs aide /etc/crontab /etc/cron.d/* /etc/cron.daily/*; then
 		ci_daily=yes
 	fi
-	if [ "$ci_daily" = yes ]; then in_place; else
-		missing 'A daily AIDE check'
+	if [ "$ci_daily" = yes ]; then set_ok integrity-aide-daily scheduled 'a daily check'; else
+		set_bad integrity-aide-daily none 'a daily check' 'A daily AIDE check'
 		change "Check daily, with the distribution's timer where it has one"
 		todo daily
 	fi
@@ -3280,6 +3409,22 @@ dpkg_audit_names() {
 		awk '!s[$0]++ && n < 50 && l + length($0) + 1 <= 2000 { printf "%s%s", (n ? " " : ""), $0; n++; l += length($0) + 1 }'
 }
 
+# pkg_apt_install PACKAGE...: apt-get install, retrying fetches (a mirror
+# that flakes); an installation that still fails with "Failed to fetch"
+# gets one fresh apt-get update (the mirror may have moved on) and one more
+# try. The status is the last try's.
+pkg_apt_install() {
+	pai_install() {
+		t 1500 env DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout="$PKG_LOCK_WAIT" -o Acquire::Retries=3 --no-install-recommends \
+			--no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install "$@"
+	}
+	pai_install "$@" && return 0
+	pai_rc=$?
+	grep -q 'Failed to fetch' "$TX_DIR/pkg.log" || return "$pai_rc"
+	t 600 apt-get -q -o DPkg::Lock::Timeout="$PKG_LOCK_WAIT" -o Acquire::Retries=3 update || :
+	pai_install "$@"
+}
+
 # pkg_install PACKAGE...: installs them, refreshing the package lists first,
 # and records every package that installation added (a token each, see
 # PKG_TOKEN), and what else it changed (pkg_record_new). It never removes a
@@ -3300,7 +3445,7 @@ pkg_install() {
 	pi_min=10
 	if [ "$PKG_REFRESHED" = no ]; then
 		case $FAMILY in
-		debian) t 600 apt-get -q -o DPkg::Lock::Timeout="$PKG_LOCK_WAIT" update ;;
+		debian) t 600 apt-get -q -o DPkg::Lock::Timeout="$PKG_LOCK_WAIT" -o Acquire::Retries=3 update ;;
 		*) t 600 dnf -q -y makecache ;;
 		esac >"$TX_DIR/pkg.log" 2>&1 || pi_rc=$?
 		PKG_REFRESHED=yes
@@ -3313,8 +3458,7 @@ pkg_install() {
 		pi_min=25
 		case $FAMILY in
 		debian)
-			t 1500 env DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout="$PKG_LOCK_WAIT" --no-install-recommends \
-				--no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install "$@"
+			pkg_apt_install "$@"
 			;;
 		*) t 1500 dnf -q -y --setopt=install_weak_deps=False install "$@" ;;
 		esac >>"$TX_DIR/pkg.log" 2>&1 || pi_rc=$?
@@ -5023,27 +5167,215 @@ apply_integrity() {
 		return
 	}
 	ai_sums=$MD/files/gen-sums
-	ai_cmd="$ai_cmd && for f in $ai_dbs; do [ ! -f \"\$f\" ] || printf '%s %s\\n' \"\$(sha256sum <\"\$f\" | cut -c1-64)\" \"\$f\"; done >$ai_sums.new && mv -f $ai_sums.new $ai_sums"
+	# A unit and the script it runs, which apply installs: a restart before
+	# the baseline is done starts it again (the unit runs only while no
+	# baseline exists). The database is renamed into place last (a rename is
+	# atomic), so that a half-written one is never taken for a baseline.
+	ai_sh=/usr/local/sbin/$AIDE_INIT_UNIT
+	ai_body="#!/bin/sh${nl}# EasyRMM hardening (ADR-0051): written by EasyRMM and removed by its undo.${nl}set -e${nl}$ai_cmd${nl}for f in $ai_dbs; do [ ! -f \"\$f\" ] || printf '%s %s\\n' \"\$(sha256sum <\"\$f\" | cut -c1-64)\" \"\$f\"; done >$ai_sums.new${nl}mv -f $ai_sums.new $ai_sums$nl"
+	ai_unit="# EasyRMM hardening (ADR-0051): written by EasyRMM and removed by its undo.${nl}[Unit]${nl}Description=EasyRMM hardening: the AIDE baseline${nl}ConditionPathExists=!/var/lib/aide/aide.db${nl}ConditionPathExists=!/var/lib/aide/aide.db.gz${nl}${nl}[Service]${nl}Type=oneshot${nl}TimeoutStartSec=infinity${nl}Nice=19${nl}IOSchedulingClass=idle${nl}ExecStart=$ai_sh${nl}${nl}[Install]${nl}WantedBy=multi-user.target$nl"
+	tx_push daemon_reload
+	if ! write_own "$ai_sh" 0755 "$ai_body" || ! write_own "/etc/systemd/system/$AIDE_INIT_UNIT.service" 0644 "$ai_unit"; then
+		abort 'the baseline could not be started (its unit could not be written)'
+		return
+	fi
+	daemon_reload
 	t 30 systemctl reset-failed "$AIDE_INIT_UNIT.service" >/dev/null 2>&1
-	if ! t 60 systemd-run --unit="$AIDE_INIT_UNIT" --description='EasyRMM hardening: the AIDE baseline' \
-		--property=Nice=19 --property=IOSchedulingClass=idle sh -c "$ai_cmd" >/dev/null 2>&1; then
-		abort 'the baseline could not be started (systemd-run)'
+	# Not waited for: a oneshot unit's start returns when it is done.
+	if ! t 60 systemctl enable "$AIDE_INIT_UNIT.service" >/dev/null 2>&1 || ! t 60 systemctl start --no-block "$AIDE_INIT_UNIT.service" >/dev/null 2>&1; then
+		abort 'the baseline could not be started (systemctl)'
 		return
 	fi
 	did "Started building AIDE's baseline in $AIDE_INIT_UNIT, outside the job's time limit; the next check reports whether it finished"
 }
-# A baseline still being built is stopped: what it made so far is apply's
+# A baseline still being built is stopped (its unit is disabled, so that a
+# restart does not start it again): what it made so far is apply's
 # (GEN_STOPPED), and goes.
 undo_integrity_before() {
 	[ "$SYSTEMD_UP" = no ] && return 0
 	! unit_active "$AIDE_INIT_UNIT.service" || GEN_STOPPED=yes
 	{
+		# Disabled first, while its unit file is there; the file goes with
+		# the record.
+		[ ! -f "/etc/systemd/system/$AIDE_INIT_UNIT.service" ] || t 60 systemctl disable "$AIDE_INIT_UNIT.service"
 		t 120 systemctl stop "$AIDE_INIT_UNIT.service"
 		t 30 systemctl reset-failed "$AIDE_INIT_UNIT.service"
 	} >/dev/null 2>&1
 	return 0
 }
 undo_integrity_after() { daemon_reload; }
+
+# ---------------------------------------------------------------------------
+# Posture sources (ADR-0082, P2): four modules that only report, because each
+# is a decision for the person (encrypting a disk in place, a firewall's
+# policy, a mandatory access control mode, the update schedule) and none can
+# be undone from here. Each is one source posture reads.
+
+# luks_walk DEVNAME DEPTH: 0 when DEVNAME, or a device under it, is LUKS.
+luks_walk() {
+	[ "$2" -le 6 ] || return 1
+	lw_b=${1##*/}
+	case $(cat "/sys/class/block/$lw_b/dm/uuid" 2>/dev/null) in CRYPT-LUKS*) return 0 ;; esac
+	for lw_s in "/sys/class/block/$lw_b/slaves"/*; do
+		[ -e "$lw_s" ] || continue
+		luks_walk "${lw_s##*/}" $(($2 + 1)) && return 0
+	done
+	return 1
+}
+# luks: whether the root filesystem is on a LUKS volume, at any depth of the
+# device stack (LUKS under LVM, LVM under LUKS).
+check_luks() {
+	if [ "$IN_CONTAINER" = yes ]; then
+		not_applicable "In a container ($CONTAINER) disk encryption belongs to the host."
+		return
+	fi
+	cx_src=$(findmnt -no SOURCE / 2>/dev/null | head -n 1)
+	cx_dev=
+	case $cx_src in /dev/*) cx_dev=$(readlink -f "${cx_src%%\[*}" 2>/dev/null) ;; esac
+	if [ -z "$cx_dev" ] || [ ! -b "$cx_dev" ]; then
+		set_bad luks-root-encrypted "${cx_src:-unknown}" 'root on a LUKS volume' 'The root filesystem on a LUKS volume (it is not on a block device)'
+		change 'Left as it is: the root filesystem is not on a block device this check can read'
+		return
+	fi
+	if luks_walk "$cx_dev" 0; then
+		set_ok luks-root-encrypted LUKS 'root on a LUKS volume'
+		return
+	fi
+	if have lsblk && t 20 lsblk -nso TYPE "$cx_dev" 2>/dev/null | grep -qx crypt; then
+		# Plain dm-crypt is encrypted, but cannot be verified or managed here.
+		set_bad luks-root-encrypted 'dm-crypt, not LUKS' 'root on a LUKS volume' 'The root filesystem on a LUKS volume (it is on plain dm-crypt)'
+	else
+		set_bad luks-root-encrypted 'not encrypted' 'root on a LUKS volume' 'The root filesystem on a LUKS volume'
+	fi
+	change 'Left as it is: encrypting the system disk in place can lose data. Reinstall with disk encryption, or move the data to a LUKS volume'
+}
+
+# hf_report ENGINE RUNNING ENABLED DENY (each yes or no): the three findings.
+hf_report() {
+	if [ "$2" = yes ]; then set_ok host-firewall-running "$1" 'a firewall running'; else
+		set_bad host-firewall-running "$1 not running" 'a firewall running' 'A host firewall running'
+	fi
+	if [ "$3" = yes ]; then set_ok host-firewall-enabled "$1" 'starts at boot'; else
+		set_bad host-firewall-enabled "$1 not enabled" 'starts at boot' 'The host firewall starting at boot'
+	fi
+	if [ "$4" = yes ]; then set_ok host-firewall-default-deny "$1" 'incoming dropped by default'; else
+		set_bad host-firewall-default-deny "$1 accepts by default" 'incoming dropped by default' 'The host firewall dropping incoming traffic by default'
+	fi
+	[ "$M_BAD" -eq 0 ] || change 'Left as it is: a firewall change can cut off remote access. Turn the firewall on, and allow the ports in use first'
+}
+# host-firewall: whether a host firewall (ufw, firewalld or nftables) runs,
+# starts at boot and drops what it has no rule for.
+check_host_firewall() {
+	if [ "$IN_CONTAINER" = yes ]; then
+		not_applicable "In a container ($CONTAINER) the firewall belongs to the host."
+		return
+	fi
+	hf_run=no
+	hf_en=no
+	hf_deny=no
+	if have ufw && t 20 ufw status verbose 2>/dev/null | grep -q '^Status: active'; then
+		hf_eng=ufw
+		hf_run=yes
+		! unit_enabled ufw.service || hf_en=yes
+		! t 20 ufw status verbose 2>/dev/null | grep -qE '^Default: (deny|reject) \(incoming\)' || hf_deny=yes
+	elif have firewall-cmd && [ "$(t 20 firewall-cmd --state 2>/dev/null)" = running ]; then
+		hf_eng=firewalld
+		hf_run=yes
+		! unit_enabled firewalld.service || hf_en=yes
+		hf_zone=$(t 20 firewall-cmd --get-default-zone 2>/dev/null)
+		# A zone's target "default" refuses what no rule allows; DROP and REJECT do too.
+		case $(t 20 firewall-cmd --permanent --zone="$hf_zone" --get-target 2>/dev/null) in default | DROP | REJECT) hf_deny=yes ;; esac
+	elif have nft; then
+		hf_eng=nftables
+		hf_rules=$(t 30 nft list ruleset 2>/dev/null)
+		# A base chain on the input hook, and whether its policy is drop.
+		if printf '%s\n' "$hf_rules" | grep -q 'hook input'; then
+			hf_run=yes
+			! printf '%s\n' "$hf_rules" | grep 'hook input' | grep -qE 'policy (drop|reject)' || hf_deny=yes
+		fi
+		if unit_enabled nftables.service || unit_enabled easyrmm-firewall.service; then hf_en=yes; fi
+	else
+		hf_eng='no firewall'
+	fi
+	hf_report "$hf_eng" "$hf_run" "$hf_en" "$hf_deny"
+}
+
+# selinux-apparmor: SELinux enforcing, or AppArmor on with profiles loaded.
+check_selinux_apparmor() {
+	if [ "$IN_CONTAINER" = yes ]; then
+		not_applicable "In a container ($CONTAINER) mandatory access control belongs to the host."
+		return
+	fi
+	sa_se=disabled
+	if [ -r /sys/fs/selinux/enforce ]; then
+		case $(cat /sys/fs/selinux/enforce 2>/dev/null) in 1) sa_se=enforcing ;; 0) sa_se=permissive ;; esac
+	fi
+	if [ "$sa_se" = enforcing ]; then
+		set_ok selinux-apparmor-enforcing 'SELinux enforcing' 'SELinux enforcing, or AppArmor with profiles'
+		return
+	fi
+	sa_n=0
+	if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
+		sa_n=$(grep -c . /sys/kernel/security/apparmor/profiles 2>/dev/null)
+		case $sa_n in '' | *[!0-9]*) sa_n=0 ;; esac
+	fi
+	if [ "$sa_n" -gt 0 ]; then
+		set_ok selinux-apparmor-enforcing "AppArmor, $sa_n profiles" 'SELinux enforcing, or AppArmor with profiles'
+		return
+	fi
+	sa_v=none
+	[ "$sa_se" != permissive ] || sa_v='SELinux permissive'
+	set_bad selinux-apparmor-enforcing "$sa_v" 'SELinux enforcing, or AppArmor with profiles' 'SELinux enforcing, or AppArmor on with profiles loaded'
+	change 'Left as it is: turning on mandatory access control can stop services that run today. The mac module applies it with its guards'
+}
+
+# auto-updates: unattended-upgrades (Debian, Ubuntu) or dnf-automatic (RHEL,
+# Fedora) installed, scheduled, and set to install what it finds.
+check_auto_updates() {
+	if [ "$IN_CONTAINER" = yes ]; then
+		not_applicable "In a container ($CONTAINER) updates belong to the host."
+		return
+	fi
+	case $FAMILY in
+	debian)
+		au_tool=unattended-upgrades
+		if ! pkg_installed unattended-upgrades; then
+			au_v='not installed'
+		elif have apt-config && ! apt-config dump 2>/dev/null | grep -qE '^APT::Periodic::Unattended-Upgrade "[1-9]'; then
+			au_v='installed, switched off'
+		elif ! unit_enabled apt-daily-upgrade.timer; then
+			au_v='installed, no timer'
+		else
+			au_v=on
+		fi
+		;;
+	rhel | fedora)
+		au_tool=dnf-automatic
+		au_v='not installed'
+		if pkg_installed dnf-automatic || pkg_installed dnf5-plugin-automatic; then
+			au_v='installed, no timer'
+			for au_u in dnf-automatic-install.timer dnf5-automatic.timer dnf-automatic.timer; do
+				unit_enabled "$au_u" || continue
+				# Only the install timer, or apply_updates = yes, installs what it downloads.
+				if [ "$au_u" = dnf-automatic-install.timer ] || grep -qE '^[[:space:]]*apply_updates[[:space:]]*=[[:space:]]*(yes|True|true|1)' /etc/dnf/automatic.conf /etc/dnf/dnf5-plugins/automatic.conf 2>/dev/null; then
+					au_v=on
+				else
+					au_v='downloads only'
+				fi
+				break
+			done
+		fi
+		;;
+	*)
+		not_applicable 'This distribution family has no unattended-upgrades or dnf-automatic to read.'
+		return
+		;;
+	esac
+	if [ "$au_v" = on ]; then set_ok auto-updates-enabled "$au_tool" 'installed, scheduled and installing'; else
+		set_bad auto-updates-enabled "$au_v" 'installed, scheduled and installing' "$au_tool installing updates by itself (now: $au_v)"
+		change "Left as it is: install and enable $au_tool; the EasyPatch connector schedules updates too"
+	fi
+}
 
 # ---------------------------------------------------------------------------
 # Running the modules
@@ -5066,6 +5398,11 @@ check_module() {
 	usb-storage) check_usb_storage ;;
 	mac) check_mac ;;
 	integrity) check_integrity ;;
+	lockout) check_lockout ;;
+	luks) check_luks ;;
+	host-firewall) check_host_firewall ;;
+	selinux-apparmor) check_selinux_apparmor ;;
+	auto-updates) check_auto_updates ;;
 	esac
 }
 
@@ -5413,6 +5750,42 @@ jarr() {
 	}'
 }
 
+# jsettings LIST LEN WITH: the settings of LIST (id, state, value and want
+# on a line, tab-separated) as a JSON array; with WITH "notin", only those
+# not in place.
+jsettings() {
+	printf '%s\n' "$1" | awk -F '\t' -v len="$2" -v with="$3" "$AWK_ESC"'
+	$1 != "" && (with != "notin" || $2 != "in_place") {
+		out = out (n++ ? "," : "") "{\"id\":" esc($1) ",\"state\":" esc($2)
+		if ($3 != "") out = out ",\"value\":" esc(substr($3, 1, len))
+		if ($4 != "") out = out ",\"want\":" esc(substr($4, 1, len))
+		out = out "}"
+	}
+	END { if (n) printf "[%s]", out }'
+}
+
+# render_settings LIST MAX LEN: ,"settings":[...] and, when the limit cuts
+# the list, ,"settingsOmitted":"in_place" (the ones in place are left out) or
+# "all". A setting left out is unknown to the reader, never in place.
+render_settings() {
+	rs_n=$(printf '%s\n' "$1" | grep -c .)
+	[ "$rs_n" -gt 0 ] || return 0
+	if [ "$rs_n" -le "$2" ]; then
+		rs_with=all
+		rs_om=
+	else
+		rs_with=notin
+		rs_om=in_place
+		rs_k=$(printf '%s\n' "$1" | awk -F '\t' '$1 != "" && $2 != "in_place"' | grep -c .)
+		if [ "$rs_k" -gt "$2" ] || [ "$rs_k" -eq 0 ]; then
+			printf ',"settingsOmitted":"all"'
+			return 0
+		fi
+	fi
+	printf ',"settings":%s' "$(jsettings "$1" "$3" "$rs_with")"
+	[ -z "$rs_om" ] || printf ',"settingsOmitted":"%s"' "$rs_om"
+}
+
 # render_module MODULE MAX LEN
 render_module() {
 	rm_v=$(printf '%s' "$1" | tr '-' '_')
@@ -5424,6 +5797,7 @@ render_module() {
 	[ -z "$rm_a" ] || rm_out="$rm_out,\"missing\":$rm_a"
 	rm_a=$(jarr "$(kept "CH_$rm_v")" "$2" "$3" yes)
 	[ -z "$rm_a" ] || rm_out="$rm_out,\"changes\":$rm_a"
+	rm_out="$rm_out$(render_settings "$(kept "ST_$rm_v")" "$2" "$3")"
 	if [ "$1" = firewall ]; then
 		case $rm_state in in_place | partly | not_in_place | half_applied)
 			rm_p=

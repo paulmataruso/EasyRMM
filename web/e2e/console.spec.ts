@@ -151,10 +151,10 @@ test("invites a technician to one organization; the link is shown once", async (
   await invite.getByLabel(/^Name/).fill(TECH.name);
   await invite.getByLabel("Role").selectOption({ label: "Technician" });
   await invite.getByLabel("Organization").selectOption({ label: "Contoso Dental Group" });
-  await invite.getByRole("button", { name: "Send invitation" }).click();
+  await invite.getByRole("button", { name: "Create user" }).click();
 
   // This server has no SMTP, so the console hands over the link instead of emailing it.
-  const notice = page.getByRole("dialog", { name: "Send this invitation link" });
+  const notice = page.getByRole("dialog", { name: "Copy the sign-up link" });
   await expect(notice.getByText("Copy this link now. It is shown only once.")).toBeVisible();
   inviteLink = (await notice.locator("pre").innerText()).trim();
   expect(inviteLink).toMatch(/^https:\/\/rmm\.localhost\/welcome#token=[\w-]+$/);
@@ -424,6 +424,11 @@ function hardeningResult(): string {
     { module: "usb-storage", state: "not_in_place" },
     { module: "mac", state: "not_applicable", reason: "Neither SELinux nor AppArmor is installed." },
     { module: "integrity", state: "not_in_place" },
+    { module: "lockout", state: "not_in_place" },
+    { module: "luks", state: "not_applicable", reason: "The root filesystem is not on a LUKS volume." },
+    { module: "host-firewall", state: "not_in_place" },
+    { module: "selinux-apparmor", state: "not_applicable", reason: "Neither SELinux nor AppArmor is installed." },
+    { module: "auto-updates", state: "not_in_place" },
   ];
   const platform = { id: "debian", versionId: "13", family: "debian", container: "none", support: "full" };
   return `EASYRMM-HARDENING-RESULT-V1 ${JSON.stringify({ version: 1, mode: "check", platform, modules })}\n`;
@@ -437,12 +442,16 @@ test("a hardening check runs through the device's agent; its findings show on th
   await page.getByRole("button", { name: "Run check…" }).click();
   const dialog = page.getByRole("dialog", { name: "Check hardening" });
   // The recommended modules are chosen; the optional ones, chosen one by one here, carry their risk.
-  await expect(dialog.getByText("10 of 14 modules")).toBeVisible();
+  await expect(dialog.getByText("10 of 19 modules")).toBeVisible();
   await expect(dialog.getByText("When applied: USB disks and backup drives stop working.")).toBeVisible();
-  for (const name of ["Shared memory", "USB storage", "SELinux or AppArmor", "File integrity"]) {
+  for (const name of [
+    "Shared memory", "USB storage", "SELinux or AppArmor.*Enforcing",
+    "File integrity", "Account lockout", "Disk encryption", "Host firewall",
+    "SELinux or AppArmor.*Reports", "Automatic updates",
+  ]) {
     await dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) }).check();
   }
-  await expect(dialog.getByText("14 of 14 modules")).toBeVisible();
+  await expect(dialog.getByText("19 of 19 modules")).toBeVisible();
   await dialog.getByRole("button", { name: "Run check" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Checking hardening", { exact: true })).toBeVisible();
@@ -453,7 +462,7 @@ test("a hardening check runs through the device's agent; its findings show on th
   expect(job?.shell).toBe("sh");
   expect(job?.args).toEqual([
     "check",
-    "ssh,firewall,fail2ban,kernel,audit,permissions,services,kernel-modules,sudo,time,shared-memory,usb-storage,mac,integrity",
+    "ssh,firewall,fail2ban,kernel,audit,permissions,services,kernel-modules,sudo,time,shared-memory,usb-storage,mac,integrity,lockout,luks,host-firewall,selinux-apparmor,auto-updates",
     "time-limit=1800",
   ]);
   expect(job?.script).toContain("EASYRMM-HARDENING-RESULT-V1");
@@ -462,11 +471,11 @@ test("a hardening check runs through the device's agent; its findings show on th
   await agent.succeeded(job!.runId, `EasyRMM hardening check: debian 13 (debian family; container: none; support: full).\n${hardeningResult()}`);
 
   // Once the run ends, the tab reads what the server kept.
-  await expect(page.getByText("5 of 13 in place")).toBeVisible();
+  await expect(page.getByText("5 of 16 in place")).toBeVisible();
   const ssh = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "SSH", level: 3 }) });
   await expect(ssh).toContainText("Partly in place");
   await expect(ssh).toContainText("PermitRootLogin prohibit-password (now yes)");
-  const firewall = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Firewall", level: 3 }) });
+  const firewall = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /^Firewall$/, level: 3 }) });
   await expect(firewall).toContainText("22, 443");
   await expect(firewall).toContainText("tcp/8080");
   const last = page.getByRole("heading", { name: "Last check" }).locator("xpath=ancestor::section");
@@ -479,7 +488,7 @@ test("a hardening check runs through the device's agent; its findings show on th
   // Across the fleet: the Devices list's column, and its filter on the server.
   await page.goto("/devices");
   const row = page.getByRole("row", { name: /dt-reception-01/ });
-  await expect(row).toContainText("5 of 13 in place");
+  await expect(row).toContainText("5 of 16 in place");
   await page.getByLabel("Hardening").selectOption({ label: "Needs attention" });
   await expect(page).toHaveURL(/\/devices\?hardening=attention$/);
   await expect(row).toBeVisible();
@@ -558,8 +567,8 @@ test("a script's output and arguments reach only those who may see them, and eve
   await invite.getByLabel(/^Name/).fill(READER.name);
   await invite.getByLabel("Role").selectOption({ label: "Read-Only" });
   await invite.getByLabel("Organization").selectOption({ label: "Contoso Dental Group" });
-  await invite.getByRole("button", { name: "Send invitation" }).click();
-  const notice = page.getByRole("dialog", { name: "Send this invitation link" });
+  await invite.getByRole("button", { name: "Create user" }).click();
+  const notice = page.getByRole("dialog", { name: "Copy the sign-up link" });
   const readerLink = (await notice.locator("pre").innerText()).trim();
   await notice.getByRole("button", { name: "Done" }).click();
 
@@ -1039,6 +1048,91 @@ test("Update all now for a site installs every available update, and restarts th
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
+test("the one Repair button says what it would do, and refuses what it cannot or need not repair", async () => {
+  const page = admin;
+  await page.goto(`/devices/${agent.deviceId}`);
+  // One button for the three agents, whatever is down.
+  await expect(page.getByRole("button", { name: "Reconnect remote access" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Repair patching agent" })).toHaveCount(0);
+  const repair = page.getByRole("button", { name: "Repair", exact: true });
+  const dialog = page.getByRole("dialog", { name: /^Repair / });
+
+  // The agent has not checked in for a while and no EasyPatch agent runs here: no agent can repair anything, and the
+  // dialog says so instead of offering a repair.
+  const silent = (await (await page.request.get(`/api/v1/devices/${agent.deviceId}`)).json()) as { agent: { online: boolean } };
+  if (!silent.agent.online) {
+    await repair.click();
+    await expect(dialog.getByTestId("repair-plan")).toContainText("no agent on the device can repair anything");
+    await expect(dialog.getByRole("button", { name: "Repair", exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+  }
+
+  // Once it checks in, the EasyPatch agent the earlier steps linked to this device is the one that is silent (the
+  // stand-in engine has not heard from it): the EasyRMM agent repairs it, and the dialog says so before it asks.
+  await agent.heartbeatWith({ facts: { hostname: "dt-reception-01", os: "Debian GNU/Linux 13 (trixie)", platform: "linux", arch: "amd64", agentVersion: "0.6.0-e2e" } });
+  await page.reload();
+  await repair.click();
+  await expect(dialog.getByTestId("repair-plan")).toHaveText(
+    "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, reinstall its package of the same version, keeping its enrollment.",
+  );
+  await dialog.getByRole("button", { name: "Repair", exact: true }).click();
+  await expect(page.getByText("Repairing the patching agent")).toBeVisible();
+  await expect(page.getByText(/Restart the EasyPatch agent/)).toBeVisible();
+  // One at a time: the button waits while the repair runs.
+  await expect(repair).toBeDisabled();
+});
+
+test("a Windows agent's Defender state and installed hashes show on the device, next to the list in Settings", async () => {
+  const page = admin;
+  // The device's agent reports as a Windows one (the suite's only device: nothing after this needs it as a Linux one).
+  const facts = { hostname: "dt-reception-01", os: "Windows 11 Pro 24H2", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
+  const answer = await agent.heartbeatWith({ facts });
+  // The server tells the agent it may act (no development scope is set here).
+  expect(answer.defender?.enabled).toBe(true);
+
+  // The list of everything the server hands out, from its own builds.
+  await page.goto("/settings?tab=agent-files");
+  await expect(page.getByRole("heading", { name: "Agent files", level: 1 })).toBeVisible();
+  const listed = page.getByRole("row", { name: /easyrmm-agent-windows-amd64\.exe/ });
+  await expect(listed).toBeVisible();
+  await expect(listed).toContainText("Served by this server");
+  const expected = (await (await page.request.get("/api/v1/settings/agent-files")).json()) as { entries: { name: string; sha256: string; md5: string; version: string }[] };
+  const build = expected.entries.find((e) => e.name === "easyrmm-agent-windows-amd64.exe");
+  expect(build?.md5).toMatch(/^[0-9a-f]{32}$/);
+  expect(build?.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+  // The agent reports its exclusions and the hash of what it runs: the list's, for the version it reports.
+  const md5 = "d41d8cd98f00b204e9800998ecf8427e";
+  const report = {
+    state: "present_not_effective",
+    reason: "local exclusions are ignored (DisableLocalAdminMerge)",
+    method: "powershell",
+    kinds: [{ kind: "path", state: "effective" }, { kind: "process", state: "effective" }, { kind: "asr", state: "not_needed", reason: "No Attack Surface Reduction rule is set." }, { kind: "cfa", state: "effective" }],
+    folders: [{ path: "C:\\ProgramData\\EasyRMM\\Agent", listed: true, ours: true }, { path: "C:\\Program Files\\EasyRMM\\MeshAgent", listed: false, ours: false, reason: "can be changed by BUILTIN\\Users" }],
+    events: [{ kind: "add", exclusionKind: "path", path: "C:\\ProgramData\\EasyRMM\\Agent", at: new Date().toISOString() }],
+  };
+  const files = (sha: string) => ({
+    agentVersion: build?.version || "0.6.0-e2e",
+    observedAt: new Date().toISOString(),
+    files: [{ program: "easyrmm-agent", name: "easyrmm-agent.exe", size: 1, md5, sha256: sha }],
+  });
+  await agent.heartbeatWith({ facts: { ...facts, agentVersion: build?.version || facts.agentVersion }, defender: report, installedFiles: files(build!.sha256) });
+
+  await page.goto(`/devices/${agent.deviceId}`);
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "Microsoft Defender exclusions" }) });
+  await expect(card).toContainText("Listed, not in effect");
+  await expect(card).toContainText("DisableLocalAdminMerge");
+  await expect(card.getByLabel("C:\\Program Files\\EasyRMM\\MeshAgent: not excluded")).toBeVisible();
+  const installed = page.locator("section", { has: page.getByRole("heading", { name: "Installed files" }) });
+  await expect(installed).toContainText("Reported by the device");
+  if (build?.version) await expect(installed).toContainText("Matches the list");
+
+  // A different byte shows as a difference, and nothing is done about it.
+  await agent.heartbeatWith({ facts: { ...facts, agentVersion: build?.version || facts.agentVersion }, installedFiles: files("f".repeat(64)) });
+  await page.reload();
+  if (build?.version) await expect(page.locator("section", { has: page.getByRole("heading", { name: "Installed files" }) })).toContainText("Differs from the list");
+});
+
 test("a deep link survives sign-in and the second factor", async () => {
   const page = admin;
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Sign out" }).click();
@@ -1064,4 +1158,233 @@ test("the audit log records everything and its hash chain verifies", async () =>
 
   await page.getByRole("button", { name: "Verify integrity" }).click();
   await expect(page.getByText(/^Intact: \d+ entries checked, none altered or removed\.$/)).toBeVisible();
+});
+
+test("a Windows agent's roles are stored, and an organization turns a Windows module off in its card", async () => {
+  const page = admin;
+  const facts = { hostname: "dt-reception-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
+  // Never reported: unknown, not absent. Then a report, with a name the server does not know dropped.
+  await agent.heartbeatWith({ facts });
+  const before = (await (await page.request.get(`/api/v1/devices/${agent.deviceId}/roles`)).json()) as { known: boolean };
+  expect(before.known).toBe(false);
+  await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "dns", state: "present" }, { name: "made_up", state: "present" }] } });
+  const after = (await (await page.request.get(`/api/v1/devices/${agent.deviceId}/roles`)).json()) as { known: boolean; roles: { name: string; module: string; enabled: boolean }[] };
+  expect(after.known).toBe(true);
+  expect(after.roles.map((r) => r.name)).toEqual(["dns"]);
+
+  // The card on the organization's page: DNS is on by default, and off once unticked, which the API confirms.
+  await page.goto(`/organizations/${northwindId}?tab=windows-modules`);
+  const dns = page.getByRole("checkbox", { name: "DNS" });
+  await expect(dns).toBeChecked();
+  await dns.click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(dns).not.toBeChecked();
+  const list = (await (await page.request.get(`/api/v1/organizations/${northwindId}/windows-modules`)).json()) as { module: string; enabled: boolean }[];
+  expect(list.find((m) => m.module === "dns")?.enabled).toBe(false);
+});
+
+test("a device's Security tab follows the Defender module: shown, then off for its site once the organization turns it off", async () => {
+  const page = admin;
+  const facts = { hostname: "dt-reception-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
+  await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "defender", state: "present" }] } });
+  const dev = (await (await page.request.get(`/api/v1/devices/${agent.deviceId}`)).json()) as { organizationId: string };
+  await page.goto(`/devices/${agent.deviceId}?tab=security`);
+  await expect(page.getByRole("tab", { name: "Security" })).toBeVisible();
+  await expect(page.getByText("Not read yet", { exact: true })).toBeVisible();
+
+  await page.goto(`/organizations/${dev.organizationId}?tab=windows-modules`);
+  const defender = page.getByRole("checkbox", { name: "Microsoft Defender" });
+  await expect(defender).toBeChecked();
+  await defender.click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+
+  await page.goto(`/devices/${agent.deviceId}?tab=security`);
+  await expect(page.getByText("Microsoft Defender is off for this site")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Security" })).toHaveCount(0);
+  await page.getByRole("link", { name: /Windows modules settings/ }).click();
+  await expect(page).toHaveURL(/\/sites\/[^/]+\?tab=windows-modules$/);
+
+  // Back on, so what follows sees the default.
+  await page.goto(`/organizations/${dev.organizationId}?tab=windows-modules`);
+  await page.getByRole("checkbox", { name: "Microsoft Defender" }).click();
+  await expect(page.getByRole("checkbox", { name: "Microsoft Defender" })).toBeChecked();
+});
+
+test("a DNS server's zones are read in the Roles tab with no click, and the server refuses to change a protected record", async () => {
+  const page = admin;
+  const facts = { hostname: "dt-reception-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
+  await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "dns", state: "present" }] } });
+  // The agent says what its build accepts (the server refuses parameters to an agent that has not), and keeps its
+  // poll open; the reads the tab asks for reach it there.
+  const accepts = ["job.pwsh", "job.params"];
+  let waiting = agent.poll(accepts);
+  await expect
+    .poll(async () => ((await (await page.request.get(`/api/v1/devices/${agent.deviceId}`)).json()) as { agent: { accepts: string[] | null } }).agent.accepts)
+    .toEqual(expect.arrayContaining(accepts));
+  await page.goto(`/devices/${agent.deviceId}?tab=roles`);
+  await expect(page.getByRole("tab", { name: "Roles" })).toBeVisible();
+  // No click: the tab reads by itself when it opens.
+  await expect(page.getByRole("button", { name: /Read now/ })).toHaveCount(0);
+
+  // The agent answers the two reads, each in the result format its script prints.
+  const line = (data: unknown) => `EASYRMM-WINMOD-RESULT-V1 ${JSON.stringify({ ok: true, version: 1, data, error: null })}\n`;
+  const status = { serviceState: "running", zoneCount: 1, adIntegratedCount: 1, recursionEnabled: true, forwarders: [], listenAddresses: [], scavengingHours: 168, transferAnyZones: [] };
+  const zones = {
+    truncated: false,
+    zones: [{ name: "corp.example.test", type: "primary", adIntegrated: true, replicationScope: "Domain", dynamicUpdate: "Secure", reverse: false, paused: false, shutdown: false, signed: false, agingEnabled: true }],
+  };
+  let answered = 0;
+  while (answered < 2) {
+    for (const job of await waiting) {
+      await agent.start(job.runId);
+      await agent.succeeded(job.runId, line(job.script.includes("scavengingHours") ? status : zones));
+      answered++;
+    }
+    if (answered < 2) waiting = agent.poll(accepts);
+  }
+  expect(answered).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("cell", { name: "corp.example.test" })).toBeVisible();
+  await expect(page.getByText("AD-integrated (domain)")).toBeVisible();
+
+  // Whatever the page offers, the server refuses a record domain controllers are found by (the Go tests show no job is made).
+  const { csrfToken } = (await (await page.request.get("/api/v1/auth/session")).json()) as { csrfToken: string };
+  const refused = await page.request.post(`/api/v1/devices/${agent.deviceId}/winmod/dns.record_add`, {
+    headers: { "X-CSRF-Token": csrfToken },
+    data: { params: { zone: "corp.example.test", name: "_ldap._tcp", type: "SRV", data: "0 100 389 dc1.corp.example.test." } },
+  });
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { error: { code: string } }).error.code).toBe("protected_record");
+});
+
+test("Confirm it is you asks for a second factor again, refuses a wrong code, and lasts a while", async () => {
+  const page = admin;
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Confirm it is you" }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm it is you" });
+  const code = dialog.getByLabel(/Code from your authenticator app/);
+
+  // A wrong code is refused (the field takes no more than a code's length, so a recovery code cannot even be typed).
+  await code.fill("000000");
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog.getByText(/not valid/i)).toBeVisible();
+
+  // The current code does it, and the request that asked is sent again by itself.
+  await code.fill(await nextCode(page, ADMIN.email));
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/Confirmed\. Actions that need a second factor/)).toBeVisible();
+
+  // Within the next five minutes nothing asks again.
+  await page.getByRole("button", { name: "Confirm it is you" }).click();
+  await expect(page.getByText(/Confirmed\. Actions that need a second factor/).first()).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Confirm it is you" })).toHaveCount(0);
+
+  // The audit log has the step-ups.
+  await page.goto("/settings?tab=audit");
+  await expect(page.getByRole("cell", { name: /Confirmed a second factor again/ }).first()).toBeVisible();
+});
+
+test("a domain controller's Directory tab reads the domain, and a password reset reaches the agent sealed and is shown once", async () => {
+  const page = admin;
+  const facts = { hostname: "dt-reception-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
+  await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "ad_ds", state: "present" }] } });
+  const caps = ["job.pwsh", "job.params"];
+  // The agent says what its build takes (parameters on standard input) before the server sends it a module action.
+  await agent.poll(caps);
+  const SID = "S-1-5-21-1-2-3-1104";
+  // The agent answers the next winmod job (the Repair step queued above, still waiting on the device, is not one) with the typed result its script would print.
+  // Which action a script is: by what it reports. The tab reads status, health, users, groups, computers and the privileged
+  // groups together when it opens, so jobs arrive in any order; each is answered by its own kind.
+  const kindOf = (script: string) =>
+    script.includes("recycleBinEnabled") ? "status"
+    : script.includes("oldestFailureAt") ? "health_read"
+    : script.includes("passwordExpired") && script.includes("scanned") ? "user_list"
+    : script.includes("dnsName") ? "computer_list"
+    : script.includes("scanned") && script.includes("category") ? "group_list"
+    : script.includes("tier") && script.includes("privileged") ? "privileged_members"
+    : "other";
+  const canned: Record<string, unknown> = {};
+  const answered = new Set<string>();
+  const reply = async (job: { runId: string; params?: Record<string, unknown> }, data: unknown) => {
+    expect(await agent.start(job.runId)).toBe(true);
+    await agent.succeeded(job.runId, "EASYRMM-WINMOD-RESULT-V1 " + JSON.stringify({ ok: true, version: 1, data, error: null }) + "\n");
+  };
+  // Answers the winmod jobs that arrive until the one named (any job of a kind with no canned answer counts as it).
+  const answer = async (action: string, data: unknown) => {
+    canned[action] = data;
+    // A read the tab already sent was answered from `canned` with the same data.
+    if (answered.has(action)) return { action, params: {} as Record<string, unknown> };
+    for (let i = 0; i < 80; i++) {
+      let found: { action: string; params: Record<string, unknown> } | null = null;
+      for (const job of (await agent.poll(caps)).filter((j) => j.script.includes("EASYRMM-WINMOD-RESULT-V1"))) {
+        const kind = kindOf(job.script);
+        if (!found && (kind === action || (kind === "other" && !(action in KNOWN)))) {
+          answered.add(kind);
+          await reply(job, data);
+          found = { action, params: job.params ?? {} };
+        } else {
+          answered.add(kind);
+          await reply(job, canned[kind] ?? (kind === "privileged_members" ? { groups: [] } : { items: [], next: null, scanned: 0 }));
+        }
+      }
+      if (found) return found;
+    }
+    throw new Error(`no ${action} job arrived`);
+  };
+  const KNOWN: Record<string, true> = { status: true, health_read: true, user_list: true, computer_list: true, group_list: true, privileged_members: true };
+  const status = {
+    domain: "corp.test", domainSid: "S-1-5-21-1-2-3", forest: "corp.test", forestRootSid: "S-1-5-21-1-2-3", domainMode: "Windows2016Domain",
+    forestMode: "Windows2016Forest", controller: "dc1.corp.test", readOnly: false, globalCatalog: true, pdcEmulator: "dc1.corp.test",
+    recycleBinEnabled: true,
+    passwordPolicy: { minLength: 7, complexity: true, historyCount: 24, maxAgeDays: 42, lockoutThreshold: 5, lockoutDurationMinutes: 30, lockoutObservationMinutes: 30 },
+  };
+  const health = {
+    controller: "dc1.corp.test", domain: "corp.test",
+    checks: [{ name: "replication", state: "ok", detail: "Replication is succeeding." }],
+    replication: { failureCount: 0, oldestFailureAt: null, partners: [] },
+  };
+  const users = {
+    items: [
+      { id: SID, sam: "ann", name: "Ann Ordinary", upn: "ann@corp.test", enabled: true, lockedOut: false, passwordExpired: false, protection: "none", reason: "" },
+      { id: "S-1-5-21-1-2-3-1107", sam: "admin2", name: "Admin Two", upn: "", enabled: true, lockedOut: false, passwordExpired: false, protection: "protected", reason: "it is, or is inside, a privileged group" },
+    ],
+    next: null, scanned: 2, domainSid: "S-1-5-21-1-2-3",
+  };
+
+  await page.goto(`/devices/${agent.deviceId}?tab=roles`);
+  await expect(page.getByRole("tab", { name: "Roles" })).toBeVisible();
+  // No click: the tab opens, reads by itself, and shows the page's skeleton until the first result.
+  await expect(page.getByRole("button", { name: /Read now|List users/ })).toHaveCount(0);
+  canned.health_read = health;
+  canned.user_list = users;
+  await answer("status", status);
+  await expect(page.getByText("Directory health", { exact: true }).first()).toBeVisible();
+  await answer("health_read", health);
+  await expect(page.getByText("Replication is succeeding.")).toBeVisible();
+  await answer("user_list", users);
+  const protectedRow = page.getByRole("row", { name: /Admin Two/ });
+  await expect(protectedRow.getByText("Protected")).toBeVisible();
+  await expect(protectedRow.getByRole("button")).toHaveCount(0);
+
+  // A reset: a typed confirmation, the step-up if it has lapsed, the answer carries the generated password.
+  await page.getByRole("row", { name: /Ann Ordinary/ }).getByRole("button", { name: "Reset password" }).click();
+  const dialog = page.getByRole("dialog", { name: /Reset the password of Ann Ordinary/ });
+  await dialog.getByLabel(/Type ann to confirm/).fill("ann");
+  await dialog.getByRole("button", { name: "Reset password" }).click();
+  const stepUp = page.getByRole("dialog", { name: "Confirm it is you" });
+  if (await stepUp.isVisible({ timeout: 3_000 }).catch(() => false)) {
+    await stepUp.getByLabel(/Code from your authenticator app/).fill(await nextCode(page, ADMIN.email));
+    await stepUp.getByRole("button", { name: "Confirm" }).click();
+  }
+  const sent = await answer("user_reset_password", { mustChange: true, unlocked: false });
+  const shown = await dialog.locator("span.select-all, .select-all").first().innerText();
+  expect(shown).toHaveLength(20);
+  // The agent got the same password, in its signed params, and the account by id; the page shows it once.
+  expect(sent.params).toMatchObject({ id: SID, password: shown, mustChange: true, unlock: false });
+  await expect(dialog.getByText(/Other controllers may take a few moments/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).last().click();
+  await expect(page.getByText(shown)).toHaveCount(0);
+  // The server keeps no copy: not in the audit, not in the stored result.
+  const audit = await (await page.request.get("/api/v1/audit?action=winmod.active_directory.user_reset_password")).text();
+  expect(audit).not.toContain(shown);
 });

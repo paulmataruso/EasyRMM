@@ -72,6 +72,9 @@ var (
 
 var (
 	buildFile  = regexp.MustCompile(`^easyrmm-agent-(linux|windows)-(amd64|arm64|386|arm)(\.exe)?$`)
+	debFile    = regexp.MustCompile(`^easyrmm-agent_([0-9][0-9A-Za-z.+~]{0,62})_(amd64|arm64)\.deb$`)
+	rpmFile    = regexp.MustCompile(`^easyrmm-agent-([0-9][0-9A-Za-z.+_~]{0,63})-1\.(x86_64|aarch64)\.rpm$`)
+	msiFile    = regexp.MustCompile(`^easyrmm-agent-([0-9][0-9A-Za-z.+_~-]{0,63})-(x64|arm64)\.msi$`)
 	sha256Hex  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	versionStr = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}$`)
 )
@@ -81,6 +84,36 @@ var (
 func BuildFile(name string) (goos, goarch string, ok bool) {
 	m := buildFile.FindStringSubmatch(name)
 	if m == nil || (m[1] == "windows") != (m[3] == ".exe") {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// DebFile parses a DEB's file name, as the server serves it:
+// easyrmm-agent_<version>_<arch>.deb, where arch is amd64 or arm64.
+func DebFile(name string) (version, arch string, ok bool) {
+	m := debFile.FindStringSubmatch(name)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// RpmFile parses an RPM's file name, as the server serves it:
+// easyrmm-agent-<version>-1.<arch>.rpm, where arch is x86_64 or aarch64.
+func RpmFile(name string) (version, arch string, ok bool) {
+	m := rpmFile.FindStringSubmatch(name)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// MsiFile parses an MSI's file name, as the server serves it:
+// easyrmm-agent-<version>-<arch>.msi, where arch is x64 or arm64.
+func MsiFile(name string) (version, arch string, ok bool) {
+	m := msiFile.FindStringSubmatch(name)
+	if m == nil {
 		return "", "", false
 	}
 	return m[1], m[2], true
@@ -106,13 +139,13 @@ func SignUpdate(key ed25519.PrivateKey, p UpdatePayload) (SignedUpdate, error) {
 // VerifyUpdate checks a signed update with the pinned server key and
 // returns its payload. It refuses updates for other devices, expired ones
 // and ones that do not name a build properly.
-func VerifyUpdate(key ed25519.PublicKey, u SignedUpdate, deviceID string, now time.Time) (UpdatePayload, error) {
+func VerifyUpdate[K KeyArg](key K, u SignedUpdate, deviceID string, now time.Time) (UpdatePayload, error) {
 	b, err := base64.StdEncoding.DecodeString(u.Payload)
 	if err != nil {
 		return UpdatePayload{}, ErrUpdateMalformed
 	}
 	sig, err := base64.StdEncoding.DecodeString(u.Signature)
-	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, append([]byte(updateSigContext), b...), sig) {
+	if err != nil || !keysOf(key).verify(append([]byte(updateSigContext), b...), sig) {
 		return UpdatePayload{}, ErrUpdateSignature
 	}
 	var p UpdatePayload

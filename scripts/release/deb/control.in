@@ -1,0 +1,14 @@
+Package: easyrmm-agent
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: DHI Technical Services LLC <paulmataruso@dhitechnical.com>
+Section: admin
+Priority: optional
+Installed-Size: @SIZE@
+Homepage: https://github.com/paulmataruso/easyrmm
+Description: EasyRMM agent
+ The EasyRMM agent: a static program that enrolls this computer with an
+ EasyRMM server and runs as a systemd service. Installing the package
+ installs and enrolls the agent from /etc/easyrmm-agent/install.conf, or
+ from EASYRMM_SERVER and EASYRMM_TOKEN in the environment; without either
+ the agent waits for the file. Removing the package removes the agent.

@@ -299,6 +299,109 @@ func TestRequireState(t *testing.T) {
 	}
 }
 
+// --- API key authentication tests ---
+
+type fakeAPIKeyResolver struct {
+	identity *Identity
+	err      error
+}
+
+func (f *fakeAPIKeyResolver) AuthenticateKey(_ context.Context, _ string) (*Identity, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.identity, nil
+}
+
+func TestLoadBearerToken(t *testing.T) {
+	f := newFixture(t, true)
+	orgID := f.orgID
+	userID := f.userID
+	p, err := rbac.NewPrincipal(userID, f.res.assignments[userID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiID := &Identity{
+		User:      f.res.users[userID],
+		Principal: p,
+		APIKey:    true,
+		Session:   &auth.Session{State: auth.StateActive},
+	}
+	f.sessions.SetAPIKeys(&fakeAPIKeyResolver{identity: apiID})
+
+	var seen *Identity
+	h := f.sessions.Load(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen = IdentityFrom(r.Context())
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key-token")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if seen == nil || !seen.APIKey {
+		t.Fatal("bearer token was not resolved to an API key identity")
+	}
+	if seen.User.ID != userID {
+		t.Fatalf("unexpected user ID: %v", seen.User.ID)
+	}
+	_ = orgID
+}
+
+func TestLoadBearerTokenInvalid(t *testing.T) {
+	f := newFixture(t, true)
+	f.sessions.SetAPIKeys(&fakeAPIKeyResolver{err: errors.New("bad key")})
+
+	called := false
+	h := f.sessions.Load(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		called = true
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer bad-key")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if called {
+		t.Fatal("handler was called for an invalid API key")
+	}
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestCSRFBypassForAPIKey(t *testing.T) {
+	f := newFixture(t, true)
+	apiID := &Identity{
+		User:    f.res.users[f.userID],
+		APIKey:  true,
+		Session: &auth.Session{State: auth.StateActive},
+	}
+
+	called := false
+	h := f.sessions.CSRF(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req = withIdentity(req, apiID)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !called || rec.Code != http.StatusNoContent {
+		t.Fatalf("API key POST was rejected by CSRF: called=%v status=%d", called, rec.Code)
+	}
+}
+
+func TestRequireActiveAPIKey(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	apiID := &Identity{
+		User:    &auth.User{ID: uuid.New(), Email: "api@example.com", Status: "active"},
+		APIKey:  true,
+		Session: &auth.Session{State: auth.StateActive},
+	}
+	rec := httptest.NewRecorder()
+	RequireActive(ok).ServeHTTP(rec, withIdentity(httptest.NewRequest(http.MethodGet, "/", nil), apiID))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("API key with RequireActive: %d", rec.Code)
+	}
+}
+
 func TestCanActorCallerMeta(t *testing.T) {
 	f := newFixture(t, true)
 	p, err := rbac.NewPrincipal(f.userID, f.res.assignments[f.userID])

@@ -999,3 +999,22 @@ func TestRepairFailedAlertSurvivesTheSweepAndShowsItsRepairs(t *testing.T) {
 		t.Errorf("resolve: %v", err)
 	}
 }
+
+// OnOpened hears of each alert an evaluation opens, once, after it commits
+// (ADR-0093).
+func TestOnOpenedHearsOfNewAlerts(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE alert_policies SET enabled = false`)
+	f.policy(f.super, PolicyInput{Name: "Offline", Kind: KindOffline, Minutes: MinOfflineMinutes, Severity: SeverityCritical})
+	dev := f.device(f.acme, f.hq, "gone", 24*60)
+	var heard []OpenedAlert
+	f.svc.OnOpened(func(_ context.Context, o []OpenedAlert) { heard = append(heard, o...) })
+	f.evaluate()
+	if len(heard) != 1 || heard[0].DeviceID != dev || heard[0].OrganizationID != f.acme || heard[0].Kind != KindOffline || heard[0].Severity != SeverityCritical {
+		t.Fatalf("heard %+v", heard)
+	}
+	f.evaluate() // the alert is already open
+	if len(heard) != 1 {
+		t.Fatalf("heard an alert again: %+v", heard)
+	}
+}

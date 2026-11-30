@@ -1,0 +1,13 @@
+#!/bin/sh
+# Removes the agent with the package (ADR-0056). A failed prerm blocks the
+# removal, so this exits 0 whatever the agent says.
+set -u
+case "$1" in
+remove)
+	/usr/libexec/easyrmm-agent/easyrmm-agent uninstall --package deb || true
+	if [ -e /usr/local/bin/easyrmm-agent ]; then
+		echo "easyrmm-agent: the agent is still installed. Finish with: /usr/local/bin/easyrmm-agent uninstall" >&2
+	fi
+	;;
+esac
+exit 0

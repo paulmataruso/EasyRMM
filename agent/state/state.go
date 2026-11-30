@@ -17,21 +17,57 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/host"
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 // Config is the agent's enrollment, stored as JSON. It holds no secret.
 type Config struct {
-	Server     string    `json:"server"`
-	CAFile     string    `json:"caFile,omitempty"`
-	DeviceID   string    `json:"deviceId"`
-	EnrolledAt time.Time `json:"enrolledAt"`
+	Server string `json:"server"`
+	CAFile string `json:"caFile,omitempty"`
+	// TrustSystem is set when a trust instruction widened the agent's trust
+	// (ADR-0055): from then on it trusts the system's roots and CAFile
+	// together. Without it, CAFile alone is trusted when there is one.
+	TrustSystem bool      `json:"trustSystem,omitempty"`
+	DeviceID    string    `json:"deviceId"`
+	EnrolledAt  time.Time `json:"enrolledAt"`
 	// MeshAgentMode is how MeshAgent runs: "service" (a systemd unit or a
 	// Windows service; "systemd" in older enrollments) or "child".
 	MeshAgentMode string `json:"meshAgentMode"`
 	// JobKey is the server's job-signing public key, pinned the first time
 	// the server sends it (ADR-0017). Jobs signed by any other key are
 	// refused.
+	//
+	// Since ADR-0057 it is the oldest key of JobKeys, written again with
+	// every change so that a build from before that ADR, which reads this
+	// field alone, still trusts the key that is used for it. When JobKeys
+	// exists the agent ignores JobKey on reading.
 	JobKey string `json:"jobKey,omitempty"`
+	// JobKeys are the keys the agent trusts, each with its generation
+	// (ADR-0057): two in practice, three when it also trusts a key the
+	// server never held, at most four.
+	JobKeys []JobKey `json:"jobKeys,omitempty"`
+	// DroppedJobKeys are keys a cut-over (or trust-key) took away, kept to
+	// recognize a job signed with one and to name them in errors. They are
+	// public keys and are never trusted.
+	DroppedJobKeys []JobKey `json:"droppedJobKeys,omitempty"`
+	// KeyTransitionUntil is the end of the declared key transition: ten
+	// minutes after the signed cut-over the agent accepted (ADR-0057).
+	KeyTransitionUntil time.Time `json:"keyTransitionUntil,omitzero"`
+}
+
+// JobKey is a server key and its generation; generation 0 is unknown.
+type JobKey struct {
+	Key        string `json:"key"`
+	Generation int64  `json:"generation,omitempty"`
+}
+
+// PinFirstKey pins the server's key from an enrollment answer, with its
+// generation (0 from a server that sends none). An empty key pins nothing.
+func (c *Config) PinFirstKey(key string, generation int64) {
+	if key == "" {
+		return
+	}
+	c.JobKey, c.JobKeys = key, []JobKey{{Key: key, Generation: max(generation, 0)}}
 }
 
 // Store reads and writes the agent's files in its state folder. Only Open
@@ -46,7 +82,18 @@ const (
 	configFile  = "agent.json"
 	keyFile     = "device.key"
 	statusFile  = "status.json"
+	escrowFile  = "escrow.json"
+	trustFile   = "trust.json"
+	keysFile    = "jobkeys.json"
+	// addressFile holds the addresses the agent moved from (ADR-0061); a
+	// file of its own, so that a build that does not know it neither reads
+	// nor rewrites it.
+	addressFile = "address.json"
+	instrFile   = "instructions.json"
 	caFile      = "ca.pem"
+	packageFile = "package.json"
+	// settingsFile holds the settings document the agent applied (ADR-0058).
+	settingsFile = "settings.json"
 )
 
 // layout is what the agent reads and writes in its folder, for the check
@@ -61,6 +108,13 @@ const (
 var layout = [][]string{
 	{configFile, keyFile, pendingFile, caFile},
 	{statusFile},
+	{escrowFile},
+	{trustFile},
+	{keysFile},
+	{addressFile},
+	{instrFile},
+	{settingsFile},
+	{packageFile},
 	{".tmp-*"},                         // writeFile's
 	{"removal.json"},                   // removal.File
 	{"update.json", "update.json.tmp"}, // the update's probation marker
@@ -273,6 +327,9 @@ func (s Store) LoadPending() (*Pending, ed25519.PrivateKey, error) {
 // Approved turns the pending enrollment into the enrollment c, with the key
 // already written. The token goes with the pending file.
 func (s Store) Approved(c *Config) error {
+	if err := s.ClearKeyState(); err != nil {
+		return err
+	}
 	if err := s.SaveConfig(c); err != nil {
 		return err
 	}
@@ -298,6 +355,16 @@ func NewKey() (ed25519.PrivateKey, error) {
 // key.
 func (s Store) Save(c *Config, key ed25519.PrivateKey) error {
 	if err := s.protect(); err != nil {
+		return err
+	}
+	// A new enrollment starts a new log (ADR-0057).
+	if err := s.ClearKeyState(); err != nil {
+		return err
+	}
+	// And forgets the addresses an earlier identity moved from (ADR-0061).
+	if path, err := s.path(addressFile); err != nil {
+		return err
+	} else if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "EASYRMM DEVICE KEY", Bytes: key.Seed()})
@@ -388,6 +455,270 @@ func (s Store) LoadStatus() (Status, error) {
 	return st, json.Unmarshal(b, &st)
 }
 
+// EscrowKey is the newest escrow key (ADR-0081) the agent has verified. The
+// agent never goes back to an older version, so a replayed instruction cannot
+// hand it a key the organization has left. It is a public key and holds no
+// secret.
+type EscrowKey struct {
+	// OrgID is the organization the key belongs to: rollback protection holds
+	// within one organization, and a key of another resets the record (a
+	// device moved).
+	OrgID   string `json:"orgId,omitempty"`
+	KeyID   string `json:"keyId"`
+	Version int    `json:"version"`
+}
+
+// LoadEscrowKey reads the newest escrow key version the agent verified; the
+// zero value when there is none.
+func (s Store) LoadEscrowKey() EscrowKey {
+	var k EscrowKey
+	path, err := s.path(escrowFile)
+	if err != nil {
+		return k
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if err != nil || json.Unmarshal(b, &k) != nil {
+		return EscrowKey{}
+	}
+	return k
+}
+
+// SaveEscrowKey records the newest escrow key version verified.
+func (s Store) SaveEscrowKey(k EscrowKey) error {
+	b, err := json.Marshal(k)
+	if err != nil {
+		return err
+	}
+	return s.write(escrowFile, append(b, '\n'))
+}
+
+// TrustLog is what the agent remembers of the trust instructions it handled
+// (ADR-0055), so that one cannot be replayed: the newest issue time handled,
+// and each recent instruction's ID with the report made for it.
+type TrustLog struct {
+	// Issued is the newest IssuedAt of an instruction handled; an instruction
+	// issued before it is refused.
+	Issued  time.Time      `json:"issued,omitzero"`
+	Handled []TrustHandled `json:"handled,omitempty"`
+}
+
+// TrustHandled is one instruction handled: its ID, when it was issued and
+// the report made for it, as JSON.
+type TrustHandled struct {
+	ID     string          `json:"id"`
+	Issued time.Time       `json:"issued"`
+	Report json.RawMessage `json:"report"`
+}
+
+// LoadTrustLog reads the trust log; an empty one when there is none or it is
+// damaged.
+func (s Store) LoadTrustLog() TrustLog {
+	var l TrustLog
+	path, err := s.path(trustFile)
+	if err != nil {
+		return l
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if err != nil || json.Unmarshal(b, &l) != nil {
+		return TrustLog{}
+	}
+	return l
+}
+
+// SaveTrustLog records the trust log.
+func (s Store) SaveTrustLog(l TrustLog) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return s.write(trustFile, append(b, '\n'))
+}
+
+// KeyLog is what the agent remembers of the key statements it handled
+// (ADR-0057), so that none can be replayed: the newest issue time handled and
+// the IDs of recent ones.
+type KeyLog struct {
+	Issued  time.Time `json:"issued,omitzero"`
+	Handled []string  `json:"handled,omitempty"`
+}
+
+// LoadKeyLog reads the key statement log; an empty one when there is none or
+// it is damaged.
+func (s Store) LoadKeyLog() KeyLog {
+	var l KeyLog
+	path, err := s.path(keysFile)
+	if err != nil {
+		return l
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if err != nil || json.Unmarshal(b, &l) != nil {
+		return KeyLog{}
+	}
+	return l
+}
+
+// SaveKeyLog records the key statement log.
+func (s Store) SaveKeyLog(l KeyLog) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return s.write(keysFile, append(b, '\n'))
+}
+
+// InstructionLog is the agent's record of the instructions it accepted
+// (ADR-0057): the last MaxInstructionLog of them, the sequence of the next,
+// and the sequence of the last the server acknowledged.
+type InstructionLog struct {
+	Next  uint64 `json:"next"`
+	Acked uint64 `json:"acked"`
+	// Entries are the entries after Acked, oldest first.
+	Entries []agentproto.LoggedInstruction `json:"entries,omitempty"`
+	// Recent are the last acknowledged entries, for `status`.
+	Recent []agentproto.LoggedInstruction `json:"recent,omitempty"`
+}
+
+// LoadInstructionLog reads the log; an empty one when there is none or it is
+// damaged.
+func (s Store) LoadInstructionLog() InstructionLog {
+	var l InstructionLog
+	path, err := s.path(instrFile)
+	if err != nil {
+		return l
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if err != nil || json.Unmarshal(b, &l) != nil {
+		return InstructionLog{}
+	}
+	return l
+}
+
+// SaveInstructionLog records the log.
+func (s Store) SaveInstructionLog(l InstructionLog) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return s.write(instrFile, append(b, '\n'))
+}
+
+// Settings is what the agent keeps of its signed settings (ADR-0058): the
+// document as received, device ID included, and the values applied from it
+// (a key whose value was invalid keeps the one it had). It is verified once,
+// when it arrives; a rotation of the job key never makes it unreadable. It
+// holds no secret.
+type Settings struct {
+	Document agentproto.SignedSettings  `json:"document"`
+	Applied  map[string]json.RawMessage `json:"applied,omitempty"`
+}
+
+// LoadSettings reads the settings saved, nil when there are none or the file
+// is damaged: the agent then starts from its built-in defaults.
+func (s Store) LoadSettings() *Settings {
+	path, err := s.path(settingsFile)
+	if err != nil {
+		return nil
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	var st Settings
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Document.Payload == "" {
+		return nil
+	}
+	return &st
+}
+
+// SaveSettings records the settings applied, as agent.json is written.
+func (s Store) SaveSettings(st Settings) error {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return s.write(settingsFile, append(b, '\n'))
+}
+
+// ClearKeyState deletes the key statement log and the instruction log: a new
+// enrollment starts both again, so that a device enrolled again is never
+// compared with what its previous identity was acknowledged (ADR-0057).
+func (s Store) ClearKeyState() error {
+	for _, name := range []string{keysFile, instrFile} {
+		path, err := s.path(name)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Package records which package holds the agent (ADR-0056) and what the
+// agent says of its enrollment file for `status`. It holds no secret.
+type Package struct {
+	// Kind is the package that now holds the agent: deb, rpm or msi.
+	Kind string `json:"package"`
+	// Was is the package that held it before, "" for none: what a rollback
+	// of this package goes back to.
+	Was string `json:"was,omitempty"`
+	// Made says that the install of this package put the agent there, so
+	// that rolling it back removes the agent; false where it adopted one
+	// already installed.
+	Made bool      `json:"made,omitempty"`
+	At   time.Time `json:"at"`
+	// Note is what the agent last found about install.conf: a refusal, an
+	// answer that will not change, or a file it deleted that named another
+	// server. "" when there is nothing to say.
+	Note   string    `json:"note,omitempty"`
+	NoteAt time.Time `json:"noteAt,omitzero"`
+}
+
+// ErrNoPackage means no package holds the agent.
+var ErrNoPackage = errors.New("no package holds the agent")
+
+// SavePackage writes the package record.
+func (s Store) SavePackage(p *Package) error {
+	if err := s.protect(); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return s.write(packageFile, append(b, '\n'))
+}
+
+// LoadPackage reads the package record; ErrNoPackage when there is none.
+func (s Store) LoadPackage() (*Package, error) {
+	path, err := s.path(packageFile)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoPackage
+	}
+	if err != nil {
+		return nil, err
+	}
+	var p Package
+	if err := json.Unmarshal(b, &p); err != nil || p.Kind == "" {
+		return nil, fmt.Errorf("reading %s: damaged", packageFile)
+	}
+	return &p, nil
+}
+
+// RemovePackage deletes the package record.
+func (s Store) RemovePackage() error {
+	path, err := s.path(packageFile)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Remove deletes the agent's files. RemoveAll follows no link or junction
 // below the folder: it deletes the link, not what it points to.
 func (s Store) Remove() error {
@@ -420,4 +751,107 @@ func writeFile(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// MaxMoved is how many addresses address.json keeps.
+const MaxMoved = 8
+
+// Moved is one address the agent left, and when.
+type Moved struct {
+	// Server is the address the agent moved from.
+	Server string `json:"server"`
+	// At is when the agent left it.
+	At time.Time `json:"at"`
+}
+
+// Addresses is what the agent remembers of the addresses it moved from
+// (ADR-0061), oldest first: the last is the previous address, the one it
+// falls back to. It holds no secret.
+type Addresses struct {
+	Moved []Moved `json:"moved,omitempty"`
+}
+
+// Previous returns the address the agent moved from last, "" for none.
+func (a Addresses) Previous() (Moved, bool) {
+	if len(a.Moved) == 0 {
+		return Moved{}, false
+	}
+	return a.Moved[len(a.Moved)-1], true
+}
+
+// Has reports whether server is an address the agent moved from.
+func (a Addresses) Has(server string) bool {
+	for _, m := range a.Moved {
+		if m.Server == server {
+			return true
+		}
+	}
+	return false
+}
+
+// Left returns the addresses with server, the one just left, as the last,
+// and no other entry for it, keeping the newest MaxMoved.
+func (a Addresses) Left(server string, at time.Time) Addresses {
+	out := Addresses{Moved: make([]Moved, 0, len(a.Moved)+1)}
+	for _, m := range a.Moved {
+		if m.Server != server {
+			out.Moved = append(out.Moved, m)
+		}
+	}
+	out.Moved = append(out.Moved, Moved{Server: server, At: at.UTC()})
+	if n := len(out.Moved) - MaxMoved; n > 0 {
+		out.Moved = out.Moved[n:]
+	}
+	return out
+}
+
+// Without returns the addresses without server, the one the agent came back
+// to.
+func (a Addresses) Without(server string) Addresses {
+	out := Addresses{}
+	for _, m := range a.Moved {
+		if m.Server != server {
+			out.Moved = append(out.Moved, m)
+		}
+	}
+	return out
+}
+
+// LoadAddresses reads address.json; an empty one when there is none or it is
+// damaged: the agent then has nowhere to fall back to, nothing more.
+func (s Store) LoadAddresses() Addresses {
+	var a Addresses
+	path, err := s.path(addressFile)
+	if err != nil {
+		return a
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // inside the agent's state directory
+	if err != nil || json.Unmarshal(b, &a) != nil {
+		return Addresses{}
+	}
+	return a
+}
+
+// SaveAddresses records address.json.
+func (s Store) SaveAddresses(a Addresses) error {
+	b, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return s.write(addressFile, append(b, '\n'))
+}
+
+// SetServer switches the agent to server: address.json first, with the
+// address it leaves, then agent.json, so that an interruption between them
+// leaves an agent that is where it was and remembers one address too many,
+// never one that is somewhere new with no way back. The configuration is
+// the one the agent runs with; only its Server changes.
+func (s Store) SetServer(c *Config, server string, at time.Time) error {
+	next := *c
+	next.Server = server
+	prev := s.LoadAddresses().Left(c.Server, at).Without(server)
+	if err := s.SaveAddresses(prev); err != nil {
+		return err
+	}
+	return s.SaveConfig(&next)
 }

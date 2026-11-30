@@ -90,10 +90,16 @@ MeshCentral's session key) are stored sealed with `EASYRMM_SECRET_KEY` in
 | `enrollment_tokens` | Deployment tokens: site, optional device group, name, SHA-256 of the token, expiry, optional `max_uses` and the `uses` count, creator, `revoked_at`. Since migration 00024 the token itself is also kept, sealed (`token_sealed`). Tenant row-level security like the tenancy tables |
 | `devices.agent_public_key` | The enrolled agent's Ed25519 public key, unique. A row with a key is an enrolled device; one without is discovered from MeshCentral only (`devices_enrolled_has_key` keeps `enrolled_at` and the key together) |
 | `devices.agent_version`, `agent_arch`, `agent_last_seen_at`, `enrolled_at`, `enrollment_token_id` | What the agent last reported, and how it enrolled. `devices_agent_seen_idx` serves the online filter |
+| `devices.agent_heartbeat_seconds`, `agent_online_until` | The interval the device's agent uses (10 to 600 seconds; the server answers 30 to 300) and when the device stops counting as online: three of those intervals after its last heartbeat. The database sets the second from the first whenever `agent_last_seen_at` changes and the writer does not set it (`easyrmm_device_online_until`, trigger `devices_online_until`), so the heartbeat, enrollment and Quick Assist agree. `devices_agent_online_idx` serves the online filter. Neither moves `updated_at` (ADR-0058) |
+| `devices.installer`, `ran_server_build_at`, `agent_uninstalled_installer` | ADR-0056 slice 2. `installer` is the package kind (`deb`, `rpm`, `msi`) the agent's heartbeat names, NULL for the install command; it is never cleared by a heartbeat that names none. `ran_server_build_at` is when the device first ran the build the server served (set once at the heartbeat whose `agentSha256` equals it, never cleared; the migration sets it for every device enrolled then): a device with none is new, and *When asked* updates it at its first heartbeat while *Off* holds it. `agent_uninstalled_installer` is how an agent that reported `/uninstalled` had been installed; `agent_uninstalled_at` (migration 00077) is set by that report and by a `/removed` report no removal waited for, and cleared by the agent's next heartbeat. `alerts.resolution` gains `uninstalled` |
+| `agent_settings` | One row per setting key and target: `scope` (`platform`, `organization`, `site`, `device`) with the organization, site and device it needs (check constraints; a device row also names the organization and site the device is in, and `easyrmm_agent_setting_device_check`, a definer function, refuses one for a device without the EasyRMM agent), the `value` (JSON; checked against the server's catalogue on every write), whether it is `enforced` (never on a device), and who set it and when. One row per key at the platform, per organization, per site and per device (partial unique indexes). Row-level security as for `scripts`: the platform's rows are read by everyone and written at platform scope only; an organization's by whoever holds the organization, a site's and its devices' by whoever holds the site. Rows go with their organization, site or device; a move of a device to another site deletes its own rows (ADR-0069) |
+| `agent_device_state` | One row per enrolled device, written lazily by its heartbeats (migration 00096, ADR-0058 slice 2): the `capabilities` its agent last reported and the build that reported them (`capabilities_build`: its SHA-256, or `version:<v>` for an agent that sends none; NULL after a change of build without a report); the last settings document issued (`doc_version`, `doc_hash`, `doc_issued_at`, `doc_catalog_version`); what the agent reported applying (`applied_version`, `applied_hash`, `applied_at`, `problems`); `not_applied_heartbeats` (three flag the device); and `heartbeat_signed_at`, the signed time of the latest heartbeat processed. Read `FOR UPDATE` when a document is issued, so two heartbeats at once issue one version. Row-level security reads through `devices`; written by the system scope. Goes with the device (cascade) and follows it in a move (it holds no organization or site) |
 | `agent_nonces` | Nonces of signed agent requests until they could no longer be replayed; deleted when they expire. Platform scope only |
+| `device_expected_offline` | A restart or shutdown that succeeded says the device will be offline for a while (migration 00097, feature 11 slice 3): monitoring does not raise offline, remote_down or agent_silent alerts for it until `until_at`. One row per device (cascade on delete), with the reason and the job that caused it. Follows the device in a move |
 
 `easyrmm_touch_device()` updates `devices.updated_at` only when something
 other than liveness changed (`last_seen_at`, `agent_last_seen_at`,
+`agent_heartbeat_seconds`, `agent_online_until`,
 `remote_online`), so heartbeats do not rewrite it every minute.
 
 ## Scripts and jobs (migration 00004)
@@ -359,6 +365,26 @@ The functions check the scopes and the caller that the server passes them,
 so they guard against mistakes in the server's code, not against a
 compromised server, which holds the owner's credentials anyway.
 
+## Structured jobs: inputs and results (migrations 00072 and 00073, ADR-0067)
+
+A job may run a builtin of the agent instead of a script (`jobs.executor`,
+`jobs.builtin`, `jobs.lane`), and its kind (`registry_query`,
+`registry_change`) is tied to it by constraints; such a job holds no script
+(`shell` and `body` empty) and is hidden from the Jobs list without its
+filter. Its input is in `job_inputs` (one row per job, `input` emptied with
+the results) and its result in `job_runs.result`, a `jsonb` array of the
+lines the builtin wrote. The runtime role cannot select either, nor
+`registry_masked_values.data`; it reads them through
+`easyrmm_job_run_result` and `easyrmm_job_input`, which check
+`job.view_sensitive`, the kind's permission and, for a query, that the
+caller asked, and which run as their owner with a fixed `search_path`. The
+poll reads inputs through `easyrmm_job_delivery_inputs`, and the result path
+checks a result against its input through `easyrmm_job_run_input_system`,
+both only under the system scope. `jobs.signed_bytes` is the size of the
+signed job, bounded at creation; `job_runs` keeps the version and build that
+ran it. The retention sweep empties a kind's input, results and masked
+values together, after the kind's time counted from its last run's end.
+
 ## Functions that run as their owner (migration 00029)
 
 Every `SECURITY DEFINER` function sets `search_path = pg_catalog, public,
@@ -467,6 +493,128 @@ order, so 00036 follows 00032 to 00035.
 | `site_places` | A building, floor, room, rack or other within a site: `organization_id`, `site_id`, `parent_id` (NULL at the top), `depth` 1 to 4, `kind`, `name` (1 to 200 characters). The foreign key `(site_id, parent_id, parent_depth)` → `(site_id, id, depth)`, with the generated `parent_depth = depth - 1`, keeps a parent in the same site and exactly one level up, so no cycle can form, and refuses to delete a place with places inside (a move updates a place and the places inside it in one statement, so the key holds at its end). `site_places_name_key`: names unique, ignoring case, among one parent's places (`NULLS NOT DISTINCT`, the top included). Goes with its site |
 | `contacts` | `organization_id`, `site_id` (NULL for the organization's own) through the composite key to `sites`, `name` (1 to 200 characters), `job_title`, `email`, `office_phone`, `mobile_phone`, `note` (up to 2,000), `priority` (`primary`, `secondary` or `none`), `emergency`. `contacts_primary_org_key` and `contacts_primary_site_key`: one primary for the organization and one per site. Goes with its organization or site |
 | Policies `site_places_tenant`, `contacts_tenant` | `sites_tenant`'s, without `scope_read_orgs`: site-scoped people see their sites' rows, not the organization's own contacts. Enabled and forced |
+
+## Notification channels, the outbox, notices and their journal (migration 00074, renumbered by the integrator)
+
+ADR-0053, slice 3. Every table has row-level security enabled and forced, on
+`easyrmm_scope_all()` and `easyrmm_scope_ids('easyrmm.scope_orgs')`. The nil
+UUID is the platform's owner key.
+
+| Table | Notes |
+|---|---|
+| `organizations` | Gains `CHECK (id <> nil)` (`organizations_id_not_nil`) |
+| `notification_channels` | `owner` never NULL, equal to `organization_id` or the nil UUID (`notification_channels_owner`); `organization_id` is never the nil UUID; `kind` email or webhook; name 1 to 100 characters, unique per owner ignoring case (`notification_channels_name`); unique `(id, owner)` for the composite keys. Read: platform scope, the owner's own, and a platform channel in the scope of an organization it is shared with; written by the owner's scope |
+| `notification_channel_shares` | `owner` fixed to the nil UUID, composite foreign key `(channel_id, owner)`: platform channels only. Written at platform scope only |
+| `notification_channel_details` | Recipients (up to 20), webhook host and port, the sealed URL and signing secret, trusted authority, the `X-EasyPatch-*` switch, failing state and last error, the transport's generation. Its own policy on its own `owner`: no `EXISTS` on channels, no exception for platform rows |
+| `notification_channel_approvals` | One row per channel: host, port, proposed addresses, approved prefixes, state `requested` or `approved`. An organization's scope may insert `requested` rows and delete; updating (approving) is platform scope only |
+| `notification_deliveries` | The outbox. `charged_org` the organization charged (nil for the platform's own); `about` the organizations it concerns, `CHECK` that an organization's delivery is about that organization only (`notification_deliveries_owner_about`, `_owner_charged`); composite key `(channel_id, owner)` with `ON DELETE SET NULL (channel_id)`. An organization's scope inserts only its own tests |
+| `notification_delivery_recipients` | Each recipient's outcome (a webhook has one row, `(webhook)`); follows its delivery |
+| `notification_quotas` | Platform scope only; absent means the defaults (20 channels, 50 rules, 20 tests an hour, 600 messages an hour) |
+| `notices` | Raised and resolved at platform scope; read, and acknowledged, in the owner organization's scope (or the site's); one open notice per organization, kind and subject (`notices_open`) |
+| `notification_events` | The journal. Inserted only by `easyrmm_notice_journal()` (`SECURITY DEFINER`, owned by `easyrmm_owner`, policy `FOR INSERT TO easyrmm_owner`) on `notices` insert and on a change of resolution or acknowledgement; the runtime role has no `INSERT` and may update only `status`, `planned_at`, `failed_runs` and `error`, at platform scope |
+
+The down migration drops them all, the triggers and the function, and the
+constraint on `organizations`.
+
+## Device alert rules, incidents, windows and the fleet-wide hold (migration 00077, renumbered by the integrator)
+
+ADR-0053, slice 4. Every table has row-level security enabled and forced.
+
+| Table | Notes |
+|---|---|
+| `devices` | Gains `agent_role` (what the agent reported), `role` and `role_set_by` (what someone with `monitoring.manage` set; wins), and `agent_uninstalled_at` (set from slice 7) |
+| `notification_rules` | `owner` the organization or the nil UUID; `source` alerts or notices; `orgs_mode`, `sites_mode`, `groups_mode` any or list; `device_kinds`, `severities`, `conditions`, `checks` arrays (NULL is any, an empty array matches nothing); wait 0 to 1,440 minutes; reminders 0 to 720 hours; `ignore_windows` only for the platform's. Unique `(id, owner)`, name unique per owner. Read and written in the owner's scope |
+| `notification_rule_orgs`, `_sites`, `_groups` | The lists. Sites as `(organization_id, site_id)` and groups as `(site_id, device_group_id)` with composite keys that cascade; `CHECK` that an organization's rule lists only its own organization |
+| `notification_rule_channels` | `(rule_id, owner)` and `(channel_id, channel_owner)` composite keys; `channel_owner` is the rule's owner or the nil UUID. A trigger refuses a platform channel not shared with the organization and a twenty-first channel; unsharing deletes the links (`easyrmm_unshare_links`) |
+| `site_maintenance_windows` | Weekly (`days`, `start_local`, up to 24 hours) or once (`starts_local`, up to 7 days), as the site's clock reads it; `active` is what the planner last saw. Read with the site, written in the organization's or site's scope |
+| `alert_incidents`, `alert_incident_alerts` | An incident: the first alert's ID, the alert as it opened (device, site, names cleaned and clipped), its status (open, acknowledged, held after a policy change, resolved). No foreign keys, so a deletion takes nothing with it. Platform scope only |
+| `alert_notifications` | Per subject (incident, site outage or notice) and channel: the rule's settings as they were when it matched, when the opening is due, what was told, folded into which outage. Foreign key to the channel only. Platform scope only |
+| `site_outages` | A site's outage and when it ended; read with the site, written at platform scope |
+| `fleet_silences` | The fleet-wide hold: start, end, the devices counted, who ended it. One open at a time. Platform scope only |
+| `notification_events` | Gains the alert triggers: `easyrmm_alert_journal()` (`SECURITY DEFINER`) on `alerts` insert, on a change of status or acknowledgement, and on delete of an unresolved alert, with the deletion's reason (`merged`, or `device_removed`) from the transaction-local setting `easyrmm.alert_delete_reason` that the heartbeat's merge sets around its `DELETE` |
+
+The down migration drops them, the triggers and functions, the alert rows of
+the journal, and the columns of `devices`.
+
+## What agents trust (migration 00080)
+
+ADR-0055, slice 5b1. Both tables follow `devices`: read by whoever may see the device (row-level security enabled and forced), written with platform scope only. Neither holds a key or a secret: chains are public certificates.
+
+| Table | Notes |
+|---|---|
+| `device_tls_trust` | One row per device, `scope` (`agent`: the EasyRMM agent's own trust; `easypatch`: the EasyPatch agent's, checked by the EasyRMM agent against the system's roots), `host` and `purpose` (`served`, `fallback`, `target`): the chain asked about (`chain`, DER in base64, leaf first, and `chain_digest`), the certificates a move adds (`add_certs`), the instruction's `chain_id` and `request_id`, the `state` (`pending`, `passed`, `failed`) with the agent's error (300 characters at most) and when it was requested, sent and checked. A different digest replaces the row and asks again |
+| `device_tls_state` | One row per device that announced the capability: the `origin` its requests arrive at, its build's hash, whether it understands trust instructions, what it says it trusts (`system`, `ca-file`, `system+ca-file`; informational only), whether a move widened it, and the last refusal with the instruction it was for |
+
+The down migration drops both tables.
+
+## The job key ring and what agents report of it (migrations 00085 and 00086, ADR-0057 slice 1)
+
+The server's job key moves out of the `settings` row `jobs.signing_key` into a ring, on the first start with this version, in one transaction under an advisory lock: the same seed and public key become generation 1, sealed again under the additional data `easyrmm:job_key:<generation>` and recorded as cut over to. The `settings` row becomes a **tombstone**, a JSON string that names the ADR, which a server from before the ring cannot read into its stored key, so it refuses to start against the migrated database instead of making a key of its own. A fresh install makes generation 1 and writes the tombstone too. The migration numbers are the builder's; the integrator renumbers them.
+
+Written by the server with the platform scope. `job_keys`, `server_instances` and `server_restores` are the deployment's: row-level security allows the platform scope only. The four tables that hold a device's id follow the device, and are read by whoever may see the device.
+
+| Table | Notes |
+|---|---|
+| `job_keys` | One row per key the server ever made: its `generation` (only increases, even across a restore), `public_key`, `sealed_seed` (NULL once the seed is deleted, with `seed_deleted_at`), why (`reason`: `initial`, `planned`, `moving`, `compromised`, `lost_replacement`), when, by whom and through what it was made, and when it was cut over to, marked compromised or lost |
+| `server_instances` | One row per server process sharing the database: its version, when it started and last reloaded the ring, whether the updater holds it, and when it was last seen. A server removes its row when it stops; rows not seen for a day are purged |
+| `issued_instructions` | Everything the server signed for a device: `kind`, `instruction_id`, `device_id`, the `generation` of the key that signed it and when. Appended in the transaction that signs; never updated; no foreign key, so removing or deleting a device keeps it; kept 90 days |
+| `device_unknown_keys` | A key a device reports that this server never held ("Trusts an unknown key"): fingerprint, public key, the generation the device reported, first and last seen. Cleared when the device stops reporting it |
+| `device_instruction_log` | One row per device whose agent sends its instruction log: the last sequence this server recorded, and, when the device claimed the server had acknowledged more than that, when and both sequences, with `not_checked_before` |
+| `device_instruction_flags` | An entry of a device's log that matched nothing the server issued ("Ran instructions this server never issued"): its sequence, kind, ID, signer fingerprint and time, and when it was withdrawn |
+| `server_restores` | When the server was restored from a backup: `incident` (the host command `easyrmm-server incident restored`, which applies to every device) or `suspected` (devices claimed more than the database recorded; the devices are listed, and it changes nothing for any other until an incident record confirms it) |
+
+The migration also adds columns to `devices`: the last report of the keys the device trusts (`job_keys_report`, each key with its generation) with the signed request's time, the build it came with and when it first sent one; the generation enrollment gave it (`job_key_given_generation`, NULL for devices from before the ring); the cut-over the server sent it (`job_key_cutover_generation`, `job_key_cutover_at`, written by slice 2); and the SHA-256 of each certificate in the `ca.pem` its agent loaded (`agent_authorities`). `retired_devices` keeps the same report columns for a removed device, written when the device is removed. The settings tombstone, the report columns and the last restore are the only places the slice leaves state besides these tables.
+
+The down migrations drop the tables and the columns. A server from before the ring cannot run against the migrated database whatever the down migration does, until the tombstone is replaced by the key: restoring the key means restoring the backup that holds it.
+
+## Endpoint security posture (migration 00071, ADR-0082 slice P1)
+
+Posture is a view over hardening and patching results, not a new collection. The one table copies the patching engine's compliance word so the Devices list, the Security report and the alert evaluator can read it with a query. The score is weighted: 3 for patching, firewall, SSH, Defender and BitLocker; 2 for a few others; 1 for the rest. A device "meets its security policy" only when every applicable control passes.
+
+| Table | Notes |
+|---|---|
+| `posture_patching` | One row per device linked to the patching engine (migration 00071): `status` (the engine's compliance word as it said it) and `checked_at`. A stale copy never counts as passing. Row-level security reads through `devices`; written at platform scope only. Goes with the device (cascade). The migration also adds `alerts_compliance_key`, a unique index on `alerts` for the `compliance_fix_failed` and `compliance_scan_stale` alert kinds |
+
+## DNS-01 challenge credentials (migration 00094, ADR-0055 slice 5b4)
+
+Credentials for DNS-01 ACME challenges: RFC 2136 (BIND, Knot, PowerDNS with TSIG) and Cloudflare. A platform table outside row-level security, reached only through the DNS credential service, which requires `settings.manage` and step-up authentication for writes.
+
+| Table | Notes |
+|---|---|
+| `tls_dns_credentials` | One row per zone whose DNS-01 challenge EasyRMM solves: `provider` (`rfc2136` or `cloudflare`), `zone` (unique), `override_domain` (for delegation), `sealed_credentials` (sealed with the row's UUID as associated data), `server_addr` (resolved and pinned for RFC 2136), `tested_at` and `test_error`. Written at platform scope only with step-up authentication; the HMAC-MD5 and HMAC-SHA1 algorithms are refused. Cloud metadata addresses (169.254.169.254, fd00:ec2::254) are refused as server addresses |
+
+## Posture log collection (migration 00095, ADR-0082 slice P5)
+
+Tracks when each device last forwarded security logs. A device within the freshness window (24 hours) is "in place"; 1–7 days is "partly in place"; older is "not in place".
+
+| Table | Notes |
+|---|---|
+| `posture_log_collection` | One row per device: `first_received_at` and `last_received_at`. Row-level security reads through `devices`; written at platform scope only. Goes with the device (cascade) |
+
+## Signed settings delivery (migration 00096, ADR-0058 slice 2)
+
+`agent_device_state` tracks each enrolled device's settings delivery: its agent's capabilities
+(`capabilities` as a JSONB object, the build that reported them, the time), the last document the
+server issued (`doc_version`, `doc_hash`, `doc_issued_at`, `doc_catalog_version`), what the agent
+reported applying (`applied_version`, `applied_hash`, `applied_at`, `problems`), and a counter
+(`not_applied_heartbeats`) that flags a device after three heartbeats without the current version
+applied. One row per device (primary key `device_id`), cascades with the device, follows it in a
+move. RLS reads through devices, writes need `easyrmm_scope_all()`.
+
+## Recurring schedule actions (migration 00097, Feature 11 slice 3)
+
+Maintenance jobs (`jobs.kind = 'maintenance'`): restart, shutdown and service start/stop/restart,
+each a fixed script of EasyRMM's own, one per platform. `jobs.maintenance` (JSONB) holds the
+action.
+
+Automation steps (`automations.step_kind`) gain `software`, `restart`, `shutdown` and `service`;
+`automations.step` (JSONB) holds what the step needs (a package, a service name). `script_id`
+and `script_sha256` are nullable now, required only for script steps.
+
+`device_expected_offline`: when a restart or shutdown succeeds, it records that the device will
+be offline until `until_at`. Monitoring suppresses offline, remote-down and agent-silent alerts
+for it until then. One row per device (primary key `device_id`), cascades with the device. RLS
+lets both the system scope and the device's own scope read and write.
 
 ## Backups
 

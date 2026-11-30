@@ -1,0 +1,708 @@
+#!/bin/bash
+# EasyRMM Linux firewall management (ADR-0090), run by the EasyRMM agent as
+# root. One script, one action per run:
+#   status           detect the firewall backend and report it
+#   rules            detect it and list its rules, chains and ufw profiles
+#   rule_add         add one rule
+#   rule_remove      remove one rule by the id `rules` reported
+#   template_apply   mode=check reports which of a template's rules are
+#                    present; mode=apply adds the missing ones, then checks
+#
+# Arguments (never script text; the server validates them and this script
+# checks them again): <action> then key=value words:
+#   r-action=allow|deny|reject   r-dir=in|out   r-proto=tcp|udp|any
+#   r-port=N|N-M   r-addr=ADDRESS|CIDR   r-zone=NAME (firewalld)
+#   r-comment=TEXT   id=ID (rule_remove)   mode=check|apply
+#   t-rule=action|dir|proto|port|addr|zone|comment   (up to 64, template)
+#   backend=NAME   (template_apply: refuse when the computer's differs)
+#   time-limit=SECONDS   (accepted and ignored: the agent enforces it)
+# The last line of output is EASYRMM-LINUXFW-RESULT-V1 and a JSON object.
+#
+# Works with bash 4.4 or later (Rocky 8, Debian 12, Ubuntu 22.04, Fedora).
+# Nothing here is passed to eval; every value is validated, then quoted.
+
+set -u
+set -f
+export LC_ALL=C
+# EASYRMM_FW_PATH replaces the search path (the tests use it to stand in tools).
+PATH="${EASYRMM_FW_PATH:-$PATH:/usr/sbin:/sbin}"
+export PATH
+
+PREFIX="EASYRMM-LINUXFW-RESULT-V1 "
+NFT_TABLE="easyrmm"
+NFT_FILE="/etc/easyrmm/firewall.nft"
+MAX_RULES=2000
+
+action="${1:-}"
+[ $# -gt 0 ] && shift
+
+# ---------------------------------------------------------------- JSON ----
+jesc() { # jesc TEXT: TEXT as the inside of a JSON string
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\000-\037\177'
+}
+jstr() { printf '"%s"' "$(jesc "$1")"; }
+
+RULES_JSON=""
+CHAINS_JSON=""
+PROFILES_JSON=""
+ITEMS_JSON=""
+EXTRAS_JSON=""
+NRULES=0
+
+add_json() { # add_json VARNAME OBJECT: append to a comma-separated list
+  local cur
+  eval "cur=\${$1}"
+  if [ -n "$cur" ]; then eval "$1=\"\$cur,\$2\""; else eval "$1=\"\$2\""; fi
+}
+
+BACKEND="none"
+LAYER=""
+ACTIVE="false"
+AVAILABLE=""
+VERSION=""
+PERSISTENT="null"
+NOTE=""
+MODE=""
+
+emit() { # emit OK ERROR MESSAGE HAVE_RULES
+  local out
+  out="{\"action\":$(jstr "$action"),\"ok\":$1,\"error\":$(jstr "$2"),\"message\":$(jstr "$3"),"
+  out="$out\"backend\":$(jstr "$BACKEND"),\"layer\":$(jstr "$LAYER"),\"active\":$ACTIVE,\"version\":$(jstr "$VERSION"),"
+  out="$out\"available\":[$AVAILABLE],\"persistent\":$PERSISTENT,\"note\":$(jstr "$NOTE")"
+  if [ "$4" = "yes" ]; then
+    out="$out,\"rules\":[$RULES_JSON],\"chains\":[$CHAINS_JSON],\"appProfiles\":[$PROFILES_JSON]"
+  fi
+  if [ "$action" = "template_apply" ] && [ "$MODE" != "" ]; then
+    out="$out,\"template\":{\"mode\":$(jstr "$MODE"),\"items\":[$ITEMS_JSON],\"extras\":[$EXTRAS_JSON]}"
+  fi
+  printf '%s%s}\n' "$PREFIX" "$out"
+}
+
+fail() { # fail MESSAGE: a refusal the console shows
+  MODE=""
+  emit false "$1" "" no
+  exit 0
+}
+
+# --------------------------------------------------------- validation ----
+have() { command -v "$1" >/dev/null 2>&1; }
+
+valid_port() { # N or N-M, 1..65535
+  local lo hi
+  case "$1" in
+    "" | *[!0-9-]*) return 1 ;;
+    *-*-*) return 1 ;;
+  esac
+  lo="${1%%-*}"
+  hi="${1##*-}"
+  [ -n "$lo" ] && [ -n "$hi" ] || return 1
+  [ "${#lo}" -le 5 ] && [ "${#hi}" -le 5 ] || return 1
+  [ "$lo" -ge 1 ] && [ "$lo" -le 65535 ] && [ "$hi" -ge "$lo" ] && [ "$hi" -le 65535 ]
+}
+valid_addr() { # characters of an IPv4 or IPv6 address or CIDR (the server parses it)
+  case "$1" in
+    "") return 0 ;;
+    *[!0-9a-fA-F:./]*) return 1 ;;
+  esac
+  [ "${#1}" -le 49 ]
+}
+valid_zone() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9_-]{0,31}$'; }
+valid_comment() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[A-Za-z0-9 ._:/-]{0,64}$'; }
+
+addr_family() { case "$1" in *:*) echo 6 ;; *) echo 4 ;; esac; }
+
+# ru_check validates the rule in R_* or fails with the reason.
+ru_check() {
+  case "$R_ACTION" in allow | deny | reject) ;; *) fail "Rule action must be allow, deny or reject." ;; esac
+  case "$R_DIR" in in | out) ;; *) fail "Rule direction must be in or out." ;; esac
+  case "$R_PROTO" in tcp | udp | any) ;; *) fail "Rule protocol must be tcp, udp or any." ;; esac
+  valid_addr "$R_ADDR" || fail "Rule address is not an IP address or range."
+  valid_zone "$R_ZONE" || fail "Rule zone is not a valid zone name."
+  valid_comment "$R_COMMENT" || fail "Rule comment may hold letters, digits, spaces and . _ : / - only, at most 64."
+  if [ "$R_PROTO" = any ]; then
+    [ -z "$R_PORT" ] || fail "A rule for any protocol takes no port."
+    [ -n "$R_ADDR" ] || fail "A rule for any protocol and any address would allow or block everything; give an address."
+  else
+    valid_port "$R_PORT" || fail "Enter a port from 1 to 65535, or a range such as 8000-8100."
+  fi
+}
+
+# rule_key: a short stable name for the rule in R_*, used to tag the rules
+# EasyRMM adds to nftables and iptables and to find them again.
+rule_key() {
+  printf 'a=%s d=%s p=%s n=%s s=%s z=%s' "$R_ACTION" "$R_DIR" "$R_PROTO" "$R_PORT" "$R_ADDR" "$R_ZONE" |
+    sha256sum | cut -c1-12
+}
+
+# ---------------------------------------------------------- detection ----
+detect() {
+  local list="" v
+  addb() { [ -n "$list" ] && list="$list,"; list="$list$(jstr "$1")"; }
+  if have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+    addb firewalld
+    if [ "$BACKEND" = none ]; then
+      BACKEND=firewalld ACTIVE=true
+      VERSION="$(firewall-cmd --version 2>/dev/null | head -n1)"
+    fi
+  fi
+  if have ufw && ufw status 2>/dev/null | head -n1 | grep -q '^Status: active'; then
+    addb ufw
+    if [ "$BACKEND" = none ]; then
+      BACKEND=ufw ACTIVE=true
+      VERSION="$(ufw version 2>/dev/null | head -n1)"
+    fi
+  fi
+  if have nft && [ -n "$(nft list tables 2>/dev/null)" ]; then
+    addb nftables
+    if [ "$BACKEND" = none ]; then
+      BACKEND=nftables ACTIVE=true
+      VERSION="$(nft --version 2>/dev/null | head -n1)"
+    fi
+  fi
+  if have iptables; then
+    v="$(iptables --version 2>/dev/null | head -n1)"
+    case "$v" in
+      *nf_tables*) LAYER="iptables-nft" ;;
+      *) LAYER="iptables-legacy" ;;
+    esac
+    # iptables-nft rules are nftables tables, reported through nftables;
+    # legacy iptables is a backend when it holds rules or nothing else is.
+    if [ "$LAYER" = iptables-legacy ] && [ "$(iptables -S 2>/dev/null | grep -c '^-A')" -gt 0 ]; then
+      addb iptables
+      if [ "$BACKEND" = none ]; then BACKEND=iptables ACTIVE=true VERSION="$v"; fi
+    fi
+  fi
+  if [ "$BACKEND" = none ] && have nft; then
+    addb nftables
+    BACKEND=nftables ACTIVE=true
+    VERSION="$(nft --version 2>/dev/null | head -n1)"
+  fi
+  if [ "$BACKEND" = none ] && have iptables; then
+    addb iptables
+    BACKEND=iptables ACTIVE=true VERSION="$v"
+  fi
+  AVAILABLE="$list"
+  case "$BACKEND" in
+    ufw | firewalld) LAYER="" ;;
+    nftables) LAYER="nftables" ;;
+    iptables) ;;
+    *) LAYER="" ;;
+  esac
+}
+
+ssh_port() {
+  local p=""
+  if have sshd; then p="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')"; fi
+  case "$p" in "" | *[!0-9]*) p=22 ;; esac
+  echo "$p"
+}
+
+# would_cut_ssh: a deny or reject of inbound traffic to the SSH port from
+# anywhere. EasyRMM's agent connects outward; SSH is how people recover.
+would_cut_ssh() {
+  [ "$R_ACTION" != allow ] && [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
+  local sp lo hi
+  sp="$(ssh_port)"
+  lo="${R_PORT%%-*}"
+  hi="${R_PORT##*-}"
+  [ "$sp" -ge "$lo" ] && [ "$sp" -le "$hi" ]
+}
+
+# ------------------------------------------------------------ nftables ----
+nft_ensure() {
+  nft list table inet "$NFT_TABLE" >/dev/null 2>&1 && return 0
+  nft add table inet "$NFT_TABLE" || return 1
+  nft add chain inet "$NFT_TABLE" input '{ type filter hook input priority -10; policy accept; }' || return 1
+  nft add chain inet "$NFT_TABLE" output '{ type filter hook output priority -10; policy accept; }' || return 1
+}
+
+# nft_persist saves only EasyRMM's own table and loads it at boot with a
+# unit of ours; the administrator's configuration is not touched.
+nft_persist() {
+  mkdir -p /etc/easyrmm || return 1
+  {
+    echo "# Written by EasyRMM (ADR-0090). Loaded by easyrmm-firewall.service."
+    echo "table inet $NFT_TABLE"
+    echo "delete table inet $NFT_TABLE"
+    nft list table inet "$NFT_TABLE"
+  } >"$NFT_FILE.new" && mv "$NFT_FILE.new" "$NFT_FILE" || return 1
+  chmod 600 "$NFT_FILE"
+  if have systemctl && [ ! -f /etc/systemd/system/easyrmm-firewall.service ]; then
+    cat >/etc/systemd/system/easyrmm-firewall.service <<EOF
+[Unit]
+Description=EasyRMM firewall rules
+After=network-pre.target nftables.service
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$(command -v nft) -f $NFT_FILE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload >/dev/null 2>&1
+    systemctl enable easyrmm-firewall.service >/dev/null 2>&1
+  fi
+  PERSISTENT=true
+}
+
+nft_expr() { # the rule expression for R_*
+  local e="" which="saddr" fam=ip
+  [ "$R_DIR" = out ] && which="daddr"
+  if [ -n "$R_ADDR" ]; then
+    [ "$(addr_family "$R_ADDR")" = 6 ] && fam=ip6
+    e="$fam $which $R_ADDR "
+  fi
+  [ "$R_PROTO" != any ] && e="$e$R_PROTO dport $R_PORT "
+  case "$R_ACTION" in allow) e="${e}accept" ;; deny) e="${e}drop" ;; reject) e="${e}reject" ;; esac
+  echo "$e"
+}
+
+nft_has() {
+  nft list table inet "$NFT_TABLE" 2>/dev/null | grep -Fq "easyrmm:$(rule_key)"
+}
+
+nft_add() {
+  local expr chain err
+  nft_has && return 0
+  nft_ensure || { NOTE="nft could not create the easyrmm table."; return 1; }
+  chain=input
+  [ "$R_DIR" = out ] && chain=output
+  expr="$(nft_expr)"
+  # shellcheck disable=SC2086 # validated words, globbing is off
+  err="$(nft insert rule inet "$NFT_TABLE" "$chain" $expr comment "\"easyrmm:$(rule_key) $R_COMMENT\"" 2>&1)" ||
+    { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
+  nft_persist 2>/dev/null || PERSISTENT=false
+}
+
+nft_del() { # ID = "family table chain handle"
+  local fam tbl chn h
+  # shellcheck disable=SC2086
+  set -- $1
+  [ $# -eq 4 ] || return 1
+  fam="$1" tbl="$2" chn="$3" h="$4"
+  case "$fam$tbl$chn" in *[!A-Za-z0-9_.-]*) return 1 ;; esac
+  case "$h" in "" | *[!0-9]*) return 1 ;; esac
+  nft delete rule "$fam" "$tbl" "$chn" handle "$h" 2>/dev/null || return 1
+  if [ "$tbl" = "$NFT_TABLE" ]; then nft_persist 2>/dev/null || PERSISTENT=false; fi
+}
+
+nft_list() {
+  nft -a list ruleset 2>/dev/null | awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    /^table / { fam=$2; tbl=$3; chain=""; next }
+    /^\tchain / { chain=$2; next }
+    chain != "" && /^\t\t/ {
+      line=trim($0)
+      if (line ~ /^type /) {
+        policy=""
+        if (match(line, /policy [a-z]+/)) policy=substr(line, RSTART+7, RLENGTH-7)
+        printf "C\t%s\t%s\t%s\t%s\n", fam, tbl, chain, policy
+        next
+      }
+      h=""
+      if (match(line, /# handle [0-9]+$/)) { h=substr(line, RSTART+9); line=trim(substr(line, 1, RSTART-1)) }
+      if (h != "") printf "R\t%s\t%s\t%s\t%s\t%s\n", fam, tbl, chain, h, line
+      next
+    }
+    /^\t}/ { chain="" }
+    /^}/ { chain="" }
+  ' | head -n "$MAX_RULES" | while IFS="$(printf '\t')" read -r kind fam tbl chn a b; do
+    if [ "$kind" = C ]; then
+      printf 'C\t%s\n' "{\"name\":$(jstr "$chn"),\"table\":$(jstr "$fam $tbl"),\"policy\":$(jstr "$a")}"
+    else
+      printf 'R\t%s\n' "{\"id\":$(jstr "$fam $tbl $chn $a"),\"section\":$(jstr "$fam $tbl $chn"),\"raw\":$(jstr "$b")}"
+    fi
+  done
+}
+
+# ------------------------------------------------------------ iptables ----
+ipt_for() { # the binaries a rule applies to
+  local bins=""
+  if [ -z "$R_ADDR" ] || [ "$(addr_family "$R_ADDR")" = 4 ]; then bins="iptables"; fi
+  if [ -z "$R_ADDR" ] || [ "$(addr_family "$R_ADDR")" = 6 ]; then have ip6tables && bins="$bins ip6tables"; fi
+  echo "$bins"
+}
+
+ipt_spec() { # the words of the rule after the chain, one per line
+  if [ "$R_PROTO" != any ]; then
+    printf '%s\n' -p "$R_PROTO" --dport "$(printf '%s' "$R_PORT" | tr - :)"
+  fi
+  if [ -n "$R_ADDR" ]; then
+    if [ "$R_DIR" = out ]; then printf '%s\n' -d "$R_ADDR"; else printf '%s\n' -s "$R_ADDR"; fi
+  fi
+  printf '%s\n' -m comment --comment "easyrmm:$(rule_key)"
+  case "$R_ACTION" in allow) printf '%s\n' -j ACCEPT ;; deny) printf '%s\n' -j DROP ;; reject) printf '%s\n' -j REJECT ;; esac
+}
+
+ipt_run() { # ipt_run BIN VERB: BIN VERB CHAIN SPEC (insert goes first)
+  local bin="$1" verb="$2" chain=INPUT args=()
+  [ "$R_DIR" = out ] && chain=OUTPUT
+  while IFS= read -r w; do args+=("$w"); done < <(ipt_spec)
+  if [ "$verb" = -I ]; then "$bin" -w -I "$chain" 1 "${args[@]}"; else "$bin" -w "$verb" "$chain" "${args[@]}"; fi
+}
+
+ipt_has() {
+  local bin
+  for bin in $(ipt_for); do ipt_run "$bin" -C >/dev/null 2>&1 || return 1; done
+  return 0
+}
+
+ipt_persist() {
+  if [ -d /etc/iptables ] && have iptables-save && iptables-save >/etc/iptables/rules.v4 2>/dev/null; then
+    PERSISTENT=true
+    return 0
+  fi
+  if [ -f /etc/sysconfig/iptables ] && have iptables-save && iptables-save >/etc/sysconfig/iptables 2>/dev/null; then
+    PERSISTENT=true
+    return 0
+  fi
+  PERSISTENT=false
+  NOTE="The rule is active now, but this computer has no iptables persistence (iptables-persistent or iptables-services), so a reboot loses it."
+}
+
+ipt_add() {
+  local bin err
+  ipt_has && return 0
+  for bin in $(ipt_for); do
+    ipt_run "$bin" -C >/dev/null 2>&1 && continue
+    err="$(ipt_run "$bin" -I 2>&1)" || { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
+  done
+  ipt_persist
+}
+
+ipt_del() { # ID = "v4|v6 CHAIN rule text after -A CHAIN"
+  local fam chain text bin n
+  fam="${1%% *}"
+  chain="$(printf '%s' "$1" | cut -d' ' -f2)"
+  text="$(printf '%s' "$1" | cut -d' ' -f3-)"
+  case "$fam" in v4) bin=iptables ;; v6) bin=ip6tables ;; *) return 1 ;; esac
+  case "$chain" in "" | *[!A-Za-z0-9_.-]*) return 1 ;; esac
+  have "$bin" || return 1
+  n="$("$bin" -S "$chain" 2>/dev/null | grep '^-A ' | awk -v want="-A $chain $text" '$0 == want { print NR; exit }')"
+  [ -n "$n" ] || return 1
+  "$bin" -w -D "$chain" "$n" 2>/dev/null || return 1
+  ipt_persist
+}
+
+ipt_list() {
+  local bin fam
+  for bin in iptables ip6tables; do
+    have "$bin" || continue
+    fam=v4
+    [ "$bin" = ip6tables ] && fam=v6
+    "$bin" -S 2>/dev/null | head -n "$MAX_RULES" | while IFS= read -r line; do
+      # shellcheck disable=SC2086
+      set -- $line
+      case "$1" in
+        -P) printf 'C\t%s\n' "{\"name\":$(jstr "$2"),\"table\":$(jstr "$fam filter"),\"policy\":$(jstr "${3:-}")}" ;;
+        -A) printf 'R\t%s\n' "{\"id\":$(jstr "$fam $2 ${line#-A "$2" }"),\"section\":$(jstr "$fam filter $2"),\"raw\":$(jstr "${line#-A }")}" ;;
+      esac
+    done
+  done
+}
+
+# ----------------------------------------------------------------- ufw ----
+ufw_words() { # the words after "ufw" for R_*, one per line
+  printf '%s\n' "$R_ACTION" "$R_DIR"
+  if [ -n "$R_ADDR" ]; then
+    if [ "$R_DIR" = out ]; then printf '%s\n' to "$R_ADDR"; else printf '%s\n' from "$R_ADDR" to any; fi
+    if [ "$R_PROTO" != any ]; then printf '%s\n' port "$(printf '%s' "$R_PORT" | tr - :)" proto "$R_PROTO"; fi
+  else
+    printf '%s\n' "$(printf '%s' "$R_PORT" | tr - :)/$R_PROTO"
+  fi
+}
+
+# ufw_has compares `ufw show added` with the rule, ignoring the default
+# direction word and the comment.
+ufw_has() {
+  local want
+  want="$(ufw_words | grep -vx in | tr '\n' ' ' | sed 's/ $//')"
+  ufw show added 2>/dev/null | grep '^ufw ' | sed -e "s/ comment '.*'\$//" -e 's/^ufw //' | tr -s ' ' |
+    awk -v want="$want" '{ gsub(/ in /, " "); gsub(/ in$/, ""); if ($0 == want) { found=1 } } END { exit !found }'
+}
+
+ufw_add() {
+  local args=() err
+  ufw_has && return 0
+  while IFS= read -r w; do args+=("$w"); done < <(ufw_words)
+  if [ -n "$R_COMMENT" ]; then args+=(comment "$R_COMMENT"); fi
+  err="$(ufw "${args[@]}" 2>&1)" || { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
+  PERSISTENT=true
+}
+
+ufw_del() { # ID = the rule's text as `ufw status numbered` shows it
+  local n
+  n="$(ufw status numbered 2>/dev/null | sed -n 's/^\[ *\([0-9][0-9]*\)\] *\(.*\)$/\1\t\2/p' |
+    awk -F'\t' -v want="$(printf '%s' "$1" | tr -s ' ')" '{ t=$2; gsub(/ +/, " ", t); if (t == want) { print $1; exit } }')"
+  [ -n "$n" ] || return 1
+  ufw --force delete "$n" >/dev/null 2>&1 || return 1
+  PERSISTENT=true
+}
+
+ufw_list() {
+  local t p d
+  ufw status numbered 2>/dev/null | sed -n 's/^\[ *[0-9][0-9]*\] *\(.*\)$/\1/p' | head -n "$MAX_RULES" | while IFS= read -r t; do
+    t="$(printf '%s' "$t" | tr -s ' ')"
+    printf 'R\t%s\n' "{\"id\":$(jstr "$t"),\"section\":\"ufw\",\"raw\":$(jstr "$t")}"
+  done
+  d="$(ufw status verbose 2>/dev/null | sed -n 's/^Default: \(.*\)$/\1/p' | head -n1)"
+  [ -n "$d" ] && printf 'C\t%s\n' "{\"name\":\"default\",\"table\":\"ufw\",\"policy\":$(jstr "$d")}"
+  ufw app list 2>/dev/null | sed -n 's/^   *\(.*[^ ]\) *$/\1/p' | head -n 200 | while IFS= read -r p; do
+    printf 'P\t%s\n' "$(jstr "$p")"
+  done
+}
+
+# ----------------------------------------------------------- firewalld ----
+fwd_zone() {
+  if [ -n "$R_ZONE" ]; then
+    firewall-cmd --get-zones 2>/dev/null | tr ' ' '\n' | grep -qx "$R_ZONE" || return 1
+    echo "$R_ZONE"
+  else
+    firewall-cmd --get-default-zone 2>/dev/null
+  fi
+}
+
+fwd_kind() { # sets FWD_KIND (port or rich) and FWD_VALUE
+  local fam="" src="" prt="" act
+  if [ "$R_ACTION" = allow ] && [ -z "$R_ADDR" ] && [ "$R_PROTO" != any ]; then
+    FWD_KIND=port
+    FWD_VALUE="$R_PORT/$R_PROTO"
+    return
+  fi
+  FWD_KIND=rich
+  if [ -n "$R_ADDR" ]; then
+    if [ "$(addr_family "$R_ADDR")" = 6 ]; then fam='family="ipv6" '; else fam='family="ipv4" '; fi
+    src="source address=\"$R_ADDR\" "
+  fi
+  [ "$R_PROTO" != any ] && prt="port port=\"$R_PORT\" protocol=\"$R_PROTO\" "
+  case "$R_ACTION" in allow) act=accept ;; deny) act=drop ;; reject) act=reject ;; esac
+  FWD_VALUE="rule ${fam}${src}${prt}${act}"
+}
+
+fwd_has() {
+  local z
+  z="$(fwd_zone)" || return 1
+  fwd_kind
+  if [ "$FWD_KIND" = port ]; then
+    [ "$(firewall-cmd --zone="$z" --query-port="$FWD_VALUE" 2>/dev/null)" = yes ]
+  else
+    [ "$(firewall-cmd --zone="$z" --query-rich-rule="$FWD_VALUE" 2>/dev/null)" = yes ]
+  fi
+}
+
+fwd_add() {
+  local z opt
+  z="$(fwd_zone)" || { NOTE="That firewalld zone does not exist."; return 1; }
+  fwd_has && return 0
+  fwd_kind
+  opt="--add-rich-rule"
+  [ "$FWD_KIND" = port ] && opt="--add-port"
+  firewall-cmd --permanent --zone="$z" "$opt=$FWD_VALUE" >/dev/null 2>&1 || return 1
+  firewall-cmd --zone="$z" "$opt=$FWD_VALUE" >/dev/null 2>&1 || return 1
+  PERSISTENT=true
+}
+
+fwd_del() { # ID = "zone|kind|value"
+  local z k v opt
+  z="${1%%|*}"
+  k="$(printf '%s' "$1" | cut -d'|' -f2)"
+  v="$(printf '%s' "$1" | cut -d'|' -f3-)"
+  valid_zone "$z" || return 1
+  [ -n "$z" ] && [ -n "$v" ] || return 1
+  case "$k" in
+    port) opt="--remove-port" ;;
+    service) opt="--remove-service" ;;
+    rich) opt="--remove-rich-rule" ;;
+    *) return 1 ;;
+  esac
+  firewall-cmd --permanent --zone="$z" "$opt=$v" >/dev/null 2>&1 || return 1
+  firewall-cmd --zone="$z" "$opt=$v" >/dev/null 2>&1 || return 1
+  PERSISTENT=true
+}
+
+fwd_list() {
+  local z item
+  for z in $(firewall-cmd --get-active-zones 2>/dev/null | grep -v '^ ' | head -n 20); do
+    firewall-cmd --zone="$z" --list-ports 2>/dev/null | tr ' ' '\n' | grep -v '^$' | while IFS= read -r item; do
+      printf 'R\t%s\n' "{\"id\":$(jstr "$z|port|$item"),\"section\":$(jstr "zone $z"),\"raw\":$(jstr "port $item")}"
+    done
+    firewall-cmd --zone="$z" --list-services 2>/dev/null | tr ' ' '\n' | grep -v '^$' | while IFS= read -r item; do
+      printf 'R\t%s\n' "{\"id\":$(jstr "$z|service|$item"),\"section\":$(jstr "zone $z"),\"raw\":$(jstr "service $item")}"
+    done
+    firewall-cmd --zone="$z" --list-rich-rules 2>/dev/null | grep -v '^$' | while IFS= read -r item; do
+      printf 'R\t%s\n' "{\"id\":$(jstr "$z|rich|$item"),\"section\":$(jstr "zone $z"),\"raw\":$(jstr "$item")}"
+    done
+    printf 'C\t%s\n' "{\"name\":$(jstr "$z"),\"table\":\"firewalld\",\"policy\":$(jstr "$(firewall-cmd --zone="$z" --get-target 2>/dev/null)")}"
+  done
+}
+
+# ------------------------------------------------------------ dispatch ----
+backend_do() { # backend_do VERB [ARG]
+  case "$BACKEND:$1" in
+    nftables:has) nft_has ;; nftables:add) nft_add ;; nftables:del) nft_del "$2" ;; nftables:list) nft_list ;;
+    iptables:has) ipt_has ;; iptables:add) ipt_add ;; iptables:del) ipt_del "$2" ;; iptables:list) ipt_list ;;
+    ufw:has) ufw_has ;; ufw:add) ufw_add ;; ufw:del) ufw_del "$2" ;; ufw:list) ufw_list ;;
+    firewalld:has) fwd_has ;; firewalld:add) fwd_add ;; firewalld:del) fwd_del "$2" ;; firewalld:list) fwd_list ;;
+    *) return 1 ;;
+  esac
+}
+
+load_rules() {
+  local kind rest
+  RULES_JSON="" CHAINS_JSON="" PROFILES_JSON="" NRULES=0
+  while IFS="$(printf '\t')" read -r kind rest; do
+    case "$kind" in
+      R) add_json RULES_JSON "$rest"; NRULES=$((NRULES + 1)) ;;
+      C) add_json CHAINS_JSON "$rest" ;;
+      P) add_json PROFILES_JSON "$rest" ;;
+    esac
+  done < <(backend_do list)
+}
+
+check_supported() {
+  case "$BACKEND" in
+    nftables | iptables | ufw | firewalld) ;;
+    *) fail "No supported firewall was found on this computer (nftables, iptables, ufw or firewalld)." ;;
+  esac
+  [ "$ACTIVE" = true ] || fail "The $BACKEND firewall is installed but not active; EasyRMM does not turn a firewall on."
+}
+
+check_rule_for_backend() {
+  if [ "$BACKEND" = firewalld ] && [ "$R_DIR" = out ]; then
+    fail "Outbound rules are not supported on firewalld."
+  fi
+}
+
+read_args() {
+  R_ACTION="" R_DIR=in R_PROTO="" R_PORT="" R_ADDR="" R_ZONE="" R_COMMENT="" RULE_ID="" WANT_BACKEND=""
+  TEMPLATE=()
+  local w
+  for w in "$@"; do
+    case "$w" in
+      r-action=*) R_ACTION="${w#r-action=}" ;;
+      r-dir=*) R_DIR="${w#r-dir=}" ;;
+      r-proto=*) R_PROTO="${w#r-proto=}" ;;
+      r-port=*) R_PORT="${w#r-port=}" ;;
+      r-addr=*) R_ADDR="${w#r-addr=}" ;;
+      r-zone=*) R_ZONE="${w#r-zone=}" ;;
+      r-comment=*) R_COMMENT="${w#r-comment=}" ;;
+      id=*) RULE_ID="${w#id=}" ;;
+      mode=*) MODE="${w#mode=}" ;;
+      backend=*) WANT_BACKEND="${w#backend=}" ;;
+      t-rule=*) TEMPLATE+=("${w#t-rule=}") ;;
+      time-limit=*) ;;
+      *) fail "Unknown argument." ;;
+    esac
+  done
+}
+
+set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment"
+  local IFS='|'
+  # shellcheck disable=SC2086
+  set -- $1
+  R_ACTION="${1:-}" R_DIR="${2:-}" R_PROTO="${3:-}" R_PORT="${4:-}" R_ADDR="${5:-}" R_ZONE="${6:-}" R_COMMENT="${7:-}"
+}
+
+# main -----------------------------------------------------------------
+[ "$(id -u)" = 0 ] || fail "The firewall module must run as root."
+case "$action" in
+  status | rules | rule_add | rule_remove | template_apply) ;;
+  *) fail "Unknown action." ;;
+esac
+read_args "$@"
+detect
+
+case "$action" in
+  status)
+    emit true "" "" no
+    ;;
+  rules)
+    check_supported
+    load_rules
+    emit true "" "$NRULES rules" yes
+    ;;
+  rule_add)
+    check_supported
+    ru_check
+    check_rule_for_backend
+    would_cut_ssh && fail "That rule would block SSH (port $(ssh_port)) from everywhere; add an address to limit it."
+    if ! backend_do add; then
+      load_rules
+      emit false "The rule was not added. $NOTE" "" yes
+      exit 0
+    fi
+    load_rules
+    emit true "" "Rule added." yes
+    ;;
+  rule_remove)
+    check_supported
+    { [ -n "$RULE_ID" ] && [ "${#RULE_ID}" -le 600 ]; } || fail "Give the id of the rule to remove."
+    if ! backend_do del "$RULE_ID"; then
+      load_rules
+      emit false "That rule is not in the firewall any more; the list was reloaded." "" yes
+      exit 0
+    fi
+    load_rules
+    emit true "" "Rule removed." yes
+    ;;
+  template_apply)
+    check_supported
+    case "$MODE" in check | apply) ;; *) fail "Mode must be check or apply." ;; esac
+    { [ -z "$WANT_BACKEND" ] || [ "$WANT_BACKEND" = "$BACKEND" ]; } ||
+      fail "The template is for $WANT_BACKEND; this computer's firewall is $BACKEND."
+    [ "${#TEMPLATE[@]}" -le 64 ] || fail "A template has at most 64 rules."
+    # Validate every rule before changing anything.
+    for t in "${TEMPLATE[@]}"; do
+      set_rule_from_template "$t"
+      ru_check
+      check_rule_for_backend
+    done
+    keys="|"
+    i=0
+    failed=0
+    for t in "${TEMPLATE[@]}"; do
+      set_rule_from_template "$t"
+      keys="$keys$(rule_key)|"
+      err=""
+      if [ "$MODE" = apply ] && ! backend_do has; then
+        if would_cut_ssh; then
+          err="would block SSH"
+        else
+          NOTE=""
+          backend_do add || err="${NOTE:-not added}"
+        fi
+      fi
+      if [ -n "$err" ]; then
+        failed=1
+        add_json ITEMS_JSON "{\"index\":$i,\"present\":false,\"error\":$(jstr "$err")}"
+      elif backend_do has; then
+        add_json ITEMS_JSON "{\"index\":$i,\"present\":true}"
+      else
+        add_json ITEMS_JSON "{\"index\":$i,\"present\":false}"
+      fi
+      i=$((i + 1))
+    done
+    # Rules EasyRMM added earlier that the template no longer holds
+    # (nftables and iptables tag theirs).
+    if [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; then
+      while IFS= read -r tag; do
+        k="${tag#easyrmm:}"
+        case "$keys" in *"|$k|"*) ;; *) add_json EXTRAS_JSON "$(jstr "$k")" ;; esac
+      done < <( (
+        nft list table inet "$NFT_TABLE" 2>/dev/null
+        iptables -S 2>/dev/null
+        ip6tables -S 2>/dev/null
+      ) | grep -o 'easyrmm:[0-9a-f]\{12\}' | sort -u)
+    fi
+    load_rules
+    if [ "$failed" = 1 ]; then
+      emit false "Some of the template's rules were not applied." "" yes
+    else
+      emit true "" "Template checked." yes
+    fi
+    ;;
+esac
+exit 0

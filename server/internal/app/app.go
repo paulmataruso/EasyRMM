@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -12,64 +13,141 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
+	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
+	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
+	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
+	"github.com/paulmataruso/easyrmm/server/internal/assets"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auditfwd"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/automation"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance"
+	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance/content"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance/engine"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance/fix"
 	"github.com/paulmataruso/easyrmm/server/internal/config"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/defenderlog"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/adapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentfilesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentlogsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentupdatesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/alertsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/apikeyapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/assetsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/auditfwdapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/authapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/defenderapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/devicesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/docsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/easypatchapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/inventoryapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobkeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/keystoreapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxfwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/namemoveapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdpcredsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/remoteapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/removalapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/repairsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/reportsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/scheduleapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/softwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/ssoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tenancyapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsaddnameapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsdnsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsmoveapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/keystore"
+	"github.com/paulmataruso/easyrmm/server/internal/linuxfw"
+	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
 	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
 	"github.com/paulmataruso/easyrmm/server/internal/meshcentral"
+	"github.com/paulmataruso/easyrmm/server/internal/modsnap"
+	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
+	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
+	"github.com/paulmataruso/easyrmm/server/internal/posture"
+	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
+	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 	"github.com/paulmataruso/easyrmm/server/internal/recovery"
 	"github.com/paulmataruso/easyrmm/server/internal/remote"
 	"github.com/paulmataruso/easyrmm/server/internal/reports"
+	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
+	"github.com/paulmataruso/easyrmm/server/internal/schedule"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
+	"github.com/paulmataruso/easyrmm/server/internal/software"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
+	"github.com/paulmataruso/easyrmm/server/internal/tlsaddname"
+	"github.com/paulmataruso/easyrmm/server/internal/tlscert"
+	"github.com/paulmataruso/easyrmm/server/internal/tlsdns"
+	"github.com/paulmataruso/easyrmm/server/internal/tlsmove"
+	"github.com/paulmataruso/easyrmm/server/internal/tlstrust"
 	"github.com/paulmataruso/easyrmm/server/internal/updater"
 	"github.com/paulmataruso/easyrmm/server/internal/users"
 	"github.com/paulmataruso/easyrmm/server/internal/webui"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/activedirectory"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/backup"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
+	winrmmod "github.com/paulmataruso/easyrmm/server/internal/winmod/winrm"
 )
 
 // Version is set at build time with -ldflags.
@@ -94,25 +172,68 @@ type Deps struct {
 	Sessions *httpapi.Sessions
 	Tenancy  *tenancy.Service
 	// Docs keeps the customer record's contacts and places (ADR-0066).
-	Docs    *docs.Service
+	Docs *docs.Service
+	// Assets keeps the asset record (ADR-0066, slice 2).
+	Assets  *assets.Service
 	Users   *users.Service
 	Setup   *usersapi.Setup
 	Devices *devices.Service
 	Agents  *agents.Service
+	// JobKeys is the ring of job keys (ADR-0057).
+	JobKeys *jobkeys.Ring
+	// AgentFiles is the hash list of everything installed (ADR-0070).
+	AgentFiles *agentfiles.Service
 	// Jobs is the script library and job delivery (ADR-0017).
 	Jobs *jobs.Service
+	// Schedule is scheduled script jobs (feature 11).
+	Schedule *schedule.Service
+	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
+	LinuxFirewall *linuxfw.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
 	Hardware *hardware.Service
+	// Compliance is the compliance engine: control library, packs and scans
+	// (ADR-0078).
+	Compliance *engine.Service
+	// ComplianceFix is the compliance fix queue (ADR-0078, slice C2).
+	ComplianceFix *fix.Service
+	// ComplianceAssess is the assessment workspace (ADR-0078, slice C5).
+	ComplianceAssess *assess.Service
+	// Posture is endpoint security posture (ADR-0082), and ComplianceAlerts the
+	// two compliance alerts.
+	Posture          *posture.Service
+	ComplianceAlerts *calerts.Service
 	// AgentLogs stores agents' log records (ADR-0069).
 	AgentLogs *agentlogs.Service
+	// LogStore is the log store (ADR-0060); nil without EASYRMM_LOGS_DATABASE_URL
+	// or when its pool could not be made.
+	LogStore *logstore.Store
+	// Modules is the Windows management framework: roles and toggles
+	// (ADR-0073).
+	Modules *modules.Service
+	// AgentChannel is the agents' WebSocket channel; off unless
+	// EASYRMM_AGENT_CHANNEL is on (ADR-0059).
+	AgentChannel *agentchannel.Hub
 	// Monitoring evaluates alert policies and keeps alerts (ADR-0019).
 	Monitoring *monitoring.Service
+	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
+	ModSnap     *modsnap.Service
+	GroupPolicy *grouppolicy.Service
+	// DefenderLog stores the Defender events agents send (ADR-0074).
+	DefenderLog *defenderlog.Store
 	// Recovery repairs agents that stopped working (ADR-0069).
 	Recovery *recovery.Service
+	// Automation keeps workflows; AutomationEngine runs them when events
+	// happen (ADR-0093).
+	Automation       *automation.Service
+	AutomationEngine *automation.Engine
 	// Reports reads devices, software and alerts into tables (ADR-0029).
-	Reports  *reports.Service
+	Reports *reports.Service
+	// ReportSched mails scheduled reports.
+	ReportSched *reportsched.Scheduler
+	// Software is the software catalog and its policies (ADR-0028).
+	Software *software.Service
 	AuditFwd *auditfwd.Service
 	// Mail is the mail server: .env's or the console's, its limits and
 	// account mail (ADR-0053).
@@ -132,6 +253,34 @@ type Deps struct {
 	Remote      *remote.Service
 	Gateway     *remote.Gateway
 	MeshSecrets *remote.Secrets
+	// RDPCreds keeps the RDP credentials people save per device (ADR-0079).
+	RDPCreds *rdpcreds.Service
+	// QuickAssist is ad-hoc support sessions (ADR-0080).
+	QuickAssist *quickassist.Service
+	// Keystore stores the recovery keys agents escrow and has the keystore
+	// process check them (ADR-0081); it holds no key.
+	Keystore *keystore.Service
+	// AgentSettings holds what operators set for agents (ADR-0058).
+	AgentSettings *agentsettings.Service
+	// TLSTrust asks agents to verify the certificate chains the edge serves
+	// and keeps their answers (ADR-0055, slice 5b1).
+	TLSTrust *tlstrust.Service
+	// Notify is the one notification sender: channels, the outbox, notices
+	// (ADR-0053).
+	Notify *notify.Service
+	// APIKeys manages API keys for programmatic access (ADR-0088).
+	APIKeys *apikeys.Service
+	// TLS obtains and renews the certificates of the DNS names in acme mode
+	// (ADR-0055); nil in the other modes.
+	TLS *tlscert.Service
+	// TLSMove records which source each name is served from and moves names
+	// between sources (ADR-0055, slice 5b2); the edge routes by it.
+	TLSMove *tlsmove.Service
+	// TLSAdd adds a name pair to an IP install (ADR-0055, 5b3).
+	TLSAdd *tlsaddname.Service
+	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
+	TLSDNS    *tlsdns.Service
+	moveCerts *moveCerts
 }
 
 // Build constructs the services over an open database.
@@ -174,7 +323,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d := &Deps{
 		DB: db, Audit: auditLog, Auth: authSvc, Sessions: sessions,
-		Tenancy: tenancy.New(db, auditLog), Docs: docs.New(db, auditLog), Users: usersSvc, Setup: setup, Mail: mailSvc,
+		Tenancy: tenancy.New(db, auditLog), Docs: docs.New(db, auditLog), Assets: assets.New(db, auditLog), Users: usersSvc, Setup: setup, Mail: mailSvc,
+	}
+	// Devices that reported an inventory before asset records existed get one.
+	if err := d.Assets.Backfill(ctx); err != nil {
+		log.Warn("assets: backfill failed", "err", err)
 	}
 	if cfg.NeedsInternalCA() {
 		ca, err := pki.Load(ctx, db, sealer)
@@ -205,16 +358,83 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Agents = agents.New(db, auditLog, mesh, log)
 	d.Agents.SetSealer(sealer)
-	jobKey, err := jobs.LoadKey(ctx, db, sealer)
+	// The ring of job keys (ADR-0057): the first start with it moves the key
+	// out of settings; every service asks it for the key that signs each
+	// device's instruction.
+	ring, err := jobkeys.Open(ctx, db, sealer, log, jobkeys.Options{Version: Version, Audit: auditLog})
 	if err != nil {
 		return nil, err
 	}
-	d.Jobs = jobs.New(db, auditLog, jobKey, cfg.JobRetention, cfg.JobOutputRetention, log)
-	d.Agents.SetJobKey(d.Jobs.PublicKey())
+	d.JobKeys = ring
+	d.Jobs = jobs.New(db, auditLog, ring, cfg.JobRetention, cfg.JobOutputRetention, log)
+	d.Agents.SetKeys(ring)
+	// Every change to the ring checks the updater's hold and status again
+	// inside the ring's lock (ADR-0057).
+	ring.SetGuard(updater.Guard(cfg.UpdaterStatusDir))
+	d.Compliance = engine.New(db, d.Jobs, auditLog, log)
+	// A hardening change of tier 3 needs the session stepped up (ADR-0055).
+	d.Jobs.SetStepUp(sessions)
+	d.Schedule = schedule.New(db, auditLog, d.Jobs, authSvc, auth.DataScope, log)
+	if d.ComplianceFix, err = fix.New(db, d.Jobs, d.Compliance, auditLog, log); err != nil {
+		return nil, err
+	}
+	d.ComplianceFix.SetStepUp(sessions)
+	d.ComplianceAssess = assess.New(db, auditLog, sealer, log)
+	d.ComplianceAssess.SetStepUp(sessions)
+	d.ComplianceAlerts = calerts.New(db, log)
+	d.AgentChannel = agentchannel.New(agentchannel.Options{
+		Enabled: cfg.AgentChannel, Key: ring.Newest().Private, KeyFor: channelKey(db, ring), Instance: uuid.NewString(), MaxConns: cfg.AgentConnectionsMax,
+		Timing: agentchannel.Timing{ConfirmWithin: 2 * agents.HeartbeatInterval}, Log: log,
+	})
+	d.Agents.OnDeviceGone(func(id uuid.UUID) { d.AgentChannel.Close(id, agentproto.ClosingRemoved) })
+	// The floor moved: every server sees it (the one that moved it at once, the
+	// others with their next reload) and closes its connections with refresh,
+	// so that each agent reconnects (ADR-0057, ADR-0059).
+	ring.OnFloorChange(func(from, to int64) {
+		log.Info("job key floor changed; refreshing agent connections", "from", from, "to", to)
+		d.AgentChannel.Refresh()
+	})
+	d.QuickAssist = quickassist.New(db, auditLog, ring.Newest().Private, strings.TrimSuffix(cfg.PublicURL.String(), "/"))
+	d.QuickAssist.UseRing(ring)
+	d.QuickAssist.OnThrottled(quickAssistFlood(db, mailSvc, log))
+	if d.Mesh != nil {
+		d.QuickAssist.SetNodeRemover(d.Mesh.RemoveDevice)
+	}
+	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
 	d.Hardware = hardware.New(db, cfg.MetricsRetention, cfg.HardwareRetention, log)
 	d.AgentLogs = agentlogs.New(db, auditLog, cfg.AgentLogRetentionDays, log)
+	d.Modules = modules.New(db, auditLog, log)
+	d.Agents.SetRoleStore(d.Modules)
+	// The winmod job kind runs the catalog's actions where the module is
+	// on (ADR-0073, slice 5).
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions())...)
+	if err != nil {
+		return nil, err
+	}
+	d.Jobs.SetWinmod(catalog, d.Modules, sealer)
+	// Group Policy (ADR-0083): its backups, approvals and the gate that checks them.
+	d.GroupPolicy = gpowire.New(db, auditLog, d.Modules, catalog, d.Jobs)
 	d.Monitoring = monitoring.New(db, auditLog, cfg.AlertRetention, cfg.MetricsRetention, log)
+	// Snapshots and module alerts (ADR-0073, slices 6 and 7): a role that
+	// goes clears the module's snapshots and resolves its alerts; a module
+	// turned on gets its default policies.
+	if err := monitoring.RegisterModuleAlerts(defender.AlertKinds()); err != nil {
+		return nil, err
+	}
+	if err := monitoring.RegisterModuleAlerts(backup.AlertKinds()); err != nil {
+		return nil, err
+	}
+	if err := roles.Register(); err != nil {
+		return nil, err
+	}
+	d.ModSnap = modsnap.New(db, catalog, d.Modules, d.Modules, d.Jobs, log)
+	d.Modules.OnRoleRemoved(modsnap.OnRoleRemoved)
+	d.Modules.OnRoleRemoved(monitoring.RoleRemovedHook)
+	d.Modules.OnEnabled(monitoring.EnsureDefaults)
+	d.Monitoring.UseModules(d.Modules)
+	d.DefenderLog = defenderlog.New(db, d.Modules, log)
+	d.Agents.SetDefenderLog(d.DefenderLog)
 	d.Recovery = recovery.New(db, auditLog, cfg.Mesh.Enabled, log)
 	if d.Mesh != nil {
 		// Nothing about remote access is judged while EasyRMM cannot see
@@ -222,14 +442,25 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		d.Monitoring.FollowMesh(d.Mesh.Session)
 		d.Recovery.FollowMesh(d.Mesh.Session)
 	}
+	d.Automation = automation.New(db, auditLog)
+	d.AutomationEngine = automation.NewEngine(db, auditLog, automation.Deps{
+		Scripts: jobScripts{d.Jobs}, Mail: automationMailer{d.Mail}, Alerts: alertQuieter{d.Monitoring},
+	}, log)
+	followAlerts(d.Monitoring, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
+	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
+	d.Software = software.New(db, auditLog, d.Jobs)
+	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
+	d.QuickAssist.SetPatchIssuer(d.EasyPatch)
 	// A removed device's EasyPatch agent is told to uninstall itself at once,
 	// not at the next reconcile pass (ADR-0050).
 	d.Agents.OnRemoved(d.EasyPatch.Kick)
 	// The patch reports read patching through it.
 	d.Reports.UsePatching(d.EasyPatch)
+	d.Posture = posture.New(db, d.EasyPatch, log)
+	d.Posture.UseAudit(auditLog)
 	if err := usePatchingEngine(cfg, d, sealer, log); err != nil {
 		return nil, err
 	}
@@ -237,8 +468,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if err := useAuthentik(ctx, cfg, d.SSO, d.PKI); err != nil {
 		return nil, fmt.Errorf("authentik: %w", err)
 	}
-	d.EasyPatch.SetSigner(jobKey)
-	d.Recovery.SetKey(jobKey)
+	d.EasyPatch.SetSigner(ring)
+	d.Recovery.SetKey(ring)
 	// The EasyPatch agent is repaired with packages from the engine, and
 	// judged by what the engine reports of it (ADR-0069).
 	d.Recovery.UsePatching(d.EasyPatch)
@@ -253,14 +484,89 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if len(builds.List()) > 0 && builds.Version() == "" {
 		log.Warn("the agent builds have no "+agents.VersionFile+" file; agent updates still work, but the console cannot show versions", "dir", cfg.AgentDir)
 	}
-	d.Agents.SetUpdates(builds, jobKey)
+	d.Agents.SetUpdates(builds, ring)
+	// The dev scope (development only): organizations outside it keep the
+	// stable builds. A server that cannot offer them does not start.
+	devscope.Set(cfg.DevScopeOrg)
+	if devscope.Active() {
+		stable, err := loadStable(cfg.AgentStableDir)
+		if err != nil {
+			return nil, err
+		}
+		d.Agents.SetStable(stable)
+	}
+	devscope.Log(log)
 	// Windows builds an operator signed take the release's place (ADR-0049).
 	if err := d.Agents.LoadSignedBuilds(ctx); err != nil {
 		return nil, err
 	}
 	d.Devices.SetBuilds(d.Agents.BuildLookup)
 	d.Recovery.SetBuilds(d.Agents.ReleaseHashes)
+	d.wireChannel()
+	// The hash list of everything the server hands out or installs, kept
+	// current: on start, on a signed build, on a new agent version, on a
+	// timer (ADR-0070). Where the development scope takes effect: see
+	// agents.DefenderScope.
+	d.Agents.SetDefenderScope(agents.ScopeFunc(devscope.Allowed))
+	var ks keystore.Verifier
+	if cfg.KeystoreSocket != "" {
+		ks = &keystore.Client{Path: cfg.KeystoreSocket}
+	}
+	d.Keystore = keystore.New(db, auditLog, ks, ring, log)
+	d.AgentSettings = agentsettings.New(db, auditLog, log)
+	d.TLSTrust = tlstrust.New(db, auditLog, ring, log)
+	d.TLSTrust.SetEasyPatchHost(easyPatchHost(db, cfg.PublicURL))
+	// Reading a key needs the session stepped up (ADR-0055) and mails the
+	// organization's administrators (ADR-0053).
+	d.Keystore.SetStepUp(sessions)
+	d.Keystore.SetNotifier(mailSvc)
+	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
+	if cfg.TLSMode == config.TLSAcme {
+		set := tlsSettings(cfg)
+		set.DNSSolver = d.TLSDNS.SolverFor
+		d.TLS = tlscert.New(tlscert.Deps{DB: db, Sealer: sealer, Audit: auditLog, Alerts: tlsNotices{n: d.Notify}, Log: log}, set)
+	}
+	d.moveCerts = &moveCerts{tls: d.TLS, pki: d.PKI}
+	d.TLSMove = tlsmove.New(tlsmove.Deps{DB: db, Audit: auditLog, Certs: d.moveCerts, Trust: d.TLSTrust,
+		EasyPatchHost: easyPatchHost(db, cfg.PublicURL), Log: log})
+	if err := d.TLSMove.Load(ctx); err != nil {
+		return nil, fmt.Errorf("reading the names' sources: %w", err)
+	}
+	d.TLSAdd = newTLSAdd(cfg, db, auditLog, d, log)
+	if err := d.TLSAdd.Load(ctx); err != nil {
+		return nil, fmt.Errorf("reading the added name: %w", err)
+	}
+	d.moveCerts.added = d.TLSAdd
+	// BitLocker's enable action asks the keystore's gate before it makes a job.
+	d.Jobs.SetEscrowGate(d.Keystore)
+	var files agentfiles.Mesh
+	if mesh != nil {
+		files = mesh
+	}
+	d.AgentFiles = agentfiles.New(db, log, builds, files, d.EasyPatch)
+	d.Agents.OnServedBuildsChanged(func() { go d.AgentFiles.ServedChanged(context.WithoutCancel(ctx)) })
+	d.Agents.OnAgentVersion(func(v string) { go d.AgentFiles.VersionReported(v) })
+	// The log store never keeps EasyRMM down: its pool does not connect at
+	// start, its schema is migrated in the background, and a store that is
+	// missing or broken only means no collected logs (ADR-0060).
+	d.LogStore = openLogStore(ctx, cfg, log)
+	d.APIKeys = apikeys.New(db, auditLog, authSvc)
+	sessions.SetAPIKeys(apikeys.NewResolver(d.APIKeys))
 	return d, nil
+}
+
+// loadStable loads the stable agent builds the dev scope needs: a server that
+// cannot offer them, a missing or empty directory, does not start.
+func loadStable(dir string) (*agents.Builds, error) {
+	stable, err := agents.LoadBuilds(dir)
+	if err != nil {
+		return nil, fmt.Errorf("EASYRMM_DEV_SCOPE_ORG is set, so the stable agent builds are needed: %w", err)
+	}
+	if len(stable.List()) == 0 {
+		return nil, fmt.Errorf("EASYRMM_DEV_SCOPE_ORG is set, but EASYRMM_AGENT_STABLE_DIR (%s) holds no agent builds: organizations outside the scope would get none", dir)
+	}
+	return stable, nil
 }
 
 // buildRemote assembles the MeshCentral integration.
@@ -338,6 +644,35 @@ func newMail(db *database.DB, auditLog *audit.Logger, sealer *secrets.Sealer, c 
 	return mailserver.New(db, auditLog, sealer, envMail(c), log, opts...)
 }
 
+// openLogStore makes the log store's pool and starts its migration and
+// upkeep in the background. It returns nil, with the reason logged, when the
+// store is not configured or its connection strings cannot be read.
+func openLogStore(ctx context.Context, cfg *config.Config, log *slog.Logger) *logstore.Store {
+	if cfg.LogsDatabaseURL == "" {
+		log.Info("log store: EASYRMM_LOGS_DATABASE_URL is not set; collected logs are off")
+		return nil
+	}
+	pool, err := logstore.OpenPool(ctx, cfg.LogsDatabaseURL, Version)
+	if err != nil {
+		log.Error("log store: EASYRMM_LOGS_DATABASE_URL cannot be used; collected logs are off", "error", err)
+		return nil
+	}
+	var owner *pgx.ConnConfig
+	if cfg.LogsDatabaseMigrationURL != "" {
+		if owner, err = pgx.ParseConfig(cfg.LogsDatabaseMigrationURL); err != nil {
+			log.Error("log store: EASYRMM_LOGS_DATABASE_MIGRATION_URL cannot be used; collected logs are off", "error", err)
+			pool.Close()
+			return nil
+		}
+	}
+	st := logstore.New(pool, log)
+	go func() {
+		st.Start(ctx, owner)
+		st.Close()
+	}()
+	return st
+}
+
 // MailCheck checks the mail server in force as the running server does and
 // prints its answer: it connects and signs in, getting a token first when
 // a Microsoft 365 application signs in, and quits without sending.
@@ -348,7 +683,7 @@ func MailCheck(ctx context.Context, cfg *config.Config, log *slog.Logger, out io
 	if err != nil {
 		return err
 	}
-	db, err := database.Open(ctx, cfg.DatabaseURL, database.PoolOptions{MaxConns: 2})
+	db, err := database.Open(ctx, cfg.DatabaseURL, database.PoolOptions{MaxConns: 2, Version: Version})
 	if err != nil {
 		return err
 	}
@@ -404,6 +739,8 @@ func buildRemote(ctx context.Context, cfg *config.Config, d *Deps, sealer *secre
 	if err != nil {
 		return err
 	}
+	d.RDPCreds = rdpcreds.New(d.DB, d.Audit, sealer, d.Auth.LoadPrincipal)
+	gw.SetCredentialOpener(rdpOpener{d.RDPCreds})
 	d.Tenancy.OnChange(svc.Changed)
 	d.Users.OnChange(svc.Changed)
 	d.Mesh, d.Remote, d.Gateway, d.MeshSecrets = client, svc, gw, sec
@@ -491,24 +828,54 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	authapi.New(d.Auth, d.Sessions, authapi.Features{RemoteAccess: d.Remote != nil}).Register(mux)
 	tenancyapi.New(d.Tenancy).Register(mux)
 	docsapi.New(d.Docs).Register(mux)
+	assetsapi.New(d.Assets).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
-	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).Register(mux)
+	moves, envPair := nameMoves(cfg, d, agentAddresses)
+	// Install commands, reset links and the authenticator issuer name the
+	// primary console name, which follows a move (ADR-0061).
+	d.Auth.SetPrimary(moves.PrimaryName)
+	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).WithPrimary(moves.PrimaryName).Register(mux)
 	if d.Remote != nil {
-		remoteapi.New(d.Remote).Register(mux)
+		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
+		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
 	}
+	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit).Register(mux)
 	jobsapi.New(d.Jobs).Register(mux)
+	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
+	modreadapi.New(d.ModSnap).Register(mux)
+	linuxfwapi.New(d.LinuxFirewall).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
+	tlstrustapi.New(d.TLSTrust).Register(mux)
+	complianceapi.New(d.Compliance, d.ComplianceFix, d.ComplianceAssess).Register(mux)
+	postureapi.New(d.Posture).Register(mux)
 	agentlogsapi.New(d.AgentLogs).Register(mux)
+	collectedlogsapi.New(logstore.NewService(d.LogStore, d.DB)).Register(mux)
+	modulesapi.New(d.Modules).Register(mux)
+	defenderapi.New(d.DefenderLog, d.Modules).Register(mux)
+	backupapi.New(backup.NewCards(d.DB, d.Modules)).Register(mux)
+	adapi.New(activedirectory.New(d.DB, d.Modules, d.Audit)).Register(mux)
+	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
-	reportsapi.New(d.Reports).Register(mux)
+	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)
+	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
+	softwareapi.New(d.Software).Register(mux)
+	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
+	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
+	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
+	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
+	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
+	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
+	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
+	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
 	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
+	agentfilesapi.New(d.AgentFiles).Register(mux)
 	removalapi.New(d.Agents, d.Devices).Register(mux)
 	repairsapi.New(d.Recovery).Register(mux)
 	mux.Handle("GET /api/v1/health", httpapi.Handle(func(w http.ResponseWriter, _ *http.Request) error {
@@ -523,6 +890,10 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, fmt.Errorf("web interface: %w", err)
 	}
+	keystoreapi.New(d.Keystore).Register(mux)
+	agentsettingsapi.New(d.AgentSettings).Register(mux)
+	apikeyapi.New(d.APIKeys).Register(mux)
+	notifyapi.New(d.Notify).Register(mux)
 	mux.Handle("/", webui.Handler(files))
 
 	trusted := cfg.TrustedProxies
@@ -539,7 +910,14 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	if d.TLSAdd != nil {
+		agentAPI.WithServedNames(d.TLSAdd.Trusted)
+	}
+	// MeshAgents follow MeshCentral's address when it changes (ADR-0061).
+	if cfg.Mesh.Enabled {
+		d.Agents.SetMeshServer(cfg.MeshPublicURL)
+	}
 	// Agents carry no browser session: their routes skip the session and
 	// CSRF layers and authenticate every request themselves.
 	agentHandler := httpapi.Chain(agentAPI.Handler(), httpapi.SecurityHeaders(!cfg.DevInsecureCookie, ""))
@@ -617,7 +995,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}); err != nil {
 		return err
 	}
-	db, err := database.Open(ctx, cfg.DatabaseURL, database.PoolOptions{MaxConns: cfg.DatabaseMaxConns})
+	db, err := database.Open(ctx, cfg.DatabaseURL, database.PoolOptions{MaxConns: cfg.DatabaseMaxConns, Version: Version})
 	if err != nil {
 		return err
 	}
@@ -636,6 +1014,11 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// The compliance content (ADR-0078): a file the edition may not carry is
+	// refused and logged, and the server starts without it.
+	if err := deps.Compliance.LoadContent(ctx, content.FS, compliance.Edition); err != nil {
+		log.Error("compliance: loading the content failed", "error", err)
+	}
 	// Read before the listeners open, then followed (ADR-0052). Offline
 	// policies count from when the server began serving agents.
 	hold := updater.NewHold(cfg.UpdaterStatusDir, log)
@@ -645,6 +1028,12 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Go(func() { hold.Run(ctx) })
+	wg.Go(func() { runEnvRecord(ctx, cfg, db, log) })
+	if deps.AgentChannel.Enabled() {
+		// A hold ends the agents' connections (restart), and so does stopping.
+		deps.AgentChannel.SetHeld(hold.Held)
+		wg.Go(func() { deps.AgentChannel.Run(ctx) })
+	}
 	var tasks []func(context.Context) error
 	if deps.Remote != nil {
 		if err := writeMeshConfig(cfg, deps.MeshSecrets, log); err != nil {
@@ -658,11 +1047,38 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge)
+	tasks = append(tasks, deps.Agents.Cleanup, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
 	wg.Go(func() { deps.Agents.Run(ctx) })
+	wg.Go(func() { deps.QuickAssist.Run(ctx) })
+	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })
+	deps.JobKeys.SetHeld(hold.Held)
+	wg.Go(func() { deps.JobKeys.Run(ctx) })
 	wg.Go(func() { deps.Jobs.Run(ctx) })
+	wg.Go(func() { deps.Schedule.Run(ctx) })
+	wg.Go(func() { deps.ReportSched.Run(ctx) })
+	wg.Go(func() { deps.Compliance.Run(ctx) })
+	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
+	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })
+	wg.Go(func() { deps.Posture.Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
+	wg.Go(func() { deps.ModSnap.Run(ctx) })
+	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
+	wg.Go(func() { deps.Keystore.Run(ctx) })
+	deps.Notify.SetHeld(hold.Held)
+	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
+	wg.Go(func() { deps.Notify.Run(ctx) })
+	if deps.TLS != nil {
+		deps.TLS.SetHeld(hold.Held)
+		// A certificate that cannot be loaded never stops the server from
+		// starting: it serves what it has, and the Certificates page and an
+		// alert say what is wrong.
+		if err := deps.TLS.Start(ctx); err != nil {
+			log.Error("tls: the certificate service could not start", "error", err)
+		}
+		wg.Go(func() { deps.TLS.Run(ctx) })
+		defer deps.TLS.Close()
+	}
 	wg.Go(func() { deps.AuditFwd.Run(ctx) })
 	wg.Go(func() { deps.EasyPatch.Run(ctx) })
 	wg.Go(func() { deps.EasyPatch.RunAgentPoll(ctx) })
@@ -680,7 +1096,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if cfg.ListenHealth != "" {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
-	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI}
+	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	wg.Go(func() { deps.TLSMove.Run(ctx, 0) })
+	wg.Go(func() { deps.TLSAdd.Run(ctx, 0) })
 	runErr := e.run(ctx)
 	cancel()
 	wg.Wait()
@@ -816,4 +1234,25 @@ func PurgeAudit(ctx context.Context, db *database.DB, retention time.Duration) (
 		return tx.QueryRow(ctx, `SELECT easyrmm_purge_audit(make_interval(secs => $1))`, retention.Seconds()).Scan(&n)
 	})
 	return n, err
+}
+
+// channelKey looks up the key that signs each message for a device, from the
+// ring (ADR-0057): a connection outlives a rotation, so the key is not the
+// one the server started with.
+func channelKey(db *database.DB, ring *jobkeys.Ring) func(context.Context, uuid.UUID) (ed25519.PrivateKey, error) {
+	return func(ctx context.Context, device uuid.UUID) (ed25519.PrivateKey, error) {
+		var k ed25519.PrivateKey
+		err := db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			c, err := ring.For(ctx, tx, device)
+			if err != nil {
+				return err
+			}
+			if !c.Key.Held() {
+				return errors.New("the server holds no key to sign with")
+			}
+			k = c.Key.Private
+			return nil
+		})
+		return k, err
+	}
 }

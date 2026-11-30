@@ -9,23 +9,49 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/reports"
+	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
 )
+
+// StepUp is what the API asks of the session: nil when it was stepped up
+// within the window (httpapi.Sessions). Mailing a report outside the
+// organization is a way to take data out, so saving and running a scheduled
+// report need it.
+type StepUp interface {
+	StepUp(r *http.Request) error
+}
 
 // API serves the report routes.
 type API struct {
-	svc *reports.Service
+	svc    *reports.Service
+	sched  *reportsched.Scheduler
+	stepUp StepUp
 }
 
 // New builds the API.
-func New(svc *reports.Service) *API { return &API{svc: svc} }
+func New(svc *reports.Service, sched *reportsched.Scheduler, stepUp StepUp) *API {
+	return &API{svc: svc, sched: sched, stepUp: stepUp}
+}
 
 // Register mounts the routes. Every route requires a fully signed-in session.
 func (a *API) Register(mux *http.ServeMux) {
 	r := func(pattern string, h httpapi.HandlerFunc) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
-	r("GET /api/v1/reports/{name}", a.show)
-	r("GET /api/v1/reports/{name}/csv", a.csv)
+	saved := func(h httpapi.HandlerFunc) httpapi.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) error {
+			if err := a.stepUp.StepUp(req); err != nil {
+				return err
+			}
+			return h(w, req)
+		}
+	}
+	r("GET /api/v1/reports/schedules", a.listSchedules)
+	r("POST /api/v1/reports/schedules", saved(a.createSchedule))
+	r("GET /api/v1/reports/schedules/{id}", a.getSchedule)
+	r("PUT /api/v1/reports/schedules/{id}", saved(a.updateSchedule))
+	r("DELETE /api/v1/reports/schedules/{id}", a.deleteSchedule)
+	r("POST /api/v1/reports/schedules/{id}/run", saved(a.runSchedule))
+	r("GET /api/v1/reports/{name}", a.showOrCSV)
 }
 
 func query(r *http.Request) (reports.Query, error) {
@@ -40,6 +66,7 @@ func query(r *http.Request) (reports.Query, error) {
 	v := r.URL.Query()
 	q.Platform, q.Search, q.Severity = v.Get("platform"), v.Get("q"), v.Get("severity")
 	q.Compliance, q.Category, q.Result = v.Get("compliance"), v.Get("category"), v.Get("result")
+	q.Posture = v.Get("posture")
 	ints := []struct {
 		name    string
 		def, hi int
@@ -61,6 +88,13 @@ func query(r *http.Request) (reports.Query, error) {
 		*p.dst = n
 	}
 	return q, nil
+}
+
+func (a *API) showOrCSV(w http.ResponseWriter, r *http.Request) error {
+	if r.URL.Query().Get("format") == "csv" {
+		return a.csv(w, r)
+	}
+	return a.show(w, r)
 }
 
 func (a *API) show(w http.ResponseWriter, r *http.Request) error {
@@ -102,5 +136,90 @@ func (a *API) csv(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = buf.WriteTo(w)
+	return nil
+}
+
+func (a *API) listSchedules(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.QueryID(r, "organizationId")
+	if err != nil {
+		return err
+	}
+	site, err := httpapi.QueryID(r, "siteId")
+	if err != nil {
+		return err
+	}
+	items, err := a.sched.List(r.Context(), httpapi.Caller(r), org, site)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[*reportsched.ScheduledReport]{Items: items})
+	return nil
+}
+
+func (a *API) createSchedule(w http.ResponseWriter, r *http.Request) error {
+	var in reportsched.ScheduledInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	out, err := a.sched.Create(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusCreated, out)
+	return nil
+}
+
+func (a *API) getSchedule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.sched.Get(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (a *API) updateSchedule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in reportsched.ScheduledInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	out, err := a.sched.Update(r.Context(), httpapi.Caller(r), id, in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (a *API) deleteSchedule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.sched.Delete(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (a *API) runSchedule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.sched.RunNow(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }

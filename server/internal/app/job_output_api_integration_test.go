@@ -100,7 +100,7 @@ func enrollAt(t *testing.T, h *harness, admin *client, site, name string) enroll
 func (e enrolled) runIt(t *testing.T, stdout string) string {
 	t.Helper()
 	ctx := context.Background()
-	poll, err := e.ac.Poll(ctx, nil)
+	poll, err := e.ac.Poll(ctx, nil, nil)
 	if err != nil || len(poll.Jobs) != 1 {
 		t.Fatalf("poll %+v %v", poll, err)
 	}
@@ -302,7 +302,7 @@ func TestJobOutputAPI(t *testing.T) {
 	for _, name := range reports.Names() {
 		for _, c := range []*client{viewer, tech} {
 			get(c, "/api/v1/reports/"+name+"?organizationId="+acme, 200)
-			get(c, "/api/v1/reports/"+name+"/csv?organizationId="+acme, 200)
+			get(c, "/api/v1/reports/"+name+"?format=csv&organizationId="+acme, 200)
 		}
 	}
 

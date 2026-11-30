@@ -25,10 +25,13 @@ import (
 
 // Client is the part of the server client the worker uses.
 type Client interface {
-	// Poll sends the capabilities this build accepts (Accepts).
-	Poll(ctx context.Context, accepts []string) (*agentproto.PollResponse, error)
+	// Poll sends the capabilities this build accepts (Accepts) and the
+	// server keys it trusts (ADR-0057).
+	Poll(ctx context.Context, accepts []string, keys []agentproto.TrustedKey) (*agentproto.PollResponse, error)
 	Start(ctx context.Context, runID string) (*agentproto.StartResponse, error)
 	Result(ctx context.Context, runID string, r agentproto.ResultRequest) error
+	// LiveOutput posts the tail of a running script's output (ADR-0064).
+	LiveOutput(ctx context.Context, runID string, r agentproto.LiveOutputRequest) error
 }
 
 // Worker polls for jobs and runs them.
@@ -38,36 +41,68 @@ type Worker struct {
 	// Dir holds the journal and the runs' working directories.
 	Dir string
 	Log *slog.Logger
-	// Concurrency is how many scripts run at once (4).
+	// Concurrency is how many scripts run at once (4), beside QuickSlots
+	// for quick runs.
 	Concurrency int
 	// Retry timing, shortened by tests.
 	MinRetry time.Duration // 5 s
 	MaxRetry time.Duration // 5 min
 	// Execute runs one job; tests replace it.
 	Execute func(ctx context.Context, p agentproto.JobPayload, workRoot string) agentproto.ResultRequest
+	// Live, when set, says the WebSocket channel is up (ADR-0059): the server
+	// then pushes jobs, and the worker holds no long poll. It makes one
+	// ordinary poll when PollNow is called. Changed signals that Live may
+	// have changed, so a connection that ends sends the worker back to long
+	// polls at once.
+	Live    func() bool
+	Changed <-chan struct{}
+
 	// Finished, when set, is called after each run ends: a script may have
 	// changed what the inventory shows (ADR-0028).
 	Finished func()
 
-	key    atomic.Pointer[ed25519.PublicKey]
-	keySet chan struct{}
-	once   sync.Once
+	// Keys returns the server keys the agent trusts (ADR-0057), nil while
+	// none is pinned: the worker then does not ask for jobs. Dropped returns
+	// the keys a cut-over took away, to recognize a job signed with one; and
+	// Report the keys a poll reports. All three are optional: SetKey gives a
+	// worker one fixed key.
+	Keys    func() agentproto.Keys
+	Dropped func() agentproto.Keys
+	Report  func() []agentproto.TrustedKey
+	// Record is told of each job accepted (the instruction log); nil records
+	// nothing.
+	Record agentproto.InstructionRecorder
+
+	fixed   atomic.Pointer[agentproto.Keys]
+	keySet  chan struct{}
+	dropMu  sync.Mutex
+	dropped map[string]int
+	once    sync.Once
 	// paused holds new jobs back while the agent updates (ADR-0027).
 	paused  atomic.Bool
 	resumed chan struct{}
+	// pollNow asks for one ordinary poll while the channel is live.
+	pollNow chan struct{}
 
 	mu      sync.Mutex
 	active  map[string]*active
 	pending map[string]agentproto.ResultRequest
 	done    map[string]time.Time
 	slots   chan struct{}
-	wg      sync.WaitGroup
+	// quick holds the slots kept for quick runs (ADR-0067): a registry read
+	// never waits behind an install or a hardening run.
+	quick chan struct{}
+	wg    sync.WaitGroup
 }
 
 // active is a run the worker has accepted and not yet finished.
 type active struct {
 	cancel context.CancelCauseFunc
 }
+
+// QuickSlots is how many quick runs (JobPayload.Lane) may run beside the
+// agent's other slots.
+const QuickSlots = 2
 
 func (w *Worker) init() {
 	w.once.Do(func() {
@@ -85,10 +120,12 @@ func (w *Worker) init() {
 		}
 		w.keySet = make(chan struct{}, 1)
 		w.resumed = make(chan struct{}, 1)
+		w.pollNow = make(chan struct{}, 1)
 		w.active = map[string]*active{}
 		w.pending = map[string]agentproto.ResultRequest{}
 		w.done = map[string]time.Time{}
 		w.slots = make(chan struct{}, w.Concurrency)
+		w.quick = make(chan struct{}, QuickSlots)
 	})
 }
 
@@ -100,20 +137,53 @@ func (w *Worker) workRoot() string { return filepath.Join(w.Dir, "work") }
 // link or junction found there, never what it points to.
 func (w *Worker) ClearWork() error { return os.RemoveAll(w.workRoot()) }
 
-// SetKey sets the pinned job-signing key. Until it is set the worker does
-// not ask for jobs.
+// SetKey fixes the job-signing key of a worker that has no Keys function.
+// Until a key is known the worker does not ask for jobs.
 func (w *Worker) SetKey(encoded string) error {
-	w.init()
 	k, err := agentproto.DecodeKey(encoded)
 	if err != nil {
 		return err
 	}
-	w.key.Store(&k)
+	w.fixed.Store(&agentproto.Keys{k})
+	w.KeysChanged()
+	return nil
+}
+
+// KeysChanged tells the worker that the keys the agent trusts may have
+// changed: one that waited for a key asks for jobs now.
+func (w *Worker) KeysChanged() {
+	w.init()
 	select {
 	case w.keySet <- struct{}{}:
 	default:
 	}
+}
+
+// keys is the server keys the agent trusts now.
+func (w *Worker) keys() agentproto.Keys {
+	if w.Keys != nil {
+		return w.Keys()
+	}
+	if f := w.fixed.Load(); f != nil {
+		return *f
+	}
 	return nil
+}
+
+// DroppedAfter is how many deliveries of a run signed with a key the agent
+// dropped are left alone: the next is reported failed (ADR-0057).
+const DroppedAfter = 3
+
+// droppedDelivery counts one more delivery of a run signed with a dropped key
+// and returns the count. The map is bounded: a flood of run IDs cannot grow it.
+func (w *Worker) droppedDelivery(runID string) int {
+	w.dropMu.Lock()
+	defer w.dropMu.Unlock()
+	if w.dropped == nil || len(w.dropped) >= 256 {
+		w.dropped = map[string]int{}
+	}
+	w.dropped[runID]++
+	return w.dropped[runID]
 }
 
 // Pause stops the worker from asking for jobs and from starting delivered
@@ -149,7 +219,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	w.recover()
 	failures := 0
 	for ctx.Err() == nil {
-		if w.key.Load() == nil {
+		if len(w.keys()) == 0 {
 			select {
 			case <-ctx.Done():
 			case <-w.keySet:
@@ -164,7 +234,14 @@ func (w *Worker) Run(ctx context.Context) error {
 			continue
 		}
 		w.flush(ctx)
-		resp, err := w.Client.Poll(ctx, Accepts())
+		if w.Live != nil && w.Live() && !w.waitLive(ctx) {
+			continue
+		}
+		var report []agentproto.TrustedKey
+		if w.Report != nil {
+			report = w.Report()
+		}
+		resp, err := w.Client.Poll(ctx, Accepts(), report)
 		switch {
 		case err == nil:
 			failures = 0
@@ -221,14 +298,34 @@ func (w *Worker) recover() {
 // accept checks a delivered job and starts working on it, unless it is a
 // repeat of one already accepted.
 func (w *Worker) accept(ctx context.Context, sj agentproto.SignedJob) {
-	key := w.key.Load()
-	p, err := agentproto.VerifyJob(*key, sj, w.DeviceID, time.Now())
+	keys := w.keys()
+	p, err := agentproto.VerifyJob(keys, sj, w.DeviceID, time.Now())
 	if _, idErr := uuid.Parse(p.RunID); idErr != nil {
 		w.Log.Error("refused a job without a valid run id", "error", err)
 		return
 	}
 	if w.known(p.RunID) {
 		return
+	}
+	if errors.Is(err, agentproto.ErrJobSignature) && w.Dropped != nil && p.DeviceID == w.DeviceID {
+		if dropped := w.Dropped(); len(dropped) > 0 {
+			if _, derr := agentproto.VerifyJob(dropped, sj, w.DeviceID, time.Now()); derr == nil {
+				// Signed with a key the agent dropped at a cut-over: the
+				// server signed it before it saw the agent's new report. It
+				// is left alone, so that the redelivery, signed with the
+				// newer key, runs; the third such delivery is reported
+				// failed, so that a run never waits silently.
+				if n := w.droppedDelivery(p.RunID); n < DroppedAfter {
+					w.Log.Warn("left a job signed with a key this agent no longer trusts for its redelivery", "run_id", p.RunID, "delivery", n)
+					return
+				}
+				w.Log.Error("refused a job signed with a key this agent no longer trusts", "run_id", p.RunID, "job_id", p.JobID)
+				w.finish(ctx, record{RunID: p.RunID, JobID: p.JobID}, agentproto.ResultRequest{
+					Status: agentproto.RunFailed, Error: "Signed with a key this agent no longer trusts. It was not run.", FinishedAt: time.Now().UTC(),
+				})
+				return
+			}
+		}
 	}
 	if err != nil {
 		w.Log.Error("refused a job", "error", err, "run_id", p.RunID, "job_id", p.JobID)
@@ -248,6 +345,12 @@ func (w *Worker) accept(ctx context.Context, sj agentproto.SignedJob) {
 	if err := w.journal().put(rec); err != nil {
 		w.Log.Error("recording a job failed; it will be delivered again", "error", err, "run_id", p.RunID)
 		return
+	}
+	if w.Record != nil {
+		w.Record(agentproto.InstructionJob, p.RunID, keys.SignerOf(func(k ed25519.PublicKey) bool {
+			_, err := agentproto.VerifyJob(k, sj, w.DeviceID, time.Now())
+			return err == nil
+		}))
 	}
 	runCtx, cancel := context.WithCancelCause(ctx)
 	w.mu.Lock()
@@ -286,13 +389,14 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 		w.mu.Unlock()
 	}()
 	j := w.journal()
-	select {
-	case w.slots <- struct{}{}:
-	case <-ctx.Done():
+	// A quick run takes one of the slots kept for it, or an ordinary one
+	// if that comes free first.
+	release, ok := w.acquire(ctx, p.Lane == agentproto.LaneQuick)
+	if !ok {
 		_ = j.remove(rec.RunID) // the server delivers it again
 		return
 	}
-	defer func() { <-w.slots }()
+	defer release()
 
 	if !w.start(ctx, rec) {
 		_ = j.remove(rec.RunID)
@@ -308,9 +412,39 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 		return
 	}
 	w.Log.Info("running a job", "run_id", rec.RunID, "job_id", rec.JobID, "shell", p.Shell)
-	res := w.Execute(ctx, p, w.workRoot())
+	live := &liveTail{}
+	streamCtx, stopStream := context.WithCancel(ctx)
+	go w.stream(streamCtx, rec.RunID, live)
+	res := w.Execute(withLive(ctx, live), p, w.workRoot())
+	stopStream()
 	w.Log.Info("job finished", "run_id", rec.RunID, "status", res.Status)
 	w.finish(ctx, rec, res)
+}
+
+// acquire waits for a slot. A quick run is first offered the slots kept for
+// quick runs, and then either kind.
+func (w *Worker) acquire(ctx context.Context, quick bool) (func(), bool) {
+	if quick {
+		select {
+		case w.quick <- struct{}{}:
+			return func() { <-w.quick }, true
+		default:
+		}
+		select {
+		case w.quick <- struct{}{}:
+			return func() { <-w.quick }, true
+		case w.slots <- struct{}{}:
+			return func() { <-w.slots }, true
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
+	select {
+	case w.slots <- struct{}{}:
+		return func() { <-w.slots }, true
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 // start asks the server whether the run may start, retrying until it
@@ -432,4 +566,46 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d - time.Duration(spread/2) + time.Duration(rand.Int64N(spread)) //nolint:gosec // timing jitter, not security
+}
+
+// PollNow asks for one ordinary poll while the channel is live: a jobs wake,
+// or a heartbeat answer that says jobs wait (ADR-0059). Without a live
+// channel the worker is polling anyway.
+func (w *Worker) PollNow() {
+	w.init()
+	select {
+	case w.pollNow <- struct{}{}:
+	default:
+	}
+}
+
+// Deliver takes jobs and cancellations the server pushed over the channel,
+// as it would take a poll's answer. The journal dedupes a run delivered by
+// both. ctx is the agent's own, not the connection's.
+func (w *Worker) Deliver(ctx context.Context, resp *agentproto.PollResponse) {
+	w.init()
+	if resp == nil || len(w.keys()) == 0 {
+		return // the poll delivers them again
+	}
+	for _, j := range resp.Jobs {
+		w.accept(ctx, j)
+	}
+	for _, id := range resp.Cancel {
+		w.cancel(ctx, id)
+	}
+}
+
+// waitLive waits while the channel is live and reports whether to poll now:
+// true for a PollNow, false when ctx ended or the state may have changed.
+func (w *Worker) waitLive(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-w.pollNow:
+		return true
+	case <-w.Changed:
+		return false
+	case <-time.After(time.Minute):
+		return false
+	}
 }

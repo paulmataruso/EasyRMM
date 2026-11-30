@@ -100,3 +100,30 @@ to drive those tools correctly.
   the audit log recorded all three. The Windows scripts have not yet been
   run on Windows, and their exit-code handling follows winget's and
   Chocolatey's documentation, not observation.
+
+## Addendum: catalog and policies
+* **Catalog.** `software_catalog` lists an organization's managed packages: name,
+  package ID, source (`winget`, `choco`, `apt`, `dnf`), an optional pinned
+  version, notes and an enabled flag. IDs and versions pass the same checks as a
+  software job's request, so a saved entry can always be applied. The install and
+  uninstall command fields are notes for technicians; nothing runs them.
+* **Policies.** `software_policies` ties an entry to a scope (organization,
+  site or device group) and an action (`install`, `update`, `remove`). Both
+  tables have row-level security by organization and site.
+* **Apply.** `POST /api/v1/software/policies/{id}/apply` evaluates each device
+  in scope that has an agent, the right platform (and, for `apt` and `dnf`, a
+  dpkg or RPM inventory) against its reported packages, then creates ordinary
+  software jobs for the devices that need the action, as the caller. A package
+  counts as installed when a reported name equals the ID, ignoring case: exact
+  for dpkg and RPM, but a Windows program listed under its display name is not
+  seen, so winget and Chocolatey installs repeat (they succeed when the package
+  is present). An update with no pinned version always runs, because the
+  inventory cannot say whether a newer version exists.
+* **Permissions and audit.** `software.manage` for everything, at the
+  organization (catalog) or the policy's site; a device's policy status needs
+  `software.view`. Events: `software.catalog.*`, `software.policy.*` (including
+  `apply`).
+* **Console.** A **Software** item with **Catalog** and **Policies** tabs, and a
+  **Software policies** card on a device's Software tab.
+* Policies are applied on request; there is no schedule that keeps them
+  applied. A scheduled task can still run the same software action.

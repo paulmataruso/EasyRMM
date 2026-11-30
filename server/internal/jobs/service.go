@@ -5,7 +5,6 @@ package jobs
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"log/slog"
 	"strings"
@@ -20,6 +19,9 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
+	"github.com/paulmataruso/easyrmm/server/internal/secrets"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
 
 // Limits of scripts and jobs.
@@ -83,7 +85,7 @@ var (
 type Service struct {
 	db        *database.DB
 	audit     *audit.Logger
-	key       ed25519.PrivateKey
+	keys      jobkeys.Source
 	retention time.Duration
 	// outputRetention is how long a run's output is kept after it arrived
 	// (ADR-0063); the run stays for retention.
@@ -93,18 +95,30 @@ type Service struct {
 	hub             *hub
 	// pollWait is how long a poll without work is held; tests shorten it.
 	pollWait time.Duration
+	// stepUp checks a step-up proof for changes of the highest risk tier
+	// (ADR-0055); nil until it is wired, when those changes are refused.
+	stepUp StepUpVerifier
+	// catalog, gate and sealer run the winmod kind (ADR-0073); without
+	// them no winmod job is made.
+	catalog *winmod.Catalog
+	gate    ModuleGate
+	sealer  *secrets.Sealer
+	// winmodHooks and approvals are a module's own business with a result and a request (ADR-0083).
+	winmodHooks []WinmodResultHook
+	approvals   ApprovalGate
+	// escrow is the verified-escrow gate native actions that turn on
+	// encryption ask.
+	escrow EscrowGate
+	// natives read the results of native kinds (native.go).
+	natives map[string]NativeRecorder
 }
 
-// New returns a Service. key signs jobs; retention is how long finished jobs
-// are kept, outputRetention how long their runs' output is.
-func New(db *database.DB, auditLog *audit.Logger, key ed25519.PrivateKey, retention, outputRetention time.Duration, log *slog.Logger) *Service {
-	return &Service{db: db, audit: auditLog, key: key, retention: retention, outputRetention: outputRetention, log: log,
+// New returns a Service. keys picks the job key that signs each device's job
+// (ADR-0057); retention is how long finished jobs are kept, outputRetention
+// how long their runs' output is.
+func New(db *database.DB, auditLog *audit.Logger, keys jobkeys.Source, retention, outputRetention time.Duration, log *slog.Logger) *Service {
+	return &Service{db: db, audit: auditLog, keys: keys, retention: retention, outputRetention: outputRetention, log: log,
 		now: time.Now, hub: newHub(), pollWait: agentproto.PollWait}
-}
-
-// PublicKey is the job-signing public key in the form agents pin.
-func (s *Service) PublicKey() string {
-	return agentproto.EncodeKey(s.key.Public().(ed25519.PublicKey))
 }
 
 // Close releases every waiting poll, so the server can shut down without
@@ -120,6 +134,9 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		if _, err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("jobs: sweeping runs failed", "error", err)
+		}
+		if _, err := s.QueueDailyChecks(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("jobs: queueing daily hardening checks failed", "error", err)
 		}
 		if time.Since(lastPurge) >= time.Hour {
 			if p, err := s.Purge(ctx); err != nil && ctx.Err() == nil {
@@ -146,6 +163,9 @@ func (s *Service) Run(ctx context.Context) {
 type Swept struct {
 	Expired int64
 	Lost    int64
+	// GuardsTimedOut counts Windows hardening guards whose confirmation did
+	// not come: the computer's own timer undoes those changes.
+	GuardsTimedOut int64
 }
 
 // Sweep expires runs no device picked up in time and marks lost the runs
@@ -157,8 +177,10 @@ func (s *Service) Sweep(ctx context.Context) (Swept, error) {
 		// is required today.
 		tag, err := tx.Exec(ctx, `UPDATE job_runs r SET status = 'expired', finished_at = now(),
 				error = CASE `+heldSQL+`
-					WHEN 'unable' THEN 'The device''s agent cannot run PowerShell 7 scripts, so the run waited until it expired. Update the agent.'
-					WHEN 'unreported' THEN 'The device''s agent did not say whether it can run PowerShell 7 scripts before the run expired. Update the agent if this happens again.'
+					WHEN 'unable' THEN CASE WHEN j.executor = 'builtin' THEN 'The device''s agent cannot open the ' || CASE WHEN j.kind = 'eventlog_query' THEN 'event viewer' ELSE 'registry editor' END || ', so the run waited until it expired. Update the agent.'
+						ELSE 'The device''s agent cannot run PowerShell 7 scripts, so the run waited until it expired. Update the agent.' END
+					WHEN 'unreported' THEN CASE WHEN j.executor = 'builtin' THEN 'The device''s agent did not say whether it can open the ' || CASE WHEN j.kind = 'eventlog_query' THEN 'event viewer' ELSE 'registry editor' END || ' before the run expired. Update the agent if this happens again.'
+						ELSE 'The device''s agent did not say whether it can run PowerShell 7 scripts before the run expired. Update the agent if this happens again.' END
 					ELSE 'The device did not pick up the job before it expired.' END
 			FROM jobs j, devices d
 			WHERE j.id = r.job_id AND d.id = r.device_id AND r.status IN ('queued', 'sent') AND r.expires_at <= now()`)
@@ -170,6 +192,16 @@ func (s *Service) Sweep(ctx context.Context) (Swept, error) {
 				error = 'The device did not report a result before the deadline.'
 			WHERE status = 'running' AND deadline_at <= now()`)
 		out.Lost = tag.RowsAffected()
+		if err != nil {
+			return err
+		}
+		// A secret is never held waiting: it goes at expiry, or when no run of
+		// its job is open (ADR-0073).
+		if _, err = tx.Exec(ctx, `DELETE FROM winmod_job_secrets s WHERE s.expires_at <= now()
+			OR NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = s.job_id AND r.status IN ('queued', 'sent', 'running'))`); err != nil {
+			return err
+		}
+		out.GuardsTimedOut, err = s.timeOutGuards(ctx, tx)
 		return err
 	})
 	return out, err
@@ -194,11 +226,38 @@ func (s *Service) Purge(ctx context.Context) (Purged, error) {
 			return err
 		}
 		p.Outputs = tag.RowsAffected()
+		n, err := s.purgeStructured(ctx, tx)
+		if err != nil {
+			return err
+		}
+		p.Outputs += n
 		tag, err = tx.Exec(ctx, `DELETE FROM jobs j WHERE j.created_at < now() - make_interval(secs => $1)
 			AND NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running'))`,
 			s.retention.Seconds())
+		if err != nil {
+			return err
+		}
 		p.Jobs = tag.RowsAffected()
-		return err
+		// Daily checks are kept for seven days only (ADR-0054's amendment
+		// of ADR-0017); the last result per device and module stays.
+		tag, err = tx.Exec(ctx, `DELETE FROM jobs j WHERE j.batch_id IS NOT NULL AND j.created_at < now() - make_interval(secs => $1)
+			AND NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running'))`,
+			DailyCheckRetention.Seconds())
+		if err != nil {
+			return err
+		}
+		p.Jobs += tag.RowsAffected()
+		// A winmod job, its params and its typed result go after the time
+		// its action says: an hour for a read, days for a change, minutes
+		// for a sensitive result. The audit rows stay (ADR-0073).
+		tag, err = tx.Exec(ctx, `DELETE FROM jobs j WHERE j.kind = 'winmod'
+			AND j.created_at < now() - make_interval(secs => (j.winmod->>'keepSeconds')::int)
+			AND NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running'))`)
+		if err != nil {
+			return err
+		}
+		p.Jobs += tag.RowsAffected()
+		return nil
 	})
 	return p, err
 }
@@ -209,6 +268,8 @@ type hub struct {
 	waiters map[uuid.UUID]map[chan struct{}]struct{}
 	done    chan struct{}
 	closed  bool
+	// after, when set, is told which devices have work (OnWork).
+	after func([]uuid.UUID)
 }
 
 func newHub() *hub {
@@ -236,8 +297,11 @@ func (h *hub) unsubscribe(device uuid.UUID, ch chan struct{}) {
 	}
 }
 
-// notify wakes the devices' polls.
+// notify wakes the devices' polls, and tells OnWork's function.
 func (h *hub) notify(devices ...uuid.UUID) {
+	if h.after != nil {
+		defer h.after(devices)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, d := range devices {

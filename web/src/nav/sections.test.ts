@@ -7,6 +7,7 @@ describe("sections", () => {
     expect(sectionFor("/account")).toBeNull();
     expect(sectionFor("/organizations")).toBe("organizations");
     expect(sectionFor("/organizations/o1")).toBe("organizations");
+    expect(sectionFor("/groups/g1")).toBe("organizations");
     expect(sectionFor("/sites/s1")).toBe("organizations");
     expect(sectionFor("/devices/d1/remote/desktop")).toBe("devices");
     expect(sectionFor("/devicesx")).toBeNull();
@@ -14,6 +15,7 @@ describe("sections", () => {
     expect(sectionFor("/scripts/new")).toBe("scripts");
     expect(sectionFor("/jobs/j1")).toBe("jobs");
     expect(sectionFor("/patching")).toBe("patching");
+    expect(sectionFor("/patching/devices/d1")).toBe("patching");
     expect(sectionFor("/settings")).toBe("settings");
     expect(sectionFor("/users/u1")).toBe("settings");
   });
@@ -22,6 +24,7 @@ describe("sections", () => {
     expect(selectedKey("organizations", "/organizations", "")).toBe("all");
     expect(selectedKey("organizations", "/organizations/o%201", "")).toBe("o:o 1");
     expect(selectedKey("organizations", "/sites/s1", "")).toBe("s:s1");
+    expect(selectedKey("organizations", "/groups/g1", "")).toBe("g:g1");
     expect(selectedKey("organizations", "/organizations/o1/edit", "")).toBeNull();
 
     expect(selectedKey("devices", "/devices", "")).toBe("all");
@@ -46,6 +49,8 @@ describe("sections", () => {
     expect(selectedKey("patching", "/patching", "")).toBe("all");
     expect(selectedKey("patching", "/patching", "?tab=devices&organizationId=o1")).toBe("o:o1");
     expect(selectedKey("patching", "/patching", "?organizationId=o1&siteId=s1")).toBe("s:s1");
+    expect(selectedKey("patching", "/patching", "?organizationId=o1&siteId=s1&groupId=g1")).toBe("g:g1");
+    expect(selectedKey("patching", "/patching/devices/d1", "")).toBe("d:d1");
     expect(selectedKey("patching", "/patching/updates/g1", "")).toBeNull();
     expect(selectedKey("settings", "/settings", "")).toBeNull();
   });
@@ -54,6 +59,7 @@ describe("sections", () => {
     expect(targetHref("organizations", { kind: "all" }, "/sites/s1", "")).toBe("/organizations");
     expect(targetHref("organizations", { kind: "org", id: "o 1" }, "/organizations", "")).toBe("/organizations/o%201");
     expect(targetHref("organizations", { kind: "site", id: "s1", organizationId: "o1" }, "/organizations", "")).toBe("/sites/s1");
+    expect(targetHref("organizations", { kind: "group", id: "g 1", organizationId: "o1", siteId: "s1" }, "/organizations", "")).toBe("/groups/g%201");
   });
 
   it("narrows a section's list, keeping its other filters and starting its pages again", () => {
@@ -78,6 +84,13 @@ describe("sections", () => {
     expect(targetHref("scripts", { kind: "all" }, "/scripts", "?library=o1&siteId=s1")).toBe("/scripts");
 
     expect(targetHref("jobs", { kind: "device", id: "d1", organizationId: "o1", siteId: "s1" }, "/jobs/j1", "")).toBe("/jobs?organizationId=o1&siteId=s1&deviceId=d1");
+
+    // Patching: a device has its own page in the section; a group keeps the list, narrowed to it.
+    expect(targetHref("patching", { kind: "device", id: "d1", organizationId: "o1", siteId: "s1" }, "/patching", "?tab=updates")).toBe("/patching/devices/d1");
+    expect(targetHref("patching", { kind: "group", id: "g1", organizationId: "o1", siteId: "s1" }, "/patching", "?tab=devices")).toBe(
+      "/patching?tab=devices&organizationId=o1&siteId=s1&groupId=g1",
+    );
+    expect(targetHref("patching", { kind: "org", id: "o1" }, "/patching/devices/d1", "")).toBe("/patching?organizationId=o1");
     expect(targetHref("settings", { kind: "all" }, "/settings", "")).toBe("/");
   });
 });

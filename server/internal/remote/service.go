@@ -14,6 +14,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/meshcentral"
 )
 
@@ -452,6 +453,9 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 		if err := pending.Err(); err != nil {
 			return err
 		}
+		if err := recordMeshConnections(ctx, tx, present, online); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE devices d SET mesh_agent_type = n.type, remote_online = n.online, mesh_wrong_group = false,
 			    last_seen_at = CASE WHEN n.online OR d.remote_online THEN now() ELSE d.last_seen_at END
@@ -616,12 +620,14 @@ type retiredNode struct {
 	connected  bool
 	// returned says MeshCentral removed the node once already.
 	returned bool
+	// windows: never sent uninstallagent (ADR-0071).
+	windows bool
 }
 
 // retiredNodes returns the nodes among nodes that belong to devices removed
 // in the last RetiredFor, and that no device holds since.
 func retiredNodes(ctx context.Context, tx pgx.Tx, nodes []string) (map[string]retiredNode, error) {
-	rows, err := tx.Query(ctx, `SELECT r.mesh_node_id, r.device_id, r.mesh_attempt_at, r.mesh_uninstalls, r.mesh_removed_at IS NOT NULL FROM retired_devices r
+	rows, err := tx.Query(ctx, `SELECT r.mesh_node_id, r.device_id, r.mesh_attempt_at, r.mesh_uninstalls, r.mesh_removed_at IS NOT NULL, r.platform = 'windows' FROM retired_devices r
 		WHERE r.mesh_node_id = ANY ($1) AND r.expires_at > now()
 		  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.mesh_node_id = r.mesh_node_id)`, nodes)
 	if err != nil {
@@ -631,7 +637,7 @@ func retiredNodes(ctx context.Context, tx pgx.Tx, nodes []string) (map[string]re
 	out := map[string]retiredNode{}
 	for rows.Next() {
 		var r retiredNode
-		if err := rows.Scan(&r.node, &r.device, &r.attemptAt, &r.uninstalls, &r.returned); err != nil {
+		if err := rows.Scan(&r.node, &r.device, &r.attemptAt, &r.uninstalls, &r.returned, &r.windows); err != nil {
 			return nil, err
 		}
 		out[r.node] = r
@@ -663,7 +669,10 @@ func (s *Service) removeRetired(ctx context.Context, nodes []retiredNode) time.D
 			err    error
 			update string
 		)
-		uninstall := r.connected && !r.returned && r.uninstalls < RetiredUninstalls
+		// Never to Windows: MeshCentral's uninstallagent also deletes the
+		// Diagnostic Agent, whose name every MeshAgent on the computer shares
+		// (ADR-0071). Our MeshAgent is removed by our own agent.
+		uninstall := r.connected && !r.returned && !r.windows && r.uninstalls < RetiredUninstalls
 		if uninstall {
 			err = s.mesh.UninstallAgent(ctx, r.node)
 			update = `UPDATE retired_devices SET mesh_attempt_at = $3, mesh_uninstalls = mesh_uninstalls + 1, mesh_error = $2 WHERE device_id = $1`
@@ -718,4 +727,49 @@ func (s *Service) recordedNodes(ctx context.Context, tx pgx.Tx, nodes []string) 
 		out[node] = true
 	}
 	return out, rows.Err()
+}
+
+// recordMeshConnections writes a MeshAgent record (source "meshagent") into
+// the device's log for each enrolled device whose connection to MeshCentral
+// changed, before the sync stores the new state. It is what MeshCentral
+// sees; the record is the server's own (sequence -1), and an organization
+// outside the dev scope gets none.
+func recordMeshConnections(ctx context.Context, tx pgx.Tx, nodes []string, online []bool) error {
+	rows, err := tx.Query(ctx, `
+		SELECT d.id, d.organization_id, n.online
+		FROM devices d JOIN unnest($1::text[], $2::bool[]) AS n(node, online) ON d.mesh_node_id = n.node
+		WHERE d.agent_public_key IS NOT NULL AND d.remote_online IS DISTINCT FROM n.online`, nodes, online)
+	if err != nil {
+		return fmt.Errorf("finding MeshAgent connection changes: %w", err)
+	}
+	var ids []uuid.UUID
+	var msgs []string
+	for rows.Next() {
+		var id, org uuid.UUID
+		var on bool
+		if err := rows.Scan(&id, &org, &on); err != nil {
+			rows.Close()
+			return err
+		}
+		if !devscope.Allowed(org) {
+			continue
+		}
+		msg := "MeshCentral sees MeshAgent disconnected."
+		level := "warn"
+		if on {
+			msg, level = "MeshCentral sees MeshAgent connected.", "info"
+		}
+		ids, msgs = append(ids, id), append(msgs, level+"|"+msg)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO agent_log_records (device_id, seq, source, logged_at, level, message, attrs)
+		SELECT t.id, -1, 'meshagent', now(), split_part(t.m, '|', 1), substr(t.m, strpos(t.m, '|') + 1), '{"origin":"meshcentral"}'::jsonb
+		FROM unnest($1::uuid[], $2::text[]) AS t(id, m)`, ids, msgs); err != nil {
+		return fmt.Errorf("recording MeshAgent connection changes: %w", err)
+	}
+	return nil
 }

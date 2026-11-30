@@ -242,7 +242,7 @@ func TestCustomerRecordAPI(t *testing.T) {
 	}
 
 	// The Contacts report, as CSV.
-	r = viewer.do("GET", "/api/v1/reports/contacts/csv?organizationId="+acme, nil)
+	r = viewer.do("GET", "/api/v1/reports/contacts?format=csv&organizationId="+acme, nil)
 	wantStatus(t, r, http.StatusOK, "")
 	records, err := csv.NewReader(bytes.NewReader(r.body[3:])).ReadAll()
 	if err != nil || len(records) != 5 || records[0][2] != "Name" || records[1][2] != "Ann Example" || records[1][8] != "Yes" {

@@ -76,7 +76,7 @@ export function installFakeApi(routes: Record<string, FakeHandler | FakeReply> =
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const headers = Object.fromEntries(Object.entries((init.headers as Record<string, string>) ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     // JSON is parsed; a file sent as it is (api.upload) is kept as the Blob.
-    const body = typeof init.body === "string" ? JSON.parse(init.body) : init.body instanceof Blob ? init.body : undefined;
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : init.body instanceof Blob || init.body instanceof FormData ? init.body : undefined;
     for (const route of table) {
       if (route.method !== method) continue;
       const m = route.pattern.exec(path);
@@ -174,7 +174,16 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "POST /auth/logout": noContent,
     // Single sign-on: none set up. The sign-in and account pages ask.
     "GET /auth/sso": ok({ providers: [] }),
+    // A device's Software tab asks which software policies cover it (ADR-0028); by default none.
+    "GET /software/devices/:id/policies": ok({ items: [] }),
+    // A non-Windows device's page asks for its disk recovery keys (ADR-0081); by default it has none.
+    "GET /devices/:id/escrow": ok({ applicable: false, canRead: false, twoPerson: false, keystore: { state: "unavailable", recoveryVerified: false, fileMode: false }, volumes: [] }),
+    // A device page asks what its agent trusts (ADR-0055); by default nothing has been asked.
+    "GET /devices/:id/tls-trust": ok({ capable: false, widened: false, checks: [], unprotected: false, canTerminal: false, platform: "linux", siteId: "s1" }),
     "GET /auth/identities": ok({ items: [] }),
+    "GET /api-keys": ok({ items: [] }),
+    // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.
+    "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
     // The sidebar's section navigation (nav/SectionNav) and the dashboard's recent connections. Tests that care
@@ -186,5 +195,12 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /alerts/devices": ok({ items: [] }),
     "GET /scripts": ok({ items: [] }),
     "GET /devices/recent-connections": ok({ items: [] }),
+    // A device's security posture card (ADR-0082): a device posture does not cover shows none.
+    "GET /devices/:id/posture": ok({ covered: false, phrase: "", posture: null }),
+    "GET /devices/:id/posture/history": ok({ items: [] }),
+    // A Windows device's Defender card (ADR-0070): a device that has reported nothing shows none.
+    "GET /devices/:id/defender": ok({ defender: null, defenderAt: null, installed: null }),
+    // A Windows device's module tabs (ADR-0073): a device that has reported no roles offers none.
+    "GET /devices/:id/roles": ok({ known: false, reportedAt: null, roles: [] }),
   };
 }

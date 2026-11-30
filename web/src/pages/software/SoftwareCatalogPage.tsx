@@ -1,0 +1,34 @@
+import { PackageSearch } from "lucide-react";
+import { useAuth } from "../../auth/AuthContext";
+import { EmptyState, PageHeader, Tabs } from "../../components/ui";
+import { useUrlState } from "../../lib/urlState";
+import { CatalogTab } from "./CatalogTab";
+import { PoliciesTab } from "./PoliciesTab";
+
+/** The software catalog and the policies that keep it on devices (ADR-0028). */
+export function SoftwareCatalogPage() {
+  const { can } = useAuth();
+  const url = useUrlState();
+  if (!can("software.manage")) {
+    return (
+      <EmptyState title="Software" icon={<PackageSearch className="size-8" aria-hidden />}>
+        You need permission to manage software to use the catalog.
+      </EmptyState>
+    );
+  }
+  const tab = url.get("tab") === "policies" ? "policies" : "catalog";
+  return (
+    <>
+      <PageHeader title="Software" subtitle="Packages your organizations manage, and the rules that install, update or remove them on devices." />
+      <Tabs
+        tabs={[
+          { id: "catalog", label: "Catalog" },
+          { id: "policies", label: "Policies" },
+        ]}
+        active={tab}
+        onChange={(id) => url.set({ tab: id === "catalog" ? null : id })}
+      />
+      {tab === "catalog" ? <CatalogTab /> : <PoliciesTab />}
+    </>
+  );
+}

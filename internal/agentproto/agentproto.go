@@ -71,6 +71,16 @@ type Facts struct {
 	// MeshSettingsSHA256 is the SHA-256 of the MeshAgent settings the agent
 	// last applied from the server, in lowercase hex (ADR-0069).
 	MeshSettingsSHA256 string `json:"meshSettingsSha256,omitempty"`
+	// Roles are the Windows roles and features detected (ADR-0073). Nil
+	// (absent or null) means the agent could not or did not detect them, which
+	// the server reads as unknown; an empty list means none were found.
+	Roles []Role `json:"roles"`
+	// Role is the kind of device: "server" or "workstation", on Windows from
+	// InstallationType (Client is a workstation, anything else a server), on
+	// Linux a server and on macOS a workstation (ADR-0053). Empty when the
+	// agent cannot tell; the server then reads the operating system's
+	// description.
+	Role string `json:"role,omitempty"`
 }
 
 // EnrollRequest exchanges a deployment token for a device identity.
@@ -92,6 +102,9 @@ type EnrollResponse struct {
 	// JobKey is the server's job-signing public key (EncodeKey), which the
 	// agent pins (ADR-0017).
 	JobKey string `json:"jobKey,omitempty"`
+	// JobKeyGeneration is JobKey's generation (ADR-0057); older servers
+	// send none, and an agent then keeps the key with its generation unknown.
+	JobKeyGeneration int64 `json:"jobKeyGeneration,omitempty"`
 	// Pending is set, with the server answering 202 Accepted, when the
 	// token was an approval token and nobody has approved the device yet
 	// (ADR-0024). The agent asks again with the same token and key.
@@ -142,6 +155,76 @@ type HeartbeatRequest struct {
 	// Repair is the outcome of the last repair step the agent carried out
 	// (ADR-0069), sent until RepairReported after it ended.
 	Repair *RepairReport `json:"repair,omitempty"`
+	// Defender is the state of the agent's Microsoft Defender exclusions
+	// (ADR-0070); Windows agents send it only where the server's last
+	// answer allowed it.
+	Defender *DefenderReport `json:"defender,omitempty"`
+	// DefenderLog is a batch of Microsoft Defender events (ADR-0074), sent
+	// only where the server's last answer said Events.
+	DefenderLog *DefenderLogBatch `json:"defenderLog,omitempty"`
+	// InstalledFiles are the hashes of what is installed on the device
+	// (ADR-0070), sent when something changed, and once a day.
+	InstalledFiles *InstalledFiles `json:"installedFiles,omitempty"`
+	// Channel lists the channel versions the agent speaks, ["v1"]
+	// (ADR-0059). Older servers ignore it.
+	Channel []string `json:"channel,omitempty"`
+	// Transport names the connection the agent holds, which confirms it
+	// (ADR-0059). An agent without one sends none.
+	Transport *ChannelReport `json:"transport,omitempty"`
+	// Caps lists what the agent can do beyond its protocol level, such as
+	// CapEscrow (ADR-0081); sent only to servers of level 2 or higher.
+	Caps []string `json:"caps,omitempty"`
+	// Accepts lists the job capabilities this build takes, as a poll's
+	// does (PollRequest.Accepts, ADR-0064), so that the server learns them
+	// from an agent that holds the channel and does not poll (ADR-0059).
+	// Older agents send none.
+	Accepts []string `json:"accepts,omitempty"`
+	// Trust reports how the agent handled the last trust instruction
+	// (ADR-0055); sent only to servers of level 2 or higher, and only until
+	// an answer no longer carries that instruction.
+	Trust *TrustReport `json:"trust,omitempty"`
+	// JobKeys are the server keys the agent trusts, each with its generation
+	// (ADR-0057), and Authorities the SHA-256 fingerprints, in hex, of the
+	// certificates in the ca.pem it loaded (none when it uses the system's
+	// roots). KeyRefused is a statement it refused. InstructionLog is the
+	// log of the instructions it accepted. All are covered by the device's
+	// signature, and sent only to servers of level 2 or higher (ADR-0009);
+	// InstructionLog only to one that lists FeatureInstructionLog.
+	JobKeys        []TrustedKey          `json:"jobKeys,omitempty"`
+	Authorities    []string              `json:"authorities,omitempty"`
+	KeyRefused     *KeyRefusal           `json:"keyRefused,omitempty"`
+	InstructionLog *InstructionLogReport `json:"instructionLog,omitempty"`
+	// Capabilities, Settings and HeartbeatSeconds are the agent's report for
+	// signed settings (ADR-0058): what its catalog understands, the
+	// version of the document it holds with its problems, and the interval it
+	// uses. All three are covered by the device's signature and sent only to
+	// servers of level 2 or higher; a heartbeat without them (the first of a
+	// process) changes nothing on the server.
+	Capabilities     *SettingsCapabilities `json:"capabilities,omitempty"`
+	Settings         *SettingsReport       `json:"settings,omitempty"`
+	HeartbeatSeconds int                   `json:"heartbeatSeconds,omitempty"`
+	// Installer is the package that installed the agent (ADR-0056): one of
+	// the Installer* constants, empty for an agent installed by the
+	// command. A field of its own, not in Facts, because the enrollment
+	// request carries Facts and gains no fields (ADR-0009); sent only to
+	// servers of level 2 or higher.
+	Installer string `json:"installer,omitempty"`
+}
+
+// The package kinds an agent reports as its installer (ADR-0056).
+const (
+	InstallerDEB = "deb"
+	InstallerRPM = "rpm"
+	InstallerMSI = "msi"
+)
+
+// ValidInstaller says whether s is a package kind, or empty (the command).
+func ValidInstaller(s string) bool {
+	switch s {
+	case "", InstallerDEB, InstallerRPM, InstallerMSI:
+		return true
+	}
+	return false
 }
 
 // The agent keeps the server's heartbeat interval within these bounds, so
@@ -157,7 +240,10 @@ const (
 // refuses them with 400, so an agent sends a request field added after
 // level 2 only while its last heartbeat answer came from a server of level 2
 // or higher.
-const Protocol = 2
+//
+// Level 3 adds job params (ADR-0073): JobPayload.Params, signed with the
+// script's hash, for an agent whose poll lists CapJobParams.
+const Protocol = 3
 
 // HeartbeatResponse carries the server's current instructions.
 type HeartbeatResponse struct {
@@ -168,6 +254,9 @@ type HeartbeatResponse struct {
 	MeshAgent        MeshAgentInfo `json:"meshAgent"`
 	// JobKey is the server's job-signing public key, as in EnrollResponse.
 	JobKey string `json:"jobKey,omitempty"`
+	// JobKeyGeneration is JobKey's generation (ADR-0057). JobKey is the key
+	// the server signs with for this device.
+	JobKeyGeneration int64 `json:"jobKeyGeneration,omitempty"`
 	// InventoryHash is the hash of the inventory the server holds for the
 	// device, empty when it holds none. The agent uploads its inventory
 	// when its own hash differs (ADR-0018).
@@ -186,6 +275,48 @@ type HeartbeatResponse struct {
 	// Logs says how the agent logs: verbose, and whether someone watches
 	// (ADR-0069).
 	Logs *LogInstructions `json:"logs,omitempty"`
+	// Defender says whether the agent may manage Defender exclusions and
+	// report installed-file hashes on this device (ADR-0070). Absent from
+	// older servers, which means no.
+	Defender *DefenderPolicy `json:"defender,omitempty"`
+	// Features lists what this server offers beyond the protocol level, such
+	// as "channel" (ADR-0059). An agent ignores names it does not know.
+	Features []string `json:"features,omitempty"`
+	// Instance is the ID this server process drew at its start, so that an
+	// agent can tell a restarted server from one still serving.
+	Instance string `json:"instance,omitempty"`
+	// JobsWaiting says that work is waiting that the channel did not carry,
+	// such as a jobs frame over its cap: the agent makes an ordinary poll.
+	JobsWaiting bool `json:"jobsWaiting,omitempty"`
+	// RescanRoles asks the agent to detect its roles again at once
+	// (ADR-0073).
+	RescanRoles bool `json:"rescanRoles,omitempty"`
+	// Escrow gives the agent its organization's recovery-key escrow public
+	// key (ADR-0081), only to an agent that announced CapEscrow.
+	Escrow *SignedEscrowKey `json:"escrow,omitempty"`
+	// Trust asks the agent to verify certificate chains and, for a move, to
+	// widen its trust (ADR-0055), only to an agent that announced CapTrust.
+	Trust *SignedTrust `json:"trust,omitempty"`
+	// KeyHandover and KeyCutover are the statements that move an agent to
+	// another job key (ADR-0057), only to an agent that announced
+	// CapJobKeys. The agent handles the hand-over, then the cut-over, before
+	// anything else in the answer.
+	KeyHandover *SignedKeyStatement `json:"keyHandover,omitempty"`
+	KeyCutover  *SignedKeyStatement `json:"keyCutover,omitempty"`
+	// Settings is the device's signed settings document (ADR-0058), only to
+	// an agent whose report lists CapSettings, and only when the version it
+	// holds is older.
+	Settings *SignedSettings `json:"settings,omitempty"`
+	// InstructionAck is the sequence of the last entry of the agent's
+	// instruction log this server took, read only when Features lists
+	// FeatureInstructionLog.
+	InstructionAck uint64 `json:"instructionAck,omitempty"`
+	// Move tells the agent to move to another address (ADR-0061), only to an
+	// agent that announced CapMoveEasyRMM and only on an old address.
+	Move *SignedMove `json:"move,omitempty"`
+	// Nonce is the nonce of the request this answers. The client sets it; it
+	// is never on the wire.
+	Nonce string `json:"-"`
 }
 
 // MeshAgentInfo tells the agent about remote access.
@@ -199,6 +330,10 @@ type MeshAgentInfo struct {
 	// like every download), rewrites MeshAgent's settings and restarts it
 	// (ADR-0069).
 	SettingsSHA256 string `json:"settingsSha256,omitempty"`
+	// Server is MeshCentral's agent address, wss://name:port, what the
+	// server writes in every MeshAgent settings file (ADR-0061). An agent
+	// acts only when it is present, so a server without it changes nothing.
+	Server string `json:"server,omitempty"`
 }
 
 // MeshArch is MeshCentral's agent identifier for a platform, or 0 when it has

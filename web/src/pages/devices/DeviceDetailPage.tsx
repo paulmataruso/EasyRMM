@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router";
 import { AppWindow, ExternalLink, MoveRight, Play } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
-import type { AuditEntry, Device, JobRun, PatchStatus, RemoteKind } from "../../api/types";
+import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
@@ -18,15 +18,35 @@ import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceAlertsCard } from "../alerts/DeviceAlertsCard";
 import { SoftwarePanel } from "./DeviceSoftware";
+import { DeviceSoftwarePolicies } from "../software/DeviceSoftwarePolicies";
 import { PatchesPanel } from "./DevicePatches";
 import { HardeningPanel } from "./DeviceHardening";
+import { PosturePanel } from "./PosturePanel";
+import { PostureHistory } from "./PostureHistory";
+import { WindowsHardeningPanel } from "../hardening/WindowsHardening";
+import { LinuxFirewallPanel } from "./DeviceLinuxFirewall";
 import { AgentLogsPanel } from "./DeviceLogs";
+import { CollectedLogsPanel } from "./CollectedLogs";
+import { AssetPanel } from "../assets/AssetPanel";
+import { RegistryPanel } from "./registry/RegistryTab";
+import { EventLogPanel } from "./eventlog/EventLogTab";
+import { DefenderPanel } from "./DeviceDefender";
+import { InventoryHistoryPanel } from "./DeviceInventoryHistory";
 import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
-import { EasyRmmRepairCard, PatchingRepairCard, ReconnectRemoteButton, RemoteRepairCard, RepairEasyRmmButton, RepairPatchingButton } from "./remoteRepair";
+import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
+import { AgentTrustCard } from "./DeviceTrust";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
+import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
+import { ModuleOff } from "./modules/ModuleTab";
+import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
+import { NtpTab } from "./modules/NtpTab";
+import { LapsTab } from "./modules/LapsTab";
+import { WinrmTab } from "./modules/WinrmTab";
+import { DeviceFirewall } from "./DeviceFirewall";
+import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
 
 /** The remote-access part of a device, in a few words, and what it means when that is not obvious. */
 export function remoteAccessState(
@@ -56,20 +76,23 @@ function NotConnected({ device: d }: { device: Device }) {
       start once it reconnects; this page checks every 30 seconds.
       {r?.host && r.reason === "other_server" && <span className="mt-1 block text-muted">Its settings name {r.host}.</span>}
       {r?.error && <span className="mt-1 block break-words text-muted">Last error on the device: {r.error}</span>}
-      {d.canReconnectRemote && <span className="mt-1 block text-muted">Reconnect remote access restarts MeshAgent and, if that does not help, puts it back in place.</span>}
+      {d.canReconnectRemote && <span className="mt-1 block text-muted">Repair restarts MeshAgent and, if that does not help, puts it back in place.</span>}
     </>
   );
 }
 
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
-  const { can, session } = useAuth();
+  const { can, canAt, session } = useAuth();
   const url = useUrlState();
   const device = useApi<Device>(`/devices/${id}`, undefined, { refetchInterval: 30_000 });
   const hasAgent = device.data?.agent != null;
   const inventory = useDeviceInventory(id, hasAgent);
   // The Patches tab shows once EasyPatch is set up (ADR-0030).
   const patching = useApi<PatchStatus>(can("patch.view") ? "/patching" : null, undefined, { staleTime: 60_000 });
+  // Windows management modules (ADR-0073): the detected roles decide which module tabs are offered.
+  const roles = useApi<DeviceRoles>(hasAgent && device.data?.platform === "windows" ? `/devices/${id}/roles` : null, undefined, { staleTime: 60_000 });
+  const complianceOn = useComplianceEnabled(device.data);
   const [running, setRunning] = useState(false);
   const [moving, setMoving] = useState(false);
   const showHistory = can("audit.view");
@@ -77,18 +100,42 @@ export function DeviceDetailPage() {
   if (device.isPending) return <Spinner />;
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
   const d = device.data;
+  const atDevice = (p: Parameters<typeof can>[0]) => canAt(p, { organizationId: d.organizationId, siteId: d.siteId });
   const tabs = [
     { id: "overview", label: "Overview" },
     { id: "hardware", label: "Hardware", hidden: !hasAgent },
     { id: "software", label: "Software", hidden: !hasAgent || !can("software.view") },
+    // The asset record (ADR-0066, slice 2): the hardware's identity, warranty and age, for holders of doc.view here.
+    { id: "asset", label: "Asset", hidden: !hasAgent || !atDevice("doc.view") },
     { id: "patches", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
-    // Hardening covers Linux (ADR-0051); viewing its findings needs only device.view.
-    { id: "hardening", label: "Hardening", hidden: !hasAgent || d.platform !== "linux" },
+    // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
+    { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
+    // The firewall of a Linux computer (ADR-0090); viewing needs device.view too.
+    { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
     // Agent logs (ADR-0069) need log.view: Technicians and above.
     { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
+    // The logs the collector gathered from the computer itself (ADR-0060): the same permission.
+    { id: "collected", label: "Collected logs", hidden: !hasAgent || !can("log.view") },
+    // The registry editor (ADR-0067): Windows devices with the agent, for holders of registry.view at the device's site.
+    { id: "registry", label: "Registry", hidden: !hasAgent || d.platform !== "windows" || !atDevice("registry.view") },
+    // The event viewer (ADR-0068): Windows devices with the agent, for holders of eventlog.view at the device's site. The
+    // Logs tab above is the agent's own log (ADR-0069), so this one is its own tab.
+    { id: "eventlog", label: "Event logs", hidden: !hasAgent || d.platform !== "windows" || !atDevice("eventlog.view") },
+    { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
+    { id: "settings", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
+    // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
+    { id: "compliance", label: "Compliance", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !complianceOn },
+    ...DEVICE_MODULE_TABS.map((m) => ({ id: m.id, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" })),
+    { id: "history", label: "History", hidden: !hasAgent },
   ];
   const requested = url.get("tab");
-  const tab = tabs.some((t) => t.id === requested && !t.hidden) ? requested : "overview";
+  // A module that is off is not in the strip, but its URL says so instead of falling back to Overview.
+  const offModule = DEVICE_MODULE_TABS.find((m) => m.id === requested && moduleTabState(m, roles.data, atDevice) === "off");
+  const tab = offModule ? offModule.id : tabs.some((t) => t.id === requested && !t.hidden) ? requested : "overview";
   const showTab = (t: string) => url.set({ tab: t === "overview" ? null : t });
   const kinds = allowedKinds(d);
   const reason = unavailableReason(d);
@@ -133,9 +180,7 @@ export function DeviceDetailPage() {
                 Run script
               </Button>
             )}
-            <ReconnectRemoteButton device={d} />
-            <RepairPatchingButton device={d} />
-            <RepairEasyRmmButton device={d} />
+            <RepairButton device={d} />
             {can("device.edit") && (
               <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)}>
                 Move to…
@@ -158,6 +203,7 @@ export function DeviceDetailPage() {
       <RemoteRepairCard device={d} />
       <PatchingRepairCard device={d} />
       <EasyRmmRepairCard device={d} />
+      <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
       {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}
 
@@ -173,6 +219,12 @@ export function DeviceDetailPage() {
         </div>
       )}
 
+      {tab === "asset" && (
+        <div role="tabpanel" aria-labelledby="tab-asset">
+          <AssetPanel deviceId={d.id} />
+        </div>
+      )}
+
       {tab === "software" && (
         <div role="tabpanel" aria-labelledby="tab-software">
           {inventory.isPending ? (
@@ -180,7 +232,10 @@ export function DeviceDetailPage() {
           ) : inventory.isError ? (
             <ErrorState error={inventory.error} onRetry={() => void inventory.refetch()} />
           ) : (
-            <SoftwarePanel device={d} inventory={inventory.data.inventory} />
+            <>
+              <DeviceSoftwarePolicies device={d} />
+              <SoftwarePanel device={d} inventory={inventory.data.inventory} />
+            </>
           )}
         </div>
       )}
@@ -193,13 +248,95 @@ export function DeviceDetailPage() {
 
       {tab === "hardening" && (
         <div role="tabpanel" aria-labelledby="tab-hardening">
-          <HardeningPanel device={d} />
+          <PosturePanel deviceId={d.id} />
+          <PostureHistory deviceId={d.id} />
+          {d.platform === "windows" ? <WindowsHardeningPanel device={d} /> : <HardeningPanel device={d} />}
+        </div>
+      )}
+
+      {tab === "compliance" && (
+        <div role="tabpanel" aria-labelledby="tab-compliance">
+          <DeviceCompliance device={d} />
+        </div>
+      )}
+
+      {tab === "firewall" && d.platform === "linux" && (
+        <div role="tabpanel" aria-labelledby="tab-firewall">
+          <LinuxFirewallPanel device={d} />
         </div>
       )}
 
       {tab === "logs" && (
         <div role="tabpanel" aria-labelledby="tab-logs">
           <AgentLogsPanel device={d} />
+        </div>
+      )}
+
+      {tab === "collected" && (
+        <div role="tabpanel" aria-labelledby="tab-collected">
+          <CollectedLogsPanel device={d} />
+        </div>
+      )}
+
+      {tab === "registry" && (
+        <div role="tabpanel" aria-labelledby="tab-registry">
+          <RegistryPanel device={d} />
+        </div>
+      )}
+
+      {tab === "eventlog" && (
+        <div role="tabpanel" aria-labelledby="tab-eventlog">
+          <EventLogPanel device={d} />
+        </div>
+      )}
+
+      {tab === "ntp" && (
+        <div role="tabpanel" aria-labelledby="tab-ntp">
+          <NtpTab device={d} />
+        </div>
+      )}
+
+      {tab === "settings" && (
+        <div role="tabpanel" aria-labelledby="tab-settings">
+          <DeviceSettingsTab device={d} />
+        </div>
+      )}
+
+      {tab === "winrm" && (
+        <div role="tabpanel" aria-labelledby="tab-winrm">
+          <WinrmTab device={d} />
+        </div>
+      )}
+
+      {tab === "firewall" && d.platform === "windows" && (
+        <div role="tabpanel" aria-labelledby="tab-firewall">
+          <DeviceFirewall device={d} />
+        </div>
+      )}
+
+      {tab === "laps" && (
+        <div role="tabpanel" aria-labelledby="tab-laps">
+          <LapsTab device={d} />
+        </div>
+      )}
+
+      {offModule && (
+        <div role="tabpanel" aria-label={offModule.label}>
+          <ModuleOff device={d} label={roles.data?.roles.find((r) => r.module === offModule.module)?.label ?? offModule.label} />
+        </div>
+      )}
+
+      {DEVICE_MODULE_TABS.map((m) =>
+        tab === m.id && !offModule ? (
+          <div key={m.id} role="tabpanel" aria-labelledby={`tab-${m.id}`}>
+            <m.component device={d} />
+          </div>
+        ) : null,
+      )}
+
+      {tab === "history" && (
+        <div role="tabpanel" aria-labelledby="tab-history">
+          <InventoryHistoryPanel device={d} />
         </div>
       )}
 
@@ -240,6 +377,7 @@ export function DeviceDetailPage() {
           />
         </Card>
         {hasAgent && <PerformanceCard deviceId={d.id} />}
+        {hasAgent && d.platform === "windows" && <DefenderPanel deviceId={d.id} />}
         </div>
         {side && (
           <div className="flex min-w-0 flex-col gap-5">

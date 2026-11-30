@@ -6,10 +6,10 @@ package devices
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 
 	"github.com/google/uuid"
@@ -18,12 +18,9 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
-
-// AgentOnlineWindow is how recently the EasyRMM agent must have reported for
-// its device to count as online: three missed heartbeats.
-const AgentOnlineWindow = 3 * time.Minute
 
 // Agent is the EasyRMM agent of an enrolled device.
 type Agent struct {
@@ -31,7 +28,11 @@ type Agent struct {
 	Arch    string `json:"arch"`
 	// SHA256 is the SHA-256 of the agent's executable as it reported it;
 	// empty for agents too old to update themselves (ADR-0027).
-	SHA256     string     `json:"sha256"`
+	SHA256 string `json:"sha256"`
+	// Server is the address the agent last reached the server on, such as
+	// https://rmm.example.com; empty until it has checked in since the server
+	// began to record it (ADR-0061).
+	Server     string     `json:"server"`
 	Online     bool       `json:"online"`
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 	EnrolledAt time.Time  `json:"enrolledAt"`
@@ -41,6 +42,18 @@ type Agent struct {
 	// Accepts is what the agent's build last said its polls accept, such as
 	// job.pwsh (ADR-0064); nil when the build it runs has not said.
 	Accepts []string `json:"accepts"`
+	// Installer is the package that installed the agent (ADR-0056): deb,
+	// rpm or msi; empty for the command, or for an agent that has not said.
+	Installer string `json:"installer"`
+	// RanServerBuildAt is when the device first ran the build the server
+	// serves; nil while it has not, a "new" device that the When asked
+	// rollout updates at once (ADR-0056).
+	RanServerBuildAt *time.Time `json:"ranServerBuildAt"`
+	// UninstalledAt is when the agent said it was uninstalled without a
+	// request, nil otherwise (ADR-0053); UninstalledInstaller is how it
+	// had been installed.
+	UninstalledAt        *time.Time `json:"uninstalledAt"`
+	UninstalledInstaller string     `json:"uninstalledInstaller,omitempty"`
 	// PowerShell7 says whether its last inventory listed a usable
 	// PowerShell 7; nil when the inventory listed no PowerShell installs
 	// (an agent too old to look, or not Windows).
@@ -116,7 +129,7 @@ type ServedBuild struct {
 
 // BuildLookup returns the agent build the server serves for a platform and
 // architecture.
-type BuildLookup func(platform, arch string) (ServedBuild, bool)
+type BuildLookup func(org uuid.UUID, platform, arch string) (ServedBuild, bool)
 
 // Device is a managed endpoint as the console shows it.
 type Device struct {
@@ -176,7 +189,7 @@ type Device struct {
 	// has the EasyRMM agent on Linux or Windows (ADR-0051, ADR-0054).
 	CanCheckHardening bool `json:"canCheckHardening"`
 	// CanHarden: the caller holds device.harden here and the device has the
-	// EasyRMM agent on Linux: it may apply and undo hardening (ADR-0051).
+	// EasyRMM agent on Linux or Windows: it may apply and undo hardening (ADR-0051, ADR-0054).
 	CanHarden bool `json:"canHarden"`
 	// CanRemove: the caller may remove the device (ADR-0050).
 	CanRemove bool `json:"canRemove"`
@@ -189,6 +202,10 @@ type Device struct {
 	// DiskHealth sums up its disks' health, nil while its agent has
 	// reported none (ADR-0065).
 	DiskHealth *DiskHealthSummary `json:"diskHealth"`
+	// Posture is its security posture (ADR-0082): a word, a score and how
+	// many controls fail or cannot be told. Nil for a device posture does
+	// not cover (no EasyRMM agent, or neither Linux nor Windows).
+	Posture *posture.Summary `json:"posture"`
 
 	// MeshNodeID is MeshCentral's node identifier, empty without MeshAgent.
 	MeshNodeID string `json:"-"`
@@ -233,10 +250,17 @@ const (
 	HardeningAttention = "attention"
 	// HardeningInPlace: checked, and no module needs attention.
 	HardeningInPlace = "in_place"
-	// HardeningUnchecked: a Linux device with the EasyRMM agent that no
+	// HardeningUnchecked: a Linux or Windows device with the EasyRMM agent that no
 	// hardening job has reported on.
 	HardeningUnchecked = "unchecked"
 )
+
+// ComplianceFailing is Query.Compliance's one value (ADR-0078, section 7): a
+// computer with a stored compliance result that does not meet.
+const ComplianceFailing = "failing"
+
+// complianceFailingStates are the result states that do not meet.
+var complianceFailingStates = []string{"not_in_place", "partly", "half_applied", "failed"}
 
 // attentionStates are the module states HardeningAttention looks for, as
 // the jobs package names them.
@@ -269,13 +293,30 @@ type Query struct {
 	Hardening string
 	// DiskHealth is "" or one of the Disk* filters.
 	DiskHealth string
+	// Compliance is "" or ComplianceFailing.
+	Compliance string
+	// Posture is "" or one of posture.Filter*: the devices whose security
+	// posture meets its policy, does not, or cannot be told (ADR-0082).
+	Posture string
+	// Settings is "" or SettingsNotApplied: the devices whose agent has not
+	// applied the settings issued for it (ADR-0058).
+	Settings string
 }
+
+// SettingsNotApplied is Query.Settings's one value.
+const SettingsNotApplied = "not_applied"
+
+// maxPostureScan bounds how many devices a posture filter looks through before
+// it keeps MaxList of them.
+const maxPostureScan = 100000
 
 // MaxList bounds one list response.
 const MaxList = 5000
 
-// agentOnline is the SQL form of Agent.Online.
-var agentOnline = fmt.Sprintf("coalesce(d.agent_last_seen_at > now() - interval '%d seconds', false)", int(AgentOnlineWindow.Seconds()))
+// agentOnline is the SQL form of Agent.Online: the device's agent has not
+// missed three of its own heartbeats (agent_online_until, set from the
+// interval the agent uses; ADR-0058).
+const agentOnline = "coalesce(d.agent_online_until > now(), false)"
 
 var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_group_id, coalesce(g.name, ''),
 	d.name, d.hostname, d.os_description, d.platform, coalesce(d.mesh_node_id, ''), d.remote_online,
@@ -289,7 +330,9 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	d.powershell7, coalesce(d.powershell7_blocked, ''), ds.label, coalesce(ds.states, '{}'),
 	d.meshagent_state, d.meshagent_state_at, d.remote_changed_at, d.mesh_wrong_group,
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
-		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id))`
+		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
+	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
+	coalesce(d.agent_last_origin, '')`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -339,7 +382,8 @@ func scan(row pgx.Row) (*Device, error) {
 		&a.SHA256, &a.updateState, &a.updateTarget, &u.Attempts, &u.Error, &u.Requested,
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates,
-		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched)
+		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -371,11 +415,12 @@ func scan(row pgx.Row) (*Device, error) {
 
 // Service reads the device inventory.
 type Service struct {
-	db     *database.DB
-	remote bool
-	builds BuildLookup
-	audit  *audit.Logger
-	moved  func()
+	db           *database.DB
+	remote       bool
+	builds       BuildLookup
+	audit        *audit.Logger
+	moved        func()
+	movedDevices func([]uuid.UUID)
 }
 
 // New returns a Service. remote says whether remote access is enabled on
@@ -401,7 +446,7 @@ func (s *Service) decorate(c access.Caller, d *Device) {
 	d.CanRepairEasyRMM = d.patched && d.Agent != nil && c.Can(rbac.PermPatchManage, r)
 	d.CanManageSoftware = d.Agent != nil && (d.Platform == "windows" || d.Platform == "linux") && c.Can(rbac.PermSoftwareManage, r)
 	d.CanCheckHardening = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermScriptRun, r)
-	d.CanHarden = d.Agent != nil && d.Platform == "linux" && c.Can(rbac.PermDeviceHarden, r)
+	d.CanHarden = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermDeviceHarden, r)
 	d.CanRemove = c.Can(rbac.PermDeviceRetire, r)
 	s.updateStatus(d)
 }
@@ -416,7 +461,7 @@ func (s *Service) updateStatus(d *Device) {
 	var b ServedBuild
 	ok := false
 	if s.builds != nil {
-		b, ok = s.builds(d.Platform, a.Arch)
+		b, ok = s.builds(d.OrganizationID, d.Platform, a.Arch)
 	}
 	if !ok {
 		a.Update = nil
@@ -449,6 +494,19 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	default:
 		return nil, apperr.Invalid("hardening", "Use attention, in_place or unchecked.")
 	}
+	if q.Compliance != "" && q.Compliance != ComplianceFailing {
+		return nil, apperr.Invalid("compliance", "Use failing.")
+	}
+	if !posture.ValidFilter(q.Posture) {
+		return nil, apperr.Invalid("posture", "Use meets, does_not_meet or cannot_tell.")
+	}
+	if q.Settings != "" && q.Settings != SettingsNotApplied {
+		return nil, apperr.Invalid("settings", "Use not_applied.")
+	}
+	limit := MaxList
+	if q.Posture != "" {
+		limit = maxPostureScan
+	}
 	switch q.DiskHealth {
 	case "", DiskFailing, DiskWarning, DiskUnknown, DiskHealthy, DiskUnavailable, DiskUnsupported, DiskNotReported:
 	default:
@@ -457,7 +515,8 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	out := []*Device{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+columns+from+`
-			WHERE ($1::uuid IS NULL OR d.organization_id = $1)
+			WHERE NOT d.quick_assist -- Quick Assist devices live in their own section (ADR-0080)
+			  AND ($1::uuid IS NULL OR d.organization_id = $1)
 			  AND ($2::uuid IS NULL OR d.site_id = $2)
 			  AND ($9::uuid IS NULL OR d.device_group_id = $9)
 			  AND (NOT $10 OR d.device_group_id IS NULL)
@@ -466,8 +525,10 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 			  AND CASE $6
 				WHEN 'attention' THEN coalesce(hs.states ?| $7::text[], false)
 				WHEN 'in_place' THEN hc.device_id IS NOT NULL AND NOT coalesce(hs.states ?| $7::text[], false)
-				WHEN 'unchecked' THEN d.platform = 'linux' AND d.enrolled_at IS NOT NULL AND hc.device_id IS NULL
+				WHEN 'unchecked' THEN d.platform IN ('linux', 'windows') AND d.enrolled_at IS NOT NULL AND hc.device_id IS NULL
 				ELSE true END
+			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.device_id = d.id AND cr.state = ANY ($12::text[])))
+			  AND ($13 = '' OR EXISTS (SELECT 1 FROM agent_device_state ads WHERE ads.device_id = d.id AND ads.not_applied_heartbeats >= $14))
 			  AND CASE $8
 				WHEN '' THEN true
 				WHEN 'not_reported' THEN ds.label IS NULL
@@ -475,8 +536,8 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 				WHEN 'unsupported' THEN coalesce(ds.states ? $8, false)
 				ELSE ds.label IS NOT DISTINCT FROM $8 END
 			ORDER BY lower(d.name), d.id LIMIT $5`,
-			nullUUID(q.OrganizationID), nullUUID(q.SiteID), strings.TrimSpace(q.Search), q.Status, MaxList, q.Hardening, attentionStates,
-			q.DiskHealth, nullUUID(q.GroupID), q.Ungrouped)
+			nullUUID(q.OrganizationID), nullUUID(q.SiteID), strings.TrimSpace(q.Search), q.Status, limit, q.Hardening, attentionStates,
+			q.DiskHealth, nullUUID(q.GroupID), q.Ungrouped, q.Compliance, complianceFailingStates, q.Settings, agentsettings.NotAppliedAfter)
 		if err != nil {
 			return err
 		}
@@ -492,9 +553,38 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 			s.decorate(c, d)
 			out = append(out, d)
 		}
-		return rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return s.attachPosture(ctx, tx, &out, q.Posture)
 	})
 	return out, err
+}
+
+// attachPosture sets each device's posture and, with a filter, keeps the
+// devices that match it, at most MaxList of them (ADR-0082).
+func (s *Service) attachPosture(ctx context.Context, tx pgx.Tx, list *[]*Device, filter string) error {
+	refs := make([]posture.Ref, 0, len(*list))
+	for _, d := range *list {
+		refs = append(refs, posture.Ref{ID: d.ID, Org: d.OrganizationID, Platform: d.Platform, Enrolled: d.Agent != nil})
+	}
+	m, err := posture.Load(ctx, tx, refs, time.Now())
+	if err != nil {
+		return err
+	}
+	kept := (*list)[:0]
+	for _, d := range *list {
+		p := m[d.ID]
+		if p != nil {
+			d.Posture = p.Summary()
+		}
+		if posture.Matches(p, filter) && len(kept) < MaxList {
+			kept = append(kept, d)
+		}
+	}
+	*list = kept
+	return nil
 }
 
 // Get returns one device the caller can see.

@@ -143,7 +143,7 @@ audit-rules, which holds `auditctl` and `augenrules`; on Ubuntu
 22.04, AIDE comes with mailutils, which its configuration package needs in
 place of a mail server. An installation never removes a package: one that
 would (a conflict) fails, and the module is put back. AIDE's first
-database is built after the job ends, in `easyrmm-aide-init.service`; the
+database is built after the job ends, in `easyrmm-aide-init.service`, which starts again after a restart until it is done; the
 next check says whether it finished. fail2ban bans for an hour, longer for
 repeat offenders, up to a day. A file apply changes that is a symbolic link
 stays one, and where SELinux labels files, each keeps its label, through
@@ -287,8 +287,13 @@ device. The modules, in the order they run:
 `accounts`, `firewall`, `defender`, `asr` (attack surface reduction),
 `smb`, `smb-signing`, `ntlm`, `wdigest`, `lsa-protection`,
 `name-resolution`, `powershell`, `rdp`, `uac`, `autoplay`, `anonymous`,
-`winrm`, `printing`, `features`, `tls`, and four that only ever report:
-`audit`, `device-guard`, `bitlocker`, `laps`.
+`winrm`, `printing`, `features`, `tls`, four that only ever report:
+`audit`, `device-guard`, `bitlocker`, `laps`; then (ADR-0078) `session`,
+`removable`, `mobile-code`, which can change settings, and four that only
+report: `rights`, `time`, `app-control`, `office`; and `dc`, which reads
+a domain controller's own directory (and is not applicable on any other
+computer) and only reports. On Linux, `lockout` only
+reports.
 
 The options change what a check compares with, as they will change what
 apply does; each needs its module: `allowTcp` and `allowUdp` (ports and

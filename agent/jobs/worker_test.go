@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -44,7 +46,7 @@ func newFakeServer() *fakeServer {
 	}
 }
 
-func (f *fakeServer) Poll(ctx context.Context, _ []string) (*agentproto.PollResponse, error) {
+func (f *fakeServer) Poll(ctx context.Context, _ []string, _ []agentproto.TrustedKey) (*agentproto.PollResponse, error) {
 	select {
 	case p := <-f.polls:
 		return p, nil
@@ -59,6 +61,10 @@ func (f *fakeServer) Start(_ context.Context, run string) (*agentproto.StartResp
 	f.starts[run]++
 	p, ok := f.proceed[run]
 	return &agentproto.StartResponse{Proceed: !ok || p}, nil
+}
+
+func (f *fakeServer) LiveOutput(context.Context, string, agentproto.LiveOutputRequest) error {
+	return nil
 }
 
 func (f *fakeServer) Result(_ context.Context, run string, r agentproto.ResultRequest) error {
@@ -123,6 +129,30 @@ func newHarnessWithKey(t *testing.T, dir string, pub ed25519.PublicKey, priv ed2
 	}()
 	t.Cleanup(h.stop)
 	return h
+}
+
+// newHarnessLate builds the worker but does not start it, so the caller can
+// set function fields (Keys, Report) before Run reads them. Call h.start().
+func newHarnessLate(t *testing.T, dir string, pub ed25519.PublicKey, priv ed25519.PrivateKey, exec func(context.Context, agentproto.JobPayload, string) agentproto.ResultRequest) *harness {
+	h := &harness{t: t, srv: newFakeServer(), priv: priv, done: make(chan struct{})}
+	h.w = &Worker{
+		Client: h.srv, DeviceID: device, Dir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		MinRetry: 10 * time.Millisecond, MaxRetry: 50 * time.Millisecond, Execute: exec,
+	}
+	if err := h.w.SetKey(agentproto.EncodeKey(pub)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.stop)
+	return h
+}
+
+func (h *harness) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	h.cancel = cancel
+	go func() {
+		_ = h.w.Run(ctx)
+		close(h.done)
+	}()
 }
 
 func (h *harness) stop() {
@@ -502,5 +532,30 @@ func TestClearWork(t *testing.T) {
 	}
 	if err := w.ClearWork(); err != nil {
 		t.Errorf("clearing nothing: %v", err)
+	}
+}
+
+func TestWorkerRefusesAParamsJobItCannotVerify(t *testing.T) {
+	h := newHarness(t, t.TempDir(), func(context.Context, agentproto.JobPayload, string) agentproto.ResultRequest {
+		t.Error("a job with a bad hash ran")
+		return agentproto.ResultRequest{}
+	})
+	sj, err := agentproto.SignJob(h.priv, agentproto.JobPayload{
+		RunID: run1, JobID: "44444444-4444-4444-8444-444444444444", DeviceID: device, Shell: "sh", Script: "id",
+		Args: []string{}, TimeoutSeconds: 5, ExpiresAt: time.Now().Add(time.Hour), Params: []byte(`{"a":"b"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Re-sign, as the key's holder, with the params hash of other params.
+	p, _, _ := agentproto.DecodeJob(sj)
+	p.ParamsSHA256 = strings.Repeat("a", 64)
+	b, _ := json.Marshal(p)
+	sig := ed25519.Sign(h.priv, append([]byte("EASYRMM-JOB-SIG-V2\n"), b...))
+	bad := agentproto.SignedJob{Payload: base64.StdEncoding.EncodeToString(b), Signature: base64.StdEncoding.EncodeToString(sig)}
+	h.srv.polls <- &agentproto.PollResponse{Jobs: []agentproto.SignedJob{bad}}
+	run, res := h.srv.result(t)
+	if run != run1 || res.Status != agentproto.RunFailed || !strings.Contains(res.Error, "do not match the hashes") || !strings.HasSuffix(res.Error, "It was not run.") {
+		t.Errorf("%s %+v", run, res)
 	}
 }
