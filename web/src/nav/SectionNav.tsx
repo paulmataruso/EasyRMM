@@ -240,7 +240,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const canMove = can("device.edit");
   const canGroups = can("site.manage");
   const [menu, setMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
-  const runScript = useRunScript(menu?.node.device ?? null);
+  const runScript = useRunScript(menu?.node.device ?? null, menu?.anchor ?? null);
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);

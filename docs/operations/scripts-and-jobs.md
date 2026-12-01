@@ -112,11 +112,23 @@ that can run on that device: the right platform and shell, in the device's
 organization or site, and where your role holds `script.run`. The item is
 not shown for a device you may not run scripts on. Choosing a script starts
 it as the Run dialog would with nothing typed in: the script's own timeout,
-no arguments, and a wait of up to 24 hours if the device is offline. The
-toast then says so, and links to the job. Where the dialog would show you
-something first (a PowerShell 7 script on a device that reported no usable
-PowerShell 7, or a script that installs updates itself) the dialog opens for
-that script and device instead, and nothing runs until you press **Run**.
+no arguments, and a wait of up to 24 hours if the device is offline. Where
+the dialog would show you something first (a PowerShell 7 script on a device
+that reported no usable PowerShell 7, or a script that installs updates
+itself) the dialog opens for that script and device instead, and nothing
+runs until you press **Run**.
+
+Once the job has started, **a card opens with what the run prints, and
+nothing else**: live while the script runs, then its whole output, with
+standard error below it only if the script wrote to it. The card's title
+names the script and the device, and its status and exit code stand under
+it. For a device that is offline the card says the script is queued. Closing
+the card leaves the run alone; **Open the run's page** in it leads to the
+run with everything about it. Only a run started from this menu opens the
+card: the Run dialog on a script's or a device's page still ends on the
+job's page. Reading the output this way is recorded in the audit log like
+any other read of a run's output, and needs the same permission
+(`job.view_sensitive`); without it the card says the output is hidden.
 
 ## Who sees output and arguments
 
