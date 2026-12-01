@@ -215,7 +215,7 @@ export function RunDetailPage() {
 }
 
 /** The last of a running script's output (ADR-0064), polled every 2 seconds and kept scrolled to the bottom. */
-function LiveOutput({ runId }: { runId: string }) {
+export function LiveOutput({ runId }: { runId: string }) {
   const live = useApi<JobRunLiveOutput>(`/job-runs/${runId}/live-output`, undefined, {
     refetchInterval: (d) => (d && !d.running ? false : 2_000),
   });

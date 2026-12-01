@@ -185,7 +185,7 @@ export function OutputView({
         <p className="rounded-md border border-dashed border-line px-3 py-2.5 text-sm text-muted">{emptyLabel}</p>
       )}
       {truncated && (
-        <p className="mt-1 text-xs text-muted">The output was longer than 256 KiB, so its middle was left out. The first and last 128 KiB are kept.</p>
+        <p className="mt-1 text-xs text-muted">The output was too long to keep whole, so its middle was left out; the marker in the text says how much. The start and the end are kept.</p>
       )}
     </section>
   );

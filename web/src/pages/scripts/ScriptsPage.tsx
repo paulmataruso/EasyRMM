@@ -9,6 +9,8 @@ import { buttonClasses, EmptyState, ErrorState, Field, PageHeader, Select, Spinn
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useRowKeys } from "../../lib/rowKeys";
 import { useUrlState } from "../../lib/urlState";
+import { DeviceScriptRuns } from "./DeviceScriptRuns";
+import { DeviceSelect } from "./DeviceSelect";
 import { FavoriteStar } from "./FavoriteStar";
 import { formatSeconds, scriptScope, SHELL_NAMES } from "./scriptText";
 
@@ -62,6 +64,7 @@ export function ScriptsPage() {
         <LibrarySelect value={library} onChange={(v) => url.set({ library: v, siteId: null, groupId: null, deviceId: null })} />
         {organizationId && <SiteSelect organizationId={organizationId} value={siteId} onChange={(v) => url.set({ siteId: v, groupId: null, deviceId: null })} />}
         {organizationId && <GroupSelect siteId={siteId} value={groupId} onChange={(v) => url.set({ groupId: v, deviceId: null })} />}
+        {organizationId && !deviceId && <DeviceSelect organizationId={organizationId} siteId={siteId} groupId={groupId} value="" onChange={(v) => url.set({ deviceId: v })} />}
         {deviceId && <DeviceScope deviceId={deviceId} clearLabel="Show the scripts of every device" onClear={() => url.set({ deviceId: null })} />}
       </Toolbar>
 
@@ -139,6 +142,7 @@ export function ScriptsPage() {
           </p>
         </>
       )}
+      {deviceId && <DeviceScriptRuns deviceId={deviceId} />}
     </>
   );
 }

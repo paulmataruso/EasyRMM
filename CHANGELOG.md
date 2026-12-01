@@ -20,6 +20,18 @@ All notable changes to this project are documented here. The format follows
   devices you may not run scripts on. New `PUT` and `DELETE`
   `/api/v1/scripts/{id}/favorite`, a `favorite` flag on each script and
   `?favorite=true` on the list (migration 00118).
+- **The full output of a script run, on the Scripts page.** A script run
+  now keeps up to 3 MiB of each of standard output and standard error
+  (it kept 256 KiB), cut in the middle with a line saying how many bytes
+  were left out. Choose a device on the Scripts page (Library, site, then
+  Device) to see its script runs, newest first, with who started each,
+  when, its status, exit code and duration. Open a run to read its
+  output, live while it runs, with copy and download. Output is read
+  only when a run is opened, by those who may read job output, and each
+  read is recorded as before. A device with an older agent keeps 256 KiB
+  until it updates
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md),
+  amended).
 
 ### Fixed
 

@@ -1328,6 +1328,37 @@ run read.
   run* on the run's page, *Download output (ZIP)* and *Download results
   (CSV)* on the job's page; each shown only where it can work.
 
+### Full output
+*Amended 2026-12-01.*
+
+* **What was kept.** A stream (standard output, standard error) was kept
+  as its first 128 KiB and last 128 KiB with a marker for the bytes
+  between, in `job_runs.stdout` and `stderr`, checked to 257 KiB. A
+  script that printed more lost its middle.
+* **What is kept now.** The first 1.5 MiB and the last 1.5 MiB of each
+  stream, with the same marker (`[… N bytes omitted …]`) saying how much
+  was dropped, and `stdout_truncated` / `stderr_truncated` set. So up to
+  3 MiB of each stream, 6 MiB a run. The same columns hold it (migration
+  00119 widens their checks to 3 MiB and 1 KiB); PostgreSQL compresses
+  text over 2 KiB by itself (TOAST), so no column of its own. Retention
+  is the run's: the output goes with it, or earlier when removed
+  (ADR-0063). Nothing new is read or kept anywhere else: the console
+  reads it through `GET /job-runs/{id}/output`, audited as before.
+* **Old agents and old servers.** An agent keeps the longer output only
+  while its last heartbeat answer came from a server of protocol level 4
+  (`agentproto.ProtocolFullOutput`); before that answer, or from a
+  server below it, it keeps and sends 128 KiB and 128 KiB as before. An
+  older agent always does, and a level 4 server reads both. Nothing is
+  added to a signed payload, so no capability is needed. The longest
+  result body the server reads is 16 MiB (`MaxResultBody`); the agent
+  cuts the middle of the longer stream further if JSON escaping would
+  take its result past that.
+* **The Scripts page.** Choosing a device (Library, site, group, device)
+  lists its script runs, newest first, 25 at a time
+  (`GET /api/v1/devices/{id}/script-runs`, a cursor for the next page);
+  the list carries sizes, never output. A run opened there reads its
+  output as the run's page does, live while it runs.
+
 ### Disconnected devices and long runs
 *Decided in review.*
 

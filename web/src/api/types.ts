@@ -1358,6 +1358,11 @@ export interface JobRun {
   canCancel: boolean;
 }
 
+/** One script run on a device (GET /devices/{id}/script-runs): the run, and who started its job. Output sizes only with canViewOutput. */
+export interface DeviceScriptRun extends JobRun {
+  startedBy: string;
+}
+
 /** The program a run started (agentproto.Interpreter). cmd and the Linux shells report the path only. */
 export interface RunProgram {
   /** PowerShell only. */
