@@ -80,3 +80,17 @@ func (w *Worker) stream(ctx context.Context, runID string, l *liveTail) {
 		sent = pos
 	}
 }
+
+type fullOutputKey struct{}
+
+// withFullOutput makes Execute keep a script's output as a server of
+// protocol level 4 stores it (ADR-0064, "Full output"). Without it, as for
+// an older server, Execute keeps what that server keeps.
+func withFullOutput(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fullOutputKey{}, true)
+}
+
+func fullOutputFrom(ctx context.Context) bool {
+	full, _ := ctx.Value(fullOutputKey{}).(bool)
+	return full
+}

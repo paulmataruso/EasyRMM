@@ -57,6 +57,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/jobs/software", a.createSoftwareJob)
 	r("POST /api/v1/jobs/hardening", a.createHardeningJob)
 	r("GET /api/v1/devices/{id}/hardening", a.deviceHardening)
+	r("GET /api/v1/devices/{id}/script-runs", a.deviceScriptRuns)
 	r("GET /api/v1/devices/{id}/hardening/guards", a.hardeningGuards)
 	r("POST /api/v1/devices/{id}/hardening/guard/keep", a.keepHardeningGuard)
 	r("GET /api/v1/hardening/windows/catalog", a.windowsCatalog)
@@ -303,6 +304,25 @@ func (a *API) deviceHardening(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, h)
+	return nil
+}
+
+// deviceScriptRuns lists a device's script runs, newest first, a page at a
+// time, for the Scripts page. Output is read run by run, never here.
+func (a *API) deviceScriptRuns(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	limit, err := httpapi.QueryCount(r, "limit", jobs.DefaultDeviceRunsPage, 1, jobs.MaxDeviceRunsPage)
+	if err != nil {
+		return err
+	}
+	page, err := a.svc.ListDeviceScriptRuns(r.Context(), httpapi.Caller(r), id, r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[*jobs.DeviceRun]{Items: page.Items, Next: page.NextCursor})
 	return nil
 }
 

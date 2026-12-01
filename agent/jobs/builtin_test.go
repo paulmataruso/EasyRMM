@@ -238,7 +238,7 @@ func TestAResultRequestOverMaxResultBodyIsCutFromTheEnd(t *testing.T) {
 		fmt.Fprintf(&b, `{"t":"subkey","name":"%04d%s"}`+"\n", i, strings.Repeat("y", 1000))
 	}
 	req := agentproto.ResultRequest{Status: agentproto.RunSucceeded, Result: base64.StdEncoding.EncodeToString([]byte(b.String())),
-		Stdout: strings.Repeat("\"", 3<<20)}
+		Stdout: strings.Repeat("\"", 7<<20)}
 	if requestSize(req) <= agentproto.MaxResultBody {
 		t.Fatal("the request is not over the bound")
 	}

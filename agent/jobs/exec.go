@@ -73,6 +73,9 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 		return fail("Could not write the script: " + err.Error())
 	}
 	stdout, stderr := newCapture(), newCapture()
+	if fullOutputFrom(ctx) {
+		stdout, stderr = newFullCapture(), newFullCapture()
+	}
 	// A signed job from the server (ADR-0017). Not CommandContext: stopping
 	// is handled below, for everything the script started.
 	cmd, err := command(prog.path, p.Shell, script, p.Args)
@@ -126,6 +129,7 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 	res.FinishedAt = time.Now().UTC()
 	res.Stdout, res.StdoutTruncated = stdout.Text()
 	res.Stderr, res.StderrTruncated = stderr.Text()
+	fitStreams(&res)
 	switch {
 	case errors.Is(stopped, context.DeadlineExceeded):
 		res.Status = agentproto.RunTimedOut

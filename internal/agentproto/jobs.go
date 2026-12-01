@@ -24,14 +24,24 @@ const (
 	// MaxResultBody is the largest result body the server reads: two streams
 	// of MaxStreamBytes, JSON-escaped, and a structured result of at most
 	// MaxResultFile, base64-encoded (ADR-0067, Sizes).
-	MaxResultBody = 8 << 20
-	// StreamHead and StreamTail are how much of each output stream the agent
-	// keeps from its start and its end.
+	MaxResultBody = 16 << 20
+	// StreamHead and StreamTail are how much of each output stream an agent
+	// keeps from its start and its end when the server it talks to is below
+	// protocol level ProtocolFullOutput: what such a server stores.
 	StreamHead = 128 << 10
 	StreamTail = 128 << 10
-	// MaxStreamBytes is the longest stream a result may carry: head, tail
-	// and the marker between them.
-	MaxStreamBytes = StreamHead + StreamTail + 1024
+	// FullStreamHead and FullStreamTail are the same for a server of level
+	// ProtocolFullOutput or higher: a script's output is kept up to 3 MiB
+	// per stream, cut in the middle with a marker beyond it (ADR-0064,
+	// "Full output").
+	FullStreamHead = 1536 << 10
+	FullStreamTail = 1536 << 10
+	// MaxStreamBytes is the longest stream a result may carry to a server
+	// of level ProtocolFullOutput: head, tail and the marker between them.
+	// The server cuts a longer one, whatever agent sent it.
+	MaxStreamBytes = FullStreamHead + FullStreamTail + 1024
+	// MaxLegacyStreamBytes is the same for a server below that level.
+	MaxLegacyStreamBytes = StreamHead + StreamTail + 1024
 	// MaxJobError bounds a run's error text.
 	MaxJobError = 2000
 )

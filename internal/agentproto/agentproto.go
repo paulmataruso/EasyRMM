@@ -243,7 +243,16 @@ const (
 //
 // Level 3 adds job params (ADR-0073): JobPayload.Params, signed with the
 // script's hash, for an agent whose poll lists CapJobParams.
-const Protocol = 3
+//
+// Level 4 keeps a script's output up to FullStreamHead + FullStreamTail per
+// stream (ADR-0064, "Full output"): an agent sends more than StreamHead +
+// StreamTail only to a server of this level, which reads such a result;
+// one below it cuts a longer stream to its start.
+const Protocol = 4
+
+// ProtocolFullOutput is the level at which a server keeps a script's full
+// output.
+const ProtocolFullOutput = 4
 
 // HeartbeatResponse carries the server's current instructions.
 type HeartbeatResponse struct {

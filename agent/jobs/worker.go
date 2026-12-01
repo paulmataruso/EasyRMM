@@ -424,7 +424,13 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 	live := &liveTail{}
 	streamCtx, stopStream := context.WithCancel(ctx)
 	go w.stream(streamCtx, rec.RunID, live)
-	res := w.Execute(withLive(ctx, live), p, w.workRoot())
+	runCtx := withLive(ctx, live)
+	// Only a server that reads a longer result gets one (ADR-0064, "Full
+	// output"); the level is the last heartbeat answer's.
+	if c, ok := w.Client.(interface{ Level() int }); ok && c.Level() >= agentproto.ProtocolFullOutput {
+		runCtx = withFullOutput(runCtx)
+	}
+	res := w.Execute(runCtx, p, w.workRoot())
 	stopStream()
 	w.Log.Info("job finished", "run_id", rec.RunID, "status", res.Status)
 	w.finish(ctx, rec, res)

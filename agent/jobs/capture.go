@@ -20,10 +20,18 @@ type capture struct {
 	pos      int
 	full     bool
 	total    int64
+	// limit is the longest text Text returns.
+	limit int
 }
 
 func newCapture() *capture {
-	return &capture{headSize: agentproto.StreamHead, tailSize: agentproto.StreamTail}
+	return &capture{headSize: agentproto.StreamHead, tailSize: agentproto.StreamTail, limit: agentproto.MaxLegacyStreamBytes}
+}
+
+// newFullCapture keeps what a server of protocol level 4 stores: up to
+// 3 MiB of a stream (ADR-0064, "Full output").
+func newFullCapture() *capture {
+	return &capture{headSize: agentproto.FullStreamHead, tailSize: agentproto.FullStreamTail, limit: agentproto.MaxStreamBytes}
 }
 
 // Write never fails, so a chatty script is never blocked or killed by its
@@ -74,7 +82,7 @@ func (c *capture) Text() (string, bool) {
 	}
 	omitted := c.total - int64(len(c.head)) - int64(len(tail))
 	if omitted <= 0 {
-		return clean(decodeOutput(append(append([]byte{}, c.head...), tail...))), false
+		return clean(decodeOutput(append(append([]byte{}, c.head...), tail...)), c.limit), false
 	}
 	head := c.head
 	// Do not split a character at either cut.
@@ -88,19 +96,50 @@ func (c *capture) Text() (string, bool) {
 		tail = tail[1:]
 	}
 	marker := fmt.Sprintf("\n\n[… %d bytes omitted …]\n\n", omitted)
-	return clean(decodeOutput(head) + marker + decodeOutput(tail)), true
+	return clean(decodeOutput(head)+marker+decodeOutput(tail), c.limit), true
 }
 
 // clean makes output storable: valid UTF-8, no NUL, at most
-// agentproto.MaxStreamBytes.
-func clean(s string) string {
+// limit bytes.
+func clean(s string, limit int) string {
 	s = strings.ReplaceAll(strings.ToValidUTF8(s, "�"), "\x00", "")
-	if len(s) <= agentproto.MaxStreamBytes {
+	if len(s) <= limit {
 		return s
 	}
-	cut := agentproto.MaxStreamBytes
+	cut := limit
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
 	return s[:cut]
+}
+
+// fitStreams cuts the middle out of the longer output stream until the
+// request is within agentproto.MaxResultBody, as JSON-escaping can make
+// text several times as long as it is (control characters take six bytes).
+// A stream it cut is marked truncated.
+func fitStreams(res *agentproto.ResultRequest) {
+	for requestSize(*res) > agentproto.MaxResultBody {
+		s, cut := &res.Stdout, &res.StdoutTruncated
+		if len(res.Stderr) > len(res.Stdout) {
+			s, cut = &res.Stderr, &res.StderrTruncated
+		}
+		if len(*s) < 1024 {
+			return
+		}
+		*s, *cut = shrinkStream(*s), true
+	}
+}
+
+// shrinkStream keeps the first and last three eighths of s, with a marker
+// for the bytes between, and does not split a character at either cut.
+func shrinkStream(s string) string {
+	keep := len(s) * 3 / 8
+	head, tail := s[:keep], s[len(s)-keep:]
+	for len(head) > 0 && !utf8.ValidString(head) {
+		head = head[:len(head)-1]
+	}
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return head + fmt.Sprintf("\n\n[… %d bytes omitted …]\n\n", len(s)-len(head)-len(tail)) + tail
 }
