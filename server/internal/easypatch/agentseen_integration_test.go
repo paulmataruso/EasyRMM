@@ -155,6 +155,8 @@ func TestRepairOfferIsTheInstalledVersion(t *testing.T) {
 	}
 	// A version the engine no longer has cannot be repaired by an EasyRMM
 	// agent that only reinstalls, and the offer says the agent is why.
+	f.exec(`UPDATE devices SET agent_version = 'v9.9.9', agent_sha256 = NULL, agent_accepts = $2, agent_accepts_build = 'v9.9.9' WHERE id = $1`,
+		f.win, []string{agentproto.CapJobParams})
 	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.2.3", Status: "Active"})
 	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "no longer offers version 1.2.3") ||
 		!strings.Contains(why, "too old") {
@@ -228,10 +230,11 @@ func TestRepairOfferToAnAgentThatPutsALaterVersionIn(t *testing.T) {
 	if err != nil || why != "" || offer == nil || len(offer.Packages) != 2 || offer.Packages[0].Version != eptest.EngineVersion || offer.ServerURL == "" {
 		t.Errorf("no version known: %+v, %q, %v", offer, why, err)
 	}
-	// A list kept from another build of the agent says nothing.
+	// A list kept from another build of the agent says nothing: the agent
+	// has just started or updated, and is not called too old.
 	lists(f.win, "v9.9.8")
 	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.2.3", Status: "Active"})
-	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "too old") {
+	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "has not yet said") || strings.Contains(why, "too old") {
 		t.Errorf("a list from another build: %+v, %q", offer, why)
 	}
 }

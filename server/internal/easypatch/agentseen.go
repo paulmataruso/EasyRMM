@@ -146,11 +146,12 @@ func (s *Service) PollAgents(ctx context.Context) error {
 	return nil
 }
 
-// putsBack reads whether the build a device runs now lists
-// agentproto.CapRepairPutBack, by the rule a job's capabilities are read
-// with: a list kept from another build says nothing.
-const putsBack = `SELECT coalesce((CASE WHEN agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version)
-		THEN agent_accepts END) @> ARRAY[$2::text], false) FROM devices WHERE id = $1`
+// putsBack reads whether the build a device runs now has said what it
+// accepts, and whether that lists agentproto.CapRepairPutBack, by the rule
+// a job's capabilities are read with: a list kept from another build says
+// nothing. An agent says it in its second heartbeat after it starts.
+const putsBack = `SELECT agent_accepts IS NOT NULL AND agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version),
+		coalesce(agent_accepts @> ARRAY[$2::text], false) FROM devices WHERE id = $1`
 
 // RepairOffer builds what repairing a device's EasyPatch agent in place
 // needs: the packages of the version the device has, which the patching
@@ -169,16 +170,17 @@ func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agent
 		return nil, "", err
 	}
 	var t installTarget
-	var capable bool
+	var said, capable bool
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) {
 		if t, err = loadTarget(ctx, tx, deviceID); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, putsBack, deviceID, agentproto.CapRepairPutBack).Scan(&capable)
+		return tx.QueryRow(ctx, putsBack, deviceID, agentproto.CapRepairPutBack).Scan(&said, &capable)
 	})
 	if err != nil {
 		return nil, "", err
 	}
+	capable = capable && said
 	switch {
 	case t.optedOut || t.removing:
 		return nil, "The device is leaving patching.", nil
@@ -274,6 +276,9 @@ func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agent
 	case len(out) != 0:
 	case version == "":
 		return nil, fmt.Sprintf("The patching engine offers no EasyPatch agent for %s %s.", platformName(t.platform), arch), nil
+	case !said:
+		return nil, fmt.Sprintf("The patching engine no longer offers version %s of the EasyPatch agent for %s %s, and the EasyRMM agent on this device has not yet said whether it can put a later one in: it has just started or updated. Repair the EasyPatch agent again in a minute.",
+			version, platformName(t.platform), arch), nil
 	case !capable:
 		return nil, fmt.Sprintf("The patching engine no longer offers version %s of the EasyPatch agent for %s %s, and the EasyRMM agent on this device is too old to put a later one in. It updates itself; repair the EasyPatch agent again after that.",
 			version, platformName(t.platform), arch), nil
