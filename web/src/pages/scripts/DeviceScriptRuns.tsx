@@ -168,8 +168,12 @@ function RunRow({ run: r, expanded, onToggle }: { run: DeviceScriptRun; expanded
   );
 }
 
-/** What one run printed: live while it runs, then the whole of it, loaded when this opens. */
-function RunOutputPanel({ run: r }: { run: DeviceScriptRun }) {
+/**
+ * What one run printed: live while it runs, then the whole of it, loaded when this opens. `only` shows the output and
+ * nothing around it, for the card that opens after Run script in the tree's menu: no link to the run's page (the card
+ * has its own), no note about the audit log, and standard error only when the script wrote to it.
+ */
+export function RunOutputPanel({ run: r, only = false }: { run: DeviceScriptRun; only?: boolean }) {
   const finished = !isOpen(r.status);
   const hasOutput = (r.stdoutBytes ?? 0) + (r.stderrBytes ?? 0) > 0;
   const readable = finished && r.canViewOutput === true && !r.outputRemovedAt && hasOutput;
@@ -199,8 +203,10 @@ function RunOutputPanel({ run: r }: { run: DeviceScriptRun }) {
     body = (
       <div className="flex flex-col gap-4">
         <OutputView title="Standard output" text={output.data.stdout} truncated={output.data.stdoutTruncated} emptyLabel="Nothing was written to standard output." download={download("stdout")} />
-        <OutputView title="Standard error" text={output.data.stderr} truncated={output.data.stderrTruncated} emptyLabel="Nothing was written to standard error." download={download("stderr")} />
-        <p className="text-xs text-muted">Opening or downloading a run&rsquo;s output is recorded in the audit log, each time.</p>
+        {(!only || output.data.stderr !== "") && (
+          <OutputView title="Standard error" text={output.data.stderr} truncated={output.data.stderrTruncated} emptyLabel="Nothing was written to standard error." download={download("stderr")} />
+        )}
+        {!only && <p className="text-xs text-muted">Opening or downloading a run&rsquo;s output is recorded in the audit log, each time.</p>}
       </div>
     );
   }
@@ -208,7 +214,7 @@ function RunOutputPanel({ run: r }: { run: DeviceScriptRun }) {
     <div className="flex flex-col gap-3 py-2">
       {r.error && <p className="text-sm text-danger">{r.error}</p>}
       {body}
-      {link}
+      {!only && link}
     </div>
   );
 }

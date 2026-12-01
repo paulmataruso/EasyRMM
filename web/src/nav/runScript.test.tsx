@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DeviceAgent, Script } from "../api/types";
+import type { DeviceAgent, DeviceScriptRun, Script } from "../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView, unreportedRoutes, type FakeRequest } from "../test/fakeApi";
-import { device, job, org, script, site } from "../test/fixtures";
+import { device, job, jobRun, org, script, site } from "../test/fixtures";
 import { renderApp } from "../test/render";
 
 const SESSION = sessionView({ permissions: ["org.view", "site.view", "device.view", "script.view", "script.run", "job.view"] });
@@ -19,6 +19,11 @@ const EVENTS = script("sc2", "Event log", { shell: "powershell", timeoutSeconds:
 const PWSH = script("sc3", "Inventory (PowerShell 7)", { shell: "pwsh" });
 const SITE_ONLY = script("sc4", "Branch only", { shell: "bash", level: "site", organizationId: "o1", siteId: "other" });
 
+/** The run the job j9 made on a device, as the device's list of script runs gives it. */
+function started(deviceId: string, deviceName: string, status: Parameters<typeof jobRun>[3], extra: Partial<DeviceScriptRun> = {}): DeviceScriptRun {
+  return { ...jobRun("r9", deviceId, deviceName, status, { jobId: "j9", canViewOutput: true, stdoutBytes: 9, stderrBytes: 0, outputRemovedAt: null }), startedBy: "ana@example.com", ...extra };
+}
+
 function routes(favorites: Script[]) {
   return {
     ...baseRoutes(SESSION),
@@ -31,6 +36,7 @@ function routes(favorites: Script[]) {
     "POST /jobs": (r: FakeRequest) => ({ status: 201, body: job("j9", "ran", { total: (r.body as { deviceIds: string[] }).deviceIds.length }) }),
     "GET /jobs/:id": ok(job("j9", "ran", { runs: [] })),
     "GET /jobs": ok({ items: [] }),
+    "GET /devices/:id/script-runs": ok({ items: [] }),
     "GET /audit": ok({ items: [] }),
     "GET /remote-access/status": ok({ address: "https://mesh.rmm.example.com", connected: true, lastSyncAt: "2026-11-01T09:59:00Z", devices: 4, devicesOnline: 3 }),
   };
@@ -44,9 +50,14 @@ async function row(name: string) {
 const location = () => screen.getByTestId("location").textContent;
 
 describe("Run script in a device's menu", () => {
-  it("runs a favourite on a device straight from the right-click menu", async () => {
+  it("runs a favourite on a device straight from the right-click menu, and shows its output in a card", async () => {
     const user = userEvent.setup();
-    const server = installFakeApi({ ...routes([DISK, EVENTS, SITE_ONLY]), ...unreportedRoutes() });
+    const server = installFakeApi({
+      ...routes([DISK, EVENTS, SITE_ONLY]),
+      ...unreportedRoutes(),
+      "GET /devices/:id/script-runs": ok({ items: [started("d1", "WEB-01", "succeeded"), { ...started("d1", "WEB-01", "failed"), id: "r1", jobId: "j1" }] }),
+      "GET /job-runs/:id/output": ok({ stdout: "42% used\n", stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+    });
     renderApp("/devices");
 
     fireEvent.contextMenu(await row("WEB-01"));
@@ -65,10 +76,75 @@ describe("Run script in a device's menu", () => {
     await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(1));
     expect(server.call("POST /jobs").body).toEqual({ scriptId: "sc1", deviceIds: ["d1"], args: [], timeoutSeconds: 300, waitHours: 24 });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    const toast = (await screen.findByText(/Started Disk usage on WEB-01\./)).closest<HTMLElement>("[role=status]")!;
-    expect(toast).toHaveTextContent("Started Disk usage on WEB-01.");
-    expect(within(toast).getByRole("link", { name: "View the job" })).toHaveAttribute("href", "/jobs/j9");
+
+    // The card: what this run printed, and nothing around it.
+    const card = await screen.findByRole("dialog", { name: "Disk usage on WEB-01" });
+    expect(await within(card).findByText("42% used")).toBeInTheDocument();
+    expect(within(card).getByText("Exit code 0")).toBeInTheDocument();
+    expect(server.call("GET /job-runs/:id/output").params.id).toBe("r9");
+    expect(server.call("GET /devices/:id/script-runs").params.id).toBe("d1");
+    expect(within(card).queryByText("Standard error")).not.toBeInTheDocument();
+    expect(within(card).queryByText(/recorded in the audit log/)).not.toBeInTheDocument();
+    // One way to the run's page (the card's own), and the output can be copied or downloaded as anywhere else.
+    expect(within(card).getAllByRole("link", { name: /Open the run.s page/ })).toHaveLength(1);
+    expect(within(card).getByRole("link", { name: /Open the run.s page/ })).toHaveAttribute("href", "/jobs/j9/runs/r9");
+    expect(within(card).getByRole("link", { name: "Download standard output" })).toBeInTheDocument();
+    // No toast beside it, and the page has not changed.
+    expect(screen.queryByText(/Started Disk usage/)).not.toBeInTheDocument();
+    expect(location()).toBe("/devices");
+
+    await user.click(within(card).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(location()).toBe("/devices");
+    // Focus is back on the device's row, where the menu was opened.
+    expect(await row("WEB-01")).toHaveFocus();
+  });
+
+  it("shows the output live while the script runs, and what it wrote to standard error when it did", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({
+      ...routes([DISK]),
+      ...unreportedRoutes(),
+      "GET /devices/:id/script-runs": ok({ items: [started("d1", "WEB-01", "running")] }),
+      "GET /job-runs/:id/live-output": ok({ position: 12, tail: "working on it\n", running: true }),
+    });
+    renderApp("/devices");
+
+    fireEvent.contextMenu(await row("WEB-01"));
+    await user.click(screen.getByRole("menuitem", { name: "Run script" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Disk usage" }));
+    const card = await screen.findByRole("dialog", { name: "Disk usage on WEB-01" });
+    expect(await within(card).findByText("working on it")).toBeInTheDocument();
+    expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(0);
+    cleanup();
+
+    installFakeApi({
+      ...routes([DISK]),
+      ...unreportedRoutes(),
+      "GET /devices/:id/script-runs": ok({ items: [started("d1", "WEB-01", "failed", { stderrBytes: 14 })] }),
+      "GET /job-runs/:id/output": ok({ stdout: "", stderr: "disk not found\n", stdoutTruncated: false, stderrTruncated: false }),
+    });
+    renderApp("/devices");
+    fireEvent.contextMenu(await row("WEB-01"));
+    await user.click(screen.getByRole("menuitem", { name: "Run script" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Disk usage" }));
+    const failed = await screen.findByRole("dialog", { name: "Disk usage on WEB-01" });
+    expect(await within(failed).findByText("disk not found")).toBeInTheDocument();
+    expect(within(failed).getByText("Standard error")).toBeInTheDocument();
+    expect(within(failed).getByText("Exit code 2")).toBeInTheDocument();
+  });
+
+  it("waits in the card for a run the device has not listed yet", async () => {
+    const user = userEvent.setup();
+    installFakeApi({ ...routes([DISK]), ...unreportedRoutes() });
+    renderApp("/devices");
+
+    fireEvent.contextMenu(await row("WEB-01"));
+    await user.click(screen.getByRole("menuitem", { name: "Run script" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Disk usage" }));
+    const card = await screen.findByRole("dialog", { name: "Disk usage on WEB-01" });
+    expect(await within(card).findByText("Starting…")).toBeInTheDocument();
+    expect(within(card).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("says when the device is offline that the job is queued", async () => {
@@ -81,7 +157,8 @@ describe("Run script in a device's menu", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Event log" }));
     await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(1));
     expect(server.call("POST /jobs").body).toMatchObject({ scriptId: "sc2", deviceIds: ["d2"], timeoutSeconds: 60, waitHours: 24 });
-    expect(await screen.findByText(/FRONT-DESK is offline\. Event log is queued and runs when it is back online, for up to a day\./)).toBeInTheDocument();
+    const card = await screen.findByRole("dialog", { name: "Event log on FRONT-DESK" });
+    expect(within(card).getByText(/FRONT-DESK is offline\. The script is queued and runs when the device is back online, for up to a day\./)).toBeInTheDocument();
   });
 
   it("opens the Run dialog for that script and device where it has something to show first", async () => {
@@ -96,6 +173,13 @@ describe("Run script in a device's menu", () => {
     expect(within(dialog).getByText("On TILL-01.")).toBeInTheDocument();
     expect(within(dialog).getByText(/reported no usable PowerShell 7/)).toBeInTheDocument();
     expect(server.callsTo("POST /jobs")).toHaveLength(0);
+
+    // Running from that dialog ends in the same card, not on the job's page.
+    await user.click(within(dialog).getByRole("button", { name: /^Run/ }));
+    await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(1));
+    expect(await screen.findByRole("dialog", { name: "ran on TILL-01" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Run Inventory (PowerShell 7)" })).not.toBeInTheDocument();
+    expect(location()).toBe("/devices");
   });
 
   it("is not offered to someone who may not run scripts on the device", async () => {

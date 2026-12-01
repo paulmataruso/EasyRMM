@@ -38,12 +38,14 @@ export interface RunPreset {
  * Starts a job. From a script page the script is fixed and devices are chosen; from a device page the device is fixed
  * and a script is chosen. A preset fills it in again from an earlier job.
  */
-export function RunScriptDialog({ open, onClose, script, device, preset }: {
+export function RunScriptDialog({ open, onClose, script, device, preset, onStarted }: {
   open: boolean;
   onClose: () => void;
   script?: Script;
   device?: Device;
   preset?: RunPreset;
+  /** Told of the job instead of the dialog's own ending (a toast, and the job's page): the caller shows what comes next. */
+  onStarted?: (job: Job) => void;
 }) {
   // The dialog mounts its body only while open, so each opening starts a fresh form.
   return (
@@ -54,12 +56,18 @@ export function RunScriptDialog({ open, onClose, script, device, preset }: {
       title={script ? `Run ${script.name}` : "Run a script"}
       description={device ? `On ${device.name}.` : "Choose the devices to run it on."}
     >
-      <RunForm onClose={onClose} script={script} device={device} preset={preset} />
+      <RunForm onClose={onClose} script={script} device={device} preset={preset} onStarted={onStarted} />
     </Dialog>
   );
 }
 
-function RunForm({ onClose, script: fixedScript, device, preset }: { onClose: () => void; script?: Script; device?: Device; preset?: RunPreset }) {
+function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
+  onClose: () => void;
+  script?: Script;
+  device?: Device;
+  preset?: RunPreset;
+  onStarted?: (job: Job) => void;
+}) {
   const navigate = useNavigate();
   const toast = useToast();
   const formId = useId();
@@ -77,8 +85,9 @@ function RunForm({ onClose, script: fixedScript, device, preset }: { onClose: ()
   const run = useApiMutation((input: JobInput) => api.post<Job>("/jobs", input), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: (job) => {
-      toast.success(`Started ${job.scriptName} on ${plural(job.total, "device")}.`);
       onClose();
+      if (onStarted) return onStarted(job);
+      toast.success(`Started ${job.scriptName} on ${plural(job.total, "device")}.`);
       navigate(`/jobs/${job.id}`);
     },
   });

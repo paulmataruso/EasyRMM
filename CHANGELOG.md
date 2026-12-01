@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] - 2026-12-01
+
+### Changed
+
+- **The same right-click menu on every section's tree.** **Quick connect**,
+  as the button on a device's row and as an item of its menu, was offered on
+  the Devices section's tree only. It is now on the tree in Alerts, Scripts,
+  Jobs, Patching and Organizations too, so a device's menu (Run script, Move
+  to…, Quick connect) is the same wherever the tree is shown
+  ([ADR-0021](docs/architecture/adr/0021-console-navigation.md), amended).
+- **Run script in a device's menu shows the run's output in a card.** A
+  script started from the tree's right-click menu used to end in a toast
+  with a link to the job. A card now opens with what that run prints and
+  nothing else: live while the script runs, then its whole output, with copy
+  and download. Its title names the script and the device, with the status
+  and exit code under it. Only a run started from that menu opens the card
+  ([guide](docs/operations/scripts-and-jobs.md#favourite-scripts-and-run-script)).
+
 ## [1.0.0-rc.9] - 2026-12-01
 
 ### Added

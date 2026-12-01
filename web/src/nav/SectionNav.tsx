@@ -240,7 +240,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const canMove = can("device.edit");
   const canGroups = can("site.manage");
   const [menu, setMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
-  const runScript = useRunScript(menu?.node.device ?? null);
+  const runScript = useRunScript(menu?.node.device ?? null, menu?.anchor ?? null);
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -392,7 +392,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
     const walk = (nodes: TreeNode[]) => {
       for (const node of nodes) {
         const d = node.device;
-        specs.push({ text: node.name, level: node.level, badge: specBadge(badgeFor(node)), quick: section === "devices" && d !== undefined && canQuickConnect(d) });
+        specs.push({ text: node.name, level: node.level, badge: specBadge(badgeFor(node)), quick: d !== undefined && canQuickConnect(d) });
         walk(node.children);
       }
     };
@@ -525,7 +525,10 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
 
   const movable = (d: Device): Movable => d;
 
-  /** What a row's menu offers; none when the caller may do nothing with the row. */
+  /**
+   * What a row's menu offers; none when the caller may do nothing with the row. It depends on the row and on what the
+   * caller may do, never on the section: the tree is the same on every view, and so is each row's menu.
+   */
   function menuItems(node: TreeNode): RowMenuItem[] {
     const items: RowMenuItem[] = [];
     const d = node.device;
@@ -533,7 +536,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       const run = runScript.item(d);
       if (run) items.push(run);
       if (canMove) items.push({ key: "move", label: "Move to…", icon: <MoveRight className="size-4" aria-hidden />, onSelect: () => setPicker({ devices: [movable(d)] }) });
-      if (section === "devices" && canQuickConnect(d)) {
+      if (canQuickConnect(d)) {
         items.push({ key: "connect", label: "Quick connect", icon: <ScreenShare className="size-4" aria-hidden />, onSelect: () => openConnect(node) });
       }
     } else if (node.kind === "site" && canGroups) {
@@ -589,7 +592,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
 
   function openConnect(node: TreeNode) {
     const el = rowRefs.current.get(node.key);
-    if (section === "devices" && node.device && el && canQuickConnect(node.device)) setConnect({ device: node.device, anchor: el });
+    if (node.device && el && canQuickConnect(node.device)) setConnect({ device: node.device, anchor: el });
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -771,7 +774,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
                   const expandedRow = hasChildren && isOpen(node.key);
                   const isSelected = node.key === selected;
                   const d = node.device;
-                  const quick = section === "devices" && d !== undefined && canQuickConnect(d);
+                  const quick = d !== undefined && canQuickConnect(d);
                   const items = menuItems(node);
                   const target = node.kind === "device" ? false : node.kind === "org" || targetOf(node) !== null;
                   const connecting = connect !== null && d !== undefined && connect.device.id === d.id;

@@ -325,8 +325,18 @@ reason, since a repair makes no enrollment. On the same Windows 11 computer,
 in the state above, `msiexec /i` with `SERVERURL` and no token put the agent
 back: the service ran, the agent checked in as the same endpoint, and it
 closed the update job the restart had cut short. That was the command run by
-hand; the EasyRMM agent's own repair has not run on a real computer in that
-state yet.
+hand. With 1.0.0-rc.9 installed the agent's own repair did the same, twice,
+on 2026-12-01: on that computer after its update from 1.13.3 to 1.13.4 was
+cut short the same way, and on the device in the field that had started
+this, which had been without its service for 13 hours. Each time the
+automatic repair ran by itself: the restart step failed (the service does
+not exist), the repair step installed 1.13.4, the agent checked in as the
+same endpoint and closed the engine's update job, and the *Repair failed*
+alert was resolved. One more state was seen on the way: a restart late in an
+update leaves the agent running and Windows Installer not listing it;
+`msiexec /i` there first undoes the unfinished update by itself and then
+installs, and the old version stays listed beside the new one until the
+next update removes both. On Linux this has unit tests only.
 
 The installer on Windows needs the engine's address (`SERVERURL`): it keeps
 it in the registry, and a removal takes that out. The instruction carries it
