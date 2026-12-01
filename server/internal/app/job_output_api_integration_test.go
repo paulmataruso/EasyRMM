@@ -392,7 +392,7 @@ func TestJobOutputAPI(t *testing.T) {
 	wantStatus(t, admin.do("GET", "/api/v1/devices/not-a-uuid/script-runs", nil), http.StatusNotFound, "")
 	wantStatus(t, admin.do("GET", "/api/v1/devices/"+hqPC.id+"/script-runs?limit=0", nil), http.StatusUnprocessableEntity, "validation_failed")
 	wantStatus(t, admin.do("GET", "/api/v1/devices/"+hqPC.id+"/script-runs?cursor=%21", nil), http.StatusUnprocessableEntity, "validation_failed")
-	// A favourite of a script that is not named by an id.
+	// A favorite of a script that is not named by an id.
 	wantStatus(t, admin.do("PUT", "/api/v1/scripts/not-a-uuid/favorite", nil), http.StatusNotFound, "")
 	wantStatus(t, admin.do("DELETE", "/api/v1/scripts/not-a-uuid/favorite", nil), http.StatusNotFound, "")
 
