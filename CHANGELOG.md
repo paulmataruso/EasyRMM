@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Favourite scripts, and Run script in a device's menu**
+  ([guide](docs/operations/scripts-and-jobs.md#favourite-scripts-and-run-script)).
+  A star beside each script, in the library and on the script's page, adds it
+  to your own favourites. Right-click a device in the navigation tree, or press
+  Shift+F10 on it, and **Run script** lists your favourites that can run there;
+  choosing one starts it at once, with a toast that links to the job. Where the
+  Run dialog would show you something first (a PowerShell 7 script on a device
+  without it, a script that installs updates itself) the dialog opens instead.
+  An offline device queues the job, as the dialog does. The item is hidden for
+  devices you may not run scripts on. New `PUT` and `DELETE`
+  `/api/v1/scripts/{id}/favorite`, a `favorite` flag on each script and
+  `?favorite=true` on the list (migration 00118).
+
 ### Fixed
 
 - **A patching agent that was gone, or left at an earlier version, could not

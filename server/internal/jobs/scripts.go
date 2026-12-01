@@ -54,6 +54,8 @@ type Script struct {
 	// What the caller may do with it.
 	CanEdit bool `json:"canEdit"`
 	CanRun  bool `json:"canRun"`
+	// Favorite is whether the caller has starred it.
+	Favorite bool `json:"favorite"`
 }
 
 // resource is where the script lives, for permission checks.
@@ -137,6 +139,8 @@ type ScriptQuery struct {
 	// group: those of its organization and site, and the shared ones.
 	GroupID uuid.UUID
 	Search  string
+	// Favorites lists only the caller's favorite scripts.
+	Favorites bool
 }
 
 // MaxScripts bounds the script list.
@@ -164,6 +168,10 @@ func (s *Service) ListScripts(ctx context.Context, c access.Caller, q ScriptQuer
 				return err
 			}
 		}
+		favs, err := favoriteIDs(ctx, tx, c)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT `+scriptColumns+scriptFrom+`
 			WHERE ($1::uuid IS NULL OR sc.organization_id = $1)
 			  AND ($2::uuid IS NULL OR sc.site_id = $2)
@@ -182,6 +190,10 @@ func (s *Service) ListScripts(ctx context.Context, c access.Caller, q ScriptQuer
 			}
 			org, site := sc.level()
 			if !canAt(c, rbac.PermScriptView, org, site, true) {
+				continue
+			}
+			sc.Favorite = favs[sc.ID]
+			if q.Favorites && !sc.Favorite {
 				continue
 			}
 			// For a device, the scripts that run on it: in its organization or
@@ -249,6 +261,11 @@ func (s *Service) getScript(ctx context.Context, tx pgx.Tx, c access.Caller, id 
 	}
 	sc.Body = body
 	s.decorateScript(c, sc)
+	favs, err := favoriteIDs(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	sc.Favorite = favs[id]
 	return sc, nil
 }
 

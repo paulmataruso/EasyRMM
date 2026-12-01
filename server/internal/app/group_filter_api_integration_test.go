@@ -136,6 +136,30 @@ func TestGroupIDFilters(t *testing.T) {
 	}
 	wantStatus(t, admin.do("GET", "/api/v1/scripts?groupId=00000000-0000-0000-0000-000000000001", nil), http.StatusNotFound, "not_found")
 
+	// Favorites over HTTP: star, list, filter, unstar; an unknown script is not found.
+	type starred struct {
+		Items []struct {
+			Name     string `json:"name"`
+			Favorite bool   `json:"favorite"`
+		}
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/scripts/"+hqScript.ID+"/favorite", nil, nil)
+	var fav starred
+	admin.expect(http.StatusOK, "GET", "/api/v1/scripts?favorite=true", nil, &fav)
+	if len(fav.Items) != 1 || fav.Items[0].Name != "Hq" || !fav.Items[0].Favorite {
+		t.Errorf("favorites: %+v", fav.Items)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/scripts", nil, &fav)
+	if len(fav.Items) != 3 {
+		t.Errorf("all scripts: %+v", fav.Items)
+	}
+	admin.expect(http.StatusOK, "DELETE", "/api/v1/scripts/"+hqScript.ID+"/favorite", nil, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/scripts?favorite=true", nil, &fav)
+	if len(fav.Items) != 0 {
+		t.Errorf("favorites after removing: %+v", fav.Items)
+	}
+	wantStatus(t, admin.do("PUT", "/api/v1/scripts/00000000-0000-0000-0000-000000000001/favorite", nil), http.StatusNotFound, "not_found")
+
 	// Jobs and runs: one job on srv-01 and desk-01, one on till-01.
 	var j1, j2 idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/jobs", map[string]any{"scriptId": orgScript.ID, "deviceIds": []string{srv1, desk}}, &j1)

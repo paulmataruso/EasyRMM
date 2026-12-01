@@ -49,6 +49,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/scripts", a.createScript)
 	r("GET /api/v1/scripts/{id}", a.getScript)
 	r("PATCH /api/v1/scripts/{id}", a.updateScript)
+	r("PUT /api/v1/scripts/{id}/favorite", a.favoriteScript)
+	r("DELETE /api/v1/scripts/{id}/favorite", a.unfavoriteScript)
 	r("DELETE /api/v1/scripts/{id}", a.deleteScript)
 	r("GET /api/v1/jobs", a.listJobs)
 	r("POST /api/v1/jobs", a.createJob)
@@ -98,7 +100,7 @@ func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	items, err := a.svc.ListScripts(r.Context(), httpapi.Caller(r), jobs.ScriptQuery{
-		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"),
+		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"), Favorites: q.Get("favorite") == "true",
 	})
 	if err != nil {
 		return err
@@ -143,6 +145,27 @@ func (a *API) updateScript(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sc, err := a.svc.UpdateScript(r.Context(), httpapi.Caller(r), id, in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, sc)
+	return nil
+}
+
+func (a *API) favoriteScript(w http.ResponseWriter, r *http.Request) error {
+	return a.setFavorite(w, r, true)
+}
+
+func (a *API) unfavoriteScript(w http.ResponseWriter, r *http.Request) error {
+	return a.setFavorite(w, r, false)
+}
+
+func (a *API) setFavorite(w http.ResponseWriter, r *http.Request, favorite bool) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	sc, err := a.svc.SetScriptFavorite(r.Context(), httpapi.Caller(r), id, favorite)
 	if err != nil {
 		return err
 	}
