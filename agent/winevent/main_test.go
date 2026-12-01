@@ -34,9 +34,13 @@ func TestRunFilesReadsTheInputAndWritesTheResult(t *testing.T) {
 	if err != nil || len(res.Events) != 3 || res.End == nil || res.Begin.AgentVersion != "9.9.9" {
 		t.Fatalf("%v %+v", err, res)
 	}
-	if be.cancels != 1 {
-		// The watchdog cancels when the run is over and its context ends.
-		t.Logf("cancels: %d", be.cancels)
+	// The watchdog cancels when the run is over and its context ends, which
+	// may be after RunFiles returned: read the count as the fake writes it.
+	be.mu.Lock()
+	cancels := be.cancels
+	be.mu.Unlock()
+	if cancels != 1 {
+		t.Logf("cancels: %d", cancels)
 	}
 }
 

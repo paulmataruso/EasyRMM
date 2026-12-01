@@ -8,10 +8,16 @@ import (
 	"time"
 )
 
+// overAnHourAgo is a time further back than the default wait. The tests here
+// move the two times the runner keeps (when the failures began, when it last
+// tried) instead of waiting, so that a slow machine cannot change what they
+// find: three failed heartbeats took longer than a half-second wait on a
+// Windows build machine once.
+func overAnHourAgo() time.Time { return time.Now().Add(-time.Hour - time.Minute) }
+
 func TestFallbackWaitsAnHourOfFailuresThenTriesAtMostOncePerHour(t *testing.T) {
 	s := &server{status: http.StatusBadGateway, code: "bad_gateway"}
 	r := newRunner(t, s, nil)
-	r.FallbackAfter = 500 * time.Millisecond
 	tries := 0
 	switchNext := false
 	r.Fallback = func(context.Context) bool { tries++; return switchNext }
@@ -23,18 +29,19 @@ func TestFallbackWaitsAnHourOfFailuresThenTriesAtMostOncePerHour(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if tries != 0 {
-		t.Fatalf("tried after %d failed heartbeats with no wait", tries)
+	if tries != 0 || r.down.IsZero() {
+		t.Fatalf("tried %d times after 3 failed heartbeats with no wait (failing since %v)", tries, r.down)
 	}
-	time.Sleep(600 * time.Millisecond)
 	// After the wait, one try; a failed try is not repeated at once.
+	r.down = overAnHourAgo()
 	if _, err := r.beat(ctx); err != nil || tries != 1 {
 		t.Fatalf("first try: %d %v", tries, err)
 	}
 	if _, err := r.beat(ctx); err != nil || tries != 1 {
 		t.Fatalf("a second try came at once: %d %v", tries, err)
 	}
-	time.Sleep(600 * time.Millisecond)
+	// The next one comes when the wait has passed again.
+	r.fbTried = overAnHourAgo()
 	switchNext = true
 	if _, err := r.beat(ctx); !errors.Is(err, ErrMoved) || tries != 2 {
 		t.Fatalf("after the switch: %d %v", tries, err)
@@ -44,13 +51,13 @@ func TestFallbackWaitsAnHourOfFailuresThenTriesAtMostOncePerHour(t *testing.T) {
 func TestASuccessfulHeartbeatEndsTheRunOfFailures(t *testing.T) {
 	s := &server{status: http.StatusBadGateway, code: "bad_gateway"}
 	r := newRunner(t, s, nil)
-	r.FallbackAfter = 500 * time.Millisecond
 	tries := 0
 	r.Fallback = func(context.Context) bool { tries++; return false }
 	ctx := context.Background()
 
 	_, _ = r.beat(ctx)
-	time.Sleep(600 * time.Millisecond)
+	// The failures have lasted the wait when a heartbeat works.
+	r.down = overAnHourAgo()
 	s.mu.Lock()
 	s.status = 0
 	s.mu.Unlock()
