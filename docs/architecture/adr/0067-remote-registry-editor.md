@@ -546,7 +546,9 @@ Gated as ADR-0064 gates `job.pwsh`
   2 MiB, an answer at most 6 MiB of them plus their framing; a run that
   fails for any other reason fails alone, at most 5 times.
 * **The result body.** The server's `MaxResultBody` grows from 4 MiB to
-  8 MiB: both streams as today, and a 2 MiB result base64-encoded. The
+  8 MiB: both streams as today, and a 2 MiB result base64-encoded.
+  (Amended 2026-12-01, decided in review: 16 MiB, since a script's output
+  is kept up to 3 MiB a stream; ADR-0064, "Full output".) The
   agent builds the whole result request and checks it against
   `MaxResultBody` before sending; if it would pass, it drops result lines
   from the end, never the first or a backup, and marks the result cut, so

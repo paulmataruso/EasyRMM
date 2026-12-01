@@ -239,8 +239,10 @@ func TestRegistryAPI(t *testing.T) {
 	if strings.Contains(string(all.body), "api-marker-77c1") {
 		t.Error("data in the audit log")
 	}
-	// A result over MaxResultBody is refused; the agent API limit is 8 MiB.
-	if agentproto.MaxResultBody != 8<<20 {
+	// A result over MaxResultBody is refused; the agent API limit is 16 MiB
+	// since a script's output is kept up to 3 MiB a stream (ADR-0064, "Full
+	// output"): two streams JSON-escaped, and a 2 MiB result in base64.
+	if agentproto.MaxResultBody != 16<<20 {
 		t.Error("MaxResultBody")
 	}
 }
