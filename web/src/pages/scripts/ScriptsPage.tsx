@@ -9,6 +9,7 @@ import { buttonClasses, EmptyState, ErrorState, Field, PageHeader, Select, Spinn
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useRowKeys } from "../../lib/rowKeys";
 import { useUrlState } from "../../lib/urlState";
+import { FavoriteStar } from "./FavoriteStar";
 import { formatSeconds, scriptScope, SHELL_NAMES } from "./scriptText";
 
 /** Whether the caller can write scripts somewhere, so the page offers "New script". */
@@ -86,6 +87,9 @@ export function ScriptsPage() {
               <table className="table-base">
                 <thead>
                   <tr>
+                    <th className="w-10">
+                      <span className="sr-only">Favourite</span>
+                    </th>
                     <th>Name</th>
                     <th className="hidden md:table-cell">Runs in</th>
                     <th className="hidden sm:table-cell">Shell</th>
@@ -96,6 +100,9 @@ export function ScriptsPage() {
                 <tbody>
                   {list.items.map((s) => (
                     <tr key={s.id} className="cursor-pointer" onClick={() => navigate(`/scripts/${s.id}`)} onMouseEnter={() => prefetch(`/scripts/${s.id}`)}>
+                      <td>
+                        <FavoriteStar script={s} />
+                      </td>
                       <td>
                         <Link
                           to={`/scripts/${s.id}`}

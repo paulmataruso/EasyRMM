@@ -96,6 +96,28 @@ running it without them would run something else.
 Each device's run is recorded in the audit log as *Ran script*, with the
 script's hash and the number of arguments but not their values.
 
+### Favourite scripts and Run script
+
+The star beside a script's name, in the library and on the script's page,
+adds it to **your** favourites, and the star again takes it out. Favourites
+are personal: nobody else sees yours, and `GET /api/v1/scripts` marks each
+script with `favorite` and takes `?favorite=true` to list only yours.
+Starring is not written to the audit log, since it is a personal preference
+and changes nothing for anyone else. A favourite goes when the script or your
+account is deleted.
+
+Right-click a device in the navigation tree (or press Shift+F10 on it, or
+use the row's menu button) and choose **Run script** to see your favourites
+that can run on that device: the right platform and shell, in the device's
+organization or site, and where your role holds `script.run`. The item is
+not shown for a device you may not run scripts on. Choosing a script starts
+it as the Run dialog would with nothing typed in: the script's own timeout,
+no arguments, and a wait of up to 24 hours if the device is offline. The
+toast then says so, and links to the job. Where the dialog would show you
+something first (a PowerShell 7 script on a device that reported no usable
+PowerShell 7, or a script that installs updates itself) the dialog opens for
+that script and device instead, and nothing runs until you press **Run**.
+
 ## Who sees output and arguments
 
 What a script prints, and the arguments it was given, can hold secrets: a

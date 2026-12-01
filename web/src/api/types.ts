@@ -1238,6 +1238,8 @@ export interface Script {
   updatedAt: string;
   canEdit: boolean;
   canRun: boolean;
+  /** Whether the signed-in person has starred it. */
+  favorite: boolean;
 }
 
 export interface ScriptInput {

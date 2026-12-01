@@ -223,6 +223,7 @@ export function script(id: string, name: string, extra: Partial<Script> = {}): S
     updatedAt: T,
     canEdit: true,
     canRun: true,
+    favorite: false,
     ...extra,
   };
 }
