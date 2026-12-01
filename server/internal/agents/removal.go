@@ -511,12 +511,13 @@ type LeftBehind struct {
 
 // ListLeftBehind returns the removed devices, within the retention period and
 // the caller's reach, whose MeshAgent may remain: those the caller may remove
-// devices from, whose agent has not since confirmed that it uninstalled itself.
+// devices from, whose agent has not since confirmed that it uninstalled itself
+// and that nobody has settled (SettleLeftBehind).
 func (s *Service) ListLeftBehind(ctx context.Context, c access.Caller) ([]LeftBehind, error) {
 	out := []LeftBehind{}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT device_id, name, organization_id, site_id, removed_at FROM retired_devices
-			WHERE mesh_may_remain AND cleaned_at IS NULL AND expires_at > now() ORDER BY removed_at DESC`)
+			WHERE mesh_may_remain AND cleaned_at IS NULL AND mesh_settled_at IS NULL AND expires_at > now() ORDER BY removed_at DESC`)
 		if err != nil {
 			return err
 		}

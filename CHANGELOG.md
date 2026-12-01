@@ -21,6 +21,16 @@ All notable changes to this project are documented here. The format follows
   leaves: its service is gone and the old version is no longer offered. The
   EasyRMM agent on the device must be 1.0.0-rc.9 or later, which it updates
   itself to; until then the repair says so.
+- **The "Remote access may still be installed on removed devices" banner could not
+  be cleared** ([ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md),
+  amended). A removed device whose agent was off stayed listed for 90 days
+  unless that agent came back. Each listed device can now be settled in
+  **Devices**: **Remote access was removed** (you removed it from the computer)
+  or **Dismiss** (you accept that it may stay), for one device or all of them,
+  with who and when recorded and audited. A device also leaves the list at once
+  when the computer is enrolled again with the same MeshAgent. Nothing else
+  clears it by itself: EasyRMM removes the node of a removed Windows device from
+  MeshCentral itself, so a missing node says nothing about the computer.
 
 ## [1.0.0-rc.8] - 2026-12-01
 

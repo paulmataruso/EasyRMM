@@ -145,7 +145,15 @@ the client's. The owner's rule is absolute, so:
    button that copies the script (`web/src/pages/devices/leftBehind.tsx`,
    from `GET /api/v1/removed-devices/left-behind`, for those who may remove
    devices in the device's site). A device leaves the list when its agent
-   later confirms it uninstalled itself, or after the 90-day retention.
+   later confirms it uninstalled itself, or after the 90-day retention. It
+   also leaves when someone settles it in the banner (`POST
+   /api/v1/removed-devices/left-behind/settle`, migration
+   `00120_retired_mesh_settled.sql`): **Remote access was removed** or
+   **Dismiss**, one or all, recorded with who and when and audited as
+   `device.left_behind_settled`; and when a device is enrolled again with the
+   same MeshAgent node (`keepNode`), which the server records itself. A node
+   missing from MeshCentral settles nothing: EasyRMM removes a removed Windows
+   device's node itself, so its absence says nothing about the computer.
 3. **MeshCentral configuration.** EasyRMM's `config.json`
    (`server/internal/meshcentral/config.go`) sets no option about the
    Diagnostic Agent, and MeshCentral has none: the agent is installed only

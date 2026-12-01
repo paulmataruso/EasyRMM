@@ -361,7 +361,7 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 		// confirms or undoes the link.
 		_, err = tx.Exec(ctx, `UPDATE devices SET mesh_node_id = $2, mesh_agent_type = NULL, remote_online = false WHERE id = $1`, d.ID, f.meshNode)
 		if err == nil {
-			err = keepNode(ctx, tx, d, f.meshNode)
+			err = s.keepNode(ctx, tx, d, f.meshNode)
 		}
 		return err == nil, err
 	case err != nil:
@@ -397,7 +397,7 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 		d.ID, f.meshNode, agentType, online, lastSeen); err != nil {
 		return false, err
 	}
-	if err := keepNode(ctx, tx, d, f.meshNode); err != nil {
+	if err := s.keepNode(ctx, tx, d, f.meshNode); err != nil {
 		return false, err
 	}
 	err = s.audit.Write(ctx, tx, audit.Event{
@@ -411,8 +411,12 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 
 // keepNode lets a device linked to a MeshAgent node keep it when the node
 // belonged to a device removed from the same site (ADR-0050): the computer
-// was enrolled again, so its MeshAgent is not to be uninstalled.
-func keepNode(ctx context.Context, tx pgx.Tx, d *Device, node string) error {
+// was enrolled again, so its MeshAgent is not to be uninstalled, and a removed
+// device's left-behind warning for it is settled.
+func (s *Service) keepNode(ctx context.Context, tx pgx.Tx, d *Device, node string) error {
+	if err := s.settleEnrolledAgain(ctx, tx, node, d.SiteID); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `UPDATE retired_devices SET mesh_node_id = NULL WHERE mesh_node_id = $1 AND site_id = $2`, node, d.SiteID)
 	return err
 }
