@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-01
+
 ### Added
 
 - **Favourite scripts, and Run script in a device's menu**
