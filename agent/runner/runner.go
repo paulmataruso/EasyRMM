@@ -95,8 +95,8 @@ type EasyPatch interface {
 type PatchRepairs interface {
 	// Restart restarts the EasyPatch agent's service.
 	Restart(ctx context.Context) error
-	// Repair reinstalls the package of the version installed, keeping the
-	// agent's enrollment. within bounds it.
+	// Repair puts the agent's program and service back with a package the
+	// instruction offers, keeping the agent's enrollment. within bounds it.
 	Repair(ctx, within context.Context, r *agentproto.RepairEasyPatch) error
 }
 

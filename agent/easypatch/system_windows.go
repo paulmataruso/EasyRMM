@@ -53,7 +53,11 @@ func (windowsSystem) Service() string { return WindowsService }
 
 // Reinstall repairs the installed package: msiexec /fa puts back every file
 // that is missing or older and rewrites the registry entries and the
-// service, and takes no SERVERURL or token, so the enrollment stays.
+// service, and takes no SERVERURL or token, so the enrollment stays. It
+// fails (exit code 1605) where Windows Installer does not list this
+// package's product: the product was removed, or an update of it was cut
+// short after the old version was taken out. A repair installs it then
+// (Install without a token, which leaves the identity in ProgramData alone).
 func (windowsSystem) Reinstall(ctx context.Context, _ agentproto.EasyPatchPackage, file string) error {
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -75,6 +79,8 @@ func msiexec(ctx context.Context, sys, log string, args []string) error {
 	case 0, 3010, 1641: // 3010 and 1641: done, a restart completes it
 		_ = os.Remove(log)
 		return nil
+	case 1605:
+		return fmt.Errorf("%w (msiexec exit code 1605)", ErrNotListed)
 	case 1618:
 		return errors.New("another installation is running on this device (msiexec exit code 1618); try again later")
 	case 1603:

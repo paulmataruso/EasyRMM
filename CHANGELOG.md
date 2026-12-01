@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A patching agent that was gone, or left at an earlier version, could not
+  be repaired.** Every repair ended with "The patching engine no longer
+  offers version X of the EasyPatch agent", because the engine hosts its own
+  version's packages only and a repair reinstalled nothing but the version
+  installed. A repair now installs the engine's version where the program is
+  gone or its version is no longer hosted, keeping the agent's enrollment
+  and never putting in an older version
+  ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md),
+  amended; [the guide](docs/operations/remote-access.md)). This is the state
+  a restart of the computer in the middle of the patching agent's own update
+  leaves: its service is gone and the old version is no longer offered. The
+  EasyRMM agent on the device must be 1.0.0-rc.9 or later, which it updates
+  itself to; until then the repair says so.
+
 ## [1.0.0-rc.8] - 2026-12-01
 
 ### Added

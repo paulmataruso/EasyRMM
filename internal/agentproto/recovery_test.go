@@ -1,11 +1,13 @@
 package agentproto
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -128,6 +130,10 @@ func TestRepairInstructionOfTheEasyPatchAgent(t *testing.T) {
 	bad.Packages[0].URL = "http://patch.example.com/x.msi"
 	badCA := offer()
 	badCA.CACert = "not a certificate"
+	named := offer()
+	named.ServerURL = "https://patch.example.com"
+	badServer := offer()
+	badServer.ServerURL = "http://patch.example.com"
 	cases := map[string]struct {
 		p    RepairPayload
 		want error
@@ -140,6 +146,8 @@ func TestRepairInstructionOfTheEasyPatchAgent(t *testing.T) {
 		"a package over http":       {mk(TargetEasyPatchAgent, StepRepair, bad), ErrRepairMalformed},
 		"an unreadable authority":   {mk(TargetEasyPatchAgent, StepRepair, badCA), ErrRepairMalformed},
 		"no packages in the offer":  {mk(TargetEasyPatchAgent, StepRepair, &RepairEasyPatch{}), ErrRepairMalformed},
+		"the engine's address":      {mk(TargetEasyPatchAgent, StepRepair, named), nil},
+		"an engine over http":       {mk(TargetEasyPatchAgent, StepRepair, badServer), ErrRepairMalformed},
 	}
 	for name, c := range cases {
 		s, err := SignRepair(priv, c.p)
@@ -148,6 +156,40 @@ func TestRepairInstructionOfTheEasyPatchAgent(t *testing.T) {
 		}
 		if _, err := VerifyRepair(pub, s, "dev-1", now); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+// An agent built before CapRepairPutBack refuses a field it does not know,
+// so an offer that names no engine must not carry the field at all.
+func TestRepairOfferForAnEarlierAgentHasNoNewField(t *testing.T) {
+	b, err := json.Marshal(RepairEasyPatch{Packages: []EasyPatchPackage{{FileName: "a.msi"}}})
+	if err != nil || strings.Contains(string(b), "serverUrl") {
+		t.Errorf("%s, %v", b, err)
+	}
+	type earlier struct {
+		CACert   string             `json:"caCert,omitempty"`
+		Packages []EasyPatchPackage `json:"packages"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&earlier{}); err != nil {
+		t.Errorf("an earlier agent would refuse it: %v", err)
+	}
+}
+
+func TestNewerVersion(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.13.4", "1.13.1", true}, {"1.13.1", "1.13.4", false}, {"1.13.1", "1.13.1", false}, {"1.10", "1.9.9", true},
+		{"v2", "1.99.99", true}, {"1.9.0.0", "1.9", false}, {"1.9.0.1", "1.9", true}, {"1.9", "1.9.0.1", false},
+		{"", "1.0", false}, {"1.0", "", false}, {"1.14.0-rc.1", "1.13.0", false}, {"1.14.0", "1.13.0-rc.1", false},
+		{"dev", "1.0", false}, {"1..2", "1.0", false}, {"-1.2", "1.0", false},
+	} {
+		if got := NewerVersion(c.a, c.b); got != c.want {
+			t.Errorf("NewerVersion(%q, %q) = %v", c.a, c.b, got)
 		}
 	}
 }

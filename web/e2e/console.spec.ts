@@ -1073,7 +1073,7 @@ test("the one Repair button says what it would do, and refuses what it cannot or
   await page.reload();
   await repair.click();
   await expect(dialog.getByTestId("repair-plan")).toHaveText(
-    "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, reinstall its package of the same version, keeping its enrollment.",
+    "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, put its program and service back, keeping its enrollment.",
   );
   await dialog.getByRole("button", { name: "Repair", exact: true }).click();
   await expect(page.getByText("Repairing the patching agent")).toBeVisible();

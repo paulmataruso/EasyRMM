@@ -23,7 +23,7 @@ export const STEP_NAMES: Record<RepairTarget, Record<RepairStepName, string>> = 
   },
   "easypatch-agent": {
     restart: "Restart the EasyPatch agent",
-    repair: "Reinstall the EasyPatch agent's package of the same version, keeping its enrollment",
+    repair: "Put the EasyPatch agent's program and service back, keeping its enrollment",
   },
   "easyrmm-agent": {
     restart: "Restart the EasyRMM agent",

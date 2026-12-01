@@ -619,7 +619,7 @@ func (e *env) run(ctx context.Context) error {
 		Client:   c,
 		DeviceID: cfg.DeviceID,
 		Store:    e.store,
-		Accepts:  jobs.Accepts(),
+		Accepts:  append(jobs.Accepts(), easypatch.Accepts()...),
 		Facts:    func() agentproto.Facts { return host.Facts(Version) },
 		Log:      e.log,
 		// MeshAgent's files are checked with the keys trusted for jobs.

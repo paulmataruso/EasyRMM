@@ -112,7 +112,7 @@ order:
 | Carried by | Target | Steps |
 |---|---|---|
 | EasyRMM agent | MeshAgent | `restart`; `repair`: stop it, write the program and its settings (`.msh`) again from the server-signed MeshAgent and settings (ADR-0015), keeping its node identity file, start it |
-| EasyRMM agent | EasyPatch agent | `restart`; `repair` in place, keeping its enrollment: on Windows `msiexec /fa` with the same version's package, downloaded and verified as the installer does today; on Linux `apt-get install --reinstall` or `dnf reinstall` of the same version. It never runs the install path, which refuses an enrolled agent (`easypatch.go:220-227`) and would make a new endpoint |
+| EasyRMM agent | EasyPatch agent | `restart`; `repair` in place, keeping its enrollment: on Windows `msiexec /fa` with the same version's package, downloaded and verified as the installer does today; on Linux `apt-get install --reinstall` or `dnf reinstall` of the same version. It never runs the install path, which refuses an enrolled agent (`easypatch.go:220-227`) and would make a new endpoint (amended 2026-12-01: where the program is gone or its version is no longer hosted, the package offered is installed, still without enrolling) |
 | EasyPatch agent | EasyRMM agent | `restart`; `repair` from the recovery copy (below) |
 | EasyPatch agent | MeshAgent | `restart` only. MeshAgent's settings are signed by EasyRMM, so through patching the EasyRMM agent is repaired first and then repairs MeshAgent |
 
@@ -284,6 +284,66 @@ settled:
   and is tried again at each start; a failure is logged.
 * Removal: the recovery copy goes before the service in an uninstall by hand
   and in a removal the server asked for.
+
+**Amended 2026-12-01 (decided in review): the EasyPatch agent's repair
+installs what is gone.** The repair reinstalled the package of the version
+installed and nothing else. Two things made that useless exactly where a
+repair was needed:
+
+* The patching engine hosts its own version's packages only. A device whose
+  EasyPatch agent stopped at an earlier version was told "the patching engine
+  no longer offers version X" by every repair, for good.
+* `msiexec /fa` and `dnf reinstall` put back a package the package manager
+  still lists. They do nothing for one it no longer lists. That is the state
+  an update leaves when the computer restarts in the middle of it: the
+  agent's installer takes the old version out before it puts the new one in
+  (seen on a real device: the update began, the computer restarted four
+  seconds later, and the `EasyPatchAgent` service was gone). Reproduced on a
+  Windows 11 computer on 2026-12-01, with the engine's own update and a
+  forced restart 2.5 seconds into it: the service is gone, Windows Installer
+  no longer lists the product, one program file and the agent's identity
+  remain, and nothing is rolled back at the next start. `msiexec /fa` exits
+  with 1605 there, for the version on disk and for the engine's.
+
+So the repair step now does this, in the agent (`agent/easypatch/repair.go`):
+
+1. The version installed is offered: reinstall it, as before.
+2. A later version is offered and the one installed is not: install it
+   (`msiexec /i`, `apt-get install`, `dnf install`), which updates the agent.
+3. The program is gone: reinstall the package offered, and where that fails
+   (nothing is listed to reinstall), install it. The same where the program
+   is there and the reinstall says the package is not listed
+   (`ErrNotListed`, msiexec's 1605).
+4. An older version than the one installed is never put in. The agent
+   decides that from what it finds, not from what the server believes.
+
+An install here is the installer alone: no token, no `enroll`. The identity
+in the agent's data directory is the one it runs with again, and the engine
+sees the same endpoint. After an installer ran, the agent's status is read:
+`NotEnrolled` (the identity is gone too) ends the step as failed with that
+reason, since a repair makes no enrollment. On the same Windows 11 computer,
+in the state above, `msiexec /i` with `SERVERURL` and no token put the agent
+back: the service ran, the agent checked in as the same endpoint, and it
+closed the update job the restart had cut short. That was the command run by
+hand; the EasyRMM agent's own repair has not run on a real computer in that
+state yet.
+
+The installer on Windows needs the engine's address (`SERVERURL`): it keeps
+it in the registry, and a removal takes that out. The instruction carries it
+(`RepairEasyPatch.serverUrl`). Agents refuse a field they do not know, so it
+is sent only to a build that lists `repair.easypatch.putback` in what it
+accepts (`HeartbeatRequest.Accepts`, kept on the device with the build that
+sent it). To an earlier build the server offers the version installed or
+nothing, and its reason says the EasyRMM agent must update first.
+
+The server offers the version installed where the engine has it, and
+otherwise the latest the engine hosts, where that is later than the device's
+or the device's is not known (`RepairOffer`).
+
+Not built: a repair that enrolls again where the identity is gone (the
+install does that, with a token), and telling the engine that an update job
+it still shows as running was overtaken (the agent completes it at its next
+start, since it then runs the job's version or a later one).
 
 **Amended 2026-11-23 (decided in review), slice R3.** What the code
 settled:

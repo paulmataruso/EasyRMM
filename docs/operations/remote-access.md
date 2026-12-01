@@ -60,17 +60,29 @@ place, keeping its enrollment**, in two steps:
 
 1. **Restart the EasyPatch agent's service** (the `EasyPatchAgent` Windows
    service, the `easypatch-agent` systemd unit).
-2. **Reinstall its package of the same version**, if the EasyPatch agent
-   has not checked in with the patching engine after the restart (the
-   engine's view, read every 5 minutes, so the wait is 7 minutes): the
-   agent downloads the package of the version installed from the engine,
-   checks its size and SHA-256 against the signed instruction, and runs
-   `msiexec /fa` on Windows or `apt-get install --reinstall` or `dnf
-   reinstall` on Linux. It never runs the install that enrolls an agent
-   (which refuses one that is enrolled and would make a new endpoint in
-   the engine). The device must be enrolled already; a repair makes no
-   enrollment. If the engine no longer offers that version, the repair
-   says so and ends: update the EasyPatch agent instead.
+2. **Put its program and service back**, if the EasyPatch agent has not
+   checked in with the patching engine after the restart (the engine's
+   view, read every 5 minutes, so the wait is 7 minutes), or at once where
+   its service is gone. The agent downloads a package from the engine and
+   checks its size and SHA-256 against the signed instruction. Then:
+   * **The version installed is offered**: it is reinstalled over the agent
+     (`msiexec /fa` on Windows, `apt-get install --reinstall` or `dnf
+     reinstall` on Linux).
+   * **The program is gone, or the engine no longer hosts its version**
+     (each release of the engine carries its own version's packages only,
+     so this is every device whose EasyPatch agent stopped before it
+     updated, and one whose update was cut short by a restart of the
+     computer): the engine's version is installed (`msiexec /i` with the
+     engine's address, `apt-get install`, `dnf install`). An older version
+     than the one installed is never put in.
+
+   No enrollment token is sent, and nothing enrolls: the agent runs with
+   the identity it kept on the device, so the engine sees the same
+   endpoint. Where that identity is gone too, the repair ends as failed and
+   says so: install the EasyPatch agent on the device again. An EasyRMM
+   agent older than 1.0.0-rc.9 only reinstalls the version installed; the
+   repair says so where that is not enough, and works once that agent has
+   updated itself.
 
 Nothing is repaired for a device with no EasyPatch agent linked, in an
 organization where patching is off, or being removed. Each request and each
