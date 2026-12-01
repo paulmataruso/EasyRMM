@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The same right-click menu on every section's tree.** **Quick connect**,
+  as the button on a device's row and as an item of its menu, was offered on
+  the Devices section's tree only. It is now on the tree in Alerts, Scripts,
+  Jobs, Patching and Organizations too, so a device's menu (Run script, Move
+  to…, Quick connect) is the same wherever the tree is shown
+  ([ADR-0021](docs/architecture/adr/0021-console-navigation.md), amended).
+
 ## [1.0.0-rc.9] - 2026-12-01
 
 ### Added

@@ -57,6 +57,13 @@ software belongs to a device: technicians look it up on the device page.
   It opens a small panel with the session types the caller may start,
   each in its own window or in the current tab, and says why when the
   device cannot take a session.
+  *Amended 2026-12-01 (the owner: "I want the same exact right click menu
+  accross the entire app"):* the button and the menu's **Quick connect**
+  were on the Devices section's tree only, while the rest of a device's
+  menu (Run script, Move to…) was on every section's. They are now on the
+  tree of every section. The rule for the tree: what a row offers depends
+  on the row and on what the caller may do, never on the section the tree
+  is shown in (`web/src/nav/sameMenu.test.tsx` holds it for all six).
 * **Recent connections.** The dashboard lists the ten devices the signed-in
   user most recently started a remote session on, newest first, each with
   quick connect. The list is read from the audit log
