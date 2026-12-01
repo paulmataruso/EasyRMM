@@ -213,7 +213,7 @@ describe("section navigation", () => {
   it("narrows the script library to the shared library, an organization or a site", async () => {
     const user = userEvent.setup();
     const scripts = [script("sc1", "Disk usage"), script("sc2", "Restart spooler", { level: "site", organizationId: "o1", siteId: "s1" })];
-    const server = installFakeApi({ ...routes(), "GET /scripts": ok({ items: scripts }) });
+    const server = installFakeApi({ ...routes(), "GET /scripts": ok({ items: scripts }), "GET /devices/:id/script-runs": ok({ items: [] }) });
     renderApp("/scripts");
 
     const tree = await screen.findByRole("tree", { name: "Scripts: organizations, sites, groups and devices" });
