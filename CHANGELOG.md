@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] - 2026-12-01
+
 ### Changed
 
 - **The same right-click menu on every section's tree.** **Quick connect**,
