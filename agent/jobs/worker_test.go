@@ -37,16 +37,22 @@ type fakeServer struct {
 	failNext  int // results to fail before accepting
 	resultErr error
 	gotResult chan string
+	// accepted is the list each poll carried.
+	accepted chan []string
 }
 
 func newFakeServer() *fakeServer {
 	return &fakeServer{
 		polls: make(chan *agentproto.PollResponse, 16), proceed: map[string]bool{}, starts: map[string]int{},
-		results: map[string]agentproto.ResultRequest{}, gotResult: make(chan string, 16),
+		results: map[string]agentproto.ResultRequest{}, gotResult: make(chan string, 16), accepted: make(chan []string, 64),
 	}
 }
 
-func (f *fakeServer) Poll(ctx context.Context, _ []string, _ []agentproto.TrustedKey) (*agentproto.PollResponse, error) {
+func (f *fakeServer) Poll(ctx context.Context, accepts []string, _ []agentproto.TrustedKey) (*agentproto.PollResponse, error) {
+	select {
+	case f.accepted <- accepts:
+	default:
+	}
 	select {
 	case p := <-f.polls:
 		return p, nil
@@ -181,6 +187,31 @@ const (
 	run2 = "55555555-5555-4555-8555-555555555552"
 	run3 = "55555555-5555-4555-8555-555555555553"
 )
+
+// The server keeps the list a poll carries as it keeps a heartbeat's, so a
+// poll carries the agent's whole list where the worker was given one, and
+// the jobs' own where it was not.
+func TestWorkerPollsWithTheListItWasGiven(t *testing.T) {
+	for name, tt := range map[string]struct{ given, want []string }{
+		"the agent's list": {[]string{agentproto.CapJobParams, agentproto.CapRepairPutBack}, []string{agentproto.CapJobParams, agentproto.CapRepairPutBack}},
+		"none given":       {nil, Accepts()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+			h := newHarnessLate(t, t.TempDir(), pub, priv, echoExec)
+			h.w.Accepts = tt.given
+			h.start()
+			select {
+			case got := <-h.srv.accepted:
+				if strings.Join(got, " ") != strings.Join(tt.want, " ") {
+					t.Errorf("polled with %v, want %v", got, tt.want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no poll")
+			}
+		})
+	}
+}
 
 func TestWorkerRunsEachJobOnce(t *testing.T) {
 	var mu sync.Mutex

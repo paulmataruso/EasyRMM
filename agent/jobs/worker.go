@@ -38,6 +38,11 @@ type Client interface {
 type Worker struct {
 	Client   Client
 	DeviceID string
+	// Accepts is the list of capabilities each poll carries. The server
+	// keeps a poll's list as it keeps a heartbeat's, so it is the same
+	// list: the jobs' own (Accepts) and what the rest of the agent adds.
+	// Nil is the jobs' own.
+	Accepts []string
 	// Dir holds the journal and the runs' working directories.
 	Dir string
 	Log *slog.Logger
@@ -241,7 +246,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		if w.Report != nil {
 			report = w.Report()
 		}
-		resp, err := w.Client.Poll(ctx, Accepts(), report)
+		accepts := w.Accepts
+		if accepts == nil {
+			accepts = Accepts()
+		}
+		resp, err := w.Client.Poll(ctx, accepts, report)
 		switch {
 		case err == nil:
 			failures = 0

@@ -615,11 +615,14 @@ func (e *env) run(ctx context.Context) error {
 	if len(ks.Report()) > 0 && len(ks.Keys()) == 0 {
 		return errors.New("the pinned job key in the configuration is damaged")
 	}
+	// What this build takes, in every heartbeat and every poll alike: the
+	// server keeps the list either one carries.
+	accepts := append(jobs.Accepts(), easypatch.Accepts()...)
 	r := &runner.Runner{
 		Client:   c,
 		DeviceID: cfg.DeviceID,
 		Store:    e.store,
-		Accepts:  append(jobs.Accepts(), easypatch.Accepts()...),
+		Accepts:  accepts,
 		Facts:    func() agentproto.Facts { return host.Facts(Version) },
 		Log:      e.log,
 		// MeshAgent's files are checked with the keys trusted for jobs.
@@ -688,7 +691,7 @@ func (e *env) run(ctx context.Context) error {
 		}
 		r.Update = up
 	}
-	w := &jobs.Worker{Client: c, DeviceID: cfg.DeviceID, Dir: e.store.JobsDir(), Log: e.log, Finished: r.RefreshInventory,
+	w := &jobs.Worker{Client: c, DeviceID: cfg.DeviceID, Accepts: accepts, Dir: e.store.JobsDir(), Log: e.log, Finished: r.RefreshInventory,
 		Keys: ks.Keys, Dropped: ks.Dropped, Report: ks.Report, Record: il.Record}
 	if ea, ok := r.Escrow.(*escrow.Agent); ok && e.paths.Windows() {
 		// Native actions (ADR-0081): BitLocker's enable runs as agent code, so
