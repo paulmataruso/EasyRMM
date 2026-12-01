@@ -10,6 +10,7 @@ import { useToast } from "../../components/Toast";
 import { buttonClasses, Button, Card, ErrorState, KeyValueList, Mono, PageHeader, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { JobsTable } from "../jobs/JobsPage";
+import { FavoriteStar } from "./FavoriteStar";
 import { CodeView, SelfPatchingWarning } from "./parts";
 import { RunScriptDialog } from "./RunScriptDialog";
 import { fallbackText, formatBytes, formatSeconds, scriptScope, SHELL_NAMES } from "./scriptText";
@@ -46,6 +47,7 @@ export function ScriptDetailPage() {
         subtitle={s.description || `${SHELL_NAMES[s.shell] ?? s.shell} script · ${scriptScope(s)}`}
         actions={
           <>
+            <FavoriteStar script={s} />
             {s.canEdit && (
               <Button variant="danger-ghost" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setDeleting(true)}>
                 Delete

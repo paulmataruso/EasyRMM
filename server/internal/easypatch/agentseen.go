@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,10 +146,20 @@ func (s *Service) PollAgents(ctx context.Context) error {
 	return nil
 }
 
+// putsBack reads whether the build a device runs now has said what it
+// accepts, and whether that lists agentproto.CapRepairPutBack, by the rule
+// a job's capabilities are read with: a list kept from another build says
+// nothing. An agent says it in its second heartbeat after it starts.
+const putsBack = `SELECT agent_accepts IS NOT NULL AND agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version),
+		coalesce(agent_accepts @> ARRAY[$2::text], false) FROM devices WHERE id = $1`
+
 // RepairOffer builds what repairing a device's EasyPatch agent in place
 // needs: the packages of the version the device has, which the patching
-// engine hosts, and the certificate authority to download them with. why
-// says what stops it, "" when nothing does.
+// engine hosts, and the certificate authority to download them with. The
+// engine hosts its own version's packages only, so a device left at an
+// earlier one is offered the engine's, with the engine's address, where its
+// EasyRMM agent can install it (agentproto.CapRepairPutBack). why says what
+// stops it, "" when nothing does.
 func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agentproto.RepairEasyPatch, why string, err error) {
 	r, cl, err := s.operable(ctx)
 	if err != nil {
@@ -159,13 +170,17 @@ func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agent
 		return nil, "", err
 	}
 	var t installTarget
+	var said, capable bool
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) {
-		t, err = loadTarget(ctx, tx, deviceID)
-		return err
+		if t, err = loadTarget(ctx, tx, deviceID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, putsBack, deviceID, agentproto.CapRepairPutBack).Scan(&said, &capable)
 	})
 	if err != nil {
 		return nil, "", err
 	}
+	capable = capable && said
 	switch {
 	case t.optedOut || t.removing:
 		return nil, "The device is leaving patching.", nil
@@ -196,14 +211,19 @@ func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agent
 		}
 		if endpoint != nil {
 			d, err := cl.Endpoint(ctx, *endpoint)
-			if err != nil {
+			switch {
+			case err == nil:
+				version = d.Summary.AgentVersion
+			case !capable:
 				s.noteError(err)
 				return nil, "The patching engine could not say which version of the EasyPatch agent this device has: " + message(epError(err)), nil
+			default:
+				// The agent itself never puts in an older version than it finds.
+				s.noteError(err)
 			}
-			version = d.Summary.AgentVersion
 		}
 	}
-	if version == "" {
+	if version == "" && !capable {
 		return nil, "EasyRMM does not know which version of the EasyPatch agent this device has, so it cannot offer the same one.", nil
 	}
 	server := strings.TrimRight(r.publicURL, "/")
@@ -216,24 +236,59 @@ func (s *Service) RepairOffer(ctx context.Context, deviceID uuid.UUID) (_ *agent
 		return nil, "The patching engine could not list its agent packages: " + message(epError(err)), nil
 	}
 	arch := agentproto.EasyPatchArch(t.arch)
+	// The packages of one version for the device: the one it has, or, for
+	// an agent that installs it, the latest the engine hosts where that is
+	// a later one or the device's is not known.
+	of := func(wanted func(version string) bool) (out []agentproto.EasyPatchPackage) {
+		for _, f := range formats(t.platform) {
+			for _, p := range list {
+				if !strings.EqualFold(p.Format, f) || !strings.EqualFold(p.Architecture, arch) || !wanted(p.Version) {
+					continue
+				}
+				u := p.DownloadURL
+				if !strings.HasPrefix(u, "https://") {
+					u = server + "/" + strings.TrimLeft(u, "/")
+				}
+				out = append(out, agentproto.EasyPatchPackage{FileName: p.FileName, URL: u, Format: f, Arch: arch, Version: p.Version,
+					Size: p.SizeBytes, SHA256: strings.ToLower(p.SHA256)})
+				break
+			}
+		}
+		return out
+	}
 	var out []agentproto.EasyPatchPackage
-	for _, f := range formats(t.platform) {
+	if version != "" {
+		out = of(func(v string) bool { return agentproto.SameVersion(v, version) })
+	}
+	if len(out) == 0 && capable {
+		latest := ""
 		for _, p := range list {
-			if !strings.EqualFold(p.Format, f) || !strings.EqualFold(p.Architecture, arch) || !agentproto.SameVersion(p.Version, version) {
-				continue
+			if strings.EqualFold(p.Architecture, arch) && slices.ContainsFunc(formats(t.platform), func(f string) bool { return strings.EqualFold(p.Format, f) }) &&
+				(latest == "" || agentproto.NewerVersion(p.Version, latest)) {
+				latest = p.Version
 			}
-			u := p.DownloadURL
-			if !strings.HasPrefix(u, "https://") {
-				u = server + "/" + strings.TrimLeft(u, "/")
-			}
-			out = append(out, agentproto.EasyPatchPackage{FileName: p.FileName, URL: u, Format: f, Arch: arch, Version: p.Version,
-				Size: p.SizeBytes, SHA256: strings.ToLower(p.SHA256)})
-			break
+		}
+		if latest != "" && (version == "" || agentproto.NewerVersion(latest, version)) {
+			out = of(func(v string) bool { return agentproto.SameVersion(v, latest) })
 		}
 	}
-	if len(out) == 0 {
-		return nil, fmt.Sprintf("The patching engine no longer offers version %s of the EasyPatch agent for %s %s, so it cannot be repaired in place. Update the EasyPatch agent instead.",
+	switch {
+	case len(out) != 0:
+	case version == "":
+		return nil, fmt.Sprintf("The patching engine offers no EasyPatch agent for %s %s.", platformName(t.platform), arch), nil
+	case !said:
+		return nil, fmt.Sprintf("The patching engine no longer offers version %s of the EasyPatch agent for %s %s, and the EasyRMM agent on this device has not yet said whether it can put a later one in: it has just started or updated. Repair the EasyPatch agent again in a minute.",
+			version, platformName(t.platform), arch), nil
+	case !capable:
+		return nil, fmt.Sprintf("The patching engine no longer offers version %s of the EasyPatch agent for %s %s, and the EasyRMM agent on this device is too old to put a later one in. It updates itself; repair the EasyPatch agent again after that.",
+			version, platformName(t.platform), arch), nil
+	default:
+		return nil, fmt.Sprintf("The patching engine offers neither version %s of the EasyPatch agent for %s %s nor a later one, so it cannot be repaired.",
 			version, platformName(t.platform), arch), nil
 	}
-	return &agentproto.RepairEasyPatch{CACert: caForAgent(r.caCert), Packages: out}, "", nil
+	offer := &agentproto.RepairEasyPatch{CACert: caForAgent(r.caCert), Packages: out}
+	if capable {
+		offer.ServerURL = server
+	}
+	return offer, "", nil
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -197,6 +198,28 @@ func TestJobOutputAPI(t *testing.T) {
 		get(cl.c, "/api/v1/jobs", 200)
 		get(cl.c, "/api/v1/job-runs?deviceId="+hqPC.id, 200)
 		get(cl.c, "/api/v1/job-runs?deviceId="+plantPC.id, 200)
+		// The Scripts page's list of a device's script runs: the runs the
+		// caller may see, output sizes only for those who may read output,
+		// and never what a run printed (the answer is searched below).
+		var runs struct {
+			Items []struct {
+				ID            string `json:"id"`
+				StartedBy     string `json:"startedBy"`
+				CanViewOutput bool   `json:"canViewOutput"`
+			} `json:"items"`
+		}
+		lr := get(cl.c, "/api/v1/devices/"+hqPC.id+"/script-runs", 200)
+		lr.decode(t, &runs)
+		sizes := strings.Contains(string(lr.body), `"stdoutBytes":`)
+		switch {
+		case cl.run != 200:
+			if len(runs.Items) != 0 {
+				t.Errorf("%s: sees another organization's runs: %s", cl.name, lr.body)
+			}
+		case len(runs.Items) != 1 || runs.Items[0].ID != hqRun || runs.Items[0].StartedBy == "" ||
+			runs.Items[0].CanViewOutput != cl.canViewOutput || sizes != cl.canViewOutput:
+			t.Errorf("%s: the device's runs: %s", cl.name, lr.body)
+		}
 		var r struct {
 			CanViewOutput   *bool `json:"canViewOutput"`
 			CanRemoveOutput *bool `json:"canRemoveOutput"`
@@ -326,6 +349,52 @@ func TestJobOutputAPI(t *testing.T) {
 			t.Errorf("%s was not forwarded", action)
 		}
 	}
+
+	// The device's runs a page at a time, newest first: a second run, one
+	// run a page.
+	var again jobView
+	admin.expect(http.StatusCreated, "POST", "/api/v1/jobs", map[string]any{
+		"scriptId": sc.ID, "deviceIds": []string{hqPC.id}, "args": []string{argumentMarker},
+	}, &again)
+	newer := hqPC.runIt(t, "key "+outputMarker+"\n")
+	type runsPage struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		Next string `json:"next"`
+	}
+	var whole runsPage
+	get(admin, "/api/v1/devices/"+hqPC.id+"/script-runs", 200).decode(t, &whole)
+	if len(whole.Items) < 2 || whole.Items[0].ID != newer || whole.Next != "" {
+		t.Fatalf("every run at once: %+v", whole)
+	}
+	var paged []string
+	for cursor, pages := "", 0; ; pages++ {
+		var page runsPage
+		get(admin, "/api/v1/devices/"+hqPC.id+"/script-runs?limit=1&cursor="+cursor, 200).decode(t, &page)
+		if len(page.Items) != 1 || pages > len(whole.Items) {
+			t.Fatalf("page %d: %+v", pages, page)
+		}
+		paged = append(paged, page.Items[0].ID)
+		if cursor = page.Next; cursor == "" {
+			break
+		}
+	}
+	// A page at a time gives the same runs in the same order, each once.
+	if len(paged) != len(whole.Items) || !slices.Contains(paged, hqRun) {
+		t.Errorf("paged %v, at once %+v", paged, whole.Items)
+	}
+	for i, id := range paged {
+		if i < len(whole.Items) && whole.Items[i].ID != id {
+			t.Errorf("run %d a page at a time is %s, at once %s", i, id, whole.Items[i].ID)
+		}
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/devices/not-a-uuid/script-runs", nil), http.StatusNotFound, "")
+	wantStatus(t, admin.do("GET", "/api/v1/devices/"+hqPC.id+"/script-runs?limit=0", nil), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("GET", "/api/v1/devices/"+hqPC.id+"/script-runs?cursor=%21", nil), http.StatusUnprocessableEntity, "validation_failed")
+	// A favorite of a script that is not named by an id.
+	wantStatus(t, admin.do("PUT", "/api/v1/scripts/not-a-uuid/favorite", nil), http.StatusNotFound, "")
+	wantStatus(t, admin.do("DELETE", "/api/v1/scripts/not-a-uuid/favorite", nil), http.StatusNotFound, "")
 
 	for where, text := range map[string]string{
 		"an answer":         strings.Join(others, "\n"),

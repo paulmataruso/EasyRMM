@@ -159,13 +159,13 @@ func TestCaptureOfLargeOutputStaysWithinTheLimit(t *testing.T) {
 		_, _ = c.Write(chunk)
 	}
 	s, cut := c.Text()
-	if !cut || len(s) > agentproto.MaxStreamBytes || !strings.Contains(s, "bytes omitted") {
+	if !cut || len(s) > agentproto.MaxLegacyStreamBytes || !strings.Contains(s, "bytes omitted") {
 		t.Errorf("len %d cut %v", len(s), cut)
 	}
 	// Binary output that grows when repaired is cut to the limit.
 	c = newCapture()
 	_, _ = c.Write([]byte(strings.Repeat("\xff", agentproto.StreamHead)))
-	if s, _ := c.Text(); len(s) > agentproto.MaxStreamBytes || !utf8.ValidString(s) {
+	if s, _ := c.Text(); len(s) > agentproto.MaxLegacyStreamBytes || !utf8.ValidString(s) {
 		t.Errorf("len %d", len(s))
 	}
 }

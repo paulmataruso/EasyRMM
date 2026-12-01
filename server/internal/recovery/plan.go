@@ -176,7 +176,7 @@ func summary(p Plan, f Facts) string {
 		case a.Target == agentproto.TargetMeshAgent:
 			s = append(s, "The EasyRMM agent will restart MeshAgent and, if that does not bring it back, put its program and settings back, keeping its identity")
 		default:
-			s = append(s, "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, reinstall its package of the same version, keeping its enrollment")
+			s = append(s, "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, put its program and service back, keeping its enrollment")
 		}
 	}
 	out := strings.Join(s, ". ") + "."

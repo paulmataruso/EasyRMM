@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -105,18 +106,31 @@ type RepairPayload struct {
 }
 
 // RepairEasyPatch is what repairing the EasyPatch agent in place needs: the
-// packages of the version installed on the device, as the patching engine
-// lists them (size and SHA-256 included, checked as an install checks them),
-// and the certificate authority to download them with. There is no
-// enrollment token: a repair never enrolls.
+// packages for the device, as the patching engine lists them (size and
+// SHA-256 included, checked as an install checks them), and the certificate
+// authority to download them with. There is no enrollment token: a repair
+// never enrolls.
 type RepairEasyPatch struct {
 	// CACert is the PEM certificate of the patching engine's private
 	// certificate authority, empty when its certificate is publicly trusted.
 	CACert string `json:"caCert,omitempty"`
 	// Packages are those for the device's platform and architecture, all of
-	// the version installed.
+	// one version: the one installed, or, to an agent that lists
+	// CapRepairPutBack, the engine's own where it no longer hosts that one
+	// or does not know it.
 	Packages []EasyPatchPackage `json:"packages"`
+	// ServerURL is the patching engine's public https address, which an
+	// installer that puts a missing program back records again. Sent only
+	// to an agent that lists CapRepairPutBack: a build without it refuses
+	// a field it does not know.
+	ServerURL string `json:"serverUrl,omitempty"`
 }
+
+// CapRepairPutBack is what an agent lists (HeartbeatRequest.Accepts) when
+// its repair of the EasyPatch agent reads RepairEasyPatch.ServerURL and
+// installs the package offered where the program is gone or its version is
+// no longer hosted (ADR-0069, amended).
+const CapRepairPutBack = "repair.easypatch.putback"
 
 // SameVersion reports whether two version strings name one version: case
 // and a leading "v" are ignored, and so are trailing ".0" parts, so that
@@ -129,6 +143,47 @@ func normalVersion(v string) string {
 		v = strings.TrimSuffix(v, ".0")
 	}
 	return v
+}
+
+// NewerVersion reports whether a names a later version than b. Both are
+// read as numbers separated by dots, a leading "v" ignored and a missing
+// part zero. A version written any other way is never newer, so that a
+// guess is never taken for an update.
+func NewerVersion(a, b string) bool {
+	x, ok := versionNumbers(a)
+	if !ok {
+		return false
+	}
+	y, ok := versionNumbers(b)
+	if !ok {
+		return false
+	}
+	for i := 0; i < len(x) || i < len(y); i++ {
+		var m, n uint64
+		if i < len(x) {
+			m = x[i]
+		}
+		if i < len(y) {
+			n = y[i]
+		}
+		if m != n {
+			return m > n
+		}
+	}
+	return false
+}
+
+func versionNumbers(v string) ([]uint64, bool) {
+	parts := strings.Split(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v"), ".")
+	out := make([]uint64, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.ParseUint(p, 10, 32)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, n)
+	}
+	return out, true
 }
 
 // SignedRepair is a RepairPayload with the server's signature.
@@ -192,7 +247,8 @@ func VerifyRepair[K KeyArg](key K, s SignedRepair, deviceID string, now time.Tim
 	case (p.EasyPatch != nil) != (p.Target == TargetEasyPatchAgent && p.Step == StepRepair):
 		// Only the EasyPatch agent's repair step carries a package.
 		return p, ErrRepairMalformed
-	case p.EasyPatch != nil && (!validCA(p.EasyPatch.CACert) || !validPackages(p.EasyPatch.Packages)):
+	case p.EasyPatch != nil && (!validCA(p.EasyPatch.CACert) || !validPackages(p.EasyPatch.Packages) ||
+		(p.EasyPatch.ServerURL != "" && !httpsURL(p.EasyPatch.ServerURL))):
 		return p, ErrRepairMalformed
 	case p.DeviceID != deviceID:
 		return p, ErrRepairDevice

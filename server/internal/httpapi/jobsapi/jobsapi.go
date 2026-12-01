@@ -49,12 +49,15 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/scripts", a.createScript)
 	r("GET /api/v1/scripts/{id}", a.getScript)
 	r("PATCH /api/v1/scripts/{id}", a.updateScript)
+	r("PUT /api/v1/scripts/{id}/favorite", a.favoriteScript)
+	r("DELETE /api/v1/scripts/{id}/favorite", a.unfavoriteScript)
 	r("DELETE /api/v1/scripts/{id}", a.deleteScript)
 	r("GET /api/v1/jobs", a.listJobs)
 	r("POST /api/v1/jobs", a.createJob)
 	r("POST /api/v1/jobs/software", a.createSoftwareJob)
 	r("POST /api/v1/jobs/hardening", a.createHardeningJob)
 	r("GET /api/v1/devices/{id}/hardening", a.deviceHardening)
+	r("GET /api/v1/devices/{id}/script-runs", a.deviceScriptRuns)
 	r("GET /api/v1/devices/{id}/hardening/guards", a.hardeningGuards)
 	r("POST /api/v1/devices/{id}/hardening/guard/keep", a.keepHardeningGuard)
 	r("GET /api/v1/hardening/windows/catalog", a.windowsCatalog)
@@ -98,7 +101,7 @@ func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	items, err := a.svc.ListScripts(r.Context(), httpapi.Caller(r), jobs.ScriptQuery{
-		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"),
+		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"), Favorites: q.Get("favorite") == "true",
 	})
 	if err != nil {
 		return err
@@ -143,6 +146,27 @@ func (a *API) updateScript(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sc, err := a.svc.UpdateScript(r.Context(), httpapi.Caller(r), id, in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, sc)
+	return nil
+}
+
+func (a *API) favoriteScript(w http.ResponseWriter, r *http.Request) error {
+	return a.setFavorite(w, r, true)
+}
+
+func (a *API) unfavoriteScript(w http.ResponseWriter, r *http.Request) error {
+	return a.setFavorite(w, r, false)
+}
+
+func (a *API) setFavorite(w http.ResponseWriter, r *http.Request, favorite bool) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	sc, err := a.svc.SetScriptFavorite(r.Context(), httpapi.Caller(r), id, favorite)
 	if err != nil {
 		return err
 	}
@@ -280,6 +304,25 @@ func (a *API) deviceHardening(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, h)
+	return nil
+}
+
+// deviceScriptRuns lists a device's script runs, newest first, a page at a
+// time, for the Scripts page. Output is read run by run, never here.
+func (a *API) deviceScriptRuns(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	limit, err := httpapi.QueryCount(r, "limit", jobs.DefaultDeviceRunsPage, 1, jobs.MaxDeviceRunsPage)
+	if err != nil {
+		return err
+	}
+	page, err := a.svc.ListDeviceScriptRuns(r.Context(), httpapi.Caller(r), id, r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[*jobs.DeviceRun]{Items: page.Items, Next: page.NextCursor})
 	return nil
 }
 

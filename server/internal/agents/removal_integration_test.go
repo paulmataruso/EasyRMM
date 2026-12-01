@@ -5,12 +5,14 @@ package agents
 import (
 	"errors"
 	"net/netip"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -379,5 +381,103 @@ func TestDiscoveredDeviceRemoval(t *testing.T) {
 	}
 	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_node_id IS NULL`, id); n != 1 {
 		t.Error("the enrolled device does not keep its node")
+	}
+}
+
+// A removed device whose MeshAgent may remain stays listed until it is
+// settled: by an operator who may remove devices there, scoped and audited,
+// or by the server when a device is enrolled again with the same node.
+func TestLeftBehindIsSettled(t *testing.T) {
+	f := newUpdates(t, "new build", "v2")
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.org, SiteID: f.hq})
+	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.org, SiteID: f.hq})
+	elsewhere := f.user("other@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.org, SiteID: f.other})
+	left := func(name, node string) uuid.UUID {
+		return f.uuid(`INSERT INTO retired_devices (device_id, organization_id, site_id, name, mesh_node_id, expires_at, platform, mesh_may_remain)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, now() + interval '80 days', 'windows', true) RETURNING device_id`, f.org, f.hq, name, node)
+	}
+	names := func(c access.Caller) []string {
+		items, err := f.svc.ListLeftBehind(f.ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, l := range items {
+			out = append(out, l.Name)
+		}
+		sort.Strings(out)
+		return out
+	}
+	a, b, c := left("pc-a", "node//a"), left("pc-b", "node//b"), left("pc-c", "node//c")
+	if got := names(admin); len(got) != 3 {
+		t.Fatalf("listed %v", got)
+	}
+
+	// Not by someone who may not remove devices there, nor for a bad request; nothing changes.
+	for who, caller := range map[string]access.Caller{"technician": tech, "other site": elsewhere} {
+		if err := f.svc.SettleLeftBehind(f.ctx, caller, []uuid.UUID{a}, SettledRemoved); !errors.Is(err, apperr.ErrNotFound) {
+			t.Errorf("%s settled: %v", who, err)
+		}
+	}
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, []uuid.UUID{a}, "maybe"); err == nil {
+		t.Error("an unknown way was accepted")
+	}
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, nil, SettledRemoved); err == nil {
+		t.Error("no devices was accepted")
+	}
+	// One that is not listed fails the whole request: a, which comes first, is not settled either.
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, []uuid.UUID{a, uuid.New()}, SettledRemoved); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("unknown device: %v", err)
+	}
+	if got := names(admin); len(got) != 3 {
+		t.Fatalf("listed after refusals %v", got)
+	}
+
+	// The operator settles one as removed and one as dismissed; who, when and how are kept and audited.
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, []uuid.UUID{a}, SettledRemoved); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, []uuid.UUID{b}, SettledDismissed); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(admin); len(got) != 1 || got[0] != "pc-c" {
+		t.Errorf("listed after settling %v", got)
+	}
+	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_settled_how = 'removed' AND mesh_settled_by = $2
+			AND mesh_settled_label = $3 AND mesh_settled_at IS NOT NULL`, a, admin.Actor.ID, admin.Actor.Label); n != 1 {
+		t.Errorf("settling recorded %d times", n)
+	}
+	// Again is a no-op, not audited twice.
+	if err := f.svc.SettleLeftBehind(f.ctx, admin, []uuid.UUID{a}, SettledDismissed); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'device.left_behind_settled' AND device_id = $1 AND details->>'how' = 'removed'`, a); n != 1 {
+		t.Errorf("audited %d times", n)
+	}
+
+	// The server settles by itself only when a device holds the node again.
+	hex := nodeHex()
+	node, err := agentproto.MeshNodeKey(hex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := left("pc-back", node)
+	other := left("pc-unrelated", "node//unrelated")
+	if got := names(admin); len(got) != 3 {
+		t.Fatalf("listed %v", got)
+	}
+	d, _ := f.enroll(f.hq, "pc-back")
+	f.beat(d, "pc-back", hex)
+	if got := names(admin); len(got) != 2 || got[0] != "pc-c" || got[1] != "pc-unrelated" {
+		t.Errorf("listed after the device came back %v", got)
+	}
+	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_settled_how = 'enrolled_again'`, back); n != 1 {
+		t.Error("enrolling again not recorded")
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'device.left_behind_settled' AND device_id = $1 AND details->>'how' = 'enrolled_again'`, back); n != 1 {
+		t.Error("enrolling again not audited")
+	}
+	if n := f.count(`SELECT count(*) FROM retired_devices WHERE device_id = ANY ($1) AND mesh_settled_at IS NULL`, []uuid.UUID{c, other}); n != 2 {
+		t.Error("an unrelated device was settled")
 	}
 }

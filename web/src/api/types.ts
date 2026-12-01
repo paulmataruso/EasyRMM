@@ -1238,6 +1238,8 @@ export interface Script {
   updatedAt: string;
   canEdit: boolean;
   canRun: boolean;
+  /** Whether the signed-in person has starred it. */
+  favorite: boolean;
 }
 
 export interface ScriptInput {
@@ -1354,6 +1356,11 @@ export interface JobRun {
   stderrBytes?: number;
   outputRemovedAt?: string | null;
   canCancel: boolean;
+}
+
+/** One script run on a device (GET /devices/{id}/script-runs): the run, and who started its job. Output sizes only with canViewOutput. */
+export interface DeviceScriptRun extends JobRun {
+  startedBy: string;
 }
 
 /** The program a run started (agentproto.Interpreter). cmd and the Linux shells report the path only. */

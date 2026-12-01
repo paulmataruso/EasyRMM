@@ -153,10 +153,19 @@ func TestRepairOfferIsTheInstalledVersion(t *testing.T) {
 	if err != nil || why != "" || len(offer.Packages) != 1 || offer.Packages[0].Version != "1.8.2" {
 		t.Errorf("older version: %+v, %q, %v", offer, why, err)
 	}
-	// A version the engine no longer has cannot be repaired in place.
+	// A version the engine no longer has cannot be repaired by an EasyRMM
+	// agent that only reinstalls, and the offer says the agent is why.
+	f.exec(`UPDATE devices SET agent_version = 'v9.9.9', agent_sha256 = NULL, agent_accepts = $2, agent_accepts_build = 'v9.9.9' WHERE id = $1`,
+		f.win, []string{agentproto.CapJobParams})
 	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.2.3", Status: "Active"})
-	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "no longer offers version 1.2.3") {
+	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "no longer offers version 1.2.3") ||
+		!strings.Contains(why, "too old") {
 		t.Errorf("a version the engine dropped: %+v, %q", offer, why)
+	}
+	// Such an offer names no engine: an earlier agent refuses the field.
+	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.8.2", Status: "Active"})
+	if offer, _, _ := f.svc.RepairOffer(f.ctx, f.win); offer == nil || offer.ServerURL != "" {
+		t.Errorf("an offer to an earlier agent: %+v", offer)
 	}
 	// Unknown version, architecture and platform.
 	f.report(f.mac, "", nil)
@@ -173,6 +182,60 @@ func TestRepairOfferIsTheInstalledVersion(t *testing.T) {
 	f.exec(`INSERT INTO easypatch_opt_outs (device_id) VALUES ($1)`, f.lin)
 	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.lin); offer != nil || !strings.Contains(why, "leaving") {
 		t.Errorf("a device that is leaving: %+v, %q", offer, why)
+	}
+}
+
+// The engine hosts its own version's packages only. A device whose EasyRMM
+// agent installs a later version (CapRepairPutBack) is offered the engine's
+// latest where its own is gone from the engine or not known, with the
+// engine's address, and never an older one.
+func TestRepairOfferToAnAgentThatPutsALaterVersionIn(t *testing.T) {
+	f := newInstall(t)
+	lists := func(id uuid.UUID, build string) {
+		f.exec(`UPDATE devices SET agent_version = 'v9.9.9', agent_sha256 = NULL, agent_accepts = $2, agent_accepts_build = $3 WHERE id = $1`,
+			id, []string{agentproto.CapJobParams, agentproto.CapRepairPutBack}, build)
+	}
+	lists(f.win, "v9.9.9")
+	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.2.3", Status: "Active"})
+	offer, why, err := f.svc.RepairOffer(f.ctx, f.win)
+	if err != nil || why != "" || offer == nil || len(offer.Packages) != 1 || offer.Packages[0].Version != eptest.EngineVersion ||
+		offer.ServerURL != "https://patch.example.com" {
+		t.Fatalf("offer %+v, %q, %v", offer, why, err)
+	}
+	// It is what the agent accepts in a repair instruction.
+	p := agentproto.RepairPayload{V: agentproto.RepairPayloadVersion, ID: "x", DeviceID: f.win.String(), Target: agentproto.TargetEasyPatchAgent,
+		Step: agentproto.StepRepair, ExpiresAt: time.Now().Add(time.Minute), EasyPatch: offer}
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	s, err := agentproto.SignRepair(priv, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agentproto.VerifyRepair(pub, s, f.win.String(), time.Now()); err != nil {
+		t.Errorf("the agent would refuse the offer: %v", err)
+	}
+	// The version installed is still the one offered where the engine has
+	// it.
+	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.8.2", Status: "Active"})
+	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer == nil || offer.Packages[0].Version != "1.8.2" || offer.ServerURL == "" {
+		t.Errorf("the version installed: %+v, %q", offer, why)
+	}
+	// Never an older one: a device ahead of the engine is offered nothing.
+	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "99.0.0", Status: "Active"})
+	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "neither version 99.0.0") {
+		t.Errorf("a device ahead of the engine: %+v, %q", offer, why)
+	}
+	// A device whose version nobody knows gets the engine's.
+	lists(f.noInv, "v9.9.9")
+	offer, why, err = f.svc.RepairOffer(f.ctx, f.noInv)
+	if err != nil || why != "" || offer == nil || len(offer.Packages) != 2 || offer.Packages[0].Version != eptest.EngineVersion || offer.ServerURL == "" {
+		t.Errorf("no version known: %+v, %q, %v", offer, why, err)
+	}
+	// A list kept from another build of the agent says nothing: the agent
+	// has just started or updated, and is not called too old.
+	lists(f.win, "v9.9.8")
+	f.report(f.win, "", &agentproto.EasyPatchAgent{Version: "1.2.3", Status: "Active"})
+	if offer, why, _ := f.svc.RepairOffer(f.ctx, f.win); offer != nil || !strings.Contains(why, "has not yet said") || strings.Contains(why, "too old") {
+		t.Errorf("a list from another build: %+v, %q", offer, why)
 	}
 }
 

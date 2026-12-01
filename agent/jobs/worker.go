@@ -38,6 +38,11 @@ type Client interface {
 type Worker struct {
 	Client   Client
 	DeviceID string
+	// Accepts is the list of capabilities each poll carries. The server
+	// keeps a poll's list as it keeps a heartbeat's, so it is the same
+	// list: the jobs' own (Accepts) and what the rest of the agent adds.
+	// Nil is the jobs' own.
+	Accepts []string
 	// Dir holds the journal and the runs' working directories.
 	Dir string
 	Log *slog.Logger
@@ -241,7 +246,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		if w.Report != nil {
 			report = w.Report()
 		}
-		resp, err := w.Client.Poll(ctx, Accepts(), report)
+		accepts := w.Accepts
+		if accepts == nil {
+			accepts = Accepts()
+		}
+		resp, err := w.Client.Poll(ctx, accepts, report)
 		switch {
 		case err == nil:
 			failures = 0
@@ -415,7 +424,13 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 	live := &liveTail{}
 	streamCtx, stopStream := context.WithCancel(ctx)
 	go w.stream(streamCtx, rec.RunID, live)
-	res := w.Execute(withLive(ctx, live), p, w.workRoot())
+	runCtx := withLive(ctx, live)
+	// Only a server that reads a longer result gets one (ADR-0064, "Full
+	// output"); the level is the last heartbeat answer's.
+	if c, ok := w.Client.(interface{ Level() int }); ok && c.Level() >= agentproto.ProtocolFullOutput {
+		runCtx = withFullOutput(runCtx)
+	}
+	res := w.Execute(runCtx, p, w.workRoot())
 	stopStream()
 	w.Log.Info("job finished", "run_id", rec.RunID, "status", res.Status)
 	w.finish(ctx, rec, res)

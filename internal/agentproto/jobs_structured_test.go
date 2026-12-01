@@ -112,7 +112,7 @@ func TestStructuredPayloadChecks(t *testing.T) {
 	if got := CapBuiltin("registry", 1); got != "builtin.registry.v1" {
 		t.Error(got)
 	}
-	if MaxResultBody != 8<<20 || MaxAnswerBytes != 6<<20 || MaxSignedJob != 2<<20 {
+	if MaxResultBody != 16<<20 || MaxAnswerBytes != 6<<20 || MaxSignedJob != 2<<20 {
 		t.Error("the bounds are the ADR's")
 	}
 }

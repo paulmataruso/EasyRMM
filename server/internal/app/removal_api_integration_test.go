@@ -182,6 +182,7 @@ func TestDeviceRemovalAPI(t *testing.T) {
 	}
 	var left struct {
 		Items []struct {
+			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"items"`
 	}
@@ -192,6 +193,19 @@ func TestDeviceRemovalAPI(t *testing.T) {
 	tech.expect(http.StatusOK, "GET", "/api/v1/removed-devices/left-behind", nil, &left)
 	if len(left.Items) != 0 {
 		t.Errorf("left behind for a technician: %+v", left.Items)
+	}
+	// Settling is for those who may remove devices there, and takes the device off the list.
+	settle := map[string]any{"deviceIds": []string{"00000000-0000-0000-0000-000000000000"}, "how": "removed"}
+	tech.expect(http.StatusNotFound, "POST", "/api/v1/removed-devices/left-behind/settle", settle, nil)
+	admin.expect(http.StatusNotFound, "POST", "/api/v1/removed-devices/left-behind/settle", settle, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/removed-devices/left-behind", nil, &left)
+	settle["deviceIds"] = []string{left.Items[0].ID}
+	tech.expect(http.StatusNotFound, "POST", "/api/v1/removed-devices/left-behind/settle", settle, nil)
+	settle["how"] = "dismissed"
+	admin.expect(http.StatusNoContent, "POST", "/api/v1/removed-devices/left-behind/settle", settle, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/removed-devices/left-behind", nil, &left)
+	if len(left.Items) != 0 {
+		t.Errorf("left behind after settling: %+v", left.Items)
 	}
 
 	// The audit trail.

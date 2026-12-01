@@ -5,6 +5,8 @@ package removalapi
 import (
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -29,6 +31,24 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/devices/{id}/removal", a.cancel)
 	r("DELETE /api/v1/devices/{id}", a.force)
 	r("GET /api/v1/removed-devices/left-behind", a.leftBehind)
+	r("POST /api/v1/removed-devices/left-behind/settle", a.settleLeftBehind)
+}
+
+// settleLeftBehind records that the listed removed devices are settled:
+// their remote access was removed, or the warning is dismissed (ADR-0071).
+func (a *API) settleLeftBehind(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		DeviceIDs []uuid.UUID `json:"deviceIds"`
+		How       string      `json:"how"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.agents.SettleLeftBehind(r.Context(), httpapi.Caller(r), in.DeviceIDs, in.How); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // leftBehind lists removed Windows devices whose MeshAgent may remain

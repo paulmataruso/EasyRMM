@@ -6,6 +6,61 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-01
+
+### Added
+
+- **Favourite scripts, and Run script in a device's menu**
+  ([guide](docs/operations/scripts-and-jobs.md#favourite-scripts-and-run-script)).
+  A star beside each script, in the library and on the script's page, adds it
+  to your own favourites. Right-click a device in the navigation tree, or press
+  Shift+F10 on it, and **Run script** lists your favourites that can run there;
+  choosing one starts it at once, with a toast that links to the job. Where the
+  Run dialog would show you something first (a PowerShell 7 script on a device
+  without it, a script that installs updates itself) the dialog opens instead.
+  An offline device queues the job, as the dialog does. The item is hidden for
+  devices you may not run scripts on. New `PUT` and `DELETE`
+  `/api/v1/scripts/{id}/favorite`, a `favorite` flag on each script and
+  `?favorite=true` on the list (migration 00118).
+- **The full output of a script run, on the Scripts page.** A script run
+  now keeps up to 3 MiB of each of standard output and standard error
+  (it kept 256 KiB), cut in the middle with a line saying how many bytes
+  were left out. Choose a device on the Scripts page (Library, site, then
+  Device) to see its script runs, newest first, with who started each,
+  when, its status, exit code and duration. Open a run to read its
+  output, live while it runs, with copy and download. Output is read
+  only when a run is opened, by those who may read job output, and each
+  read is recorded as before. A device with an older agent keeps 256 KiB
+  until it updates
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md),
+  amended).
+
+### Fixed
+
+- **A patching agent that was gone, or left at an earlier version, could not
+  be repaired.** Every repair ended with "The patching engine no longer
+  offers version X of the EasyPatch agent", because the engine hosts its own
+  version's packages only and a repair reinstalled nothing but the version
+  installed. A repair now installs the engine's version where the program is
+  gone or its version is no longer hosted, keeping the agent's enrollment
+  and never putting in an older version
+  ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md),
+  amended; [the guide](docs/operations/remote-access.md)). This is the state
+  a restart of the computer in the middle of the patching agent's own update
+  leaves: its service is gone and the old version is no longer offered. The
+  EasyRMM agent on the device must be 1.0.0-rc.9 or later, which it updates
+  itself to; until then the repair says so.
+- **The "Remote access may still be installed on removed devices" banner could not
+  be cleared** ([ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md),
+  amended). A removed device whose agent was off stayed listed for 90 days
+  unless that agent came back. Each listed device can now be settled in
+  **Devices**: **Remote access was removed** (you removed it from the computer)
+  or **Dismiss** (you accept that it may stay), for one device or all of them,
+  with who and when recorded and audited. A device also leaves the list at once
+  when the computer is enrolled again with the same MeshAgent. Nothing else
+  clears it by itself: EasyRMM removes the node of a removed Windows device from
+  MeshCentral itself, so a missing node says nothing about the computer.
+
 ## [1.0.0-rc.8] - 2026-12-01
 
 ### Added

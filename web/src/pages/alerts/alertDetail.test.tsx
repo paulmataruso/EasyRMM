@@ -253,7 +253,7 @@ describe("the Repair failed alert (ADR-0069)", () => {
     const repairs = section(dialog, "Repairs tried");
     expect(within(repairs).getByText(/Automatic · easypatch-agent · it did not come back/)).toBeInTheDocument();
     expect(within(repairs).queryByText(/meshagent/)).not.toBeInTheDocument();
-    expect(within(repairs).getByText(/Reinstall the EasyPatch agent's package of the same version/)).toBeInTheDocument();
+    expect(within(repairs).getByText(/Put the EasyPatch agent's program and service back/)).toBeInTheDocument();
     expect(within(dialog).getByText(/EasyRMM tried to repair this device's EasyPatch agent by itself/)).toBeInTheDocument();
     expect(within(dialog).getByText("An automatic repair ended with the agent still broken")).toBeInTheDocument();
   });

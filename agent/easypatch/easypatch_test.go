@@ -51,13 +51,14 @@ type fakeSystem struct {
 	installErr error
 	enrollErr  error
 	installed  []string // file name and its contents
-	enrolled   string   // the token
+	with       *agentproto.EasyPatchInstallPayload
+	enrolled   string // the token
 	release    chan struct{}
 }
 
 func (f *fakeSystem) Formats() ([]string, error) { return f.formats, f.formatsErr }
 
-func (f *fakeSystem) Install(ctx context.Context, _ *agentproto.EasyPatchInstallPayload, pkg agentproto.EasyPatchPackage, file string) error {
+func (f *fakeSystem) Install(ctx context.Context, p *agentproto.EasyPatchInstallPayload, pkg agentproto.EasyPatchPackage, file string) error {
 	if f.release != nil {
 		<-f.release
 	}
@@ -67,7 +68,7 @@ func (f *fakeSystem) Install(ctx context.Context, _ *agentproto.EasyPatchInstall
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.installed = append(f.installed, pkg.FileName, string(b))
+	f.installed, f.with = append(f.installed, pkg.FileName, string(b)), p
 	return f.installErr
 }
 
