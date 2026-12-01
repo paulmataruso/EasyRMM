@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 )
 
 // SetScriptFavorite adds a script to the caller's favorites, or removes it.
@@ -14,6 +15,10 @@ import (
 // A favorite is a personal preference, not an administrative act, so it is
 // not written to the audit log.
 func (s *Service) SetScriptFavorite(ctx context.Context, c access.Caller, id uuid.UUID, favorite bool) (*Script, error) {
+	// A favorite belongs to a person; internal work has none.
+	if c.Principal == nil {
+		return nil, apperr.Forbidden()
+	}
 	var sc *Script
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var err error
