@@ -3,6 +3,7 @@
 package keystoreapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -47,6 +48,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/keystore/bundles/{version}", a.bundle)
 	r("POST /api/v1/keystore/start-over", a.startOver)
 	r("POST /api/v1/keystore/versions", a.newVersion)
+	r("GET /api/v1/keystore/recovery-file", a.recoveryFile)
+	r("POST /api/v1/keystore/restore", a.restore)
 }
 
 // rotateKey makes a new escrow key for the organization and has the keystore
@@ -336,6 +339,42 @@ func (a *API) bundle(w http.ResponseWriter, r *http.Request) error {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b) //nolint:gosec // the keystore's own bundle file, sent as a download
+	return nil
+}
+
+// recoveryFile sends everything a restore needs but the recovery code. The
+// console adds the code in the browser and saves the one file.
+func (a *API) recoveryFile(w http.ResponseWriter, r *http.Request) error {
+	b, err := a.svc.RecoveryFile(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b) //nolint:gosec // the keystore's own JSON document
+	return nil
+}
+
+// restore gives the keystore its keys back from a recovery file and the code.
+func (a *API) restore(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		Mode       string          `json:"mode"`
+		Passphrase string          `json:"passphrase"`
+		Code       string          `json:"code"`
+		File       json.RawMessage `json:"file"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	out, err := a.svc.Restore(r.Context(), httpapi.Caller(r), b.Mode, []byte(b.Passphrase), []byte(b.Code), []byte(b.File))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

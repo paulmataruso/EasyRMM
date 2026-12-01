@@ -1,7 +1,9 @@
 package keystore
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"strings"
@@ -32,6 +34,11 @@ const (
 	ActionBundle          = "keystore.bundle_download"
 	ActionStartOver       = "keystore.start_over"
 	ActionNewVersion      = "keystore.new_version"
+	// ActionRecoveryFile: the recovery file was taken (the keystore's part of
+	// it, which has no code). ActionRestore: the keystore was given its keys
+	// back from a recovery file and the code.
+	ActionRecoveryFile = "keystore.recovery_file_download"
+	ActionRestore      = "keystore.restore"
 )
 
 // MinPassphrase is the shortest passphrase the keystore accepts (the
@@ -40,6 +47,10 @@ const MinPassphrase = 16
 
 // maxSecret bounds a passphrase or a recovery code the console sends.
 const maxSecret = 1024
+
+// maxRecoveryFile bounds a recovery file a restore is given: it has to fit
+// one request to the keystore (MaxMessage) once it is encoded.
+const maxRecoveryFile = 32 << 10
 
 // SetUpResult is the answer to setting the keystore up: the recovery code,
 // which the console shows once and nothing stores.
@@ -89,6 +100,7 @@ func setupError(err error, field string) error {
 func (s *Service) console(ctx context.Context, c access.Caller, action, field string, req Request) (*Response, error) {
 	defer clear(req.Passphrase)
 	defer clear(req.Code)
+	defer clear(req.File)
 	if c.Principal == nil || !c.CanGlobal(rbac.PermSettingsManage) {
 		return nil, apperr.Forbidden()
 	}
@@ -136,22 +148,31 @@ func (s *Service) console(ctx context.Context, c access.Caller, action, field st
 	return r, nil
 }
 
+// checkProtection says whether the protection the console named, and its
+// passphrase, can be sent to the keystore, which checks them again.
+func checkProtection(mode string, passphrase []byte) error {
+	switch mode {
+	case ModePassphrase:
+		if utf8.RuneCount(passphrase) < MinPassphrase || len(passphrase) > maxSecret {
+			return apperr.Invalid("passphrase", "The passphrase must be at least 16 characters.")
+		}
+	case ModeTPM, ModeFile:
+		if len(passphrase) != 0 {
+			return apperr.Invalid("passphrase", "Only the passphrase protection takes a passphrase.")
+		}
+	default:
+		return apperr.Invalid("mode", "Choose how the keystore's key is protected.")
+	}
+	return nil
+}
+
 // SetUp makes the keystore with the protection the operator chose:
 // "tpm", "passphrase" or "file". The answer carries the recovery code. The
 // keystore wraps nothing until VerifyRecovery proves the code and the bundle.
 func (s *Service) SetUp(ctx context.Context, c access.Caller, mode string, passphrase []byte) (*SetUpResult, error) {
 	defer clear(passphrase)
-	switch mode {
-	case ModePassphrase:
-		if utf8.RuneCount(passphrase) < MinPassphrase || len(passphrase) > maxSecret {
-			return nil, apperr.Invalid("passphrase", "The passphrase must be at least 16 characters.")
-		}
-	case ModeTPM, ModeFile:
-		if len(passphrase) != 0 {
-			return nil, apperr.Invalid("passphrase", "Only the passphrase protection takes a passphrase.")
-		}
-	default:
-		return nil, apperr.Invalid("mode", "Choose how the keystore's key is protected.")
+	if err := checkProtection(mode, passphrase); err != nil {
+		return nil, err
 	}
 	r, err := s.console(ctx, c, ActionSetUp, "passphrase", Request{Op: OpWebInit, Mode: mode, Passphrase: passphrase})
 	if err != nil {
@@ -214,6 +235,52 @@ func (s *Service) RecoveryBundle(ctx context.Context, c access.Caller, version i
 		return nil, err
 	}
 	return r.Bundle, nil
+}
+
+// RecoveryFile returns everything a restore needs but the recovery code: the
+// recovery salt and every KEK version's bundle. The console adds the code in
+// the browser for the operator who keeps one file; the server never has both.
+func (s *Service) RecoveryFile(ctx context.Context, c access.Caller) ([]byte, error) {
+	r, err := s.console(ctx, c, ActionRecoveryFile, "", Request{Op: OpWebRecoveryFile})
+	if err != nil {
+		return nil, err
+	}
+	return r.File, nil
+}
+
+// Restore gives a keystore its keys back from the recovery file and the code,
+// protected as mode says: one that was never set up here (a new server), or
+// one that is set up and cannot open (a lost passphrase, a TPM whose policy
+// changed), for which file may be empty while the keystore has its bundles.
+// The keystore refuses when it is open.
+func (s *Service) Restore(ctx context.Context, c access.Caller, mode string, passphrase, code, file []byte) (PlatformStatus, error) {
+	defer clear(passphrase)
+	defer clear(code)
+	defer clear(file) // it may carry the code
+	if err := checkProtection(mode, passphrase); err != nil {
+		return PlatformStatus{}, err
+	}
+	if len(bytes.TrimSpace(code)) == 0 || len(code) > maxSecret {
+		return PlatformStatus{}, apperr.Invalid("code", "Enter the recovery code.")
+	}
+	if doc := bytes.TrimSpace(file); len(doc) == 0 || string(doc) == "null" {
+		file = nil
+	}
+	if len(file) > maxRecoveryFile {
+		return PlatformStatus{}, apperr.Invalid("file", "That file is too large to be a keystore recovery file.")
+	}
+	if len(file) > 0 {
+		var head struct {
+			Format string `json:"format"`
+		}
+		if err := json.Unmarshal(file, &head); err != nil || (head.Format != RecoveryFileFormat && head.Format != BundleFormat) {
+			return PlatformStatus{}, apperr.Invalid("file", "That is not a keystore recovery file.")
+		}
+	}
+	if _, err := s.console(ctx, c, ActionRestore, "", Request{Op: OpWebRestore, Mode: mode, Passphrase: passphrase, Code: code, File: file}); err != nil {
+		return PlatformStatus{}, err
+	}
+	return s.Platform(ctx, c)
 }
 
 // StartOver makes a keystore whose recovery was never proved uninitialised

@@ -122,6 +122,7 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 	defer func() {
 		zero(req.Passphrase)
 		zero(req.Code)
+		zero(req.File) // a recovery file may carry its code
 	}()
 	// An answer may take long: Argon2id at init and unseal.
 	_ = c.SetWriteDeadline(time.Now().Add(2 * time.Minute))
@@ -248,7 +249,8 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Result: result}
-	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm:
+	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm,
+		keystore.OpWebRecoveryFile, keystore.OpWebRestore:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
 		}
@@ -280,6 +282,12 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Version: v}
+	case keystore.OpRestore:
+		if err := s.KS.Restore(req.Mode, req.Passphrase, req.Code, req.File); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
 	case keystore.OpNewVersion:
 		v, bf, err := s.KS.NewVersion()
 		if err != nil {
@@ -319,6 +327,18 @@ func (s *Server) console(req *keystore.Request) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Version: v}
+	case keystore.OpWebRecoveryFile:
+		b, err := s.KS.RecoveryFile()
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, File: b}
+	case keystore.OpWebRestore:
+		if err := s.KS.RestoreFromConsole(req.Mode, req.Passphrase, req.Code, req.File); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
 	case keystore.OpWebBundle:
 		b, err := s.KS.Bundle(req.Version)
 		if err != nil {

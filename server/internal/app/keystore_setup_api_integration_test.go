@@ -5,6 +5,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,6 +95,8 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		{"POST", "/api/v1/keystore/unseal", map[string]string{"passphrase": pass}},
 		{"POST", "/api/v1/keystore/verify-recovery", map[string]any{"version": 1, "code": "0000"}},
 		{"POST", "/api/v1/keystore/confirm-recovery", map[string]any{"version": 1}},
+		{"GET", "/api/v1/keystore/recovery-file", nil},
+		{"POST", "/api/v1/keystore/restore", map[string]any{"mode": "file", "code": "0000"}},
 		{"GET", "/api/v1/keystore/bundles/1", nil},
 		{"POST", "/api/v1/keystore/start-over", nil},
 		{"POST", "/api/v1/keystore/versions", nil},
@@ -156,6 +159,22 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	}
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/start-over", nil), http.StatusConflict, "keystore_refused")
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/unseal", map[string]string{"passphrase": pass}), http.StatusConflict, "keystore_refused")
+	// The recovery file: every version's bundle and the salt, never the code,
+	// never cached. An open keystore is not restored over, and what is sent
+	// as a recovery file has to be one.
+	rf := admin.do("GET", "/api/v1/keystore/recovery-file", nil)
+	var doc struct {
+		Format       string            `json:"format"`
+		RecoverySalt string            `json:"recoverySalt"`
+		Bundles      []json.RawMessage `json:"bundles"`
+	}
+	rf.decode(t, &doc)
+	if rf.status != http.StatusOK || doc.Format != "easyrmm-keystore-recovery-file-v1" || doc.RecoverySalt == "" || len(doc.Bundles) != 1 ||
+		bytes.Contains(rf.body, []byte(made.RecoveryCode)) || rf.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("recovery file: %d %s", rf.status, rf.body)
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/restore", map[string]any{"mode": "file", "code": made.RecoveryCode, "file": json.RawMessage(rf.body)}), http.StatusConflict, "keystore_refused")
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/restore", map[string]any{"mode": "file", "code": made.RecoveryCode, "file": map[string]string{"format": "a-photo"}}), http.StatusUnprocessableEntity, "validation_failed")
 	admin.expect(http.StatusCreated, "POST", "/api/v1/keystore/versions", nil, nil)
 	if st := status(); len(st.Versions) != 2 || st.Primary != 1 {
 		t.Fatalf("after a new version: %+v", st)
@@ -177,7 +196,8 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		"keystore.set_up=failure", "keystore.set_up=success", "keystore.start_over=success", "keystore.set_up=success",
 		"keystore.recovery_confirm=failure", "keystore.bundle_download=success", "keystore.recovery_confirm=success",
 		"keystore.recovery_verify=failure", "keystore.recovery_verify=success",
-		"keystore.start_over=failure", "keystore.unseal=failure", "keystore.new_version=success",
+		"keystore.start_over=failure", "keystore.unseal=failure", "keystore.recovery_file_download=success", "keystore.restore=failure",
+		"keystore.new_version=success",
 	}, " ")
 	if actions != want {
 		t.Errorf("audit:\n got %s\nwant %s", actions, want)

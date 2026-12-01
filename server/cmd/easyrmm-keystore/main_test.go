@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -106,6 +107,80 @@ func TestHostCommands(t *testing.T) {
 		if _, _, err := hostCmd(t, p+"\n", "unseal"); err == nil || !strings.Contains(err.Error(), "already unsealed") {
 			t.Errorf("unseal of an open keystore with %q: %v", p, err)
 		}
+	}
+}
+
+// TestHostRestore: a keystore is given back on another host from one recovery
+// bundle and the code typed at the prompt, or from a recovery file that
+// carries its code; a keystore that is open is never restored over, and one
+// that was never set up needs the file.
+func TestHostRestore(t *testing.T) {
+	startKeystore(t)
+	const pass = "a passphrase of sufficient length"
+	out, _, err := hostCmd(t, pass+"\n"+pass+"\nAAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA\n", "init", "--mode", "passphrase")
+	code := regexp.MustCompile(`(?m)^\s+([0-9A-Z]{4}(?:-[0-9A-Z]{4}){7})$`).FindStringSubmatch(out)
+	if err == nil || code == nil {
+		t.Fatalf("init: %q %v", out, err)
+	}
+	bundle := regexp.MustCompile(`--bundle (\S+)`).FindStringSubmatch(err.Error())
+	if bundle == nil {
+		t.Fatalf("no bundle path: %v", err)
+	}
+	if _, _, err := hostCmd(t, code[1]+"\n", "verify-recovery", "--bundle", bundle[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := hostCmd(t, code[1]+"\n"+pass+"\n"+pass+"\n", "restore"); err == nil || !strings.Contains(err.Error(), "is open") {
+		t.Errorf("restore over an open keystore: %v", err)
+	}
+
+	// Another host: a keystore that was never set up.
+	startKeystore(t)
+	const newPass = "another passphrase, long enough"
+	if _, _, err := hostCmd(t, code[1]+"\n"+newPass+"\n"+newPass+"\n", "restore"); err == nil || !strings.Contains(err.Error(), "--file is needed") {
+		t.Errorf("restore without the file: %v", err)
+	}
+	if _, _, err := hostCmd(t, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA\n"+newPass+"\n"+newPass+"\n", "restore", "--file", bundle[1]); err == nil {
+		t.Error("restore with a wrong code")
+	}
+	if _, _, err := hostCmd(t, code[1]+"\n"+newPass+"\nsomething else entirely\n", "restore", "--file", bundle[1]); err == nil || !strings.Contains(err.Error(), "differ") {
+		t.Errorf("restore with two different passphrases: %v", err)
+	}
+	if out, _, _ := hostCmd(t, "", "status"); !strings.Contains(out, "state: uninitialised") {
+		t.Fatalf("a refused restore set the keystore up: %s", out)
+	}
+	out, _, err = hostCmd(t, code[1]+"\n"+newPass+"\n"+newPass+"\n", "restore", "--file", bundle[1])
+	if err != nil || !strings.Contains(out, "Restored: the keystore is unsealed, protected by passphrase, with 1 key version(s).") {
+		t.Fatalf("restore from one bundle: %q %v", out, err)
+	}
+	if out, _, _ := hostCmd(t, "", "status"); !strings.Contains(out, "state: unsealed") || !strings.Contains(out, "recovery verified: true") {
+		t.Fatalf("status after the restore: %s", out)
+	}
+
+	// A third host, from a recovery file that carries its code: none is asked.
+	raw, err := os.ReadFile(bundle[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b struct {
+		RecoverySalt []byte `json:"recoverySalt"`
+	}
+	if err := json.Unmarshal(raw, &b); err != nil || len(b.RecoverySalt) == 0 {
+		t.Fatalf("the bundle carries no salt: %v", err)
+	}
+	file, err := json.Marshal(map[string]any{
+		"format": "easyrmm-keystore-recovery-file-v1", "recoveryCode": code[1], "recoverySalt": b.RecoverySalt,
+		"bundles": []json.RawMessage{raw}, "notice": "kept offline", "madeAt": "2026-11-30T23:00:00Z", "server": "rmm.example.test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := startKeystore(t)
+	path := filepath.Join(dir, "recovery.json")
+	if err := os.WriteFile(path, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := hostCmd(t, newPass+"\n"+newPass+"\n", "restore", "--file", path); err != nil || !strings.Contains(out, "Restored:") {
+		t.Fatalf("restore from a recovery file: %q %v", out, err)
 	}
 }
 

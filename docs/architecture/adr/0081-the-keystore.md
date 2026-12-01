@@ -996,6 +996,51 @@ and it proved that the operator holds the code they think they hold.
   browser for the operator who wants one thing to keep, is possible and not
   built.
 
+Amended 2026-11-30, the same day again (the owner's decision: "Yes I want
+single file recovery"): **the recovery file, bundles that carry the salt, and
+restore.**
+
+* **A defect this found.** A KEK version comes back from three things: its
+  bundle, the recovery code, and the installation's recovery salt, which the
+  code is stretched with (Argon2id). The salt was in the keystore's state file
+  and nowhere else. A bundle and the code could therefore not restore a
+  keystore on another host, which is what section 4 keeps them for. Every
+  bundle now carries the salt (`recoverySalt`; it is no secret), and a bundle
+  written before gets it when it is downloaded. Bundles downloaded with
+  1.0.0-rc.6 or rc.7 restore only on the keystore that still has its state.
+* **The recovery file** (`easyrmm-keystore-recovery-file-v1`): the salt and
+  every version's bundle in one document, and, when the console's operator
+  wants one thing to keep, the code. The keystore writes it without the code
+  (`web_recovery_file`), which counts as every bundle's download; the console
+  adds the code in the browser. So the keystore's own bundles on the server
+  stay useless without the code, as section 4 means them to be, and the server
+  process does not hold the code and the bundles together. The file is plain:
+  a password on it would make two things to keep again, which is what the
+  operator chose against. Made later, the console asks for the code and has
+  the keystore check it (`web_verify_recovery`) before it makes a file.
+* **Restore** (`web_restore`, and `restore` on the admin socket with the host
+  command `easyrmm-keystore restore`), section 4's missing command. It never
+  runs over an open keystore.
+  - *A keystore that was never set up* (a new host): the file's versions are
+    opened with the code, sealed under the protection chosen now, and in use
+    (`proof: code`: the code opened them). The bundles are written back, so
+    the keystore gives the same recovery file again.
+  - *A keystore that is set up and cannot open* (a lost passphrase, a TPM
+    whose policy changed): the code must derive this keystore's recovery key,
+    its own bundles serve (a file supplies any that are gone), every version
+    it has must open and match its check value, and each keeps its record. A
+    lost passphrase had no way back before this: a finished keystore cannot
+    be started over.
+  - Wrong codes from the console count as wrong passphrases do. A failure on
+    a keystore that was never set up leaves nothing behind.
+* **Not built**: marking every device's escrow to be rechecked after a restore
+  (section 4), restoring part of a keystore's versions on a host that still
+  has the others, and changing the protection of a keystore that is open.
+* **Tests**: the keystore restores on another state directory and opens what
+  the lost one wrapped; the server's service reads an escrowed recovery key,
+  loses its keystore, restores it from the recovery file and reads the key
+  again (`TestKeystoreRestoredFromItsRecoveryFile`).
+
 ## References
 
 ADR-0007, 0009, 0023, 0037, 0047, 0052, 0053, 0054, 0055 (step-up), 0057, 0066,
