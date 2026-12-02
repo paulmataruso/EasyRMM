@@ -45,6 +45,8 @@ func (s *service) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 	done := make(chan error, 1)
 	go func() { done <- s.e.run(ctx) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	// Beside the work, not before it: registering takes a second or two.
+	go s.e.keepStarted(ctx)
 	for {
 		select {
 		case err := <-done:

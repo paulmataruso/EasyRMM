@@ -473,6 +473,108 @@ func TestUpdateTakesEffectAtOnce(t *testing.T) {
 	}
 }
 
+// TestTheWatchdogStartsAStoppedService: Windows does not try again when the
+// start of a service times out, so the agent keeps a scheduled task that
+// starts its service when it is stopped (host.WatchdogTask, ADR-0084). The
+// agent is installed and heartbeats; its service is stopped, which is how a
+// start that timed out leaves it, with nothing of the service manager's to
+// start it again; the task, run as the scheduler runs it, starts it, and the
+// agent heartbeats as the same device. Uninstalling removes the task with
+// the service.
+//
+// EASYRMM_TEST_AGENT_AFTER names the build; CI builds it.
+func TestTheWatchdogStartsAStoppedService(t *testing.T) {
+	p := machineTest(t)
+	exe := os.Getenv("EASYRMM_TEST_AGENT_AFTER")
+	if exe == "" {
+		t.Fatal("set EASYRMM_TEST_AGENT_AFTER to the build")
+	}
+	services := host.WindowsServices{}
+	if st := services.State(t.Context(), host.AgentWindowsService); st != "not installed" {
+		t.Fatalf("the %s service is %s: the test needs a computer without the agent", host.AgentWindowsService, st)
+	}
+	version := buildVersion(t, exe)
+	build, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFleet(t, build, version)
+	task := host.WatchdogTask(host.AgentWindowsService)
+	registered := func() bool { return exec.Command("schtasks.exe", "/Query", "/TN", task).Run() == nil }
+	uninstalled := false
+	t.Cleanup(func() {
+		if uninstalled {
+			return
+		}
+		if out, err := exec.Command(p.Binary(), "uninstall").CombinedOutput(); err != nil {
+			t.Logf("uninstall: %v\n%s", err, out)
+			_ = services.Remove(context.Background(), host.AgentWindowsService)
+		}
+	})
+	if registered() {
+		t.Fatalf("the task %q is there before the agent is installed", task)
+	}
+	cmd := exec.Command(exe, "install", "--server", f.URL)
+	cmd.Env = append(os.Environ(), "EASYRMM_TOKEN=ert_good")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	eventually(t, 3*time.Minute, "the agent heartbeats", func() bool { return f.heartbeats("dev-1", version) > 0 })
+
+	// The install registers the task: the system's sc.exe, as SYSTEM.
+	if !registered() {
+		t.Fatalf("the install did not register the task %q", task)
+	}
+	out, err := exec.Command("schtasks.exe", "/Query", "/TN", task, "/V", "/FO", "LIST").CombinedOutput()
+	if err != nil {
+		t.Fatalf("reading the task: %v\n%s", err, out)
+	}
+	if got := strings.ToLower(string(out)); !strings.Contains(got, `\system32\sc.exe start `+strings.ToLower(host.AgentWindowsService)) || !strings.Contains(got, "system") {
+		t.Errorf("the task does not run sc.exe start %s as SYSTEM:\n%s", host.AgentWindowsService, out)
+	}
+
+	// Stopped, as a start that timed out leaves the service: a clean stop
+	// is no failure, so the service manager starts nothing.
+	if err := services.Stop(t.Context(), host.AgentWindowsService); err != nil {
+		t.Fatal(err)
+	}
+	seen := f.heartbeats("dev-1", version)
+	if out, err := exec.Command("schtasks.exe", "/Run", "/TN", task).CombinedOutput(); err != nil {
+		t.Fatalf("running the task: %v\n%s", err, out)
+	}
+	eventually(t, time.Minute, "the task starts the service", func() bool {
+		return services.State(t.Context(), host.AgentWindowsService) == "running"
+	})
+	eventually(t, 3*time.Minute, "the agent heartbeats again", func() bool { return f.heartbeats("dev-1", version) > seen })
+	f.mu.Lock()
+	devices := len(f.keys)
+	f.mu.Unlock()
+	if devices != 1 {
+		t.Errorf("%d devices enrolled, want 1", devices)
+	}
+
+	// A task deleted by hand comes back when the service starts.
+	if out, err := exec.Command("schtasks.exe", "/Delete", "/F", "/TN", task).CombinedOutput(); err != nil {
+		t.Fatalf("deleting the task: %v\n%s", err, out)
+	}
+	if err := services.Restart(t.Context(), host.AgentWindowsService); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Minute, "the service registers the task again when it starts", registered)
+
+	// Uninstalling removes the task with the service.
+	if out, err := exec.Command(p.Binary(), "uninstall").CombinedOutput(); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	uninstalled = true
+	if registered() {
+		t.Errorf("the task %q is still there after the agent was uninstalled", task)
+	}
+	if st := services.State(t.Context(), host.AgentWindowsService); st != "not installed" {
+		t.Errorf("the service is %s after the uninstall", st)
+	}
+}
+
 // TestRepairInstallOnWindows: an installed, enrolled agent loses its
 // program and its service. Its recovery copy, run as the EasyPatch agent
 // runs it, puts the program back, registers the EasyRMMAgent service and

@@ -443,6 +443,7 @@ func (e *env) putProgram(ctx context.Context, keep bool) error {
 	if err := e.sd.Install(ctx, svc); err != nil {
 		return err
 	}
+	e.keepStarted(ctx)
 	// A new build over an installed one: the running service still runs the
 	// old one.
 	if changed && statErr == nil {
@@ -451,6 +452,24 @@ func (e *env) putProgram(ctx context.Context, keep bool) error {
 		}
 	}
 	return nil
+}
+
+// keepStarted registers what starts the agent's service again after a start
+// of it did not complete: a scheduled task on Windows (host.WatchdogTask),
+// nothing where the service manager tries again by itself. It is registered
+// at install, at a repair and at each start of the service, so that an agent
+// that was updated has it and one whose task was deleted gets it back. The
+// agent runs without it, so a failure is logged and nothing more.
+func (e *env) keepStarted(ctx context.Context) {
+	k, ok := e.sd.(interface {
+		KeepStarted(ctx context.Context, s host.Service) error
+	})
+	if !ok {
+		return
+	}
+	if err := k.KeepStarted(ctx, e.paths.AgentService()); err != nil {
+		e.log.Warn("the task that starts the agent's service when it is stopped could not be registered", "error", err)
+	}
 }
 
 // repairInstall puts this agent back in place on an enrolled machine: its

@@ -275,6 +275,7 @@ On Windows:
 | `%ProgramData%\EasyRMM\Agent\` | Its state: `agent.json`, `device.key`, `status.json` and `jobs\`, as on Linux. The folder is readable only by SYSTEM and Administrators. The agent checks it before reading it: a folder or file that another account made or may change, or a link, is moved aside as `<name>.untrusted-<time>` and never read; another access list that lets no other account change anything is set back, with a warning in the log |
 | `%ProgramData%\EasyRMM\Agent\logs\agent.log` | The agent's log (10 MiB, then `agent.log.1`) |
 | `%ProgramFiles%\EasyRMM\MeshAgent\` | MeshAgent, run by the **EasyRMM MeshAgent** service (`EasyRMMMeshAgent`), separate from any other MeshCentral's agent on the computer |
+| Scheduled task `EasyRMM start EasyRMMAgent` | Starts the EasyRMM Agent service when it is stopped: every 5 minutes and 3 minutes after the computer starts, as SYSTEM, by running Windows' own `sc.exe start EasyRMMAgent`. Windows restarts a service that fails, but does not try again when a start times out, which happens on a computer that is stalled at that moment ([ADR-0084](../architecture/adr/0084-agent-self-recovery.md)). **To keep the agent stopped, disable the service**; one that is only stopped is started again |
 
 On Linux:
 
@@ -297,7 +298,20 @@ On Windows, in PowerShell as administrator:
 & "$env:ProgramFiles\EasyRMM\Agent\easyrmm-agent.exe" status
 Get-Service EasyRMMAgent, EasyRMMMeshAgent
 Get-Content "$env:ProgramData\EasyRMM\Agent\logs\agent.log" -Tail 50
+schtasks /Query /TN "EasyRMM start EasyRMMAgent" /V /FO LIST
 ```
+
+If the agent was down for minutes after an update or a restart of the
+computer, look in the System event log (the device's **Event logs** tab, or
+Event Viewer) for *Service Control Manager* events 7009 and 7000 naming the
+EasyRMM Agent service: "A timeout was reached (30000 milliseconds) while
+waiting for the EasyRMM Agent service to connect." Windows gave the start
+up because the computer was too busy to run a new program within 30
+seconds, often with the same events for Windows' own services beside it.
+The scheduled task above starts the service once the computer answers
+again. A computer where this keeps happening is worth looking at for what
+stalls it: an antivirus examining new programs, a failing disk, too little
+memory.
 
 On Linux:
 
@@ -384,7 +398,9 @@ An agent that is told to update:
 3. keeps the running build as `easyrmm-agent.old` (`.exe.old` on Windows),
    puts the new one in its place and restarts into it. On Windows the
    service stops with an error and Windows starts it again 10 seconds later;
-   the System event log records the stop.
+   the System event log records the stop. If that start does not complete,
+   the scheduled task `EasyRMM start EasyRMMAgent` starts the service within
+   5 minutes (see [What is installed](#what-is-installed)).
 
 The new build is confirmed when it reaches the server. If it crashes three
 times, or cannot reach the server for 10 minutes, the agent puts the
@@ -477,7 +493,8 @@ On Linux:
 sudo easyrmm-agent uninstall
 ```
 
-This stops and removes both services, MeshAgent and the agent's state. The
+This stops and removes both services, the scheduled task that starts the
+agent's service, MeshAgent and the agent's state. The
 device stays listed in the console as offline; its history is kept. To enroll
 the computer again, install it with a new token. To take the device out of
 the console too, remove it there instead.
