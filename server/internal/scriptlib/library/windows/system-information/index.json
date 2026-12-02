@@ -1,0 +1,12 @@
+[
+  {
+    "key": "win.system.summary",
+    "file": "system-summary.ps1",
+    "name": "System summary",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows what this computer is: its name and domain, make, model and serial number, Windows edition and build, uptime, processor, memory, disks and who is signed in."
+  }
+]

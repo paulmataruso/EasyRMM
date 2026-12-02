@@ -1,0 +1,5 @@
+[
+  {"key": "win.disk.space-check", "file": "disk-and-storage/disk-space-check.ps1", "expect": [0], "timeoutSeconds": 120, "run": "always"},
+  {"key": "win.disk.space-check", "file": "disk-and-storage/disk-space-check.ps1", "args": ["-ThresholdPercent", "99"], "expect": [1], "timeoutSeconds": 120, "run": "always", "note": "No disk is 99% free, so the check must fail."},
+  {"key": "win.disk.space-check", "file": "disk-and-storage/disk-space-check.ps1", "args": ["1"], "expect": [0], "timeoutSeconds": 120, "run": "always", "note": "The threshold given by position."}
+]

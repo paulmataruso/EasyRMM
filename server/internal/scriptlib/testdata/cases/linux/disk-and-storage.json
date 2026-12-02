@@ -1,0 +1,5 @@
+[
+  {"key": "linux.disk.space-check", "file": "disk-and-storage/disk-space-check.sh", "expect": [0], "timeoutSeconds": 120, "run": "always"},
+  {"key": "linux.disk.space-check", "file": "disk-and-storage/disk-space-check.sh", "args": ["--threshold-percent", "99"], "expect": [1], "timeoutSeconds": 120, "run": "always", "note": "No file system is 99% free."},
+  {"key": "linux.disk.space-check", "file": "disk-and-storage/disk-space-check.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 120, "run": "always"}
+]

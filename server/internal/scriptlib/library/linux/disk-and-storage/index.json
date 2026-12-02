@@ -1,0 +1,21 @@
+[
+  {
+    "key": "linux.disk.space-check",
+    "file": "disk-space-check.sh",
+    "name": "Disk space check",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the size and free space of every mounted file system, leaving out temporary and image file systems.",
+    "failsWhen": "a file system has less free space than the threshold",
+    "arguments": [
+      {
+        "name": "ThresholdPercent",
+        "value": "a number from 1 to 99",
+        "default": "10",
+        "description": "The least free space, in percent of the file system, that is still fine."
+      }
+    ]
+  }
+]

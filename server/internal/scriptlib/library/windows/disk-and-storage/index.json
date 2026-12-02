@@ -1,0 +1,21 @@
+[
+  {
+    "key": "win.disk.space-check",
+    "file": "disk-space-check.ps1",
+    "name": "Disk space check",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the size and free space of every fixed disk volume.",
+    "failsWhen": "a volume has less free space than the threshold",
+    "arguments": [
+      {
+        "name": "ThresholdPercent",
+        "value": "a number from 1 to 99",
+        "default": "10",
+        "description": "The least free space, in percent of the volume, that is still fine."
+      }
+    ]
+  }
+]

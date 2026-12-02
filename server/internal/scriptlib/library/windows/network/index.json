@@ -1,0 +1,21 @@
+[
+  {
+    "key": "win.network.flush-dns-cache",
+    "file": "flush-dns-cache.ps1",
+    "name": "Flush the DNS cache",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Empties the computer's DNS cache, so that names are looked up again. Useful after a DNS record changed and the computer still goes to the old address.",
+    "changes": "the DNS client's cache is emptied; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ]
+  }
+]

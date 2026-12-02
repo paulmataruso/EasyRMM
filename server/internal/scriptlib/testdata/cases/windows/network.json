@@ -1,0 +1,4 @@
+[
+  {"key": "win.network.flush-dns-cache", "file": "network/flush-dns-cache.ps1", "args": ["-WhatIf"], "expect": [0], "timeoutSeconds": 60, "run": "dry"},
+  {"key": "win.network.flush-dns-cache", "file": "network/flush-dns-cache.ps1", "expect": [0], "timeoutSeconds": 60, "run": "always"}
+]
