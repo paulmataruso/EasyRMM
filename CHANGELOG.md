@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] - 2026-12-02
+
 ### Fixed
 
 - **A Windows agent could stay down for half an hour after an update.** On a
