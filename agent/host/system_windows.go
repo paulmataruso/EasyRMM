@@ -1113,6 +1113,17 @@ func (WindowsServices) Stop(ctx context.Context, name string) error {
 
 // Remove stops and deletes a service.
 func (WindowsServices) Remove(ctx context.Context, name string) error {
+	// First what would start the service again while it is being removed,
+	// or after. A task that stays is tried again at the next removal, and
+	// starts nothing once the service is gone.
+	taskErr := stopKeeping(ctx, name)
+	if err := removeService(ctx, name); err != nil {
+		return err
+	}
+	return taskErr
+}
+
+func removeService(ctx context.Context, name string) error {
 	m, err := connect()
 	if err != nil {
 		return err

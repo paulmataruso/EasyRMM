@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Windows agent could stay down for half an hour after an update.** On a
+  computer that is stalled at the moment Windows starts the agent's service
+  again (seen on one where Windows' own services could not start either, for
+  a quarter of an hour), the new process does not answer within the 30
+  seconds Windows allows. Windows then gives the start up and never tries
+  again, so the agent was down until the server's repair reached it through
+  the EasyPatch agent, 35 minutes later. A scheduled task, `EasyRMM start
+  EasyRMMAgent`, now starts the service whenever it is found stopped: every
+  5 minutes and 3 minutes after the computer starts, as SYSTEM, running
+  Windows' own `sc.exe`. It is registered at install, at a repair and each
+  time the service starts, and removed with the agent. To keep the agent
+  stopped on purpose, disable its service
+  ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md), amended;
+  [what is installed](docs/deployment/agents.md#what-is-installed)). The
+  update *to* this release is still restarted without the task.
+
 ## [1.0.0-rc.11] - 2026-12-02
 
 1.0.0-rc.10 was tagged on 2026-12-01 and never published: its release build

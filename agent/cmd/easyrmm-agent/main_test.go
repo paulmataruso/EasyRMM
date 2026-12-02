@@ -260,6 +260,15 @@ func linuxOnly(t *testing.T) {
 type services struct {
 	installed []host.Service
 	removed   []string
+	// kept are the services a start watchdog was registered for, and
+	// keepErr what registering answers.
+	kept    []host.Service
+	keepErr error
+}
+
+func (s *services) KeepStarted(_ context.Context, svc host.Service) error {
+	s.kept = append(s.kept, svc)
+	return s.keepErr
 }
 
 func (s *services) Install(_ context.Context, svc host.Service) error {
@@ -273,6 +282,27 @@ func (s *services) Remove(_ context.Context, name string) error {
 	return nil
 }
 func (s *services) State(context.Context, string) string { return "running" }
+
+// The agent runs without its start watchdog: an install goes through where
+// the task cannot be registered, and the log says so.
+func TestInstallWithoutTheStartWatchdog(t *testing.T) {
+	var beats atomic.Int32
+	srv := fakeServer(t, &beats)
+	h := newHarness(t)
+	var logged bytes.Buffer
+	h.e.log = slog.New(slog.NewTextHandler(&logged, nil))
+	svcs := &services{keepErr: errors.New("the Task Scheduler service is not available")}
+	h.e.paths.OS, h.e.sd = "windows", svcs
+	if err := h.run("install", "--server", srv.URL, "--token", "ert_good"); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if len(svcs.installed) != 1 || len(svcs.kept) != 1 {
+		t.Errorf("installed %d services, tried the watchdog %d times", len(svcs.installed), len(svcs.kept))
+	}
+	if !strings.Contains(logged.String(), "could not be registered") || !strings.Contains(logged.String(), "Task Scheduler service is not available") {
+		t.Errorf("the log does not say the task is missing: %s", logged.String())
+	}
+}
 
 // TestWindowsLayout installs, inspects and removes an agent laid out as on
 // Windows, with a stand-in for the service manager.
@@ -299,6 +329,11 @@ func TestWindowsLayout(t *testing.T) {
 	}
 	if len(svcs.installed) != 1 || svcs.installed[0].Name != host.AgentWindowsService || !strings.Contains(h.out.String(), "running as the EasyRMMAgent service") {
 		t.Errorf("installed %+v, output %q", svcs.installed, h.out)
+	}
+	// What starts the service again when a start of it timed out is
+	// registered with it (ADR-0084).
+	if len(svcs.kept) != 1 || svcs.kept[0].Name != host.AgentWindowsService || svcs.kept[0].Binary != h.e.paths.Binary() {
+		t.Errorf("start watchdog registered for %+v", svcs.kept)
 	}
 	if err := h.run("status"); err != nil || !strings.Contains(h.out.String(), "Service:    running") ||
 		!strings.Contains(h.out.String(), "Log:        "+filepath.Join(h.e.paths.State(), "logs", "agent.log")) {

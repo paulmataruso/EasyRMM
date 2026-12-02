@@ -97,3 +97,92 @@ recovery copy, up to twice per computer.
 the real SCM in CI. The earlier update test starts from a build that
 predates this ADR, with `ServiceRestart` as every failure action, which is
 why it did not see this.
+
+## Amended 2026-12-02: a scheduled task starts the service when a start did not complete
+
+**What was seen.** One Windows 10 computer in the field did not get its
+agent back after an update. With 1.0.0-rc.9 and again with 1.0.0-rc.11 the
+service was down for 36 and 35 minutes, until the server's repair reached it
+through the EasyPatch agent (ADR-0069). Every other computer was back in
+about ten seconds. Its System event log, read through the console:
+
+| Time (UTC) | Event | What it says |
+|---|---|---|
+| 02:15:21 | 7024 | The EasyRMM Agent service terminated with a service-specific error (the update's exit, as designed) |
+| 02:15:21 | 7031 | "It has done this 7 time(s). The following corrective action will be taken in 10000 milliseconds: Restart the service." |
+| 02:20:11 | 7009, 7000 | "A timeout was reached (30000 milliseconds) while waiting for the EasyRMM Agent service to connect." The service failed to start |
+| 02:25 to 02:31 | 7009, 7000 | The same for Windows' own Diagnostic System Host, Group Policy Client, Windows Installer and AppX Deployment services |
+
+So Windows did restart the service, as a plain restart. The new process did
+not reach the service manager within the 30 seconds Windows allows, because
+the whole computer was stalled for a quarter of an hour: its own services
+could not start either, and the EasyPatch agent's update, which runs at the
+same moment after a server upgrade, failed there with msiexec 1601 ("the
+Windows Installer service could not be accessed"). A third-party antivirus
+is active on that computer; the log shows the stall, not its cause. The two
+earlier updates took 3 minutes there and succeeded.
+
+**Why nothing started it again.** Failure actions are for a service that
+fails while it runs. A start that does not complete is not such a failure:
+Windows logs 7000 and leaves the service stopped. Nothing in this ADR, and
+nothing in Windows, tries again.
+
+Two things this showed about what was written above:
+
+- The failure count is not set back when the agent sets its failure actions
+  again. It is set back after 24 hours without a failure, so with updates
+  closer together than that it keeps growing (7 here), and from the third
+  failure on the action is the plain restart, not the recovery command.
+- Making the first action a plain restart, which was considered before the
+  log was read, would have changed nothing: it already was one.
+
+**Decision.** A scheduled task, `EasyRMM start EasyRMMAgent`, starts the
+service when it finds it stopped (`agent/host/watchdog.go`):
+
+- It runs `%SystemRoot%\System32\sc.exe start EasyRMMAgent` as SYSTEM every
+  5 minutes, and 3 minutes after the computer starts (a slow start-up is the
+  other time an automatic start times out). It runs on battery too, and
+  never twice at once.
+- It runs nothing of the agent's, so it works whatever state the agent's
+  files are in, and there is nothing in it to replace or to trick.
+- Starting a service that runs changes nothing: `sc.exe` ends with 1056.
+- A service that is **disabled** is not started. That is how to keep the
+  agent stopped on purpose; a service that is only stopped is started again
+  within 5 minutes.
+- It is registered by `install` and `repair-install`, and by the service
+  each time it starts, so that an agent that was updated to this build has
+  it and one whose task was deleted gets it back. Not being able to register
+  it is logged and stops nothing.
+- It is removed with the service, before it, by every path that removes the
+  service (`uninstall`, a removal the server asked for, a failed install
+  that is undone).
+
+Considered and not done:
+
+- *Running the new build once before the restart*, so that an antivirus has
+  seen it. The update already does (`version`, ADR-0027), and on this
+  computer that run took under two seconds, moments before the start that
+  timed out.
+- *A second service that watches the first*, or a launcher service that
+  never changes. More to install, protect and update than a task that runs
+  a program of Windows' own.
+- *Raising Windows' limit* (`ServicesPipeTimeout`). It is the computer's
+  setting for every service, not the agent's to change.
+- *Not updating both agents at the same moment.* It would make the stall
+  less likely on a slow computer. Not done here; the retry is needed either
+  way.
+
+**What it does not do.** The task does not shorten the stall: on the
+computer above the service would have been back when the stall ended, at
+about 20 minutes, not after 35. And the update *to* the first build with
+the task is still restarted without it, since the task is registered by the
+new build when it starts.
+
+**Tests.** `TestTheWatchdogStartsAStoppedService` runs in CI under the real
+service manager and scheduler: the installed agent has the task, the task
+starts the stopped service and the agent heartbeats as the same device, a
+task deleted by hand comes back at the service's next start, and uninstall
+removes it. The task's definition was also tried by hand on a Windows 11
+computer: it started a stopped service on demand and by its own schedule,
+160 seconds after the service was stopped. It has not run on the computer
+that showed the fault.
