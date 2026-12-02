@@ -44,7 +44,9 @@ var refusedWindows = []refusal{
 	{regexp.MustCompile(`(?i)\bnet(?:1)?(?:\.exe)?\s+user\s+\S+\s+\S+\s+/add\b|\bNew-LocalUser\b|\bSet-LocalUser\b[^\n]*-Password\b`), "it sets an account's password, which a script's arguments and output are no place for"},
 	{regexp.MustCompile(`(?i)key\s*=\s*clear`), "it reads saved Wi-Fi passwords"},
 	{regexp.MustCompile(`(?i)\bRecoveryPassword\b|manage-bde(?:\.exe)?\s[^\n]*-protectors\s+-get\b`), "it reads BitLocker recovery passwords, which EasyRMM keeps in its keystore"},
-	{regexp.MustCompile(`(?i)\bsekurlsa\b|\blsass\b|\bcmdkey(?:\.exe)?\s+/list\b|\bvaultcmd\b`), "it reads stored credentials"},
+	// Reading the credential store, not naming its process: a script that
+	// ends processes names lsass to refuse it.
+	{regexp.MustCompile(`(?i)\bsekurlsa\b|\bmimikatz\b|\bMiniDumpWriteDump\b|\bcomsvcs(?:\.dll)?\b[^\n]*\bMiniDump\b|\bprocdump(?:64)?(?:\.exe)?\b[^\n]*\blsass\b|\blsass\b[^\n]*\.dmp\b|\bcmdkey(?:\.exe)?\s+/list\b|\bvaultcmd\b`), "it reads stored credentials"},
 	// Disks.
 	{regexp.MustCompile(`(?i)\bFormat-Volume\b|\bClear-Disk\b|\bRemove-Partition\b|\bInitialize-Disk\b|\bdiskpart(?:\.exe)?\b|\bcipher(?:\.exe)?\s+/w\b|\bbcdedit(?:\.exe)?\b[^\n]*/(?:set|delete|deletevalue)\b`), "it changes disks, partitions or the boot configuration"},
 	// Windows updates are the patching engine's (docs/operations/scripts-and-jobs.md).
