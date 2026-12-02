@@ -8,16 +8,20 @@ list of {"key", "file" (path below the library's windows folder), "args": [...],
 "timeoutSeconds", "run"}. Cases marked "always" and "dry" are run; those marked "manual" only with --manual. The computer
 is named by WINRM_HOST, WINRM_USER and WINRM_PASS (WinRM with basic authentication, and OpenSSH for copying files): a
 computer made for tests, never one in use.
+
+Every run has its own folder and scheduled task on the computer, so several can go on at once, and removes both when it
+ends.
 """
+import base64
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-
 import warnings
 
 import winrm
@@ -27,13 +31,11 @@ warnings.filterwarnings("ignore")
 
 HERE = pathlib.Path(__file__).resolve().parent
 LIBRARY = HERE.parents[2] / "server/internal/scriptlib/library/windows"
-ROOT = r"C:\EasyRMMLibTest"
-TASK = "EasyRMMLibTest"
 
 
 def main():
     args = sys.argv[1:]
-    if not args:
+    if not args or args[0].startswith("--"):
         raise SystemExit(__doc__)
     only = args[args.index("--only") + 1] if "--only" in args else ""
     show = "--show" in args
@@ -51,6 +53,10 @@ def main():
     if not cases:
         raise SystemExit("no case matches")
     host, user, password = os.environ["WINRM_HOST"], os.environ["WINRM_USER"], os.environ["WINRM_PASS"]
+    tag = re.sub(r"[^A-Za-z0-9]", "", pathlib.Path(args[0]).stem)[:20] + "-" + str(os.getpid())
+    name = "EasyRMMLibTest-" + tag
+    root = "C:\\" + name
+    archive_on_vm = f"C:\\Users\\{user}\\{name}.zip"
 
     def ps(script, timeout=120):
         s = winrm.Session(host, auth=(user, password), transport="basic", read_timeout_sec=timeout + 30, operation_timeout_sec=timeout)
@@ -58,7 +64,7 @@ def main():
         return r.status_code, r.std_out.decode("utf-8", "replace"), r.std_err.decode("utf-8", "replace")
 
     with tempfile.TemporaryDirectory() as tmp:
-        stage = pathlib.Path(tmp) / "EasyRMMLibTest"
+        stage = pathlib.Path(tmp) / name
         (stage / "scripts").mkdir(parents=True)
         listed = []
         for i, c in enumerate(cases):
@@ -68,46 +74,48 @@ def main():
             listed.append({"id": "%03d" % i, "key": c["key"], "file": flat, "args": c.get("args", []), "timeoutSeconds": c.get("timeoutSeconds", 120)})
         (stage / "cases.json").write_text(json.dumps(listed))
         shutil.copyfile(HERE / "harness.ps1", stage / "harness.ps1")
-        archive = shutil.make_archive(str(pathlib.Path(tmp) / "libtest"), "zip", tmp, "EasyRMMLibTest")
-        code, out, err = ps(f"schtasks.exe /End /TN {TASK} 2>&1 | Out-Null; Remove-Item -Recurse -Force '{ROOT}' -ErrorAction SilentlyContinue; "
-                            f"Remove-Item -Force 'C:\\Users\\{user}\\libtest.zip' -ErrorAction SilentlyContinue; 'clean'")
-        if "clean" not in out:
-            raise SystemExit("could not clean the test folder: " + err[:300])
-        subprocess.run(["sshpass", "-p", password, "scp", "-q", "-o", "StrictHostKeyChecking=no", archive, f"{user}@{host}:C:/Users/{user}/libtest.zip"],
+        archive = shutil.make_archive(str(pathlib.Path(tmp) / name), "zip", tmp, name)
+        subprocess.run(["sshpass", "-p", password, "scp", "-q", "-o", "StrictHostKeyChecking=no", archive, f"{user}@{host}:C:/Users/{user}/{name}.zip"],
                        check=True, stderr=subprocess.DEVNULL)
-    budget = sum(c.get("timeoutSeconds", 120) for c in cases) + 60
-    command = (f"powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {ROOT}\\harness.ps1 -Root {ROOT}")
+    budget = sum(c.get("timeoutSeconds", 120) for c in cases) + 120
+    command = f"powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {root}\\harness.ps1 -Root {root}"
     code, out, err = ps(
-        f"Expand-Archive -Path 'C:\\Users\\{user}\\libtest.zip' -DestinationPath 'C:\\' -Force; "
-        f"schtasks.exe /Create /F /TN {TASK} /RU SYSTEM /RL HIGHEST /SC ONCE /ST 00:00 /TR \"{command}\" | Out-Null; "
-        f"schtasks.exe /Run /TN {TASK} | Out-Null; 'started'")
+        f"Expand-Archive -Path '{archive_on_vm}' -DestinationPath 'C:\\' -Force; "
+        f"schtasks.exe /Create /F /TN {name} /RU SYSTEM /RL HIGHEST /SC ONCE /ST 00:00 /TR \"{command}\" | Out-Null; "
+        f"schtasks.exe /Run /TN {name} | Out-Null; 'started'")
     if "started" not in out:
         raise SystemExit("could not start the harness: " + (out + err)[:400])
     deadline = time.time() + budget
+    finished = True
     while True:
         time.sleep(4)
         try:
-            code, out, err = ps(f"Test-Path '{ROOT}\\done.txt'", 60)
+            code, out, err = ps(f"Test-Path '{root}\\done.txt'", 60)
         except Exception:
             # A script that restarts the computer, or the network, takes the connection with it.
             out = ""
         if "True" in out:
             break
         if time.time() > deadline:
-            raise SystemExit("the harness did not finish in %d seconds" % budget)
-    code, out, err = ps(f"schtasks.exe /Delete /F /TN {TASK} | Out-Null; [Convert]::ToBase64String([IO.File]::ReadAllBytes('{ROOT}\\results.json'))", 120)
-    import base64
-    raw = base64.b64decode(out.strip())
-    results = json.loads(raw.decode("utf-8-sig"))
-    if isinstance(results, dict):
-        results = [results]
+            finished = False
+            break
+    results = []
+    if finished:
+        code, out, err = ps(f"[Convert]::ToBase64String([IO.File]::ReadAllBytes('{root}\\results.json'))", 120)
+        results = json.loads(base64.b64decode(out.strip()).decode("utf-8-sig"))
+        if isinstance(results, dict):
+            results = [results]
+    # Leave nothing behind, whatever happened.
+    ps(f"schtasks.exe /End /TN {name} 2>&1 | Out-Null; schtasks.exe /Delete /F /TN {name} 2>&1 | Out-Null; "
+       f"Remove-Item -Recurse -Force '{root}' -ErrorAction SilentlyContinue; Remove-Item -Force '{archive_on_vm}' -ErrorAction SilentlyContinue", 120)
+    if not finished:
+        raise SystemExit("the harness did not finish in %d seconds" % budget)
     by_id = {r["id"]: r for r in results}
     failed = 0
     for i, c in enumerate(cases):
         r = by_id.get("%03d" % i)
         expect = c.get("expect", [0])
-        ok = r is not None and not r["timedOut"] and r["exit"] in expect and not (r["stderr"] or "").strip() or (
-            r is not None and not r["timedOut"] and r["exit"] in expect and c.get("stderrOk"))
+        ok = r is not None and not r["timedOut"] and r["exit"] in expect and (c.get("stderrOk") or not (r["stderr"] or "").strip())
         failed += 0 if ok else 1
         r = r or {"exit": None, "timedOut": False, "seconds": 0, "outLines": 0, "stdout": "", "stderr": "no result"}
         print("%s %-44s exit %-4s %5.1fs %4d lines  %s" % ("ok  " if ok else "FAIL", c["key"] + (" " + " ".join(c.get("args", [])) if c.get("args") else ""),

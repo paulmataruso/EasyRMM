@@ -35,7 +35,8 @@ var refusedWindows = []refusal{
 	{regexp.MustCompile(`(?i)\b(?:Set|Add|Remove)-MpPreference\b`), "it changes Microsoft Defender's settings or exclusions"},
 	{regexp.MustCompile(`(?i)DisableRealtimeMonitoring|DisableAntiSpyware|DisableBehaviorMonitoring`), "it turns Microsoft Defender's protection off"},
 	{regexp.MustCompile(`(?i)advfirewall\s+set\s+\S+\s+state\s+off|Set-NetFirewallProfile\b[^\n]*-Enabled\s+(?:\$?false|0)\b`), "it turns the firewall off"},
-	{regexp.MustCompile(`(?i)\bEnableLUA\b`), "it changes User Account Control"},
+	// A write with the value's name on the same line; reading it is how a script reports on it.
+	{regexp.MustCompile(`(?i)\b(?:Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|reg(?:\.exe)?\s+(?:add|delete|import))\b[^\n]*\b(?:EnableLUA|ConsentPromptBehaviorAdmin|PromptOnSecureDesktop)\b`), "it changes User Account Control"},
 	{regexp.MustCompile(`(?i)\bClear-EventLog\b|\bwevtutil(?:\.exe)?\s+(?:cl|clear-log)\b|\bRemove-EventLog\b`), "it clears event logs"},
 	{regexp.MustCompile(`(?i)\bauditpol(?:\.exe)?\b[^\n]*/(?:set|clear|remove)\b`), "it changes the audit policy"},
 	// Secrets.
@@ -48,7 +49,7 @@ var refusedWindows = []refusal{
 	{regexp.MustCompile(`(?i)\bFormat-Volume\b|\bClear-Disk\b|\bRemove-Partition\b|\bInitialize-Disk\b|\bdiskpart(?:\.exe)?\b|\bcipher(?:\.exe)?\s+/w\b|\bbcdedit(?:\.exe)?\b[^\n]*/(?:set|delete|deletevalue)\b`), "it changes disks, partitions or the boot configuration"},
 	// Windows updates are the patching engine's (docs/operations/scripts-and-jobs.md).
 	{regexp.MustCompile(`(?i)\b(?:Install-WindowsUpdate|Get-WUInstall|Install-WUUpdates|Invoke-WUJob|Add-WindowsPackage)\b|\bCreateUpdateInstaller\b|\busoclient(?:\.exe)?\s+(?:StartInstall|ScanInstallWait|ResumeUpdate)\b|\bwuauclt(?:\.exe)?\b[^\n]*/updatenow\b|\bwusa(?:\.exe)?\b[^\n]*\.msu\b|\bdism(?:\.exe)?\b[^\n]*/add-package\b`), "it installs Windows updates, which is the patching engine's work"},
-	{regexp.MustCompile(`(?i)Policies\\Microsoft\\Windows\\WindowsUpdate`), "it touches the Windows Update policy, which is the patching engine's"},
+	{regexp.MustCompile(`(?i)\b(?:Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|Set-Item|New-Item|Remove-Item|reg(?:\.exe)?\s+(?:add|delete|import))\b[^\n]*Policies\\Microsoft\\Windows\\WindowsUpdate\b`), "it changes the Windows Update policy, which is the patching engine's"},
 }
 
 var refusedLinux = []refusal{

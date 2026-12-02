@@ -220,14 +220,31 @@ Each script has at least one case in
 - A change that is safe to really run on a test computer should have both
   a dry case and a real one.
 
-To run them on a Windows test computer, as SYSTEM, the way the agent does:
+- `stderrOk` is `true` where the script writes to standard error by design
+  (a Linux script that refuses its arguments). Otherwise anything on
+  standard error fails the case: a script that works says nothing there.
+
+## Checking a folder
 
 ```sh
+# The rules, and that every script has a case (one folder, or leave -run out for all):
+go test ./server/internal/scriptlib/ -run 'TestEachFolder/windows/network'
+
+# Without running anything: the PowerShell parser and PSScriptAnalyzer for
+# Windows PowerShell 5.1 (in a container), shellcheck for Linux.
+scripts/dev/script-library/analyze.sh network
+
+# On a Windows test computer, as SYSTEM, the way the agent starts a script:
 WINRM_HOST=... WINRM_USER=... WINRM_PASS=... \
   scripts/dev/script-library/run-on-vm.py server/internal/scriptlib/testdata/cases/windows/network.json --show
+
+# Linux: as root in Debian 13 and Rocky Linux 9 containers that run systemd.
+scripts/dev/script-library/run-in-container.py server/internal/scriptlib/testdata/cases/linux/network.json --show
 ```
 
-Only ever against a computer made for tests.
+`--only win.network.ping` runs one script's cases; `--manual` includes the
+cases a person must run. The Windows runner only ever goes against a
+computer made for tests: it runs changes for real.
 
 ## Before it ships
 
