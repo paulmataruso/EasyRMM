@@ -71,6 +71,8 @@ def main():
         (stage / "scripts").mkdir(parents=True)
         listed = []
         for i, c in enumerate(cases):
+            # A case file of the repository names a script of the library (the Go tests hold it to that); a scratch
+            # case file may name any file, which is how a probe is run as SYSTEM.
             src = LIBRARY / c["file"]
             flat = "%03d-%s" % (i, src.name)
             shutil.copyfile(src, stage / "scripts" / flat)
@@ -102,7 +104,8 @@ def main():
     deadline = time.time() + budget
     finished = True
     while True:
-        time.sleep(4)
+        # Each look is a new shell on the computer; several runs at once must not keep it busy with looking.
+        time.sleep(8)
         try:
             code, out, err = ps(f"Test-Path '{root}\\done.txt'", 60)
         except Exception:
