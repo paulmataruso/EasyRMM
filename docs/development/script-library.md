@@ -180,6 +180,8 @@ Server 2016 and later. What goes wrong most:
   }
   ```
 
+  Other modules do the same on first use (NetTCPIP prints `"New Alias"`
+  lines): name each one the script uses in that `Import-Module`.
   Put the preference back, as here: every change is wrapped in
   `ShouldProcess`, and the preference is the second line of defence for
   one that was not. Run the dry case with `--show` and read it: nothing
