@@ -1,0 +1,44 @@
+[
+  {
+    "key": "linux.updates.pending",
+    "file": "pending-updates.sh",
+    "name": "Updates waiting to be installed",
+    "category": "Updates and servicing",
+    "shell": "bash",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the packages that can be upgraded, with the installed and the available version, and says how many of them are security updates. It goes by the package lists the computer already has and says how old those are.",
+    "notes": "The script installs nothing and does not refresh the package lists: that is the patching engine's work. On a computer whose lists are old or missing, the count is short or cannot be made, and the script says so. At most 200 packages are listed."
+  },
+  {
+    "key": "linux.updates.last-update-check",
+    "file": "last-update-check.sh",
+    "name": "Last update check",
+    "category": "Updates and servicing",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows when packages were last upgraded on this computer, and the last few times before that, from dpkg's log or from the history of dnf or yum. Useful to find computers that nobody has patched for a long time.",
+    "failsWhen": "the last upgrade of a package is longer ago than the limit, or no upgrade is on record and the record goes back further than the limit",
+    "arguments": [
+      {
+        "name": "MaxDays",
+        "value": "a number from 1 to 365",
+        "default": "45",
+        "description": "How many days ago the last upgrade may be."
+      }
+    ],
+    "notes": "A system that was installed within the limit and has not been upgraded yet passes. The check does not look for updates that are waiting; the script for waiting updates does that."
+  },
+  {
+    "key": "linux.updates.automatic-updates-status",
+    "file": "automatic-updates-status.sh",
+    "name": "Automatic updates status",
+    "category": "Updates and servicing",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows whether the computer installs updates by itself: unattended-upgrades on Debian and Ubuntu, dnf-automatic on the RHEL family. It says whether the tool is installed and switched on, what it is set to do (which updates, whether it restarts the computer) and when it last ran.",
+    "notes": "The script changes no setting. A computer without automatic updates is said so and the run does not fail: updates may well be installed by EasyRMM's patching instead. Where snapd is installed, its own refresh schedule for snap packages is shown too."
+  }
+]
