@@ -17,5 +17,175 @@
         "description": "The least free space, in percent of the volume, that is still fine."
       }
     ]
+  },
+  {
+    "key": "win.disk.folder-sizes",
+    "file": "folder-sizes.ps1",
+    "name": "Folder sizes",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "read",
+    "summary": "Shows the size of each folder directly inside a folder, largest first, and of the files directly in it. Useful to find what fills a disk: run it on the drive, then again on the largest folder.",
+    "arguments": [
+      {
+        "name": "Path",
+        "value": "a folder with its drive",
+        "default": "C:\\",
+        "description": "The folder to measure."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 200",
+        "default": "25",
+        "description": "How many folders to list."
+      }
+    ],
+    "notes": "A size is the sum of the lengths of the files, as File Explorer shows it. Files with several names (hard links, as in the Windows folder) count once for each name, so a sum can be larger than the space used. Junctions, symbolic links and mounted volumes are not followed, and files that are only in the cloud (OneDrive) are not counted. A whole drive with millions of files takes many minutes; after 25 minutes the script stops and reports what it has."
+  },
+  {
+    "key": "win.disk.largest-files",
+    "file": "largest-files.ps1",
+    "name": "Largest files",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "read",
+    "summary": "Lists the largest files under a folder with their size, when they were last written and where they are. Useful when a disk is full and the folder sizes do not explain it.",
+    "arguments": [
+      {
+        "name": "Path",
+        "value": "a folder with its drive",
+        "default": "C:\\Users",
+        "description": "The folder to search, with everything below it."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 200",
+        "default": "25",
+        "description": "How many files to list."
+      },
+      {
+        "name": "MinimumMB",
+        "value": "a size in megabytes, from 1",
+        "default": "100",
+        "description": "Files smaller than this are left out."
+      }
+    ],
+    "notes": "Junctions, symbolic links and mounted volumes are not followed, and files that are only in the cloud (OneDrive) are left out. A whole drive with millions of files takes many minutes; after 25 minutes the script stops and reports what it has."
+  },
+  {
+    "key": "win.disk.clean-temp-files",
+    "file": "clean-temp-files.ps1",
+    "name": "Clean up temporary files",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Deletes old files from the Windows temp folder and from the temp folder of every profile, and empties the Delivery Optimization cache. Reports the space freed in each place.",
+    "changes": "files in the temp folders that were neither created nor written in the last Days days are deleted, with the folders left empty, and the Delivery Optimization cache is emptied; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "7",
+        "description": "Files created or written in the last so many days are kept."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would delete."
+      }
+    ],
+    "notes": "Log and dump files (.log, .etl, .evtx, .dmp, .mdmp, .hdmp, .wer) are kept whatever their age: no built-in script removes logs. Files that a program has open are left and counted. Junctions and other links are never followed or deleted, and a temp folder that is itself a link is left alone. What lies in a folder created in the last Days days is kept too, since unpacked files carry old dates. Windows downloads again what it needs of the Delivery Optimization cache."
+  },
+  {
+    "key": "win.disk.empty-recycle-bin",
+    "file": "empty-recycle-bin.ps1",
+    "name": "Empty the recycle bin",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Empties the recycle bin of every user on every fixed drive and reports the space that freed. Useful when a disk is full: what users threw away still takes its space until the bin is emptied.",
+    "changes": "everything in the recycle bin of every user, on every fixed drive, is deleted for good; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would delete."
+      }
+    ],
+    "notes": "What is deleted cannot be brought back. Removable and network drives are left alone. The recycle bin icon of a user who is signed in may show the bin as full until they open it."
+  },
+  {
+    "key": "win.disk.volumes-and-partitions",
+    "file": "volumes-and-partitions.ps1",
+    "name": "Disks, partitions and volumes",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the computer's disks (model, size, partition style, bus, media type, health), the partitions on each (type, size, drive letter) and its volumes (file system, label, size, free space, health). Useful to see how a computer's storage is laid out and whether Windows reports a disk or volume as unhealthy.",
+    "notes": "Optical drives and card readers without a card are left out. Where the Storage cmdlets are missing or fail, the list comes from the older Win32 classes, without partition style, media type and health. When Windows' storage service does not answer within 90 seconds, which can happen after a disk was pulled out while in use, the script says so and fails instead of waiting."
+  },
+  {
+    "key": "win.disk.check-volume",
+    "file": "check-volume.ps1",
+    "name": "Check a volume for errors",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 3600,
+    "effect": "check",
+    "summary": "Scans a volume's file system for errors while it stays in use, and shows whether Windows has marked the volume as dirty. Useful after a crash or power loss, or when files turn out damaged.",
+    "failsWhen": "errors remain that need a repair, the volume is marked dirty, Windows reports it as unhealthy, or the scan could not run or Windows' storage service did not answer",
+    "arguments": [
+      {
+        "name": "DriveLetter",
+        "value": "a drive letter, as C or C:",
+        "default": "C",
+        "description": "The volume to check."
+      }
+    ],
+    "notes": "This is Windows' online scan (as chkdsk /scan does it), which only NTFS has: nothing is taken offline and nothing restarts. While it scans, Windows repairs on the spot the little it can repair online, as NTFS does by itself; every other error is recorded for a later repair, and the result names the command for it. A large volume with millions of files takes many minutes."
+  },
+  {
+    "key": "win.disk.optimize-volume",
+    "file": "optimize-volume.ps1",
+    "name": "Optimize a volume",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 14400,
+    "effect": "change",
+    "summary": "Optimizes a volume the way that fits the drive under it, and says which way that was: a retrim on a solid-state or thin-provisioned drive, a defragmentation on a hard disk. Useful when Windows' own weekly optimization is off or has not run.",
+    "changes": "on a solid-state or thin-provisioned drive Windows tells the drive again which space is free; on a hard disk the pieces of files are moved together; no file's content changes, nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DriveLetter",
+        "value": "a drive letter, as C or C:",
+        "default": "C",
+        "description": "The volume to optimize."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what kind of drive it is and what the script would do."
+      }
+    ],
+    "notes": "A retrim takes seconds to minutes. Defragmenting a large hard disk can take hours and slows the computer while it runs. Where Windows does not tell what the drive is made of (a virtual disk, a RAID volume, a storage space), Windows' own choice for the drive is used. A drive that takes no retrim (a virtual disk without it) is left as it is, which is no failure. When Windows' storage service does not answer within 90 seconds, the script says so and fails instead of waiting."
+  },
+  {
+    "key": "win.disk.shadow-copies",
+    "file": "shadow-copies.ps1",
+    "name": "Shadow copies and restore points",
+    "category": "Disk and storage",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Shows the shadow copies of each volume (how many, the newest and the oldest), the space they take and may take, and on client Windows the restore points and whether System Protection is on. Useful to see why a disk holds less than its files add up to, and whether there is something to go back to.",
+    "notes": "Backup programs make shadow copies for the time of a backup, so the number can differ from one run to the next."
   }
 ]
