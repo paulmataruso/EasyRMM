@@ -111,6 +111,9 @@ type Service struct {
 	escrow EscrowGate
 	// natives read the results of native kinds (native.go).
 	natives map[string]NativeRecorder
+	// followers pin library scripts by their text's hash and are told when
+	// a sync changes or removes a built-in script (builtin_scripts.go).
+	followers []BuiltinFollower
 }
 
 // New returns a Service. keys picks the job key that signs each device's job

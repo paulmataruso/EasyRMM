@@ -5,8 +5,9 @@
 // The scripts are files under library/, one folder per platform and
 // category, each folder with an index.json that describes its scripts. They
 // are compiled into the server and written to the scripts table when the
-// server starts (see sync.go in package jobs' caller). Nothing here runs a
-// script: a built-in script is run like any other, by a signed job.
+// server starts (jobs.SyncBuiltinScripts in jobs/builtin_scripts.go, which
+// app.Run calls with Scripts()). Nothing here runs a script: a built-in
+// script is run like any other, by a signed job.
 package scriptlib
 
 import (

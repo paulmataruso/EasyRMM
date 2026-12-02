@@ -160,6 +160,9 @@ export function unreportedRoutes(): Record<string, FakeHandler | FakeReply> {
   };
 }
 
+/** A few of the categories a script can have, in the server's order (GET /script-categories). */
+export const SCRIPT_CATEGORIES = ["System information", "Disk and storage", "Network", "Security", "Printing"];
+
 /** Routes every signed-in page needs: setup done, the given session, sign-in options, and no alerts (the nav and device pages ask). */
 export function baseRoutes(session: SessionView | null): Record<string, FakeHandler | FakeReply> {
   return {
@@ -194,6 +197,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /sites/:id/device-groups": ok({ items: [] }),
     "GET /alerts/devices": ok({ items: [] }),
     "GET /scripts": ok({ items: [] }),
+    // The Scripts page's Category filter and the script form's Category field ask for the categories (ADR-0094).
+    "GET /script-categories": ok({ items: SCRIPT_CATEGORIES }),
     "GET /devices/recent-connections": ok({ items: [] }),
     // A device's security posture card (ADR-0082): a device posture does not cover shows none.
     "GET /devices/:id/posture": ok({ covered: false, phrase: "", posture: null }),

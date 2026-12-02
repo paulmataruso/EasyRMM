@@ -616,6 +616,29 @@ be offline until `until_at`. Monitoring suppresses offline, remote-down and agen
 for it until then. One row per device (primary key `device_id`), cascades with the device. RLS
 lets both the system scope and the device's own scope read and write.
 
+## Built-in scripts (migration 00121, ADR-0094)
+
+The scripts that ship with EasyRMM are rows of `scripts`, written by the server when it starts
+(`jobs.SyncBuiltinScripts`, under an advisory lock, as the system scope), so everything that takes
+a script takes them too. No new table, policy or grant.
+
+| Column or index | Purpose |
+|---|---|
+| `scripts.builtin_key` | A built-in script's permanent key (`win.disk.space-check`), unique where set; `NULL` for an installation's own scripts. A row with a key is at the shared level (`scripts_builtin_shared`). Only the server's start writes it: the API neither reads it in nor changes it, and the service refuses every change to such a row. The row keeps its id for as long as the library has the key, so `script_favorites` and tasks that name it stay with it; a key the library no longer has is deleted (`jobs.script_id` goes `NULL`, the job keeps its copy) |
+| `scripts.category` | The section a script is listed under, `''` for none, at most 60 characters. The service holds it to the library's fixed list (`scriptlib.Categories`), for built-in scripts and for an installation's own. Changing it is an edit: `scripts_touch` now fires on it too |
+| `scripts_name_key` | Now `WHERE builtin_key IS NULL`: a name is unique at its level among an installation's own scripts. Two built-in scripts share a name when one is for Windows and one for Linux, and a built-in script's name never collides with one an installation uses |
+
+Down deletes the built-in scripts (nothing would tell them from the installation's own without the
+key) and restores the old index and trigger; the next start with the migration applied writes them
+again.
+
+`automations.script_id` has no foreign key to `scripts`, so a scheduled task outlives its script: a
+task whose built-in script a later version removes stays, and says that its script no longer exists
+(`Task.ScriptMissing`, `schedule.MissingScript`). When the sync replaces a built-in script's text
+it sets `automations.script_sha256` to the new text's hash, in the same transaction, for every
+active or paused task that named the script and held the old text's hash; a task that held any
+other hash was out of step before and is left so.
+
 ## Backups
 
 See `docs/operations/backup-restore.md` (written with the Docker deployment).

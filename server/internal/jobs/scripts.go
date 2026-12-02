@@ -20,6 +20,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 )
 
 // Script levels.
@@ -44,6 +45,13 @@ type Script struct {
 	// no usable PowerShell 7 is found; without it the run fails there
 	// (ADR-0064). Always false for other shells.
 	PwshFallback bool `json:"pwshFallback"`
+	// Builtin marks a script of the library that ships with EasyRMM
+	// (ADR-0094): it is read, starred, run and scheduled like any other, and
+	// nobody changes or deletes it.
+	Builtin bool `json:"builtin"`
+	// Category is the section the script is listed under, one of
+	// scriptlib.Categories, or "" for none.
+	Category string `json:"category"`
 	// Body is filled in by Get only.
 	Body           string    `json:"body,omitempty"`
 	SHA256         string    `json:"sha256"`
@@ -88,7 +96,7 @@ func canAt(c access.Caller, perm rbac.Permission, org, site uuid.UUID, below boo
 
 func (s *Service) decorateScript(c access.Caller, sc *Script) {
 	org, site := sc.level()
-	sc.CanEdit = canAt(c, rbac.PermScriptManage, org, site, false)
+	sc.CanEdit = !sc.Builtin && canAt(c, rbac.PermScriptManage, org, site, false)
 	sc.CanRun = canAt(c, rbac.PermScriptRun, org, site, true)
 }
 
@@ -100,7 +108,7 @@ func covers(org, site, devOrg, devSite uuid.UUID) bool {
 
 const scriptColumns = `sc.id, sc.organization_id, coalesce(o.name, ''), sc.site_id, coalesce(si.name, ''),
 	sc.name, sc.description, sc.shell, sc.pwsh_fallback, encode(sha256(convert_to(sc.body, 'UTF8')), 'hex'), octet_length(sc.body),
-	sc.timeout_seconds, sc.created_at, sc.updated_at`
+	sc.timeout_seconds, sc.created_at, sc.updated_at, sc.builtin_key IS NOT NULL, sc.category`
 
 const scriptFrom = ` FROM scripts sc
 	LEFT JOIN organizations o ON o.id = sc.organization_id
@@ -110,7 +118,7 @@ func scanScript(row pgx.Row, extra ...any) (*Script, error) {
 	var sc Script
 	dst := append([]any{&sc.ID, &sc.OrganizationID, &sc.OrganizationName, &sc.SiteID, &sc.SiteName,
 		&sc.Name, &sc.Description, &sc.Shell, &sc.PwshFallback, &sc.SHA256, &sc.Size,
-		&sc.TimeoutSeconds, &sc.CreatedAt, &sc.UpdatedAt}, extra...)
+		&sc.TimeoutSeconds, &sc.CreatedAt, &sc.UpdatedAt, &sc.Builtin, &sc.Category}, extra...)
 	if err := row.Scan(dst...); err != nil {
 		return nil, err
 	}
@@ -141,13 +149,29 @@ type ScriptQuery struct {
 	Search  string
 	// Favorites lists only the caller's favorite scripts.
 	Favorites bool
+	// Source lists only the built-in scripts (SourceBuiltin) or only the
+	// installation's own (SourceCustom).
+	Source string
+	// Category lists only the scripts of that category.
+	Category string
 }
+
+// Sources a script list can be narrowed to.
+const (
+	SourceBuiltin = "builtin"
+	SourceCustom  = "custom"
+)
 
 // MaxScripts bounds the script list.
 const MaxScripts = 2000
 
 // ListScripts returns the scripts the caller can read, by name.
 func (s *Service) ListScripts(ctx context.Context, c access.Caller, q ScriptQuery) ([]*Script, error) {
+	switch q.Source {
+	case "", SourceBuiltin, SourceCustom:
+	default:
+		return nil, apperr.Invalid("source", "Use builtin or custom.")
+	}
 	var dev *devices.Device
 	if q.DeviceID != uuid.Nil {
 		d, err := devices.Lookup(ctx, s.db, c, q.DeviceID)
@@ -177,8 +201,10 @@ func (s *Service) ListScripts(ctx context.Context, c access.Caller, q ScriptQuer
 			  AND ($2::uuid IS NULL OR sc.site_id = $2)
 			  AND (NOT $3 OR sc.organization_id IS NULL)
 			  AND ($4 = '' OR strpos(lower(sc.name), lower($4)) > 0 OR strpos(lower(sc.description), lower($4)) > 0)
-			ORDER BY lower(sc.name), sc.id LIMIT $5`,
-			nullUUID(q.OrganizationID), nullUUID(q.SiteID), q.Shared, strings.TrimSpace(q.Search), MaxScripts)
+			  AND ($6 = '' OR ($6 = 'builtin') = (sc.builtin_key IS NOT NULL))
+			  AND ($7 = '' OR sc.category = $7)
+			ORDER BY lower(sc.name), sc.shell, sc.id LIMIT $5`,
+			nullUUID(q.OrganizationID), nullUUID(q.SiteID), q.Shared, strings.TrimSpace(q.Search), MaxScripts, q.Source, strings.TrimSpace(q.Category))
 		if err != nil {
 			return err
 		}
@@ -223,13 +249,20 @@ func (s *Service) GetScript(ctx context.Context, c access.Caller, id uuid.UUID) 
 	return sc, err
 }
 
+// ErrBuiltinScript refuses a change to a built-in script, whoever asks.
+var ErrBuiltinScript = apperr.Conflict("builtin_script", "This is a built-in script. Duplicate it to make your own version.")
+
 // editable reads a script for a change: it must be readable (or the answer
-// is not found) and writable by the caller (or forbidden), and it is locked.
-// Row locks need the update policy too, so the check reads before it locks.
+// is not found), not built in, and writable by the caller (or forbidden),
+// and it is locked. Row locks need the update policy too, so the check reads
+// before it locks.
 func (s *Service) editable(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID) (*Script, error) {
 	cur, err := s.getScript(ctx, tx, c, id, false)
 	if err != nil {
 		return nil, err
+	}
+	if cur.Builtin {
+		return nil, ErrBuiltinScript
 	}
 	if !cur.CanEdit {
 		return nil, apperr.Forbidden()
@@ -279,6 +312,8 @@ type ScriptInput struct {
 	PwshFallback   bool       `json:"pwshFallback"`
 	Body           string     `json:"body"`
 	TimeoutSeconds int        `json:"timeoutSeconds"`
+	// Category is one of scriptlib.Categories, or "" for none.
+	Category string `json:"category"`
 }
 
 // ScriptPatch changes a script; nil fields stay as they are. A script does
@@ -291,6 +326,7 @@ type ScriptPatch struct {
 	PwshFallback   *bool   `json:"pwshFallback"`
 	Body           *string `json:"body"`
 	TimeoutSeconds *int    `json:"timeoutSeconds"`
+	Category       *string `json:"category"`
 }
 
 // normalizeBody stores line endings as LF.
@@ -315,6 +351,14 @@ func validateScript(f apperr.Fields, name, description, shell string, fallback b
 	f.Check(timeout >= MinTimeout && timeout <= MaxTimeout, "timeoutSeconds", "Use 1 second to 4 hours.")
 }
 
+// validCategory reports whether a script may be given the category: none,
+// or one of the library's.
+func validCategory(category string) bool {
+	return category == "" || slices.Contains(scriptlib.Categories, category)
+}
+
+const categoryMessage = "Choose one of the listed categories, or none."
+
 func bodyHash(body string) string {
 	sum := sha256.Sum256([]byte(body))
 	return hex.EncodeToString(sum[:])
@@ -335,13 +379,14 @@ func (s *Service) CreateScript(ctx context.Context, c access.Caller, in ScriptIn
 	if !canAt(c, rbac.PermScriptManage, org, site, false) {
 		return nil, apperr.Forbidden()
 	}
-	name, description := cleanText(in.Name, false), cleanText(in.Description, true)
+	name, description, category := cleanText(in.Name, false), cleanText(in.Description, true), cleanText(in.Category, false)
 	body := normalizeBody(in.Body)
 	if in.TimeoutSeconds == 0 {
 		in.TimeoutSeconds = DefaultTimeout
 	}
 	f := apperr.Fields{}
 	validateScript(f, name, description, in.Shell, in.PwshFallback, body, in.TimeoutSeconds)
+	f.Check(validCategory(category), "category", categoryMessage)
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
@@ -349,12 +394,15 @@ func (s *Service) CreateScript(ctx context.Context, c access.Caller, in ScriptIn
 	if in.Shell == agentproto.ShellPwsh {
 		details["pwshFallback"] = in.PwshFallback
 	}
+	if category != "" {
+		details["category"] = category
+	}
 	var id uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO scripts (organization_id, site_id, name, description, shell, pwsh_fallback, body, timeout_seconds,
-				created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
-			nullUUID(org), nullUUID(site), name, description, in.Shell, in.PwshFallback, body, in.TimeoutSeconds, nullUUID(c.Actor.ID)).Scan(&id)
+				category, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING id`,
+			nullUUID(org), nullUUID(site), name, description, in.Shell, in.PwshFallback, body, in.TimeoutSeconds, category, nullUUID(c.Actor.ID)).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -378,6 +426,10 @@ func (s *Service) UpdateScript(ctx context.Context, c access.Caller, id uuid.UUI
 			return err
 		}
 		name, description, shell, fallback, body, timeout := cur.Name, cur.Description, cur.Shell, cur.PwshFallback, cur.Body, cur.TimeoutSeconds
+		category := cur.Category
+		if p.Category != nil {
+			category = cleanText(*p.Category, false)
+		}
 		if p.Name != nil {
 			name = cleanText(*p.Name, false)
 		}
@@ -401,15 +453,21 @@ func (s *Service) UpdateScript(ctx context.Context, c access.Caller, id uuid.UUI
 		}
 		f := apperr.Fields{}
 		validateScript(f, name, description, shell, fallback, body, timeout)
+		// A category the list no longer has stays on a script until it is
+		// given another: an edit of something else does not fail on it.
+		f.Check(category == cur.Category || validCategory(category), "category", categoryMessage)
 		if err := f.Err(); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE scripts SET name = $2, description = $3, shell = $4, pwsh_fallback = $5, body = $6, timeout_seconds = $7,
-				updated_by = $8
-			WHERE id = $1`, id, name, description, shell, fallback, body, timeout, nullUUID(c.Actor.ID)); err != nil {
+				category = $8, updated_by = $9
+			WHERE id = $1`, id, name, description, shell, fallback, body, timeout, category, nullUUID(c.Actor.ID)); err != nil {
 			return err
 		}
 		changes := map[string]any{}
+		if category != cur.Category {
+			changes["category"] = map[string]string{"from": cur.Category, "to": category}
+		}
 		if name != cur.Name {
 			changes["name"] = map[string]string{"from": cur.Name, "to": name}
 		}

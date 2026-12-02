@@ -216,6 +216,8 @@ export function script(id: string, name: string, extra: Partial<Script> = {}): S
     description: "",
     shell: "bash",
     pwshFallback: false,
+    builtin: false,
+    category: "",
     sha256: "a".repeat(64),
     size: 120,
     timeoutSeconds: 300,
