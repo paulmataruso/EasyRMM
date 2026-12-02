@@ -116,6 +116,11 @@ def main():
         r = by_id.get("%03d" % i)
         expect = c.get("expect", [0])
         ok = r is not None and not r["timedOut"] and r["exit"] in expect and (c.get("stderrOk") or not (r["stderr"] or "").strip())
+        # -WhatIf also applies to the modules PowerShell loads on the way; a script loads them first (see the rules).
+        noise = r is not None and 'operation "Set Alias"' in (r["stdout"] or "")
+        if noise:
+            ok = False
+            print("     %s prints module set-up lines under -WhatIf: load the module first, as the rules show" % c["key"])
         failed += 0 if ok else 1
         r = r or {"exit": None, "timedOut": False, "seconds": 0, "outLines": 0, "stdout": "", "stderr": "no result"}
         print("%s %-44s exit %-4s %5.1fs %4d lines  %s" % ("ok  " if ok else "FAIL", c["key"] + (" " + " ".join(c.get("args", [])) if c.get("args") else ""),

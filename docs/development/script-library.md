@@ -164,6 +164,26 @@ Server 2016 and later. What goes wrong most:
       $lines
   }
   ```
+- **`-WhatIf` reaches further than the script's own changes.** A script
+  started with `-File` runs in the global scope, so `-WhatIf` also applies
+  to what PowerShell does on the way: the first `Get-CimInstance` loads
+  the CimCmdlets module, whose set-up then prints a dozen `What if:
+  Performing the operation "Set Alias" ...` lines ahead of the script's
+  output. In a script with a dry run, load the modules it uses before
+  anything else, with the preference off for just that:
+
+  ```powershell
+  if ($WhatIfPreference) {
+      $WhatIfPreference = $false
+      Import-Module -Name CimCmdlets
+      $WhatIfPreference = $true
+  }
+  ```
+
+  Put the preference back, as here: every change is wrapped in
+  `ShouldProcess`, and the preference is the second line of defence for
+  one that was not. Run the dry case with `--show` and read it: nothing
+  but the script's own lines may be there.
 - **No PowerShell 7 syntax**: no `? :`, `??`, `&&`, `||`, `-Parallel`, no
   `Get-Error`. `Get-CimInstance`, not `Get-WmiObject`. Never
   `Win32_Product`: asking it makes Windows Installer check every product.
