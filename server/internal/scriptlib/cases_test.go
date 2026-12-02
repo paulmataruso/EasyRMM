@@ -133,7 +133,9 @@ func checkCases(t *testing.T, platform, folder string, scripts []Script) {
 			t.Errorf("%s case %d (%s): a manual case says in its note why a person must run it", file, i+1, c.Key)
 		}
 		asksDry := slices.Contains(c.Args, "-WhatIf") || slices.Contains(c.Args, "--dry-run")
-		if (c.Run == "dry") != asksDry {
+		// A dry run that needs a fixture or a role is a manual case that asks
+		// for the dry run; one that is always run is marked as what it is.
+		if (c.Run == "dry" && !asksDry) || (c.Run == "always" && asksDry) {
 			t.Errorf("%s case %d (%s): run \"dry\" and the -WhatIf (--dry-run) argument go together", file, i+1, c.Key)
 		}
 		if asksDry && !s.DryRun {

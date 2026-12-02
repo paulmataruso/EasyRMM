@@ -182,6 +182,10 @@ Server 2016 and later. What goes wrong most:
 
   Other modules do the same on first use (NetTCPIP prints `"New Alias"`
   lines): name each one the script uses in that `Import-Module`.
+  `Invoke-CimMethod` honours the preference too, **also for a method
+  that only reads** (`GetOwner`, `GetConversionStatus`): under `-WhatIf`
+  it prints a `What if:` line and does not call it, so the dry run goes
+  on without the answer. Give such a call `-WhatIf:$false`.
   Put the preference back, as here: every change is wrapped in
   `ShouldProcess`, and the preference is the second line of defence for
   one that was not. Run the dry case with `--show` and read it: nothing
@@ -237,8 +241,9 @@ Each script has at least one case in
 - `run` is `always` (safe on a test computer every time: every read and
   check, and changes that leave nothing behind), `dry` (a change that is
   run with `-WhatIf` only) or `manual` (needs a person: it restarts the
-  computer, or needs a role the test computer does not have; say which in
-  `note`).
+  computer, or needs a role or a fixture the test computer does not have;
+  say which in `note`). A dry run that itself needs a fixture is a
+  `manual` case with the `-WhatIf` argument.
 - A change that is safe to really run on a test computer should have both
   a dry case and a real one.
 

@@ -138,6 +138,10 @@ def main():
         if noise:
             ok = False
             print("     %s prints module set-up lines under -WhatIf: load the module first, as the rules show" % c["key"])
+        # Invoke-CimMethod honours -WhatIf by itself: a method that reads was not called, one that changes is not wrapped.
+        if r is not None and 'operation "Invoke-CimMethod' in (r["stdout"] or ""):
+            ok = False
+            print("     %s: -WhatIf reached an Invoke-CimMethod call: give a reading call -WhatIf:$false, wrap a changing one in ShouldProcess" % c["key"])
         failed += 0 if ok else 1
         r = r or {"exit": None, "timedOut": False, "seconds": 0, "outLines": 0, "stdout": "", "stderr": "no result"}
         print("%s %-44s exit %-4s %5.1fs %4d lines  %s" % ("ok  " if ok else "FAIL", c["key"] + (" " + " ".join(c.get("args", [])) if c.get("args") else ""),
