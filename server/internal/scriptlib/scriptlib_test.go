@@ -166,6 +166,7 @@ func TestLoadRefusals(t *testing.T) {
 		"a password as text":            {lib(entry(twoArgs), "thing.ps1", ps("ConvertTo-SecureString $Name -AsPlainText -Force")), "password as text"},
 		"Wi-Fi passwords":               {lib(entry(twoArgs), "thing.ps1", ps("netsh wlan show profile name=$Name key=clear")), "Wi-Fi passwords"},
 		"BitLocker passwords":           {lib(entry(twoArgs), "thing.ps1", ps("(Get-BitLockerVolume).KeyProtector.RecoveryPassword")), "BitLocker recovery passwords"},
+		"BitLocker's own cmdlet":        {lib(entry(twoArgs), "thing.ps1", ps("Get-BitLockerVolume | Select-Object MountPoint, ProtectionStatus")), "BitLocker recovery passwords"},
 		"the credential store dumped":   {lib(entry(twoArgs), "thing.ps1", ps(`rundll32.exe comsvcs.dll, MiniDump 612 C:\Windows\Temp\x.bin full`)), "stored credentials"},
 		"its process dumped":            {lib(entry(twoArgs), "thing.ps1", ps("procdump.exe -ma lsass.exe $Name")), "stored credentials"},
 		"its process only named":        {lib(entry(twoArgs), "thing.ps1", ps("$refused = @('lsass', 'csrss', 'wininit')")), ""},

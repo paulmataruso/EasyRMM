@@ -62,7 +62,8 @@ foreach ($case in $cases) {
         seconds  = $seconds
         outBytes = $outText.Length
         outLines = @($outText -split "`n").Count
-        stdout   = if ($outText.Length -gt 6000) { $outText.Substring(0, 6000) + "`n[... cut ...]" } else { $outText }
+        # A long listing keeps its start and its end: the Result line is the last one.
+        stdout   = if ($outText.Length -gt 9000) { $outText.Substring(0, 6500) + "`n[... cut ...]`n" + $outText.Substring($outText.Length - 2000) } else { $outText }
         stderr   = if ($errText.Length -gt 3000) { $errText.Substring(0, 3000) + "`n[... cut ...]" } else { $errText }
     }
 }

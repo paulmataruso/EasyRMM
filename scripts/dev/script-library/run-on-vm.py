@@ -97,6 +97,8 @@ def main():
         f"schtasks.exe /Run /TN {name} | Out-Null; 'started'")
     if "started" not in out:
         raise SystemExit("could not start the harness: " + (out + err)[:400])
+    # The run's name is its folder and its scheduled task on the computer: whoever finds one left behind knows whose.
+    print("run %s" % name, flush=True)
     deadline = time.time() + budget
     finished = True
     while True:

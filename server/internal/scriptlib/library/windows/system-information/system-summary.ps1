@@ -38,7 +38,10 @@ Write-Pair 'Member of' $domain
 Write-Pair 'Manufacturer' $cs.Manufacturer
 Write-Pair 'Model' $cs.Model
 Write-Pair 'Serial number' $bios.SerialNumber
-Write-Pair 'BIOS' ('{0} ({1})' -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
+# Not every firmware gives its release date.
+$biosDate = 'date not reported'
+if ($bios.ReleaseDate) { $biosDate = $bios.ReleaseDate.ToString('yyyy-MM-dd') }
+Write-Pair 'BIOS' ('{0} ({1})' -f $bios.SMBIOSBIOSVersion, $biosDate)
 Write-Output ''
 
 Write-Output '== Windows =='
