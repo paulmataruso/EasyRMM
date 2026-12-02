@@ -83,7 +83,9 @@ var reservedWindows = []reserved{
 }
 
 var reservedLinux = []reserved{
-	{regexp.MustCompile(`\breboot\b|\bshutdown\s+-[rhP]\b|\bsystemctl\s+(?:reboot|poweroff|halt)\b|\bpoweroff\b|\bhalt\b`), []string{"linux.power."},
+	// The commands, not the word: /var/run/reboot-required is how a script
+	// learns that a restart is needed.
+	{regexp.MustCompile(`(?m)(?:^|[\s;&|(])(?:reboot|poweroff|halt)(?:[\s;)]|$)|\bshutdown\s+(?:-[rhP]\b|--(?:reboot|poweroff|halt)\b|\+|now\b)|\bsystemctl\s+(?:reboot|poweroff|halt)\b`), []string{"linux.power."},
 		"restarts or shuts the computer down", "only the scripts of Power and restart do; others say that a restart is needed"},
 	{regexp.MustCompile(`\bcurl\b|\bwget\b`), []string{"linux.network."},
 		"makes web requests", "only Network scripts that test the connection do, to the address their argument names"},
