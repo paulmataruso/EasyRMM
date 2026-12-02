@@ -20,8 +20,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$threshold" in
-    '' | *[!0-9]*) echo "The threshold must be a whole number from 1 to 99." >&2; exit 2 ;;
+    # More than two digits is refused here: a number too long for the shell's arithmetic would be an error below.
+    '' | *[!0-9]* | ???*) echo "The threshold must be a whole number from 1 to 99." >&2; exit 2 ;;
 esac
+# 08 and 09 are decimal, not bad octal.
+threshold=$((10#$threshold))
 if [ "$threshold" -lt 1 ] || [ "$threshold" -gt 99 ]; then
     echo "The threshold must be a whole number from 1 to 99." >&2
     exit 2
