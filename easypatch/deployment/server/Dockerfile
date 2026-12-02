@@ -26,7 +26,11 @@ RUN dotnet publish backend/API/EasyPatch.Api.csproj -c Release --no-restore -o /
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-alpine3.24 AS runtime
 # tzdata: IANA time zones for maintenance windows. No other packages are added.
+# libcrypto3 and libssl3 (OpenSSL, which .NET uses for TLS) are brought up to what Alpine 3.24 has at build time: the
+# base image is rebuilt on Microsoft's schedule, and on 2026-12-02 it still carried 3.5.9-r0 when CVE-2026-124709
+# (HIGH) was fixed in 3.5.9-r2, which stopped the release at its own scan.
 RUN apk add --no-cache tzdata \
+ && apk upgrade --no-cache libcrypto3 libssl3 \
  && mkdir -p /app/keys /app/agent-packages /app/winget \
  && chown app:app /app/keys /app/winget
 # The agent packages of this version with their release signatures, staged into deployment/server/agent-packages/ by
