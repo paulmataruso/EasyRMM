@@ -7,7 +7,8 @@ Each CASES.json is a file of server/internal/scriptlib/testdata/cases/windows/ (
 list of {"key", "file" (path below the library's windows folder), "args": [...], "expect": [exit codes],
 "timeoutSeconds", "run"}. Cases marked "always" and "dry" are run; those marked "manual" only with --manual. The computer
 is named by WINRM_HOST, WINRM_USER and WINRM_PASS (WinRM with basic authentication, and OpenSSH for copying files): a
-computer made for tests, never one in use.
+computer made for tests, never one in use. WINRM_TRANSPORT=ntlm signs in with NTLM instead, and WINRM_COPY=winrm copies
+the files through WinRM where there is no OpenSSH.
 
 Every run has its own folder and scheduled task on the computer, so several can go on at once, and removes both when it
 ends.
@@ -56,10 +57,12 @@ def main():
     tag = re.sub(r"[^A-Za-z0-9]", "", pathlib.Path(args[0]).stem)[:20] + "-" + str(os.getpid())
     name = "EasyRMMLibTest-" + tag
     root = "C:\\" + name
-    archive_on_vm = f"C:\\Users\\{user}\\{name}.zip"
+    transport = os.environ.get("WINRM_TRANSPORT", "basic")
+    through_winrm = os.environ.get("WINRM_COPY", "scp") == "winrm"
+    archive_on_vm = f"C:\\Windows\\Temp\\{name}.zip" if through_winrm else f"C:\\Users\\{user}\\{name}.zip"
 
     def ps(script, timeout=120):
-        s = winrm.Session(host, auth=(user, password), transport="basic", read_timeout_sec=timeout + 30, operation_timeout_sec=timeout)
+        s = winrm.Session(host, auth=(user, password), transport=transport, read_timeout_sec=timeout + 30, operation_timeout_sec=timeout)
         r = s.run_ps(script)
         return r.status_code, r.std_out.decode("utf-8", "replace"), r.std_err.decode("utf-8", "replace")
 
@@ -75,8 +78,17 @@ def main():
         (stage / "cases.json").write_text(json.dumps(listed))
         shutil.copyfile(HERE / "harness.ps1", stage / "harness.ps1")
         archive = shutil.make_archive(str(pathlib.Path(tmp) / name), "zip", tmp, name)
-        subprocess.run(["sshpass", "-p", password, "scp", "-q", "-o", "StrictHostKeyChecking=no", archive, f"{user}@{host}:C:/Users/{user}/{name}.zip"],
-                       check=True, stderr=subprocess.DEVNULL)
+        if through_winrm:
+            # A command line holds about 8000 characters, so the archive goes over in pieces.
+            data = base64.b64encode(pathlib.Path(archive).read_bytes()).decode()
+            for i in range(0, len(data), 2400):
+                code, out, err = ps(f"$b = [Convert]::FromBase64String('{data[i:i + 2400]}'); $f = [IO.File]::Open('{archive_on_vm}', 'Append'); "
+                                    "$f.Write($b, 0, $b.Length); $f.Close(); 'copied'")
+                if "copied" not in out:
+                    raise SystemExit("could not copy the files: " + (out + err)[:400])
+        else:
+            subprocess.run(["sshpass", "-p", password, "scp", "-q", "-o", "StrictHostKeyChecking=no", archive, f"{user}@{host}:C:/Users/{user}/{name}.zip"],
+                           check=True, stderr=subprocess.DEVNULL)
     budget = sum(c.get("timeoutSeconds", 120) for c in cases) + 120
     command = f"powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {root}\\harness.ps1 -Root {root}"
     code, out, err = ps(
