@@ -33,11 +33,19 @@ foreach ($case in $cases) {
         $null = $p.Handle
         if (-not $p.WaitForExit(1000 * [int]$case.timeoutSeconds)) {
             $timedOut = $true
-            & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $p.Id /T /F 2>&1 | Out-Null
+            # taskkill ends the script's whole tree, but it asks WMI, and when WMI itself hangs (which is what
+            # makes scripts time out) it never returns: it gets 20 seconds, then the process is ended directly.
+            $killer = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\taskkill.exe') -ArgumentList @('/PID', $p.Id, '/T', '/F') -NoNewWindow -PassThru `
+                -RedirectStandardOutput (Join-Path $out ($case.id + '.kill.txt')) -RedirectStandardError (Join-Path $out ($case.id + '.kill.err.txt'))
+            if (-not $killer.WaitForExit(20000)) { try { $killer.Kill() } catch { $null = $_ } }
+            if (-not $p.HasExited) { try { $p.Kill() } catch { $null = $_ } }
             $p.WaitForExit(15000) | Out-Null
         }
-        $p.WaitForExit()
-        $exit = $p.ExitCode
+        # A process that cannot be ended must not hold the rest of the run: its case is recorded as timed out.
+        if ($p.HasExited) {
+            $p.WaitForExit()
+            $exit = $p.ExitCode
+        }
     } catch {
         Set-Content -Path $stderr -Value ('The harness could not start the script: ' + $_.Exception.Message)
     }
