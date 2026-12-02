@@ -5,9 +5,15 @@ and the agents share one version number.
 
 ## [Unreleased]
 
-## [1.13.5] - 2026-12-01
+## [1.13.6] - 2026-12-02
 
-Released with EasyRMM 1.0.0-rc.10. No changes to the engine or its agents.
+Released with EasyRMM 1.0.0-rc.11. 1.13.5 was tagged with EasyRMM 1.0.0-rc.10 and never published.
+
+### Security
+
+- The server image brings `libcrypto3` and `libssl3` up to what Alpine 3.24 has when the image is built
+  (3.5.10-r0 in this release). Its base image still carried OpenSSL 3.5.9-r0 after CVE-2026-124709 (HIGH) was fixed
+  in 3.5.9-r2. No change to the engine's code or its agents.
 
 ## [1.13.4] - 2026-12-01
 

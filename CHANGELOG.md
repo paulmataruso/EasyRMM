@@ -6,7 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0-rc.10] - 2026-12-01
+## [1.0.0-rc.11] - 2026-12-02
+
+1.0.0-rc.10 was tagged on 2026-12-01 and never published: its release build
+stopped at the scan of the patching engine's image (see Security). This
+release is what it held, with that fixed.
+
+### Security
+
+- **The patching engine's image takes OpenSSL from Alpine when it is built.**
+  Its base image, Microsoft's ASP.NET runtime on Alpine 3.24, still carried
+  OpenSSL 3.5.9-r0 on 2026-12-02, after CVE-2026-124709 (HIGH: a memory leak
+  in QUIC stream handling that can be used to exhaust memory) was fixed in
+  3.5.9-r2. The image now brings `libcrypto3` and `libssl3` up to what Alpine
+  3.24 has at build time (3.5.10-r0 in this release) instead of waiting for
+  the base image to be rebuilt. The image holds no QUIC library for .NET
+  (`libmsquic`) and the engine serves no HTTP/3, so the released 1.13.4
+  image is not known to be exploitable through it; the release scan stops on
+  any fixable HIGH or CRITICAL finding all the same.
+  The EasyRMM server image has no OpenSSL in it and was not affected.
 
 ### Changed
 
