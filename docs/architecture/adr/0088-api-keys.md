@@ -2,7 +2,7 @@
 
 | Field      | Value                |
 | ---------- | -------------------- |
-| Status     | Accepted             |
+| Status     | Accepted; implemented (checked 2026-12-03) |
 | Date       | 2026-11-28           |
 | Decided by | Decided in review    |
 

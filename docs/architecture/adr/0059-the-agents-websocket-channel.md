@@ -1,8 +1,9 @@
 # ADR-0059: The agent's WebSocket channel
 
-* Status: Accepted (2026-11-26, refreshed against the code and independently reviewed). C0, S1 and A1 built (see *Amended 2026-11-26 (decided in review): as built in C0 and S1* and *as built in A1*); the rest not built yet.
-  after ADR-0069 and the dev-scope guard (see *Refresh, 2026-11-26*, which
-  wins where it disagrees with what follows). Not implemented.
+* Status: Accepted (2026-11-26, refreshed against the code and independently
+  reviewed). Implemented: C0 (the contract), S1 (the server's hub), A1 (the
+  agent) and M1 to M5 (wakes, settings, jobs, repairs, log pushes); see the
+  *as built* amendments below.
 * Revised 2026-11-21 after an independent review: features the server
   lists, what *Automatic* counts as a failure, several servers before the
   held poll is dropped, presence confirmed by the heartbeat, descriptors

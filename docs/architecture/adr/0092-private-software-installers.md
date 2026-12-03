@@ -1,6 +1,8 @@
 # ADR-0092: Private software installers
 
-* Status: Accepted (2026-11-28).
+* Status: Accepted (2026-11-28). Implemented: upload of MSI, EXE, DEB and RPM
+  packages as a private catalog source, and the agent's install job. Not run
+  on a real computer.
 * Builds on: ADR-0028 (software deployment), ADR-0073 and ADR-0081 (native
   handlers and params), ADR-0017 (jobs).
 

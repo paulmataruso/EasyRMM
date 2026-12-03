@@ -42,150 +42,128 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, ahead of 1.0.0. How each was verified is in
-[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Built and merged, in 1.0.0-rc.12 or before. How each was verified is in
+[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
+status line says which slices are built.
 
-* **Hardening a Linux computer in one click**: apply and undo (H2, PR #91)
-  ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
-* **Hardening Windows computers**: the checks (W1, PR #92)
+* **Hardening**: Linux check, apply and undo through the API, and the check
+  in the console ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)); Windows
+  check, apply and undo (registry, security-policy and SMB settings) and the
+  console, with the connectivity guard
   ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)).
-* **The self-updater**, 4a (PR #70)
-  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)).
-* **PowerShell 7** (PR #104)
-  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md)).
-* **The mailer and Microsoft 365 mail** (PR #82, PR #97)
-  ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md)).
-* **Disk health** (PR #86)
-  ([ADR-0065](docs/architecture/adr/0065-hardware-health.md)).
-* **The customer documentation record** (PR #95)
-  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md)).
-* **Patching improvements** (PR #100, PR #102, PR #103, PR #112).
-* **One device tree, device moves, agent logs, and cross-path recovery of
-  MeshAgent and both agents** (PR #114, PR #115, PR #116, PR #117, PR #118,
-  PR #119, PR #120)
+* **Updates and certificates**: the self-updater and its console
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)); Let's Encrypt in one step, names
+  and moves ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md)); signed
+  settings ([ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md)); job
+  key rotation through the API
+  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)).
+* **The agent**: the live channel ([ADR-0059](docs/architecture/adr/0059-the-agents-websocket-channel.md));
+  packages (DEB, RPM, MSI; [ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md));
+  self-recovery and the start watchdog
+  ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md)); Defender exclusions at
+  install, always-current hashes and MeshAgent beside a client's own
+  ([ADR-0070](docs/architecture/adr/0070-defender-exclusions-at-install.md),
+  [ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md), PR #121, PR #122);
+  one device tree, device moves, agent logs and cross-path recovery
   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
+* **Notifications and records**: the mailer, Microsoft 365 mail and
+  notification channels ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md));
+  disk health ([ADR-0065](docs/architecture/adr/0065-hardware-health.md)); the customer record
+  and assets ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md)); log
+  collection, first slices ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md)); the
+  new name, first slices ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
+* **Windows modules** ([ADR-0073](docs/architecture/adr/0073-windows-management-modules.md)):
+  Defender, Active Directory, DNS, DHCP, Certificate Services, file shares,
+  print server, Windows backup, LAPS, NTP, WinRM, Windows Firewall, the
+  registry editor (read-only) and the event viewer (on demand), and Group
+  Policy management (read-only settings;
+  [ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+* **Compliance and posture**: the control library, CMMC and NIST
+  SP 800-171 assessment with SSP, POA&M and OSCAL, HIPAA, indicative GDPR
+  and a CIS cross-reference ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md));
+  the endpoint security posture score
+  ([ADR-0082](docs/architecture/adr/0082-endpoint-security-posture.md)).
+* **Other**: Quick Assist ([ADR-0080](docs/architecture/adr/0080-quick-assist.md)); the
+  keystore and recovery keys ([ADR-0081](docs/architecture/adr/0081-the-keystore.md)); saved
+  RDP credentials ([ADR-0079](docs/architecture/adr/0079-saved-rdp-credentials.md)); PowerShell 7
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md)); alert suppressions;
+  API keys; Linux firewall management; script editor autocomplete; private
+  software installers ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md));
+  the visual automation engine
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)); the remote desktop
+  single-monitor fix; the Patching tree scoping a group, site, organization
+  or device; patching improvements (PR #100, #102, #103, #112).
 
 ## Next up
 
-* **Remote desktop: a single selected monitor is cut off.** When one monitor is
-  chosen in the remote desktop viewer, about the bottom quarter of the screen
-  (for example the Windows Start menu) is hidden. The viewer's scaling for the
-  selected display needs fixing.
-* **Patching tree: selection should scope the page.** Choosing a device in the
-  Patching tree should open that device's patching page. Choosing a group, site
-  or organization should open the Patching page scoped to it. Today every choice
-  opens the full Patching page.
+In this order, roughly:
 
-## In progress
+1. **The script library** (ADR-0094; about 200 scripts, rules and
+   runners; in progress on `feat/script-library`, not on main).
+2. **A check that both agents are installed.** Installing one agent installs
+   both; add the check that finds a computer with only one, and a test of
+   the install path.
+3. **Automation gaps** ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)):
+   device online, offline, added and removed triggers (nothing emits them),
+   ticket creation, delays that survive a restart.
+4. **Quick Assist**: a faster end and start (measure Allow to a usable
+   session), and a second, quicker engine chosen in the console
+   ([ADR-0080](docs/architecture/adr/0080-quick-assist.md)).
+5. **Engine start-up 500s**: the patching engine answers 500 for a while after
+   it starts.
+6. **MeshCentral database growth.**
+7. **Coverage floors**: raise the packages that fall short of their floors in
+   `scripts/ci/check-coverage.sh`; never lower a floor.
+8. **Server role module gaps**: each role's depth beyond the first slices
+   ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
+9. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
+   passkeys on the new name, removing the old name; slice 2 (the EasyPatch
+   agent's `set-server`) needs a .NET SDK
+   ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
+10. **Linux one-click hardening in the console** (apply and undo; today only
+    the API), last ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
 
-* PR #122: reconnect remote access on a MeshAgent that will not stop.
-* PR #121: Defender exclusions at install and an always-current hash list
-  (ADR-0070). Every agent folder and process is excluded before anything
-  else installs. Hashes are refreshed on every rebuild, change and
-  self-update, including when MeshCentral updates MeshAgent.
+Waiting on the owner: **code signing** (on hold; own-certificate signing
+needs an ADR, [CODE_SIGNING.md](CODE_SIGNING.md)) and **clearing the CIS and
+GDPR packs**.
 
 ## After 1.0.0
 
-Planned, in this order. Each feature gets its ADR before its code; the
-plans are [the feature plan](docs/architecture/feature-plan.md) and
+Not built. Each feature gets its ADR before its code; the plans are
+[the feature plan](docs/architecture/feature-plan.md) and
 [the MSP feature plan](docs/architecture/feature-plan-msp.md).
 
-1. **Our MeshAgent fully isolated from any other MeshAgent install on the
-   same machine.** EasyRMM only ever touches its own.
-2. **A single Repair button** that works out what is down and uses
+1. **A single Repair button** that works out what is down and uses
    whichever agent is still running to fix MeshAgent or the other agent.
-3. **Saved RDP credentials per device**, for users who choose to save
-   them. They are encrypted at rest, limited to users with permission,
-   audited on every use, and a saved password is never shown back.
-4. **Quick Assist: on-demand support sessions.**
-   * **Links:** a technician generates a one-time link to send to a user, or a
-     permanent link. Downloading and running it starts the EasyRMM agent, MeshAgent
-     and the patching agent for that session only, with no install.
-   * **Session:** the computer appears in a separate Quick Assist section of the
-     navigation. The technician accepts its connection request in the console, and
-     it stays in the list for the whole session.
-   * **Keeping it:** with the user's agreement, the technician can install the
-     agents permanently. The device then stays in Quick Assist or is moved to any
-     organization, site or group.
-   * **Ending a session:** when the user ends a session it leaves the Requests
-     and Active lists at once. The program tells the server before it cleans
-     up, and the console is told without waiting for its next refresh.
-   * **A quicker start:** measure each step from the user's Allow to a remote
-     session the technician can use, and shorten the slow ones.
-   * **A second remote engine:** research a quicker alternative to MeshAgent
-     for Quick Assist only, chosen in the console. MeshAgent stays, as the
-     default and for every installed device.
-5. **The agent's live channel** (WebSockets)
-   ([ADR-0059](docs/architecture/adr/0059-the-agents-websocket-channel.md),
-   [ADR-0009](docs/architecture/adr/0009-agent-protocol.md)): jobs and
-   changes reach a computer at once, chosen per device, site or
-   organization: *Automatic* (recommended), *Live connection* or *Regular
-   check-ins*.
-6. **A Windows Defender module**: management from the console (settings,
-   scans, signatures, threats and quarantine, exclusions, attack surface
-   reduction, Controlled Folder Access). Defender events can be used as
-   alert rules, with default rules. Tamper Protection is shown, not
-   changed.
-7. **Active Directory**: detect domain controllers, manage users and
-   groups, reset passwords, disable accounts. Extends AD health (feature 12
-   of the MSP feature plan).
-8. **Server role modules**, each one can be switched off: AD Certificate
-   Services, DNS, DHCP, file sharing, print server.
-9. **Windows Backup management.** Full on servers (Windows Server Backup).
-   On desktops, only what Windows exposes: File History and the system
-   image.
-10. **Security frameworks and compliance:**
-   * **Pick a framework, check every host against it.** Frameworks: CMMC
-     Level 1 and 2, NIST SP 800-171, NIST SP 800-53, the NIST
-     Cybersecurity Framework, HIPAA, GDPR, SOC 2 (TSC), and more later (for
-     example PCI DSS, ISO 27001, Essential Eight, Cyber Essentials). The
-     check covers every requirement that can be verified on the machine.
-   * **One fix per gap,** applied only when the admin clicks apply. Risky
-     fixes (account lockout, BitLocker, FIPS mode, AppLocker/WDAC, LDAP
-     signing) show a warning and need typed agreement for each item.
-   * **For CMMC, a full SSP, POA&M and evidence workflow** in the console,
-     with OSCAL export and an SPRS score shown as a range until every
-     requirement is assessed.
-   * **Built on one control library** with check, apply, undo and a risk
-     tier for each control. Each framework is a pack that maps its
-     requirements onto that library, using authoritative public sources
-     (NIST, HHS, DoD, DISA).
-   * **CIS Benchmark profiles for Windows and Windows Server,** built from
-     EasyRMM's own checks of the same settings and cross-referenced by CIS
-     recommendation number. CIS's own text is not copied, and the profiles
-     are not CIS-certified.
-
-   * **Linux and network-device baselines** are in scope.
-   * **Every check records its provenance and a licence classification.**
-     Licensed content (such as CIS's own text) can only come in as
-     separate optional packages.
-
-   Requirements: [compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md).
-   The design (an ADR) comes before any build.
-11. **The rest of the MSP feature plan's order:**
-   * Windows hardening W2 (apply and undo) and W3 (the console)
-   * the updater's console (4b): today an upgrade is
-     [run on the server](docs/operations/upgrading.md)
-   * Let's Encrypt from the console, in one step
-     ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md))
-   * packages for the agent: DEB and RPM, and an MSI for Group Policy and
-     Intune ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md))
-   * the registry editor ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md))
-   * the event viewer ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md))
-   * BitLocker and LUKS management, and the keystore
-   * security posture
-   * the asset record and warranty
-   * scheduled tasks
-   * the software catalog
-   * automation
-   * [ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md) (the job
-     key) and [ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md)
-     (signed settings)
-   * log collection ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md))
-   * the new name ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md))
-   * Linux one-click hardening, last
-12. **Authenticode signing** of the Windows agents with a certificate of
-   EasyRMM's own ([CODE_SIGNING.md](CODE_SIGNING.md)). On hold.
+   Recovery from either side exists
+   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)); the one
+   button over it does not.
+2. **Registry writes and import**
+   ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md)) and **the event viewer's
+   presets, files and clearing** ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md)).
+3. **Group Policy editing**: Administrative Templates, security settings,
+   preferences ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md),
+   slices 2 to 7). No GPO setting is written today.
+4. **More frameworks**: NIST SP 800-53, the Cybersecurity Framework, SOC 2,
+   and later PCI DSS, ISO 27001, Essential Eight, Cyber Essentials; Linux and
+   network-device baselines. Risky fixes show a warning and need typed
+   agreement for each item; every check records its provenance and licence
+   ([compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md)).
+5. **Log collection, the rest**: configuring logging, the other sources,
+   forwarding, detections and the Logs page
+   ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slices 4 to 10).
+6. **The console for job key rotation**, the incident drill and guide
+   ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md), slices 3 and 4).
+7. **Slack and Teams channels**
+   ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md), slice 5); **the audit
+   log across restores** ([ADR-0062](docs/architecture/adr/0062-the-audit-log-across-restores.md)).
+8. **Hardware health beyond disks** ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
+   slices 2 to 9) and **customer documentation beyond the record**
+   ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md), slices 3 to 7).
+9. **The operator's signed MSI**
+   ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 7) and **Authenticode
+   signing** of the Windows agents with a certificate of EasyRMM's own. On
+   hold.
 
 Also after 1.0.0:
 

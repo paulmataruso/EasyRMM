@@ -1,6 +1,11 @@
 # ADR-0078: The compliance engine
 
-* Status: Accepted (2026-11-26, after an independent review; two owner questions stay open, below). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  slices C1 to C5 (the control library, results, the fix queue, assessment
+  with SPRS and OSCAL export, SSP, POA&M and evidence) and the packs CMMC L1
+  and L2, NIST SP 800-171, HIPAA, GDPR (indicative) and a CIS cross-reference.
+  Not built: NIST SP 800-53, the Cybersecurity Framework and SOC 2. The CIS
+  and GDPR content awaits the owner's clearance.
 * Asked for by the owner on 2026-11-24
   ([requirements](../requirements/2026-11-24-compliance-engine.md), verbatim
   and binding) and again on 2026-11-26 (the end goal, below). Everything

@@ -1,6 +1,8 @@
 # ADR-0082: Endpoint security posture shares the compliance engine's words and score
 
-* Status: Accepted (2026-11-26, decided in review). Slice P1 is built; P2 and P3 are partly built (see Slices).
+* Status: Accepted (2026-11-26, decided in review). Implemented: P1 (the
+  score), P2 and P3 (disk encryption, Defender health), P4 (policies, history,
+  notice) and P5 (log collection as a control).
 * Builds on: [ADR-0078](0078-compliance-engine.md) (the compliance engine: states, wording,
   freshness and the roll-up), [ADR-0051](0051-hardening-linux-computers.md) and
   [ADR-0054](0054-hardening-windows-computers-and-servers.md) (hardening results),

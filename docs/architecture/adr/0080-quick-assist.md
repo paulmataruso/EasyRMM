@@ -1,6 +1,9 @@
 # ADR-0080: Quick Assist, ad-hoc support sessions
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  one-time and permanent links, the Quick Assist section, session limits and
+  keeping a device. A faster start and end, and a second engine, are still to
+  do (see ROADMAP).
 * Asked for by the owner on 2026-11-26 (binding): "one time quick assist
   agent package, we can generate a link to send to a user, or we can
   generate a permanemt link. Upon download it will run the full RMM

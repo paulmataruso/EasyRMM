@@ -1,6 +1,10 @@
 # ADR-0083: Group Policy management and editing
 
-* Status: Proposed (2026-11-26). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26; first Proposed). Slice 1 is implemented
+  (management and the read-only settings view). Not built: slices 2 to 7
+  (Administrative Templates editing, Security Settings and scripts, firewall,
+  preferences, the long tail, the local policy editor); no GPO setting is
+  written.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files

@@ -1,9 +1,11 @@
 # ADR-0053: One notification sender, and notifications for device alerts
 
-* Status: Proposed (2026-11-21). Slice 1 implemented (PR #82). Slice 2
-  implemented (2026-11-22), verified by its tests against stand-ins for
-  Microsoft, not yet by hand against a real Microsoft 365 tenant. The
-  other slices not implemented.
+* Status: Accepted (2026-11-21; first Proposed; revised after two reviews and
+  a check). Implemented (checked against the code 2026-12-03): the mailer and
+  its console (slice 1, PR #82), Microsoft 365 sign-in (slice 2, not yet by
+  hand against a real tenant), email and webhook channels with the sender and
+  the address policy, device alert rules, patching alerts through the sender,
+  and removal reports. Not built: Slack and Teams (slice 5).
 * Revised after two independent reviews and a check of the second
   revision (2026-11-21). Decisions made in review on sharing platform
   channels, `alerts.acknowledged`, `.env`'s mail server, the old signature

@@ -1,6 +1,6 @@
 # ADR-0084: Agent Self-Recovery
 
-**Status:** Accepted  
+**Status:** Accepted; implemented (checked 2026-12-03)  
 **Date:** 2026-11-27
 
 ## Context

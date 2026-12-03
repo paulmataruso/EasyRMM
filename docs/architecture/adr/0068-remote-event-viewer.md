@@ -1,7 +1,9 @@
 # ADR-0068: Remote Windows event viewer and event log management
 
-* Status: Accepted (2026-11-21, after an independent review). Not
-  implemented.
+* Status: Accepted (2026-11-21, after an independent review). Slice 1
+  (on-demand queries for one device, with the admin overview of key events) is
+  implemented. Not built: presets and saved searches, the combined view with
+  ADR-0060, channel settings, files, clearing.
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
