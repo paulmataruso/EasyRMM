@@ -25,18 +25,38 @@ type Audit struct {
 	// Close has the reader close the descriptors after each read: they are
 	// fresh ones the agent passed.
 	Close bool
+	// Label names the reader in the cursors, and Parse reads a line: the
+	// defaults are "audit" and ParseAudit. linux.file reads its files the
+	// same way.
+	Label string
+	Parse func(line string) (logblock.Event, bool)
 }
 
 const chunk = 1 << 20
 
 // Name implements Reader.
-func (*Audit) Name() string { return "audit" }
+func (a *Audit) Name() string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return "audit"
+}
+
+func (a *Audit) parse(line string) (logblock.Event, bool) {
+	if a.Parse != nil {
+		return a.Parse(line)
+	}
+	return ParseAudit(line)
+}
 
 // Read implements Reader.
 func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit int) ([]logblock.Event, string, error) {
 	files, err := a.Files()
 	if err != nil {
 		return nil, cursor, err
+	}
+	if len(files) == 0 {
+		return nil, cursor, nil
 	}
 	if a.Close {
 		defer func() {
@@ -99,7 +119,7 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 				}
 				line := buf[consumed : consumed+i]
 				consumed += i + 1
-				if e, ok := ParseAudit(string(line)); ok && !e.Time.Before(since) {
+				if e, ok := a.parse(string(line)); ok && !e.Time.Before(since) {
 					evs = append(evs, e)
 				}
 			}

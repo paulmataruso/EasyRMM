@@ -5604,19 +5604,23 @@ export interface AgentSettingSource {
   name?: string;
 }
 
+/** A whole number, or for a document key its object (null while nothing is set). */
+export type AgentSettingValue = number | Record<string, unknown> | null;
+
 export interface AgentSettingEntry {
   key: string;
   title: string;
   description: string;
-  type: "integer";
+  /** A document key ("json", the log sources) holds an object, not a whole number. */
+  type: "integer" | "json";
   min: number;
   max: number;
-  default: number;
+  default: number | null;
   /** The value set at this scope; null when it inherits. */
-  set: { value: number; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
-  inherited: { value: number; from: AgentSettingSource | null };
+  set: { value: AgentSettingValue; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
+  inherited: { value: AgentSettingValue; from: AgentSettingSource | null };
   enforcedBy: AgentSettingSource | null;
-  effective: { value: number; from: AgentSettingSource | null; raised: boolean };
+  effective: { value: AgentSettingValue; from: AgentSettingSource | null; raised: boolean };
   canWrite: boolean;
   canEnforce: boolean;
   permission: string;

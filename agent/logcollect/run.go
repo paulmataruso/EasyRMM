@@ -16,8 +16,11 @@ type Options struct {
 	// AuditSocket is the agent's socket that passes auditd's log (Linux);
 	// empty reads no audit log.
 	AuditSocket string
-	Every       time.Duration
-	Log         *slog.Logger
+	// AuthSocket is the agent's socket that passes the authentication log's
+	// files (linux.file); empty reads none.
+	AuthSocket string
+	Every      time.Duration
+	Log        *slog.Logger
 }
 
 // memoryLimit is the Go runtime's own soft limit, below the unit's MemoryHigh

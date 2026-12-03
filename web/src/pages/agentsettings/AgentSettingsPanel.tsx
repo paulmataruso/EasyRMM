@@ -46,16 +46,20 @@ export function AgentSettingsPanel({ base, scope, editable = true, header }: {
   return (
     <div className="flex flex-col gap-4">
       {header?.(listing.data)}
-      {listing.data.items.map((e) => (
-        <SettingCard key={e.key} entry={e} base={base} scope={scope} editable={editable} />
-      ))}
+      {listing.data.items.map((e) =>
+        e.type === "json" ? (
+          <DocumentCard key={e.key} entry={e} base={base} scope={scope} editable={editable} />
+        ) : (
+          <SettingCard key={e.key} entry={e} base={base} scope={scope} editable={editable} />
+        ),
+      )}
     </div>
   );
 }
 
 /** A switch key (0 or 1, such as the logging switches of ADR-0060) is shown as On or Off, not as seconds. */
 const isSwitch = (e: AgentSettingEntry) => e.min === 0 && e.max === 1;
-const valueText = (e: AgentSettingEntry, v: number) => (isSwitch(e) ? (v === 1 ? "On" : "Off") : `${v} seconds`);
+const valueText = (e: AgentSettingEntry, v: unknown) => (isSwitch(e) ? (v === 1 ? "On" : "Off") : `${String(v)} seconds`);
 
 function SettingCard({ entry, base, scope, editable }: { entry: AgentSettingEntry; base: string; scope: AgentSettingScope; editable: boolean }) {
   const e = entry;
@@ -154,5 +158,84 @@ function SettingEditor({ entry: e, base, scope, editable }: { entry: AgentSettin
       )}
       <InlineError error={save.error ?? clear.error} />
     </form>
+  );
+}
+
+const SOURCES_EXAMPLE = {
+  sources: { "windows.wmi": { enabled: false }, "windows.security": { include: ["4663"] } },
+  custom: [{ name: "custom.backup", channel: "Veeam Backup", minLevel: "warn" }],
+};
+
+/**
+ * A key whose value is a document (the log sources of ADR-0060): shown and edited as JSON, which the server checks
+ * against the same rules the agent applies and answers with the first thing that is wrong.
+ */
+function DocumentCard({ entry: e, base, scope, editable }: { entry: AgentSettingEntry; base: string; scope: AgentSettingScope; editable: boolean }) {
+  const toast = useToast();
+  const set = e.set?.value ?? null;
+  const [draft, setDraft] = useState(set === null ? "" : JSON.stringify(set, null, 2));
+  const path = `${base}/${encodeURIComponent(e.key)}`;
+  const invalidate = [base, "/settings/agent-settings/problems", "/devices"];
+  const save = useApiMutation((value: unknown) => api.put(path, { value, enforced: false }), { invalidate, onSuccess: () => toast.success("Saved.") });
+  const clear = useApiMutation(() => api.del(path), {
+    invalidate,
+    onSuccess: () => {
+      setDraft("");
+      toast.success("This scope now uses the inherited value.");
+    },
+  });
+  let parsed: unknown;
+  let parseError: string | null = null;
+  if (draft.trim() !== "") {
+    try {
+      parsed = JSON.parse(draft);
+    } catch {
+      parseError = "This is not valid JSON.";
+    }
+  }
+  const canWrite = editable && e.canWrite;
+  return (
+    <Card title={e.title}>
+      <p className="mb-3 text-sm text-muted">{e.description}</p>
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <span>
+          In effect: <strong>{e.effective.value === null ? "The built-in defaults" : "Your settings"}</strong>
+        </span>
+        <Badge tone={e.effective.from === null ? "neutral" : "info"}>{sourceText(e.effective.from, scope)}</Badge>
+        <code className="ml-auto text-xs text-subtle">{e.key}</code>
+      </div>
+      {canWrite ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            if (parsed !== undefined && !parseError) save.mutate(parsed);
+          }}
+        >
+          <Field label="Settings (JSON)" htmlFor={`doc-${scope}-${e.key}`} hint={`For example: ${JSON.stringify(SOURCES_EXAMPLE)}`} error={parseError}>
+            <textarea
+              id={`doc-${scope}-${e.key}`}
+              className="min-h-40 w-full rounded border border-line bg-surface p-2 font-mono text-xs"
+              value={draft}
+              onChange={(ev) => setDraft(ev.target.value)}
+              spellCheck={false}
+            />
+          </Field>
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" variant="primary" loading={save.isPending} disabled={parsed === undefined || !!parseError}>
+              Save
+            </Button>
+            {e.set && (
+              <Button type="button" loading={clear.isPending} onClick={() => clear.mutate()}>
+                Use inherited
+              </Button>
+            )}
+          </div>
+          <InlineError error={save.error ?? clear.error} />
+        </form>
+      ) : (
+        <p className="text-sm text-muted">{e.set ? "Set here." : "Nothing is set here."} You can see it, not change it.</p>
+      )}
+    </Card>
   );
 }

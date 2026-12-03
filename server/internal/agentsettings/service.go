@@ -292,6 +292,9 @@ func (s *Service) entry(c access.Caller, t Target, k Key, rows []Row, l Limits, 
 		Default:    json.RawMessage(itoa(max(k.Default, k.Lowest(l)))),
 		Permission: string(k.Permission(t.Scope)),
 	}
+	if k.JSON {
+		e.Type, e.Min, e.Max, e.Default = "json", 0, 0, json.RawMessage("null")
+	}
 	var own *Row
 	for i := range rows {
 		if rows[i].Scope == t.Scope {
@@ -538,11 +541,18 @@ type CatalogEntry struct {
 	Permissions map[Scope]string `json:"permissions"`
 }
 
+func keyType(k Key) string {
+	if k.JSON {
+		return "json"
+	}
+	return "integer"
+}
+
 // Keys describes the catalog.
 func Keys() []CatalogEntry {
 	var out []CatalogEntry
 	for _, k := range catalog {
-		e := CatalogEntry{Key: k.Name, Title: k.Title, Description: k.Line, Type: "integer", Min: k.Min, Max: k.Max, Default: k.Default,
+		e := CatalogEntry{Key: k.Name, Title: k.Title, Description: k.Line, Type: keyType(k), Min: k.Min, Max: k.Max, Default: k.Default,
 			SetAt: k.SetAt, EnforceAt: k.EnforceAt, Permissions: map[Scope]string{}}
 		for _, s := range k.SetAt {
 			e.Permissions[s] = string(k.Permission(s))

@@ -13,5 +13,10 @@ func defaultReaders(o Options) []Reader {
 		sock := o.AuditSocket
 		rs = append(rs, &Audit{Close: true, Files: func() ([]*os.File, error) { return FetchAudit(sock) }})
 	}
+	if o.AuthSocket != "" {
+		sock := o.AuthSocket
+		rs = append(rs, &Audit{Close: true, Label: "authfile", Parse: ParseSyslogLine,
+			Files: func() ([]*os.File, error) { return FetchAudit(sock) }})
+	}
 	return rs
 }
