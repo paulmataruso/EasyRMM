@@ -1466,7 +1466,2978 @@
    }
   }
  ],
- "objectives": [],
+ "objectives": [
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "a",
+   "text": "authorized users are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "b",
+   "text": "processes acting on behalf of authorized users are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "c",
+   "text": "devices (and other systems) authorized to connect to the system are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "d",
+   "text": "system access is limited to authorized users.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "e",
+   "text": "system access is limited to processes acting on behalf of authorized users.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.1",
+   "obj_id": "f",
+   "text": "system access is limited to authorized devices (including other systems).",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.2",
+   "obj_id": "a",
+   "text": "the types of transactions and functions that authorized users are permitted to execute are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.2",
+   "obj_id": "b",
+   "text": "system access is limited to the defined types of transactions and functions for authorized users.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.3",
+   "obj_id": "a",
+   "text": "information flow control policies are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.3",
+   "obj_id": "b",
+   "text": "methods and enforcement mechanisms for controlling the flow of CUI are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.3",
+   "obj_id": "c",
+   "text": "designated sources and destinations (e.g., networks, individuals, and devices) for CUI within the system and between interconnected systems are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.3",
+   "obj_id": "d",
+   "text": "authorizations for controlling the flow of CUI are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.3",
+   "obj_id": "e",
+   "text": "approved authorizations for controlling the flow of CUI are enforced.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.4",
+   "obj_id": "a",
+   "text": "the duties of individuals requiring separation are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.4",
+   "obj_id": "b",
+   "text": "responsibilities for duties that require separation are assigned to separate individuals.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.4",
+   "obj_id": "c",
+   "text": "access privileges that enable individuals to exercise the duties that require separation are granted to separate individuals.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.5",
+   "obj_id": "a",
+   "text": "privileged accounts are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.5",
+   "obj_id": "b",
+   "text": "access to privileged accounts is authorized in accordance with the principle of least privilege.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.5",
+   "obj_id": "c",
+   "text": "security functions are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.5",
+   "obj_id": "d",
+   "text": "access to security functions is authorized in accordance with the principle of least privilege.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.6",
+   "obj_id": "a",
+   "text": "nonsecurity functions are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.6",
+   "obj_id": "b",
+   "text": "users are required to use non-privileged accounts or roles when accessing nonsecurity functions.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.7",
+   "obj_id": "a",
+   "text": "privileged functions are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.7",
+   "obj_id": "b",
+   "text": "non-privileged users are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.7",
+   "obj_id": "c",
+   "text": "non-privileged users are prevented from executing privileged functions.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.7",
+   "obj_id": "d",
+   "text": "the execution of privileged functions is captured in audit logs.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.8",
+   "obj_id": "a",
+   "text": "the means of limiting unsuccessful logon attempts is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.8",
+   "obj_id": "b",
+   "text": "the defined means of limiting unsuccessful logon attempts is implemented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.9",
+   "obj_id": "a",
+   "text": "privacy and security notices required by CUI-specified rules are identified, consistent, and associated with the specific CUI category.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.9",
+   "obj_id": "b",
+   "text": "privacy and security notices are displayed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.10",
+   "obj_id": "a",
+   "text": "the period of inactivity after which the system initiates a session lock is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.10",
+   "obj_id": "b",
+   "text": "access to the system and viewing of data is prevented by initiating a session lock after the defined period of inactivity.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.10",
+   "obj_id": "c",
+   "text": "previously visible information is concealed via a pattern-hiding display after the defined period of inactivity.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.11",
+   "obj_id": "a",
+   "text": "conditions requiring a user session to terminate are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.11",
+   "obj_id": "b",
+   "text": "a user session is automatically terminated after any of the defined conditions occur.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.12",
+   "obj_id": "a",
+   "text": "remote access sessions are permitted.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.12",
+   "obj_id": "b",
+   "text": "the types of permitted remote access are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.12",
+   "obj_id": "c",
+   "text": "remote access sessions are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.12",
+   "obj_id": "d",
+   "text": "remote access sessions are monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.13",
+   "obj_id": "a",
+   "text": " cryptographic mechanisms to protect the confidentiality of remote access sessions are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.13",
+   "obj_id": "b",
+   "text": " cryptographic mechanisms to protect the confidentiality of remote access sessions are implemented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.14",
+   "obj_id": "a",
+   "text": "managed access control points are identified and implemented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.14",
+   "obj_id": "b",
+   "text": "remote access is routed through managed network access control points.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.15",
+   "obj_id": "a",
+   "text": "privileged commands authorized for remote execution are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.15",
+   "obj_id": "b",
+   "text": "security-relevant information authorized to be accessed remotely is identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.15",
+   "obj_id": "c",
+   "text": "the execution of the identified privileged commands via remote access is authorized.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.15",
+   "obj_id": "d",
+   "text": "access to the identified security-relevant information via remote access is authorized.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.16",
+   "obj_id": "a",
+   "text": "wireless access points are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.16",
+   "obj_id": "b",
+   "text": "wireless access is authorized prior to allowing such connections.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.17",
+   "obj_id": "a",
+   "text": "wireless access to the system is protected using authentication.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.17",
+   "obj_id": "b",
+   "text": "wireless access to the system is protected using encryption.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.18",
+   "obj_id": "a",
+   "text": "mobile devices that process, store, or transmit CUI are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.18",
+   "obj_id": "b",
+   "text": "mobile device connections are authorized.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.18",
+   "obj_id": "c",
+   "text": "mobile device connections are monitored and logged.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.19",
+   "obj_id": "a",
+   "text": "mobile devices and mobile computing platforms that process, store, or transmit CUI are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.19",
+   "obj_id": "b",
+   "text": "encryption is employed to protect CUI on identified mobile devices and mobile computing platforms.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "a",
+   "text": "connections to external systems are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "b",
+   "text": "the use of external systems is identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "c",
+   "text": "connections to external systems are verified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "d",
+   "text": "the use of external systems is verified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "e",
+   "text": "connections to external systems are controlled/limited.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.20",
+   "obj_id": "f",
+   "text": "the use of external systems is controlled/limited.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.21",
+   "obj_id": "a",
+   "text": "the use of portable storage devices containing CUI on external systems is identified and documented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.21",
+   "obj_id": "b",
+   "text": "limits on the use of portable storage devices containing CUI on external systems are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L2-3.1.21",
+   "obj_id": "c",
+   "text": "the use of portable storage devices containing CUI on external systems is limited as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.22",
+   "obj_id": "a",
+   "text": "individuals authorized to post or process information on publicly accessible systems are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.22",
+   "obj_id": "b",
+   "text": "procedures to ensure CUI is not posted or processed on publicly accessible systems are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.22",
+   "obj_id": "c",
+   "text": "a review process is in place prior to posting of any content to publicly accessible systems.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.22",
+   "obj_id": "d",
+   "text": "content on publicly accessible systems is reviewed to ensure that it does not include CUI.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AC.L1-3.1.22",
+   "obj_id": "e",
+   "text": "mechanisms are in place to remove and address improper posting of CUI.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.1",
+   "obj_id": "a",
+   "text": "security risks associated with organizational activities involving CUI are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.1",
+   "obj_id": "b",
+   "text": "policies, standards, and procedures related to the security of the system are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.1",
+   "obj_id": "c",
+   "text": "managers, systems administrators, and users of the system are made aware of the security risks associated with their activities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.1",
+   "obj_id": "d",
+   "text": "managers, systems administrators, and users of the system are made aware of the applicable policies, standards, and procedures related to the security of the system.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.2",
+   "obj_id": "a",
+   "text": "information security-related duties, roles, and responsibilities are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.2",
+   "obj_id": "b",
+   "text": "information security-related duties, roles, and responsibilities are assigned to designated personnel.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.2",
+   "obj_id": "c",
+   "text": "personnel are adequately trained to carry out their assigned information security-related duties, roles, and responsibilities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.3",
+   "obj_id": "a",
+   "text": "potential indicators associated with insider threats are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AT.L2-3.2.3",
+   "obj_id": "b",
+   "text": "security awareness training on recognizing and reporting potential indicators of insider threat is provided to managers and employees.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "a",
+   "text": "audit logs needed (i.e., event types to be logged) to enable the monitoring, analysis, investigation, and reporting of unlawful or unauthorized system activity are specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "b",
+   "text": "the content of audit records needed to support monitoring, analysis, investigation, and reporting of unlawful or unauthorized system activity is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "c",
+   "text": "audit records are created (generated).",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "d",
+   "text": "audit records, once created, contain the defined content.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "e",
+   "text": "retention requirements for audit records are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "obj_id": "f",
+   "text": "audit records are retained as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.2",
+   "obj_id": "a",
+   "text": "the content of the audit records needed to support the ability to uniquely trace users to their actions is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.2",
+   "obj_id": "b",
+   "text": "audit records, once created, contain the defined content.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.3",
+   "obj_id": "a",
+   "text": "a process for determining when to review logged events is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.3",
+   "obj_id": "b",
+   "text": "event types being logged are reviewed in accordance with the defined review process.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.3",
+   "obj_id": "c",
+   "text": "event types being logged are updated based on the review.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.4",
+   "obj_id": "a",
+   "text": "personnel or roles to be alerted in the event of an audit logging process failure are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.4",
+   "obj_id": "b",
+   "text": "types of audit logging process failures for which alert will be generated are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.4",
+   "obj_id": "c",
+   "text": "identified personnel or roles are alerted in the event of an audit logging process failure.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.5",
+   "obj_id": "a",
+   "text": "audit record review, analysis, and reporting processes for investigation and response to indications of unlawful, unauthorized, suspicious, or unusual activity are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.5",
+   "obj_id": "b",
+   "text": "defined audit record review, analysis, and reporting processes are correlated.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.6",
+   "obj_id": "a",
+   "text": "an audit record reduction capability that supports on-demand analysis is provided.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.6",
+   "obj_id": "b",
+   "text": "a report generation capability that supports on-demand reporting is provided.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.7",
+   "obj_id": "a",
+   "text": "internal system clocks are used to generate time stamps for audit records.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.7",
+   "obj_id": "b",
+   "text": "an authoritative source with which to compare and synchronize internal system clocks is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.7",
+   "obj_id": "c",
+   "text": "internal system clocks used to generate time stamps for audit records are compared to and synchronized with the specified authoritative time source.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "a",
+   "text": "audit information is protected from unauthorized access.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "b",
+   "text": "audit information is protected from unauthorized modification.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "c",
+   "text": "audit information is protected from unauthorized deletion.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "d",
+   "text": "audit logging tools are protected from unauthorized access.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "e",
+   "text": "audit logging tools are protected from unauthorized modification.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.8",
+   "obj_id": "f",
+   "text": "audit logging tools are protected from unauthorized deletion.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.9",
+   "obj_id": "a",
+   "text": "a subset of privileged users granted access to manage audit logging functionality is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "AU.L2-3.3.9",
+   "obj_id": "b",
+   "text": "management of audit logging functionality is limited to the defined subset of privileged users.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "a",
+   "text": "a baseline configuration is established.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "b",
+   "text": "the baseline configuration includes hardware, software, firmware, and documentation.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "c",
+   "text": "the baseline configuration is maintained (reviewed and updated) throughout the system development life cycle.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "d",
+   "text": "a system inventory is established.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "e",
+   "text": "the system inventory includes hardware, software, firmware, and documentation.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.1",
+   "obj_id": "f",
+   "text": "the inventory is maintained (reviewed and updated) throughout the system development life cycle.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.2",
+   "obj_id": "a",
+   "text": "security configuration settings for information technology products employed in the system are established and included in the baseline configuration.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.2",
+   "obj_id": "b",
+   "text": "security configuration settings for information technology products employed in the system are enforced.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.3",
+   "obj_id": "a",
+   "text": "changes to the system are tracked.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.3",
+   "obj_id": "b",
+   "text": "changes to the system are reviewed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.3",
+   "obj_id": "c",
+   "text": "changes to the system are approved or disapproved.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.3",
+   "obj_id": "d",
+   "text": "changes to the system are logged.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "a",
+   "text": "physical access restrictions associated with changes to the system are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "b",
+   "text": "physical access restrictions associated with changes to the system are documented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "c",
+   "text": "physical access restrictions associated with changes to the system are approved.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "d",
+   "text": "physical access restrictions associated with changes to the system are enforced.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "e",
+   "text": "logical access restrictions associated with changes to the system are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "f",
+   "text": "logical access restrictions associated with changes to the system are documented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "g",
+   "text": "logical access restrictions associated with changes to the system are approved.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.5",
+   "obj_id": "h",
+   "text": "logical access restrictions associated with changes to the system are enforced.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.6",
+   "obj_id": "a",
+   "text": "essential system capabilities are defined based on the principle of least functionality.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.6",
+   "obj_id": "b",
+   "text": "the system is configured to provide only the defined essential capabilities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "a",
+   "text": "essential programs are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "b",
+   "text": "the use of nonessential programs is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "c",
+   "text": "the use of nonessential programs is restricted, disabled, or prevented as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "d",
+   "text": "essential functions are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "e",
+   "text": "the use of nonessential functions is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "f",
+   "text": "the use of nonessential functions is restricted, disabled, or prevented as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "g",
+   "text": "essential ports are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "h",
+   "text": "the use of nonessential ports is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "i",
+   "text": "the use of nonessential ports is restricted, disabled, or prevented as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "j",
+   "text": "essential protocols are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "k",
+   "text": "the use of nonessential protocols is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "l",
+   "text": "the use of nonessential protocols is restricted, disabled, or prevented as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "m",
+   "text": "essential services are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "n",
+   "text": "the use of nonessential services is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "obj_id": "o",
+   "text": "the use of nonessential services is restricted, disabled, or prevented as defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.8",
+   "obj_id": "a",
+   "text": "a policy specifying whether whitelisting or blacklisting is to be implemented is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.8",
+   "obj_id": "b",
+   "text": "the software allowed to execute under whitelisting or denied use under blacklisting is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.8",
+   "obj_id": "c",
+   "text": "whitelisting to allow the execution of authorized software or blacklisting to prevent the use of unauthorized software is implemented as specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.9",
+   "obj_id": "a",
+   "text": "a policy for controlling the installation of software by users is established.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.9",
+   "obj_id": "b",
+   "text": "installation of software by users is controlled based on the established policy.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CM.L2-3.4.9",
+   "obj_id": "c",
+   "text": "installation of software by users is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.1",
+   "obj_id": "a",
+   "text": "system users are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.1",
+   "obj_id": "b",
+   "text": "processes acting on behalf of users are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.1",
+   "obj_id": "c",
+   "text": "devices accessing the system are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.2",
+   "obj_id": "a",
+   "text": "the identity of each user is authenticated or verified as a prerequisite to system access.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.2",
+   "obj_id": "b",
+   "text": "the identity of each process acting on behalf of a user is authenticated or verified as a prerequisite to system access.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L1-3.5.2",
+   "obj_id": "c",
+   "text": "the identity of each device accessing or connecting to the system is authenticated or verified as a prerequisite to system access.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.3",
+   "obj_id": "a",
+   "text": "privileged accounts are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.3",
+   "obj_id": "b",
+   "text": "multifactor authentication is implemented for local access to privileged accounts.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.3",
+   "obj_id": "c",
+   "text": "multifactor authentication is implemented for network access to privileged accounts.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.3",
+   "obj_id": "d",
+   "text": "multifactor authentication is implemented for network access to non-privileged accounts.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.5",
+   "obj_id": "a",
+   "text": "a period within which identifiers cannot be reused is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.5",
+   "obj_id": "b",
+   "text": "reuse of identifiers is prevented within the defined period.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.6",
+   "obj_id": "a",
+   "text": "a period of inactivity after which an identifier is disabled is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.6",
+   "obj_id": "b",
+   "text": "identifiers are disabled after the defined period of inactivity.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.7",
+   "obj_id": "a",
+   "text": "password complexity requirements are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.7",
+   "obj_id": "b",
+   "text": "password change of character requirements are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.7",
+   "obj_id": "c",
+   "text": "minimum password complexity requirements as defined are enforced when new passwords are created.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.7",
+   "obj_id": "d",
+   "text": "minimum password change of character requirements as defined are enforced when new passwords are created.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.8",
+   "obj_id": "a",
+   "text": "the number of generations during which a password cannot be reused is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.8",
+   "obj_id": "b",
+   "text": "reuse of passwords is prohibited during the specified number of generations.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.10",
+   "obj_id": "a",
+   "text": "passwords are cryptographically protected in storage.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IA.L2-3.5.10",
+   "obj_id": "b",
+   "text": "passwords are cryptographically protected in transit.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "a",
+   "text": "an operational incident-handling capability is established.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "b",
+   "text": "the operational incident-handling capability includes preparation.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "c",
+   "text": "the operational incident-handling capability includes detection.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "d",
+   "text": "the operational incident-handling capability includes analysis.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "e",
+   "text": "the operational incident-handling capability includes containment.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "f",
+   "text": "the operational incident-handling capability includes recovery.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.1",
+   "obj_id": "g",
+   "text": "the operational incident-handling capability includes user response activities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "a",
+   "text": "incidents are tracked.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "b",
+   "text": "incidents are documented.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "c",
+   "text": "authorities to whom incidents are to be reported are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "d",
+   "text": "organizational officials to whom incidents are to be reported are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "e",
+   "text": "identified authorities are notified of incidents.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "IR.L2-3.6.2",
+   "obj_id": "f",
+   "text": "identified organizational officials are notified of incidents.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.2",
+   "obj_id": "a",
+   "text": "tools used to conduct system maintenance are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.2",
+   "obj_id": "b",
+   "text": "techniques used to conduct system maintenance are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.2",
+   "obj_id": "c",
+   "text": "mechanisms used to conduct system maintenance are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.2",
+   "obj_id": "d",
+   "text": "personnel used to conduct system maintenance are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.5",
+   "obj_id": "a",
+   "text": "multifactor authentication is used to establish nonlocal maintenance sessions via external network connections.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MA.L2-3.7.5",
+   "obj_id": "b",
+   "text": "nonlocal maintenance sessions established via external network connections are terminated when nonlocal maintenance is complete.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.1",
+   "obj_id": "a",
+   "text": "paper media containing CUI is physically controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.1",
+   "obj_id": "b",
+   "text": "digital media containing CUI is physically controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.1",
+   "obj_id": "c",
+   "text": "paper media containing CUI is securely stored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.1",
+   "obj_id": "d",
+   "text": "digital media containing CUI is securely stored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L1-3.8.3",
+   "obj_id": "a",
+   "text": "system media containing CUI is sanitized or destroyed before disposal.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L1-3.8.3",
+   "obj_id": "b",
+   "text": "system media containing CUI is sanitized before it is released for reuse.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.4",
+   "obj_id": "a",
+   "text": "media containing CUI is marked with applicable CUI markings.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.4",
+   "obj_id": "b",
+   "text": "media containing CUI is marked with distribution limitations.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.5",
+   "obj_id": "a",
+   "text": "access to media containing CUI is controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "MP.L2-3.8.5",
+   "obj_id": "b",
+   "text": "accountability for media containing CUI is maintained during transport outside of controlled areas.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PS.L2-3.9.2",
+   "obj_id": "a",
+   "text": "a policy and/or process for terminating system access and any credentials coincident with personnel actions is established.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PS.L2-3.9.2",
+   "obj_id": "b",
+   "text": "system access and credentials are terminated consistent with personnel actions such as termination or transfer.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PS.L2-3.9.2",
+   "obj_id": "c",
+   "text": "the system is protected during and after personnel transfer actions.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.1",
+   "obj_id": "a",
+   "text": "authorized individuals allowed physical access are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.1",
+   "obj_id": "b",
+   "text": "physical access to organizational systems is limited to authorized individuals.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.1",
+   "obj_id": "c",
+   "text": "physical access to equipment is limited to authorized individuals.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.1",
+   "obj_id": "d",
+   "text": "physical access to operating environments is limited to authorized individuals.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.2",
+   "obj_id": "a",
+   "text": "the physical facility where organizational systems reside is protected.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.2",
+   "obj_id": "b",
+   "text": "the support infrastructure for organizational systems is protected.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.2",
+   "obj_id": "c",
+   "text": "the physical facility where organizational systems reside is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.2",
+   "obj_id": "d",
+   "text": "the support infrastructure for organizational systems is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.3",
+   "obj_id": "a",
+   "text": "visitors are escorted.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.3",
+   "obj_id": "b",
+   "text": "visitor activity is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.5",
+   "obj_id": "a",
+   "text": "physical access devices are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.5",
+   "obj_id": "b",
+   "text": "physical access devices are controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L1-3.10.5",
+   "obj_id": "c",
+   "text": "physical access devices are managed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.6",
+   "obj_id": "a",
+   "text": "safeguarding measures for CUI are defined for alternate work sites.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "PE.L2-3.10.6",
+   "obj_id": "b",
+   "text": "safeguarding measures for CUI are enforced for alternate work sites.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.1",
+   "obj_id": "a",
+   "text": "the frequency to assess risk to organizational operations, organizational assets, and individuals is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.1",
+   "obj_id": "b",
+   "text": "risk to organizational operations, organizational assets, and individuals resulting from the operation of an organizational system that processes, stores, or transmits CUI is assessed with the defined frequency.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.2",
+   "obj_id": "a",
+   "text": "the frequency to scan for vulnerabilities in organizational systems and applications is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.2",
+   "obj_id": "b",
+   "text": "vulnerability scans are performed on organizational systems with the defined frequency.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.2",
+   "obj_id": "c",
+   "text": "vulnerability scans are performed on applications with the defined frequency.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.2",
+   "obj_id": "d",
+   "text": "vulnerability scans are performed on organizational systems when new vulnerabilities are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.2",
+   "obj_id": "e",
+   "text": "vulnerability scans are performed on applications when new vulnerabilities are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.3",
+   "obj_id": "a",
+   "text": "vulnerabilities are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "RA.L2-3.11.3",
+   "obj_id": "b",
+   "text": "vulnerabilities are remediated in accordance with risk assessments.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.1",
+   "obj_id": "a",
+   "text": "the frequency of security control assessments is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.1",
+   "obj_id": "b",
+   "text": "security controls are assessed with the defined frequency to determine if the controls are effective in their application.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.2",
+   "obj_id": "a",
+   "text": "deficiencies and vulnerabilities to be addressed by the plan of action are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.2",
+   "obj_id": "b",
+   "text": "a plan of action is developed to correct identified deficiencies and reduce or eliminate identified vulnerabilities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.2",
+   "obj_id": "c",
+   "text": "the plan of action is implemented to correct identified deficiencies and reduce or eliminate identified vulnerabilities.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "a",
+   "text": "a system security plan is developed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "b",
+   "text": "the system boundary is described and documented in the system security plan.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "c",
+   "text": "the system environment of operation is described and documented in the system security plan.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "d",
+   "text": "the security requirements identified and approved by the designated authority as non-applicable are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "e",
+   "text": "the method of security requirement implementation is described and documented in the system security plan.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "f",
+   "text": "the relationship with or connection to other systems is described and documented in the system security plan.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "g",
+   "text": "the frequency to update the system security plan is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "CA.L2-3.12.4",
+   "obj_id": "h",
+   "text": "system security plan is updated with the defined frequency.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "a",
+   "text": "the external system boundary is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "b",
+   "text": "key internal system boundaries are defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "c",
+   "text": "communications are monitored at the external system boundary.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "d",
+   "text": "communications are monitored at key internal boundaries.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "e",
+   "text": "communications are controlled at the external system boundary.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "f",
+   "text": "communications are controlled at key internal boundaries.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "g",
+   "text": "communications are protected at the external system boundary.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.1",
+   "obj_id": "h",
+   "text": "communications are protected at key internal boundaries.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "a",
+   "text": "architectural designs that promote effective information security are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "b",
+   "text": "software development techniques that promote effective information security are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "c",
+   "text": "systems engineering principles that promote effective information security are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "d",
+   "text": "identified architectural designs that promote effective information security are employed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "e",
+   "text": "identified software development techniques that promote effective information security are employed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.2",
+   "obj_id": "f",
+   "text": "identified systems engineering principles that promote effective information security are employed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.3",
+   "obj_id": "a",
+   "text": "user functionality is identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.3",
+   "obj_id": "b",
+   "text": "system management functionality is identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.3",
+   "obj_id": "c",
+   "text": "user functionality is separated from system management functionality.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.5",
+   "obj_id": "a",
+   "text": "publicly accessible system components are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L1-3.13.5",
+   "obj_id": "b",
+   "text": "subnetworks for publicly accessible system components are physically or logically separated from internal networks.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.6",
+   "obj_id": "a",
+   "text": "network communications traffic is denied by default.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.6",
+   "obj_id": "b",
+   "text": "network communications traffic is allowed by exception.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.8",
+   "obj_id": "a",
+   "text": "cryptographic mechanisms intended to prevent unauthorized disclosure of CUI are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.8",
+   "obj_id": "b",
+   "text": "alternative physical safeguards intended to prevent unauthorized disclosure of CUI are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.8",
+   "obj_id": "c",
+   "text": "either cryptographic mechanisms or alternative physical safeguards are implemented to prevent unauthorized disclosure of CUI during transmission.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.9",
+   "obj_id": "a",
+   "text": "a period of inactivity to terminate network connections associated with communications sessions is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.9",
+   "obj_id": "b",
+   "text": "network connections associated with communications sessions are terminated at the end of the sessions.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.9",
+   "obj_id": "c",
+   "text": "network connections associated with communications sessions are terminated after the defined period of inactivity.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.10",
+   "obj_id": "a",
+   "text": "cryptographic keys are established whenever cryptography is employed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.10",
+   "obj_id": "b",
+   "text": "cryptographic keys are managed whenever cryptography is employed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.12",
+   "obj_id": "a",
+   "text": "collaborative computing devices are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.12",
+   "obj_id": "b",
+   "text": "collaborative computing devices provide indication to users of devices in use.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.12",
+   "obj_id": "c",
+   "text": "remote activation of collaborative computing devices is prohibited.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.13",
+   "obj_id": "a",
+   "text": "use of mobile code is controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.13",
+   "obj_id": "b",
+   "text": "use of mobile code is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.14",
+   "obj_id": "a",
+   "text": "use of Voice over Internet Protocol (VoIP) technologies is controlled.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SC.L2-3.13.14",
+   "obj_id": "b",
+   "text": "use of Voice over Internet Protocol (VoIP) technologies is monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "a",
+   "text": "the time within which to identify system flaws is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "b",
+   "text": "system flaws are identified within the specified time frame.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "c",
+   "text": "the time within which to report system flaws is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "d",
+   "text": "system flaws are reported within the specified time frame.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "e",
+   "text": "the time within which to correct system flaws is specified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.1",
+   "obj_id": "f",
+   "text": "system flaws are corrected within the specified time frame.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.2",
+   "obj_id": "a",
+   "text": "designated locations for malicious code protection are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.2",
+   "obj_id": "b",
+   "text": "protection from malicious code at designated locations is provided.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.3",
+   "obj_id": "a",
+   "text": "response actions to system security alerts and advisories are identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.3",
+   "obj_id": "b",
+   "text": "system security alerts and advisories are monitored.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.3",
+   "obj_id": "c",
+   "text": "actions in response to system security alerts and advisories are taken.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.5",
+   "obj_id": "a",
+   "text": "the frequency for malicious code scans is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.5",
+   "obj_id": "b",
+   "text": "malicious code scans are performed with the defined frequency.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L1-3.14.5",
+   "obj_id": "c",
+   "text": "real-time malicious code scans of files from external sources as files are downloaded, opened, or executed are performed.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.6",
+   "obj_id": "a",
+   "text": "the system is monitored to detect attacks and indicators of potential attacks.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.6",
+   "obj_id": "b",
+   "text": "inbound communications traffic is monitored to detect attacks and indicators of potential attacks.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.6",
+   "obj_id": "c",
+   "text": "outbound communications traffic is monitored to detect attacks and indicators of potential attacks.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.7",
+   "obj_id": "a",
+   "text": "authorized use of the system is defined.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  },
+  {
+   "req_id": "SI.L2-3.14.7",
+   "obj_id": "b",
+   "text": "unauthorized use of the system is identified.",
+   "methods": [
+    "examine",
+    "interview",
+    "test"
+   ]
+  }
+ ],
  "mappings": [
   {
    "req_id": "IA.L2-3.5.7",
@@ -1475,7 +4446,8 @@
     "win.accounts.min-length"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows the local password policy asks for complexity and length; it says nothing of domain accounts."
+   "note": "Shows the local password policy asks for complexity and length; it says nothing of domain accounts.",
+   "obj_id": "c"
   },
   {
    "req_id": "IA.L2-3.5.8",
@@ -1483,7 +4455,8 @@
     "win.accounts.history"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows the local password policy remembers old passwords."
+   "note": "Shows the local password policy remembers old passwords; it says nothing of domain accounts.",
+   "obj_id": "b"
   },
   {
    "req_id": "IA.L2-3.5.10",
@@ -1493,7 +4466,8 @@
     "win.wdigest.logon-credential"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows passwords are not stored in reversible or weak forms on the computer."
+   "note": "Shows passwords are not stored in reversible or weak forms on the computer.",
+   "obj_id": "a"
   },
   {
    "req_id": "AC.L2-3.1.8",
@@ -1505,7 +4479,8 @@
     "win.accounts.lockout-threshold"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows the local lockout policy; it says nothing of domain accounts."
+   "note": "Shows the local lockout policy; it says nothing of domain accounts.",
+   "obj_id": "b"
   },
   {
    "req_id": "SC.L1-3.13.1",
@@ -1515,8 +4490,9 @@
     "win.firewall.public-enabled",
     "linux.firewall.unit-enabled"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows the host firewall is on; boundary devices are not seen."
+   "relation": "evidence_for",
+   "note": "Shows the host firewall is on; boundary devices are not seen.",
+   "obj_id": "f"
   },
   {
    "req_id": "SC.L2-3.13.6",
@@ -1530,7 +4506,8 @@
     "win.firewall.public-inbound"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows the host firewall blocks inbound traffic by default."
+   "note": "Shows the host firewall blocks inbound traffic by default.",
+   "obj_id": "a"
   },
   {
    "req_id": "SC.L2-3.13.8",
@@ -1545,8 +4522,9 @@
     "linux.ssh.kex",
     "linux.ssh.macs"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows weak protocols and ciphers are off on the computer; data in transit elsewhere is not seen."
+   "relation": "evidence_for",
+   "note": "Shows weak protocols and ciphers are off on the computer; data in transit elsewhere is not seen.",
+   "obj_id": "c"
   },
   {
    "req_id": "SC.L2-3.13.15",
@@ -1575,7 +4553,8 @@
     "linux.ssh.crypto-policy"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows remote sessions to this computer are encrypted and authenticated first."
+   "note": "Shows remote sessions to this computer are encrypted and authenticated first.",
+   "obj_id": "b"
   },
   {
    "req_id": "CM.L2-3.4.6",
@@ -1597,31 +4576,48 @@
     "linux.services.talk",
     "linux.services.ypserv"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows named nonessential features and services are off."
+   "relation": "evidence_for",
+   "note": "Shows named nonessential features and services are off; the essential set is the organization's to define.",
+   "obj_id": "b"
   },
   {
    "req_id": "CM.L2-3.4.7",
    "control_ids": [
     "win.features.telnet",
     "win.features.tftp",
-    "win.features.ftp-server",
-    "win.smb.server-smb1",
+    "win.features.ftp-server"
+   ],
+   "relation": "evidence_for",
+   "note": "Shows named nonessential features are off; which functions are essential is the organization's to define.",
+   "obj_id": "f"
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "control_ids": [
+    "win.smb.server-smb1"
+   ],
+   "relation": "evidence_for",
+   "note": "Shows SMB 1 is off; which protocols are essential is the organization's to define.",
+   "obj_id": "l"
+  },
+  {
+   "req_id": "CM.L2-3.4.7",
+   "control_ids": [
     "win.printing.spooler",
     "linux.services.telnet",
     "linux.services.rsh",
     "linux.services.rlogin",
     "linux.services.rexec"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows named nonessential features, protocols and services are off."
+   "relation": "evidence_for",
+   "note": "Shows named nonessential services are off; which services are essential is the organization's to define.",
+   "obj_id": "o"
   },
   {
    "req_id": "AU.L2-3.3.1",
    "control_ids": [
     "win.audit.subcategories",
     "win.audit.command-lines",
-    "win.audit.log-sizes",
     "win.powershell.script-block-logging",
     "linux.audit.service",
     "linux.audit.rules-accounts",
@@ -1631,7 +4627,17 @@
     "linux.audit.rules-privileged-commands"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows audit logging is set up on the computer; retention elsewhere is not seen."
+   "note": "Shows audit logging is set up on the computer.",
+   "obj_id": "c"
+  },
+  {
+   "req_id": "AU.L2-3.3.1",
+   "control_ids": [
+    "win.audit.log-sizes"
+   ],
+   "relation": "evidence_for",
+   "note": "Shows the log size on the computer; retention elsewhere is not seen.",
+   "obj_id": "f"
   },
   {
    "req_id": "SI.L1-3.14.2",
@@ -1643,7 +4649,8 @@
     "win.defender.pua"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows Defender's protection is on; third-party products are not seen."
+   "note": "Shows Defender's protection is on; third-party products are not seen.",
+   "obj_id": "b"
   },
   {
    "req_id": "SI.L1-3.14.5",
@@ -1651,7 +4658,8 @@
     "win.defender.realtime"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows real-time scanning is on; periodic scans are not seen."
+   "note": "Shows real-time scanning is on; periodic scans are not seen.",
+   "obj_id": "c"
   },
   {
    "req_id": "MP.L2-3.8.7",
@@ -1677,8 +4685,9 @@
     "win.uac.on",
     "win.uac.secure-uia"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows elevation prompts are on; account design is not seen."
+   "relation": "evidence_for",
+   "note": "Shows elevation prompts are on; account design is not seen.",
+   "obj_id": "b"
   },
   {
    "req_id": "AU.L2-3.3.7",
@@ -1690,7 +4699,8 @@
     "win.time.synchronized"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows a time service runs on the computer."
+   "note": "Shows a time service runs and is synchronized with a source.",
+   "obj_id": "c"
   },
   {
    "req_id": "AC.L2-3.1.3",
@@ -2335,8 +5345,9 @@
     "win.rights.act-as-os",
     "win.rights.remote-logon"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows who may sign in through Remote Desktop and that no account acts as part of the operating system; it does not cover which functions a person may run in an application."
+   "relation": "evidence_for",
+   "note": "Shows who may sign in through Remote Desktop and that no account acts as part of the operating system; it does not cover which functions a person may run in an application.",
+   "obj_id": "b"
   },
   {
    "req_id": "AC.L2-3.1.9",
@@ -2345,7 +5356,8 @@
     "win.session.legal-text"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows a notice is set to appear before sign-in; the wording is the organization's to write and EasyRMM does not judge it."
+   "note": "Shows a notice is set to appear before sign-in; the wording is the organization's to write and EasyRMM does not judge it.",
+   "obj_id": "b"
   },
   {
    "req_id": "AC.L2-3.1.10",
@@ -2353,7 +5365,8 @@
     "win.session.inactivity-lock"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows the sign-in screen returns after a set period of inactivity."
+   "note": "Shows the sign-in screen returns after a set period of inactivity.",
+   "obj_id": "b"
   },
   {
    "req_id": "AC.L2-3.1.11",
@@ -2364,7 +5377,8 @@
     "win.rdp.idle-limit"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows idle and disconnected sessions are ended after a limit."
+   "note": "Shows idle and disconnected sessions are ended after a limit.",
+   "obj_id": "b"
   },
   {
    "req_id": "AC.L2-3.1.21",
@@ -2372,8 +5386,9 @@
     "win.removable.deny-execute",
     "win.removable.deny-write"
    ],
-   "relation": "satisfies_objective",
-   "note": "Shows removable disks are refused writes and programs on them cannot start."
+   "relation": "evidence_for",
+   "note": "Shows removable disks are refused writes and programs on them cannot start.",
+   "obj_id": "c"
   },
   {
    "req_id": "AU.L2-3.3.9",
@@ -2382,7 +5397,8 @@
     "win.rights.security-log"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows only Administrators manage the auditing and security log, and only system accounts generate audits."
+   "note": "Shows only Administrators manage the auditing and security log, and only system accounts generate audits.",
+   "obj_id": "b"
   },
   {
    "req_id": "CM.L2-3.4.8",
@@ -2390,7 +5406,8 @@
     "win.app-control.enforced"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows an App Control or AppLocker policy is enforced; it does not judge the policy's rules."
+   "note": "Shows an App Control or AppLocker policy is enforced; it does not judge the policy's rules.",
+   "obj_id": "c"
   },
   {
    "req_id": "IA.L2-3.5.11",
@@ -2409,7 +5426,8 @@
     "win.rdp.idle-limit"
    ],
    "relation": "satisfies_objective",
-   "note": "Shows remote sessions end after a period of inactivity and Linux limits SSH sessions."
+   "note": "Shows remote sessions end after a period of inactivity and Linux limits SSH sessions.",
+   "obj_id": "c"
   },
   {
    "req_id": "SC.L2-3.13.11",
