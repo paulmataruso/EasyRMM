@@ -25,6 +25,7 @@ var pins = map[string]string{
 	"printer_resume":           "a0a3f14d49898a0e87c7664559edb26a4fdaac36626a4092b4b6759c57a9ef29",
 	"printer_set":              "e076604b81abd974ebb6c44ff0aa782cb2b08fbf7362911054b378d09508ce69",
 	"queue_clear":              "7cff365127c3cf67d89a3eb301c5b3d0329fecccbce6fb8b10504558349a2d00",
+	"service_events":           "cedadb17daabc9b19e8931651693af6b8afd871ca050b066c4934a02c2a69c7c",
 	"spooler_restart":          "1c3660bc6a20f7734001ce618030792e078ef99521bd22f6bee0a97366fdbcf7",
 	"status":                   "029be451a2f9944b88d0344b7278d2cc89c5a2d934f77a1ba5358a8ae838783e",
 }

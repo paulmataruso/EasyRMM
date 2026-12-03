@@ -43,6 +43,11 @@ func TestNtfsGuards(t *testing.T) {
 		{"ntfs_preview", `{"path":"C:\\ProgramData"}`, "protected_path"},
 		{"quota_set", `{` + ntfsBase + `,"sizeMB":1024,"soft":false}`, ""},
 		{"quota_set", `{"device":"SRV","path":"C:\\Users","sizeMB":1024}`, "protected_path"},
+		{"quota_set", `{` + ntfsBase + `,"template":"100 MB Limit"}`, ""},
+		{"quota_set", `{` + ntfsBase + `,"template":"100 MB Limit","sizeMB":5}`, "validation_failed"},
+		{"quota_set", `{` + ntfsBase + `}`, "validation_failed"},
+		{"quota_set", `{` + ntfsBase + `,"template":"a;b"}`, "validation_failed"},
+		{"quota_template_list", `{}`, ""},
 		{"quota_remove", `{` + ntfsBase + `}`, ""},
 		{"quota_remove", `{"device":"SRV","path":"C:\\Windows\\x"}`, "protected_path"},
 	}

@@ -196,7 +196,7 @@ func i(n int) *int { return &n }
 
 func TestAlerts(t *testing.T) {
 	m := AlertKinds()
-	if len(m.Kinds) != 4 || len(m.Defaults) != 5 {
+	if len(m.Kinds) != 5 || len(m.Defaults) != 6 {
 		t.Fatalf("%d kinds, %d defaults", len(m.Kinds), len(m.Defaults))
 	}
 	if err := monitoring.RegisterModuleAlerts(m); err != nil {

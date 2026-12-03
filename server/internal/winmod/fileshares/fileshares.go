@@ -342,8 +342,10 @@ func Actions() []winmod.Action {
 	remove := entry(tier3, "share_remove", "Remove a share (not its files)", 60, winmod.Typed[Done](), device(), shareName(true))
 	remove.Check = protectedGuard("name")
 
+	events := entry(tier0, "share_events", "Count the share changes of the last two hours", 60, winmod.Typed[rolekit.EventWindow]())
+	events.Freshness, events.Schedule = 5*time.Minute, time.Hour
 	all := []winmod.Action{
-		status, list,
+		status, list, events,
 		entry(tier0, "share_perms_get", "Read a share's permissions", 30, winmod.Typed[Access](), shareName(true)),
 		sessions, files,
 		create, set, grant, revoke, block, unblock, remove,

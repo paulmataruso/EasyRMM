@@ -238,7 +238,10 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "port", Type: winmod.Int, Required: true, Min: 1, Max: 65535})
 	port.Check = portGuard
 
+	events := scheduled(entry(tier0, "service_events", "Count the PrintService events of the last two hours", 60, winmod.Typed[rolekit.EventWindow]()))
+
 	return []winmod.Action{
+		events,
 		scheduled(entry(tier0, "status", "Read the print server state", 60, winmod.Typed[Status]())),
 		printers,
 		entry(tier0, "port_list", "List the printer ports", 60, winmod.Typed[Ports]()),

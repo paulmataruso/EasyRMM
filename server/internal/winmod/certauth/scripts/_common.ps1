@@ -241,10 +241,34 @@ function Get-RightsIsPkiWrite([int]$Rights, [string]$ObjectType) {
     $anyProperty = ($ObjectType -eq '' -or $ObjectType -eq '00000000-0000-0000-0000-000000000000')
     return ((($Rights -band 0x10000000) -ne 0) -or (($Rights -band 0x40000000) -ne 0) -or (($Rights -band 0x40000) -ne 0) -or (($Rights -band 0x80000) -ne 0) -or ((($Rights -band 0x20) -ne 0) -and $anyProperty))
 }
-# The objects and the ACEs low-privilege groups hold on them, as {name, aces: [{sid, mask, objectType, allow}]}-free
-# findings: one ESC5 finding for each object a low-privilege group can change.
-function Get-PkiObjectFindings([string]$ConfigNc, [string]$CaName) {
+# The first low-privilege group that can change a directory object, or $null (also when its ACL cannot be read).
+function Get-PkiLowWriter($Entry) {
+    try {
+        foreach ($rule in @($Entry.ObjectSecurity.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+            if ([string]$rule.AccessControlType -ne 'Allow') { continue }
+            if (-not (Test-LowPriv ([string]$rule.IdentityReference.Value))) { continue }
+            if (Get-RightsIsPkiWrite ([int]$rule.ActiveDirectoryRights) ([string]$rule.ObjectType)) { return [string]$rule.IdentityReference.Value }
+        }
+    } catch { return $null }
+    return $null
+}
+# Directory objects found by a search under a root, as entries. A host name is checked before it goes into the filter.
+function Find-PkiHostObjects([string]$Root, [string]$Class, [string]$HostName) {
+    if ($HostName -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$') { return @() }
+    $s = New-Object System.DirectoryServices.DirectorySearcher
+    $s.SearchRoot = New-Object System.DirectoryServices.DirectoryEntry($Root)
+    $s.Filter = '(&(objectCategory=' + $Class + ')(dNSHostName=' + $HostName + '))'
+    $s.PageSize = 10
+    $out = @()
+    foreach ($r in @($s.FindAll())) { $out += $r.GetDirectoryEntry() }
+    return @($out)
+}
+# One ESC5 finding for each directory object a low-privilege group can change: the Public Key Services objects, the CA's
+# own enrollment object and the CA's computer account (found by the host name; an object that cannot be found or read is
+# not counted as read).
+function Get-PkiObjectFindings([string]$ConfigNc, [string]$CaName, [string]$CaHost) {
     $script:PkiObjectsRead = 0
+    $script:PkiHostChecked = $false
     $out = @()
     $services = 'CN=Public Key Services,CN=Services,' + $ConfigNc
     $objects = @(
@@ -256,23 +280,25 @@ function Get-PkiObjectFindings([string]$ConfigNc, [string]$CaName) {
         @('AIA container', ('CN=AIA,' + $services)),
         @('CDP container', ('CN=CDP,' + $services))
     )
+    $entries = @()
     foreach ($o in $objects) {
-        $entry = $null
         try {
             $entry = New-Object System.DirectoryServices.DirectoryEntry('LDAP://' + $o[1])
             $null = $entry.NativeObject
+            $entries += , @($o[0], $entry)
         } catch { continue }
-        $script:PkiObjectsRead++
-        $low = $null
+    }
+    if ($CaHost) {
         try {
-            foreach ($rule in @($entry.ObjectSecurity.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
-                if ([string]$rule.AccessControlType -ne 'Allow') { continue }
-                if (-not (Test-LowPriv ([string]$rule.IdentityReference.Value))) { continue }
-                if (Get-RightsIsPkiWrite ([int]$rule.ActiveDirectoryRights) ([string]$rule.ObjectType)) { $low = [string]$rule.IdentityReference.Value; break }
-            }
-        } catch { continue }
-        if ($null -ne $low) {
-            $out += New-Finding 'ESC5' $o[0] 'A low-privilege group can change this directory object, which the CA relies on for trust or for its templates.'
+            foreach ($e in @(Find-PkiHostObjects ('LDAP://CN=Enrollment Services,' + $services) 'pKIEnrollmentService' $CaHost)) { $entries += , @('CA enrollment object', $e); $script:PkiHostChecked = $true }
+            $dn = ([string]([ADSI]'LDAP://RootDSE').defaultNamingContext)
+            foreach ($e in @(Find-PkiHostObjects ('LDAP://' + $dn) 'computer' $CaHost)) { $entries += , @('CA computer account', $e); $script:PkiHostChecked = $true }
+        } catch { Write-Verbose 'the CA host objects could not be searched' }
+    }
+    foreach ($pair in $entries) {
+        $script:PkiObjectsRead++
+        if ($null -ne (Get-PkiLowWriter $pair[1])) {
+            $out += New-Finding 'ESC5' $pair[0] 'A low-privilege group can change this directory object, which the CA relies on for trust, for its templates or to run.'
         }
     }
     return @($out)

@@ -39,9 +39,11 @@ try {
     } catch { $notes += 'Web enrollment could not be probed, so ESC8 was not checked.' }
     $nc = Get-ConfigPath
     if ($ca.Enterprise -and $nc) {
-        $findings += @(Get-PkiObjectFindings $nc $ca.Name)
+        $caHost = [string](Get-Prop $ca.Config 'CAServerName')
+        if (-not $caHost) { $caHost = [string][System.Net.Dns]::GetHostEntry('localhost').HostName }
+        $findings += @(Get-PkiObjectFindings $nc $ca.Name $caHost)
         if ($script:PkiObjectsRead -eq 0) { $notes += 'The directory objects the CA relies on could not be read, so ESC5 was not checked.' }
-        else { $notes += 'ESC5 covers the Public Key Services objects in the directory, not the CA computer account.' }
+        elseif (-not $script:PkiHostChecked) { $notes += 'The CA computer account and its enrollment object were not found in the directory, so ESC5 covers the Public Key Services containers only.' }
     } else { $notes += 'The directory objects the CA relies on were not read, so ESC5 was not checked.' }
     Write-Result $true ([ordered]@{ caName = $ca.Name; findings = @($findings); notes = @($notes) }) $null $null
 } catch {

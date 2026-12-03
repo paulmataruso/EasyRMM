@@ -177,7 +177,7 @@ func TestStuckRule(t *testing.T) {
 
 func TestAlertKinds(t *testing.T) {
 	m := AlertKinds()
-	if len(m.Kinds) != 3 || len(m.Defaults) != 3 {
+	if len(m.Kinds) != 4 || len(m.Defaults) != 4 {
 		t.Fatalf("%d kinds, %d defaults", len(m.Kinds), len(m.Defaults))
 	}
 	on := 0
@@ -186,8 +186,8 @@ func TestAlertKinds(t *testing.T) {
 			on++
 		}
 	}
-	if on != 2 {
-		t.Errorf("%d defaults on, want 2 (queue stuck, Point and Print)", on)
+	if on != 3 {
+		t.Errorf("%d defaults on, want 3 (queue stuck, Point and Print, spooler errors)", on)
 	}
 	eval := map[string]func(json.RawMessage, *int) (monitoring.Verdict, error){}
 	for _, k := range m.Kinds {

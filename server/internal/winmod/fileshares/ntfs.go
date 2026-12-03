@@ -1,7 +1,9 @@
 package fileshares
 
 import (
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/rolekit"
@@ -57,6 +59,19 @@ type Quota struct {
 	Soft        bool   `json:"soft"`
 	Disabled    bool   `json:"disabled"`
 	Template    string `json:"template"`
+}
+
+// QuotaTemplate is one FSRM quota template.
+type QuotaTemplate struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	Soft        bool   `json:"soft"`
+}
+
+// QuotaTemplates is quota_template_list's result.
+type QuotaTemplates struct {
+	Templates []QuotaTemplate `json:"templates"`
 }
 
 // Quotas is quota_list's result.
@@ -139,6 +154,22 @@ func aceRemoveGuard(p map[string]any) error {
 	return nil
 }
 
+var templatePattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._\-()%,]*$`)
+
+// quotaSetGuard: the folder is checked as for every NTFS action, and the limit
+// is a template or a size in megabytes, never both and never neither.
+func quotaSetGuard(p map[string]any) error {
+	if err := ntfsPathGuard(p); err != nil {
+		return err
+	}
+	_, hasSize := p["sizeMB"]
+	hasTemplate := rolekit.Str(p, "template") != ""
+	if hasSize == hasTemplate {
+		return rolekit.Invalid("template", "Give a template or a size in megabytes, not both.")
+	}
+	return nil
+}
+
 func pathParam() winmod.Param {
 	return winmod.Param{Name: "path", Type: winmod.Path, Required: true, Max: 260}
 }
@@ -159,21 +190,28 @@ func ntfsActions() []winmod.Action {
 	}
 	set := entry(tier3, "ntfs_ace_set", "Add a permission entry to a folder", ntfsTimeout, winmod.Typed[NtfsDone](), entryParams...)
 	set.Check = aceSetGuard
+	set.OneAtATime, set.AuditFromResult = "ntfs", []string{"previousSddl"}
 	remove := entry(tier3, "ntfs_ace_remove", "Remove an account's own entries from a folder", ntfsTimeout, winmod.Typed[NtfsDone](),
 		device(), pathParam(), acct(), winmod.Param{Name: "largeTree", Type: winmod.Bool})
 	remove.Check = aceRemoveGuard
+	remove.OneAtATime, remove.AuditFromResult = "ntfs", []string{"previousSddl"}
 	return []winmod.Action{get, preview, set, remove}
 }
 
 func quotaActions() []winmod.Action {
 	list := entry(tier0, "quota_list", "List the FSRM quotas", 60, winmod.Typed[Quotas]())
 	list.CountField = "quotas"
+	// The quota-nearly-full alert reads the usage from this snapshot hourly.
+	list.Freshness, list.Schedule = 5*time.Minute, time.Hour
 	set := entry(tier2, "quota_set", "Set a folder's quota", 60, winmod.Typed[Done](), device(), pathParam(),
-		winmod.Param{Name: "sizeMB", Type: winmod.Int, Required: true, Min: 1, Max: 1 << 30},
+		winmod.Param{Name: "sizeMB", Type: winmod.Int, Min: 1, Max: 1 << 30},
+		winmod.Param{Name: "template", Type: winmod.Text, Max: 100, Pattern: templatePattern},
 		winmod.Param{Name: "soft", Type: winmod.Bool},
 		winmod.Param{Name: "belowUsage", Type: winmod.Bool})
-	set.Check = ntfsPathGuard
+	set.Check = quotaSetGuard
+	templates := entry(tier0, "quota_template_list", "List the FSRM quota templates", 60, winmod.Typed[QuotaTemplates]())
+	templates.CountField = "templates"
 	remove := entry(tier2, "quota_remove", "Remove a folder's quota", 30, winmod.Typed[Done](), device(), pathParam())
 	remove.Check = ntfsPathGuard
-	return []winmod.Action{list, set, remove}
+	return []winmod.Action{list, templates, set, remove}
 }

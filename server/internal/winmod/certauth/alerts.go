@@ -9,15 +9,17 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/rolekit"
 )
 
-// ADR-0076 section 3's alert kinds that status and ca_findings serve.
-// ca_certificate_revoked needs the Security log's event 4870 and waits for the
-// events slice. ca_findings_present is ca_findings_new of the ADR without its
+// ADR-0076 section 3's alert kinds. ca_certificate_revoked counts the Security
+// log's event 4870 of the last two hours, read hourly by revocation_events (it
+// needs Certificate Services auditing on, and says nothing when the log is off).
+// ca_findings_present is ca_findings_new of the ADR without its
 // baseline: see docs/notes/roles2.md.
 const (
 	KindCertificateExpiring = "ca_certificate_expiring"
 	KindCRLExpiring         = "ca_crl_expiring"
 	KindServiceStopped      = "ca_service_stopped"
 	KindFindingsPresent     = "ca_findings_present"
+	KindCertificateRevoked  = "ca_certificate_revoked"
 )
 
 // Alerts name the CA and a count, never a subject or requester: alerts are
@@ -67,6 +69,7 @@ func AlertKinds() monitoring.ModuleAlerts {
 					Detail: fmt.Sprintf("The base revocation list of %s lapses in %d hours.", st.CAName, left)}, nil
 			},
 		},
+			rolekit.EventKind(modules.CertificateAuthority, KindCertificateRevoked, "Certificate revoked", "certificate_authority.revocation_events", "certificate revocation(s)", "4870"),
 			rolekit.ServiceStoppedKind(modules.CertificateAuthority, KindServiceStopped, "Certificate Services stopped", "certificate_authority.status",
 				func(data json.RawMessage) (string, error) {
 					st, err := statusOf(data)
@@ -98,6 +101,8 @@ func AlertKinds() monitoring.ModuleAlerts {
 			{Key: "findings", Name: "Certificate authority: misconfiguration findings", Kind: KindFindingsPresent,
 				Severity: monitoring.SeverityWarning, Enabled: false,
 				Description: "The weekly check found at least one ESC1 to ESC8 finding. Off by default: a finding stays until it is fixed."},
+			rolekit.EventDefault("revoked", "Certificate authority: a certificate was revoked", KindCertificateRevoked,
+				"A certificate was revoked in the last two hours, by anyone, this console included. Off by default; needs Certificate Services auditing.", monitoring.SeverityWarning, false),
 		},
 	}
 }

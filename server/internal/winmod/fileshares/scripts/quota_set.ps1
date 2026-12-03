@@ -6,16 +6,20 @@ $version = 1
 try {
     Assert-Fsrm
     $where = Resolve-NtfsPath ([string]$p.path)
-    $size = [int64]$p.sizeMB * 1048576
+    $template = [string](Get-Prop $p 'template')
+    $size = [int64](Get-Prop $p 'sizeMB') * 1048576
     $soft = [bool](Get-Prop $p 'soft')
+    if ($template -ne '' -and $null -eq (Get-FsrmQuotaTemplate -Name $template -ErrorAction SilentlyContinue)) { Stop-Result 'template_not_found' 'There is no quota template of this name.' }
     $current = Get-FsrmQuota -Path $where.path -ErrorAction SilentlyContinue
     $own = ($null -ne $current -and [string]$current.Path -ieq $where.path)
     $used = 0
     if ($own) { $used = [int64](Get-Prop $current 'Usage') }
-    if (-not $soft -and $used -gt $size -and -not [bool](Get-Prop $p 'belowUsage')) {
+    if ($template -eq '' -and -not $soft -and $used -gt $size -and -not [bool](Get-Prop $p 'belowUsage')) {
         Stop-Result 'below_usage' 'The folder already holds more than this hard limit; writes would stop at once. Confirm to go on.'
     }
-    if ($own) {
+    if ($template -ne '') {
+        if ($own) { Set-FsrmQuota -Path $where.path -Template $template } else { New-FsrmQuota -Path $where.path -Template $template | Out-Null }
+    } elseif ($own) {
         Set-FsrmQuota -Path $where.path -Size $size -SoftLimit:$soft
     } else {
         New-FsrmQuota -Path $where.path -Size $size -SoftLimit:$soft | Out-Null
