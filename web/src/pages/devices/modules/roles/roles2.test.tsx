@@ -278,3 +278,126 @@ describe("modules read by themselves", () => {
     expect(within(dialog).queryByRole("button", { name: "Revoke" })).toBeNull();
   });
 });
+
+describe("folder permissions and quotas", () => {
+  const admin = sessionView({ isSuperAdmin: false, permissions: [...base, "shares.view", "shares.manage"] });
+  const reader = sessionView({ isSuperAdmin: false, permissions: [...base, "shares.view"] });
+  const ACL = {
+    path: "D:\\Data", share: "Data", owner: "BUILTIN\\Administrators", inheritanceBlocked: false,
+    entries: [
+      { account: "NT AUTHORITY\\SYSTEM", sid: "S-1-5-18", right: "FullControl", type: "Allow", inherited: true, inheritance: "None", propagation: "None" },
+      { account: "CORP\\Staff", sid: "S-1-5-21-1-2-3-1001", right: "Modify, Synchronize", type: "Allow", inherited: false, inheritance: "ContainerInherit, ObjectInherit", propagation: "None" },
+    ],
+  };
+  const results = (preview: unknown): Results => ({
+    "file_shares.status": SHARES_STATUS, "file_shares.share_list": SHARES, "file_shares.ntfs_acl_get": ACL,
+    "file_shares.ntfs_preview": preview,
+    "file_shares.quota_list": { quotas: [{ path: "D:\\Data", sizeBytes: 1073741824, usageBytes: 536870912, percentUsed: 50, soft: false, disabled: false, template: "" }] },
+  });
+  async function open(session: typeof admin, preview: unknown) {
+    const api = installFakeApi(routes(session, roles([role("file_shares", "File shares")]), results(preview)));
+    renderApp("/devices/d1?tab=roles");
+    await readNow();
+    const data = (await screen.findByText("Data", { selector: "td" })).closest("tr")!;
+    return { api, data };
+  }
+
+  it("shows the entries of a folder and removes an own entry behind the computer's name", async () => {
+    const { api, data } = await open(admin, { path: "D:\\Data", items: 40, atLeast: false });
+    await userEvent.click(within(data).getByRole("button", { name: "Folder" }));
+    const dialog = await screen.findByRole("dialog");
+    const staff = (await within(dialog).findByText("CORP\\Staff")).closest("tr")!;
+    const system = within(dialog).getByText("NT AUTHORITY\\SYSTEM").closest("tr")!;
+    expect(within(system).queryByRole("button", { name: "Remove" })).toBeNull();
+    await userEvent.click(within(staff).getByRole("button", { name: "Remove" }));
+    const confirm = (await screen.findAllByRole("dialog")).at(-1)!;
+    await screen.findByText(/40 items under this folder/);
+    const go = within(confirm).getByRole("button", { name: "Remove" });
+    expect(go).toBeDisabled();
+    await userEvent.type(within(confirm).getByLabelText(/Type/), "FS1");
+    await userEvent.click(go);
+    await waitFor(() => expect(winmod(api, "file_shares.ntfs_ace_remove")).toBeDefined());
+    expect(winmod(api, "file_shares.ntfs_ace_remove")!.body).toEqual({
+      params: { device: "FS1", path: "D:\\Data", account: "S-1-5-21-1-2-3-1001" }, confirm: "file_shares.ntfs_ace_remove:FS1",
+    });
+  });
+
+  it("asks for a large tree to be accepted before it adds an entry", async () => {
+    const { api, data } = await open(admin, { path: "D:\\Data", items: 100000, atLeast: true });
+    await userEvent.click(within(data).getByRole("button", { name: "Folder" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add an entry" }));
+    const add = (await screen.findAllByRole("dialog")).at(-1)!;
+    await userEvent.type(within(add).getByLabelText(/User or group/), "CORP\\Finance");
+    await userEvent.type(within(add).getByLabelText(/Type the computer/), "FS1");
+    const go = within(add).getByRole("button", { name: "Add entry" });
+    await within(add).findByText("A large folder");
+    expect(go).toBeDisabled();
+    await userEvent.click(within(add).getByRole("checkbox"));
+    await userEvent.click(go);
+    await waitFor(() => expect(winmod(api, "file_shares.ntfs_ace_set")).toBeDefined());
+    expect(winmod(api, "file_shares.ntfs_ace_set")!.body).toEqual({
+      params: { device: "FS1", path: "D:\\Data", account: "CORP\\Finance", right: "Modify", type: "Allow", appliesTo: "folder_subfolders_files", largeTree: true },
+      confirm: "file_shares.ntfs_ace_set:FS1",
+    });
+  });
+
+  it("offers a reader the entries but no change", async () => {
+    const { data } = await open(reader, { path: "D:\\Data", items: 4, atLeast: false });
+    await userEvent.click(within(data).getByRole("button", { name: "Folder" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("CORP\\Staff");
+    expect(within(dialog).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Add an entry" })).toBeNull();
+  });
+
+  it("sets a quota in megabytes", async () => {
+    const { api, data } = await open(admin, { path: "D:\\Data", items: 4, atLeast: false });
+    await userEvent.click(within(data).getByRole("button", { name: "Quota" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/50%/);
+    await userEvent.type(within(dialog).getByLabelText(/Limit \(MB\)/), "2048");
+    await userEvent.type(within(dialog).getByLabelText(/Type the computer/), "FS1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change quota" }));
+    await waitFor(() => expect(winmod(api, "file_shares.quota_set")).toBeDefined());
+    expect(winmod(api, "file_shares.quota_set")!.body).toEqual({ params: { device: "FS1", path: "D:\\Data", sizeMB: 2048, soft: false }, confirm: "file_shares.quota_set:FS1" });
+  });
+});
+
+describe("printer defaults and rename", () => {
+  const results: Results = { "print.status": PRINT_STATUS, "print.printer_list": PRINTERS, "print.hardening_status": HARD };
+  const tech = sessionView({ isSuperAdmin: false, permissions: [...base, "print.view", "print.manage"] });
+
+  it("sets only the defaults that were chosen", async () => {
+    const api = installFakeApi(routes(tech, roles([role("print", "Print")]), results));
+    renderApp("/devices/d1?tab=roles");
+    await readNow();
+    const row = (await screen.findByText("Front desk", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Defaults" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Sides"), "TwoSidedLongEdge");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Colour"), "mono");
+    await userEvent.type(within(dialog).getByLabelText(/Type the computer/), "FS1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save defaults" }));
+    await waitFor(() => expect(winmod(api, "print.printer_defaults_set")).toBeDefined());
+    expect(winmod(api, "print.printer_defaults_set")!.body).toEqual({
+      params: { device: "FS1", printer: "Front desk", duplexingMode: "TwoSidedLongEdge", color: false }, confirm: "print.printer_defaults_set:FS1",
+    });
+  });
+
+  it("renames a printer only to another name", async () => {
+    const api = installFakeApi(routes(tech, roles([role("print", "Print")]), results));
+    renderApp("/devices/d1?tab=roles");
+    await readNow();
+    const row = (await screen.findByText("Front desk", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Rename" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Type the computer/), "FS1");
+    expect(within(dialog).getByRole("button", { name: "Rename" })).toBeDisabled();
+    const name = within(dialog).getByLabelText(/New name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, "Reception");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(winmod(api, "print.printer_rename")).toBeDefined());
+    expect(winmod(api, "print.printer_rename")!.body).toEqual({ params: { device: "FS1", printer: "Front desk", newName: "Reception" }, confirm: "print.printer_rename:FS1" });
+  });
+});

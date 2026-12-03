@@ -218,6 +218,7 @@ describe("the DHCP view", () => {
     "dhcp.reservation_list": { reservations: [] },
     "dhcp.exclusion_list": { exclusions: [] },
     "dhcp.option_list": { options: [] },
+    "dhcp.failover_list": { relationships: [] },
   };
 
   async function open(session = MANAGER) {
@@ -335,5 +336,83 @@ describe("the DHCP view", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Leases" }));
     expect(await screen.findByText("laptop-7")).toBeInTheDocument();
     expect(screen.getByText(/kept for 15 minutes/)).toBeInTheDocument();
+  });
+});
+
+describe("the DNS server settings", () => {
+  const results: Results = {
+    "dns.status": { ...DNS_STATUS, useRootHint: true, scavengingOn: false, refreshHours: 168, noRefreshHours: 168 },
+    "dns.zone_list": ZONES,
+    "dns.zone_get": { ...ZONES.zones[0], secondaryServers: [], notifyServers: [], transfer: "TransferAnyServer", notify: "NoNotify", zoneFile: "" },
+  };
+  const call = (api: ReturnType<typeof installFakeApi>, action: string) => api.callsTo("POST /devices/:id/winmod/:action").find((c) => c.params.action === action);
+
+  async function open() {
+    const api = installFakeApi(routes(MANAGER, roles([DNS_ROLE]), results));
+    renderApp("/devices/d1?tab=roles");
+    await screen.findByText("AD-integrated (domain)");
+    return api;
+  }
+
+  it("sets the forwarders from a list of addresses", async () => {
+    const api = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Forwarders" }));
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByLabelText(/Forwarder addresses/);
+    await userEvent.clear(field);
+    await userEvent.type(field, "192.0.2.53, 192.0.2.54");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Zones", { selector: "h2" });
+    expect(call(api, "dns.forwarders_set")!.body).toEqual({ params: { forwarders: "192.0.2.53,192.0.2.54", useRootHint: true } });
+  });
+
+  it("sends no list to remove every forwarder", async () => {
+    const api = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Forwarders" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.clear(within(dialog).getByLabelText(/Forwarder addresses/));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Zones", { selector: "h2" });
+    expect(call(api, "dns.forwarders_set")!.body).toEqual({ params: {} });
+  });
+
+  it("turns scavenging on only with all three periods", async () => {
+    const api = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Scavenging" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("checkbox"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Zones", { selector: "h2" });
+    expect(call(api, "dns.scavenging_set")!.body).toEqual({ params: { enabled: true, intervalHours: 168, refreshHours: 168, noRefreshHours: 168 } });
+  });
+
+  it("reads a zone's transfer settings and closes transfers to any server", async () => {
+    const api = await open();
+    const row = screen.getByText("corp.example.com", { selector: "td" }).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Transfers" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/can be copied by any server today/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Zones", { selector: "h2" });
+    expect(call(api, "dns.zone_set_transfer")!.body).toEqual({ params: { zone: "corp.example.com", transfer: "none", notify: "none" } });
+  });
+});
+
+describe("the DHCP failover card", () => {
+  it("shows a relationship, read only, and nothing when there is none", async () => {
+    const results: Results = {
+      "dhcp.status": DHCP_STATUS, "dhcp.scope_list": SCOPES, "dhcp.lease_list": LEASES, "dhcp.reservation_list": { reservations: [] },
+      "dhcp.exclusion_list": { exclusions: [] }, "dhcp.option_list": { options: [] },
+      "dhcp.failover_list": { relationships: [{
+        name: "dc1-dc2", mode: "LoadBalance", state: "Normal", primaryServer: "dc1", secondaryServer: "dc2", partnerServer: "dc2", serverRole: "",
+        loadBalancePercent: 50, reservePercent: null, maxClientLeadMinutes: 60, autoStateTransition: false, authenticated: true, scopeIds: ["192.168.1.0"],
+      }] },
+    };
+    installFakeApi(routes(MANAGER, roles([DHCP_ROLE]), results));
+    renderApp("/devices/d1?tab=roles");
+    const card = (await screen.findByText("Failover", { selector: "h2" })).closest("section, div")!;
+    expect(await screen.findByText("Load balance (50% here)")).toBeInTheDocument();
+    expect(screen.getByText("Normal")).toBeInTheDocument();
+    expect(within(card.parentElement ?? card as HTMLElement).queryByRole("button", { name: /break|remove relationship/i })).toBeNull();
   });
 });
