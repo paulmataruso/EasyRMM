@@ -65,13 +65,14 @@ func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, agent, 
 	return &out, nil
 }
 
-// NoteOrigin records the address a device's agent reached the server on, only
-// when it differs from the last one, so the console can show how far a move
-// has come (ADR-0061).
-func (s *Service) NoteOrigin(ctx context.Context, device uuid.UUID, origin string) error {
+// NoteOrigin records the address a device's agent reached the server on, and
+// whether the agent can follow a move, only when they differ from what is
+// recorded, so the console can show how far a move has come and step 1 can
+// wait for agents that cannot follow (ADR-0061).
+func (s *Service) NoteOrigin(ctx context.Context, device uuid.UUID, origin string, canMove bool) error {
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE devices SET agent_last_origin = $2
-			WHERE id = $1 AND agent_last_origin IS DISTINCT FROM $2`, device, origin)
+		_, err := tx.Exec(ctx, `UPDATE devices SET agent_last_origin = $2, agent_move_capable = $3
+			WHERE id = $1 AND (agent_last_origin IS DISTINCT FROM $2 OR agent_move_capable IS DISTINCT FROM $3)`, device, origin, canMove)
 		return err
 	})
 }

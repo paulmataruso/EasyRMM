@@ -47,6 +47,28 @@ export interface NamesStatus {
   failures: NameFailure[];
   redirect: RedirectStep;
   removal: RemovalStep;
+  start: StartStep;
+  env: EnvNames;
+  /** This server's ID among the records of .env pairs. */
+  serverId: string;
+}
+
+/** Step 1's gate: computers whose agent cannot follow a move yet. */
+export interface StartStep {
+  /** What step 1 waits for; "Start anyway" overrides it. */
+  blockers: string[];
+  devices: { deviceId: string; name: string; seenAt: string }[];
+  total: number;
+}
+
+/** What this server's .env names, and the other servers' records. */
+export interface EnvNames {
+  /** match: nothing to do; write: a move left the old pair in .env; offer: a pair no move explains; later: a move is in progress. */
+  state: "match" | "write" | "offer" | "later";
+  console: string;
+  mesh?: string;
+  lines: string[];
+  servers: { id: string; console: string; mesh?: string; seenAt: string; stale: boolean }[];
 }
 
 /** Step 5: the old names are no longer served. */
@@ -135,9 +157,9 @@ export function NamesPage() {
   const q = useApi<NamesStatus>("/settings/names", undefined, { refetchInterval: 10_000 });
   const [address, setAddress] = useState("");
   const [mesh, setMesh] = useState("");
-  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | "redirect" | "remove" | null>(null);
+  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | "redirect" | "remove" | "env" | null>(null);
   const refresh = ["/settings/names", "/audit", "/devices"];
-  const start = useApiMutation((b: NamePair) => api.post("/settings/names/move", b), {
+  const start = useApiMutation((b: NamePair & { anyway?: boolean }) => api.post("/settings/names/move", b), {
     invalidate: refresh,
     onSuccess: () => {
       setConfirm(null);
@@ -146,6 +168,18 @@ export function NamesPage() {
       toast.success("The move has started. Each agent follows at its next check-in.");
     },
   });
+  const updateAgents = useApiMutation(() => api.post<{ asked: number }>("/settings/names/update-agents", {}), {
+    invalidate: refresh,
+    onSuccess: (r) => toast.success(r.asked > 0 ? `${r.asked} agents were asked to update. They move when they have.` : "No agent needed an update."),
+  });
+  const moveToEnv = useApiMutation((anyway: boolean) => api.post("/settings/names/move-to-env", { anyway }), {
+    invalidate: refresh,
+    onSuccess: () => {
+      setConfirm(null);
+      toast.success("The move has started. Each agent follows at its next check-in.");
+    },
+  });
+  const forget = useApiMutation((id: string) => api.post("/settings/names/forget-server", { id }), { invalidate: refresh });
   const back = useApiMutation(() => api.post("/settings/names/move-back", {}), {
     invalidate: refresh,
     onSuccess: () => {
@@ -243,10 +277,29 @@ export function NamesPage() {
             ))}
           </datalist>
           <TextField label="Remote access address (optional)" value={mesh} onChange={(e) => setMesh(e.target.value)} placeholder="https://mesh.example.com" />
+          {s.start.total > 0 && (
+            <Alert tone="warn">
+              <p data-testid="start-blockers">
+                {s.start.blockers[0] ?? `${s.start.total} computers have an agent that cannot follow a move yet`}. They stay on the old name until they update.
+              </p>
+              <ul className="list-disc pl-5" data-testid="start-devices">
+                {s.start.devices.slice(0, 10).map((d) => (
+                  <li key={d.deviceId}>{d.name}</li>
+                ))}
+                {s.start.total > 10 && <li>and {s.start.total - 10} more</li>}
+              </ul>
+              <div className="mt-2">
+                <Button type="button" disabled={updateAgents.isPending} onClick={() => updateAgents.mutate(undefined)}>
+                  Update these agents
+                </Button>
+              </div>
+              <InlineError error={updateAgents.error} />
+            </Alert>
+          )}
           <InlineError error={start.error} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={!valid || start.isPending}>
-              Move to…
+              {s.start.blockers.length > 0 ? "Start anyway…" : "Move to…"}
             </Button>
             <Button type="button" disabled={!open || back.isPending} onClick={() => setConfirm("back")}>
               Move back
@@ -256,6 +309,67 @@ export function NamesPage() {
           <InlineError error={back.error} />
         </form>
       </Card>
+
+      {s.env.state !== "match" || s.env.servers.length > 1 ? (
+        <Card title="Names in .env">
+          <div className="flex max-w-xl flex-col gap-3 text-sm">
+            {s.env.state === "write" && (
+              <>
+                <p data-testid="env-write">
+                  This server's <code>.env</code> still names the old address. Change it to the lines below, so that an upgrade by <code>setup.sh</code> keeps the
+                  new name. Nothing changes until you do, and nothing breaks if you wait.
+                </p>
+                <pre className="overflow-x-auto rounded bg-subtle p-2" data-testid="env-lines">
+                  {s.env.lines.join("\n")}
+                </pre>
+              </>
+            )}
+            {s.env.state === "offer" && (
+              <>
+                <Alert tone="info">
+                  <p data-testid="env-offer">
+                    This server's <code>.env</code> names {s.env.console}, not {s.primary.console}. Nothing was moved because of it. You can move every agent to{" "}
+                    {s.env.console}.
+                  </p>
+                </Alert>
+                <InlineError error={moveToEnv.error} />
+                <div>
+                  <Button onClick={() => setConfirm("env")}>Move to the names in .env…</Button>
+                </div>
+              </>
+            )}
+            {s.env.state === "later" && (
+              <p data-testid="env-later">
+                This server's <code>.env</code> names {s.env.console}. It is offered again when the move ends.
+              </p>
+            )}
+            {s.env.servers.length > 1 && (
+              <div>
+                <p className="font-medium">Servers on this database</p>
+                <ul className="mt-1 list-disc pl-5" data-testid="env-servers">
+                  {s.env.servers.map((v) => (
+                    <li key={v.id}>
+                      {v.console}
+                      {v.id === s.serverId && " (this server)"}
+                      {v.console !== s.env.console && v.id !== s.serverId && <span className="text-muted"> differs from this server's .env</span>}
+                      {v.stale && (
+                        <>
+                          {" "}
+                          <span className="text-muted">not seen since {formatDateTime(v.seenAt)}</span>{" "}
+                          <Button type="button" disabled={forget.isPending} onClick={() => forget.mutate(v.id)}>
+                            Forget
+                          </Button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <InlineError error={forget.error} />
+              </div>
+            )}
+          </div>
+        </Card>
+      ) : null}
 
       <Card title="Step 2: Remote access">
         <div className="flex max-w-xl flex-col gap-3 text-sm">
@@ -395,7 +509,7 @@ export function NamesPage() {
       <ConfirmDialog
         open={confirm === "move"}
         onClose={() => setConfirm(null)}
-        onConfirm={() => start.mutate({ console: address.trim(), ...(mesh.trim() ? { mesh: mesh.trim() } : {}) })}
+        onConfirm={() => start.mutate({ console: address.trim(), ...(mesh.trim() ? { mesh: mesh.trim() } : {}), ...(s.start.blockers.length > 0 ? { anyway: true } : {}) })}
         title={`Move every agent to ${address.trim()}?`}
         confirmLabel="Start the move"
         loading={start.isPending}
@@ -404,6 +518,19 @@ export function NamesPage() {
         <p>
           Each agent is told at its next check-in and switches only after the new address proves it is this server. The old name keeps working, so you can move
           back. You will be asked to confirm it is you.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "env"}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => moveToEnv.mutate(s.start.blockers.length > 0)}
+        title={`Move every agent to ${s.env.console}?`}
+        confirmLabel={s.start.blockers.length > 0 ? "Start anyway" : "Start the move"}
+        loading={moveToEnv.isPending}
+        error={moveToEnv.error}
+      >
+        <p>
+          This is the same move as Move to, to the names in this server's <code>.env</code>. You will be asked to confirm it is you.
         </p>
       </ConfirmDialog>
       <ConfirmDialog

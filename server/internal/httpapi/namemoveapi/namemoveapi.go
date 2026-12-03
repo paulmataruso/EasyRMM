@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
@@ -29,6 +32,27 @@ type API struct {
 	// remote says whether remote access (MeshCentral) is on, so that step 2
 	// exists (ADR-0061, slice 5).
 	remote bool
+	// agents updates the agents that are behind (step 1's gate offers it).
+	agents AgentUpdater
+	// serverID is this server's ID in the records of .env pairs.
+	serverID string
+}
+
+// AgentUpdater asks every outdated agent to update itself.
+type AgentUpdater interface {
+	RequestAll(ctx context.Context, c access.Caller) (int, error)
+}
+
+// WithAgents gives the service that updates agents, for step 1's gate.
+func (a *API) WithAgents(u AgentUpdater) *API {
+	a.agents = u
+	return a
+}
+
+// WithServerID gives this server's ID, to mark its record among the others.
+func (a *API) WithServerID(id string) *API {
+	a.serverID = id
+	return a
 }
 
 // New builds the API; sessions asks for the step-up.
@@ -72,11 +96,70 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST "+base+"/remote", true, a.moveRemote)
 	r("POST "+base+"/redirect", true, a.redirect)
 	r("POST "+base+"/remove", true, a.removeOld)
+	r("POST "+base+"/update-agents", true, a.updateAgents)
+	r("POST "+base+"/move-to-env", true, a.moveToEnv)
+	r("POST "+base+"/forget-server", true, a.forgetServer)
 }
 
 type moveBody struct {
 	Console string `json:"console"`
 	Mesh    string `json:"mesh"`
+	// Anyway starts the move over the list of agents that cannot follow it.
+	Anyway bool `json:"anyway"`
+}
+
+// startState is step 1's gate (ADR-0061).
+type startState struct {
+	// Blockers is what step 1 waits for; Start anyway overrides it.
+	Blockers []string `json:"blockers"`
+	// Devices are the computers whose agent cannot follow a move, at most 100;
+	// Total counts them all.
+	Devices []namemoves.Incapable `json:"devices"`
+	Total   int                   `json:"total"`
+}
+
+// Env states: what the pair in this server's .env is to the primary.
+const (
+	envMatch = "match" // the same pair, or nothing differs
+	envWrite = "write" // a move left the old pair in .env: the page shows the lines to write
+	envOffer = "offer" // a pair no move explains: offered, never acted on by itself
+	envLater = "later" // a move is in progress and .env names something else: offered when it ends
+)
+
+// envState is what this server's .env names (ADR-0061, "Names in .env"). The
+// server never changes it; the lines are for the person who does.
+type envState struct {
+	State   string                   `json:"state"`
+	Console string                   `json:"console"`
+	Mesh    string                   `json:"mesh,omitempty"`
+	Lines   []string                 `json:"lines"`
+	Servers []namemoves.ServerRecord `json:"servers"`
+}
+
+func (a *API) envStatus(ctx context.Context, moves []namemoves.Move, primary namemoves.Pair) (envState, error) {
+	st := envState{State: envMatch, Console: a.env.Console, Mesh: a.env.Mesh, Lines: []string{}}
+	servers, err := a.svc.Servers(ctx)
+	if err != nil {
+		return st, err
+	}
+	st.Servers = servers
+	if a.env.Console == primary.Console {
+		return st, nil
+	}
+	m := openMove(moves)
+	switch {
+	case m != nil && m.From.Console == a.env.Console:
+		st.State = envWrite
+		st.Lines = []string{"EASYRMM_PUBLIC_URL=" + primary.Console}
+		if primary.Mesh != "" {
+			st.Lines = append(st.Lines, "EASYRMM_MESH_PUBLIC_URL="+primary.Mesh)
+		}
+	case m != nil && m.RemovedAt == nil:
+		st.State = envLater
+	default:
+		st.State = envOffer
+	}
+	return st, nil
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request) error {
@@ -110,7 +193,21 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	start := startState{Blockers: []string{}}
+	if start.Devices, start.Total, err = namemoves.IncapableAgents(r.Context(), a.svc.DB(), time.Now()); err != nil {
+		return err
+	}
+	if start.Total > 0 {
+		if start.Blockers, err = a.svc.StartBlocking(r.Context()); err != nil {
+			return err
+		}
+	}
+	env, err := a.envStatus(r.Context(), moves, primary)
+	if err != nil {
+		return err
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"start": start, "env": env, "serverId": a.serverID,
 		"primary": primary, "moves": moves, "generation": namemoves.Generation(moves),
 		"addresses": addresses, "devices": map[string]int{"moved": moved, "total": total},
 		"remote": remote, "failures": failures, "redirect": redirect, "removal": removal,
@@ -306,11 +403,63 @@ func (a *API) move(w http.ResponseWriter, r *http.Request) error {
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	m, err := a.svc.Start(r.Context(), httpapi.Actor(r), a.env, namemoves.Pair{Console: in.Console, Mesh: in.Mesh}, "console")
+	return a.start(w, r, namemoves.Pair{Console: in.Console, Mesh: in.Mesh}, in.Anyway)
+}
+
+func (a *API) start(w http.ResponseWriter, r *http.Request, to namemoves.Pair, anyway bool) error {
+	begin := a.svc.Start
+	if anyway {
+		begin = a.svc.StartAnyway
+	}
+	m, err := begin(r.Context(), httpapi.Actor(r), a.env, to, "console")
 	if err != nil {
 		return mapErr(err)
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, m)
+	return nil
+}
+
+// moveToEnv is the move to the pair this server's .env names, offered when
+// nothing else explains it. It is an ordinary step 1 with its gates.
+func (a *API) moveToEnv(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Anyway bool `json:"anyway"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	return a.start(w, r, a.env, in.Anyway)
+}
+
+func (a *API) updateAgents(w http.ResponseWriter, r *http.Request) error {
+	if a.agents == nil {
+		return conflict("unavailable", "Agents cannot be updated from here in this deployment.")
+	}
+	n, err := a.agents.RequestAll(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]int{"asked": n})
+	return nil
+}
+
+func (a *API) forgetServer(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if in.ID == a.serverID {
+		return conflict("own_server", "That is this server.")
+	}
+	if err := a.svc.ForgetServer(r.Context(), httpapi.Actor(r), in.ID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		return mapErr(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
@@ -357,6 +506,8 @@ func mapErr(err error) error {
 		return conflict("bad_mesh", "The remote access name must contain a dot and be on the same site as the console's name.")
 	case errors.Is(err, namemoves.ErrTooSoon):
 		return conflict("too_soon", "Remote access moved less than 10 minutes ago. Wait, then try again.")
+	case errors.Is(err, namemoves.ErrNotStale):
+		return conflict("not_stale", "That server was seen in the last 30 days.")
 	case errors.Is(err, namemoves.ErrNothing):
 		return conflict("nothing", strings.TrimPrefix(err.Error(), "namemoves: "))
 	}

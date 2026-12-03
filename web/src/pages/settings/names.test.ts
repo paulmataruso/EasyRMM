@@ -32,6 +32,9 @@ describe("Settings > Names helpers", () => {
       failures: [],
       redirect: { state: "idle", blockers: [] },
       removal: { state: "idle", reasons: [], devices: [], names: [] },
+      start: { blockers: [], devices: [], total: 0 },
+      env: { state: "match", console: "https://rmm.example.test", lines: [], servers: [] },
+      serverId: "s1",
     };
     expect(targets(s).sort()).toEqual([A, "https://c.example.test"]);
   });

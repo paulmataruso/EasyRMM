@@ -1,0 +1,2 @@
+# The release that must run before this one installs (ADR-0061, slice 4): 1.0.0-rc.5 began recording each server's names.
+1.0.0-rc.5

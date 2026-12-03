@@ -5,6 +5,7 @@
 #   EASYRMM_IMAGE_PIN=ghcr.io/<owner>/easyrmm-server:<tag>@sha256:<digest> \
 #   EASYPATCH_IMAGE_PIN=ghcr.io/<owner>/easypatch-server:<version>@sha256:<digest> \
 #   [EASYPATCH_PACKAGES=<directory> | <release manifest>] \
+#   [UPGRADE_FROM=<release or release candidate>] \
 #   scripts/release/manifest.sh <version> <commit> <bundle> <docker-compose.yml>
 #
 # bundle.sh runs it; the pins are the ones it checked. The images come from
@@ -86,6 +87,12 @@ else
   die "EASYPATCH_PACKAGES=$packages_from is neither a directory nor a manifest"
 fi
 
+upgrade_from=${UPGRADE_FROM:-}
+if [ -n "$upgrade_from" ]; then
+  printf '%s' "$upgrade_from" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' ||
+    die "UPGRADE_FROM \"$upgrade_from\" is not a release or a release candidate, such as 1.0.0 or 1.0.0-rc.5"
+fi
+
 if [ -n "$authentik" ]; then
   authentik=$(jq -n --arg image "$authentik" --arg version "$(tag_of "$authentik")" \
     '{included: true, version: $version, image: $image}')
@@ -98,7 +105,7 @@ jq -n \
   --arg bundle_file "$(basename "$bundle")" --arg bundle_sha256 "$(sha256sum "$bundle" | cut -d' ' -f1)" \
   --arg rmm_pin "$rmm_pin" --arg ep_version "$ep_version" --arg ep_pin "$ep_pin" --argjson packages "$packages" \
   --argjson major "$major" --arg postgres "$postgres" --arg meshcentral "$meshcentral" \
-  --argjson authentik "$authentik" --argjson images "$images" '
+  --argjson authentik "$authentik" --argjson images "$images" --arg upgrade_from "$upgrade_from" '
   {
     schemaVersion: 2,
     version: $version,
@@ -110,4 +117,4 @@ jq -n \
     meshcentral: {image: $meshcentral},
     authentik: $authentik,
     images: $images
-  }'
+  } + (if $upgrade_from == "" then {} else {upgradeFrom: $upgrade_from} end)'

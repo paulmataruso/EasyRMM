@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -686,7 +687,7 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	if origin, err := agentproto.MoveTarget("https://" + r.Host); err == nil {
 		// Which address the agent used, for the console's view of a move
 		// (ADR-0061); never a reason to fail the heartbeat.
-		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin); err != nil {
+		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin, slices.Contains(in.Caps, agentproto.CapMoveEasyRMM)); err != nil {
 			a.log.Warn("agent: recording the address failed", "error", err, "device_id", d.ID)
 		}
 	}

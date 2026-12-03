@@ -35,7 +35,7 @@ func nameMoves(cfg *config.Config, d *Deps, addresses []agentapi.Address) (*name
 	if cfg.Mesh.Enabled && cfg.MeshPublicURL != nil {
 		env.Mesh = recordedOrigin(cfg.MeshPublicURL)
 	}
-	return namemoves.New(namemoves.Deps{DB: d.DB, Audit: d.Audit, HoldDir: cfg.UpdaterStatusDir, Served: served, Env: env, Blockers: stepFourBlockers(d)}), env
+	return namemoves.New(namemoves.Deps{DB: d.DB, Audit: d.Audit, HoldDir: cfg.UpdaterStatusDir, Served: served, Env: env, Blockers: stepFourBlockers(d), StartBlockers: namemoves.StartBlockers(d.DB, nil)}), env
 }
 
 // stepFourBlockers is what the old console name waits for before it sends

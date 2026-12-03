@@ -376,6 +376,15 @@ if [[ "$upgrade" == true ]]; then
     hostname=${url%%:*}
   fi
   [[ -n "$hostname" ]] || die ".env has no EASYRMM_PUBLIC_URL to take the host name from"
+  # A move to a new name (Settings > Names) leaves .env as it was: warn when it
+  # names another address than the running server answers on. This only warns.
+  running_url=$(docker compose exec -T server printenv EASYRMM_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  running_mesh=$(docker compose exec -T server printenv EASYRMM_MESH_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  if [[ -n "$running_url" && "$running_url" != "$(env_value EASYRMM_PUBLIC_URL)" ]] ||
+    [[ -n "$running_mesh" && "$running_mesh" != "$(env_value EASYRMM_MESH_PUBLIC_URL)" ]]; then
+    echo "Warning: .env names $(env_value EASYRMM_PUBLIC_URL) ${running_mesh:+and $(env_value EASYRMM_MESH_PUBLIC_URL) }but the running server was started with $running_url${running_mesh:+ and $running_mesh}." >&2
+    echo "  The new version does not move any computer because of this: Settings > Names offers the move, and agents stay on the names the server records." >&2
+  fi
   url=$(env_value EASYRMM_MESH_PUBLIC_URL)
   url=${url#https://}
   url=${url%%/*}

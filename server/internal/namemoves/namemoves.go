@@ -116,6 +116,10 @@ type Deps struct {
 	// 7 people whose only second factor is a key that has not worked there.
 	// Nil lists nothing.
 	Blockers func(ctx context.Context, to Pair) ([]string, error)
+	// StartBlockers lists what step 1 waits for: computers seen lately whose
+	// agent cannot follow a move (see GateStart). StartAnyway overrides it. Nil
+	// lists nothing.
+	StartBlockers func(ctx context.Context, to Pair) ([]string, error)
 }
 
 // Service reads and writes moves.
@@ -317,6 +321,17 @@ func (s *Service) held() bool {
 // been no move). The new console name must be one this server serves agents
 // on. via is "console" or "host".
 func (s *Service) Start(ctx context.Context, actor audit.Actor, env, to Pair, via string) (Move, error) {
+	return s.start(ctx, actor, env, to, via, false)
+}
+
+// StartAnyway is Start over the list of computers whose agent cannot follow
+// the move ("Start anyway"): those stay on the old name until they are
+// updated or moved by hand.
+func (s *Service) StartAnyway(ctx context.Context, actor audit.Actor, env, to Pair, via string) (Move, error) {
+	return s.start(ctx, actor, env, to, via, true)
+}
+
+func (s *Service) start(ctx context.Context, actor audit.Actor, env, to Pair, via string, anyway bool) (Move, error) {
 	console, err := Origin(to.Console)
 	if err != nil {
 		return Move{}, err
@@ -348,6 +363,15 @@ func (s *Service) Start(ctx context.Context, actor audit.Actor, env, to Pair, vi
 		}
 		if from.Console == console {
 			return ErrSame
+		}
+		if !anyway && s.d.StartBlockers != nil {
+			reasons, err := s.d.StartBlockers(ctx, Pair{Console: console, Mesh: mesh})
+			if err != nil {
+				return err
+			}
+			if len(reasons) > 0 {
+				return &BlockedError{Reasons: reasons}
+			}
 		}
 		m = Move{ID: uuid.New(), Generation: nextGeneration(Generation(moves), s.now()),
 			From: from, To: Pair{Console: console, Mesh: mesh}, StartedAt: s.now(), Via: via}
