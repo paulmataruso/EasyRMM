@@ -45,6 +45,7 @@ import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
 import { NtpTab } from "./modules/NtpTab";
 import { LapsTab } from "./modules/LapsTab";
+import { LocalPolicyTab } from "./modules/LocalPolicyTab";
 import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceFirewall } from "./DeviceFirewall";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
@@ -127,6 +128,8 @@ export function DeviceDetailPage() {
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
+    { id: "localpolicy", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
     // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
     { id: "settings", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
     // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
@@ -309,6 +312,12 @@ export function DeviceDetailPage() {
       {tab === "firewall" && d.platform === "windows" && (
         <div role="tabpanel" aria-labelledby="tab-firewall">
           <DeviceFirewall device={d} />
+        </div>
+      )}
+
+      {tab === "localpolicy" && (
+        <div role="tabpanel" aria-labelledby="tab-localpolicy">
+          <LocalPolicyTab device={d} />
         </div>
       )}
 

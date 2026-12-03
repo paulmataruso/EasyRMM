@@ -1,0 +1,15 @@
+try {
+    $dir = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    try {
+        $bytes = Export-LocalSecurity $dir 'export.inf'
+        $text = ConvertTo-GzipBase64 $bytes
+        $big = $false
+        if ($text.Length -gt 50000) { $big = $true; $text = '' }
+        Write-Result $true ([ordered]@{ domainJoined = (Test-DomainJoined); size = [int]$bytes.Length; sha256 = (Get-HexHash $bytes); tooLarge = $big; gz = $text }) $null $null
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} catch {
+    Stop-ForError $_
+}

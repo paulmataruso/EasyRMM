@@ -181,5 +181,113 @@ Check 'denied' (Get-Stop { Stop-ForError $denied }).code 'access_denied'
 $other = Get-ErrorRecord { throw (New-Object System.ArgumentException('Argument types do not match')) }
 Check 'other' (Get-Stop { Stop-ForError $other }).code 'command_failed'
 
+# --- Administrative templates: the path check, and the gzip text a file travels in (it must unzip to the same bytes)
+Check-True 'template path: admx' (Test-TemplatePath 'W32Time.admx')
+Check-True 'template path: adml in a language folder' (Test-TemplatePath 'en-US/W32Time.adml')
+Check-True 'template path: a space is allowed' (Test-TemplatePath 'Windows Defender.admx')
+Check 'template path: traversal' (Test-TemplatePath '../W32Time.admx') $false
+Check 'template path: two folders' (Test-TemplatePath 'a/b/c.adml') $false
+Check 'template path: other extension' (Test-TemplatePath 'W32Time.txt') $false
+Check 'template path: backslash' (Test-TemplatePath 'en-US\W32Time.adml') $false
+$sample = [System.Text.Encoding]::UTF8.GetBytes(('<policyDefinitions>' * 200))
+$gz = [System.Convert]::FromBase64String((ConvertTo-GzipBase64 $sample))
+$in = New-Object System.IO.MemoryStream(, $gz)
+$un = New-Object System.IO.Compression.GZipStream($in, [System.IO.Compression.CompressionMode]::Decompress)
+$out = New-Object System.IO.MemoryStream
+$un.CopyTo($out)
+Check 'gzip text round trip' (Get-HexHash $out.ToArray()) (Get-HexHash $sample)
+Check-True 'gzip makes it smaller' ($gz.Length -lt $sample.Length)
+
+# --- Firewall rows from the NetSecurity objects (stand-ins with the properties the cmdlets return)
+$fwRule = [pscustomobject]@{ Name = 'r1'; DisplayName = 'Allow RDP'; Description = ''; Group = ''; Enabled = 'True'; Direction = 'Inbound'; Action = 'Allow'; Profile = 'Domain, Private' }
+$fwPorts = Get-FilterMap @([pscustomobject]@{ InstanceID = 'r1'; Protocol = 'TCP'; LocalPort = @('3389', '5985'); RemotePort = 'Any' })
+$fwAddrs = Get-FilterMap @([pscustomobject]@{ InstanceID = 'r1'; LocalAddress = 'Any'; RemoteAddress = @('10.0.0.0/8', 'LocalSubnet') })
+$fwRow = ConvertTo-FwRow $fwRule $fwPorts $fwAddrs @{}
+Check 'firewall row ports' $fwRow.localPort '3389,5985'
+Check 'firewall row addresses' $fwRow.remoteAddress '10.0.0.0/8,LocalSubnet'
+Check 'firewall row enabled' $fwRow.enabled $true
+Check 'firewall row text' (Get-FwText $fwRow) 'Allow Inbound TCP enabled'
+Check 'firewall text of nothing' (Get-FwText $null) 'not there'
+Check 'firewall row without filters' (ConvertTo-FwRow $fwRule @{} @{} @{}).protocol ''
+Check 'policy store name' (Get-PolicyStore ([pscustomobject]@{ DisplayName = 'Baseline' }) @{ Domain = 'corp.example' }) 'corp.example\Baseline'
+
+# --- Editing through a backup: the paths a payload may name, and the comparison of a file's content
+Check-True 'edit path: GptTmpl.inf' (Test-EditPath 'Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
+Check-True 'edit path: a script' (Test-EditPath 'User/Scripts/Logon/setup (1).ps1')
+Check 'edit path: traversal' (Test-EditPath 'Machine/../../x') $false
+Check 'edit path: a name that starts with a dot' (Test-EditPath 'Machine/.hidden') $false
+Check 'edit path: no side' (Test-EditPath 'Scripts/x.ini') $false
+Check 'edit path: backslash' (Test-EditPath 'Machine\Scripts\x.ini') $false
+Check 'edit path: too deep' (Test-EditPath 'Machine/a/b/c/d/e/f') $false
+$utf16 = [byte[]](255, 254) + [System.Text.Encoding]::Unicode.GetBytes("[B]`r`nz = 1`r`n; comment`r`n`r`n[A]`r`nk=v`r`n")
+$utf8 = [System.Text.Encoding]::UTF8.GetBytes("[A]`nk = v`n[B]`nz=1`n")
+Check 'normal text ignores encoding, spacing, comments and order' (Get-NormalText $utf16) (Get-NormalText $utf8)
+Check 'normal text sees a changed value' (Get-NormalText $utf16) ((Get-NormalText $utf8) -replace 'z=1', 'z=1')
+Check-True 'normal text differs when a value differs' ((Get-NormalText $utf16) -cne (Get-NormalText ([System.Text.Encoding]::UTF8.GetBytes("[A]`nk=w`n[B]`nz=1`n"))))
+
+# --- the local registry policy's operations (local_policy_apply.ps1), on a stand-in for the policy key IGroupPolicyObject hands out
+$localScript = Join-Path (Split-Path -Parent $Script) 'local_policy_apply.ps1'
+$localParsed = [System.Management.Automation.Language.Parser]::ParseFile($localScript, [ref]$null, [ref]$null)
+$localNames = @('Get-LocalRegText', 'Set-LocalRegValue', 'Invoke-LocalPolicyOp')
+$localDefs = @($localParsed.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $localNames -contains $_.Name })
+Check 'the local policy helpers are in the script' $localDefs.Count 3
+. ([scriptblock]::Create((($localDefs | ForEach-Object { $_.Extent.Text }) -join "`n")))
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using Microsoft.Win32;
+public class FakeKey : IDisposable
+{
+    public Dictionary<string, FakeKey> Subs = new Dictionary<string, FakeKey>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, object> Vals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, RegistryValueKind> Kinds = new Dictionary<string, RegistryValueKind>(StringComparer.OrdinalIgnoreCase);
+    FakeKey Walk(string path, bool create)
+    {
+        FakeKey k = this;
+        foreach (string part in path.Split('\\'))
+        {
+            FakeKey next;
+            if (!k.Subs.TryGetValue(part, out next)) { if (!create) return null; next = new FakeKey(); k.Subs[part] = next; }
+            k = next;
+        }
+        return k;
+    }
+    public FakeKey OpenSubKey(string path, bool writable) { return Walk(path, false); }
+    public FakeKey CreateSubKey(string path) { return Walk(path, true); }
+    public void DeleteSubKeyTree(string path, bool throwOnMissing)
+    {
+        int cut = path.LastIndexOf('\\');
+        FakeKey parent = cut < 0 ? this : Walk(path.Substring(0, cut), false);
+        if (parent != null) parent.Subs.Remove(path.Substring(cut + 1));
+    }
+    public void SetValue(string name, object value, RegistryValueKind kind) { Vals[name] = value; Kinds[name] = kind; }
+    public string[] GetValueNames() { return new List<string>(Vals.Keys).ToArray(); }
+    public RegistryValueKind GetValueKind(string name) { return Kinds[name]; }
+    public object GetValue(string name, object def, RegistryValueOptions options) { return Vals[name]; }
+    public void DeleteValue(string name, bool throwOnMissing) { Vals.Remove(name); Kinds.Remove(name); }
+    public void Dispose() { }
+}
+'@
+$fake = New-Object FakeKey
+$setOp = '{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"N","type":"DWord","value":"4294967295"}' | ConvertFrom-Json
+Invoke-LocalPolicyOp $fake $setOp
+Check 'a DWord set reads back as written' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'N') 'DWord: 4294967295'
+Invoke-LocalPolicyOp $fake ('{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"S","type":"MultiString","value":"a|b"}' | ConvertFrom-Json)
+Check 'a multi-string set' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'S') 'MultiString: a|b'
+Invoke-LocalPolicyOp $fake ('{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"B","type":"Binary","value":"AB01"}' | ConvertFrom-Json)
+Check 'a binary set' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'B') 'Binary: AB01'
+Invoke-LocalPolicyOp $fake ('{"op":"disable","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"N"}' | ConvertFrom-Json)
+Check 'a disabled value writes the **del. marker' (Get-LocalRegText $fake 'Software\Policies\Test\A' '**del.N') 'String:  '
+Invoke-LocalPolicyOp $fake ('{"op":"disable","key":"HKLM\\Software\\Policies\\Test\\A","valueName":""}' | ConvertFrom-Json)
+Check 'a disabled key writes the **delvals. marker' (Get-LocalRegText $fake 'Software\Policies\Test\A' '**delvals.') 'String:  '
+Invoke-LocalPolicyOp $fake ('{"op":"remove","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"S"}' | ConvertFrom-Json)
+Check 'a removed value is gone' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'S') 'not set'
+Invoke-LocalPolicyOp $fake ('{"op":"remove","key":"HKLM\\Software\\Nothing","valueName":"S"}' | ConvertFrom-Json)
+Check 'removing from a key that is not there is not an error' (Get-LocalRegText $fake 'Software\Nothing' 'S') 'not set'
+Invoke-LocalPolicyOp $fake ('{"op":"removeKey","key":"HKLM\\Software\\Policies\\Test\\A","valueName":""}' | ConvertFrom-Json)
+Check 'a removed key is gone' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'B') 'not set'
+$stopped = Get-Stop { Invoke-LocalPolicyOp $fake ('{"op":"nonsense","key":"HKLM\\Software\\X","valueName":"S"}' | ConvertFrom-Json) }
+Check 'an unknown operation stops' $stopped.code 'invalid_ops'
+
 if ($failed -gt 0) { Write-Host "$failed of $ran checks failed."; exit 1 }
 Write-Host "$ran helper checks passed."

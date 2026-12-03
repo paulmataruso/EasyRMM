@@ -1,0 +1,46 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $ops = @([string]$p.ops | ConvertFrom-Json)
+    if (@($ops).Count -eq 0) { Stop-With 'invalid_ops' 'There is nothing to change.' }
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $before = [ordered]@{}
+    foreach ($o in $ops) {
+        Assert-RegistryKey ([string]$p.scope) ([string]$o.key)
+        if (([string]$o.valueName -ne '') -and ($before.Count -lt 40)) {
+            $before[(Get-RegPath ([string]$o.key) ([string]$o.valueName))] = (Format-RegRow (Get-RegEntry ([string]$p.id) ([string]$o.key) ([string]$o.valueName) $false ([string]$p.scope) $c))
+        }
+    }
+    $backup = Save-GpoBackup $g 'a policy setting change' $c
+    foreach ($o in $ops) {
+        $kind = [string]$o.op
+        if ($kind -eq 'set') {
+            [void](Set-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$o.key) -ValueName ([string]$o.valueName) -Type ([string]$o.type) -Value (ConvertTo-RegValue ([string]$o.type) ([string]$o.value)) @common)
+        } elseif ($kind -eq 'disable') {
+            if ([string]$o.valueName -ne '') {
+                [void](Set-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$o.key) -ValueName ([string]$o.valueName) -Disable @common)
+            } else {
+                [void](Set-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$o.key) -Disable @common)
+            }
+        } elseif ($kind -eq 'remove') {
+            try { [void](Remove-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$o.key) -ValueName ([string]$o.valueName) @common -ErrorAction Stop) } catch { if (-not (Test-RegistryMissing $_)) { throw } }
+        } elseif ($kind -eq 'removeKey') {
+            try { [void](Remove-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$o.key) @common -ErrorAction Stop) } catch { if (-not (Test-RegistryMissing $_)) { throw } }
+        } else {
+            Stop-With 'invalid_ops' 'An operation is not one of set, disable, remove and removeKey.'
+        }
+    }
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $now = [ordered]@{}
+    foreach ($o in $ops) {
+        if (([string]$o.valueName -ne '') -and ($now.Count -lt 40)) {
+            $now[(Get-RegPath ([string]$o.key) ([string]$o.valueName))] = (Format-RegRow (Get-RegEntry ([string]$p.id) ([string]$o.key) ([string]$o.valueName) $false ([string]$p.scope) $c))
+        }
+    }
+    Write-Changed (Format-Text 'Changed the policy setting {0} in {1}.' ([string]$p.setting) ([string]$g.DisplayName)) $before $now $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

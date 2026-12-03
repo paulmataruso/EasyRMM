@@ -1,0 +1,72 @@
+try {
+    # The resultant set of policy of this computer, read where it is made: gpresult.exe on the computer itself writes the XML of what
+    # applied, and this script keeps a summary of it. Nothing names another computer (ADR-0076's rule), no parameter reaches the command
+    # line, and nothing is changed.
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) (Join-Text 'easyrmm-rsop-' ([guid]::NewGuid().ToString('N')))
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    try {
+        $file = Join-Path $dir 'rsop.xml'
+        $out = & gpresult.exe /scope computer /x $file /f 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-With 'gpresult_failed' 'gpresult could not read the resultant set of policy of this computer.' }
+        $xml = New-Object System.Xml.XmlDocument
+        $xml.XmlResolver = $null
+        $xml.Load($file)
+        $cr = $xml.Rsop.ComputerResults
+        $xsi = 'http://www.w3.org/2001/XMLSchema-instance'
+        $gpos = @()
+        foreach ($g in @($cr.GPO)) {
+            if ($gpos.Count -ge 200) { break }
+            $id = [string]$g.Path.Identifier.'#text'
+            if ($id -eq '') { $id = [string]$g.Name }
+            $link = $g.Link
+            $gpos += [ordered]@{
+                name = [string]$g.Name; id = $id; link = [string]$link.SOMPath; applied = [int]$link.AppliedOrder; linkOrder = [int]$link.LinkOrder
+                linkEnabled = ([string]$link.Enabled -eq 'true'); enforced = ([string]$link.NoOverride -eq 'true'); valid = ([string]$g.IsValid -eq 'true')
+                filterAllowed = ([string]$g.FilterAllowed -eq 'true'); accessDenied = ([string]$g.AccessDenied -eq 'true')
+                versionDirectory = [int]$g.VersionDirectory; versionSysvol = [int]$g.VersionSysvol
+            }
+        }
+        $searched = @()
+        foreach ($s in @($cr.SearchedSOM)) {
+            $kids = @($s.ChildNodes | ForEach-Object { [string]$_.InnerText })
+            if ($searched.Count -lt 20 -and $kids.Count -ge 3) { $searched += [ordered]@{ path = $kids[0]; type = $kids[1]; order = [int]$kids[2] } }
+        }
+        $ext = @()
+        $policies = @()
+        $cut = $false
+        foreach ($s in @($cr.ExtensionStatus)) {
+            if ($ext.Count -lt 50) {
+                $ext += [ordered]@{ name = [string]$s.Name; id = [string]$s.Identifier; end = [string]$s.EndTime; status = [string]$s.LoggingStatus; error = [int]$s.Error }
+            }
+        }
+        $registrySettings = 0
+        foreach ($d in @($cr.ExtensionData)) {
+            $type = [string]$d.Extension.GetAttribute('type', $xsi)
+            if (-not $type.EndsWith(':RegistrySettings')) { continue }
+            foreach ($n in @($d.Extension.ChildNodes)) {
+                if ($n.LocalName -eq 'RegistrySetting') { $registrySettings++ }
+                if ($n.LocalName -ne 'Policy') { continue }
+                if ($policies.Count -ge 500) { $cut = $true; continue }
+                $row = [ordered]@{ gpo = ''; precedence = 0; name = ''; state = ''; category = '' }
+                foreach ($c in @($n.ChildNodes)) {
+                    if ($c.LocalName -eq 'GPO') { $row.gpo = [string]$c.InnerText }
+                    elseif ($c.LocalName -eq 'Precedence') { $row.precedence = [int]$c.InnerText }
+                    elseif ($c.LocalName -eq 'Name') { $row.name = [string]$c.InnerText }
+                    elseif ($c.LocalName -eq 'State') { $row.state = [string]$c.InnerText }
+                    elseif ($c.LocalName -eq 'Category') { $row.category = [string]$c.InnerText }
+                }
+                $policies += $row
+            }
+        }
+        $groups = @($cr.SecurityGroup).Count
+        Write-Result $true ([ordered]@{
+            computer = [string]$cr.Name; domain = [string]$cr.Domain; site = [string]$cr.Site; som = [string]$cr.SOM; readTime = [string]$xml.Rsop.ReadTime
+            slowLink = ([string]$cr.SlowLink -eq 'true'); domainJoined = (Test-DomainJoined); gpos = @($gpos); searched = @($searched); extensions = @($ext)
+            policies = @($policies); policiesCut = $cut; registrySettings = $registrySettings; securityGroups = $groups
+        }) $null $null
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} catch {
+    Stop-ForError $_
+}

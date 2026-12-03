@@ -1,0 +1,27 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $v = Get-Versions $g
+    $work = New-GpoWorkCopy $g 'a read of its files' $c
+    try {
+        $rows = @()
+        $used = 0
+        $tooLarge = $false
+        foreach ($rel in @(Get-EditPaths ([string]$p.area) ([string]$work.Root))) {
+            $full = Join-Path ([string]$work.Root) (([string]$rel).Replace('/', '\'))
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+            $bytes = [System.IO.File]::ReadAllBytes($full)
+            $text = ConvertTo-GzipBase64 $bytes
+            if ($bytes.Length -gt 49152 -or (Get-Sum $used $text.Length) -gt 50000) { $tooLarge = $true; continue }
+            $used = Get-Sum $used $text.Length
+            $rows += [ordered]@{ path = [string]$rel; size = [int]$bytes.Length; sha256 = (Get-HexHash $bytes); gz = $text }
+        }
+        Write-Result $true ([ordered]@{ gpoId = ([string]$g.Id).ToLowerInvariant(); area = [string]$p.area; versions = $v; files = @($rows); tooLarge = $tooLarge }) $null $null
+    } finally {
+        Remove-WorkCopy $work
+    }
+} catch {
+    Stop-ForError $_
+}

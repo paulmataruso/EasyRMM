@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, EmptyState, InlineError, TableWrap } from "
 import { formatDateTime } from "../../../../../lib/format";
 import { SkeletonTable } from "../../skeletons";
 import { useWinmodRead } from "../../winmod";
+import { DiffDialog } from "./DiffDialog";
 import { RestoreDialog } from "./GpoDialogs";
 import { MODULE } from "./gpoText";
 import type { Gpo, GpoBackup, GpoPage } from "./types";
@@ -14,6 +15,7 @@ export function BackupsPanel({ device, perms, writable }: { device: Device; perm
   const read = useApi<GpoBackup[]>(`/devices/${device.id}/gpo/backups`, undefined, { refetchInterval: 20_000 });
   const gpos = useWinmodRead<GpoPage>(device.id, `${MODULE}.gpo_list`, { offset: 0, pageSize: 60 });
   const [restore, setRestore] = useState<GpoBackup | null>(null);
+  const [compare, setCompare] = useState<GpoBackup | null>(null);
   const list = read.data ?? null;
   const exists = (id: string): Gpo | null => gpos.data?.data?.items.find((g) => g.id === id) ?? null;
   return (
@@ -41,6 +43,7 @@ export function BackupsPanel({ device, perms, writable }: { device: Device; perm
                   <td className="text-right whitespace-nowrap">
                     {perms.manage && (
                       <>
+                        {exists(b.gpoId) && <Button size="sm" variant="ghost" onClick={() => setCompare(b)}>Compare with now</Button>}
                         <a className="text-accent hover:underline mr-2 text-sm" href={`/api/v1/devices/${device.id}/gpo/backups/${b.id}/download`} download>Download</a>
                         {writable && <Button size="sm" variant="danger-ghost" onClick={() => setRestore(b)}>Restore</Button>}
                       </>
@@ -52,6 +55,7 @@ export function BackupsPanel({ device, perms, writable }: { device: Device; perm
           </table>
         </TableWrap>
       )}
+      {compare && <DiffDialog device={device} backup={compare} onClose={() => setCompare(null)} />}
       {restore && <RestoreDialog device={device} backup={restore} current={exists(restore.gpoId)} onClose={() => setRestore(null)} />}
       {!writable && <Alert tone="info" className="m-3">Restore from the controller the domain&apos;s changes go through.</Alert>}
     </Card>

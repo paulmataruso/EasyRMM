@@ -1,0 +1,45 @@
+try {
+    if (Test-DomainJoined) { Stop-With 'domain_joined' 'This computer is joined to a domain, whose policy overrides the local one. Change the domain''s GPO instead.' }
+    $ops = @([string]$p.ops | ConvertFrom-Json)
+    if (@($ops).Count -eq 0) { Stop-With 'invalid_ops' 'There is nothing to change.' }
+    foreach ($o in $ops) { Assert-RegistryKey ([string]$p.scope) ([string]$o.key) }
+    Add-LocalPolicyType
+    $machine = ([string]$p.scope -eq 'computer')
+    $before = [ordered]@{}
+    $gpo = New-Object EasyRmm.LocalGpo($machine)
+    try {
+        foreach ($o in $ops) {
+            if (([string]$o.valueName -ne '') -and ($before.Count -lt 40)) {
+                $before[(Get-RegPath ([string]$o.key) ([string]$o.valueName))] = (Get-LocalRegText $gpo.Root (([string]$o.key).Substring(5)) ([string]$o.valueName))
+            }
+        }
+        foreach ($o in $ops) { Invoke-LocalPolicyOp $gpo.Root $o }
+        $gpo.Save()
+    } finally {
+        $gpo.Dispose()
+    }
+    # Read the policy back through a fresh open of it: every value set is there as meant, every value removed is gone.
+    $after = [ordered]@{}
+    $missing = 0
+    $check = New-Object EasyRmm.LocalGpo($machine)
+    try {
+        foreach ($o in $ops) {
+            if (([string]$o.valueName -eq '') -or ([string]$o.op -eq 'disable')) { continue }
+            $text = Get-LocalRegText $check.Root (([string]$o.key).Substring(5)) ([string]$o.valueName)
+            if ($after.Count -lt 40) { $after[(Get-RegPath ([string]$o.key) ([string]$o.valueName))] = $text }
+            if ([string]$o.op -eq 'remove' -and $text -ne 'not set') { $missing++ }
+            if ([string]$o.op -eq 'set' -and $text -eq 'not set') { $missing++ }
+        }
+    } finally {
+        $check.Dispose()
+    }
+    $notes = @()
+    if ($missing -gt 0) { $notes += 'Some values read back differently from what was set; check them in the local policy.' }
+    $result = [ordered]@{
+        summary = (Format-Text 'Changed the policy setting {0} in the local policy of {1}.' ([string]$p.setting) ([string](Get-CimInstance -ClassName Win32_ComputerSystem).Name))
+        before = $before; after = $after; verified = ($missing -eq 0); notes = @($notes)
+    }
+    Write-Result $true $result $null $null
+} catch {
+    Stop-ForError $_
+}

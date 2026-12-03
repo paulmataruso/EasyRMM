@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test template written for EasyRMM. It is not a copy of any vendor file. -->
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="clock" namespace="Example.Policies.Clock" />
+    <using prefix="base" namespace="Example.Policies.Base" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="CLOCK_ROOT" displayName="$(string.CLOCK_ROOT)">
+      <parentCategory ref="base:System" />
+    </category>
+    <category name="CLOCK_PROVIDERS" displayName="$(string.CLOCK_PROVIDERS)">
+      <parentCategory ref="CLOCK_ROOT" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="CLOCK_POLICY_CONFIG" class="Machine" displayName="$(string.CLOCK_POLICY_CONFIG)" explainText="$(string.CLOCK_CONFIG_EXPLAIN)" presentation="$(presentation.CLOCK_POLICY_CONFIG)" key="Software\Policies\Example\Clock\Config">
+      <parentCategory ref="CLOCK_ROOT" />
+      <supportedOn ref="base:SUPPORTED_AllVersions" />
+      <elements>
+        <decimal id="CLOCK_UpdateInterval" valueName="UpdateInterval" minValue="1" maxValue="4294967295" />
+        <decimal id="CLOCK_AnnounceFlags" valueName="AnnounceFlags" maxValue="16" />
+        <decimal id="CLOCK_Holdover" valueName="Holdover" minValue="1024" maxValue="260000" />
+        <decimal id="CLOCK_RequireSecure" valueName="RequireSecure" minValue="0" maxValue="1" />
+      </elements>
+    </policy>
+    <policy name="CLOCK_POLICY_CONFIGURE_CLIENT" class="Machine" displayName="$(string.CLOCK_POLICY_CONFIGURE_CLIENT)" explainText="$(string.CLOCK_CONFIGURE_CLIENT_EXPLAIN)" presentation="$(presentation.CLOCK_POLICY_CONFIGURE_CLIENT)" key="Software\Policies\Example\Clock\Providers\Client">
+      <parentCategory ref="CLOCK_PROVIDERS" />
+      <supportedOn ref="base:SUPPORTED_AllVersions" />
+      <elements>
+        <text id="CLOCK_Server" key="Software\Policies\Example\Clock\Parameters" valueName="Server" />
+        <enum id="CLOCK_Type" key="Software\Policies\Example\Clock\Parameters" valueName="Type">
+          <item displayName="$(string.CLOCK_Type_None)">
+            <value>
+              <string>NoSync</string>
+            </value>
+          </item>
+          <item displayName="$(string.CLOCK_Type_Ntp)">
+            <value>
+              <string>NTP</string>
+            </value>
+          </item>
+        </enum>
+        <decimal id="CLOCK_PollInterval" valueName="PollInterval" minValue="64" maxValue="86400" />
+      </elements>
+    </policy>
+    <policy name="CLOCK_POLICY_ENABLE_CLIENT" class="Machine" displayName="$(string.CLOCK_POLICY_ENABLE_CLIENT)" explainText="$(string.CLOCK_ENABLE_CLIENT_EXPLAIN)" key="Software\Policies\Example\Clock\Providers\Client" valueName="Enabled">
+      <parentCategory ref="CLOCK_PROVIDERS" />
+      <supportedOn ref="base:SUPPORTED_NewerOnly" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>
