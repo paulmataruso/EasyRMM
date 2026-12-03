@@ -1,0 +1,1251 @@
+{
+ "pack": {
+  "key": "pci-dss-4-indicative",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "PCI DSS version 4.0.1: requirements by number (indicative)",
+  "licence_class": "ORIGINAL",
+  "source_id": "pci-dss-4",
+  "review_state": "needed"
+ },
+ "framework": {
+  "key": "pci-dss-4-indicative",
+  "version": "4.0.1",
+  "title": "PCI DSS 4.0.1, requirement level: indicative mapping by EasyRMM, not an audit criterion",
+  "publisher": "EasyRMM",
+  "source_id": "pci-dss-4",
+  "text_policy": "ids_and_own_titles"
+ },
+ "requirements": [
+  {
+   "req_id": "1.1",
+   "parent_id": null,
+   "title_own": "Network security roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "1",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "1.2",
+   "parent_id": null,
+   "title_own": "Network security controls are set up and kept",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "1",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "1.3",
+   "parent_id": null,
+   "title_own": "Traffic to and from the card data area is limited",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "1",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "1.4",
+   "parent_id": null,
+   "title_own": "Links to untrusted networks are controlled",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "1",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "1.5",
+   "parent_id": null,
+   "title_own": "Devices that reach both networks are protected",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "1",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "2.1",
+   "parent_id": null,
+   "title_own": "Secure configuration roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "2",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "2.2",
+   "parent_id": null,
+   "title_own": "System components are set up and kept securely",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "2",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "2.3",
+   "parent_id": null,
+   "title_own": "Wireless networks are set up securely",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "2",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "3.1",
+   "parent_id": null,
+   "title_own": "Account data protection roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "3.2",
+   "parent_id": null,
+   "title_own": "Stored account data is kept to a minimum",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "3.3",
+   "parent_id": null,
+   "title_own": "Sensitive authentication data is not kept after approval",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "3.4",
+   "parent_id": null,
+   "title_own": "Showing and copying the full card number is limited",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "3.5",
+   "parent_id": null,
+   "title_own": "The card number is unreadable wherever it is stored",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "3.6",
+   "parent_id": null,
+   "title_own": "Keys that protect stored data are guarded",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "3.7",
+   "parent_id": null,
+   "title_own": "Key management steps are defined and followed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "3",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "4.1",
+   "parent_id": null,
+   "title_own": "Transmission protection roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "4",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "4.2",
+   "parent_id": null,
+   "title_own": "Card data is protected by strong cryptography in transit",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "4",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.1",
+   "parent_id": null,
+   "title_own": "Malware protection roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "5",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.2",
+   "parent_id": null,
+   "title_own": "Malware is prevented, found and dealt with",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "5",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.3",
+   "parent_id": null,
+   "title_own": "Anti-malware tools are active, kept up and watched",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "5",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.4",
+   "parent_id": null,
+   "title_own": "Phishing attacks are met with technical protection",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "5",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.1",
+   "parent_id": null,
+   "title_own": "Secure development roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "6",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.2",
+   "parent_id": null,
+   "title_own": "Custom software is written securely",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "6",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.3",
+   "parent_id": null,
+   "title_own": "Software flaws are found and fixed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "6",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.4",
+   "parent_id": null,
+   "title_own": "Public web applications are protected against attack",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "6",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "6.5",
+   "parent_id": null,
+   "title_own": "Changes to system components are managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "6",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.1",
+   "parent_id": null,
+   "title_own": "Access restriction roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "7",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.2",
+   "parent_id": null,
+   "title_own": "Access is defined and given by need",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "7",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.3",
+   "parent_id": null,
+   "title_own": "An access control system enforces the access given",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "7",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.1",
+   "parent_id": null,
+   "title_own": "Identity and authentication roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.2",
+   "parent_id": null,
+   "title_own": "User accounts are managed through their life",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.3",
+   "parent_id": null,
+   "title_own": "Strong authentication is set up and managed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.4",
+   "parent_id": null,
+   "title_own": "Multi-factor authentication is in use",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "8.5",
+   "parent_id": null,
+   "title_own": "Multi-factor authentication cannot be misused",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "8.6",
+   "parent_id": null,
+   "title_own": "System and application accounts are managed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "8",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.1",
+   "parent_id": null,
+   "title_own": "Physical access roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "9",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.2",
+   "parent_id": null,
+   "title_own": "Physical entry to the sites is controlled",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "9",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.3",
+   "parent_id": null,
+   "title_own": "Staff and visitor physical access is authorised",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "9",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.4",
+   "parent_id": null,
+   "title_own": "Media with card data is kept, moved and destroyed safely",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "9",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.5",
+   "parent_id": null,
+   "title_own": "Card reading devices are protected from tampering",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "9",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.1",
+   "parent_id": null,
+   "title_own": "Logging and monitoring roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.2",
+   "parent_id": null,
+   "title_own": "Audit logs are kept to support detection",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.3",
+   "parent_id": null,
+   "title_own": "Audit logs are protected from loss and change",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.4",
+   "parent_id": null,
+   "title_own": "Audit logs are reviewed to find anomalies",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.5",
+   "parent_id": null,
+   "title_own": "Audit log history is retained and available",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.6",
+   "parent_id": null,
+   "title_own": "Clocks are kept in step",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.7",
+   "parent_id": null,
+   "title_own": "Failures of security controls are found and handled",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "10",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "11.1",
+   "parent_id": null,
+   "title_own": "Security testing roles and processes are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "11.2",
+   "parent_id": null,
+   "title_own": "Wireless access points are found and watched",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "11.3",
+   "parent_id": null,
+   "title_own": "Vulnerabilities are scanned for and addressed",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "11.4",
+   "parent_id": null,
+   "title_own": "Penetration testing is done on a schedule",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "11.5",
+   "parent_id": null,
+   "title_own": "Intrusions and unexpected file changes are detected",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "11.6",
+   "parent_id": null,
+   "title_own": "Changes to payment pages are detected",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "principal": "11",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "12.1",
+   "parent_id": null,
+   "title_own": "An information security policy is kept and shared",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.2",
+   "parent_id": null,
+   "title_own": "Acceptable use rules are defined",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.3",
+   "parent_id": null,
+   "title_own": "Risks are formally identified and handled",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.4",
+   "parent_id": null,
+   "title_own": "Compliance with the standard is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.5",
+   "parent_id": null,
+   "title_own": "The scope of the standard is documented and checked",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.6",
+   "parent_id": null,
+   "title_own": "Staff are made aware of security",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.7",
+   "parent_id": null,
+   "title_own": "Staff are screened before they get access",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.8",
+   "parent_id": null,
+   "title_own": "Risk from service providers is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.9",
+   "parent_id": null,
+   "title_own": "Service providers support their customers' compliance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "12.10",
+   "parent_id": null,
+   "title_own": "Suspected incidents are answered at once",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "principal": "12",
+    "indicative": true
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "1.2",
+   "control_ids": [
+    "linux.firewall.ports-open",
+    "linux.firewall.rules-file",
+    "linux.firewall.table",
+    "linux.firewall.unit-enabled",
+    "linux.host-firewall.default-deny",
+    "linux.host-firewall.enabled",
+    "linux.host-firewall.running",
+    "win.firewall.domain-enabled",
+    "win.firewall.domain-inbound",
+    "win.firewall.private-enabled",
+    "win.firewall.private-inbound",
+    "win.firewall.public-enabled",
+    "win.firewall.public-inbound"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "1.3",
+   "control_ids": [
+    "linux.firewall.ports-open",
+    "linux.host-firewall.default-deny",
+    "win.firewall.domain-inbound",
+    "win.firewall.private-inbound",
+    "win.firewall.public-inbound"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "1.4",
+   "control_ids": [
+    "win.firewall.private-enabled",
+    "win.firewall.private-inbound",
+    "win.firewall.private-log-dropped",
+    "win.firewall.private-log-size",
+    "win.firewall.public-enabled",
+    "win.firewall.public-inbound",
+    "win.firewall.public-log-dropped",
+    "win.firewall.public-log-size"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "1.5",
+   "control_ids": [
+    "win.firewall.private-enabled",
+    "win.firewall.private-inbound",
+    "win.firewall.public-enabled",
+    "win.firewall.public-inbound"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "2.2",
+   "control_ids": [
+    "linux.kernel-modules.cramfs",
+    "linux.kernel-modules.dccp",
+    "linux.kernel-modules.freevxfs",
+    "linux.kernel-modules.hfs",
+    "linux.kernel-modules.hfsplus",
+    "linux.kernel-modules.jffs2",
+    "linux.kernel-modules.rds",
+    "linux.kernel-modules.sctp",
+    "linux.kernel-modules.tipc",
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "linux.services.finger",
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh",
+    "linux.services.talk",
+    "linux.services.telnet",
+    "linux.services.ypserv",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "linux.usb-storage.kept-from-loading",
+    "win.accounts.guest",
+    "win.anonymous.everyone",
+    "win.anonymous.name-lookup",
+    "win.anonymous.pipes-shares",
+    "win.anonymous.remote-sam",
+    "win.anonymous.sam",
+    "win.anonymous.shares",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.mobile-code.script-host",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.powershell.v2",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.plaintext",
+    "win.smb.server-smb1"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "3.5",
+   "control_ids": [
+    "linux.luks.root-encrypted",
+    "win.bitlocker.protected",
+    "win.bitlocker.recovery-password"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "4.2",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
+    "win.rdp.encryption",
+    "win.rdp.nla",
+    "win.rdp.secure-rpc",
+    "win.session.fips",
+    "win.smb.plaintext",
+    "win.tls.ssl2-client",
+    "win.tls.ssl2-server",
+    "win.tls.ssl3-client",
+    "win.tls.ssl3-server",
+    "win.tls.tls10-client",
+    "win.tls.tls10-server",
+    "win.tls.tls11-client",
+    "win.tls.tls11-server",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "5.2",
+   "control_ids": [
+    "win.asr.adobe-child",
+    "win.asr.email-executable",
+    "win.asr.lsass",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.prevalence",
+    "win.asr.psexec-wmi",
+    "win.asr.ransomware",
+    "win.asr.script-downloads",
+    "win.asr.usb-untrusted",
+    "win.asr.vulnerable-drivers",
+    "win.asr.wmi-persistence",
+    "win.defender.behavior",
+    "win.defender.cloud",
+    "win.defender.network-protection",
+    "win.defender.pua",
+    "win.defender.realtime"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "5.3",
+   "control_ids": [
+    "win.defender.last-scan",
+    "win.defender.realtime",
+    "win.defender.signature-age"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "5.4",
+   "control_ids": [
+    "win.asr.email-executable",
+    "win.defender.smartscreen",
+    "win.defender.smartscreen-level",
+    "win.office.internet-macros"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "6.3",
+   "control_ids": [
+    "linux.auto-updates.enabled",
+    "win.defender.signature-age"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "7.2",
+   "control_ids": [
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.deny-user-elevation"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "7.3",
+   "control_ids": [
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "win.anonymous.everyone",
+    "win.anonymous.name-lookup",
+    "win.anonymous.pipes-shares",
+    "win.anonymous.remote-sam",
+    "win.anonymous.sam",
+    "win.anonymous.shares",
+    "win.uac.consent-admin",
+    "win.uac.on",
+    "win.uac.token-filter"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "8.2",
+   "control_ids": [
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.blank-passwords",
+    "win.accounts.guest",
+    "win.dc.password-never-expires",
+    "win.dc.stale-accounts",
+    "win.rdp.disconnected-limit",
+    "win.rdp.idle-limit",
+    "win.rights.local-admins",
+    "win.session.inactivity-lock"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "8.3",
+   "control_ids": [
+    "linux.fail2ban.maxretry",
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "win.accounts.complexity",
+    "win.accounts.history",
+    "win.accounts.lockout-duration",
+    "win.accounts.lockout-reset",
+    "win.accounts.lockout-threshold",
+    "win.accounts.min-length",
+    "win.accounts.reversible",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
+    "win.ntlm.no-lm-hash",
+    "win.session.credential-feedback",
+    "win.wdigest.logon-credential"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "8.6",
+   "control_ids": [
+    "win.dc.dsrm-logon",
+    "win.laps.managed",
+    "win.winrm.service-runas"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "9.4",
+   "control_ids": [
+    "linux.usb-storage.kept-from-loading",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.removable.deny-execute",
+    "win.removable.deny-write"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "10.2",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-pam",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.rules-ssh",
+    "linux.audit.rules-sudoers",
+    "linux.audit.rules-time",
+    "linux.audit.service",
+    "win.audit.command-lines",
+    "win.audit.legacy-overridden",
+    "win.audit.subcategories",
+    "win.powershell.script-block-logging"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "10.3",
+   "control_ids": [
+    "linux.audit.service",
+    "win.audit.log-sizes",
+    "win.rights.audit-generate",
+    "win.rights.security-log"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "10.5",
+   "control_ids": [
+    "linux.audit.service",
+    "win.audit.log-sizes"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "10.6",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running",
+    "win.dc.time-hierarchy",
+    "win.time.service-running",
+    "win.time.source-configured",
+    "win.time.synchronized"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "11.5",
+   "control_ids": [
+    "linux.fail2ban.running",
+    "linux.fail2ban.sshd-jail",
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-excludes",
+    "linux.integrity.aide-installed",
+    "win.defender.network-protection"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ORIGINAL",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "Requirement numbers (1.1 to 12.10) are referred to by number only. The short titles are EasyRMM's own words and are not the PCI Security Standards Council's headings or text; nothing is quoted. Mappings were written by EasyRMM from each requirement's general purpose and the setting's vendor documentation. A requirement with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only: a setting bears on a requirement, it does not prove it, and only a qualified assessor decides compliance. Held for review: the PCI SSC's terms on referring to its standard are unread.",
+   "sources": [
+    {
+     "source_id": "pci-dss-4",
+     "locator": "requirement numbers 1.1 to 12.10, PCI DSS v4.0.1 (June 2024)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ORIGINAL"
+  }
+ }
+}

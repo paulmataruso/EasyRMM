@@ -155,6 +155,19 @@
    "retrieved_at": "2026-11-26",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "pci-dss-4",
+   "title": "PCI DSS version 4.0.1",
+   "publisher": "PCI Security Standards Council",
+   "url": "https://www.pcisecuritystandards.org/document_library/",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only requirement numbers with EasyRMM's own short wording; the standard's text, testing procedures and guidance are copyrighted and none of it is used. Held for review until the Council's terms on referring to the standard are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
   }
  ]
 }

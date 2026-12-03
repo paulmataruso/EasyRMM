@@ -18,13 +18,14 @@ check can speak to. These ship with EasyRMM:
 | NIST Cybersecurity Framework 2.0 | The 106 subcategories |
 | HIPAA Security Rule | The technical safeguards |
 | SOC 2 trust services criteria | 38 criteria by number, with EasyRMM's own short wording (indicative; **held for review**) |
+| PCI DSS 4.0.1 | 63 requirements by number, with EasyRMM's own short wording (indicative; **held for review**) |
 
 A setting on a computer is tied to a requirement only where the two really bear on each other. Most
-items in 800-53, CSF and SOC 2 are for people to show (policies, training, reviews); they are listed as
+items in 800-53, CSF, SOC 2 and the other indicative frameworks are for people to show (policies, training, reviews); they are listed as
 not assessed, never given a result. For 800-171 a check decides only the objective it directly shows, such
 as "the lockout policy is implemented"; the other objectives of that requirement stay with the assessor.
 
-A framework whose review is pending (SOC 2, GDPR and the CIS cross-reference) is not offered in the
+A framework whose review is pending (SOC 2, GDPR, the CIS cross-reference and the other indicative ones) is not offered in the
 console, and a release build refuses it until the review is cleared.
 
 ## The score

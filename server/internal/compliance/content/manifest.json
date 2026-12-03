@@ -102,6 +102,16 @@
    "sha256": "7739f28ab4decc083b54b3298d5f06bbaf7af7e82eb6038eb5da970081960352"
   },
   {
+   "path": "packs/pci-dss-4-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "pci-dss-4",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c785fa9845183e7268344d3c0d65d49bd6553b97a981aa93a24a6b1352b19ba3"
+  },
+  {
    "path": "packs/profiles.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -169,7 +179,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "7912103a15c3671b1543be9fc8567bc1f821f5a20df0ef8662cf63529444b2c0"
+   "sha256": "7cdb7f9bb7d8c24a4068fa5fe4d77709514638d40c6d3af53f20ff46c0ad3bd6"
   }
  ]
 }
