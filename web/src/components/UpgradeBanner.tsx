@@ -22,7 +22,7 @@ export function UpgradeBanner() {
         <span>
           EasyRMM is being {what}…{detail && <> {detail}.</>}{" "}
           <Link to="/settings?tab=deployment" className="underline">
-            Deployment
+            Updates
           </Link>
         </span>
       </div>

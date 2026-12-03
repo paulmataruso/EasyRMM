@@ -27,8 +27,10 @@ import (
 )
 
 const (
-	statusFile = "status.json"
-	holdFile   = "hold"
+	statusFile   = "status.json"
+	holdFile     = "hold"
+	requestFile  = "request.json"
+	releasesFile = "releases.json"
 	// maxStatusSize bounds what the server reads of status.json.
 	maxStatusSize = 1 << 20
 )
@@ -44,11 +46,17 @@ type API struct {
 	requestsDir string
 	version     string
 	audit       Auditor
+	stepUp      StepUp
+	now         func() time.Time
 }
 
+// StepUp is the session's step-up check (ADR-0055); Sessions implements it.
+type StepUp interface{ StepUp(*http.Request) error }
+
 // New builds the API. requestsDir is empty when requests are not configured.
-func New(statusDir, requestsDir, version string, a Auditor) *API {
-	return &API{statusDir: statusDir, requestsDir: requestsDir, version: version, audit: a}
+// An upgrade or a rollback needs the step-up.
+func New(statusDir, requestsDir, version string, a Auditor, s StepUp) *API {
+	return &API{statusDir: statusDir, requestsDir: requestsDir, version: version, audit: a, stepUp: s, now: time.Now}
 }
 
 // Register mounts the routes.
@@ -101,6 +109,40 @@ type CutShort struct {
 	Last    string `json:"last"`
 }
 
+// RequestReport mirrors request.json: what became of the last request.
+type RequestReport struct {
+	ID      string    `json:"id"`
+	Action  string    `json:"action"`
+	Version string    `json:"version,omitempty"`
+	By      string    `json:"by"`
+	State   string    `json:"state"` // waiting, refused or done
+	Reason  string    `json:"reason,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// Release mirrors a version of releases.json.
+type Release struct {
+	Version  string `json:"version"`
+	Kind     string `json:"kind"`
+	Relation string `json:"relation"` // newer, running or older
+	Verified bool   `json:"verified"`
+	Problem  string `json:"problem,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Notes    string `json:"notes,omitempty"`
+	Failed   bool   `json:"failed,omitempty"`
+	Stop     string `json:"stop,omitempty"`
+}
+
+// Releases mirrors releases.json: what the channel offers, as the updater
+// last saw it.
+type Releases struct {
+	Checked  time.Time `json:"checked"`
+	Channel  string    `json:"channel"`
+	Running  string    `json:"running,omitempty"`
+	Releases []Release `json:"releases"`
+	Error    string    `json:"error,omitempty"`
+}
+
 // Response is the deployment page's data.
 type Response struct {
 	// Installed is false when the updater has written no status.
@@ -120,6 +162,10 @@ type Response struct {
 	NeedsRoom       *NeedsRoom `json:"needsRoom,omitempty"`
 	CutShort        *CutShort  `json:"cutShort,omitempty"`
 	Updated         *time.Time `json:"updated,omitempty"`
+	// Request is what became of the console's last request; Releases what
+	// the channel offers.
+	Request  *RequestReport `json:"request,omitempty"`
+	Releases *Releases      `json:"releases,omitempty"`
 }
 
 type statusJSON struct {
@@ -133,8 +179,31 @@ type statusJSON struct {
 	Updated   time.Time  `json:"updated"`
 }
 
+// readJSON reads one of the updater's files into v; false when it is not
+// there, or is not what the updater writes (the page then shows nothing of it).
+func (a *API) readJSON(name string, v any) bool {
+	f, err := os.Open(filepath.Join(a.statusDir, name)) //nolint:gosec // the configured status directory
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxStatusSize))
+	return err == nil && json.Unmarshal(data, v) == nil
+}
+
 func (a *API) status(w http.ResponseWriter, _ *http.Request) error {
 	out := Response{Version: a.version, RequestsEnabled: a.requestsAvailable()}
+	var rep RequestReport
+	if a.readJSON(requestFile, &rep) {
+		out.Request = &rep
+	}
+	var rel Releases
+	if a.readJSON(releasesFile, &rel) {
+		if rel.Releases == nil {
+			rel.Releases = []Release{}
+		}
+		out.Releases = &rel
+	}
 	if _, err := os.Lstat(filepath.Join(a.statusDir, holdFile)); err == nil {
 		out.Held = true
 	}
@@ -188,13 +257,25 @@ type fileRequest struct {
 	By      string `json:"by"`
 }
 
+// A request waiting for the updater is not asked for again: a second upgrade
+// would queue behind the first.
+const requestStaleAfter = 3 * time.Hour
+
 func (a *API) request(w http.ResponseWriter, r *http.Request) error {
 	var body requestBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_request", Message: "The request is not valid JSON."}
 	}
-	if body.Action != "upgrade" && body.Action != "rollback" {
-		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_action", Message: `The action must be "upgrade" or "rollback".`}
+	switch body.Action {
+	case "upgrade", "rollback", "check":
+	default:
+		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_action", Message: `The action must be "upgrade", "rollback" or "check".`}
+	}
+	if body.Action == "upgrade" && body.Version == "" {
+		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_version", Message: "Choose the version to upgrade to."}
+	}
+	if body.Action != "upgrade" && body.Version != "" {
+		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_version", Message: "This request takes no version."}
 	}
 	if body.Version != "" && !versionPattern.MatchString(body.Version) {
 		return &httpapi.Error{Status: http.StatusBadRequest, Code: "invalid_version", Message: "The version is not a valid version string."}
@@ -203,13 +284,21 @@ func (a *API) request(w http.ResponseWriter, r *http.Request) error {
 		return &httpapi.Error{Status: http.StatusNotFound, Code: "updater_requests_unavailable",
 			Message: "The updater's request directory is not configured"}
 	}
+	if body.Action != "check" {
+		if err := a.stepUp.StepUp(r); err != nil {
+			return err
+		}
+		if err := a.admit(body); err != nil {
+			return err
+		}
+	}
 	actor := httpapi.Actor(r)
 	id := uuid.NewString()
 	req := fileRequest{ID: id, Action: body.Action, Version: body.Version, By: actor.Label}
 	if err := writeAtomic(filepath.Join(a.requestsDir, id+".json"), req); err != nil {
 		return err
 	}
-	if a.audit != nil {
+	if a.audit != nil && body.Action != "check" {
 		if err := a.audit.Record(r.Context(), audit.Event{
 			Actor: actor, Action: "updater." + body.Action + "_requested", TargetType: "deployment", TargetID: id,
 			Outcome: audit.Success, Details: map[string]any{"version": body.Version},
@@ -219,6 +308,53 @@ func (a *API) request(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, map[string]string{"id": id})
 	return nil
+}
+
+func conflict(code, msg string) error {
+	return &httpapi.Error{Status: http.StatusConflict, Code: code, Message: msg}
+}
+
+// admit refuses an upgrade or a rollback the page would not have offered. The
+// updater checks everything again; this keeps a refused request from waiting
+// in a directory and says why at once.
+func (a *API) admit(body requestBody) error {
+	if _, err := os.Lstat(filepath.Join(a.statusDir, holdFile)); err == nil {
+		return conflict("updater_held", "EasyRMM is being upgraded. Wait for it to finish.")
+	}
+	var st statusJSON
+	if !a.readJSON(statusFile, &st) {
+		return conflict("updater_not_installed", "The host updater has not reported yet, so it cannot be asked.")
+	}
+	if st.Attempt != nil && st.Attempt.Result == "running" {
+		return conflict("updater_busy", "An upgrade or a rollback is under way. Wait for its result.")
+	}
+	var rep RequestReport
+	if a.readJSON(requestFile, &rep) && rep.State == "waiting" && rep.Action != "check" && a.now().Sub(rep.At) < requestStaleAfter {
+		return conflict("updater_request_waiting", "A request is already waiting for the updater.")
+	}
+	if body.Action == "rollback" {
+		if st.Rollback == nil || !a.now().Before(st.Rollback.Until) {
+			return conflict("updater_no_rollback", "There is no upgrade to roll back, or its 24 hours are over.")
+		}
+		return nil
+	}
+	var rel Releases
+	if !a.readJSON(releasesFile, &rel) {
+		return conflict("updater_no_releases", "The updater has not listed the releases yet. Check for updates first.")
+	}
+	for _, v := range rel.Releases {
+		if v.Version != body.Version {
+			continue
+		}
+		switch {
+		case !v.Verified:
+			return conflict("updater_unverified", "That version could not be verified, so it will not be installed.")
+		case v.Relation != "newer":
+			return conflict("updater_not_newer", "That version is not newer than the one that runs. Versions never go down; Roll back restores the one before.")
+		}
+		return nil
+	}
+	return conflict("updater_unknown_version", "That version is not in the list of releases. Check for updates and try again.")
 }
 
 // writeAtomic writes v as JSON to path: a temporary file beside it, synced,

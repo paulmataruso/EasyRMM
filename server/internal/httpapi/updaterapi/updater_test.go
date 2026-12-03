@@ -3,12 +3,14 @@ package updaterapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,7 +20,18 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-type resolver struct{ users map[uuid.UUID]*auth.User }
+type resolver struct {
+	users map[uuid.UUID]*auth.User
+	// noStepUp makes the step-up check refuse.
+	noStepUp bool
+}
+
+func (r *resolver) CheckStepUp(*auth.Session) error {
+	if r.noStepUp {
+		return errors.New("not stepped up")
+	}
+	return nil
+}
 
 func (r *resolver) Authenticate(_ context.Context, token string) (*auth.Session, *auth.User, error) {
 	id, err := uuid.Parse(token)
@@ -48,6 +61,7 @@ type fixture struct {
 	handler          http.Handler
 	admin, tech      string
 	audit            *auditor
+	res              *resolver
 }
 
 func newFixture(t *testing.T, withRequests bool) *fixture {
@@ -66,7 +80,8 @@ func newFixture(t *testing.T, withRequests bool) *fixture {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	New(f.status, f.requests, "v1.2.3", f.audit).Register(mux)
+	f.res = res
+	New(f.status, f.requests, "v1.2.3", f.audit, s).Register(mux)
 	f.handler = s.Load(mux)
 	f.admin, f.tech = adminID.String(), techID.String()
 	return f
@@ -129,13 +144,40 @@ func TestStatusCorrupt(t *testing.T) {
 	}
 }
 
+// install writes what the updater would: a status that can be asked, and a
+// list of releases.
+func (f *fixture) install(t *testing.T, status string, rel string) {
+	t.Helper()
+	if status != "" {
+		if err := os.WriteFile(filepath.Join(f.status, "status.json"), []byte(status), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rel != "" {
+		if err := os.WriteFile(filepath.Join(f.status, "releases.json"), []byte(rel), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+const (
+	idleStatus = `{"running":"v1.2.3","channel":"stable","updated":"2026-11-28T10:00:00Z",
+	 "attempt":{"id":"a","action":"upgrade","step":"finished","result":"succeeded","started":"2026-11-28T09:00:00Z"},
+	 "rollback":{"to":"v1.2.2","since":"2026-11-28T09:00:00Z","until":"2099-01-01T00:00:00Z"}}`
+	releaseList = `{"checked":"2026-11-28T10:00:00Z","channel":"stable","running":"v1.2.3","releases":[
+	 {"version":"v1.4.0","kind":"release","relation":"newer","verified":false,"problem":"bad"},
+	 {"version":"v1.3.0","kind":"release","relation":"newer","verified":true,"commit":"abc","notes":"Notes."},
+	 {"version":"v1.2.3","kind":"release","relation":"running","verified":true},
+	 {"version":"v1.2.2","kind":"release","relation":"older","verified":true}]}`
+)
+
 func TestRequests(t *testing.T) {
 	for _, c := range []struct{ action, body, version string }{
-		{"upgrade", `{"action":"upgrade"}`, ""},
 		{"upgrade", `{"action":"upgrade","version":"v1.3.0"}`, "v1.3.0"},
 		{"rollback", `{"action":"rollback"}`, ""},
 	} {
 		f := newFixture(t, true)
+		f.install(t, idleStatus, releaseList)
 		w := f.do("POST", "/api/v1/updater/request", f.admin, c.body)
 		var got map[string]string
 		_ = json.Unmarshal(w.Body.Bytes(), &got)
@@ -162,9 +204,41 @@ func TestRequests(t *testing.T) {
 	}
 }
 
+// A check changes nothing: no step-up, no audit record, and it works while
+// the page could not ask for anything else.
+func TestCheckRequest(t *testing.T) {
+	f := newFixture(t, true)
+	f.res.noStepUp = true
+	if w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"check"}`); w.Code != 202 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if len(f.audit.events) != 0 {
+		t.Errorf("audit: %+v", f.audit.events)
+	}
+	if entries, _ := os.ReadDir(f.requests); len(entries) != 1 {
+		t.Errorf("files: %v", entries)
+	}
+}
+
+func TestRequestNeedsStepUp(t *testing.T) {
+	f := newFixture(t, true)
+	f.install(t, idleStatus, releaseList)
+	f.res.noStepUp = true
+	for _, body := range []string{`{"action":"upgrade","version":"v1.3.0"}`, `{"action":"rollback"}`} {
+		w := f.do("POST", "/api/v1/updater/request", f.admin, body)
+		if w.Code != 401 || !strings.Contains(w.Body.String(), "step_up_required") {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if entries, _ := os.ReadDir(f.requests); len(entries) != 0 || len(f.audit.events) != 0 {
+		t.Error("a request without a step-up wrote something")
+	}
+}
+
 func TestRequestRefused(t *testing.T) {
 	f := newFixture(t, true)
-	for _, body := range []string{`{"action":"reboot"}`, `{}`, `nope`, `{"action":"upgrade","version":"../x"}`} {
+	for _, body := range []string{`{"action":"reboot"}`, `{}`, `nope`, `{"action":"upgrade","version":"../x"}`,
+		`{"action":"upgrade"}`, `{"action":"rollback","version":"v1.3.0"}`} {
 		if w := f.do("POST", "/api/v1/updater/request", f.admin, body); w.Code != 400 {
 			t.Errorf("%s: %d", body, w.Code)
 		}
@@ -174,9 +248,88 @@ func TestRequestRefused(t *testing.T) {
 	}
 }
 
+// What the page would not have offered is refused at once, with its reason.
+func TestRequestAdmission(t *testing.T) {
+	up := func(v string) string { return `{"action":"upgrade","version":"` + v + `"}` }
+	for name, c := range map[string]struct{ status, rel, body, code string }{
+		"no status":     {"", releaseList, up("v1.3.0"), "updater_not_installed"},
+		"running":       {strings.Replace(idleStatus, `"succeeded"`, `"running"`, 1), releaseList, up("v1.3.0"), "updater_busy"},
+		"no list":       {idleStatus, "", up("v1.3.0"), "updater_no_releases"},
+		"not listed":    {idleStatus, releaseList, up("v9.0.0"), "updater_unknown_version"},
+		"not verified":  {idleStatus, releaseList, up("v1.4.0"), "updater_unverified"},
+		"running one":   {idleStatus, releaseList, up("v1.2.3"), "updater_not_newer"},
+		"older":         {idleStatus, releaseList, up("v1.2.2"), "updater_not_newer"},
+		"no rollback":   {strings.Replace(idleStatus, "2099", "2001", 1), releaseList, `{"action":"rollback"}`, "updater_no_rollback"},
+		"none at all":   {`{"running":"v1.2.3"}`, releaseList, `{"action":"rollback"}`, "updater_no_rollback"},
+		"already asked": {idleStatus, releaseList, up("v1.3.0"), "updater_request_waiting"},
+	} {
+		f := newFixture(t, true)
+		f.install(t, c.status, c.rel)
+		if name == "already asked" {
+			doc := `{"id":"x","action":"upgrade","version":"v1.3.0","by":"a","state":"waiting","at":"` + time.Now().Format(time.RFC3339) + `"}`
+			if err := os.WriteFile(filepath.Join(f.status, "request.json"), []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := f.do("POST", "/api/v1/updater/request", f.admin, c.body)
+		if w.Code != 409 || !strings.Contains(w.Body.String(), c.code) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if entries, _ := os.ReadDir(f.requests); len(entries) != 0 || len(f.audit.events) != 0 {
+			t.Errorf("%s: a refused request wrote something", name)
+		}
+	}
+	// A hold refuses too; a waiting report that is old does not.
+	f := newFixture(t, true)
+	f.install(t, idleStatus, releaseList)
+	if err := os.WriteFile(filepath.Join(f.status, "hold"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.do("POST", "/api/v1/updater/request", f.admin, up("v1.3.0")); w.Code != 409 || !strings.Contains(w.Body.String(), "updater_held") {
+		t.Errorf("held: %d %s", w.Code, w.Body)
+	}
+	_ = os.Remove(filepath.Join(f.status, "hold"))
+	old := `{"id":"x","action":"upgrade","state":"waiting","at":"2020-01-01T00:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(f.status, "request.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.do("POST", "/api/v1/updater/request", f.admin, up("v1.3.0")); w.Code != 202 {
+		t.Errorf("an old waiting report blocked: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestStatusShowsRequestAndReleases(t *testing.T) {
+	f := newFixture(t, true)
+	f.install(t, idleStatus, releaseList)
+	doc := `{"id":"x","action":"upgrade","version":"v1.3.0","by":"a","state":"refused","reason":"nope","at":"2026-11-28T10:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(f.status, "request.json"), []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got Response
+	if err := json.Unmarshal(f.do("GET", "/api/v1/updater/status", f.admin, "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Request == nil || got.Request.State != "refused" || got.Request.Reason != "nope" ||
+		got.Releases == nil || len(got.Releases.Releases) != 4 || got.Releases.Releases[1].Notes != "Notes." || !got.Releases.Releases[1].Verified {
+		t.Fatalf("%+v", got)
+	}
+	// A corrupt file shows nothing, and an empty list is a list.
+	f.install(t, "", `{"checked":"2026-11-28T10:00:00Z","error":"no network"}`)
+	if err := os.WriteFile(filepath.Join(f.status, "request.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got = Response{}
+	if err := json.Unmarshal(f.do("GET", "/api/v1/updater/status", f.admin, "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Request != nil || got.Releases == nil || got.Releases.Releases == nil || got.Releases.Error != "no network" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestRequestsNotConfigured(t *testing.T) {
 	f := newFixture(t, false)
-	w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"upgrade"}`)
+	w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"check"}`)
 	var got struct {
 		Error struct{ Code, Message string }
 	}
@@ -189,7 +342,7 @@ func TestRequestsNotConfigured(t *testing.T) {
 func TestRequestsDirMissing(t *testing.T) {
 	f := newFixture(t, true)
 	_ = os.Remove(f.requests)
-	if w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"upgrade"}`); w.Code != 404 {
+	if w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"check"}`); w.Code != 404 {
 		t.Fatalf("%d", w.Code)
 	}
 }

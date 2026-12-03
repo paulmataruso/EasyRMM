@@ -5689,6 +5689,43 @@ export interface UpdaterStatus {
   needsRoom?: { version: string; short: number; path: string };
   cutShort?: { version: string; times: number; last: string };
   updated?: string;
+  /** What became of the console's last request to the updater. */
+  request?: UpdaterRequest;
+  /** What the channel offers, as the updater last saw it. */
+  releases?: UpdaterReleases;
+}
+
+export interface UpdaterRequest {
+  id: string;
+  action: "upgrade" | "rollback" | "check";
+  version?: string;
+  by: string;
+  /** waiting: the updater has not started it; refused: see reason; done: an attempt, if one began, is in the status. */
+  state: "waiting" | "refused" | "done";
+  reason?: string;
+  at: string;
+}
+
+export interface UpdaterRelease {
+  version: string;
+  kind: string;
+  relation: "newer" | "running" | "older";
+  verified: boolean;
+  problem?: string;
+  commit?: string;
+  /** Plain text from the release page; never render it as HTML. */
+  notes?: string;
+  failed?: boolean;
+  /** A required upgrade stop to install first. */
+  stop?: string;
+}
+
+export interface UpdaterReleases {
+  checked: string;
+  channel: string;
+  running?: string;
+  releases: UpdaterRelease[];
+  error?: string;
 }
 
 // WinRM module (winrm.status, winrm.enable, winrm.disable)
