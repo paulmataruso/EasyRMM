@@ -12,6 +12,39 @@ Exit code 0: the store is healthy. Exit code 1: the store is damaged (repairable
 param()
 
 $ErrorActionPreference = 'Stop'
+# The scan is asked for on a second thread and waited for no longer than this; it takes minutes, and an hour at most.
+$scanSeconds = 3300
+
+# A second place to run the DISM command in: a command that hangs does not hold the script until its run time is up.
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+
+function Invoke-Dism {
+    # Runs one DISM cmdlet with its parameters. Returns what it answered, or an object with TimedOut or Failure set.
+    param([hashtable]$Parameters, [int]$Seconds)
+    $result = [pscustomobject]@{ TimedOut = $false; Failure = ''; Code = ''; Image = $null }
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand('Repair-WindowsImage')
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $result.TimedOut = $true
+        return $result
+    }
+    try {
+        $result.Image = @($shell.EndInvoke($pending)) | Select-Object -First 1
+    } catch {
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        $result.Failure = (([string]$inner.Message) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' '
+        $result.Code = '0x{0:X8}' -f $inner.HResult
+    } finally {
+        $shell.Dispose()
+    }
+    return $result
+}
 
 function Write-Pair {
     param([string]$Name, $Value)
@@ -27,11 +60,13 @@ if (-not (Get-Command -Name Repair-WindowsImage -ErrorAction SilentlyContinue)) 
 $started = Get-Date
 $image = $null
 $failure = ''
-try {
-    $image = Repair-WindowsImage -Online -ScanHealth -ErrorAction Stop
-} catch {
-    $failure = (([string]$_.Exception.Message) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' '
+$answer = Invoke-Dism @{ Online = $true; ScanHealth = $true } $scanSeconds
+if ($answer.TimedOut) {
+    Write-Output ('Result: the scan did not end in {0} minutes, so the health of the component store is not known. It was left, and Windows may still be at it; the log is {1}.' -f ($scanSeconds / 60), (Join-Path $env:SystemRoot 'Logs\DISM\dism.log'))
+    exit 1
 }
+$image = $answer.Image
+$failure = $answer.Failure
 $minutes = [math]::Round(((Get-Date) - $started).TotalMinutes)
 $waitsForRestart = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
 

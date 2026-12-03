@@ -17,13 +17,33 @@ $ErrorActionPreference = 'Stop'
 # Numbers are written the same way on every computer, whatever its regional settings.
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
-function Invoke-Native {
-    param([string]$File, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $lines = @(& $File @Arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $previous }
-    $script:NativeExit = $LASTEXITCODE
-    $lines
+# Runs a program with a time limit, and returns what it printed. Sets $script:NativeExit, or $script:TimedOut when
+# the limit passed first (the program is then left running).
+function Invoke-Bounded {
+    param([string]$File, [string[]]$Arguments, [int]$Seconds)
+    $script:TimedOut = $false
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $File
+    $info.Arguments = ($Arguments -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    # DISM writes in the computer's OEM code page.
+    $oem = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::InstalledUICulture.TextInfo.OEMCodePage)
+    $info.StandardOutputEncoding = $oem
+    $info.StandardErrorEncoding = $oem
+    $process = [System.Diagnostics.Process]::Start($info)
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(1000 * $Seconds)) {
+        $script:TimedOut = $true
+        $script:NativeExit = $null
+        return @()
+    }
+    $process.WaitForExit()
+    $script:NativeExit = $process.ExitCode
+    @(($out.Result + "`n" + $err.Result) -split '\r?\n')
 }
 
 function Format-Size {
@@ -52,8 +72,14 @@ $driveName = $env:SystemDrive.Substring(0, 1)
 $freeBefore = [System.IO.DriveInfo]::new($driveName).AvailableFreeSpace
 $started = Get-Date
 
-$said = @(Invoke-Native $dism @('/Online', '/Cleanup-Image', '/StartComponentCleanup', '/NoRestart'))
+# The clean-up takes minutes, rarely an hour; it is waited for no longer than this (the script may run two hours).
+$limitMinutes = 110
+$said = @(Invoke-Bounded $dism @('/Online', '/Cleanup-Image', '/StartComponentCleanup', '/NoRestart') (60 * $limitMinutes))
 $exitCode = $script:NativeExit
+if ($script:TimedOut) {
+    Write-Output ('Result: the clean-up did not end in {0} minutes. DISM was left running and may finish by itself: its log is {1}.' -f $limitMinutes, (Join-Path $env:SystemRoot 'Logs\DISM\dism.log'))
+    exit 1
+}
 
 $minutes = [math]::Round(((Get-Date) - $started).TotalMinutes)
 $freeAfter = [System.IO.DriveInfo]::new($driveName).AvailableFreeSpace

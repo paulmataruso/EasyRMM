@@ -18,6 +18,47 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows' management service and its shadow copy service are asked on a second thread, and waited for no longer than
+# this: a service that does not answer (a disk that stopped responding) must not hold the script until its run time
+# is up. Creating the restore point itself takes up to a minute or two.
+$askSeconds = 60
+$createSeconds = 420
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+
+function Invoke-Ask {
+    # Runs one cmdlet with its parameters. Returns TimedOut, Failure (the first line of its error), Items and Warnings.
+    param([string]$Command, [hashtable]$Parameters, [int]$Seconds = $askSeconds)
+    $answer = [pscustomobject]@{ TimedOut = $false; Failure = ''; Items = @(); Warnings = @() }
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        # The question is left where it hangs; it ends with the script.
+        $answer.TimedOut = $true
+        return $answer
+    }
+    try {
+        $answer.Items = @($shell.EndInvoke($pending))
+    } catch {
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        $answer.Failure = (([string]$inner.Message) -split "\r?\n")[0].Trim()
+    } finally {
+        $answer.Warnings = @($shell.Streams.Warning | ForEach-Object { [string]$_.Message })
+        $shell.Dispose()
+    }
+    return $answer
+}
+
+function Exit-NoAnswer {
+    param([string]$Asked, [int]$Seconds)
+    Write-Output ('Result: Windows did not answer in {0} seconds when asked {1}, so no restore point was created. A disk may have stopped responding.' -f $Seconds, $Asked)
+    exit 1
+}
 
 function Write-Pair {
     param([string]$Name, $Value)
@@ -26,8 +67,9 @@ function Write-Pair {
 
 # The restore points Windows has, newest first, with the time each was made.
 function Get-RestorePoint {
-    $points = @()
-    try { $points = @(Get-CimInstance -Namespace 'root/default' -ClassName SystemRestore -ErrorAction Stop) } catch { $points = @() }
+    $asked = Invoke-Ask 'Get-CimInstance' @{ Namespace = 'root/default'; ClassName = 'SystemRestore' }
+    if ($asked.TimedOut) { Exit-NoAnswer 'for the restore points' $askSeconds }
+    $points = @($asked.Items)
     foreach ($point in ($points | Sort-Object -Property SequenceNumber -Descending)) {
         $created = $null
         try { $created = [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$point.CreationTime) } catch { $created = $null }
@@ -35,7 +77,13 @@ function Get-RestorePoint {
     }
 }
 
-$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$asked = Invoke-Ask 'Get-CimInstance' @{ ClassName = 'Win32_OperatingSystem' }
+if ($asked.TimedOut) { Exit-NoAnswer 'about the operating system' $askSeconds }
+if ($asked.Failure) {
+    Write-Output ('Result: no restore point was created: Windows could not be asked about itself: {0}' -f $asked.Failure)
+    exit 1
+}
+$os = $asked.Items | Select-Object -First 1
 if ($os.ProductType -ne 1) {
     Write-Output 'Result: this is Windows Server, which has no System Restore; there is nothing to create.'
     exit 0
@@ -74,13 +122,13 @@ if (-not $isOn) {
 $frequency = 1440
 if ($null -ne $settings.SystemRestorePointCreationFrequency) { $frequency = [int]$settings.SystemRestorePointCreationFrequency }
 $highest = if ($before.Count -gt 0) { $before[0].Number } else { 0 }
-$failure = ''
-$warned = @()
-try {
-    Checkpoint-Computer -Description $Description -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable warned
-} catch {
-    $failure = (([string]$_.Exception.Message) -split "\r?\n")[0].Trim()
+$made = Invoke-Ask 'Checkpoint-Computer' @{ Description = $Description; RestorePointType = 'MODIFY_SETTINGS' } $createSeconds
+if ($made.TimedOut) {
+    Write-Output ('Result: Windows did not finish the restore point in {0} minutes. It was left, and Windows may still be at it: look at the list of restore points later.' -f ($createSeconds / 60))
+    exit 1
 }
+$failure = $made.Failure
+$warned = $made.Warnings
 $after = @(Get-RestorePoint)
 $new = @($after | Where-Object { $_.Number -gt $highest }) | Select-Object -First 1
 

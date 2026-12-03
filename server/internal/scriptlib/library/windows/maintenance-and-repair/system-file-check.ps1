@@ -46,8 +46,17 @@ $info.RedirectStandardError = $true
 $process = [System.Diagnostics.Process]::Start($info)
 $errors = $process.StandardError.ReadToEndAsync()
 $buffer = New-Object System.IO.MemoryStream
-$process.StandardOutput.BaseStream.CopyTo($buffer)
+$copying = $process.StandardOutput.BaseStream.CopyToAsync($buffer)
+# The check takes minutes to an hour; it is waited for no longer than this, so that the run reports instead of being cut off.
+$limitMinutes = 55
+if (-not $process.WaitForExit($limitMinutes * 60 * 1000)) {
+    Write-Output ('The System File Checker was still running after {0} minutes. It was left running and may finish by itself: its log is {1}.' -f $limitMinutes, (Join-Path $env:SystemRoot 'Logs\CBS\CBS.log'))
+    Write-Output ''
+    Write-Output ('Result: the check did not finish in {0} minutes, so it is not known whether system files are damaged. Run it again later.' -f $limitMinutes)
+    exit 1
+}
 $process.WaitForExit()
+$copying.Wait()
 $exitCode = $process.ExitCode
 $null = $errors.Result
 $bytes = $buffer.ToArray()

@@ -14,11 +14,46 @@ Exit code 0: the store is healthy afterwards. Exit code 1: it is still damaged, 
 param()
 
 $ErrorActionPreference = 'Stop'
+# The repair is asked for on a second thread and waited for no longer than this (the script may run two hours).
+$repairSeconds = 6600
+$checkSeconds = 300
+
+# A second place to run the DISM command in: a command that hangs does not hold the script until its run time is up.
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+
+function Invoke-Dism {
+    # Runs one DISM cmdlet with its parameters. Returns what it answered, or an object with TimedOut or Failure set.
+    param([hashtable]$Parameters, [int]$Seconds)
+    $result = [pscustomobject]@{ TimedOut = $false; Failure = ''; Code = ''; Image = $null }
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand('Repair-WindowsImage')
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $result.TimedOut = $true
+        return $result
+    }
+    try {
+        $result.Image = @($shell.EndInvoke($pending)) | Select-Object -First 1
+    } catch {
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        $result.Failure = (([string]$inner.Message) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' '
+        $result.Code = '0x{0:X8}' -f $inner.HResult
+    } finally {
+        $shell.Dispose()
+    }
+    return $result
+}
 
 function Write-Pair {
     param([string]$Name, $Value)
     Write-Output ('{0,-18} {1}' -f ($Name + ':'), $Value)
 }
+
 
 if (-not (Get-Command -Name Repair-WindowsImage -ErrorAction SilentlyContinue)) {
     Write-Output 'Result: the repair could not run: this Windows has no DISM cmdlets.'
@@ -28,18 +63,18 @@ if (-not (Get-Command -Name Repair-WindowsImage -ErrorAction SilentlyContinue)) 
 # What Windows last noted of the store (seconds), then the repair (many minutes). Both answer with a state, not
 # with text in the computer's language.
 $before = 'not known'
-try { $before = [string](Repair-WindowsImage -Online -CheckHealth -ErrorAction Stop).ImageHealthState } catch { $before = 'not known' }
+$noted = Invoke-Dism @{ Online = $true; CheckHealth = $true } $checkSeconds
+if (-not $noted.TimedOut -and $noted.Image) { $before = [string]$noted.Image.ImageHealthState }
 
 $started = Get-Date
-$image = $null
-$failure = ''
-$code = ''
-try {
-    $image = Repair-WindowsImage -Online -RestoreHealth -NoRestart -ErrorAction Stop
-} catch {
-    $failure = (([string]$_.Exception.Message) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' '
-    $code = '0x{0:X8}' -f $_.Exception.HResult
+$answer = Invoke-Dism @{ Online = $true; RestoreHealth = $true; NoRestart = $true } $repairSeconds
+if ($answer.TimedOut) {
+    Write-Output ('Result: the repair did not end in {0} minutes. It was left, and Windows may still be at it: look at the log, {1}, and run "Component store check" later.' -f ($repairSeconds / 60), (Join-Path $env:SystemRoot 'Logs\DISM\dism.log'))
+    exit 1
 }
+$image = $answer.Image
+$failure = $answer.Failure
+$code = $answer.Code
 $minutes = [math]::Round(((Get-Date) - $started).TotalMinutes)
 $waitsForRestart = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
 $restartNeeded = $waitsForRestart -or ($image -and $image.RestartNeeded)

@@ -17,13 +17,34 @@ $ErrorActionPreference = 'Stop'
 # Numbers are written the same way on every computer, whatever its regional settings.
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
+# Runs a program with a time limit and returns what it printed; sets $script:NativeExit, and $script:TimedOut when
+# the limit passed first (the program is then stopped). A source that does not answer must not hold the script.
+$script:TimedOut = $false
 function Invoke-Native {
-    param([string]$File, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $lines = @(& $File @Arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $previous }
-    $script:NativeExit = $LASTEXITCODE
-    $lines
+    param([string]$File, [string[]]$Arguments, [int]$Seconds = 90)
+    $script:TimedOut = $false
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $File
+    $info.Arguments = ($Arguments -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $oem = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::InstalledUICulture.TextInfo.OEMCodePage)
+    $info.StandardOutputEncoding = $oem
+    $info.StandardErrorEncoding = $oem
+    $process = [System.Diagnostics.Process]::Start($info)
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(1000 * $Seconds)) {
+        $script:TimedOut = $true
+        $script:NativeExit = -1
+        try { $process.Kill() } catch { $null = $_ }
+        return @()
+    }
+    $process.WaitForExit()
+    $script:NativeExit = $process.ExitCode
+    @(($out.Result + "`n" + $err.Result) -split '\r?\n')
 }
 
 function Write-Pair {
@@ -126,11 +147,12 @@ foreach ($attempt in 1, 2, 3) {
     $arguments = if ($attempt -eq 1) { @('/resync') } else { @('/resync', '/rediscover') }
     $said = @(Invoke-Native $w32tm $arguments | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $resyncExit = $script:NativeExit
+    if ($script:TimedOut) { $said = @('no answer within 90 seconds') }
     if ($resyncExit -eq 0) { break }
     if ($attempt -lt 3) { Start-Sleep -Seconds 5 }
 }
 Write-Pair 'Windows says' ($said -join ' ')
-$source = ([string](@(Invoke-Native $w32tm @('/query', '/source')) | Select-Object -First 1)).Trim()
+$source = ([string](@(Invoke-Native $w32tm @('/query', '/source')) | Select-Object -First 1)).Trim() -replace ',0x[0-9A-Fa-f]+$', ''
 if (-not $server) { $server = Get-ServerName $source }
 $after = Get-Offset $server
 Write-Pair 'Source now' $source
@@ -139,6 +161,10 @@ Write-Output 'A plus means this clock is behind the source. Windows closes a sma
 Write-Output ''
 
 $serviceText = if ($startedHere) { ' The Windows Time service was not running; it was started and left running.' } else { '' }
+if ($script:TimedOut) {
+    Write-Output ('Result: the clock was not synchronized: Windows Time did not answer within 90 seconds.{0}' -f $serviceText)
+    exit 1
+}
 if ($resyncExit -ne 0) {
     Write-Output ('Result: the clock was not synchronized: Windows Time answered with code 0x{0:X8}. No time source may be reachable.{1}' -f $resyncExit, $serviceText)
     exit 1

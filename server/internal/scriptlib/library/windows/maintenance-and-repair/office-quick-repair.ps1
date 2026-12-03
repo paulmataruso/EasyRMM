@@ -91,10 +91,17 @@ if (-not $PSCmdlet.ShouldProcess('Microsoft 365 Apps', $what)) {
 
 $started = Get-Date
 $exitCode = $null
+$timedOut = $false
+$limitMinutes = 55
 $failure = ''
 try {
-    $process = Start-Process -FilePath $program -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
-    $exitCode = $process.ExitCode
+    $process = Start-Process -FilePath $program -ArgumentList $arguments -PassThru -WindowStyle Hidden -ErrorAction Stop
+    # Waited for no longer than this, so that the run reports instead of being cut off at its time limit.
+    if ($process.WaitForExit($limitMinutes * 60 * 1000)) {
+        $exitCode = $process.ExitCode
+    } else {
+        $timedOut = $true
+    }
 } catch {
     $failure = (([string]$_.Exception.Message) -split "\r?\n")[0].Trim()
 }
@@ -104,6 +111,10 @@ Write-Output '== Outcome =='
 Write-Pair 'Time taken' ('{0} minutes' -f $minutes)
 Write-Pair 'Exit code' $(if ($null -ne $exitCode) { $exitCode } else { 'none' })
 Write-Output ''
+if ($timedOut) {
+    Write-Output ('Result: the repair did not finish in {0} minutes. It was left running and may finish by itself; run this again later to be sure.' -f $limitMinutes)
+    exit 1
+}
 if ($failure) {
     Write-Output ('Result: the repair did not run: {0}' -f $failure)
     exit 1

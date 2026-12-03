@@ -25,6 +25,37 @@ if ($WhatIfPreference) {
 # Numbers are written the same way on every computer, whatever its regional settings.
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
+# A second place to run the questions about processes in, waited for no longer than this: Windows' management
+# service can stop answering, and a script that waits for it would hold until its run time is up.
+$askSeconds = 90
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+
+function Invoke-Asking {
+    # Runs one cmdlet with its parameters on the second thread. Returns what it gave, or sets $script:NoAnswer when
+    # nothing came in time (the command is then left where it hangs; it ends with the script). A failed command
+    # gives nothing.
+    param([string]$Command, [hashtable]$Parameters = @{})
+    $script:NoAnswer = $false
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $askSeconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    try {
+        $shell.EndInvoke($pending)
+    } catch {
+        $null = $_
+    } finally {
+        $shell.Dispose()
+    }
+}
+
 # File attributes as Windows numbers them.
 $readOnlyBit = 0x1
 $folderBit = 0x10
@@ -127,18 +158,16 @@ function Get-PersonProfile {
 }
 
 # Who runs which browser now, as "<user's security identifier>|<program>". Asking for a process's owner only
-# reads, but the command for it would stand back under -WhatIf, so it is told that this is no change.
+# reads; the question is asked on the second thread, which does not know of -WhatIf.
 function Get-RunningBrowser {
     $running = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $filter = "Name = 'chrome.exe' OR Name = 'msedge.exe' OR Name = 'firefox.exe'"
-    foreach ($process in @(Get-CimInstance -ClassName Win32_Process -Filter $filter -ErrorAction SilentlyContinue)) {
-        try {
-            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -WhatIf:$false -ErrorAction Stop
-            if ($owner.Sid) { [void]$running.Add(('{0}|{1}' -f $owner.Sid, $process.Name)) }
-        } catch {
-            # A process that ended meanwhile no longer holds anything open.
-            $null = $_
-        }
+    foreach ($process in @(Invoke-Asking 'Get-CimInstance' @{ ClassName = 'Win32_Process'; Filter = $filter })) {
+        if ($script:NoAnswer) { break }
+        $owner = Invoke-Asking 'Invoke-CimMethod' @{ InputObject = $process; MethodName = 'GetOwnerSid' }
+        if ($script:NoAnswer) { break }
+        # A process that ended meanwhile no longer holds anything open: no answer, no owner.
+        if ($owner -and $owner.Sid) { [void]$running.Add(('{0}|{1}' -f $owner.Sid, $process.Name)) }
     }
     , $running
 }
@@ -169,6 +198,10 @@ function Get-CacheFolder {
 $programs = @{ Chrome = 'chrome.exe'; Edge = 'msedge.exe'; Firefox = 'firefox.exe' }
 $dryRun = [bool]$WhatIfPreference
 $running = Get-RunningBrowser
+if ($script:NoAnswer) {
+    Write-Output ('Result: nothing was changed: Windows did not answer in {0} seconds when asked which browsers are running, so it is not safe to clear their caches.' -f $askSeconds)
+    exit 1
+}
 $rows = New-Object 'System.Collections.Generic.List[object]'
 [long]$totalFreed = 0
 [long]$totalWould = 0
