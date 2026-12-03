@@ -46,7 +46,7 @@ floors=(
   "server/internal/webui                   95"
   "server/internal/app                     79"
   # The certificate service (ADR-0055): storage, scheduler, gate, checks, MeshCentral's slot.
-  "server/internal/tlscert                 85"
+  "server/internal/tlscert                 86"
   "server/internal/httpapi/tlsapi          85"
   "server/internal/httpapi/updaterapi      80"
   "server/internal/httpapi/authapi         85"
