@@ -15,7 +15,7 @@ const HW_REASONS: Record<string, string> = {
   container: "the agent runs in a container and cannot reach the host's hardware",
   virtual_machine: "a virtual machine has no hardware of its own to read",
   not_exposed: "the operating system does not show this",
-  not_kept: "the battery or controller does not keep this",
+  not_kept: "the hardware or its firmware keeps no such record",
   not_valid: "no valid value now",
 };
 

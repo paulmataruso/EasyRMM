@@ -320,8 +320,8 @@ type ErrorCounter struct {
 type WHEAReport struct {
 	Section
 	WindowHours int  `json:"windowHours,omitempty"`
-	Corrected   Fact `json:"corrected"`
-	Uncorrected Fact `json:"uncorrected"`
+	Corrected   Fact `json:"corrected,omitzero"`
+	Uncorrected Fact `json:"uncorrected,omitzero"`
 	// LatestAt and LatestID are the newest event's time and event ID.
 	LatestAt *time.Time `json:"latestAt,omitempty"`
 	LatestID int        `json:"latestId,omitempty"`

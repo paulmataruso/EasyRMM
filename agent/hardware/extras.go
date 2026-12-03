@@ -69,7 +69,9 @@ func setSMBIOS(rep *agentproto.HardwareReport, virtualization string, table []by
 	}
 	rep.Memory = mem
 	if board == nil {
-		board = &agentproto.BoardInfo{Section: agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoSMBIOS}}
+		// The table is there and has no baseboard record, as a hypervisor's
+		// often has none: the firmware keeps no such fact.
+		board = &agentproto.BoardInfo{Section: agentproto.Section{State: agentproto.FactUnsupported, Reason: agentproto.ReasonNotKept}}
 	}
 	rep.Board = board
 }
