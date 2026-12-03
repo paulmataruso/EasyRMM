@@ -6072,6 +6072,15 @@ export interface JobKeyServer {
   held: boolean;
 }
 
+/** GET /settings/incident/remote-keys: the replacement of MeshCentral's keys. */
+export interface RemoteKeysStatus {
+  /** A replacement waits to be finished or rolled back. */
+  pending: boolean;
+  replacedAt?: string | null;
+  /** The server's control connection to MeshCentral is open, which proves it accepts the keys. */
+  connected: boolean;
+}
+
 /** Where a device stands in the ring (ADR-0057, Console). */
 export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting";
 

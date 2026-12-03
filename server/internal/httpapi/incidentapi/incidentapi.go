@@ -1,0 +1,92 @@
+// Package incidentapi exposes the replacements of the secrets that are not the
+// job key after a leak (ADR-0057, "Amended 2026-12-03"): MeshCentral's keys,
+// the patching engine's credentials and the certificate authority. Every
+// route needs settings.manage everywhere (super administrators); every change
+// also needs step-up authentication (ADR-0055). No response carries a secret.
+package incidentapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/remote"
+)
+
+// RemoteKeys is the replacement of MeshCentral's keys (remote.Replacer).
+type RemoteKeys interface {
+	Status(ctx context.Context) (remote.RekeyStatus, error)
+	Replace(ctx context.Context, by audit.Actor) error
+	Rollback(ctx context.Context, by audit.Actor) error
+	Finish(ctx context.Context, by audit.Actor) error
+	Apply(ctx context.Context) error
+}
+
+// API serves the routes.
+type API struct {
+	sessions *httpapi.Sessions
+	remote   RemoteKeys
+}
+
+// New builds the API; sessions asks for the step-up.
+func New(sessions *httpapi.Sessions) *API { return &API{sessions: sessions} }
+
+// WithRemoteKeys adds MeshCentral's keys. A nil replacer (remote access is
+// off) adds nothing, and the routes answer 404.
+func (a *API) WithRemoteKeys(r *remote.Replacer) *API {
+	if r != nil {
+		a.remote = r
+	}
+	return a
+}
+
+// route mounts a super-administrator route, with the step-up for a change.
+func (a *API) route(mux *http.ServeMux, pattern string, stepUp bool, h httpapi.HandlerFunc) {
+	handler := httpapi.Handle(h)
+	if stepUp {
+		handler = a.sessions.RequireStepUp(handler)
+	}
+	mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		if !httpapi.Can(r, rbac.PermSettingsManage, rbac.Resource{}) {
+			return apperr.Forbidden()
+		}
+		handler.ServeHTTP(w, r)
+		return nil
+	})))
+}
+
+// Register mounts the routes.
+func (a *API) Register(mux *http.ServeMux) {
+	a.route(mux, "GET /api/v1/settings/incident/remote-keys", false, a.remoteStatus)
+	a.route(mux, "POST /api/v1/settings/incident/remote-keys/replace", true, a.remoteDo(func(ctx context.Context, by audit.Actor) error { return a.remote.Replace(ctx, by) }))
+	a.route(mux, "POST /api/v1/settings/incident/remote-keys/rollback", true, a.remoteDo(func(ctx context.Context, by audit.Actor) error { return a.remote.Rollback(ctx, by) }))
+	a.route(mux, "POST /api/v1/settings/incident/remote-keys/finish", true, a.remoteDo(func(ctx context.Context, by audit.Actor) error { return a.remote.Finish(ctx, by) }))
+	a.route(mux, "POST /api/v1/settings/incident/remote-keys/apply", true, a.remoteDo(func(ctx context.Context, _ audit.Actor) error { return a.remote.Apply(ctx) }))
+}
+
+func (a *API) remoteStatus(w http.ResponseWriter, r *http.Request) error {
+	if a.remote == nil {
+		return apperr.NotFound()
+	}
+	st, err := a.remote.Status(r.Context())
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"pending": st.Pending, "replacedAt": st.ReplacedAt, "connected": st.Connected})
+	return nil
+}
+
+func (a *API) remoteDo(f func(context.Context, audit.Actor) error) httpapi.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if a.remote == nil {
+			return apperr.NotFound()
+		}
+		if err := f(r.Context(), httpapi.Actor(r)); err != nil {
+			return err
+		}
+		return a.remoteStatus(w, r)
+	}
+}

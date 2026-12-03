@@ -68,6 +68,9 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 
+	// keyMu guards cfg.LoginKey, which a replacement of MeshCentral's keys changes.
+	keyMu sync.RWMutex
+
 	full    chan struct{}
 	devices chan struct{}
 
@@ -109,6 +112,13 @@ func New(db *database.DB, auditLog *audit.Logger, mesh Mesh, cfg Config, log *sl
 		full: make(chan struct{}, 1), devices: make(chan struct{}, 1),
 		unclaimed: map[string]time.Time{},
 	}
+}
+
+// SetLoginKey makes the next session login token use a replaced key.
+func (s *Service) SetLoginKey(key []byte) {
+	s.keyMu.Lock()
+	s.cfg.LoginKey = append([]byte(nil), key...)
+	s.keyMu.Unlock()
 }
 
 // Changed requests a full reconciliation soon, after sites, organizations,

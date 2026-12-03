@@ -74,6 +74,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/inventoryapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobkeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
@@ -259,6 +260,8 @@ type Deps struct {
 	Remote      *remote.Service
 	Gateway     *remote.Gateway
 	MeshSecrets *remote.Secrets
+	// RemoteKeys replaces MeshCentral's keys from the console (ADR-0057).
+	RemoteKeys *remote.Replacer
 	// RDPCreds keeps the RDP credentials people save per device (ADR-0079).
 	RDPCreds *rdpcreds.Service
 	// QuickAssist is ad-hoc support sessions (ADR-0080).
@@ -356,6 +359,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 			return nil, err
 		}
 		mesh = remote.NewMeshAgents(d.Remote, files)
+		d.RemoteKeys = remote.NewReplacer(remote.RekeyOptions{
+			DB: db, Sealer: sealer, Audit: auditLog, Current: d.MeshSecrets, Connected: d.Mesh.Connected,
+			Write: func(s *remote.Secrets) error { return writeMeshConfig(cfg, s, log) },
+			Users: []remote.KeyUser{d.Mesh, d.Remote, files},
+		})
 	}
 	d.Devices = devices.New(db, cfg.Mesh.Enabled)
 	d.Devices.SetAudit(auditLog)
@@ -865,6 +873,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
 	}
+	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit).Register(mux)
@@ -1080,6 +1089,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { deps.Mesh.Run(ctx) })
 		wg.Go(func() { deps.Remote.Run(ctx) })
 		wg.Go(func() { deps.Gateway.Run(ctx) })
+		wg.Go(func() { deps.RemoteKeys.Run(ctx) })
 		tasks = append(tasks, deps.Remote.CleanupGrants)
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")

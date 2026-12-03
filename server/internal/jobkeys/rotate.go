@@ -537,6 +537,8 @@ func (r *Ring) SweepSeeds(ctx context.Context) (int, error) {
 var sealedSettings = []struct{ key, aad string }{
 	{"tls.internal_ca", "easyrmm:tls.internal_ca"},
 	{"meshcentral.secrets", "setting:meshcentral.secrets"},
+	// What a replacement of MeshCentral's keys keeps until it is finished.
+	{"meshcentral.secrets.previous", "setting:meshcentral.secrets.previous"},
 }
 
 // checkEnv refuses unless every other sealed value the database holds opens
