@@ -156,6 +156,7 @@ func TestPagesLinkToAssets(t *testing.T) {
 
 	// The documentation export names the assets each page links to.
 	admin := e.caller(rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: e.acme})
+	e.mustUpload(tech, docs.SubjectAsset, core, "switch-config.txt", []byte("vlan 10"))
 	var buf bytes.Buffer
 	if _, err := e.svc.Export(e.ctx, admin, e.acme, &buf); err != nil {
 		t.Fatal(err)
@@ -164,12 +165,27 @@ func TestPagesLinkToAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var assetFile bool
+	for _, f := range zr.File {
+		if strings.HasSuffix(f.Name, "/files/switch-config.txt") {
+			assetFile = true
+		}
+	}
+	if !assetFile {
+		t.Fatal("an asset's file is not in the archive")
+	}
 	for _, f := range zr.File {
 		if f.Name != "manifest.json" {
 			continue
 		}
 		rc, _ := f.Open()
 		var man struct {
+			Attachments []struct {
+				Subject   string
+				SubjectID string
+				Name      string
+				File      string
+			}
 			Pages []struct {
 				Title  string
 				Assets []string
@@ -179,6 +195,9 @@ func TestPagesLinkToAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 		rc.Close()
+		if len(man.Attachments) != 1 || man.Attachments[0].Subject != docs.SubjectAsset || man.Attachments[0].SubjectID != core.String() || man.Attachments[0].Name != "switch-config.txt" {
+			t.Fatalf("an asset's file is not in the manifest: %+v", man.Attachments)
+		}
 		linked := map[string][]string{}
 		for _, p := range man.Pages {
 			linked[p.Title] = p.Assets

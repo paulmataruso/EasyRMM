@@ -399,7 +399,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": owned, "doc_attachment_chunks": owned,
 		"doc_storage_usage": owned, "doc_quota_notices": owned, "network_vlans": owned, "network_subnets": owned, "ip_assignments": owned, "asset_internet_connections": owned,
 		"custom_field_definitions": owned, "custom_field_values": owned, "credentials": owned, "credential_secrets": owned, "credential_links": owned, "credential_reads": owned,
-		"doc_page_links": owned, "credential_references": owned, "credential_reference_assets": owned,
+		"doc_page_links": owned, "credential_export_requests": owned, "credential_references": owned, "credential_reference_assets": owned,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

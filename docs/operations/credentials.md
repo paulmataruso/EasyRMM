@@ -121,4 +121,10 @@ recorded in the audit log.
   organization holds comes in under a new ID. Links to assets and pages come
   back where those still exist.
 
+Where the organization has the two-person rule on (the one for recovery-key
+reads, set on its Recovery keys tab), the button reads *Ask to export
+credentials*: you give a reason, someone who may approve recovery-key reads
+(not you) approves or denies on the same tab with a second factor, and then
+*Export now* is yours for one hour and one export. Each step is recorded.
+
 A customer's credentials never leave in the documentation export or as CSV.

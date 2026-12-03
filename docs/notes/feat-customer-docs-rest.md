@@ -222,20 +222,27 @@ host, and no browser run (Playwright was not run).
   and its dialogs, the secret warning in the contact, place, asset and
   reference forms and the import box, page links, references, the changed forms.
 
+## Added after the first report
+
+* **Deleting an organization or a site counts credentials and references** in
+  its confirmation (`credentials`, `references` in the counts).
+* **Asset attachments are in the export ZIP** (beside their site's files, the
+  manifest names the asset).
+* **Second-person approval of a credential export**: ADR-0081's offboarding
+  bullet asks for "approval", so it is built, where the organization's
+  two-person rule is on (`95804_credential_export_requests`): request, approve
+  or deny by another recovery-key approver with a step-up, spent once within an
+  hour. ADR-0066 says no second person for routine reveals; this is not one.
+  Proven in `keystore` integration tests and the console tests.
+
 ## Not done
 
-* **Asset attachments in the export** and assets in the ZIP: assets are exported
-  as CSV as before; the manifest names the assets each page links to.
 * **No browser or real-keystore-host test.** The copy button's behaviour after
   the read's round trip in Firefox and Safari is the ADR's "to be confirmed"; the
   console falls back to a second click (`Copy now`) when the write is refused.
   The rotation, export and import ran against the keystore's code in a test
   process, not on a keystore host with a TPM.
 * **No Playwright spec** was added for the new tabs and dialogs.
-* **Deleting an organization or a site does not count credentials or references**
-  in the confirmation it asks for (they go with it, as credentials already did).
-* **A second person's approval** of a credential export is not offered; the
-  step-up, the record and the limits are the control.
 * **Page links are to assets only**; a device's own pages stay the pages of the
   device, so a page is not linked to a device.
 * **The coverage floors** (docs 90, keystoreapi 85) were checked with the CI profile method (`-coverpkg` and `scripts/ci/check-coverage.sh`) on the packages that

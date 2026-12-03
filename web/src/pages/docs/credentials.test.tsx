@@ -40,6 +40,7 @@ const routes = (permissions: readonly string[] = TECH, items: Credential[] = [cr
   "GET /organizations/:id/assets": ok({ items: [{ id: "a1", name: "Edge firewall" }], total: 1 }),
   "GET /credentials": ok({ items }),
   "GET /credential-references": ok({ items: [] }),
+  "GET /organizations/:id/credentials/export-requests": ok({ needsApproval: false, items: [] }),
   "GET /pages": ok({ items: [] }),
   "GET /audit": ok({ items: [] }),
 });

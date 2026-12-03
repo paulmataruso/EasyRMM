@@ -142,20 +142,20 @@ func TestCredentialExportAndImportRoundTrip(t *testing.T) {
 	tech, _ := r.person("tech2@example.com", rbac.RoleTechnician)
 	ids := makeCreds(t, r)
 
-	if _, err := r.svc.ExportCredentials(actx, tech, r.acme, exportPass); err == nil {
+	if _, err := r.svc.ExportCredentials(actx, tech, r.acme, exportPass, uuid.Nil); err == nil {
 		t.Fatal("a technician exported credentials")
 	}
-	if _, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass); !errors.Is(err, httpapi.ErrStepUpRequired) {
+	if _, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass, uuid.Nil); !errors.Is(err, httpapi.ErrStepUpRequired) {
 		t.Fatalf("without a step-up: %v", err)
 	}
 	r.step.set(actx.Value(ctxUser{}).(uuid.UUID), true)
-	_, err := r.svc.ExportCredentials(actx, admin, r.acme, "short")
+	_, err := r.svc.ExportCredentials(actx, admin, r.acme, "short", uuid.Nil)
 	wantErrKind(t, err, apperr.KindInvalid, "short passphrase")
-	if _, err := r.svc.ExportCredentials(actx, admin, r.globex, exportPass); err == nil {
+	if _, err := r.svc.ExportCredentials(actx, admin, r.globex, exportPass, uuid.Nil); err == nil {
 		t.Fatal("exported another organization's credentials")
 	}
 
-	file, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass)
+	file, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,6 +276,6 @@ func TestCredentialExportRefusedWithNothingToExportAndOverTheKeystoreLimit(t *te
 	r := readFx(t)
 	admin, actx := r.person("admin@example.com", rbac.RoleOrgAdmin)
 	r.step.set(actx.Value(ctxUser{}).(uuid.UUID), true)
-	_, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass)
+	_, err := r.svc.ExportCredentials(actx, admin, r.acme, exportPass, uuid.Nil)
 	wantErrKind(t, err, apperr.KindConflict, "nothing to export")
 }

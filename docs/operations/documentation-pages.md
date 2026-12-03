@@ -62,7 +62,8 @@ one `doc_page.links_update` record in the audit log with the IDs added and
 removed. A restricted page's links and its place in an asset's list are hidden
 from everyone who cannot read the page; a page in the trash is not listed, and
 a link goes with its page or its asset. The documentation export names the
-assets each page links to by ID in `manifest.json`, as the assets CSV does.
+assets each page links to by ID in `manifest.json`, as the assets CSV does, and
+holds the files attached to assets beside those of their site.
 (`PUT /api/v1/pages/{id}/links` with `{"assets": [IDs]}` replaces the set;
 `GET /api/v1/assets/{id}/pages` lists an asset's pages.)
 

@@ -10,7 +10,9 @@ import { ApiError, api } from "../../api/client";
 import { useApiMutation } from "../../api/hooks";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, InlineError, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, InlineError, TextField } from "../../components/ui";
+import { useApi } from "../../api/hooks";
+import { formatDateTime } from "../../lib/format";
 
 const MIN_PASSPHRASE = 12;
 
@@ -39,10 +41,29 @@ interface ImportResult {
   checkOnly: boolean;
 }
 
+interface ExportRequest {
+  id: string;
+  requester: string;
+  reason: string;
+  state: "pending" | "approved" | "denied" | "used" | "expired";
+  approver?: string;
+  createdAt: string;
+  mine: boolean;
+  canDecide: boolean;
+  usable: boolean;
+}
+
 export function CredentialKeys({ organizationId }: { organizationId: string }) {
-  const [dialog, setDialog] = useState<"export" | "import" | "rotate" | null>(null);
+  const [dialog, setDialog] = useState<"export" | "import" | "rotate" | "ask" | null>(null);
+  const [spending, setSpending] = useState<string | null>(null);
   const toast = useToast();
   const base = `/organizations/${organizationId}/credentials`;
+  const requests = useApi<{ needsApproval: boolean; items: ExportRequest[] }>(`${base}/export-requests`);
+  const needsApproval = requests.data?.needsApproval === true;
+  const decide = useApiMutation(({ id, approve }: { id: string; approve: boolean }) => api.post(`/credential-export-requests/${id}/${approve ? "approve" : "deny"}`), {
+    invalidate: [`${base}/export-requests`, "/audit"],
+    onSuccess: () => toast.success("Your decision was recorded."),
+  });
   const rotate = useApiMutation(() => api.post(`${base}/rotate-key`), {
     invalidate: ["/credentials", "/audit"],
     onSuccess: () => {
@@ -61,13 +82,52 @@ export function CredentialKeys({ organizationId }: { organizationId: string }) {
           <Button variant="secondary" icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={() => setDialog("rotate")}>
             Rotate the key
           </Button>
-          <Button variant="secondary" icon={<Download className="size-3.5" aria-hidden />} onClick={() => setDialog("export")}>
-            Export credentials
+          <Button variant="secondary" icon={<Download className="size-3.5" aria-hidden />} onClick={() => setDialog(needsApproval ? "ask" : "export")}>
+            {needsApproval ? "Ask to export credentials" : "Export credentials"}
           </Button>
           <Button variant="secondary" icon={<Upload className="size-3.5" aria-hidden />} onClick={() => setDialog("import")}>
             Import credentials
           </Button>
         </div>
+        {needsApproval && (
+          <div>
+            <p className="mb-1 text-muted">Exports of this organization&apos;s credentials need a second person&apos;s approval. An approval is good for an hour and one export.</p>
+            <InlineError error={decide.error} />
+            <ul aria-label="Export requests" className="flex flex-col gap-1">
+              {(requests.data?.items ?? []).slice(0, 5).map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-2 rounded border border-line px-2 py-1">
+                  <span>
+                    {r.requester}: {r.reason}
+                  </span>
+                  <Badge tone={r.state === "approved" ? "ok" : r.state === "pending" ? "warn" : "neutral"}>{r.state}</Badge>
+                  <span className="text-xs text-muted">{formatDateTime(r.createdAt)}</span>
+                  {r.canDecide && (
+                    <>
+                      <Button size="sm" variant="primary" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, approve: true })}>
+                        Approve
+                      </Button>
+                      <Button size="sm" loading={decide.isPending} onClick={() => decide.mutate({ id: r.id, approve: false })}>
+                        Deny
+                      </Button>
+                    </>
+                  )}
+                  {r.usable && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setSpending(r.id);
+                        setDialog("export");
+                      }}
+                    >
+                      Export now
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
       <ConfirmDialog
         open={dialog === "rotate"}
@@ -81,13 +141,58 @@ export function CredentialKeys({ organizationId }: { organizationId: string }) {
         A new key is made and the keystore moves every credential to it inside itself. No secret is shown to anyone. The old key is kept, wrapped, until every
         credential has moved.
       </ConfirmDialog>
-      {dialog === "export" && <ExportDialog base={base} onClose={() => setDialog(null)} />}
+      {dialog === "ask" && <AskDialog base={base} onClose={() => setDialog(null)} />}
+      {dialog === "export" && (
+        <ExportDialog
+          base={base}
+          requestId={spending}
+          onClose={() => {
+            setDialog(null);
+            setSpending(null);
+            void requests.refetch();
+          }}
+        />
+      )}
       {dialog === "import" && <ImportDialog base={base} onClose={() => setDialog(null)} />}
     </Card>
   );
 }
 
-function ExportDialog({ base, onClose }: { base: string; onClose: () => void }) {
+function AskDialog({ base, onClose }: { base: string; onClose: () => void }) {
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const ask = useApiMutation((r: string) => api.post(`${base}/export-requests`, { reason: r }), {
+    invalidate: [`${base}/export-requests`, "/audit"],
+    onSuccess: () => {
+      toast.success("Another administrator was asked to approve it.");
+      onClose();
+    },
+  });
+  return (
+    <Dialog open onClose={onClose} size="sm" title="Ask to export the credentials" description="A second person approves it first. Your second factor is asked for, and the request is recorded.">
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          ask.mutate(reason);
+        }}
+        className="flex flex-col gap-3"
+      >
+        <TextField label="Why do you need it?" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} required autoFocus />
+        <InlineError error={ask.error} fields={["reason"]} />
+        <div className="flex gap-2">
+          <Button type="submit" variant="primary" loading={ask.isPending} disabled={reason.trim() === ""}>
+            Ask
+          </Button>
+          <Button type="button" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function ExportDialog({ base, requestId, onClose }: { base: string; requestId: string | null; onClose: () => void }) {
   const toast = useToast();
   const [pass, setPass] = useState("");
   const [again, setAgain] = useState("");
@@ -100,7 +205,7 @@ function ExportDialog({ base, onClose }: { base: string; onClose: () => void }) 
     setPending(true);
     setError(null);
     try {
-      const file = await api.post<string>(`${base}/export`, { passphrase: pass });
+      const file = await api.post<string>(`${base}/export`, requestId ? { passphrase: pass, requestId } : { passphrase: pass });
       saveFile(`credentials-${new Date().toISOString().slice(0, 10)}.easyrmm-credentials`, file);
       toast.success("The encrypted file was saved. Keep the passphrase apart from it: without it nothing can be read.");
       onClose();

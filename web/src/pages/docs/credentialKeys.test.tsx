@@ -16,6 +16,7 @@ const routes = (o = NORTHWIND) => ({
   "GET /organizations/:id/assets": ok({ items: [], total: 0 }),
   "GET /credentials": ok({ items: [] }),
   "GET /credential-references": ok({ items: [] }),
+  "GET /organizations/:id/credentials/export-requests": ok({ needsApproval: false, items: [] }),
   "GET /pages": ok({ items: [] }),
   "GET /audit": ok({ items: [] }),
 });
@@ -126,5 +127,52 @@ describe("credential key, export and import", () => {
     await user.click(within(dialog).getByRole("button", { name: "Check the file" }));
     expect(await within(dialog).findByText("The passphrase is wrong or the file is damaged.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Restore" })).toBeDisabled();
+  });
+
+  it("asks for approval first where the two-person rule is on, and spends an approval once", async () => {
+    const user = userEvent.setup();
+    const req = (extra: object) => ({ id: "q1", requester: "ada@example.com", reason: "customer left", state: "pending", createdAt: "2026-12-03T10:00:00Z", mine: true, canDecide: false, usable: false, ...extra });
+    let items = [req({})];
+    const server = installFakeApi({
+      ...routes(),
+      "GET /organizations/:id/credentials/export-requests": () => ok({ needsApproval: true, items }),
+      "POST /organizations/:id/credentials/export-requests": () => ({ status: 201, body: req({}) }),
+      "POST /organizations/:id/credentials/export": ok({ format: "easyrmm-credentials-export-v1" }),
+    });
+    renderApp("/organizations/o1?tab=credentials");
+    expect(await screen.findByText(/need a second person/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ask to export credentials" }));
+    const ask = await screen.findByRole("dialog", { name: "Ask to export the credentials" });
+    await user.type(within(ask).getByLabelText(/^Why do you need it/), "customer left");
+    items = [req({ state: "approved", usable: true })]; // approved by the time the list is read again
+    await user.click(within(ask).getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(server.call("POST /organizations/:id/credentials/export-requests").body).toEqual({ reason: "customer left" }));
+    // Once approved, it can be spent: the export carries the request's ID.
+    await user.click(await screen.findByRole("button", { name: "Export now" }));
+    const dialog = await screen.findByRole("dialog", { name: "Export the credentials" });
+    await user.type(within(dialog).getByLabelText(/^Passphrase(?! again)/), "correct horse battery");
+    await user.type(within(dialog).getByLabelText(/^Passphrase again/), "correct horse battery");
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(server.call("POST /organizations/:id/credentials/export").body).toEqual({ passphrase: "correct horse battery", requestId: "q1" }));
+  });
+
+  it("lets another administrator approve or deny a request", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({
+      ...routes(),
+      "GET /organizations/:id/credentials/export-requests": ok({
+        needsApproval: true,
+        items: [{ id: "q2", requester: "bob@example.com", reason: "offboarding", state: "pending", createdAt: "2026-12-03T10:00:00Z", mine: false, canDecide: true, usable: false }],
+      }),
+      "POST /credential-export-requests/:id/approve": ok({}),
+      "POST /credential-export-requests/:id/deny": ok({}),
+    });
+    renderApp("/organizations/o1?tab=credentials");
+    const list = await screen.findByRole("list", { name: "Export requests" });
+    expect(within(list).getByText(/bob@example.com: offboarding/)).toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(server.callsTo("POST /credential-export-requests/:id/approve")).toHaveLength(1));
+    await user.click(within(list).getByRole("button", { name: "Deny" }));
+    await waitFor(() => expect(server.callsTo("POST /credential-export-requests/:id/deny")).toHaveLength(1));
   });
 });
