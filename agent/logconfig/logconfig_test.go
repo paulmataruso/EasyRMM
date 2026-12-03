@@ -18,6 +18,8 @@ type fake struct {
 	audit  map[string]string // guid -> "Success and Failure" ...
 	sizes  map[string]int64
 	policy map[string]bool
+	acl    map[string]string // channel -> access list (SDDL)
+	str    map[string]string // "key|name" -> REG_SZ value
 	failOn string
 	// Linux
 	loaded     string // what auditctl -l prints
@@ -79,15 +81,23 @@ func loadedFrom(body string) string {
 func (f *fake) regCmd(args []string) (string, error) {
 	switch args[0] {
 	case "query":
+		if v, ok := f.str[args[1]+"|"+args[3]]; ok {
+			return fmt.Sprintf("\n%s\n    %s    REG_SZ    %s\n", args[1], args[3], v), nil
+		}
 		v, ok := f.reg[args[1]+"|"+args[3]]
 		if !ok {
 			return "", errors.New("not found")
 		}
 		return fmt.Sprintf("\n%s\n    %s    REG_DWORD    0x%s\n", args[1], args[3], hexOf(v)), nil
 	case "add":
+		if args[5] == "REG_SZ" {
+			f.str[args[1]+"|"+args[3]] = args[7]
+			return "", nil
+		}
 		f.reg[args[1]+"|"+args[3]] = args[7]
 	case "delete":
 		delete(f.reg, args[1]+"|"+args[3])
+		delete(f.str, args[1]+"|"+args[3])
 	}
 	return "", nil
 }
@@ -112,8 +122,12 @@ func (f *fake) auditCmd(args []string) (string, error) {
 func (f *fake) wevt(args []string) (string, error) {
 	ch := args[1]
 	sz, ok := f.sizes[ch]
-	if !ok {
+	if _, has := f.acl[ch]; !ok && !has {
 		return "", errors.New("no such log")
+	}
+	if args[0] == "sl" && strings.HasPrefix(args[2], "/ca:") {
+		f.acl[ch] = strings.TrimPrefix(args[2], "/ca:")
+		return "", nil
 	}
 	if args[0] == "sl" {
 		var n int64
@@ -121,7 +135,14 @@ func (f *fake) wevt(args []string) (string, error) {
 		f.sizes[ch] = n
 		return "", nil
 	}
-	return fmt.Sprintf("name: %s\nretention: false\nmaxSize: %d\n", ch, sz), nil
+	ca := ""
+	if sd, ok := f.str[classicKey+"|CustomSD"]; ok && ch == classicPowerShell {
+		f.acl[ch] = sd // the classic log's list is its CustomSD
+	}
+	if a := f.acl[ch]; a != "" {
+		ca = "channelAccess: " + a + "\n"
+	}
+	return fmt.Sprintf("name: %s\n%sretention: false\nmaxSize: %d\n", ch, ca, sz), nil
 }
 
 func newWin(t *testing.T, f *fake, set Settings) *Windows {
@@ -134,7 +155,7 @@ func newWin(t *testing.T, f *fake, set Settings) *Windows {
 func newFake() *fake {
 	return &fake{reg: map[string]string{}, audit: map[string]string{}, sizes: map[string]int64{
 		"Security": 20 << 20, "System": 20 << 20, "Application": 100 << 20, "Microsoft-Windows-PowerShell/Operational": 1 << 20,
-	}, policy: map[string]bool{}}
+	}, policy: map[string]bool{}, acl: map[string]string{}, str: map[string]string{}}
 }
 
 func status(r Report, id string) string {

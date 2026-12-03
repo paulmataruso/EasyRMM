@@ -121,6 +121,8 @@ type Windows struct {
 	// cannot run) a domain member's audit policy and policy values are check
 	// only.
 	Owners OwnerReader
+	// Channels lists the logs the collector reads; nil is the default sources'.
+	Channels func() []string
 }
 
 func (w *Windows) run(ctx context.Context, name string, args ...string) (string, error) {
@@ -253,6 +255,7 @@ func (w *Windows) Apply(ctx context.Context) Report {
 		w.reg(ctx, &rep, &rec, v, owners.registry(v))
 	}
 	w.sizes(ctx, &rep, &rec)
+	w.access(ctx, &rep, &rec, owners)
 	if err := w.Store.Save(rec); err != nil {
 		rep.add("record", StatusFailed, "could not save what was changed: "+err.Error())
 	}
@@ -408,6 +411,8 @@ func (w *Windows) Undo(ctx context.Context) Report {
 		switch {
 		case strings.HasPrefix(c.ID, "audit."):
 			w.undoAudit(ctx, &rep, &rec, c)
+		case strings.HasPrefix(c.ID, "log.access."):
+			w.undoAccess(ctx, &rep, &rec, c)
 		case strings.HasPrefix(c.ID, "log.size."):
 			w.undoSize(ctx, &rep, &rec, c)
 		default:
@@ -535,6 +540,10 @@ func (w *Windows) askOwners(ctx context.Context, rep *Report, dc bool) ownerSet 
 	for _, v := range RegValues {
 		req.Registry = append(req.Registry, OwnerRegistry{Path: v.Key, Name: v.Name})
 		ids = append(ids, v.ID)
+	}
+	for _, ch := range w.channels() {
+		req.Registry = append(req.Registry, OwnerRegistry{Path: channelPolicyKey(ch), Name: "ChannelAccess"})
+		ids = append(ids, "log.access."+ch)
 	}
 	ans, err := w.Owners(ctx, req)
 	if err != nil {
