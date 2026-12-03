@@ -21,6 +21,12 @@ against a real BitLocker volume yet.**
 * The device page shows, for each volume, whether its recovery key is
   *missing*, *pending*, *verified*, *stale* or in *conflict*.
 * Escrow is off until the keystore is set up and its recovery proved.
+* It also holds the key that seals the [credentials](credentials.md) you store
+  for a customer (a key pair of its own for each organization, never the one
+  that opens recovery keys). An Organization Administrator can rotate that key
+  and export or import the credentials as an encrypted file from the
+  organization's Credentials tab; the keystore does each inside itself and
+  counts the exported records against its own limits.
 
 ## Setting it up
 

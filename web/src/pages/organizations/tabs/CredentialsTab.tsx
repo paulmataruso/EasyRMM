@@ -1,7 +1,9 @@
 import { useApi } from "../../../api/hooks";
 import type { Organization, Site } from "../../../api/types";
 import { Spinner } from "../../../components/ui";
+import { CredentialKeys } from "../../docs/CredentialKeys";
 import { CredentialsPanel } from "../../docs/CredentialsPanel";
+import { ReferencesPanel } from "../../docs/ReferencesPanel";
 import type { LevelTabProps } from "../levelTabs";
 
 /** The credentials stored for an organization or a site (ADR-0066, slice 7). */
@@ -12,11 +14,20 @@ export function CredentialsTab({ level, id }: LevelTabProps) {
   const s = site.data;
   if (!o && !s) return <Spinner />;
   return (
-    <CredentialsPanel
-      subject={level === "site" ? "site" : "organization"}
-      id={id}
-      organizationId={(o?.id ?? s?.organizationId) as string}
-      canManage={(o?.canManageDocumentation ?? s?.canManageDocumentation) === true}
-    />
+    <div className="flex flex-col gap-4">
+      <CredentialsPanel
+        subject={level === "site" ? "site" : "organization"}
+        id={id}
+        organizationId={(o?.id ?? s?.organizationId) as string}
+        canManage={(o?.canManageDocumentation ?? s?.canManageDocumentation) === true}
+      />
+      <ReferencesPanel
+        subject={level === "site" ? "site" : "organization"}
+        id={id}
+        organizationId={(o?.id ?? s?.organizationId) as string}
+        canManage={(o?.canManageDocumentation ?? s?.canManageDocumentation) === true}
+      />
+      {o?.canManage === true && <CredentialKeys organizationId={o.id} />}
+    </div>
   );
 }

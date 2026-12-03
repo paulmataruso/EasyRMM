@@ -1,0 +1,16 @@
+# What the console asked the host updater for (ADR-0052, ADR-0057; docs/operations/updater.md):
+# started by easyrmm-updater-requests.path when the console leaves a request. Today the only
+# request is replacing the patching engine's credentials.
+[Unit]
+Description=EasyRMM updater: requests from the console
+Documentation=https://github.com/paulmataruso/EasyRMM/blob/main/docs/operations/updater.md
+ConditionPathExists=/etc/easyrmm/updater.conf
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/easyrmm-updater requests
+KillMode=mixed
+TimeoutStartSec=infinity
+TimeoutStopSec=30min

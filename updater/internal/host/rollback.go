@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/updater/internal/release"
@@ -136,6 +137,9 @@ type RollbackPlan struct {
 	// Loss is what is lost; nil when the database could not be asked.
 	Loss    *Loss
 	LossErr error
+	// Refusals are why the rollback would strand agents (the guards); empty
+	// when it would not. Rollback refuses unless it is told to strand them.
+	Refusals []string
 }
 
 // errNoRollback is the answer when no confirmed upgrade can be rolled back.
@@ -184,6 +188,15 @@ func (u *Updater) PlanRollback(ctx context.Context, repaired bool) (*RollbackPla
 	}
 	plan := &RollbackPlan{From: rp.From, To: rp.To, Until: rp.Until}
 	plan.Loss, plan.LossErr = u.Docker.lossSince(ctx, u.Config.Deployment, rp.Since)
+	var recorded Guards
+	if rp.Guards != nil {
+		recorded = *rp.Guards
+	}
+	if live, err := u.Docker.readGuards(ctx, u.Config.Deployment, true); err != nil {
+		plan.Refusals = []string{"the database cannot be asked what agents moved to, so the updater cannot tell whether restoring would strand agents: " + err.Error()}
+	} else {
+		plan.Refusals = recorded.Refusals(live)
+	}
 	return plan, nil
 }
 
@@ -191,8 +204,11 @@ func (u *Updater) PlanRollback(ctx context.Context, repaired bool) (*RollbackPla
 // restore from that upgrade's backup, so everything written since is
 // lost. The caller has shown PlanRollback's loss and had it confirmed. The
 // updater keeps its own newer version. Like Upgrade, it first settles what
-// an earlier attempt left; repaired is --deployment-repaired.
-func (u *Updater) Rollback(ctx context.Context, by string, repaired bool) error {
+// an earlier attempt left; repaired is --deployment-repaired. It refuses a
+// rollback that would strand agents (guards.go) unless strand is set, which
+// only the host's --strand-agents sets, never a request; the refusals it
+// overrides are recorded in the attempt's reason.
+func (u *Updater) Rollback(ctx context.Context, by string, repaired, strand bool) error {
 	unlock, err := u.lock()
 	if err != nil {
 		return err
@@ -232,13 +248,29 @@ func (u *Updater) Rollback(ctx context.Context, by string, repaired bool) error 
 	if _, err := u.checkHost(ctx, d); err != nil {
 		return err
 	}
+	// The guards, with the server held, before anything is stopped.
+	refusals, err := u.guardRefusals(ctx, d, b)
+	if err != nil {
+		return err
+	}
+	reason := "rolled back by " + by
+	if len(refusals) > 0 {
+		if !strand {
+			if uerr := statusDirOf(d.dataRoot).Unhold(); uerr != nil {
+				u.Log.Warn("removing the hold after a refused rollback failed", "error", uerr)
+			}
+			return fmt.Errorf("the rollback would strand agents, so nothing was changed: %s (--strand-agents on the host rolls back anyway)", strings.Join(refusals, "; "))
+		}
+		reason += ", stranding agents on purpose (--strand-agents): " + strings.Join(refusals, "; ")
+		u.Log.Warn("rolling back although agents will be stranded (--strand-agents)", "refusals", refusals)
+	}
 	if _, err := u.begin(st, d, "rollback", by, rp.From, rp.To); err != nil {
 		return err
 	}
 	st.MarkFailed(rp.From)
 	err = u.restore(ctx, st, d, restorePlan{
 		discardedDeploy: d.dir, discarded: rp.From, backup: b,
-		reason: "rolled back by " + by,
+		reason: reason,
 	})
 	var unsaved *unsavedError
 	switch {

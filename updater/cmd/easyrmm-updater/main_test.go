@@ -51,7 +51,10 @@ func TestRunUsage(t *testing.T) {
 		{[]string{"rollback", "v1.0.0"}, 2, "rollback takes 0 arguments"},
 		{[]string{"upgrade", "v1.1.0"}, 1, "runs as root"},
 		{[]string{"rollback", "--yes"}, 1, "runs as root"},
+		{[]string{"rollback", "--strand-agents", "--yes"}, 1, "runs as root"},
 		{[]string{"status"}, 1, "runs as root"},
+		{[]string{"requests"}, 1, "runs as root"},
+		{[]string{"requests", "x"}, 2, "requests takes 0 arguments"},
 	} {
 		code, _, stderr := runTest(t, 1000, tc.args...)
 		if code != tc.code || !strings.Contains(stderr, tc.want) {

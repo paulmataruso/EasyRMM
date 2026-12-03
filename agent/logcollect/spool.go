@@ -49,6 +49,10 @@ type Spool struct {
 	Priority func(source string) bool
 
 	mu sync.Mutex
+	// issued is the last sequence this process handed out: a coarse clock
+	// (Windows) gives the same microsecond twice, and the bookkeeping file may
+	// be gone.
+	issued int64
 }
 
 // Open makes the directory, readable by its owner only.
@@ -81,7 +85,8 @@ func (s *Spool) Put(b *logblock.Sealed) (seq int64, dropped int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	last := s.readLast()
-	seq = max(last+1, s.now().UnixMicro())
+	seq = max(last+1, s.issued+1, s.now().UnixMicro())
+	s.issued = seq
 	blk := agentproto.CollectedBlock{
 		Seq: seq, Source: b.Source, Class: b.Class, Start: b.Start, End: b.End,
 		Count: b.Count, Raw: b.Raw, Codec: b.Codec, Data: b.Data,

@@ -12,6 +12,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // ImportRow is one asset of a CSV import (ADR-0066, slice 6). An empty
@@ -24,6 +25,8 @@ type ImportRow struct {
 	SiteID       uuid.UUID
 	Kind, Status string
 	Notes        string
+	// AcknowledgeSecrets imports notes whose lines look like secrets.
+	AcknowledgeSecrets bool
 	// Fields are manual values by field name.
 	Fields map[string]string
 }
@@ -60,6 +63,9 @@ func ApplyImportRow(ctx context.Context, tx pgx.Tx, c access.Caller, org uuid.UU
 		return "", err
 	}
 	if row.ID == nil {
+		if err := secrettext.ImportProblem("notes", "", notes, row.AcknowledgeSecrets); err != nil {
+			return "", err
+		}
 		return createImported(ctx, tx, c, org, row, notes, fields)
 	}
 	return updateImported(ctx, tx, c, org, row, notes, fields)
@@ -134,6 +140,9 @@ func updateImported(ctx context.Context, tx pgx.Tx, c access.Caller, org uuid.UU
 		}
 	}
 	if notes != "" && notes != curNotes {
+		if err := secrettext.ImportProblem("notes", curNotes, notes, row.AcknowledgeSecrets); err != nil {
+			return "", err
+		}
 		changed = true
 		if _, err := tx.Exec(ctx, `UPDATE assets SET notes = $2 WHERE id = $1`, id, notes); err != nil {
 			return "", err

@@ -1,7 +1,9 @@
 package keystoreapi
 
 import (
+	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
 	"unicode/utf8"
 
@@ -161,4 +163,146 @@ func appendJSONString(b, s []byte) []byte {
 		}
 	}
 	return append(b, '"')
+}
+
+// registerCredentialKeys mounts the organization's key rotation and the
+// encrypted export and import of its credentials (ADR-0066, offboarding).
+func (a *API) registerCredentialKeys(r func(string, httpapi.HandlerFunc)) {
+	r("POST /api/v1/organizations/{id}/credentials/rotate-key", a.rotateCredentialKey)
+	r("POST /api/v1/organizations/{id}/credentials/export", a.exportCredentials)
+	r("POST /api/v1/organizations/{id}/credentials/import", a.importCredentials)
+	r("GET /api/v1/organizations/{id}/credentials/export-requests", a.exportRequests)
+	r("POST /api/v1/organizations/{id}/credentials/export-requests", a.requestExport)
+	r("POST /api/v1/credential-export-requests/{id}/approve", a.decideExport(true))
+	r("POST /api/v1/credential-export-requests/{id}/deny", a.decideExport(false))
+}
+
+func (a *API) rotateCredentialKey(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.svc.RotateCredentialKey(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]bool{"rotating": true})
+	return nil
+}
+
+type exportBody struct {
+	Passphrase string `json:"passphrase"`
+	// RequestID is the approved request an export under the two-person rule spends.
+	RequestID uuid.UUID `json:"requestId"`
+}
+
+// exportCredentials answers the encrypted file as a download.
+func (a *API) exportCredentials(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var b exportBody
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	file, err := a.svc.ExportCredentials(r.Context(), httpapi.Caller(r), id, b.Passphrase, b.RequestID)
+	if err != nil {
+		return err
+	}
+	out, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="credentials-`+file.CreatedAt.Format("2006-01-02")+`.easyrmm-credentials"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out)
+	return nil
+}
+
+type importBody struct {
+	Passphrase string               `json:"passphrase"`
+	CheckOnly  bool                 `json:"checkOnly"`
+	File       *keystore.ExportFile `json:"file"`
+}
+
+// importCredentials restores a file made by the export. The file is part of
+// the body, so the body may be larger than other requests'.
+func (a *API) importCredentials(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		return &httpapi.Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type", Message: "Send the request body as application/json."}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, keystore.MaxImportFile)
+	var b importBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return &httpapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "body_too_large", Message: "The file is too large."}
+		}
+		return httpapi.BadRequest("The file is not a credential export.")
+	}
+	res, err := a.svc.ImportCredentials(r.Context(), httpapi.Caller(r), id, b.File, b.Passphrase, b.CheckOnly)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (a *API) exportRequests(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	needs, err := a.svc.ExportNeedsApproval(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.CredentialExportRequests(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"needsApproval": needs, "items": items})
+	return nil
+}
+
+func (a *API) requestExport(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	x, err := a.svc.RequestCredentialExport(r.Context(), httpapi.Caller(r), id, b.Reason)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusCreated, x)
+	return nil
+}
+
+func (a *API) decideExport(approve bool) httpapi.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpapi.PathID(r)
+		if err != nil {
+			return err
+		}
+		x, err := a.svc.DecideCredentialExport(r.Context(), httpapi.Caller(r), id, approve)
+		if err != nil {
+			return err
+		}
+		httpapi.WriteJSON(w, http.StatusOK, x)
+		return nil
+	}
 }

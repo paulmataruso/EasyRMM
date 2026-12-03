@@ -73,7 +73,7 @@ func (e *env) world(t *testing.T) world {
 	ctx := context.Background()
 	var w world
 	var err error
-	if w.orgA, err = e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "Acme", Notes: "first"}); err != nil {
+	if w.orgA, err = e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "Acme"}); err != nil {
 		t.Fatal(err)
 	}
 	if w.orgB, err = e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "Globex"}); err != nil {
@@ -93,7 +93,7 @@ func TestOrganizationLifecycleAndValidation(t *testing.T) {
 	ctx := context.Background()
 	w := e.world(t)
 
-	if w.orgA.Name != "Acme" || w.orgA.Notes != "first" || !w.orgA.CanManage {
+	if w.orgA.Name != "Acme" || !w.orgA.CanManage {
 		t.Fatalf("created org: %+v", w.orgA)
 	}
 	// Validation.
@@ -105,10 +105,8 @@ func TestOrganizationLifecycleAndValidation(t *testing.T) {
 		_, err := e.svc.CreateOrganization(ctx, e.sys, in)
 		wantField(t, err, "name", name)
 	}
-	_, err := e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "Notes", Notes: strings.Repeat("n", 10001)})
-	wantField(t, err, "notes", "long notes")
 	// Duplicate names are case-insensitive and ignore surrounding spaces.
-	_, err = e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "  ACME "})
+	_, err := e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "  ACME "})
 	wantField(t, err, "name", "duplicate org")
 
 	// Name exactly at the limit is accepted (runes, not bytes).
@@ -131,8 +129,8 @@ func TestOrganizationLifecycleAndValidation(t *testing.T) {
 	}
 
 	// Update, including rename and duplicate on rename.
-	upd, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp", Notes: "renamed"})
-	if err != nil || upd.Name != "Acme Corp" || upd.Notes != "renamed" {
+	upd, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp"})
+	if err != nil || upd.Name != "Acme Corp" {
 		t.Fatalf("update: %v %+v", err, upd)
 	}
 
@@ -143,11 +141,11 @@ func TestOrganizationLifecycleAndValidation(t *testing.T) {
 	if w.orgA.Timezone != "UTC" {
 		t.Fatalf("default time zone: %q", w.orgA.Timezone)
 	}
-	tz, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp", Timezone: " Europe/Paris ", Notes: "renamed"})
+	tz, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp", Timezone: " Europe/Paris "})
 	if err != nil || tz.Timezone != "Europe/Paris" {
 		t.Fatalf("time zone: %v %+v", err, tz)
 	}
-	if kept, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp", Notes: "renamed"}); err != nil ||
+	if kept, err := e.svc.UpdateOrganization(ctx, e.sys, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Corp"}); err != nil ||
 		kept.Timezone != "Europe/Paris" {
 		t.Fatalf("time zone left out: %v %+v", err, kept)
 	}
@@ -232,7 +230,6 @@ func TestSitesAndDeviceGroups(t *testing.T) {
 		"bad tz":     {tenancy.SiteInput{Name: "X", Timezone: "Mars/Base"}, "timezone"},
 		"local tz":   {tenancy.SiteInput{Name: "X", Timezone: "Local"}, "timezone"},
 		"long tz":    {tenancy.SiteInput{Name: "X", Timezone: strings.Repeat("a", 65)}, "timezone"},
-		"long notes": {tenancy.SiteInput{Name: "X", Notes: strings.Repeat("a", 10001)}, "notes"},
 		"duplicate":  {tenancy.SiteInput{Name: "hq"}, "name"},
 	} {
 		_, err := e.svc.CreateSite(ctx, e.sys, w.orgA.ID, c.in)
@@ -259,8 +256,8 @@ func TestSitesAndDeviceGroups(t *testing.T) {
 		t.Fatalf("query filter: %v %+v", err, q)
 	}
 
-	upd, err := e.svc.UpdateSite(ctx, e.sys, w.siteA.ID, tenancy.SiteInput{Name: "Head Office", Timezone: "America/New_York", Notes: "n"})
-	if err != nil || upd.Name != "Head Office" || upd.Timezone != "America/New_York" || upd.Notes != "n" {
+	upd, err := e.svc.UpdateSite(ctx, e.sys, w.siteA.ID, tenancy.SiteInput{Name: "Head Office", Timezone: "America/New_York"})
+	if err != nil || upd.Name != "Head Office" || upd.Timezone != "America/New_York" {
 		t.Fatalf("update site: %v %+v", err, upd)
 	}
 	if _, err := e.svc.UpdateSite(ctx, e.sys, w.siteA.ID, tenancy.SiteInput{Name: "X", Timezone: "nope"}); err == nil {
@@ -411,8 +408,8 @@ func TestScopedCallers(t *testing.T) {
 	if _, err := e.svc.UpdateOrganization(ctx, orgAdmin, w.orgA.ID, tenancy.OrganizationInput{Name: "Acme Ltd"}); !errors.As(err, &fe) || fe.Fields["name"] == "" {
 		t.Fatalf("org admin renaming: %v", err)
 	}
-	upd, err := e.svc.UpdateOrganization(ctx, orgAdmin, w.orgA.ID, tenancy.OrganizationInput{Name: w.orgA.Name, Notes: "edited by its admin"})
-	if err != nil || upd.Notes != "edited by its admin" || upd.CanRename {
+	upd, err := e.svc.UpdateOrganization(ctx, orgAdmin, w.orgA.ID, tenancy.OrganizationInput{Name: w.orgA.Name, Timezone: "Europe/Rome"})
+	if err != nil || upd.Timezone != "Europe/Rome" || upd.CanRename {
 		t.Fatalf("org admin update own org: %v %+v", err, upd)
 	}
 	if o, err := e.svc.GetOrganization(ctx, super, w.orgA.ID); err != nil || !o.CanRename {
@@ -555,8 +552,8 @@ func TestAutomaticRepairSetting(t *testing.T) {
 	if err != nil || upd.AutoRepair {
 		t.Fatalf("turn off: %+v, %v", upd, err)
 	}
-	upd, err = e.svc.UpdateOrganization(ctx, e.sys, org.ID, tenancy.OrganizationInput{Name: "Acme", Notes: "n"})
-	if err != nil || upd.AutoRepair || upd.Notes != "n" {
+	upd, err = e.svc.UpdateOrganization(ctx, e.sys, org.ID, tenancy.OrganizationInput{Name: "Acme"})
+	if err != nil || upd.AutoRepair {
 		t.Fatalf("an update that leaves it out: %+v, %v", upd, err)
 	}
 	var logged int
@@ -576,5 +573,43 @@ func TestAutomaticRepairSetting(t *testing.T) {
 	}
 	if got, _ := e.svc.GetOrganization(ctx, e.sys, org.ID); got == nil || !got.AutoRepair {
 		t.Errorf("a refused change was kept: %+v", got)
+	}
+}
+
+// The list shows the organization's own primary contact where it showed its
+// notes: the name, the email and the office phone, or the mobile one.
+func TestOrganizationShowsItsPrimaryContact(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	w := e.world(t)
+	if o, err := e.svc.GetOrganization(ctx, e.sys, w.orgA.ID); err != nil || o.PrimaryContact != nil {
+		t.Fatalf("an organization with no contact: %v %+v", err, o)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := e.db.InTx(ctx, database.System, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO contacts (organization_id, name, email, mobile_phone, priority) VALUES ($1, 'Ann Example', 'ann@example.com', '555 0102', 'primary')`, w.orgA.ID)
+	exec(`INSERT INTO contacts (organization_id, site_id, name, priority) VALUES ($1, $2, 'Site Primary', 'primary')`, w.orgA.ID, w.siteA.ID)
+	exec(`INSERT INTO contacts (organization_id, name, priority) VALUES ($1, 'Second', 'secondary')`, w.orgB.ID)
+	list, err := e.svc.ListOrganizations(ctx, e.sys, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]*tenancy.PrimaryContact{}
+	for _, o := range list {
+		got[o.ID] = o.PrimaryContact
+	}
+	if c := got[w.orgA.ID]; c == nil || *c != (tenancy.PrimaryContact{Name: "Ann Example", Email: "ann@example.com", Phone: "555 0102"}) {
+		t.Fatalf("primary contact = %+v", c)
+	}
+	if got[w.orgB.ID] != nil {
+		t.Fatalf("a secondary contact shown: %+v", got[w.orgB.ID])
+	}
+	exec(`UPDATE contacts SET office_phone = '555 0100' WHERE name = 'Ann Example'`)
+	if o, err := e.svc.GetOrganization(ctx, e.sys, w.orgA.ID); err != nil || o.PrimaryContact == nil || o.PrimaryContact.Phone != "555 0100" {
+		t.Fatalf("office phone first: %v %+v", err, o.PrimaryContact)
 	}
 }

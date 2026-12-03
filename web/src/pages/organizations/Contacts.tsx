@@ -12,6 +12,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, S
 import { EMAIL_INPUT, mailtoHref } from "../../lib/links";
 import { CustomFieldsEditor } from "../docs/CustomFields";
 import { ImportDialog } from "../docs/ImportDialog";
+import { SecretWarning, referencesHref, secretLines } from "../docs/SecretWarning";
 
 const PRIORITY_LABELS: Record<ContactPriority, string> = { primary: "Primary", secondary: "Secondary", none: "None" };
 
@@ -263,6 +264,7 @@ const EDITABLE = ["name", "jobTitle", "email", "officePhone", "mobilePhone", "no
 function contactChanges(before: Contact, form: ContactInput): Partial<ContactInput> {
   const out: Partial<ContactInput> = {};
   for (const k of EDITABLE) if (form[k] !== before[k]) Object.assign(out, { [k]: form[k] });
+  if (form.acknowledgeSecrets) out.acknowledgeSecrets = true;
   return out;
 }
 
@@ -343,7 +345,7 @@ function ContactDialog({ open, onClose, organizationId, contact, levels }: {
           Emergency contact
         </label>
         <TextareaField label="Note" value={form.note} onChange={(e) => set("note", e.target.value)} error={fieldError(save.error, "note")} maxLength={2000} />
-        <InlineError error={save.error} fields={FIELDS} />
+        <InlineError error={secretLines(save.error) ? null : save.error} fields={FIELDS} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.name.trim()}>
@@ -351,6 +353,7 @@ function ContactDialog({ open, onClose, organizationId, contact, levels }: {
           </Button>
         </div>
       </form>
+      <SecretWarning error={save.error} text={form.note} what="the note" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...form, acknowledgeSecrets: true })} referenceHref={referencesHref("organization", organizationId)} />
       {contact && <CustomFieldsEditor subject="contact" id={contact.id} canManage={contact.canManage} bare className="mt-4 border-t border-line pt-3" />}
     </Dialog>
   );

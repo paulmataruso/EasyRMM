@@ -313,7 +313,7 @@ All notable changes to this project are documented here. The format follows
   package warning now says whether the `.deb` or the `.rpm` is missing.
 - **Customer documentation: pages, files, network records, custom fields
   and credentials**
-  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159).
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159 and 00169 to 00172).
   - **Documentation pages**
     ([guide](docs/operations/documentation-pages.md)). Pages in Markdown or
     plain text at an organization, a site and a device, on a new
@@ -360,8 +360,90 @@ All notable changes to this project are documented here. The format follows
     reason, is limited (20 in ten minutes a person, 200 an hour an
     organization, with a notice to administrators) and is recorded. New
     permission `doc.credential_reveal` (Technician and above).
+  - **Rotating the credential key, and an encrypted export and import.** An
+    Organization Administrator (second factor) rotates an organization's
+    credential key: the keystore re-seals every credential to the new key
+    inside itself and checks each result, and no secret is shown. The same
+    person exports an organization's credentials as one encrypted file under a
+    passphrase of their own (the only way a customer's credentials leave) and
+    imports such a file; a check proves the file opens before anything is
+    written, and it also restores into another organization. Each is
+    recorded, and the export counts against the keystore's own limits. See the
+    **Key and export** card on the Credentials tab.
+  - **A second person approves a credential export** where the
+    organization's two-person rule is on: another recovery-key approver, with a
+    step-up, approves or denies the request, and an approval is spent once
+    within an hour.
+  - **Deleting an organization or a site** counts its credentials and
+    references in the confirmation it asks for, and **asset files** are in the
+    documentation export's ZIP beside their site's files.
+  - **Password manager references.** Where a secret is kept, never the secret
+    (1Password, Bitwarden, Dashlane, Devolutions, Keeper, KeePass, LastPass,
+    Passbolt or another), at an organization or a site, linked to assets,
+    found by name, on the Credentials tab; the secret warning offers to add
+    one instead.
+  - **Organization and site notes are pages.** Each existing note was copied
+    into a plain-text page titled *Notes*, and the notes columns are gone. The
+    organization list shows the primary contact where it showed notes.
+  - **Pages link to assets.** A card on each page lists and changes the assets
+    it is about, each asset lists its pages, and the documentation export's
+    manifest names them.
+  - **Page saves go to 110% of the quota.** Uploads stop at 100%; the server's
+    overall limit holds back files only, never pages.
+  - **The secret warning covers more fields.** Contacts' notes, places' names,
+    assets' notes and references' notes, in the console and the API and in
+    CSV imports (rows with such lines are problems unless a box is checked).
+    A line saved anyway is not raised again.
+  - **Upgrade note for API users.** `notes` is no longer a field of
+    `/api/v1/organizations` or `/api/v1/sites`, and sending it is refused as
+    an unknown field; read and write the *Notes* page instead.
+
+- **Upgrade EasyRMM from the console: Settings > Updates**
+  ([guide](docs/operations/updater.md),
+  [ADR-0052](docs/architecture/adr/0052-the-host-updater.md); migrations
+  00167 and 00168). The tab (formerly Deployment) lists the channel's newest
+  verified releases with their release notes and offers **Upgrade to vX**,
+  **Check now** and, for 24 hours after an upgrade, **Roll back**. It follows
+  the attempt (step N of 7, the result, or a waiting or refused request with
+  its reason). An upgrade and a rollback need a step-up and write an audit
+  record; the host updater carries them out.
+
+- **No step of the job key incident guide is a host step any more**
+  ([guide](docs/operations/job-key-incident.md),
+  [ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)). Settings >
+  Job key has a **Devices** card (counts by state, offline counts, a list per
+  state), a **Signing key** card on a device's page with the `trust-key`
+  command and **Open terminal**, a **MeshCentral's keys** card (replace,
+  finish, roll back, apply again), a **Certificate authority** card (make a
+  new authority, ask the agents again, switch, roll back, finish) and a
+  **Patching engine's credentials** card (replace the statements key and the
+  engine's key ring, roll back, finish). Each change needs a step-up and
+  writes an audit record.
+  - **The EasyPatch agent follows the authority** the engine's address is
+    served with, and the card counts agents on the old and the new authority.
+  - **Finishing removes the old authority** from every agent that lists it,
+    only when every target chain still verifies without it; the card counts
+    who still lists it and can ask again.
+  - The job key drill (`scripts/drill/job-key.sh`) covers all of it end to end
+    with a real agent ([drills](docs/development/drills.md)).
 
 ### Changed
+
+- **Forgetting a job key waits for the devices.** The server refuses to forget
+  a key while a device trusts it and has not reported the newest key yet (or
+  never reported), and says how many; the console offers **Forget it anyway**,
+  the host `job-key forget --strand-devices`.
+- **Roll back is refused, and greyed out with the reason,** when agents moved
+  to a job key, name or certificate authority made after the backup; the
+  host's `easyrmm-updater rollback --strand-agents` overrides it and records
+  what it strands.
+- **A rollback waits for other servers and takes the database's locks**
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)). Once the
+  updater holds the server it waits up to 30 seconds for every other server
+  sharing the database (seen in the last two minutes) to report that it is
+  held, and refuses while one, or a server from before the job key ring, is
+  not. It then reads the guards' values inside the job key ring's and the
+  name move's locks, so a change under way cannot slip past them.
 
 - **One Repair button everywhere**
   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
@@ -390,6 +472,17 @@ All notable changes to this project are documented here. The format follows
   VLANs, subnets, addresses and pages with the rest of its documentation.
 
 ### Fixed
+
+- **Forgetting the compromised job keys right after an incident rotation could
+  strand agents.** An agent that had not yet received the new key was left
+  trusting only a key the server no longer signed with, so every job was
+  refused until each agent was re-pinned by hand. Forgetting now waits for the
+  agents, and the operations guide says so.
+- **A trust widening that rewrote a CA file at the same path was never loaded
+  by the running agent,** and the agent reported the authorities it loaded at
+  start, not at each heartbeat.
+- **Two flaky CI tests are fixed** (the AIDE baseline wait in the VM tests and
+  the Rocky Linux 8 container check-in).
 
 - **A certificate for a name without DNS credentials could not be ordered or
   renewed** (rc.10 and later): the DNS solver made DNS-01 the only

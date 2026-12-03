@@ -40,6 +40,7 @@ const (
 	HitPage       = "page"
 	HitField      = "field"
 	HitCredential = "credential"
+	HitReference  = "reference"
 )
 
 // SearchQuery is a search. OrgID and SiteID narrow it; without them it
@@ -55,7 +56,8 @@ type SearchQuery struct {
 // extract of its text with the matches between ExcerptStart and
 // ExcerptStop; for a custom field's value, Subject says whose it is
 // ("contact:ID", "asset:ID", "site:ID" or "organization:ID") and Excerpt is
-// the field's label; for a credential, ID is the credential.
+// the field's label; for a credential or a password manager reference, ID is
+// that record.
 type SearchHit struct {
 	Kind           string     `json:"kind"`
 	ID             uuid.UUID  `json:"id"`
@@ -145,7 +147,8 @@ func (s *Service) termFilter(ctx context.Context, c access.Caller, q SearchQuery
 	return ` AND t.organization_id = ANY ($` + n + `)`, []any{orgs}, nil
 }
 
-// Search finds pages, custom field values and credentials (by name) with
+// Search finds pages, custom field values, credentials and password manager
+// references (the last two by name) with
 // every word of the query, titles first, then the most recently changed, 50
 // to a page.
 func (s *Service) Search(ctx context.Context, c access.Caller, q SearchQuery) (*SearchResult, error) {
@@ -176,10 +179,10 @@ func (s *Service) Search(ctx context.Context, c access.Caller, q SearchQuery) (*
 	var out []SearchHit
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `WITH hits AS (
-				SELECT t.page_id, t.credential_id, t.custom_field_value_id FROM doc_search_terms t
+				SELECT t.page_id, t.credential_id, t.reference_id, t.custom_field_value_id FROM doc_search_terms t
 				JOIN unnest($1::text[], $2::text[]) WITH ORDINALITY AS w(lo, hi, i) ON t.term >= w.lo AND t.term < w.hi
 				WHERE true`+cond+`
-				GROUP BY 1, 2, 3 HAVING count(DISTINCT w.i) = `+ph(1)+`)
+				GROUP BY 1, 2, 3, 4 HAVING count(DISTINCT w.i) = `+ph(1)+`)
 			SELECT kind, id, title, organization_id, site_id, device_id, subject, subject_name, section, excerpt, updated_at FROM (
 				SELECT 'page' AS kind, p.id, p.title, p.organization_id, p.site_id, p.device_id, '' AS subject, '' AS subject_name, p.section,
 					ts_headline('simple', left(p.body, 16384), to_tsquery('simple', `+ph(3)+`), `+ph(4)+`) AS excerpt, p.updated_at,
@@ -189,6 +192,10 @@ func (s *Service) Search(ctx context.Context, c access.Caller, q SearchQuery) (*
 				SELECT 'credential', c.id, c.name, c.organization_id, c.site_id, NULL::uuid, '', '', '', '', c.updated_at,
 					position(`+ph(2)+` in lower(c.name)) > 0
 				FROM hits h JOIN credentials c ON c.id = h.credential_id
+				UNION ALL
+				SELECT 'reference', r.id, r.name, r.organization_id, r.site_id, NULL::uuid, '', '', '', '', r.updated_at,
+					position(`+ph(2)+` in lower(r.name)) > 0
+				FROM hits h JOIN credential_references r ON r.id = h.reference_id
 				UNION ALL
 				SELECT 'field', v.id, d.label, v.organization_id, coalesce(v.site_id, ct.site_id, a.site_id), NULL::uuid,
 					CASE WHEN v.site_id IS NOT NULL THEN 'site:' || v.site_id WHEN v.contact_id IS NOT NULL THEN 'contact:' || v.contact_id

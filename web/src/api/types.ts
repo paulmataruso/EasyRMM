@@ -249,7 +249,8 @@ export interface Organization extends OrganizationDetails {
   name: string;
   /** IANA time zone; patching's monthly reports use it. */
   timezone: string;
-  notes: string;
+  /** The organization's own primary contact, for the list; null when it has none or without doc.view. */
+  primaryContact: { name: string; email: string; phone: string } | null;
   /** Whether the server starts repairs of the organization's devices by itself (ADR-0069); org.manage changes it. */
   autoRepair: boolean;
   siteCount: number;
@@ -267,7 +268,6 @@ export interface Organization extends OrganizationDetails {
 export interface OrganizationInput {
   name: string;
   timezone: string;
-  notes: string;
   /** Left out, it is not changed. */
   autoRepair?: boolean;
 }
@@ -294,7 +294,6 @@ export interface Site extends SiteDetails {
   organizationName: string;
   name: string;
   timezone: string;
-  notes: string;
   deviceGroupCount: number;
   createdAt: string;
   updatedAt: string;
@@ -310,7 +309,6 @@ export interface Site extends SiteDetails {
 export interface SiteInput {
   name: string;
   timezone: string;
-  notes: string;
 }
 
 export type ContactPriority = "primary" | "secondary" | "none";
@@ -346,6 +344,8 @@ export interface ContactInput {
   note: string;
   priority: ContactPriority;
   emergency: boolean;
+  /** Saves a note whose lines look like secrets, after the person saw which. */
+  acknowledgeSecrets?: boolean;
 }
 
 export type PlaceKind = "building" | "floor" | "room" | "rack" | "other";
@@ -368,6 +368,8 @@ export interface PlaceInput {
   parentId: string | null;
   kind: PlaceKind;
   name: string;
+  /** Saves a name that looks like a secret, after the person saw it. */
+  acknowledgeSecrets?: boolean;
 }
 
 export interface DeviceGroup {
@@ -6342,10 +6344,53 @@ export interface UpdaterStatus {
   previous?: string;
   channel?: string;
   attempt?: UpdaterAttempt;
-  rollback?: { to: string; since: string; until: string };
+  rollback?: {
+    to: string;
+    since: string;
+    until: string;
+    /** Why a rollback would strand agents (a signing key, name or certificate authority made after the backup). Empty when it would not. */
+    blocked?: string[];
+  };
   needsRoom?: { version: string; short: number; path: string };
   cutShort?: { version: string; times: number; last: string };
   updated?: string;
+  /** What became of the console's last request to the updater. */
+  request?: UpdaterRequest;
+  /** What the channel offers, as the updater last saw it. */
+  releases?: UpdaterReleases;
+}
+
+export interface UpdaterRequest {
+  id: string;
+  action: "upgrade" | "rollback" | "check";
+  version?: string;
+  by: string;
+  /** waiting: the updater has not started it; refused: see reason; done: an attempt, if one began, is in the status. */
+  state: "waiting" | "refused" | "done";
+  reason?: string;
+  at: string;
+}
+
+export interface UpdaterRelease {
+  version: string;
+  kind: string;
+  relation: "newer" | "running" | "older";
+  verified: boolean;
+  problem?: string;
+  commit?: string;
+  /** Plain text from the release page; never render it as HTML. */
+  notes?: string;
+  failed?: boolean;
+  /** A required upgrade stop to install first. */
+  stop?: string;
+}
+
+export interface UpdaterReleases {
+  checked: string;
+  channel: string;
+  running?: string;
+  releases: UpdaterRelease[];
+  error?: string;
 }
 
 // WinRM module (winrm.status, winrm.enable, winrm.disable)
@@ -6729,8 +6774,106 @@ export interface JobKeyServer {
   held: boolean;
 }
 
+/** The host updater's report of the last replacement of the patching engine's credentials. */
+export interface EngineCredentialsResult {
+  id: string;
+  op: "replace" | "rollback" | "finish";
+  by: string;
+  statements: boolean;
+  keyRing: boolean;
+  step: string;
+  result: "running" | "replaced" | "failed" | "rolled-back" | "finished";
+  reason?: string;
+  started: string;
+  ended?: string | null;
+  /** The old credentials are still on the host: finish or roll back. */
+  kept: boolean;
+}
+
+/** GET /settings/incident/engine-credentials: replacing the patching engine's statements key and key ring. */
+export interface EngineCredentialsStatus {
+  /** The host updater takes requests from the console. */
+  available: boolean;
+  requestId?: string;
+  last?: EngineCredentialsResult | null;
+}
+
+/** GET /settings/incident/remote-keys: the replacement of MeshCentral's keys. */
+export interface RemoteKeysStatus {
+  /** A replacement waits to be finished or rolled back. */
+  pending: boolean;
+  replacedAt?: string | null;
+  /** The server's control connection to MeshCentral is open, which proves it accepts the keys. */
+  connected: boolean;
+}
+
+/** GET /settings/incident/authority: the replacement of EasyRMM's own certificate authority. */
+export interface AuthorityStatus {
+  phase: "none" | "both" | "switched";
+  beganAt?: string;
+  /** SHA-256 fingerprints (hex) of the old and the new authority. */
+  old?: string;
+  new?: string;
+  /** Agents seen in the last 30 days, by the authorities they trust. */
+  agents: { oldOnly: number; both: number; newOnly: number; notReporting: number; other: number };
+  total: number;
+  /** The server has to restart before it serves what was just chosen. */
+  restartPending: boolean;
+  /** EasyPatch agents that hold a private authority, by the one they hold. They move by themselves once the new one is served. */
+  patch: { old: number; new: number; other: number };
+  /** After Finish: the old authority is being taken out of the agents' trust. */
+  removal?: { old: string; at: string; remaining: number; total: number };
+}
+
+/** Where a device stands in the ring (ADR-0057, Console). */
+export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting" | "cannot_follow";
+
+export interface JobKeyStateCount {
+  state: JobKeyDeviceState;
+  devices: number;
+  /** Of those devices, how many are not connected now. */
+  offline: number;
+}
+
+/** One row of GET /settings/job-key/devices. */
+export interface JobKeyDevice {
+  id: string;
+  name: string;
+  organization: string;
+  state: JobKeyDeviceState;
+  online: boolean;
+  lastSeenAt?: string;
+  reportedAt?: string;
+  /** The generations of the keys its agent reports. */
+  generations: number[];
+}
+
+export interface JobKeyDevices {
+  counts: JobKeyStateCount[];
+  devices: JobKeyDevice[];
+}
+
+/** GET /devices/:id/job-key: how to give a device's agent the key by hand. */
+export interface DeviceJobKey {
+  state: JobKeyDeviceState;
+  needed: boolean;
+  generation: number;
+  fingerprint: string;
+  /** Empty unless needed. */
+  command: string;
+  force: boolean;
+  unknownKeys: string[];
+  reasons: string[];
+  platform: string;
+  online: boolean;
+  canTerminal: boolean;
+  siteId: string;
+}
+
 /** GET /settings/job-key. */
 export interface JobKeyStatus {
+  /** Devices by state. */
+  deviceStates?: JobKeyStateCount[];
   /** The generation of the key every device is moved to first. */
   floor: number;
   keys: JobKey[];

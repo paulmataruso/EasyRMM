@@ -129,24 +129,31 @@ func (a *API) getFieldValues(w http.ResponseWriter, r *http.Request) error {
 }
 
 // readCSV reads an import's body, at most 5 MiB.
-func readCSV(w http.ResponseWriter, r *http.Request) ([]byte, bool, error) {
-	dry := true
+func readCSV(w http.ResponseWriter, r *http.Request) (body []byte, dry, acknowledgeSecrets bool, err error) {
+	dry = true
 	switch r.URL.Query().Get("dryRun") {
 	case "", "true":
 	case "false":
 		dry = false
 	default:
-		return nil, false, apperr.Invalid("dryRun", "Use true or false.")
+		return nil, false, false, apperr.Invalid("dryRun", "Use true or false.")
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, docs.MaxImportBytes))
+	switch r.URL.Query().Get("acknowledgeSecrets") {
+	case "", "false":
+	case "true":
+		acknowledgeSecrets = true
+	default:
+		return nil, false, false, apperr.Invalid("acknowledgeSecrets", "Use true or false.")
+	}
+	body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, docs.MaxImportBytes))
 	if err != nil {
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
-			return nil, false, &httpapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "file_too_large", Message: "The file is larger than 5 MiB."}
+			return nil, false, false, &httpapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "file_too_large", Message: "The file is larger than 5 MiB."}
 		}
-		return nil, false, apperr.Invalid("file", "The file could not be read.")
+		return nil, false, false, apperr.Invalid("file", "The file could not be read.")
 	}
-	return body, dry, nil
+	return body, dry, acknowledgeSecrets, nil
 }
 
 func (a *API) importContacts(w http.ResponseWriter, r *http.Request) error {
@@ -154,11 +161,11 @@ func (a *API) importContacts(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	body, dry, err := readCSV(w, r)
+	body, dry, ack, err := readCSV(w, r)
 	if err != nil {
 		return err
 	}
-	res, err := a.svc.ImportContacts(r.Context(), httpapi.Caller(r), org, body, dry)
+	res, err := a.svc.ImportContacts(r.Context(), httpapi.Caller(r), org, body, dry, ack)
 	if err != nil {
 		return err
 	}
@@ -171,11 +178,11 @@ func (a *API) importAssets(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	body, dry, err := readCSV(w, r)
+	body, dry, ack, err := readCSV(w, r)
 	if err != nil {
 		return err
 	}
-	res, err := a.svc.ImportAssets(r.Context(), httpapi.Caller(r), org, body, dry)
+	res, err := a.svc.ImportAssets(r.Context(), httpapi.Caller(r), org, body, dry, ack)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ package tenancy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -27,10 +28,17 @@ import (
 // Field limits, matching the database constraints.
 const (
 	MaxNameLength        = 200
-	MaxNotesLength       = 10000
 	MaxAddressLength     = 1000
 	MaxDescriptionLength = 2000
 )
+
+// PrimaryContact is who the organization's list shows for it: the name, the
+// email and the office phone (the mobile one when there is none).
+type PrimaryContact struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Phone string `json:"phone"`
+}
 
 // Organization is a customer of the MSP (or the MSP itself).
 type Organization struct {
@@ -39,7 +47,6 @@ type Organization struct {
 	// Timezone is the IANA time zone patching reports for the
 	// organization use.
 	Timezone string `json:"timezone"`
-	Notes    string `json:"notes"`
 	// AutoRepair says whether the server starts repairs of the
 	// organization's devices by itself (ADR-0069); repairs by hand are
 	// always available.
@@ -54,6 +61,9 @@ type Organization struct {
 	// rename, and an organization's own administrators cannot probe for
 	// other customers' names.
 	CanRename bool `json:"canRename"`
+	// PrimaryContact is the organization's own primary contact, for the list;
+	// nil when it has none or the caller lacks doc.view.
+	PrimaryContact *PrimaryContact `json:"primaryContact"`
 
 	OrganizationDetails
 	// OpenNow says whether the business hours hold now, in the
@@ -86,7 +96,6 @@ type Site struct {
 	OrganizationName string    `json:"organizationName"`
 	Name             string    `json:"name"`
 	Timezone         string    `json:"timezone"`
-	Notes            string    `json:"notes"`
 	DeviceGroupCount int       `json:"deviceGroupCount"`
 	CreatedAt        time.Time `json:"createdAt"`
 	UpdatedAt        time.Time `json:"updatedAt"`
@@ -142,7 +151,6 @@ type OrganizationInput struct {
 	// Timezone is an IANA time zone. Empty: UTC for a new organization,
 	// unchanged for an existing one.
 	Timezone string `json:"timezone"`
-	Notes    string `json:"notes"`
 	// AutoRepair turns the server's automatic repairs on or off for the
 	// organization (org.manage, as the rest of the update); nil leaves it.
 	AutoRepair *bool `json:"autoRepair"`
@@ -153,7 +161,6 @@ type OrganizationInput struct {
 type SiteInput struct {
 	Name     string `json:"name"`
 	Timezone string `json:"timezone"`
-	Notes    string `json:"notes"`
 }
 
 // DeviceGroupInput is the editable part of a device group.
@@ -197,7 +204,6 @@ func (in *OrganizationInput) normalize() error {
 	f := apperr.Fields{}
 	checkName(f, in.Name)
 	f.Check(in.Timezone == "" || ValidTimezone(in.Timezone), "timezone", "Choose a time zone from the list, such as Europe/London.")
-	f.Check(utf8.RuneCountInString(in.Notes) <= MaxNotesLength, "notes", "Notes are limited to 10,000 characters.")
 	return f.Err()
 }
 
@@ -210,7 +216,6 @@ func (in *SiteInput) normalize() error {
 	f := apperr.Fields{}
 	checkName(f, in.Name)
 	f.Check(ValidTimezone(in.Timezone), "timezone", "Choose a time zone from the list, such as Europe/London.")
-	f.Check(utf8.RuneCountInString(in.Notes) <= MaxNotesLength, "notes", "Notes are limited to 10,000 characters.")
 	return f.Err()
 }
 
@@ -230,17 +235,23 @@ func ValidTimezone(tz string) bool { return docs.ValidZone(tz) }
 // Organizations
 // ---------------------------------------------------------------------------
 
-const orgColumns = `o.id, o.name, o.timezone, o.notes, o.auto_repair, o.created_at, o.updated_at,
+const orgColumns = `o.id, o.name, o.timezone, o.auto_repair, o.created_at, o.updated_at,
 	(SELECT count(*) FROM sites s WHERE s.organization_id = o.id),
-	o.main_phone, o.main_email, o.website, o.business_hours, o.after_hours_note`
+	o.main_phone, o.main_email, o.website, o.business_hours, o.after_hours_note,
+	(SELECT jsonb_build_object('name', c.name, 'email', c.email, 'phone', CASE WHEN c.office_phone <> '' THEN c.office_phone ELSE c.mobile_phone END)
+		FROM contacts c WHERE c.organization_id = o.id AND c.site_id IS NULL AND c.priority = 'primary')`
 
 func scanOrg(row pgx.Row) (Organization, error) {
 	var o Organization
-	var hours []byte
-	err := row.Scan(&o.ID, &o.Name, &o.Timezone, &o.Notes, &o.AutoRepair, &o.CreatedAt, &o.UpdatedAt, &o.SiteCount,
-		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote)
+	var hours, primary []byte
+	err := row.Scan(&o.ID, &o.Name, &o.Timezone, &o.AutoRepair, &o.CreatedAt, &o.UpdatedAt, &o.SiteCount,
+		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote, &primary)
 	if err == nil {
 		o.BusinessHours, err = docs.ParseHours(hours)
+	}
+	if err == nil && primary != nil {
+		o.PrimaryContact = &PrimaryContact{}
+		err = json.Unmarshal(primary, o.PrimaryContact)
 	}
 	return o, err
 }
@@ -252,6 +263,7 @@ func finishOrg(c access.Caller, o *Organization) {
 	o.CanRename = c.CanGlobal(rbac.PermOrgManage)
 	if !c.CanInOrg(rbac.PermDocView, o.ID) {
 		o.OrganizationDetails = OrganizationDetails{}
+		o.PrimaryContact = nil
 		return
 	}
 	o.CanManageDocumentation = c.Can(rbac.PermDocManage, rbac.Org(o.ID))
@@ -332,8 +344,8 @@ func (s *Service) CreateOrganization(ctx context.Context, c access.Caller, in Or
 	var o Organization
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var err error
-		o, err = scanOrg(tx.QueryRow(ctx, `WITH o AS (INSERT INTO organizations (name, timezone, notes) VALUES ($1, $2, $3) RETURNING *)
-			SELECT `+orgColumns+` FROM o`, in.Name, in.Timezone, in.Notes))
+		o, err = scanOrg(tx.QueryRow(ctx, `WITH o AS (INSERT INTO organizations (name, timezone) VALUES ($1, $2) RETURNING *)
+			SELECT `+orgColumns+` FROM o`, in.Name, in.Timezone))
 		if err != nil {
 			return err
 		}
@@ -371,9 +383,9 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 		if oldName != in.Name && !c.CanGlobal(rbac.PermOrgManage) {
 			return apperr.Invalid("name", "Only a Super Administrator can rename an organization.")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE organizations SET name = $2, timezone = coalesce(nullif($3, ''), timezone), notes = $4,
-				auto_repair = coalesce($5, auto_repair) WHERE id = $1`,
-			id, in.Name, in.Timezone, in.Notes, in.AutoRepair); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE organizations SET name = $2, timezone = coalesce(nullif($3, ''), timezone),
+				auto_repair = coalesce($4, auto_repair) WHERE id = $1`,
+			id, in.Name, in.Timezone, in.AutoRepair); err != nil {
 			return err
 		}
 		details := map[string]any{"name": in.Name}
@@ -455,7 +467,7 @@ func (s *Service) DeleteOrganization(ctx context.Context, c access.Caller, id uu
 // Sites
 // ---------------------------------------------------------------------------
 
-const siteColumns = `s.id, s.organization_id, o.name, s.name, s.timezone, s.address, s.notes, s.created_at, s.updated_at,
+const siteColumns = `s.id, s.organization_id, o.name, s.name, s.timezone, s.address, s.created_at, s.updated_at,
 	(SELECT count(*) FROM device_groups g WHERE g.site_id = s.id),
 	s.address_line1, s.address_line2, s.city, s.region, s.postal_code, s.country_code, s.business_hours,
 	s.after_hours_note, o.business_hours`
@@ -469,7 +481,7 @@ type siteRow struct {
 func scanSite(row pgx.Row) (siteRow, error) {
 	var x siteRow
 	var hours, orgHours []byte
-	err := row.Scan(&x.ID, &x.OrganizationID, &x.OrganizationName, &x.Name, &x.Timezone, &x.Address, &x.Notes,
+	err := row.Scan(&x.ID, &x.OrganizationID, &x.OrganizationName, &x.Name, &x.Timezone, &x.Address,
 		&x.CreatedAt, &x.UpdatedAt, &x.DeviceGroupCount,
 		&x.AddressLine1, &x.AddressLine2, &x.City, &x.Region, &x.PostalCode, &x.CountryCode, &hours,
 		&x.AfterHoursNote, &orgHours)
@@ -562,8 +574,8 @@ func (s *Service) CreateSite(ctx context.Context, c access.Caller, orgID uuid.UU
 	}
 	var id uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name, timezone, notes) VALUES ($1, $2, $3, $4) RETURNING id`,
-			orgID, in.Name, in.Timezone, in.Notes).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name, timezone) VALUES ($1, $2, $3) RETURNING id`,
+			orgID, in.Name, in.Timezone).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -590,8 +602,8 @@ func (s *Service) UpdateSite(ctx context.Context, c access.Caller, id uuid.UUID,
 		return nil, err
 	}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE sites SET name = $2, timezone = $3, notes = $4 WHERE id = $1`,
-			id, in.Name, in.Timezone, in.Notes)
+		tag, err := tx.Exec(ctx, `UPDATE sites SET name = $2, timezone = $3 WHERE id = $1`,
+			id, in.Name, in.Timezone)
 		if err != nil {
 			return err
 		}

@@ -28,6 +28,7 @@ func (a *API) Register(mux *http.ServeMux) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
 	a.registerCredentials(r)
+	a.registerCredentialKeys(r)
 	r("GET /api/v1/devices/{id}/escrow", a.device)
 	r("GET /api/v1/keystore", a.status)
 	r("POST /api/v1/devices/{id}/escrow/read", a.read)

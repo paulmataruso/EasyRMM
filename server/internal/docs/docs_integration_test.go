@@ -702,13 +702,27 @@ func TestCounts(t *testing.T) {
 	e.contact(e.sys, e.acme, docs.ContactInput{SiteID: &e.hq, Name: "Hal Two"})
 	b := e.place(e.sys, e.hq, nil, "building", "Main")
 	e.place(e.sys, e.hq, &b.ID, "floor", "Ground")
+	for _, q := range []string{
+		`INSERT INTO credentials (organization_id, site_id, name, kind) VALUES ($1, $2, 'Firewall', 'login')`,
+		`INSERT INTO credentials (organization_id, name, kind) VALUES ($1, 'Org login', 'login')`,
+		`INSERT INTO credential_references (organization_id, site_id, name, manager) VALUES ($1, $2, 'Vault item', 'keeper')`,
+		`INSERT INTO credential_references (organization_id, name, manager) VALUES ($1, 'Org item', 'keeper')`,
+	} {
+		args := []any{e.acme}
+		if strings.Contains(q, "$2") {
+			args = append(args, e.hq)
+		}
+		if _, err := e.super().Exec(e.ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
 		site, err := docs.SiteCounts(e.ctx, tx, e.hq)
-		if err != nil || site["contacts"] != 2 || site["places"] != 2 {
+		if err != nil || site["contacts"] != 2 || site["places"] != 2 || site["credentials"] != 1 || site["references"] != 1 {
 			t.Errorf("HQ holds %v %v", site, err)
 		}
 		org, err := docs.OrganizationCounts(e.ctx, tx, e.acme)
-		if err != nil || org["contacts"] != 1 || org["places"] != 0 {
+		if err != nil || org["contacts"] != 1 || org["places"] != 0 || org["credentials"] != 1 || org["references"] != 1 {
 			t.Errorf("Acme holds %v %v", org, err)
 		}
 		return nil

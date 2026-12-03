@@ -1,4 +1,4 @@
-// Searching a customer's documentation (ADR-0066, "Search"): pages, custom field values and credentials (by name).
+// Searching a customer's documentation (ADR-0066, "Search"): pages, custom field values, credentials and password manager references (the last two by name).
 // Each word is a prefix of at least three letters. An excerpt marks its matches with two control characters that no
 // stored text holds; they are split here into text nodes, and nothing in an excerpt is ever parsed as markup.
 
@@ -42,7 +42,7 @@ export function searchable(q: string): boolean {
 function where(h: SearchHit): string {
   const subject = h.subject ?? "";
   const [kind, id] = subject.split(":");
-  if (h.kind === "credential") return h.siteId ? `/sites/${h.siteId}?tab=credentials` : `/organizations/${h.organizationId}?tab=credentials`;
+  if (h.kind === "credential" || h.kind === "reference") return h.siteId ? `/sites/${h.siteId}?tab=credentials` : `/organizations/${h.organizationId}?tab=credentials`;
   if (kind === "site" && id) return `/sites/${id}`;
   if (kind === "contact") return `/organizations/${h.organizationId}?tab=contacts`;
   if (kind === "asset") return `/organizations/${h.organizationId}?tab=assets`;
@@ -61,7 +61,7 @@ export function DocSearch({ organizationId, siteId, onOpenPage }: { organization
   return (
     <Card title="Search the documentation">
       <form onSubmit={submit} role="search" className="flex flex-wrap items-end gap-2">
-        <TextField label="Search" hint={text && !valid ? "Use words of at least three letters." : "Pages, custom field values and credential names."} value={text} onChange={(e) => setText(e.target.value)} maxLength={200} className="min-w-64 flex-1" />
+        <TextField label="Search" hint={text && !valid ? "Use words of at least three letters." : "Pages, custom field values, credential names and password manager references."} value={text} onChange={(e) => setText(e.target.value)} maxLength={200} className="min-w-64 flex-1" />
         <Button type="submit" variant="primary" icon={<Search className="size-3.5" aria-hidden />} disabled={!valid}>
           Search
         </Button>
@@ -74,7 +74,7 @@ export function DocSearch({ organizationId, siteId, onOpenPage }: { organization
             <ErrorState error={found.error} compact />
           ) : found.data.hits.length === 0 ? (
             <EmptyState compact title="Nothing found">
-              No page, field or credential has all of those words.
+              No page, field, credential or reference has all of those words.
             </EmptyState>
           ) : (
             <ul aria-label="Search results" className="divide-y divide-line rounded border border-line">
@@ -86,8 +86,8 @@ export function DocSearch({ organizationId, siteId, onOpenPage }: { organization
                     </button>
                   ) : (
                     <Link to={where(h)} className="flex items-center gap-2 font-medium hover:underline">
-                      {h.kind === "credential" ? <KeyRound className="size-4 text-muted" aria-hidden /> : <TextCursorInput className="size-4 text-muted" aria-hidden />}
-                      {h.kind === "credential" ? `Credential: ${h.title}` : `${h.title}${h.subjectName ? ` of ${h.subjectName}` : ""}`}
+                      {h.kind === "credential" || h.kind === "reference" ? <KeyRound className="size-4 text-muted" aria-hidden /> : <TextCursorInput className="size-4 text-muted" aria-hidden />}
+                      {h.kind === "credential" ? `Credential: ${h.title}` : h.kind === "reference" ? `Password manager reference: ${h.title}` : `${h.title}${h.subjectName ? ` of ${h.subjectName}` : ""}`}
                     </Link>
                   )}
                   {h.excerpt && (

@@ -41,6 +41,7 @@ import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
 import { PatchingAgentCard } from "./patchingAgent";
 import { RepairButton, RepairStatus } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
+import { AgentKeyCard } from "./DeviceJobKey";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
@@ -220,6 +221,7 @@ export function DeviceDetailPage() {
       <RepairStatus device={d} />
       <PatchingAgentCard device={d} />
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
+      <AgentKeyCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
       {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}
 

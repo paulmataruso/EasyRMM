@@ -114,6 +114,53 @@ drill checks MeshCentral's identity in every case.
 | 2026-12-03 | `--new-name` | Passed in 77 minutes. The agent, which followed step 1 to `rmm.drill.test`, fell back to `https://127.0.0.2` about an hour after the host was lost (last seen 21:13 for a loss at about 20:11) and ran a job; the first runs found that the drill needed `EASYRMM_IP_ADDRESSES` (an added name must point at an address of the server, and 127.0.0.2 is on no interface) and that an added name is served with the server's own authority's certificate until it is trusted |
 | 2026-11-21 | Plain and `--authentik`, after the restore steps and checks became shared with `--in-place` | Both passed, in 2 and 9 minutes, with every check as before |
 
+## Job key incident
+
+```bash
+sudo scripts/drill/job-key.sh /tmp/easyrmm-drill-job-key
+```
+
+(Agents connect by the DNS name `rmm.drill.test`, `DRILL_NAME`, which the drill
+resolves itself: the certificate authority's replacement teaches agents with
+trust instructions, which are for DNS names only.)
+
+It follows [When the job key may have leaked](../operations/job-key-incident.md)
+on a disposable deployment, through the console's API as the console uses
+it, with a real agent in a Debian container that enrolls and runs a job.
+It checks that:
+* a change to the key without a step-up is refused;
+* a planned rotation shows on the page, the agent reports the new key, and
+  finishing is refused without the backup's confirmation and before 24
+  hours;
+* a rotation for a leak marks every older key compromised, ends the planned
+  rotation and puts the new key in use; the same agent, never enrolled
+  again, runs a job signed with it;
+* the agent trusts the new key alone (the page shows it as Current) before
+  anything is forgotten: a job that ran only shows that it trusts the key the
+  server signed with, which right after a leak is still an older one;
+* the newest key cannot be forgotten, the older keys can, and the agent
+  still runs a job;
+* the patching engine's credentials are replaced through the console and
+  the host updater (the drill runs the updater's `requests` command, which
+  the path unit runs on a host): a replacement without a step-up is refused,
+  the statements key in `.env` and the engine's key ring change and the
+  stack is healthy again, a roll back puts the old ones back, a second
+  replacement is finished and the old copies are gone;
+* the certificate authority is replaced end to end with a stand-in for an
+  EasyPatch agent's settings in the device container: the new authority is
+  learned beside the old, the switch restarts the server, the stand-in's
+  authority follows the new one by itself and the console counts it, and
+  after the finish the agent has taken the old authority out of its trust
+  and still runs a job;
+* a device whose agent update failed is *Cannot follow* on the page;
+* the audit chain verifies and holds a record of each change.
+
+### Runs
+
+| Date | Outcome |
+|---|---|
+| 2026-12-03 | Passed at the first run. The agent reported the new key within a heartbeat or two, ran a job signed with the key made for a leak without being enrolled again, and kept running jobs after two compromised keys were forgotten. The audit chain held 30 records, among them each rotation and each forgotten key |
+
 ## Load and soak
 
 ```bash

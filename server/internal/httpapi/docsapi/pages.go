@@ -22,6 +22,9 @@ func (a *API) registerPages(r func(string, httpapi.HandlerFunc)) {
 	r("DELETE /api/v1/pages/{id}", a.deletePage)
 	r("POST /api/v1/pages/{id}/restore", a.restorePage)
 	r("POST /api/v1/pages/{id}/move", a.movePage)
+	r("GET /api/v1/pages/{id}/links", a.getPageLinks)
+	r("PUT /api/v1/pages/{id}/links", a.setPageLinks)
+	r("GET /api/v1/assets/{id}/pages", a.assetPages)
 	r("GET /api/v1/pages/{id}/revisions", a.listRevisions)
 	r("GET /api/v1/pages/{id}/revisions/{number}", a.getRevision)
 	r("POST /api/v1/pages/{id}/revisions/{number}/restore", a.restoreRevision)
@@ -335,5 +338,52 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) error {
 		}
 		panic(http.ErrAbortHandler)
 	}
+	return nil
+}
+
+func (a *API) getPageLinks(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.PageAssets(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"assets": items})
+	return nil
+}
+
+// setPageLinks makes a page's links exactly the assets in the body.
+func (a *API) setPageLinks(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Assets []uuid.UUID `json:"assets"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	items, err := a.svc.SetPageAssets(r.Context(), httpapi.Caller(r), id, in.Assets)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"assets": items})
+	return nil
+}
+
+// assetPages lists the pages that link to an asset.
+func (a *API) assetPages(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.AssetPages(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[docs.Page]{Items: items})
 	return nil
 }

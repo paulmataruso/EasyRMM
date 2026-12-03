@@ -648,6 +648,14 @@ updater_install() {
   updater_put 0755 "$bin" /usr/local/sbin/easyrmm-updater
   updater_put 0644 updater/easyrmm-updater.service /etc/systemd/system/easyrmm-updater.service
   updater_put 0644 updater/easyrmm-updater.timer /etc/systemd/system/easyrmm-updater.timer
+  # What the console asks of the host (ADR-0057): the path unit is a template
+  # whose @DATA_ROOT@ is this deployment's data root.
+  if [[ -f updater/easyrmm-updater-requests.path ]]; then
+    updater_put 0644 updater/easyrmm-updater-requests.service /etc/systemd/system/easyrmm-updater-requests.service
+    sed "s|@DATA_ROOT@|${data_root}|g" updater/easyrmm-updater-requests.path > /etc/systemd/system/.easyrmm-updater-requests.path.new
+    chmod 0644 /etc/systemd/system/.easyrmm-updater-requests.path.new
+    mv -f /etc/systemd/system/.easyrmm-updater-requests.path.new /etc/systemd/system/easyrmm-updater-requests.path
+  fi
   [[ -d /etc/easyrmm ]] || install -d -m 0755 -o root -g root /etc/easyrmm
   tmp=$(mktemp /etc/easyrmm/.updater.conf.XXXXXX)
   if [[ -f "$updater_conf" && ! -L "$updater_conf" ]]; then
@@ -681,6 +689,10 @@ CONF
   systemctl daemon-reload
   systemctl enable --now easyrmm-updater.timer > /dev/null 2>&1 ||
     echo "The updater: systemctl could not start easyrmm-updater.timer." >&2
+  if [[ -f /etc/systemd/system/easyrmm-updater-requests.path ]]; then
+    systemctl enable --now easyrmm-updater-requests.path > /dev/null 2>&1 ||
+      echo "The updater: systemctl could not start easyrmm-updater-requests.path." >&2
+  fi
   auto=$(sed -n 's/^[ \t]*auto_upgrade[ \t]*=[ \t]*//p' "$updater_conf" | tail -n 1)
   echo "The updater: installed as /usr/local/sbin/easyrmm-updater, configured in ${updater_conf}" \
     "(automatic upgrades: ${auto:-no}). See docs/operations/updater.md."
@@ -769,6 +781,9 @@ done
 # worker mount it read-only; while its hold file exists the server answers
 # its health check and nothing else.
 install -d -m 0755 -o root -g root "$data_root/updater" "$data_root/updater/status"
+# Where the console leaves requests for the updater (ADR-0052, ADR-0057): the
+# server's user writes it, and the updater reads only what that user owns.
+install -d -m 0750 -o 65532 -g 65532 "$data_root/updater/requests"
 # The keystore's state (ADR-0081): its own user, 65531, and nobody else.
 # run/ holds the service socket the server container mounts (read-only).
 install -d -m 0700 -o 65531 -g 65531 "$keystore_dir"

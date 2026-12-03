@@ -26,10 +26,13 @@ export function ImportDialog({ organizationId, kind, onClose }: { organizationId
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
+  // Rows whose notes have lines that look like secrets are a problem unless this is allowed.
+  const [allowSecrets, setAllowSecrets] = useState(false);
   const text = KIND_TEXT[kind];
   const path = `/organizations/${organizationId}/${kind}/import`;
   const run = useApiMutation(
-    ({ f, dryRun }: { f: File; dryRun: boolean }) => api.upload<ImportResult>(path, f, { params: { dryRun } }),
+    ({ f, dryRun, allow }: { f: File; dryRun: boolean; allow: boolean }) =>
+      api.upload<ImportResult>(path, f, { params: allow ? { dryRun, acknowledgeSecrets: true } : { dryRun } }),
     {
       invalidate: (r) => (r.applied ? [`/organizations/${organizationId}/${kind}`, "/audit"] : []),
       onSuccess: (r) => {
@@ -45,7 +48,7 @@ export function ImportDialog({ organizationId, kind, onClose }: { organizationId
     if (!f) return;
     setFile(f);
     setResult(null);
-    run.mutate({ f, dryRun: true });
+    run.mutate({ f, dryRun: true, allow: allowSecrets });
   };
   const clean = result !== null && result.errors.length === 0 && result.rows > 0;
   return (
@@ -58,7 +61,7 @@ export function ImportDialog({ organizationId, kind, onClose }: { organizationId
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!clean || !file} loading={run.isPending && run.variables?.dryRun === false} onClick={() => file && run.mutate({ f: file, dryRun: false })}>
+          <Button variant="primary" disabled={!clean || !file} loading={run.isPending && run.variables?.dryRun === false} onClick={() => file && run.mutate({ f: file, dryRun: false, allow: allowSecrets })}>
             {clean ? `Import ${result.rows} rows` : "Import"}
           </Button>
         </>
@@ -91,6 +94,22 @@ export function ImportDialog({ organizationId, kind, onClose }: { organizationId
           </a>
         </div>
         {file && <p className="text-muted">{file.name}</p>}
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={allowSecrets}
+            onChange={(e) => {
+              setAllowSecrets(e.target.checked);
+              setResult(null);
+              if (file) run.mutate({ f: file, dryRun: true, allow: e.target.checked });
+            }}
+          />
+          <span>
+            Import notes that look like passwords, keys or tokens anyway
+            <span className="block text-muted">Rows with such lines are listed as problems until this is checked. Store secrets in credentials instead.</span>
+          </span>
+        </label>
         <InlineError error={run.error} fields={["file"]} />
         {result && result.errors.length === 0 && (
           <Alert tone="ok" title="The file is ready to import">

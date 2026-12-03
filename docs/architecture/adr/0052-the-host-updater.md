@@ -11,10 +11,13 @@
   release. The updater is implemented (feature 4a): `easyrmm-updater`
   with its service and timer, installed by `setup.sh`; verification, the
   backup, the upgrade, the rollback and the status, as amended below
-  (2026-11-21, with the implementation). Not built: requests from the
-  console (feature 4b), the rollback guards ("Rollback guards", due
-  before ADR-0057's slice 2 or ADR-0061's slice 4, whichever comes
-  first), and the test on `main` that upgrades from the
+  (2026-11-21, with the implementation). Requests from the
+  console (feature 4b) are built, amended 2026-12-03 ("Requests from the
+  console, as built"). The rollback guards ("Rollback guards") are built
+  (2026-12-03, "Rollback guards, as built"), including the wait for other
+  servers and the advisory locks (2026-12-04, "Rollback guards, steps 2 and 3,
+  as built"). Not built: the test on `main`
+  that upgrades from the
   previous edge build with the updater ([Testing](#testing)); until it
   is, that test verifies each published build as the updater does before
   `edge` moves.
@@ -28,6 +31,8 @@
   [ADR-0061](0061-moving-to-a-new-name.md).
 * Amended 2026-11-21: "Required upgrade stops", decided in review for
   [ADR-0061](0061-moving-to-a-new-name.md).
+* Amended 2026-12-03: "Requests from the console, as built" (feature 4b),
+  decided in review.
 
 ## Context
 An upgrade is run by hand on the server
@@ -745,6 +750,108 @@ none.*
   running server below the stop, with the server stopped and the old
   `.env`'s `EASYRMM_VERSION` below it, and with no version to be had;
   `release.yml` refusing a tag above the stop on a commit without it.
+
+### Requests from the console, as built (amended 2026-12-03)
+*Decided in review, where this ADR was silent.*
+
+* **Kinds.** `upgrade` (a version is required: the operator chose it from
+  the list), `rollback` and `check`. The updater also still acts on
+  `engine-credentials` (ADR-0057). A request carries a UUID `id`; one that
+  has none is removed without a report.
+* **One attempt at a time, and the request survives.** An upgrade or a
+  rollback request is read, validated and left in place while it waits for
+  the updater's lock (polled every 5 seconds, up to 3 hours); its file is
+  removed only once the lock is free and the attempt is about to begin. An
+  updater stopped while waiting leaves the file, and the path unit (or the
+  next start of the host) runs it again. The upgrade restarts the server,
+  but the attempt is the updater's, not the server's, so the restart does
+  not touch it. A second request is refused by the server while one waits
+  or an attempt runs.
+* **The hourly limit** counts upgrades that began less than an hour ago,
+  except one that failed at its check, which changed nothing.
+* **What the console sees.** `request.json` (`id`, `action`, `version`,
+  `by`, `state`: `waiting`, `refused` with a `reason`, or `done`; for
+  `done` the attempt, with its step and result, is in `status.json`) and
+  `releases.json` (below). The attempt's `by` reads "the console, for
+  <address>".
+* **The list of releases.** `releases.json` holds the channel's newest six
+  versions, each verified as an upgrade verifies it (`verified`,
+  `problem`, `commit`), its relation to the running version, whether it
+  failed here before, the required stop to install first, and its release
+  notes (the text of the release page, cut at 4000 characters; edge builds
+  have none). The hourly run, a `check` request and an upgrade write it;
+  when the channel cannot be read the old list stays, with the error. The
+  console shows notes as plain text.
+* **The server's part.** `POST /updater/request` needs a super
+  administrator and, for an upgrade or a rollback, a step-up (ADR-0055); it
+  writes an audit record (`updater.upgrade_requested`,
+  `updater.rollback_requested`). It refuses at once, with `409`, what the
+  page would not offer: a version that is not listed, not verified or not
+  newer, a rollback outside its 24 hours, a held server, an attempt under
+  way or a request waiting. The updater checks everything again.
+* **The rollback guards** are built, see "Rollback guards, as built" below.
+
+### Rollback guards, as built (amended 2026-12-03)
+Built as the section above says, with these differences, decided in review:
+
+* **A third value, the certificate authority.** ADR-0057's replacement of the
+  authority moves agents too: after its finish they trust only the new one, so
+  restoring a backup from before the switch strands them. The server keeps
+  `authorityGeneration`, the settings row `tls.internal_ca.generation`, set by
+  the switch like the move generation (the larger of the time in milliseconds
+  and the last value plus one); 0 without a switch, which is its baseline. It
+  is guarded like the other two.
+* **Where the backup reads.** The backup's record is read at step 3 while
+  PostgreSQL still answers, just before the services stop, not after the others
+  have stopped. A change made in between is in the backup but not in its
+  record, which can only make a later rollback refuse more.
+* **The live read.** Before anything is stopped, `rollback` writes `hold`
+  and reads the three values in one `psql` call with `lock_timeout` 10 s; a
+  refusal removes `hold` and changes nothing. The wait for other servers'
+  `server_instances` (step 2) and the advisory locks (step 3) are built, see
+  "Rollback guards, steps 2 and 3, as built" below.
+* **The console.** `GET /updater/status` carries the backup's record in
+  `rollback.guards` and, from the server's own live values, `rollback.blocked`
+  (the reasons). The page greys out Roll back and says why; a request is
+  refused at once with `409 updater_rollback_strands_agents`. The updater
+  decides again and has the last word.
+* **`--strand-agents`** is on the host's `rollback` only. It lists the
+  refusals, asks for the confirmation, and writes them into the rollback's
+  audit record's reason.
+
+### Rollback guards, steps 2 and 3, as built (amended 2026-12-04)
+Built as "Rollback guards" says, with these points the ADR left open, decided
+in review:
+
+* **The count.** A server is not held when a `server_instances` row seen in
+  the last 120 seconds has `held` false, or when a database connection named
+  plain `easyrmm-server` is open. A row not seen for 120 seconds is a stopped
+  server and does not count. A database without `server_instances` is not
+  asked (the updater first checks the table exists), since there every server's
+  connections are plain.
+* **The wait.** The updater counts once a second for up to 30 seconds and goes
+  on at the first count of 0. It does not wait on its own server for longer
+  than the server takes to record the hold (about a second). A count still
+  above 0 is a refusal, "another server shares this database and is not held";
+  `--strand-agents` overrides it like every refusal, so an operator who has
+  stopped the other host's server by hand but whose rows are younger than two
+  minutes can go on.
+* **The locks.** One `psql` transaction sets `lock_timeout` 10 s, takes
+  `pg_advisory_xact_lock` on the job key ring's key (`"JOBKEYRG"`, 0x4a4f424b45595247)
+  and then on the name move's (`"namemv"`, 0x6e616d656d76), reads the three
+  values, and counts the servers not held again. The numbers are the server's
+  (`jobkeys.ringLock`, `namemoves.moveLock`); both modules test them against
+  the same decimal values, so changing one fails the other's test. The backup's
+  record at step 3 and the console's plan read without the locks: they must
+  not wait for a rotation, and they decide nothing by themselves.
+* **Not a second lock for upgrades.** Two updaters on one host exclude each
+  other by the updater's lock file (an upgrade, a rollback and a console
+  request all take it), and a server's migrations run under goose's own
+  advisory lock when it starts. The rollback adds no advisory lock for them:
+  it stops every service of this host before it restores, and `hold` keeps a
+  running server from changing the two values meanwhile. Two updaters on
+  different hosts sharing one database are outside the ADR (a guarded rollback
+  is single-host).
 
 ## Testing
 * **Verification** against real published artifacts: the latest release

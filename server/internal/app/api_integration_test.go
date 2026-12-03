@@ -278,10 +278,10 @@ func TestTenancyAPI(t *testing.T) {
 	var org struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
-		Notes     string `json:"notes"`
+		Timezone  string `json:"timezone"`
 		SiteCount int    `json:"siteCount"`
 	}
-	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Initech", "notes": "staplers"}, &org)
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Initech", "timezone": "Europe/Paris"}, &org)
 	wantStatus(t, admin.do("POST", "/api/v1/organizations", "x"), http.StatusBadRequest, "")
 	var list struct {
 		Items []struct {
@@ -294,11 +294,11 @@ func TestTenancyAPI(t *testing.T) {
 		t.Fatalf("search: %+v", list.Items)
 	}
 	admin.expect(http.StatusOK, "GET", "/api/v1/organizations/"+org.ID, nil, &org)
-	if org.Notes != "staplers" {
+	if org.Timezone != "Europe/Paris" {
 		t.Fatalf("get: %+v", org)
 	}
 	admin.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+org.ID, map[string]string{"name": "Initech LLC"}, &org)
-	if org.Name != "Initech LLC" || org.Notes != "" {
+	if org.Name != "Initech LLC" || org.Timezone != "Europe/Paris" {
 		t.Fatalf("update: %+v", org)
 	}
 	wantStatus(t, admin.do("PUT", "/api/v1/organizations/"+org.ID, map[string]string{"name": ""}), http.StatusUnprocessableEntity, "validation_failed")

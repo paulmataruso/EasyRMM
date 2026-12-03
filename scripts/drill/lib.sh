@@ -19,7 +19,14 @@ image=${DRILL_IMAGE:-easyrmm-server:drill}
 build=${DRILL_IMAGE:+no}
 engine_image=${DRILL_ENGINE_IMAGE:-easyrmm-drill/easypatch-server:drill}
 engine_build=${DRILL_ENGINE_IMAGE:+no}
-url="https://$addr"
+# The name the server answers to and agents connect by: the address, unless
+# DRILL_NAME gives a DNS name that resolves to it only for the drill's own
+# curl (--resolve) and its device container (--add-host). A drill that needs
+# a name (trust instructions are for DNS names, never an IP address) sets it.
+host_name=${DRILL_NAME:-$addr}
+resolve=()
+[[ "$host_name" == "$addr" ]] || resolve=(--resolve "$host_name:443:$addr" --resolve "$host_name:80:$addr")
+url="https://$host_name"
 admin_email="operator@drill.invalid"
 # Setup refuses a password containing the account's name or address.
 password="verify $(openssl rand -hex 8) passphrase"
@@ -74,7 +81,7 @@ totp() {
 # browser; prints the body, fails on another status.
 call() {
   local want=$1 method=$2 path=$3 body=${4-} out code
-  local args=(-sS --cacert "$state/ca.pem" -b "$state/cookies" -c "$state/cookies" -X "$method" -H "Origin: $url" -w '\n%{http_code}')
+  local args=(-sS --cacert "$state/ca.pem" -b "$state/cookies" -c "$state/cookies" -X "$method" -H "Origin: $url" -w '\n%{http_code}' "${resolve[@]}")
   [[ -z "$csrf" ]] || args+=(-H "X-CSRF-Token: $csrf")
   [[ -z "$body" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$body")
   out=$(curl "${args[@]}" "$url$path")
@@ -113,7 +120,7 @@ checkout() {
 stack_up() {
   checkout "$1"
   cd "$1/deploy" || fail "no $1/deploy"
-  ./scripts/setup.sh --hostname "$addr" --data-root "$data" "${setup_args[@]}" >"$state/setup.out" </dev/null
+  ./scripts/setup.sh --hostname "$host_name" --data-root "$data" "${setup_args[@]}" >"$state/setup.out" </dev/null
   sed -i -e "s|^EASYRMM_LISTEN_HTTP=.*|EASYRMM_LISTEN_HTTP=$addr:80|" \
     -e "s|^EASYRMM_LISTEN_HTTPS=.*|EASYRMM_LISTEN_HTTPS=$addr:443|" \
     -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${image%%:*}|" \
@@ -132,9 +139,9 @@ stack_up() {
   compose up -d >>"$work/compose.log" 2>&1
   wait_ready
   ok "server ready on $url"
-  pin=$(openssl s_client -connect "$addr:443" </dev/null 2>/dev/null | openssl x509 -pubkey -noout |
+  pin=$(openssl s_client -connect "$addr:443" -servername "$host_name" </dev/null 2>/dev/null | openssl x509 -pubkey -noout |
     openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
-  curl -fsS --insecure --pinnedpubkey "sha256//$pin" -o "$state/ca.pem" "$url/api/agent/v1/ca.pem"
+  curl -fsS "${resolve[@]}" --insecure --pinnedpubkey "sha256//$pin" -o "$state/ca.pem" "$url/api/agent/v1/ca.pem"
 }
 
 # first_admin: first-run setup and the administrator's authenticator; the

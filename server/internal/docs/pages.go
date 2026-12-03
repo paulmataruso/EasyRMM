@@ -19,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // Documentation pages (ADR-0066, "Pages"): Markdown or plain text at an
@@ -362,7 +363,7 @@ func (s *Service) ListPages(ctx context.Context, c access.Caller, kind string, i
 // searchText is the text a page's terms are taken from: the title and the
 // body with every line that looks like a secret left out.
 func searchText(title, body string) string {
-	return title + "\n" + withoutSecretLines(body)
+	return title + "\n" + secrettext.Without(body)
 }
 
 // writeTerms replaces a page's search terms.
@@ -383,10 +384,7 @@ func (s *Service) allowSave(c access.Caller) error {
 	return nil
 }
 
-func secretConflict(lines []int) error {
-	return apperr.ConflictLines("secret_like_text",
-		"Some lines look like a password, a key or a token. Store secrets in a password manager or in a credential, not in a page.", lines)
-}
+func secretConflict(lines []int) error { return secrettext.Conflict("a page", lines) }
 
 // CreatePage adds a page at an organization, a site or a device.
 func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, id uuid.UUID, in PageInput) (*Page, error) {
@@ -409,7 +407,7 @@ func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, 
 			return nil, err
 		}
 	}
-	if lines := SecretLines("", in.Body); len(lines) > 0 && !in.AcknowledgeSecrets {
+	if lines := secrettext.Lines("", in.Body); len(lines) > 0 && !in.AcknowledgeSecrets {
 		return nil, secretConflict(lines)
 	}
 	if err := s.allowSave(c); err != nil {
@@ -417,7 +415,7 @@ func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, 
 	}
 	var pid uuid.UUID
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		if err := s.checkQuota(ctx, tx, w.org, int64(len(in.Body))); err != nil {
+		if err := s.checkPageQuota(ctx, tx, w.org, int64(len(in.Body))); err != nil {
 			return err
 		}
 		p := Page{OrganizationID: w.org, SiteID: w.site, DeviceID: w.device, Restricted: in.Restricted}
@@ -433,7 +431,7 @@ func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, 
 		if err := writeTerms(ctx, tx, &p, in.Title, in.Body); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, pageEvent(c, "doc_page.create", &p, pageDetails(in.Format, len(in.Body), in.Restricted, false, 0, len(SecretLines("", in.Body)))))
+		return s.audit.Write(ctx, tx, pageEvent(c, "doc_page.create", &p, pageDetails(in.Format, len(in.Body), in.Restricted, false, 0, len(secrettext.Lines("", in.Body)))))
 	})
 	if err != nil {
 		return nil, err
@@ -589,7 +587,7 @@ func (s *Service) applyPatch(ctx context.Context, tx pgx.Tx, c access.Caller, cu
 	lines := 0
 	coalesced := false
 	if saving {
-		ls := SecretLines(*cur.Body, newBody)
+		ls := secrettext.Lines(*cur.Body, newBody)
 		if len(ls) > 0 && !in.AcknowledgeSecrets {
 			return nil, false, 0, secretConflict(ls)
 		}
@@ -606,7 +604,7 @@ func (s *Service) applyPatch(ctx context.Context, tx pgx.Tx, c access.Caller, cu
 			need = max(0, need-int64(len(*cur.Body)))
 		}
 		if need > 0 {
-			if err := s.checkQuota(ctx, tx, cur.OrganizationID, need); err != nil {
+			if err := s.checkPageQuota(ctx, tx, cur.OrganizationID, need); err != nil {
 				return nil, false, 0, err
 			}
 		}

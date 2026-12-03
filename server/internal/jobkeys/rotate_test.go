@@ -8,6 +8,14 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
+// The updater's rollback takes this lock before it reads the ring's floor
+// (ADR-0052); updater/internal/host repeats the number and tests it the same.
+func TestRingLockIsTheOneTheUpdaterTakes(t *testing.T) {
+	if int64(ringLock) != 5354571373020271175 {
+		t.Fatalf("the ring's advisory lock is %d; change updater/internal/host (ringLock) with it", int64(ringLock))
+	}
+}
+
 func TestPlanRules(t *testing.T) {
 	mk := func(g int64) Key {
 		_, p, _ := ed25519.GenerateKey(nil)

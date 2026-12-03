@@ -90,8 +90,11 @@ type manifestPage struct {
 	Section   string     `json:"section"`
 	Pinned    bool       `json:"pinned"`
 	Revisions int        `json:"revisions"`
-	File      string     `json:"file"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	// Assets are the IDs of the assets the page links to, as the assets CSV
+	// names them.
+	Assets    []uuid.UUID `json:"assets"`
+	File      string      `json:"file"`
+	UpdatedAt time.Time   `json:"updatedAt"`
 }
 
 type manifestFile struct {
@@ -187,7 +190,7 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 			return err
 		}
 		arows, err := tx.Query(ctx, `SELECT `+attachmentColumns+attachmentFrom+` WHERE a.organization_id = $1 AND a.deleted_at IS NULL
-			AND a.asset_id IS NULL ORDER BY a.uploaded_at, a.id LIMIT 20000`, org)
+			ORDER BY a.uploaded_at, a.id LIMIT 20000`, org)
 		if err != nil {
 			return err
 		}
@@ -263,11 +266,27 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 	for _, p := range pages {
 		var body string
 		var revs int
+		linked := []uuid.UUID{}
 		err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(ctx, `SELECT body FROM doc_pages WHERE id = $1`, p.ID).Scan(&body); err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, `SELECT count(*) FROM doc_page_revisions WHERE page_id = $1`, p.ID).Scan(&revs)
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM doc_page_revisions WHERE page_id = $1`, p.ID).Scan(&revs); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT asset_id FROM doc_page_links WHERE page_id = $1 ORDER BY asset_id`, p.ID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id uuid.UUID
+				if err := rows.Scan(&id); err != nil {
+					return err
+				}
+				linked = append(linked, id)
+			}
+			return rows.Err()
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // deleted since
@@ -292,13 +311,16 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 			return &plan, err
 		}
 		m.Pages = append(m.Pages, manifestPage{ID: p.ID, SiteID: p.SiteID, DeviceID: p.DeviceID, Title: p.Title, Format: p.Format,
-			Section: p.Section, Pinned: p.Pinned, Revisions: revs, File: name, UpdatedAt: p.UpdatedAt})
+			Section: p.Section, Pinned: p.Pinned, Revisions: revs, Assets: linked, File: name, UpdatedAt: p.UpdatedAt})
 	}
 	for _, a := range files {
 		sub := dir(a.SiteID) + "/files"
 		mf := manifestFile{ID: a.ID, Subject: a.Subject, SiteID: a.SiteID, Name: a.Name, ContentType: a.ContentType, Size: a.Size}
-		if a.PageID != nil {
+		switch {
+		case a.PageID != nil:
 			mf.SubjectID = a.PageID
+		case a.AssetID != nil:
+			mf.SubjectID = a.AssetID
 		}
 		st, err := s.openForExport(ctx, c, a.ID)
 		if err != nil {

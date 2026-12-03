@@ -288,7 +288,10 @@ func (s *Service) Redeem(ctx context.Context, token string) (*Redemption, error)
 	if err != nil {
 		return nil, err
 	}
-	login, err := meshcentral.LoginToken(s.cfg.LoginKey, accountID(userID), now)
+	s.keyMu.RLock()
+	key := s.cfg.LoginKey
+	s.keyMu.RUnlock()
+	login, err := meshcentral.LoginToken(key, accountID(userID), now)
 	if err != nil {
 		return nil, err
 	}

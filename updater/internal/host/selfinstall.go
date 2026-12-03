@@ -2,11 +2,14 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // The updater's files in a deployment bundle, under deploy/updater/: the
@@ -61,9 +64,61 @@ func (in Install) replaceFrom(ctx context.Context, deployDir string) error {
 			return err
 		}
 	}
+	if err := in.replaceRequestUnits(ctx, deployDir); err != nil {
+		return err
+	}
 	run := in.Systemctl
 	if run == nil {
 		run = systemctl
 	}
 	return run(ctx, "daemon-reload")
+}
+
+// The units that carry out the console's requests (ADR-0057, "Amended
+// 2026-12-03"). A bundle from before them has none, and an upgrade to one
+// that has installs them; the path unit is a template whose @DATA_ROOT@ is
+// the deployment's data root, as setup.sh puts it.
+const (
+	requestsServiceUnit = "easyrmm-updater-requests.service"
+	requestsPathUnit    = "easyrmm-updater-requests.path"
+)
+
+func (in Install) replaceRequestUnits(ctx context.Context, deployDir string) error {
+	svc, err := os.ReadFile(filepath.Join(deployDir, "updater", requestsServiceUnit)) //nolint:gosec // the verified bundle's, root's
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the bundle's %s: %w", requestsServiceUnit, err)
+	}
+	tmpl, err := os.ReadFile(filepath.Join(deployDir, "updater", requestsPathUnit)) //nolint:gosec // the verified bundle's, root's
+	if err != nil {
+		return fmt.Errorf("the bundle's %s: %w", requestsPathUnit, err)
+	}
+	env, err := readOwnFile(filepath.Join(deployDir, ".env"), maxEnvBytes)
+	if err != nil {
+		return fmt.Errorf("the deployment's .env: %w", err)
+	}
+	root := envValue(env, "EASYRMM_DATA_ROOT")
+	if root == "" {
+		root = "/srv/easyrmm"
+	}
+	if !dataRootRE.MatchString(root) || filepath.Clean(root) != root || root == "/" {
+		return fmt.Errorf("the deployment's data root %q is not a clean absolute path", root)
+	}
+	path := strings.ReplaceAll(string(tmpl), "@DATA_ROOT@", root)
+	if err := writeFileAtomic(filepath.Join(in.UnitDir, requestsServiceUnit), svc, 0o644); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(in.UnitDir, requestsPathUnit), []byte(path), 0o644); err != nil {
+		return err
+	}
+	run := in.Systemctl
+	if run == nil {
+		run = systemctl
+	}
+	if err := run(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return run(ctx, "enable", "--now", requestsPathUnit)
 }

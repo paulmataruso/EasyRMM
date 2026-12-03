@@ -19,6 +19,9 @@
 #                          a passphrase or a key file) on sockets of its own and
 #                          points the server at it; it is never set up: the test does that
 #
+# The host updater's status and requests directories are in the run directory (updater/status,
+# updater/requests): there is no updater, and a spec plays it by writing the files it would write.
+#
 # Remote access is enabled but no MeshCentral runs: the console reports remote
 # access as unavailable. The patching engine is a stand-in (bin/eptest-engine,
 # eptest's server in a process of its own) on PORT+13, with the run's key; the
@@ -64,7 +67,7 @@ SQL
 hostport=$(printf '%s' "$admin_url" | sed -E 's#^[a-z]+://[^@]*@([^/?]+).*#\1#')
 
 rm -rf "$run_dir"
-mkdir -p "$run_dir/data" "$run_dir/meshcentral"
+mkdir -p "$run_dir/data" "$run_dir/meshcentral" "$run_dir/updater/status" "$run_dir/updater/requests"
 chmod 700 "$run_dir/data" "$run_dir/meshcentral"
 
 patching_key=$(openssl rand -base64 32)
@@ -139,6 +142,8 @@ EASYRMM_DEV_INSECURE_COOKIES=$insecure_cookies \
 EASYRMM_DATA_DIR=$run_dir/data \
 EASYRMM_MESH_CONFIG_DIR=$run_dir/meshcentral \
 EASYRMM_MESH_INTERNAL_URL=http://127.0.0.1:$((port + 12)) \
+EASYRMM_UPDATER_STATUS_DIR=$run_dir/updater/status \
+EASYRMM_UPDATER_REQUESTS_DIR=$run_dir/updater/requests \
 EASYRMM_AGENT_DIR=$root/bin/agents \
 EASYRMM_DATABASE_URL="postgres://easyrmm_app:$app_pw@$hostport/$db?sslmode=disable" \
 EASYRMM_DATABASE_MIGRATION_URL="postgres://easyrmm_owner:$owner_pw@$hostport/$db?sslmode=disable" \

@@ -65,6 +65,8 @@ export interface AssetPatch {
   /** A field set to null removes its manual value. */
   fields?: Record<string, string | null>;
   confirmDuplicateSerial?: boolean;
+  /** Saves notes whose new lines look like secrets, after the person saw which. */
+  acknowledgeSecrets?: boolean;
 }
 
 export interface AssetAgePolicy {

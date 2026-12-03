@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,17 @@ type fakeDocker struct {
 	// the backup's back; a version above v1.0.0 that starts writes its own.
 	psql []string
 	vars []map[string]string
+	// guards is what the rollback guards' query answers ("job key|move|
+	// authority"); "1|0|0", a database in which nothing happened, when empty.
+	// guardsErr makes the query fail.
+	guards    string
+	guardsErr error
+	// notHeld are the answers to "how many servers are not held", one per
+	// look, the last repeating; empty is 0. lockedNotHeld is the count inside
+	// the locks, and polls how many looks were made.
+	notHeld       []int
+	lockedNotHeld int
+	polls         int
 	// mounts are volumes added to services' (service -> Compose's JSON).
 	mounts map[string][]map[string]any
 }
@@ -314,6 +326,33 @@ func (f *fakeDocker) exec(_ string, stdin []byte, args []string) ([]byte, error)
 		}
 		f.vars = append(f.vars, vars)
 		switch {
+		case strings.Contains(sql, "the servers not held"):
+			n := 0
+			if len(f.notHeld) > 0 {
+				n = f.notHeld[min(f.polls, len(f.notHeld)-1)]
+			}
+			f.polls++
+			return []byte(strconv.Itoa(n) + "\n"), nil
+		case strings.Contains(sql, "has server_instances"):
+			if len(f.notHeld) == 1 && f.notHeld[0] == -1 {
+				return []byte("0\n"), nil
+			}
+			return []byte("1\n"), nil
+		case strings.Contains(sql, "to_regclass('public.job_keys')"):
+			return []byte("1,1\n"), nil
+		case strings.Contains(sql, "tls.internal_ca.generation"):
+			if f.guardsErr != nil {
+				return nil, f.guardsErr
+			}
+			g := f.guards
+			if g == "" {
+				g = "1|0|0"
+			}
+			if strings.Contains(sql, "pg_advisory_xact_lock") {
+				// What psql prints: a blank line for each lock, then the values.
+				g = "\n\n" + g + "|" + strconv.Itoa(f.lockedNotHeld)
+			}
+			return []byte(g + "\n"), nil
 		case strings.Contains(sql, "encode(entry_hash"):
 			head, err := os.ReadFile(headFile(f.dataRoot))
 			if err != nil {

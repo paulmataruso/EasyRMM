@@ -171,8 +171,4 @@ Also after 1.0.0:
 
 ## Known issues
 
-* The Logs tab orders entries from different agents out of time order.
-* MeshAgent writes no log, so its side is not visible.
-* Recovery diagnostics are not yet in the Logs tab.
-* Two CI tests are flaky: the AIDE baseline in the Linux VM tests, and the
-  Rocky Linux 8 container check-in.
+None open.

@@ -76,7 +76,8 @@ Run as root:
 | `easyrmm-updater check` | What the channel offers, and its newest version verified. Changes nothing |
 | `easyrmm-updater upgrade` | Upgrades to the newest version of the channel |
 | `easyrmm-updater upgrade v1.2.4` | Upgrades to that version. Never to a lower one |
-| `easyrmm-updater rollback` | Rolls the last confirmed upgrade back, within 24 hours, after you confirm what it loses (`--yes` confirms without a terminal) |
+| `easyrmm-updater rollback` | Rolls the last confirmed upgrade back, within 24 hours, after you confirm what it loses (`--yes` confirms without a terminal). Refused when agents moved to a key, name or certificate authority made after the backup, unless `--strand-agents` |
+| `easyrmm-updater requests` | Carries out what the console asked for ([below](#requests-from-the-console)). `easyrmm-updater-requests.path` runs it; you need not |
 | `easyrmm-updater version` | The updater's version |
 | `easyrmm-updater upgrade --deployment-repaired`, `rollback --deployment-repaired` | After an attempt whose rollback failed, once you have repaired the deployment by hand ([below](#when-a-rollback-fails)): the updater acts again |
 
@@ -342,6 +343,21 @@ agent updates were held for those 24 hours (unless someone updated one by
 hand). EasyRMM's agents move to the restored server's build as to any
 build. The updater keeps its own, newer, version.
 
+**Agents that moved since the backup.** A rollback is refused when it would
+leave agents that moved after the backup unable to work with the restored
+server: a signing key made and cut over to since (Settings, Job key), a move
+to a new name, or a switch to a new certificate authority. The backup records
+the three counters when it is taken, and `rollback` reads them again, with the
+server held, before it stops anything; it says which one changed and changes
+nothing. The Updates page does the same: Roll back is greyed out with the
+reason. A backup taken by an updater from before these guards records nothing,
+so the rollback is refused whenever any of the three has changed since the
+install began. `easyrmm-updater rollback --strand-agents`, on the host only
+(the console never does it), rolls back anyway: it lists what it strands, asks
+you to type `yes`, and writes the list into the rollback's audit record.
+Afterwards each stranded agent needs the old key (its device page, Signing
+key) or the old address or authority by hand, or to be enrolled again.
+
 Audit collectors may receive records again, with the same IDs and contents:
 forwarding resumes from the backup's position. Records of the discarded
 version keep IDs that no later record reuses.
@@ -490,6 +506,47 @@ URLs, the TLS and IP settings) must hold no backslash, `$` or quote inside
 their value; the updater's must be plain (letters, digits and `._/:@,+-`)
 and set once.
 
+## Requests from the console
+
+The console asks the updater for what only root on the host can do: an upgrade, a
+rollback, a fresh look at the channel (Settings, Updates), and replacing the patching
+engine's statements key and key ring after a leak
+([the job key incident guide](job-key-incident.md#the-patching-engines-credentials),
+[ADR-0057](../architecture/adr/0057-rotating-the-job-key.md)). The console, which
+needs a step-up for each change and writes an audit record, leaves a small file in
+`<data root>/updater/requests/` (owned by the server's user, mode 750, which
+`setup.sh` makes). `easyrmm-updater-requests.path` starts
+`easyrmm-updater-requests.service` when the directory is not empty, and that runs
+`easyrmm-updater requests`. `setup.sh` installs both units beside the timer, and a
+confirmed upgrade installs them from the new bundle. The updater reads only regular
+files named `*.json` that belong to the directory's owner and are at most 1 KiB, opened
+without following links, and removes each entry it looks at; anything else in the
+directory is removed.
+
+**Upgrade and rollback from the console.** The Updates page lists the channel's newest
+versions with their release notes, each verified as `easyrmm-updater check` verifies
+it, and has **Upgrade to vX** and, for 24 hours after an upgrade, **Roll back**. The
+updater carries them out as `easyrmm-updater upgrade vX` and `rollback --yes` do: verify,
+back up, upgrade, check, and roll back by itself when the new version does not turn
+healthy. Only one attempt runs at a time: a request that finds one running waits, its
+file stays in the requests directory, and it starts when the updater is free (also
+after the host restarts). The console asks for at most one upgrade an hour. The page
+follows the step and the result; `request.json` says when a request was refused and
+why. A rollback asked for here is refused, with the reason, when agents moved to a key,
+name or certificate authority made after the backup (see "Rolling back after an
+upgrade"); otherwise it loses what was recorded since.
+
+A replacement takes the updater's lock and refuses while an upgrade attempt is
+unfinished. It keeps a copy of `.env` in `/var/lib/easyrmm-updater/engine-credentials/`
+(root's, mode 600) and moves the engine's key ring to
+`<data root>/easypatch/keys.replaced-<id>`. It writes a new statements key into `.env`,
+recreates `server`, `easypatch-api` and `easypatch-worker` and waits up to 10 minutes
+for them to turn healthy. When one does not, it puts `.env` and the ring back and
+recreates them again. Either way, `engine-credentials.json` in the status directory says
+how it went. What it replaced stays until the console finishes it (the old copies are
+deleted) or rolls it back (they are put back); it does neither by itself. Both hold the
+leaked secrets, so finish when the new ones work.
+
 ## Status
 
 The updater writes `<data root>/updater/status/`, root's, mode 755, which
@@ -497,7 +554,10 @@ the server and the engine's worker mount read-only at `/run/easyrmm-updater`:
 
 | File | What |
 |---|---|
-| `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
+| `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`, and `guards`, the three counters the backup recorded), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
+| `releases.json` | What the channel offers, for the Updates page: `checked`, `channel`, `running`, `releases` (the newest six: `version`, `kind`, `relation` to the running version, `verified` and `problem`, `commit`, `notes`, `failed`, `stop`) and `error`, when the channel could not be read. Written by the hourly run, a `check` request and an upgrade |
+| `request.json` | What became of the console's last request: `id`, `action`, `version`, `by`, `state` (`waiting`, `refused`, `done`), `reason`, `at` |
+| `engine-credentials.json` | The last replacement of the patching engine's credentials: `id`, `op`, `by`, `statements`, `keyRing`, `step`, `result` (`running`, `replaced`, `failed`, `rolled-back` or `finished`), `reason`, `started`, `ended`, and `kept` (the old credentials are still on the host). No secret and no path |
 | `hold` | While it exists the server is held |
 | `agent-updates-held-until` | One RFC 3339 time: until then the engine starts no automatic agent update |
 
@@ -529,8 +589,9 @@ has the details. Releases come from their GitHub release, edge builds from
 ## Removing it
 
 ```bash
-sudo systemctl disable --now easyrmm-updater.timer
+sudo systemctl disable --now easyrmm-updater.timer easyrmm-updater-requests.path
 sudo rm /etc/systemd/system/easyrmm-updater.service /etc/systemd/system/easyrmm-updater.timer \
+  /etc/systemd/system/easyrmm-updater-requests.service /etc/systemd/system/easyrmm-updater-requests.path \
   /usr/local/sbin/easyrmm-updater /etc/easyrmm/updater.conf
 sudo systemctl daemon-reload
 ```

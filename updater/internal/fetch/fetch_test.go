@@ -38,7 +38,8 @@ func newGitHub(t *testing.T, files map[string]string) *GitHub {
 			return
 		}
 		_, _ = io.WriteString(w, `[
-			{"tag_name": "easyrmm-v1.0.0", "draft": false},
+			{"tag_name": "easyrmm-v1.0.0", "draft": false, "body": "The first release."},
+			{"tag_name": "easyrmm-v0.9.0", "draft": true, "body": "a draft"},
 			{"tag_name": "easyrmm-v1.0.1-rc.1", "draft": false, "prerelease": true},
 			{"tag_name": "easyrmm-v1.0.1", "draft": true},
 			{"tag_name": "easyrmm-v1.0.1-rc.1.edge.4.1", "draft": false},
@@ -76,6 +77,16 @@ func TestGitHub(t *testing.T) {
 	}
 	if got := versions(vs); !slices.Equal(got, []string{"v1.0.0", "v1.0.1-rc.1"}) {
 		t.Errorf("Versions = %v: drafts, edge versions and other tags must be left out", got)
+	}
+	notes, err := g.Notes(ctx)
+	if err != nil || len(notes) != 2 || notes["v1.0.0"] != "The first release." {
+		t.Errorf("Notes = %v, %v: only the release forms, no drafts", notes, err)
+	}
+	if n, err := (Channel{Releases: g, Channel: release.ChannelStable}).Notes(ctx); err != nil || n["v1.0.0"] == "" {
+		t.Errorf("the channel's notes = %v, %v", n, err)
+	}
+	if n, err := (Channel{Releases: Dir(t.TempDir()), Channel: release.ChannelStable}).Notes(ctx); err != nil || len(n) != 0 {
+		t.Errorf("a source without notes = %v, %v", n, err)
 	}
 	m, a, err := g.Manifest(ctx, v)
 	if err != nil || string(m) != "manifest" || string(a) != "attestation" {

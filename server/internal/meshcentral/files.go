@@ -52,6 +52,18 @@ func NewFiles(baseURL string, key []byte) (*Files, error) {
 	}, nil
 }
 
+// SetLoginKey makes the next sign-in use a replaced key and drops the web
+// session made with the old one.
+func (f *Files) SetLoginKey(key []byte) {
+	if len(key) != KeySize {
+		return
+	}
+	f.mu.Lock()
+	f.key = append([]byte(nil), key...)
+	f.cookies = nil
+	f.mu.Unlock()
+}
+
 // Download is an open file from MeshCentral. Close it when done.
 type Download struct {
 	Body   io.ReadCloser

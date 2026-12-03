@@ -54,7 +54,7 @@ export interface PageRevision {
   current: boolean;
 }
 
-export type HitKind = "page" | "field" | "credential";
+export type HitKind = "page" | "field" | "credential" | "reference";
 
 export interface SearchHit {
   kind: HitKind;
@@ -77,6 +77,52 @@ export interface CredentialLink {
   kind: "asset" | "page";
   id: string;
   name: string;
+}
+
+/** An asset a page links to. */
+export interface PageAssetRef {
+  id: string;
+  name: string;
+  kind: string;
+  siteId: string;
+}
+
+export type ReferenceManager = "1password" | "bitwarden" | "dashlane" | "devolutions" | "keeper" | "keepass" | "lastpass" | "passbolt" | "other";
+
+/** Where a secret is kept in a password manager, never the secret (ADR-0066). */
+export interface PasswordReference {
+  id: string;
+  organizationId: string;
+  siteId: string | null;
+  name: string;
+  manager: ReferenceManager;
+  /** The manager's name, when manager is "other". */
+  managerName: string;
+  vault: string;
+  itemName: string;
+  itemId: string;
+  url: string;
+  notes: string;
+  assets: PageAssetRef[];
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  canManage: boolean;
+}
+
+export interface PasswordReferenceInput {
+  name: string;
+  manager: ReferenceManager;
+  managerName: string;
+  vault: string;
+  itemName: string;
+  itemId: string;
+  url: string;
+  notes: string;
+  assets: string[];
+  /** Saves notes whose lines look like secrets, after the person saw which. */
+  acknowledgeSecrets?: boolean;
 }
 
 /** A credential's record. The secret is never in it; the user name is empty without doc.credential_reveal. */
