@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
+  EscrowCheckReport,
   KeystoreAlert,
   KeystoreNotice,
   KeystoreOrgSettings,
@@ -75,6 +76,7 @@ function routes(session: ReturnType<typeof sessionView>, extra: Record<string, u
     "GET /keystore": ok(STATUS),
     "GET /keystore/alerts": ok({ alerts: [ALERT, ORG_ALERT, OTHER_ALERT] }),
     "GET /keystore/notices": ok({ notices: NOTICES }),
+    "GET /keystore/escrow-check": ok({ fine: 0, checking: 0, again: 0, waiting: 0, lost: 0, devices: [], truncated: false } satisfies EscrowCheckReport),
     "GET /organizations/:id/keystore-settings": ok({ twoPerson: false, luksEscrow: false, approvers: 1 } satisfies KeystoreOrgSettings),
     ...extra,
   };
@@ -738,5 +740,161 @@ describe("an organization's Recovery keys tab", () => {
     await screen.findByRole("main");
     expect(screen.queryByRole("tab", { name: "Recovery keys" })).not.toBeInTheDocument();
     expect(screen.queryByText("Ask a second person to approve each read")).not.toBeInTheDocument();
+  });
+});
+
+// After a restore every escrowed key is opened again; the console says which are fine and which must be escrowed
+// again, and asks the devices (ADR-0081, amended 2026-12-03).
+describe("Settings > Keystore, recovery keys after a restore", () => {
+  const OPEN: KeystoreStatus = {
+    state: "unsealed",
+    mode: "passphrase",
+    primary: 1,
+    recoveryVerified: true,
+    tpmAvailable: true,
+    consoleSetup: true,
+    versions: [{ version: 1, mode: "passphrase", state: "active", open: true, createdAt: "2026-11-30T18:00:00Z", recoveryVerifiedAt: "2026-11-30T18:00:00Z" }],
+  };
+  const quiet = { "GET /keystore/alerts": ok({ alerts: [] }) };
+  const REPORT: EscrowCheckReport = {
+    run: { startedAt: "2026-12-03T10:00:00Z", startedBy: "root@example.com", reason: "restore", finishedAt: "2026-12-03T10:01:00Z" },
+    fine: 3,
+    checking: 0,
+    again: 1,
+    waiting: 0,
+    lost: 1,
+    truncated: false,
+    devices: [
+      {
+        deviceId: "d1",
+        device: "pc1",
+        organizationId: "o1",
+        organization: "Northwind Traders",
+        fine: 1,
+        protectors: [{ volume: "C:", protector: "{AAAAAAAA-0000-0000-0000-000000000001}", kind: "bitlocker", result: "again" }],
+      },
+      {
+        deviceId: "d2",
+        device: "pc2",
+        organizationId: "o2",
+        organization: "Globex",
+        fine: 0,
+        protectors: [{ volume: "D:", protector: "{BBBBBBBB-0000-0000-0000-000000000001}", kind: "bitlocker", result: "lost" }],
+      },
+      { deviceId: "d3", device: "pc3", organizationId: "o1", organization: "Northwind Traders", fine: 2, protectors: [] },
+    ],
+  };
+
+  it("says which keys are fine and which must be escrowed again, and asks the devices to send them", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(SUPER, { ...quiet, "GET /keystore": ok(OPEN), "GET /keystore/escrow-check": ok(REPORT), "POST /keystore/escrow-check/escrow-again": ok({ records: 1 }) }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("3 keys are fine")).toBeInTheDocument();
+    expect(main.getByText("1 to escrow again")).toBeInTheDocument();
+    expect(main.getByText("1 cannot be opened")).toBeInTheDocument();
+    // Only devices with something wrong are listed, with the reason; a lost key gets no button.
+    expect(main.getByRole("link", { name: "pc1" })).toHaveAttribute("href", "/devices/d1");
+    expect(main.queryByRole("link", { name: "pc3" })).not.toBeInTheDocument();
+    expect(main.getByText("escrow it again")).toBeInTheDocument();
+    expect(main.queryByRole("button", { name: "Ask pc2 to escrow again" })).not.toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Ask pc1 to escrow again" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/escrow-check/escrow-again")).toHaveLength(1));
+    expect(server.call("POST /keystore/escrow-check/escrow-again").body).toEqual({ deviceId: "d1" });
+    expect(await main.findByText(/1 key will be sent again/)).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Ask every device to escrow again (1)" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/escrow-check/escrow-again")).toHaveLength(2));
+    expect(server.call("POST /keystore/escrow-check/escrow-again", 1).body).toEqual({});
+  });
+
+  it("checks every key again on request, and says so before any check", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(OPEN), "POST /keystore/escrow-check": ok({ records: 4 }) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText(/have not been checked again/)).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Check every recovery key again" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/escrow-check")).toHaveLength(1));
+  });
+
+  it("does not offer the check while the keystore is sealed", async () => {
+    installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok({ ...OPEN, state: "sealed" }) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("The keystore must be open to check the keys.")).toBeInTheDocument();
+    expect(main.getByRole("button", { name: "Check every recovery key again" })).toBeDisabled();
+  });
+});
+
+// The protection is changed from the console, on an open keystore, with no restore (ADR-0081, amended 2026-12-03).
+describe("Settings > Keystore, change the protection", () => {
+  const PASS = "a long enough passphrase";
+  const NEWPASS = "another long enough passphrase";
+  const OPEN: KeystoreStatus = {
+    state: "unsealed",
+    mode: "passphrase",
+    primary: 1,
+    recoveryVerified: true,
+    tpmAvailable: true,
+    consoleSetup: true,
+    versions: [{ version: 1, mode: "passphrase", state: "active", open: true, createdAt: "2026-11-30T18:00:00Z", recoveryVerifiedAt: "2026-11-30T18:00:00Z" }],
+  };
+  const quiet = { "GET /keystore/alerts": ok({ alerts: [] }) };
+
+  it("moves a passphrase keystore to the security chip, with the current passphrase", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(OPEN), "POST /keystore/change-protection": ok({ ...OPEN, mode: "tpm" }) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Change how the key is protected" }));
+    // The current passphrase is asked for first.
+    await user.click(main.getByRole("button", { name: "Change the protection" }));
+    expect(await main.findByText("Enter the passphrase the keystore has now.")).toBeInTheDocument();
+    expect(server.callsTo("POST /keystore/change-protection")).toHaveLength(0);
+    await user.type(main.getByLabelText("Current passphrase"), PASS);
+    await user.click(main.getByRole("radio", { name: /security chip/ }));
+    await user.click(main.getByRole("button", { name: "Change the protection" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/change-protection")).toHaveLength(1));
+    expect(server.call("POST /keystore/change-protection").body).toEqual({ mode: "tpm", passphrase: "", current: PASS });
+  });
+
+  it("sets a new passphrase and shows a wrong current one as that field's problem", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(OPEN) }));
+    server.on("POST /keystore/change-protection", (req) =>
+      (req.body as { current: string }).current === PASS
+        ? ok(OPEN)
+        : fail(422, "validation_failed", "Some fields need attention.", { current: "The current passphrase is not the keystore's." }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Change how the key is protected" }));
+    await user.type(main.getByLabelText("Current passphrase"), "wrong passphrase here");
+    await user.click(main.getByRole("radio", { name: /A passphrase/ }));
+    await user.type(main.getByLabelText("Passphrase"), NEWPASS);
+    await user.type(main.getByLabelText("Passphrase again"), NEWPASS);
+    await user.click(main.getByRole("button", { name: "Change the protection" }));
+    expect(await main.findByText("The current passphrase is not the keystore's.")).toBeInTheDocument();
+    await user.clear(main.getByLabelText("Current passphrase"));
+    await user.type(main.getByLabelText("Current passphrase"), PASS);
+    await user.click(main.getByRole("button", { name: "Change the protection" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/change-protection")).toHaveLength(2));
+    expect(server.call("POST /keystore/change-protection", 1).body).toEqual({ mode: "passphrase", passphrase: NEWPASS, current: PASS });
+  });
+
+  it("asks a key file keystore for nothing but the new choice, and refuses the same protection", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok({ ...OPEN, mode: "file" }), "POST /keystore/change-protection": ok(OPEN) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Change how the key is protected" }));
+    expect(main.queryByLabelText("Current passphrase")).not.toBeInTheDocument();
+    await user.click(main.getByRole("radio", { name: /key file/ }));
+    await user.click(main.getByRole("checkbox"));
+    await user.click(main.getByRole("button", { name: "Change the protection" }));
+    expect(await main.findByText("The key is protected that way already.")).toBeInTheDocument();
+    expect(server.callsTo("POST /keystore/change-protection")).toHaveLength(0);
   });
 });

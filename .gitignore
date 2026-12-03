@@ -81,6 +81,9 @@ Thumbs.db
 /web/e2e/.results/
 /web/e2e/.report/
 /web/screenshots/.results/
+/web/e2e-keystore/.run/
+/web/e2e-keystore/.results/
+/web/e2e-keystore/.report/
 /web/e2e-bundle/.results/
 /web/e2e-bundle/.report/
 /web/e2e-authentik/.results/

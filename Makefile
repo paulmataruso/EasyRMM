@@ -207,6 +207,12 @@ e2e: web build build-agents ## Browser end-to-end tests against a real server an
 	CGO_ENABLED=0 $(GO) build -o bin/eptest-engine ./server/internal/easypatch/eptest/cmd/eptest-engine
 	cd web && EASYRMM_E2E_ADMIN_URL="$${EASYRMM_E2E_ADMIN_URL:-$(TEST_DB_URL)}" npx playwright test
 
+.PHONY: e2e-keystore
+e2e-keystore: web build ## The keystore in a real browser: set up, seal and unseal, change protection, download the recovery file, restore on a fresh database (needs `make test-db`)
+	CGO_ENABLED=0 $(GO) build -o bin/eptest-engine ./server/internal/easypatch/eptest/cmd/eptest-engine
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w" -o bin/easyrmm-keystore ./server/cmd/easyrmm-keystore
+	cd web && EASYRMM_E2E_ADMIN_URL="$${EASYRMM_E2E_ADMIN_URL:-$(TEST_DB_URL)}" npx playwright test -c playwright.keystore.config.ts
+
 .PHONY: e2e-bundle
 e2e-bundle: ## The deployment with its patching engine, end to end: install, enroll, scan and patch a Linux machine (needs Docker, the .NET SDK and root or sudo)
 	./scripts/e2e/bundle.sh

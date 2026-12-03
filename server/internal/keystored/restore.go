@@ -368,6 +368,8 @@ func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, 
 	now := k.opts.Now().UTC()
 	st := &stateFile{Format: stateFormat, Mode: mode, Salt: protSalt, RecoverySalt: salt, RecoveryPub: pub}
 	if old != nil {
+		// The sealed keys are written over the files the old state names.
+		st.BlobGen = old.BlobGen
 		for _, rec := range old.Versions {
 			rec.Mode = mode
 			if rec.RecoveryVerifiedAt == nil {

@@ -12,6 +12,12 @@
 #   EASYRMM_E2E_PUBLIC_URL public address (default https://rmm.localhost)
 #   EASYRMM_E2E_INSECURE_COOKIES  true (default) for plain HTTP on loopback;
 #                          false behind a TLS proxy
+#   EASYRMM_E2E_OWNER_PW / EASYRMM_E2E_APP_PW  the database roles' passwords, when
+#                          several servers share this database cluster (the roles
+#                          are cluster-wide); each is generated when not given
+#   EASYRMM_E2E_KEYSTORE   1 starts a real keystore (bin/easyrmm-keystore; no TPM, so
+#                          a passphrase or a key file) on sockets of its own and
+#                          points the server at it; it is never set up: the test does that
 #
 # Remote access is enabled but no MeshCentral runs: the console reports remote
 # access as unavailable. The patching engine is a stand-in (bin/eptest-engine,
@@ -36,8 +42,8 @@ engine=$root/bin/eptest-engine
 [ -x "$binary" ] || { echo "start-server: $binary is missing; run make build (or make e2e)" >&2; exit 1; }
 [ -x "$engine" ] || { echo "start-server: $engine is missing; run make e2e" >&2; exit 1; }
 
-owner_pw=$(openssl rand -hex 24)
-app_pw=$(openssl rand -hex 24)
+owner_pw=${EASYRMM_E2E_OWNER_PW:-$(openssl rand -hex 24)}
+app_pw=${EASYRMM_E2E_APP_PW:-$(openssl rand -hex 24)}
 
 # Roles are cluster-wide and may exist from earlier runs; their passwords are reset every time.
 psql "$admin_url" -v ON_ERROR_STOP=1 -q -v owner_pw="$owner_pw" -v app_pw="$app_pw" -v db="$db" <<'SQL'
@@ -65,7 +71,43 @@ patching_key=$(openssl rand -base64 32)
 EASYRMM_PATCHING_KEY=$patching_key "$engine" -listen "127.0.0.1:$((port + 13))" &
 engine_pid=$!
 server_pid=
-trap 'kill $server_pid $engine_pid 2>/dev/null' EXIT INT TERM
+keystore_pid=
+sock_dir=
+trap 'kill $server_pid $engine_pid $keystore_pid 2>/dev/null; [ ! -f "$run_dir/keystore.pid" ] || kill "$(cat "$run_dir/keystore.pid")" 2>/dev/null; [ -z "$sock_dir" ] || rm -rf "$sock_dir"' EXIT INT TERM
+
+# A keystore of this server's own. Its sockets are in a short path of their own (a Unix socket's
+# path is limited to about 100 bytes); its state is under the run directory, so it starts empty.
+keystore_socket=
+if [ "${EASYRMM_E2E_KEYSTORE:-}" = 1 ]; then
+	keystore=$root/bin/easyrmm-keystore
+	[ -x "$keystore" ] || { echo "start-server: $keystore is missing; run make e2e-keystore" >&2; exit 1; }
+	sock_dir=$(mktemp -d /tmp/easyrmm-e2e-ks.XXXXXX)
+	mkdir -p "$run_dir/keystore"
+	chmod 700 "$run_dir/keystore"
+	# The keystore runs under a small supervisor, so that a test can stop the process (its pid is
+	# in $run_dir/keystore.pid) and find it started again and sealed, as after a host restart.
+	(
+		export EASYRMM_KEYSTORE_DIR="$run_dir/keystore"
+		export EASYRMM_KEYSTORE_SOCKET="$sock_dir/keystore.sock"
+		export EASYRMM_KEYSTORE_ADMIN_SOCKET="$sock_dir/admin.sock"
+		export EASYRMM_KEYSTORE_SERVER_UID
+		EASYRMM_KEYSTORE_SERVER_UID=$(id -u)
+		while :; do
+			"$keystore" serve &
+			echo $! >"$run_dir/keystore.pid"
+			wait $! || true
+			sleep 0.3
+		done
+	) &
+	keystore_pid=$!
+	i=0
+	while [ ! -S "$sock_dir/keystore.sock" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 100 ] || { echo "start-server: the keystore did not start" >&2; exit 1; }
+		sleep 0.1
+	done
+	keystore_socket=$sock_dir/keystore.sock
+fi
 
 EASYRMM_PUBLIC_URL=$public_url \
 EASYRMM_TLS_MODE=offload \
@@ -83,6 +125,7 @@ EASYRMM_SECRET_KEY=$(openssl rand -base64 32) \
 EASYRMM_PATCHING_KEY=$patching_key \
 EASYRMM_PATCHING_URL=http://127.0.0.1:$((port + 13)) \
 EASYRMM_LOG_LEVEL=warn \
+EASYRMM_KEYSTORE_SOCKET=$keystore_socket \
 "$binary" serve &
 server_pid=$!
 wait "$server_pid"
