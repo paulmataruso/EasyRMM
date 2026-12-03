@@ -279,6 +279,38 @@ describe("alert policies", () => {
     expect(server.callsTo("POST /alert-policies")).toHaveLength(0);
   });
 
+  it("adds battery wear and hardware error policies with a threshold and no minutes (ADR-0065)", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p8", (r.body as { name: string }).name) }) });
+    renderApp("/settings?tab=alert-policies");
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const dialog = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(dialog).getByLabelText(/Name/), "Worn batteries");
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "battery");
+    const wear = within(dialog).getByLabelText("At or above");
+    expect(wear).toHaveValue(40);
+    await user.clear(wear);
+    await user.type(wear, "101");
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    expect(within(dialog).getByText("Use a whole percentage from 1 to 100.")).toBeInTheDocument();
+    await user.clear(wear);
+    await user.type(wear, "50");
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(1));
+    expect(server.callsTo("POST /alert-policies")[0]!.body).toMatchObject({ kind: "battery", threshold: 50, minutes: 30 });
+
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const again = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(again).getByLabelText(/Name/), "Memory faults");
+    await user.selectOptions(within(again).getByLabelText("Watch for"), "hardware_errors");
+    const count = within(again).getByLabelText("Uncorrected errors");
+    expect(count).toHaveValue(1);
+    await user.clear(count);
+    await user.type(count, "1001");
+    await user.click(within(again).getByRole("button", { name: "Add policy" }));
+    expect(within(again).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
+  });
+
   it("adds a remote access policy with minutes and no threshold (ADR-0069)", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p9", (r.body as { name: string }).name) }) });
@@ -398,7 +430,7 @@ describe("disk health alerts (ADR-0065)", () => {
     // A check or a kind a newer server knows keeps its name.
     expect(c("smart_trend" as DiskCheck, 1)).toBe("Disk health: smart_trend");
     expect(conditionText({ kind: "disk_health", threshold: null, minutes: 30 })).toBe("Disk health");
-    expect(conditionText({ kind: "battery" as never, threshold: null, minutes: 30 })).toBe("battery");
+    expect(conditionText({ kind: "gizmo" as never, threshold: null, minutes: 30 })).toBe("gizmo");
 
     const v = (checkName: DiskCheck, lastValue: number) => valueText({ kind: "disk_health", checkName, lastValue });
     expect(v("failing", 1)).toBe("Failing");

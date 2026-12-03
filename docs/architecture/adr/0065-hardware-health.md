@@ -1,9 +1,24 @@
 # ADR-0065: Hardware diagnostics and health monitoring
 
-* Status: Accepted (2026-11-21, after an independent review). Slice 1 (disk
-  health, PR #86) is implemented. Not built: slices 2 to 9 (SMBIOS details,
-  battery, hardware error counts, thermal, trends, on-demand diagnostics,
-  management controllers and RAID, USB disks).
+* Status: Accepted (2026-11-21, after an independent review); slice 1
+  implemented in PR #86; slices 2 to 5 and the software RAID part of
+  slice 8 implemented on `feat/hardware-health` (see the amendment of
+  2026-12-03), the later slices not yet.
+* Amended 2026-12-03, decided in review while slices 2 to 5 were built:
+  these slices share one table, `device_hardware_items` (latest row per
+  thing, and one row per kind for the kind's own state), instead of
+  samples and a daily history, which are slice 6. Windows hardware errors
+  are counted by the level of the WHEA-Logger events (Error and Critical
+  uncorrected, the rest corrected), not by event ID, which settles what
+  the slice left to be confirmed. The `battery` and `hardware_errors`
+  alert kinds take one threshold each and are judged on every report;
+  `hardware_errors` is on by default, `battery` is off. Software RAID
+  (`/proc/mdstat`) is read now since it needs no controller tool. Not
+  built: IPMI, Redfish, vendors' tools, power supplies, `smartctl` for
+  disks behind controllers, Windows GPU and processor temperatures (no
+  kernel driver; the D3DKMT interface is untested from a service). The
+  operations page is [Hardware health beyond
+  disks](../../operations/hardware-health.md).
 * Revised after an independent review (2026-11-21): commands allowed
   whole rather than by opcode, kernel default timeouts, failing disks
   that stay in view, and the review's other findings, each in its

@@ -20,6 +20,8 @@ A policy watches one condition on the devices it covers:
 | **Memory use** | The same, for memory in use | The same |
 | **Disk use** | The same, for the fullest filesystem | The same |
 | **Disk health** | One of five checks holds on a disk: see [Disk health policies](#disk-health-policies) | Two readings in a row clear it |
+| **Battery wear** | A battery has lost the policy's percentage of its design capacity; one alert for each battery. See [Hardware health](hardware-health.md#alerts) | The wear is 2 points under it, or the battery is taken out |
+| **Hardware errors** | The computer has the policy's count of uncorrected hardware errors (memory errors the kernel counted, Windows hardware error events). On by default | The count falls under it |
 | **Remote access down** | The EasyRMM agent checks in, but MeshAgent has not been connected to MeshCentral for N minutes (3 to 1,440) | MeshCentral sees MeshAgent connected |
 | **EasyRMM agent silent** | MeshCentral sees MeshAgent connected, but the EasyRMM agent has not checked in for N minutes (3 to 1,440) | The EasyRMM agent checks in |
 

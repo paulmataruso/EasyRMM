@@ -86,10 +86,36 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) e
 		}
 		b.Queue(`UPDATE device_disk_health SET missing_since = $2
 			WHERE device_id = $1 AND missing_since IS NULL AND NOT (disk_key = ANY ($3))`, deviceID, now, listed)
+		if err := queueItems(&b, deviceID, &report, now); err != nil {
+			return err
+		}
 		return tx.SendBatch(ctx, &b).Close()
 	})
 	if err != nil {
 		return fmt.Errorf("hardware: storing a report: %w", err)
+	}
+	return nil
+}
+
+// queueItems replaces, for each kind of hardware the report carries, what
+// the server holds of it: the kind's rows are the report's, so a battery that
+// was removed, or a section that is no longer readable, does not leave its
+// old rows behind. A kind the report does not carry (an older agent) is left
+// as it is.
+func queueItems(b *pgx.Batch, deviceID uuid.UUID, report *agentproto.HardwareReport, now time.Time) error {
+	items, kinds := judgeItems(report)
+	if len(kinds) == 0 {
+		return nil
+	}
+	b.Queue(`DELETE FROM device_hardware_items WHERE device_id = $1 AND kind = ANY ($2)`, deviceID, kinds)
+	for _, it := range items {
+		facts, err := json.Marshal(it.Facts)
+		if err != nil {
+			return err
+		}
+		b.Queue(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, metric, received_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
+			deviceID, it.Kind, it.Key, it.Label, it.State, it.Reason, it.Detail, facts, it.Metric, now)
 	}
 	return nil
 }
