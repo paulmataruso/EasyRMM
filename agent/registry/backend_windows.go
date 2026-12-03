@@ -27,7 +27,7 @@ const (
 	optionOpenLink = 0x00000008 // REG_OPTION_OPEN_LINK
 	wow64Key       = 0x0100     // KEY_WOW64_64KEY
 	wow32Key       = 0x0200     // KEY_WOW64_32KEY
-	access         = windows.KEY_QUERY_VALUE | windows.KEY_ENUMERATE_SUB_KEYS
+	access         = windows.KEY_QUERY_VALUE | windows.KEY_ENUMERATE_SUB_KEYS | windows.READ_CONTROL
 	keyNameInfo    = 3 // KeyNameInformation
 )
 
@@ -263,4 +263,133 @@ func (b *winBackend) SIDLabel(s string) string {
 		return domain + `\` + account
 	}
 	return account
+}
+
+// The writes. Windows' own functions, called for the access each step needs;
+// none enables a privilege.
+
+var (
+	advapi32          = windows.NewLazySystemDLL("advapi32.dll")
+	procRegSetValueEx = advapi32.NewProc("RegSetValueExW")
+	procRegDeleteVal  = advapi32.NewProc("RegDeleteValueW")
+	procRegDeleteKey  = advapi32.NewProc("RegDeleteKeyExW")
+	procRegCreateKey  = advapi32.NewProc("RegCreateKeyExW")
+)
+
+const (
+	regOpenedExisting = 2 // REG_OPENED_EXISTING_KEY
+	daclInfo          = windows.DACL_SECURITY_INFORMATION
+)
+
+func accessOf(a Access) uint32 {
+	switch a {
+	case AccessSetValue:
+		return windows.KEY_SET_VALUE | windows.KEY_QUERY_VALUE | windows.READ_CONTROL
+	case AccessCreate:
+		return windows.KEY_CREATE_SUB_KEY | windows.KEY_ENUMERATE_SUB_KEYS | windows.KEY_QUERY_VALUE | windows.READ_CONTROL
+	case AccessSecurity:
+		return windows.WRITE_DAC | windows.READ_CONTROL
+	}
+	return access
+}
+
+func winErr(r uintptr) error {
+	if r == 0 {
+		return nil
+	}
+	return errOf(syscall.Errno(r))
+}
+
+// Reopen opens the same key again with the access a step needs: an empty
+// subkey name names the key itself.
+func (k *winKey) Reopen(a Access) (Key, error) {
+	empty, _ := windows.UTF16PtrFromString("")
+	var out windows.Handle
+	if err := windows.RegOpenKeyEx(k.h, empty, optionOpenLink, accessOf(a)|viewFlag(k.view), &out); err != nil {
+		return nil, errOf(err)
+	}
+	return &winKey{h: out, view: k.view, kernel: k.kernel}, nil
+}
+
+func (k *winKey) SetValue(name string, typ uint32, data []byte) error {
+	n, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	var p unsafe.Pointer
+	if len(data) > 0 {
+		p = unsafe.Pointer(&data[0])
+	}
+	r, _, _ := procRegSetValueEx.Call(uintptr(k.h), uintptr(unsafe.Pointer(n)), 0, uintptr(typ), uintptr(p), uintptr(len(data)))
+	return winErr(r)
+}
+
+func (k *winKey) DeleteValue(name string) error {
+	n, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	r, _, _ := procRegDeleteVal.Call(uintptr(k.h), uintptr(unsafe.Pointer(n)))
+	return winErr(r)
+}
+
+// CreateChild makes a subkey that is not there; one that is answers ErrExists
+// and is left as it is.
+func (k *winKey) CreateChild(name string) (Key, error) {
+	n, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, err
+	}
+	var out windows.Handle
+	var disp uint32
+	r, _, _ := procRegCreateKey.Call(uintptr(k.h), uintptr(unsafe.Pointer(n)), 0, 0, 0,
+		uintptr(access|windows.KEY_CREATE_SUB_KEY|windows.KEY_SET_VALUE|viewFlag(k.view)), 0, uintptr(unsafe.Pointer(&out)), uintptr(unsafe.Pointer(&disp)))
+	if err := winErr(r); err != nil {
+		return nil, err
+	}
+	if disp == regOpenedExisting {
+		_ = windows.RegCloseKey(out)
+		return nil, ErrExists
+	}
+	return &winKey{h: out, view: k.view}, nil
+}
+
+// DeleteChild deletes a subkey with no subkeys, in the key's view.
+func (k *winKey) DeleteChild(name string) error {
+	n, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	r, _, _ := procRegDeleteKey.Call(uintptr(k.h), uintptr(unsafe.Pointer(n)), uintptr(viewFlag(k.view)), 0)
+	return winErr(r)
+}
+
+// SDDL is the key's permissions (its DACL) as SDDL, with whether they are
+// protected from inheritance.
+func (k *winKey) SDDL() (string, error) {
+	sd, err := windows.GetSecurityInfo(k.h, windows.SE_REGISTRY_KEY, daclInfo)
+	if err != nil {
+		return "", errOf(err)
+	}
+	return sd.String(), nil
+}
+
+// SetSDDL sets the key's permissions from SDDL, keeping inheritance as the
+// backup had it.
+func (k *winKey) SetSDDL(sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	info := windows.SECURITY_INFORMATION(daclInfo)
+	if ctl, _, cerr := sd.Control(); cerr == nil && ctl&windows.SE_DACL_PROTECTED != 0 {
+		info |= windows.PROTECTED_DACL_SECURITY_INFORMATION
+	} else {
+		info |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+	}
+	return errOf(windows.SetSecurityInfo(k.h, windows.SE_REGISTRY_KEY, info, nil, nil, dacl, nil))
 }

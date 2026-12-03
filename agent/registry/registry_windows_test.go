@@ -89,6 +89,9 @@ func backend(t *testing.T) Backend {
 func read(t *testing.T, be Backend, in agentproto.RegistryInput) *agentproto.RegistryResult {
 	t.Helper()
 	in.V, in.Rules = 1, registryrules.Version
+	if in.Op == "change" || in.Op == "prepare" {
+		in.V = agentproto.RegistryWriteVersion
+	}
 	if in.View == "" {
 		in.View = "64"
 	}

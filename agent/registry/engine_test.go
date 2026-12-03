@@ -34,6 +34,9 @@ type fnode struct {
 	link      string
 	denied    bool
 	lastWrite time.Time
+	denyWrite bool
+	sddl      string
+	sddlFails bool
 }
 
 type fake struct {
@@ -41,6 +44,8 @@ type fake struct {
 	opened   []string
 	hivelist []HiveFile
 	labels   map[string]string
+	clock    time.Time
+	onSet    func()
 }
 
 func newFake() *fake {
@@ -149,6 +154,9 @@ func (k *fkey) Close()                     {}
 func run(t *testing.T, f *fake, in agentproto.RegistryInput, o Options) (*agentproto.RegistryResult, []byte) {
 	t.Helper()
 	in.V, in.Rules = 1, 1
+	if in.Op == "change" || in.Op == "prepare" {
+		in.V = agentproto.RegistryWriteVersion
+	}
 	if in.View == "" {
 		in.View = "64"
 	}

@@ -52,6 +52,19 @@ type Key interface {
 	OpenChild(name string) (Key, error)
 	// LinkTarget says whether the key is a link, and its target text.
 	LinkTarget() (target string, isLink bool)
+	// The writes (ADR-0067, Writes). Reopen opens the same key again for
+	// what a step needs and no more; the others act on a key opened that
+	// way, and DeleteChild on a parent.
+	Reopen(a Access) (Key, error)
+	SetValue(name string, typ uint32, data []byte) error
+	DeleteValue(name string) error
+	// CreateChild makes a subkey; ErrExists if it is there.
+	CreateChild(name string) (Key, error)
+	// DeleteChild deletes a subkey that has no subkeys of its own.
+	DeleteChild(name string) error
+	// SDDL and SetSDDL read and set the key's permissions.
+	SDDL() (string, error)
+	SetSDDL(sddl string) error
 	Close()
 }
 
@@ -100,7 +113,7 @@ func Run(in agentproto.RegistryInput, be Backend, out io.Writer, o Options) erro
 	e.view = registryrules.View(in.View)
 	e.start = o.Now()
 	budget := o.ListBudget
-	if in.Op == agentproto.RegOpSearch || in.Op == agentproto.RegOpExport {
+	if in.Op == agentproto.RegOpSearch || in.Op == agentproto.RegOpExport || in.Op == agentproto.RegOpChange {
 		budget = o.SearchBudget
 	}
 	e.deadline = e.start.Add(budget)
@@ -201,6 +214,25 @@ func (e *engine) run() error {
 	}
 	if r := registryrules.CheckWith(registryrules.Hive(in.Hive), e.view, in.Path, e.extra); r != nil {
 		return e.fail(&failure{code: agentproto.ErrCodeRefused, msg: "Refused by EasyRMM: " + r.Rule + ".", refusal: r})
+	}
+	if in.Op == agentproto.RegOpChange {
+		// Each item walks to its own key; a failing result file is the only
+		// error that ends the run.
+		if err := e.change(); err != nil {
+			return err
+		}
+		return nil
+	}
+	if in.Op == agentproto.RegOpPrepare {
+		err := e.prepare()
+		if err != nil {
+			var f *failure
+			if errors.As(err, &f) {
+				return e.fail(f)
+			}
+			return err
+		}
+		return e.finish(true)
 	}
 	k, err := e.openPath(e.hive, e.names, 0)
 	if err != nil {
