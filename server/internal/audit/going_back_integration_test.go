@@ -45,7 +45,7 @@ func TestTheGuidesStepForGoingBackAcrossThisADR(t *testing.T) {
 	// The database the older release restores: its schema has no identity
 	// table, and its append takes IDs from the sequence alone. The Down part of
 	// this ADR's migration is exactly that function.
-	migration, err := os.ReadFile("../../migrations/90301_audit_across_restores.sql")
+	migration, err := os.ReadFile("../../migrations/00128_audit_across_restores.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

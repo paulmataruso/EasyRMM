@@ -722,7 +722,7 @@ not changed for an ADR that is not accepted.
 ## Implementation notes
 Where the build differs from the text above, and why.
 
-* **Migration** `90301_audit_across_restores.sql` (renumbered at
+* **Migration** `00128_audit_across_restores.sql` (numbered at
   integration) makes `audit_log_identity`, replaces `easyrmm_audit_append`
   (identity check, ID rule, 2^53 limit) and adds two definer functions the
   server reads through: `easyrmm_audit_lead()` and

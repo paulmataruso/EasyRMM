@@ -1053,7 +1053,7 @@ open keystore, and the browser test.** No primitive, format or key is new.
   device"). A restore from the console starts it; the console's *Check every
   recovery key again* starts it after a restore at the host (which the server
   does not see) or any time. Every verified record is marked `recheck = due`
-  (migration `91201`); the server's half-minute loop has the keystore open
+  (migration `00127`); the server's half-minute loop has the keystore open
   each one with the check an upload gets, `verify_escrow`: the keystore opens
   the record with the organization's key inside itself and answers *match* or
   *mismatch*, never a key. The verdict is stored per record:
