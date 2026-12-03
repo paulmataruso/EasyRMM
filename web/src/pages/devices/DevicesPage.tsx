@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon, Users } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -22,6 +22,7 @@ import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
 import { RestartDialog } from "../patching/PatchDialogs";
 import { BulkTagDialog } from "./BulkTagDialog";
+import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
 
 /** The server's cap on one list response (devices.MaxList). */
@@ -69,11 +70,14 @@ export function DevicesPage() {
   const canMove = can("device.edit");
   // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
   const canPatch = can("patch.manage");
-  const canPick = canMove || canPatch;
+  const canPick = canMove || canPatch || can("registry.edit");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  // The registry editor's bulk change (ADR-0067): for those who may edit the registry somewhere; each device is checked.
+  const canRegistry = can("registry.edit");
   useEffect(() => {
     setChosen((prev) => {
       const ids = new Set(list.items.map((d) => d.id));
@@ -133,6 +137,11 @@ export function DevicesPage() {
             Move {plural(picked.length, "device")} to…
           </Button>
         )}
+        {canRegistry && picked.length > 0 && (
+          <Button icon={<Users className="size-4" aria-hidden />} onClick={() => setRegistering(true)}>
+            Change registry on {plural(picked.length, "device")}
+          </Button>
+        )}
         {canPatch && picked.length > 0 && (
           <>
             <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
@@ -145,6 +154,7 @@ export function DevicesPage() {
         )}
       </Toolbar>
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
+      {registering && <BulkChangeDialog open onClose={() => setRegistering(false)} targets={[{ kind: "devices", devices: picked }]} />}
       <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
 

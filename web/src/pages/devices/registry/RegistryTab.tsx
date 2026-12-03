@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Download, Eye, FolderPlus, FolderTree, Upload, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Eye, FolderPlus, FolderTree, Upload, Users, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { apiUrl, errorMessage } from "../../../api/client";
 import type { Device, RegistryHive, RegistryQuery, RegistryResult, RegistryValue, RegistryView } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Segmented, Spinner, TableWrap } from "../../../components/ui";
 import { formatDateTime, formatRelative } from "../../../lib/format";
 import { HIVE_NAMES, locationKey, locationText, same, STATE_TEXT, stoppedText, typeName, valueData, valueName, viewName, type Location } from "./registryText";
-import { startQuery } from "./runQuery";
+import { startQuery, type JobTarget } from "./runQuery";
 import { ChangesCard } from "./ChangesCard";
 import { EditDialog, type EditAction } from "./EditDialog";
+import { BulkChangeDialog } from "./BulkChangeDialog";
 import { ImportDialog } from "./ImportDialog";
 import { RevealDialog } from "./RevealDialog";
 import { isEditableType } from "./registryEdit";
@@ -47,6 +48,14 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
   const [exporting, setExporting] = useState(false);
   const [edit, setEdit] = useState<EditAction | null>(null);
   const [importing, setImporting] = useState(false);
+  const [bulk, setBulk] = useState<Location | null>(null);
+  // The devices a change can be made on at once: this device's group, site and organization.
+  const bulkTargets = useMemo((): JobTarget[] => {
+    const t: JobTarget[] = [];
+    if (device.deviceGroupId) t.push({ kind: "group", id: device.deviceGroupId, label: `Group ${device.deviceGroupName ?? ""}`.trim() });
+    t.push({ kind: "site", id: device.siteId, label: `Site ${device.siteName}` }, { kind: "organization", id: device.organizationId, label: `Organization ${device.organizationName}` });
+    return t;
+  }, [device]);
   const [revealing, setRevealing] = useState<{ loc: Location; value: RegistryValue } | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; label: string; items: RowMenuItem[] } | null>(null);
   const [changesKey, setChangesKey] = useState(0);
@@ -193,6 +202,7 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
         { key: "newValue", label: "New value", icon: <Plus className="size-4" aria-hidden />, disabled: offline || root, onSelect: () => setEdit({ kind: "value", loc }) },
         { key: "deleteKey", label: "Delete key", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", disabled: offline || root, onSelect: () => setEdit({ kind: "deleteKey", loc }) },
         { key: "import", label: "Import .reg", icon: <Upload className="size-4" aria-hidden />, disabled: offline, onSelect: () => setImporting(true) },
+        { key: "bulk", label: "Change on many devices…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk(loc) },
       );
     }
     items.push(
@@ -273,6 +283,11 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
             {canEdit && (
               <Button onClick={() => setImporting(true)} disabled={offline} icon={<Upload className="size-4" aria-hidden />}>
                 Import .reg
+              </Button>
+            )}
+            {canEdit && (
+              <Button onClick={() => setBulk(selected ?? { hive: "HKLM", path: [] })} icon={<Users className="size-4" aria-hidden />}>
+                Change on many devices…
               </Button>
             )}
           </div>
@@ -380,6 +395,7 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
         />
       )}
       {revealing && <RevealDialog device={device} view={view} loc={revealing.loc} value={revealing.value} onClose={() => setRevealing(null)} />}
+      {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={bulkTargets} initial={{ hive: bulk.hive, path: bulk.path }} />}
       {edit && <EditDialog device={device} view={view} action={edit} onClose={afterEdit} />}
       {importing && (
         <ImportDialog

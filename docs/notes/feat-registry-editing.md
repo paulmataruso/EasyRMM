@@ -37,6 +37,28 @@
 - Proven in PostgreSQL integration tests only (`TestRegistryBulkChange`); not on a real computer (the Win11 VM is gone), not in the browser.
 - Renumber `93301_` at integration.
 
+## Added in the second continuation (2026-12-03): targets, bulk change in the console, bulk import
+
+- Changelog line: Job targets chosen by organization, site or device group (ADR-0064): the job's transaction resolves the selection into the devices the
+  caller can see and the job can run on, leaves the others out and counts them by reason (no permission by site, outside the script's level, no agent, another
+  platform, an agent too old or silent, Quick Assist, development scope), and refuses a job whose typed number is not the number that will run
+  (`selection_changed`, with the new counts). `POST /api/v1/job-targets/preview` gives the counts before running; the selection is kept with the job
+  (`job_selections`, shown on its page). Library scripts (`JobInput.selection`) and the registry bulk change use the same path.
+- Changelog line: The registry bulk change and **Undo on all** are in the console: the **Change on many devices** dialog from the Registry tab, the Devices
+  list (chosen devices) and the tree's right-click menu on an organization, site or group (**Change registry**); counts first, step-up, the number typed.
+  **Undo on all** is on the job's page and after the dialog starts (step-up, the number typed, "undo anyway").
+- Changelog line: **Bulk import** of a .reg file on the same targets (`file` in place of `items`): read once by the server, stops at the first failure on each
+  device and puts back what it made, one `registry.import` record per organization.
+- Undo on all now needs `confirmCount` (the number of devices of the job).
+- `create` in `server/internal/jobs/jobs.go` no longer takes the device ids; it tells the hub about the devices the job resolved to.
+- Migration `94601_job_selections.sql` (renumber at integration).
+- Proven in PostgreSQL integration tests: `TestJobTargetsBySelection`, `TestScriptJobBySelection`, `TestBulkImportBySelection`, `TestRegistryBulkChange` (jobs
+  package), `TestJobTargetsAPI` (HTTP doors). Console: vitest `registryBulk.test.tsx` (dialog on a site, wrong number, selection changed, devices list, tree
+  menu, .reg file, job page, permissions). Not on a real computer, and the Playwright spec was not run (the machine is loaded; the e2e lock and server
+  were not taken).
+- Not done: the console's Run script dialog still picks devices one by one (the API takes a selection for scripts); no per-device preview of a bulk
+  change; the targets are resolved when the job is made, not at every run (F3).
+
 ## What was proven, and where
 
 - Real Windows 11 (the shared test VM, 2026-12-03), a temp-folder build of this branch (never the installed agent, which kept running;
@@ -64,9 +86,7 @@
 
 ## Not done, or different from the ADR
 
-- ADR-0064's targets (organization, site, group, with counts, the confirmed number and devices left out) are not on main (`jobs.go` takes `DeviceIDs` only) and
-  were not built (too large beside the rest). Bulk registry changes are built against named devices only; selecting by organization, site or group, a
-  bulk import, and the console dialog for bulk change / Undo on all are not done.
+- (Built later, see the second continuation above: ADR-0064's targets, bulk import and the console.)
 - A masked value cannot be set in a bulk change (one input, many devices).
 - An owner found by the reader on a real Group Policy computer was not seen: the VM has no policy for the values asked, so the real reader
   answered *none*. *Owner* and *cannot tell* are proven with a fake reader and in the console only. The hardening manifest was not on the VM

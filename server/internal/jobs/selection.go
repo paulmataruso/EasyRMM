@@ -275,17 +275,56 @@ func (s *Service) loadSelection(ctx context.Context, tx pgx.Tx, job uuid.UUID) (
 	return &js, json.Unmarshal(counts, &js.Counts)
 }
 
-// PreviewIn asks what a selection resolves to for a kind of job.
+// PreviewIn asks what a selection resolves to for a kind of job. For a
+// registry change, File is a .reg file (base64) to be imported on every device:
+// the answer then says what the file does, and refuses a file that cannot be
+// imported. With a File and no Selection (devices chosen one by one) only the
+// file is read.
 type PreviewIn struct {
-	Selection Selection `json:"selection"`
+	Selection *Selection `json:"selection"`
 	// Purpose is "script" (with ScriptID) or "registry".
 	Purpose  string    `json:"purpose"`
 	ScriptID uuid.UUID `json:"scriptId"`
+	File     string    `json:"file,omitempty"`
+}
+
+// ImportSummary is what a .reg file does, for a bulk import's dialog.
+type ImportSummary struct {
+	Hive          string   `json:"hive"`
+	Bytes         int      `json:"bytes"`
+	Operations    int      `json:"operations"`
+	KeysEnsured   int      `json:"keysEnsured"`
+	KeysDeleted   int      `json:"keysDeleted"`
+	ValuesSet     int      `json:"valuesSet"`
+	ValuesDeleted int      `json:"valuesDeleted"`
+	Protected     []string `json:"protected"`
+}
+
+// TargetPreview is a selection's counts and, for a bulk import, the file's.
+type TargetPreview struct {
+	*TargetCounts
+	Import *ImportSummary `json:"import,omitempty"`
 }
 
 // PreviewTargets counts a selection before a job is made, without making one.
-func (s *Service) PreviewTargets(ctx context.Context, c access.Caller, in PreviewIn) (*TargetCounts, error) {
-	var out *TargetCounts
+func (s *Service) PreviewTargets(ctx context.Context, c access.Caller, in PreviewIn) (*TargetPreview, error) {
+	out := &TargetPreview{}
+	if in.File != "" {
+		if in.Purpose != "registry" {
+			return nil, apperr.Invalid("file", "A .reg file is for a registry change.")
+		}
+		sum, err := summarizeImport(in.File)
+		if err != nil {
+			return nil, err
+		}
+		out.Import = sum
+	}
+	if in.Selection == nil {
+		if in.File == "" {
+			return nil, apperr.Invalid("selection", "Choose an organization, a site or a device group.")
+		}
+		return out, nil
+	}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var r rule
 		switch in.Purpose {
@@ -303,11 +342,31 @@ func (s *Service) PreviewTargets(ctx context.Context, c access.Caller, in Previe
 		default:
 			return apperr.Invalid("purpose", "Say what the job is for: script or registry.")
 		}
-		_, counts, err := s.resolveSelection(ctx, tx, c, in.Selection, r)
-		out = counts
+		_, counts, err := s.resolveSelection(ctx, tx, c, *in.Selection, r)
+		out.TargetCounts = counts
 		return err
 	})
 	return out, err
+}
+
+// summarizeImport reads a .reg file for a bulk import: what it does, and the
+// refusals a device would give.
+func summarizeImport(file string) (*ImportSummary, error) {
+	plan, input, size, err := importInput(RegistryImportInput{File: file})
+	if err != nil {
+		return nil, err
+	}
+	if r := input.Refused(); r != nil {
+		return nil, apperr.Invalid("file", "The file names a key EasyRMM refuses: "+r.Rule+". The registry editor never changes it.")
+	}
+	sum := &ImportSummary{Hive: plan.Hive, Bytes: size, Operations: len(plan.Items), KeysEnsured: plan.KeysEnsured, KeysDeleted: plan.KeysDeleted,
+		ValuesSet: plan.ValuesSet, ValuesDeleted: plan.ValuesDeleted, Protected: []string{}}
+	for _, w := range protectedWhy(input) {
+		if w != "" && !slices.Contains(sum.Protected, w) {
+			sum.Protected = append(sum.Protected, w)
+		}
+	}
+	return sum, nil
 }
 
 func scriptRule(sc *Script) rule {

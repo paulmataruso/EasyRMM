@@ -1,5 +1,5 @@
 import { api, ApiError } from "../../../api/client";
-import type { RegistryChangeRequest, RegistryChangeRun, RegistryDataRemoved, RegistryQuery, RegistryResult, RegistryRevealed, RegistryRun } from "../../../api/types";
+import type { RegistryBulkRun, RegistryChangeItem, RegistryChangeRequest, RegistryChangeRun, RegistryHive, RegistryUndoAllResult, RegistryView, RegistryDataRemoved, RegistryQuery, RegistryResult, RegistryRevealed, RegistryRun, TargetPreview } from "../../../api/types";
 
 /** How often a read is asked about, and how long one is waited for: the run's own limits are 2 minutes queued and 60 seconds running. */
 const EVERY_MS = 600;
@@ -56,4 +56,29 @@ export function revealMasked(ref: string): Promise<RegistryRevealed> {
 /** Removes a change's data: its input, its results and its masked values. Not by the person who made the change. */
 export function removeChangeData(jobId: string): Promise<RegistryDataRemoved> {
   return api.post<RegistryDataRemoved>(`/jobs/${jobId}/registry/remove-data`, {});
+}
+
+/** An organization, a site or a device group, or devices named one by one: what a job is for (ADR-0064, Targets). */
+export type JobTarget = { kind: "devices"; devices: { id: string; name: string }[] } | { kind: "organization" | "site" | "group"; id: string; label: string };
+
+/**
+ * What a selection resolves to for a registry change, and which devices it leaves out; with a .reg file (base64), what the
+ * file does, and a refusal for a file that cannot be imported. Devices named one by one have no selection to count.
+ */
+export function previewTargets(selection: { kind: string; id: string } | null, file?: string): Promise<TargetPreview> {
+  return api.post<TargetPreview>("/job-targets/preview", { ...(selection ? { selection } : {}), purpose: "registry", ...(file ? { file } : {}) });
+}
+
+/**
+ * One change on many devices. It needs step-up (the API client asks for it) and the number of devices typed; the server
+ * refuses when the selection now resolves to another number.
+ */
+export function startBulkChange(target: JobTarget, req: { hive?: RegistryHive; view: RegistryView; items?: RegistryChangeItem[]; file?: string; confirmCount: number }): Promise<RegistryBulkRun> {
+  const who = target.kind === "devices" ? { deviceIds: target.devices.map((d) => d.id) } : { selection: { kind: target.kind, id: target.id } };
+  return api.post<RegistryBulkRun>("/registry/bulk-change", { ...who, ...req });
+}
+
+/** Undoes a bulk change on every device it can, each from its own backup. Step-up and the number of devices typed. */
+export function undoAll(jobId: string, confirmCount: number, anyway: boolean): Promise<RegistryUndoAllResult> {
+  return api.post<RegistryUndoAllResult>(`/jobs/${jobId}/registry/undo-all`, { confirmCount, anyway });
 }

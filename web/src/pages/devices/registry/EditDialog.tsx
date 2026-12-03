@@ -307,7 +307,7 @@ function Body({ action, prep, existing, form, setForm, name, setName, keyName, s
   }
 }
 
-function ValueInputs({ form, setForm, disabled }: { form: ValueForm; setForm: (f: ValueForm) => void; disabled: boolean }) {
+export function ValueInputs({ form, setForm, disabled }: { form: ValueForm; setForm: (f: ValueForm) => void; disabled: boolean }) {
   switch (form.type) {
     case 1:
     case 2:

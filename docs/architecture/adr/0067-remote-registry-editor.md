@@ -5,9 +5,9 @@
   reveal, data removal and the warnings of a prepare) and slice 3 (import, with
   its differences and its rollback), with the amendments at the end ("Slices 2
   and 3 as built" and "What slices 2 and 3 left, built"). Slice 4 (bulk
-  changes) is built for devices chosen one by one (API only, no console yet; see
-  "Bulk changes as built"); ADR-0064's organization, site and group targets are
-  not built, so neither are they here.
+  changes and bulk import) is built on ADR-0064's targets (organization, site,
+  group, or devices chosen one by one), with its console dialogs (see "Bulk
+  changes as built").
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
@@ -1855,6 +1855,22 @@ not on main: `jobs.go` still takes `DeviceIDs` only).
 * **Undo on all** (`POST /api/v1/jobs/{id}/registry/undo-all`): step-up, then one
   undo per device from its own backup and with its own check; a device whose change
   cannot be undone is skipped and named in the answer.
-* **Not built:** selecting by organization, site or group with the counts and the
-  confirmed number (ADR-0064's targets are not on main), a bulk import, and the
-  console dialog for any of it.
+* **Targets** (built after): the change takes ADR-0064's selection as well as
+  named devices: `selection: {kind: organization | site | group, id}` and the
+  number that will run it as `confirmCount`. Devices the change cannot reach are
+  left out and counted (see ADR-0064, "Targets as built"); the job keeps the
+  selection for display.
+* **Bulk import:** `file` (a .reg file, base64) in place of `items`, on the same
+  targets. The server reads it once; every device makes its operations in order,
+  stops at the first that is not made and puts back what it made. One
+  `registry.import` record per organization (counts and paths, never data). A
+  masked value in the file refuses the job, as for a change.
+* **Undo on all** asks for the number of devices too (`confirmCount`).
+* **Console:** the **Change on many devices** dialog from the Registry tab (the
+  button, and the key menu), from the Devices list (the chosen devices) and from
+  the tree's menu on an organization, a site or a group (**Change registry**); it
+  shows the counts before running, the .reg file's effect, and asks for step-up
+  and the number typed. **Undo on all** is on the job's page and in the dialog
+  after it starts.
+* **Not built:** a per-device preview of what a bulk change would find; a bulk
+  change on devices chosen by tag or filter.

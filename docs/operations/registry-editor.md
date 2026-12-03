@@ -107,13 +107,30 @@ when a secret was written by mistake: whoever made the change cannot remove its 
 
 ## One change on several computers
 
-The API can make one change on 2 to 500 computers you name (`POST /api/v1/registry/bulk-change`;
-the console has no dialog for it yet). You need `registry.edit` at every computer's site, a
-second-factor confirmation, and you type the number of computers. If one computer cannot take
-the change, nothing is sent and the answer names it. A masked value cannot be set this way. Each
-computer backs up first and reports before and after; one record per organization is written.
-`POST /api/v1/jobs/{id}/registry/undo-all` undoes it on every computer where it can, and names the
-ones where it could not.
+Open **Change on many devices** on the Registry tab (the button, or right-click a key). Or
+choose devices in the Devices list and press **Change registry on N devices**, or right-click an
+organization, a site or a group in the tree and choose **Change registry**.
+
+Choose what to do: set or delete a value, create or delete a key, or import a .reg file. For an
+organization, site or group the dialog counts the devices first: how many will make the change and
+which are left out and why (not Windows, no agent, an agent that is too old, a site where you
+cannot edit the registry). You need `registry.edit` at each site; the others are left out, not
+refused. Press the button, confirm with your second factor, and type the number of devices. If the
+group or site changed meanwhile, nothing is sent and the dialog shows the new counts. Devices you
+choose one by one are different: if one cannot take the change, nothing is sent and the answer
+names it.
+
+Each computer backs up first, makes the change, reads it back and reports; one record per
+organization is written. A masked value cannot be set this way (set it on each computer). A
+computer that is offline gets the change when it comes back, for up to an hour. The job's page
+shows every computer's result and what the devices were chosen by. **Undo on all** (on the job's
+page, and after the dialog starts the change) undoes it on every computer where it can, from each
+computer's own backup, and lists the ones where it could not. It asks for your second factor and
+the number of computers.
+
+The API does the same: `POST /api/v1/registry/bulk-change` (`deviceIds`, or `selection`;
+`confirmCount`; `items` or `file`), `POST /api/v1/job-targets/preview` and
+`POST /api/v1/jobs/{id}/registry/undo-all` (`confirmCount`).
 
 ## Importing a .reg file
 

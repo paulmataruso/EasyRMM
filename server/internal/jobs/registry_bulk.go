@@ -33,7 +33,7 @@ const bulkWait = time.Hour
 
 // RegistryBulkInput is one change for many devices.
 type RegistryBulkInput struct {
-	DeviceIDs []uuid.UUID      `json:"deviceIds"`
+	DeviceIDs []uuid.UUID `json:"deviceIds"`
 	// Selection, instead of DeviceIDs, chooses an organization, site or device
 	// group (ADR-0064, Targets); devices that cannot take the change are left
 	// out and counted.
@@ -41,6 +41,9 @@ type RegistryBulkInput struct {
 	Hive      string           `json:"hive"`
 	View      string           `json:"view"`
 	Items     []RegistryItemIn `json:"items"`
+	// File, instead of Items, is a .reg file (base64) to import on every
+	// device: the same file, read once by the server (ADR-0067, Import).
+	File string `json:"file,omitempty"`
 	// ConfirmCount is the number of devices that will run it, typed by the
 	// person.
 	ConfirmCount int `json:"confirmCount"`
@@ -80,17 +83,32 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
-	items, err := buildItems(in.Items)
-	if err != nil {
-		return nil, err
-	}
 	if in.View == "" {
 		in.View = string(registryrules.View64)
 	}
-	input := agentproto.RegistryInput{V: agentproto.RegistryWriteVersion, Op: agentproto.RegOpChange, Hive: in.Hive, View: in.View, Path: []string{},
-		Items: items, Rules: registryrules.Version, StopOnError: false}
-	if err := input.Check(); err != nil {
-		return nil, apperr.Invalid("input", strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: "))
+	var input agentproto.RegistryInput
+	var imp *importAudit
+	if in.File != "" {
+		// An import stops at the first operation that is not made and puts back
+		// what it made (the agent's rollback), on each device.
+		if len(in.Items) > 0 {
+			return nil, apperr.Invalid("file", "Give a .reg file or the change's items, not both.")
+		}
+		plan, imported, size, err := importInput(RegistryImportInput{File: in.File, View: in.View})
+		if err != nil {
+			return nil, err
+		}
+		input, imp = imported, &importAudit{plan: plan, bytes: size}
+	} else {
+		items, err := buildItems(in.Items)
+		if err != nil {
+			return nil, err
+		}
+		input = agentproto.RegistryInput{V: agentproto.RegistryWriteVersion, Op: agentproto.RegOpChange, Hive: in.Hive, View: in.View, Path: []string{},
+			Items: items, Rules: registryrules.Version, StopOnError: false}
+		if err := input.Check(); err != nil {
+			return nil, apperr.Invalid("input", strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: "))
+		}
 	}
 	for _, it := range input.Items {
 		if it.Action == agentproto.ActSetValue && it.Name != nil && registryrules.IsMasked(*it.Name, it.Type) {
@@ -181,7 +199,7 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 		}
 		sp.input = body
 		sp.inserted = func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, _ time.Time) error {
-			return s.recordBulk(ctx, tx, c, jobID, input, why, protectedKey, ts)
+			return s.recordBulk(ctx, tx, c, jobID, input, imp, why, protectedKey, ts)
 		}
 		return ts, nil
 	})
@@ -211,7 +229,7 @@ func listNames(n []string) string {
 }
 
 // recordBulk writes registry.change once per organization.
-func (s *Service) recordBulk(ctx context.Context, tx pgx.Tx, c access.Caller, job uuid.UUID, in agentproto.RegistryInput, why []string, protected bool, ts []target) error {
+func (s *Service) recordBulk(ctx context.Context, tx pgx.Tx, c access.Caller, job uuid.UUID, in agentproto.RegistryInput, imp *importAudit, why []string, protected bool, ts []target) error {
 	perOrg := map[uuid.UUID]int{}
 	var order []uuid.UUID
 	for _, t := range ts {
@@ -221,11 +239,17 @@ func (s *Service) recordBulk(ctx context.Context, tx pgx.Tx, c access.Caller, jo
 		perOrg[t.org]++
 	}
 	for _, org := range order {
-		d := changeAudit(in, why, protected, "")
+		action := "registry.change"
+		var d map[string]any
+		if imp != nil {
+			action, d = "registry.import", imp.details("", in, true)
+		} else {
+			d = changeAudit(in, why, protected, "")
+		}
 		delete(d, "device")
 		d["bulk"], d["deviceCount"], d["jobId"], d["steppedUp"] = true, perOrg[org], job.String(), true
 		if err := s.audit.Write(ctx, tx, audit.Event{
-			Actor: c.Actor, Action: "registry.change", Outcome: audit.Success, OrganizationID: org,
+			Actor: c.Actor, Action: action, Outcome: audit.Success, OrganizationID: org,
 			TargetType: "job", TargetID: job.String(), Details: d,
 		}); err != nil {
 			return err

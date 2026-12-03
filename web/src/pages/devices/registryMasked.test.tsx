@@ -345,7 +345,7 @@ describe("the Registry tree's right-click menu", () => {
     fireEvent.contextMenu(hklm);
     const menu = await screen.findByRole("menu", { name: /Actions for HKEY_LOCAL_MACHINE/ });
     const names = within(menu).getAllByRole("menuitem").map((e) => e.textContent);
-    expect(names).toEqual(["Refresh", "New key", "New value", "Delete key", "Import .reg", "Export .reg", "Export JSON"]);
+    expect(names).toEqual(["Refresh", "New key", "New value", "Delete key", "Import .reg", "Change on many devices…", "Export .reg", "Export JSON"]);
     // At a hive's root a value cannot be made and the hive cannot be deleted.
     expect(within(menu).getByRole("menuitem", { name: "New value" })).toHaveAttribute("aria-disabled", "true");
     expect(within(menu).getByRole("menuitem", { name: "Delete key" })).toHaveAttribute("aria-disabled", "true");

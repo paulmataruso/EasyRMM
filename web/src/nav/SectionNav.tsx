@@ -37,6 +37,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Users,
   UsersRound,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -56,6 +57,8 @@ import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { MoveDialog } from "./MoveDialog";
 import { useRunScript } from "./runScript";
+import { BulkChangeDialog } from "../pages/devices/registry/BulkChangeDialog";
+import type { JobTarget } from "../pages/devices/registry/runQuery";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { scrollbarWidth, textMeasure, treeWidth, type RowSpec } from "./width";
@@ -244,6 +247,9 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
+  // One registry change on every device of an organization, site or group (ADR-0067, Bulk changes).
+  const canRegistry = can("registry.edit");
+  const [bulk, setBulk] = useState<JobTarget | null>(null);
   const [groupForm, setGroupForm] = useState<{ siteId: string; group?: DeviceGroup } | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<{ group: DeviceGroup; siteName: string } | null>(null);
   const mover = useMoveDevices((r, req) => {
@@ -549,6 +555,11 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         { key: "rename", label: "Rename", icon: <Pencil className="size-4" aria-hidden />, onSelect: () => setGroupForm({ siteId: node.siteId!, group }) },
         { key: "delete", label: "Delete", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", onSelect: () => setGroupToDelete({ group, siteName }) },
       );
+    }
+    if (!d && canRegistry) {
+      const kind = node.kind === "org" ? "organization" : node.kind;
+      const label = `${node.kind === "org" ? "Organization" : node.kind === "site" ? "Site" : "Group"} ${node.name}`;
+      items.push({ key: "registry", label: "Change registry…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk({ kind: kind as "organization" | "site" | "group", id: node.id, label }) });
     }
     return items;
   }
@@ -942,6 +953,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         />
       )}
       {runScript.dialog}
+      {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={[bulk]} />}
       <MoveDialog devices={picker?.devices ?? []} open={picker !== null} organizationId={picker?.organizationId} onClose={() => setPicker(null)} />
       <ConfirmDialog
         open={confirming !== null}

@@ -3,11 +3,13 @@
 package jobs
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
@@ -34,11 +36,11 @@ func TestJobTargetsBySelection(t *testing.T) {
 
 	prev := func(sel Selection) *TargetCounts {
 		t.Helper()
-		c, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: sel, Purpose: "registry"})
+		c, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: &sel, Purpose: "registry"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return c
+		return c.TargetCounts
 	}
 	// The site: 4 devices at HQ; two Windows computers will run it.
 	c := prev(Selection{Kind: SelSite, ID: r.hq})
@@ -59,13 +61,13 @@ func TestJobTargetsBySelection(t *testing.T) {
 		t.Fatalf("org: %+v", c)
 	}
 	// An organization the caller cannot see, and an unknown kind.
-	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: Selection{Kind: SelOrganization, ID: r.globex}, Purpose: "registry"}); err == nil {
+	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: &Selection{Kind: SelOrganization, ID: r.globex}, Purpose: "registry"}); err == nil {
 		t.Error("an organization the caller cannot see")
 	}
-	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: Selection{Kind: "world", ID: r.acme}, Purpose: "registry"}); err == nil {
+	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: &Selection{Kind: "world", ID: r.acme}, Purpose: "registry"}); err == nil {
 		t.Error("an unknown kind")
 	}
-	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: Selection{Kind: SelSite, ID: r.hq}, Purpose: "nothing"}); err == nil {
+	if _, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: &Selection{Kind: SelSite, ID: r.hq}, Purpose: "nothing"}); err == nil {
 		t.Error("an unknown purpose")
 	}
 
@@ -73,10 +75,11 @@ func TestJobTargetsBySelection(t *testing.T) {
 	mixed := r.user("mixed@example.com",
 		rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: r.acme, SiteID: r.hq},
 		rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: r.acme, SiteID: r.branch})
-	mc, err := r.svc.PreviewTargets(r.ctx, mixed, PreviewIn{Selection: Selection{Kind: SelOrganization, ID: r.acme}, Purpose: "registry"})
+	mp, err := r.svc.PreviewTargets(r.ctx, mixed, PreviewIn{Selection: &Selection{Kind: SelOrganization, ID: r.acme}, Purpose: "registry"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	mc := mp.TargetCounts
 	if mc.Selected != 5 || mc.WillRun != 2 || !strings.Contains(mc.Summary, "1 is at Branch, where you cannot change the registry") {
 		t.Fatalf("mixed roles: %+v", mc)
 	}
@@ -147,10 +150,11 @@ func TestScriptJobBySelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := Selection{Kind: SelOrganization, ID: f.acme}
-	c, err := f.svc.PreviewTargets(f.ctx, admin, PreviewIn{Selection: org, Purpose: "script", ScriptID: sc.ID})
+	cp, err := f.svc.PreviewTargets(f.ctx, admin, PreviewIn{Selection: &org, Purpose: "script", ScriptID: sc.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := cp.TargetCounts
 	if c.Selected != 3 || c.WillRun != 2 {
 		t.Fatalf("%+v", c)
 	}
@@ -164,5 +168,56 @@ func TestScriptJobBySelection(t *testing.T) {
 	site := Selection{Kind: SelSite, ID: f.hq}
 	if _, err := f.svc.CreateJob(f.ctx, admin, JobInput{ScriptID: sc.ID, Selection: &site, ConfirmCount: 2}); err == nil {
 		t.Fatal("the site has one Linux device, not 2")
+	}
+}
+
+// TestBulkImportBySelection: one .reg file on every device of a site: the
+// preview reads the file, the job stops at the first failure on each device,
+// and the record is one registry.import per organization with no data.
+func TestBulkImportBySelection(t *testing.T) {
+	r := writeFixture(t)
+	pc2 := r.device(r.hq, "PC-13", "windows")
+	if _, err := r.svc.Poll(r.ctx, pc2, registryWriteAccepts); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.SetStepUp(stepUpStub{})
+	defer r.svc.SetStepUp(nil)
+	file := base64.StdEncoding.EncodeToString([]byte(importFile))
+	site := &Selection{Kind: SelSite, ID: r.hq}
+
+	p, err := r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Selection: site, Purpose: "registry", File: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Import == nil || p.Import.Operations != 7 || p.Import.ValuesSet != 2 || p.WillRun != 2 || len(p.Import.Protected) != 0 {
+		t.Fatalf("%+v %+v", p.Import, p.TargetCounts)
+	}
+	// A file alone is read without a selection; a bad one is refused.
+	if p, err = r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Purpose: "registry", File: file}); err != nil || p.Import == nil || p.TargetCounts != nil {
+		t.Fatalf("%+v %v", p, err)
+	}
+	_, err = r.svc.PreviewTargets(r.ctx, r.tech, PreviewIn{Purpose: "registry", File: base64.StdEncoding.EncodeToString([]byte("nonsense"))})
+	fieldErr(t, err, "file", "starts with")
+
+	in := RegistryBulkInput{Selection: site, File: file, ConfirmCount: 2}
+	bothInputs := in
+	bothInputs.Items = []RegistryItemIn{dwordItem([]string{"SOFTWARE", "X"}, "A", 1)}
+	_, err = r.svc.CreateRegistryBulkChange(r.ctx, r.tech, bothInputs)
+	fieldErr(t, err, "file", "not both")
+	run, err := r.svc.CreateRegistryBulkChange(r.ctx, r.tech, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Devices != 2 || run.Items != 7 {
+		t.Fatalf("%+v", run)
+	}
+	got := r.deliver()
+	inp, derr := agentproto.DecodeRegistryInput(got[0].Input)
+	if derr != nil || !inp.StopOnError || len(inp.Items) != 7 {
+		t.Fatalf("%+v %v", inp, derr)
+	}
+	d := r.str(`SELECT details::text FROM audit_log WHERE action = 'registry.import' AND details->>'bulk' = 'true'`)
+	if !strings.Contains(d, `"deviceCount": 2`) || !strings.Contains(d, `"operation": "import"`) || strings.Contains(d, "hunter2-marker") {
+		t.Errorf("the record: %s", d)
 	}
 }

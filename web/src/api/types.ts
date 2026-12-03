@@ -1341,6 +1341,8 @@ export interface Job {
   argCount?: number;
   /** Whether the caller may read the values: they hold job.view_sensitive where one of the runs they see is. */
   canViewArguments?: boolean;
+  /** The organization, site or group the devices were chosen by; absent for devices chosen one by one. */
+  selection?: JobSelection;
   /**
    * Only in the response for one job: whether GET /jobs/{id}/output.zip would hold something, a finished run the caller
    * sees at a site where they hold job.view_sensitive (ADR-0064).
@@ -5357,6 +5359,63 @@ export interface RegistryChangeRun {
   items: number;
   protected: boolean;
   expiresAt: string;
+}
+
+/** What an organization, site or device group resolves to for a job, shown before it runs (ADR-0064, Targets). */
+export interface TargetLeftOut {
+  reason: string;
+  count: number;
+  site?: string;
+  text: string;
+}
+
+export interface TargetCounts {
+  kind: "organization" | "site" | "group";
+  id: string;
+  label: string;
+  selected: number;
+  willRun: number;
+  leftOut: TargetLeftOut[];
+  /** The counts in a sentence: "312 devices: 290 will run it; 8 are …". */
+  summary: string;
+}
+
+/** What a .reg file does, read by the server for a bulk import. */
+export interface RegistryImportSummary {
+  hive: RegistryHive;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  /** Why the keys the file touches are protected, once each. */
+  protected: string[];
+}
+
+/** A selection's counts (none for devices chosen one by one) and, with a .reg file, what the file does. */
+export type TargetPreview = Partial<TargetCounts> & { import?: RegistryImportSummary };
+
+/** The selection a job was made from, kept with it. */
+export interface JobSelection {
+  kind: TargetCounts["kind"];
+  id: string;
+  label: string;
+  counts: TargetCounts;
+}
+
+export interface RegistryBulkRun {
+  jobId: string;
+  runs: { runId: string; deviceId: string }[];
+  devices: number;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+export interface RegistryUndoAllResult {
+  undone: { runId: string; deviceId: string }[];
+  skipped: { runId: string; deviceId: string; reason: string }[];
 }
 
 export interface RegistryBackup {
