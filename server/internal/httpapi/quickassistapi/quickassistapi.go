@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	texttemplate "text/template"
 	"time"
 
 	"github.com/coder/websocket"
@@ -70,6 +71,7 @@ func (a *API) Register(mux *http.ServeMux) {
 
 	mux.Handle("GET /qa/{token}", httpapi.Handle(a.page))
 	mux.Handle("GET /qa/{token}/download", httpapi.Handle(a.download))
+	mux.Handle("GET /qa/{token}/run.sh", httpapi.Handle(a.runScript))
 }
 
 type modeBody struct {
@@ -357,6 +359,7 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
 .note.warn{background:#fdf1df;color:#7c4a03;border-left-color:#b45309}
 .note.test{background:#fde8e8;color:#8b1a1a;border-left-color:#c62828}
 .btns{display:flex;gap:.75rem;flex-wrap:wrap}
+.sums{margin-top:1rem;font-size:.8rem}.sum code{word-break:break-all;font-size:.75rem}
 .btn{display:inline-flex;align-items:center;gap:.5rem;padding:.65rem 1.25rem;border-radius:8px;font-size:.9rem;font-weight:500;text-decoration:none;transition:background .15s,box-shadow .15s}
 .btn-primary{background:#2563eb;color:#fff;border:none}
 .btn-primary:hover{background:#1d4ed8;box-shadow:0 2px 8px rgba(37,99,235,.25)}
@@ -400,6 +403,9 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
     <a class="btn btn-primary" href="{{.Path}}/download?os=windows"><svg viewBox="0 0 24 24"><path d="M3 5.548l7.066-.966v6.825H3V5.548zm0 12.904l7.066.966v-6.825H3v5.859zm7.945 1.086L21 21V12.593H10.945v6.945zM10.945 4.462V11.407H21V3l-10.055 1.462z"/></svg>Windows</a>
     <a class="btn btn-secondary" href="{{.Path}}/download?os=linux"><svg viewBox="0 0 24 24"><path d="M12.504 2c-.404.008-.793.168-1.128.45-.568.48-.9 1.258-1.025 2.088a5.252 5.252 0 00-.047 1.26c-.395.326-.724.726-.977 1.166a5.14 5.14 0 00-.563 1.467c-.125.585-.16 1.173-.085 1.68-.49.422-.855.978-1.09 1.593-.234.613-.34 1.274-.32 1.943a4.44 4.44 0 00.335 1.624c-.386.46-.645 1.03-.778 1.63a4.724 4.724 0 00-.043 1.864c.09.616.3 1.198.615 1.683.316.488.743.878 1.244 1.117a3.1 3.1 0 001.555.287c.516-.024.998-.16 1.43-.38a3.9 3.9 0 001.11-.89c.42.233.886.388 1.367.455.48.067.976.044 1.448-.07.472-.113.912-.316 1.29-.594.267.3.57.564.907.776.337.21.705.37 1.09.47a3.1 3.1 0 001.556.025c.508-.125.964-.386 1.335-.748a3.4 3.4 0 00.838-1.372c.185-.54.253-1.117.198-1.695a4.5 4.5 0 00-.428-1.597 3.8 3.8 0 00.447-.965c.138-.49.17-1.007.096-1.52a3.74 3.74 0 00-.524-1.428 4.22 4.22 0 00-1.055-1.11 5.14 5.14 0 00.03-1.08 4.3 4.3 0 00-.316-1.26 4.1 4.1 0 00-.7-1.1 3.6 3.6 0 00-1.028-.82 5.4 5.4 0 00-.23-1.388 4.14 4.14 0 00-.627-1.195A2.63 2.63 0 0014.14 2.2a2.1 2.1 0 00-.637-.178A2.2 2.2 0 0012.504 2z"/></svg>Linux</a>
   </div>
+  <p class="info">On Linux you can also run <code>curl -fsSL {{.Server}}{{.Path}}/run.sh | sh</code> in a terminal.</p>
+  {{if .Programs}}<div class="sums"><p class="info">To check the download, compare its SHA-256 with the one for your computer. Your file is this program followed by a short ticket, so check only the first bytes as long as the size shown (for example <code>head -c SIZE file | sha256sum</code>).</p>
+  {{range .Programs}}<p class="sum"><span>{{.Label}}</span> <code>{{.SHA256}}</code> <span>({{.Size}} bytes)</span></p>{{end}}</div>{{end}}
 </div>
 {{else}}<div class="card expired">
   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:48px;height:48px;margin:0 auto 1rem;display:block;color:#8a94a6"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M12 7v5l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -413,6 +419,14 @@ type pageData struct {
 	OK                               bool
 	Organization, Name, Server, Path string
 	Test                             bool
+	// Programs are the runners this server can hand out, each with the
+	// SHA-256 of the program the user downloads.
+	Programs []program
+}
+
+type program struct {
+	Label, SHA256 string
+	Size          int64
 }
 
 func secureHeaders(w http.ResponseWriter) {
@@ -436,7 +450,86 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return err
 	}
-	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok})
+	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok, Programs: a.programs()})
+}
+
+// programs lists the runners the server has, with their SHA-256, for the page.
+func (a *API) programs() []program {
+	if a.builds == nil {
+		return nil
+	}
+	var out []program
+	for _, os := range []string{"windows", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			if b, ok := a.builds.For(os, arch); ok && b.SHA256 != "" {
+				out = append(out, program{Label: osLabel[os] + " " + arch, SHA256: b.SHA256, Size: b.Size})
+			}
+		}
+	}
+	return out
+}
+
+var osLabel = map[string]string{"windows": "Windows", "linux": "Linux"}
+
+// runTmpl is the Linux fetcher (ADR-0080, Platforms): it downloads the runner,
+// checks its SHA-256, runs it in the foreground from a private temporary folder
+// and removes it at the end. Nothing is installed.
+var runTmpl = texttemplate.Must(texttemplate.New("run").Parse(`#!/bin/sh
+# EasyRMM Quick Assist for Linux. Nothing is installed; the program runs in this
+# terminal and is deleted when it ends.
+set -eu
+base='{{.Base}}'
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64; want='{{.AMD64.SHA256}}'; size='{{.AMD64.Size}}' ;;
+  aarch64|arm64) arch=arm64; want='{{.ARM64.SHA256}}'; size='{{.ARM64.Size}}' ;;
+  *) echo "This computer type is not supported." >&2; exit 1 ;;
+esac
+if [ -z "$want" ]; then echo "No program is available for this computer." >&2; exit 1; fi
+dir="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/easyrmm-qa.XXXXXX")"
+chmod 700 "$dir"
+trap 'rm -rf "$dir"' EXIT INT TERM
+bin="$dir/easyrmm-quick-assist"
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL -o "$bin" "$base/download?os=linux&arch=$arch"
+else
+  wget -q -O "$bin" "$base/download?os=linux&arch=$arch"
+fi
+# The file is the program followed by a short ticket: check the program part.
+got="$(head -c "$size" "$bin" | sha256sum | cut -d' ' -f1)"
+if [ "$got" != "$want" ]; then echo "The download does not match its SHA-256. Stopping." >&2; exit 1; fi
+chmod 700 "$bin"
+"$bin" quick-assist
+`))
+
+type runData struct {
+	Base         string
+	AMD64, ARM64 program
+}
+
+func (a *API) runScript(w http.ResponseWriter, r *http.Request) error {
+	tok := r.PathValue("token")
+	p, err := a.svc.Resolve(r.Context(), httpapi.ClientIP(r), tok)
+	switch {
+	case errors.Is(err, quickassist.ErrRateLimited):
+		return &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "Too many requests. Try again later."}
+	case errors.Is(err, quickassist.ErrLinkUnavailable):
+		return httpapi.ErrNotFound
+	case err != nil:
+		return err
+	}
+	if a.builds == nil {
+		return httpapi.ErrNotFound
+	}
+	d := runData{Base: strings.TrimRight(p.Server, "/") + "/qa/" + tok}
+	if b, ok := a.builds.For("linux", "amd64"); ok {
+		d.AMD64 = program{SHA256: b.SHA256, Size: b.Size}
+	}
+	if b, ok := a.builds.For("linux", "arm64"); ok {
+		d.ARM64 = program{SHA256: b.SHA256, Size: b.Size}
+	}
+	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	return runTmpl.Execute(w, d)
 }
 
 func (a *API) download(w http.ResponseWriter, r *http.Request) error {
@@ -447,7 +540,14 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	if goos != "windows" && goos != "linux" {
 		return httpapi.BadRequest("Choose windows or linux.")
 	}
-	b, ok := a.builds.For(goos, "amd64")
+	goarch := r.URL.Query().Get("arch")
+	if goarch == "" {
+		goarch = "amd64"
+	}
+	if goarch != "amd64" && goarch != "arm64" {
+		return httpapi.BadRequest("Choose amd64 or arm64.")
+	}
+	b, ok := a.builds.For(goos, goarch)
 	if !ok {
 		return httpapi.ErrNotFound
 	}

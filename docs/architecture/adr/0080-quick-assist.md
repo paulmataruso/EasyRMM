@@ -2,7 +2,8 @@
 
 * Status: Accepted (2026-11-26, after an independent review). Implemented:
   one-time and permanent links, the Quick Assist section, session limits and
-  keeping a device. A faster start and end, and a second engine, are still to
+  keeping a device. The link page shows each runner's SHA-256 and serves a
+  Linux `run.sh` fetcher that checks it (2026-12-03). A faster start and end, and a second engine, are still to
   do (see ROADMAP).
 * Asked for by the owner on 2026-11-26 (binding): "one time quick assist
   agent package, we can generate a link to send to a user, or we can
