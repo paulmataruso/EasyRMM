@@ -31,6 +31,30 @@ if ($WhatIfPreference) {
     $WhatIfPreference = $true
 }
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 90 -Text 'Windows'' management service (WMI) did not answer within 90 seconds, so nothing was ended. Look at the computer: WMI may have stopped responding.'
+
 function Write-Table {
     # The first column is a number, which PowerShell aligns to the right: only empty lines are dropped, so that the
     # spaces before the first heading stay and the headings stand over their columns.
@@ -167,7 +191,7 @@ function Get-Refusal {
     $runs = @(Get-ServicesOf -ProcessId $number)
     foreach ($service in $runs) {
         if ($agentServices -contains $service.Name) {
-            return ('the agent guard: it runs the service {0}, which is part of the EasyRMM agent (use the Repair button on the device''s page in the console)' -f $service.Name)
+            return ('the agent guard: it runs the service {0}, part of the EasyRMM agent' -f $service.Name)
         }
         if ($protectionServices -contains $service.Name) {
             return ('the service guard: it runs the service {0}, which is part of the computer''s protection' -f $service.Name)
@@ -184,7 +208,7 @@ function Get-Refusal {
     $path = [string]$Process.ExecutablePath
     foreach ($folder in $agentFolders) {
         if ($path -and $path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase)) {
-            return 'the agent guard: it is one of the EasyRMM agent''s own programs (use the Repair button on the device''s page in the console)'
+            return 'the agent guard: it is one of the EasyRMM agent''s own programs'
         }
     }
     ''
@@ -216,13 +240,15 @@ Write-Output ''
 
 if ($allowed.Count -eq 0) {
     $why = ($rows | ForEach-Object { $_.'Left alone because of' } | Sort-Object -Unique) -join '; '
-    Write-Output ('Result: refused by {0}. Nothing was ended.' -f $why)
+    $hint = if ($why -like '*agent guard*') { ' To restart the agent, use the Repair button on the device''s page in the console.' } else { '' }
+    Write-Output ('Result: refused by {0}. Nothing was ended.{1}' -f $why, $hint)
     exit 1
 }
 
 $ids = ($allowed | ForEach-Object { $_.ProcessId }) -join ', '
 $count = if ($allowed.Count -eq 1) { '1 process' } else { '{0} processes' -f $allowed.Count }
 $left = if ($refused.Count -gt 0) { ' {0} left alone: the table says why.' -f $refused.Count } else { '' }
+[void]$script:Answered.Set()
 if (-not $PSCmdlet.ShouldProcess(('{0} {1} (process ID {2})' -f $count, $asked, $ids), 'end')) {
     Write-Output ('Result: nothing was changed (dry run). {0} {1} would be ended (process ID {2}).{3}' -f $count, $asked, $ids, $left)
     exit 0

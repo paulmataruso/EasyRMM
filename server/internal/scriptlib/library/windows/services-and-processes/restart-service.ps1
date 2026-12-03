@@ -27,6 +27,30 @@ if ($WhatIfPreference) {
     $WhatIfPreference = $true
 }
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 90 -Text 'Windows'' management service (WMI) did not answer within 90 seconds, so nothing was restarted. Look at the computer: WMI may have stopped responding.'
+
 # The EasyRMM agent's own services: the agent, its remote access and its patching engine. This script is run by
 # the agent, so restarting one of them from inside would end the script half-way.
 $agentServices = @('EasyRMMAgent', 'EasyRMMMeshAgent', 'EasyPatchAgent')
@@ -161,6 +185,7 @@ foreach ($one in @($running) + @($service)) {
     }
 }
 
+[void]$script:Answered.Set()
 $word = if ($running.Count -eq 1) { 'dependent' } else { 'dependents' }
 $with = if ($running.Count -gt 0) { ' along with its {0} ({1})' -f $word, (($running | ForEach-Object { $_.Name }) -join ', ') } else { '' }
 $verb = if ($state -eq 'Stopped') { 'start' } else { 'restart' }

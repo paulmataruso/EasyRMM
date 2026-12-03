@@ -18,6 +18,30 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 100 -Text 'the Task Scheduler did not answer within 100 seconds, so it is not known whether the task was started. Look at the computer: the Task Scheduler may have stopped responding.'
+
 # How long the script watches the task after starting it. A task that takes longer runs on by itself.
 $watchSeconds = 20
 

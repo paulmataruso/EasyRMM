@@ -16,6 +16,30 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 100 -Text 'Windows'' management service (WMI) did not answer within 100 seconds, so the processes could not be listed. Look at the computer: WMI may have stopped responding.'
+
 function Write-Table {
     # The first column is a number, which PowerShell aligns to the right: only empty lines are dropped, so that the
     # spaces before the first heading stay and the headings stand over their columns.

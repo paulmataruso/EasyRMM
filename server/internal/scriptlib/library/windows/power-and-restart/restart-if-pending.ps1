@@ -30,6 +30,30 @@ if ($WhatIfPreference) {
     $WhatIfPreference = $true
 }
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 60 -Text 'Windows'' management service (WMI) did not answer within 60 seconds, so nothing was done. The computer was not restarted. Look at the computer: WMI may have stopped responding.'
+
 function Invoke-Native {
     param([string]$File, [string[]]$Arguments)
     $previous = $ErrorActionPreference
@@ -116,6 +140,7 @@ if ($reasons.Count -eq 0) {
 }
 
 $signedIn = @(Get-SignedIn)
+[void]$script:Answered.Set()
 Write-Output ('Signed in: {0}' -f $(if ($signedIn.Count -gt 0) { $signedIn -join ', ' } else { 'nobody' }))
 $at = (Get-Date).AddSeconds($DelaySeconds)
 Write-Output ('Delay:     {0} seconds, which is until {1} by this computer''s clock' -f $DelaySeconds, $at.ToString('yyyy-MM-dd HH:mm:ss'))

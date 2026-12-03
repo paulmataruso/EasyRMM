@@ -25,6 +25,30 @@ if ($WhatIfPreference) {
     $WhatIfPreference = $true
 }
 
+function Start-GiveUp {
+    # A question to Windows' management service (WMI) or to the Task Scheduler has no time limit of its own, and
+    # either can stop answering. A second thread waits for the script to be done asking, and ends the run with a
+    # Result line when that takes too long. $script:Answered.Set() calls it off.
+    param([int]$Seconds, [string]$Text)
+    $script:Answered = New-Object -TypeName System.Threading.ManualResetEvent -ArgumentList $false
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript({
+            param($answered, $limit, $line)
+            if (-not $answered.WaitOne(1000 * $limit)) {
+                [Console]::Out.WriteLine($line)
+                [Console]::Out.Flush()
+                [Environment]::Exit(1)
+            }
+        }).AddArgument($script:Answered).AddArgument($Seconds).AddArgument($Text)
+    [void]$watch.BeginInvoke()
+    # Windows PowerShell does not end while that thread waits, once a CIM cmdlet has been used: it is called off
+    # as the host exits. A dry run must not stop this registration, so the preference is off for it.
+    $WhatIfPreference = $false
+    Set-Variable -Name EasyRMMAnswered -Value $script:Answered -Scope Global
+    [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { [void](Get-Variable -Name EasyRMMAnswered -Scope Global -ValueOnly).Set() })
+}
+Start-GiveUp -Seconds 90 -Text 'Windows'' management service (WMI) did not answer within 90 seconds, so nothing was started. Look at the computer: WMI may have stopped responding.'
+
 # The EasyRMM agent's own services: the agent, its remote access and its patching engine. The agent looks after
 # them itself, and a script that the agent runs must not get in its way.
 $agentServices = @('EasyRMMAgent', 'EasyRMMMeshAgent', 'EasyPatchAgent')
@@ -92,8 +116,10 @@ if ($config.StartMode -eq 'Disabled') {
 
 $paused = "$($service.Status)" -eq 'Paused'
 $verb = if ($paused) { 'resume' } else { 'start' }
+$done = if ($paused) { 'resumed' } else { 'started' }
+[void]$script:Answered.Set()
 if (-not $PSCmdlet.ShouldProcess($label, $verb)) {
-    Write-Output ('Result: nothing was changed (dry run). {0} would be {1}ed.' -f $service.Name, $verb)
+    Write-Output ('Result: nothing was changed (dry run). {0} would be {1}.' -f $service.Name, $done)
     exit 0
 }
 
@@ -115,7 +141,7 @@ do {
 $config = Get-CimInstance -ClassName Win32_Service -Filter $filter
 Write-Output ('State now:    {0}' -f $config.State)
 if ($state -eq 'Running') {
-    Write-Output ('Result: {0} was {1}ed and is running (process ID {2}).' -f $service.Name, $verb, $config.ProcessId)
+    Write-Output ('Result: {0} was {1} and is running (process ID {2}).' -f $service.Name, $done, $config.ProcessId)
     exit 0
 }
 if ($state -eq 'Stopped') {
