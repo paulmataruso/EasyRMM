@@ -508,7 +508,9 @@ func TestLinuxInstallsAndRemovesAuditdLast(t *testing.T) {
 	f := newFake()
 	f.pkgInstall = true
 	l, root := newLinux(t, f)
-	l.Look = func(n string) bool { return n == "apt-get" || n == "dpkg" || n == "dpkg-query" || (n == "auditctl" && installed(f)) }
+	l.Look = func(n string) bool {
+		return n == "apt-get" || n == "dpkg" || n == "dpkg-query" || (n == "auditctl" && installed(f))
+	}
 	l.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		if name == "env" && strings.Contains(strings.Join(args, " "), "install") {
 			f.reg["pkg|"] = "1"
