@@ -31,6 +31,7 @@ const RULE: NotificationRule = {
   reminderHours: 4,
   ignoreWindows: false,
   groupOutages: true,
+  singleAlerts: false,
   channelIds: ["c1"],
   matchesNothing: false,
   createdAt: "2026-11-26T10:00:00Z",
@@ -121,6 +122,7 @@ describe("an organization's rules and windows", () => {
     await user.type(within(dialog).getByLabelText(/Wait before telling/), "10");
     await user.click(await within(dialog).findByRole("checkbox", { name: /Service desk/ }));
     await user.click(within(dialog).getByRole("checkbox", { name: /MSP hook/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /Send each alert to Slack and Teams on its own/ }));
     await user.click(within(dialog).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(api.callsTo("POST /notifications/rules")).toHaveLength(1));
     expect(api.call("POST /notifications/rules").body).toMatchObject({
@@ -131,6 +133,7 @@ describe("an organization's rules and windows", () => {
       conditions: { mode: "list", values: ["offline"] },
       waitMinutes: 10,
       onResolve: true,
+      singleAlerts: true,
       channelIds: ["c1", "c3"],
     });
   });

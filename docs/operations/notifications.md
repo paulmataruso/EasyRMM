@@ -29,7 +29,9 @@ have room (see [Mail](mail.md)).
 
 Add one under **Add channel**, choosing Slack or Microsoft Teams, and paste
 its web address. They are read by people, so they get what email gets: one
-message that gathers the alerts, not one message an alert. Whatever an email
+message that gathers the alerts, not one message an alert, unless a rule
+asks otherwise: tick **Send each alert to Slack and Teams on its own** in the
+rule and each alert (opening, resolving, reminder) goes as its own message. Whatever an email
 says, a Slack or Teams channel says in the same words, with a button to open
 the alerts. A channel can be renamed, turned off, deleted and tested like any
 other, and **Edit** replaces its address.

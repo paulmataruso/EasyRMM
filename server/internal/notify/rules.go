@@ -76,7 +76,10 @@ type Rule struct {
 	ReminderHours  int         `json:"reminderHours"`
 	IgnoreWindows  bool        `json:"ignoreWindows"`
 	GroupOutages   bool        `json:"groupOutages"`
-	ChannelIDs     []uuid.UUID `json:"channelIds"`
+	// SingleAlerts sends each alert to a Slack or Teams channel on its own,
+	// not in a digest.
+	SingleAlerts bool        `json:"singleAlerts"`
+	ChannelIDs   []uuid.UUID `json:"channelIds"`
 	// MatchesNothing is set when a list was emptied by deletions: the rule
 	// stays in list mode and matches nothing.
 	MatchesNothing bool      `json:"matchesNothing"`
@@ -266,13 +269,13 @@ func (s *Service) cleanRule(in Rule, owner uuid.UUID) (Rule, error) {
 
 // ruleCols reads a rule's row.
 const ruleCols = `r.id, r.organization_id, r.source, r.name, r.enabled, r.orgs_mode, r.sites_mode, r.groups_mode, r.device_kinds, r.severities,
-	r.conditions, r.checks, r.wait_minutes, r.on_resolve, r.on_acknowledge, r.reminder_hours, r.ignore_windows, r.group_outages, r.created_at, r.updated_at`
+	r.conditions, r.checks, r.wait_minutes, r.on_resolve, r.on_acknowledge, r.reminder_hours, r.ignore_windows, r.group_outages, r.single_alerts, r.created_at, r.updated_at`
 
 func scanRule(row pgx.Row) (Rule, error) {
 	var r Rule
 	var dk, sev, cond, chk []string
 	if err := row.Scan(&r.ID, &r.OrganizationID, &r.Source, &r.Name, &r.Enabled, &r.Organizations.Mode, &r.Sites.Mode, &r.Groups.Mode, &dk, &sev, &cond, &chk,
-		&r.WaitMinutes, &r.OnResolve, &r.OnAcknowledge, &r.ReminderHours, &r.IgnoreWindows, &r.GroupOutages, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.WaitMinutes, &r.OnResolve, &r.OnAcknowledge, &r.ReminderHours, &r.IgnoreWindows, &r.GroupOutages, &r.SingleAlerts, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return r, err
 	}
 	r.Platform = r.OrganizationID == nil
@@ -467,19 +470,19 @@ func ruleDetails(r Rule) map[string]any {
 func writeRule(ctx context.Context, tx pgx.Tx, id uuid.UUID, owner uuid.UUID, in Rule, create bool, by *uuid.UUID) error {
 	if create {
 		if _, err := tx.Exec(ctx, `INSERT INTO notification_rules (id, organization_id, owner, source, name, enabled, orgs_mode, sites_mode, groups_mode, device_kinds,
-				severities, conditions, checks, wait_minutes, on_resolve, on_acknowledge, reminder_hours, ignore_windows, group_outages, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+				severities, conditions, checks, wait_minutes, on_resolve, on_acknowledge, reminder_hours, ignore_windows, group_outages, single_alerts, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			id, orgPtr(owner), owner, in.Source, in.Name, in.Enabled, in.Organizations.Mode, in.Sites.Mode, in.Groups.Mode, arrayOf(in.DeviceKinds),
 			arrayOf(in.Severities), arrayOf(in.Conditions), arrayOf(in.Checks), in.WaitMinutes, in.OnResolve, in.OnAcknowledge, in.ReminderHours,
-			in.IgnoreWindows, in.GroupOutages, by); err != nil {
+			in.IgnoreWindows, in.GroupOutages, in.SingleAlerts, by); err != nil {
 			return err
 		}
 	} else if _, err := tx.Exec(ctx, `UPDATE notification_rules SET source = $2, name = $3, enabled = $4, orgs_mode = $5, sites_mode = $6, groups_mode = $7,
 			device_kinds = $8, severities = $9, conditions = $10, checks = $11, wait_minutes = $12, on_resolve = $13, on_acknowledge = $14,
-			reminder_hours = $15, ignore_windows = $16, group_outages = $17 WHERE id = $1`,
+			reminder_hours = $15, ignore_windows = $16, group_outages = $17, single_alerts = $18 WHERE id = $1`,
 		id, in.Source, in.Name, in.Enabled, in.Organizations.Mode, in.Sites.Mode, in.Groups.Mode, arrayOf(in.DeviceKinds),
 		arrayOf(in.Severities), arrayOf(in.Conditions), arrayOf(in.Checks), in.WaitMinutes, in.OnResolve, in.OnAcknowledge, in.ReminderHours,
-		in.IgnoreWindows, in.GroupOutages); err != nil {
+		in.IgnoreWindows, in.GroupOutages, in.SingleAlerts); err != nil {
 		return err
 	}
 	return writeLists(ctx, tx, id, owner, in)

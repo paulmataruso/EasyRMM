@@ -5041,6 +5041,7 @@ export interface NotificationRule {
   reminderHours: number;
   ignoreWindows: boolean;
   groupOutages: boolean;
+  singleAlerts: boolean;
   channelIds: string[];
   /** A list emptied by deletions: the rule stays in list mode and matches nothing. */
   matchesNothing: boolean;

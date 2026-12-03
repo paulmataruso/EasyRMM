@@ -14,7 +14,8 @@ import (
 
 // Queueing (ADR-0053, "The sender"): only the planner's transaction queues
 // deliveries, under the channel's advisory lock. A channel read by people
-// has at most one unsent digest, which what is queued merges into; a generic
+// has at most one unsent digest, which what is queued merges into, unless a
+// rule asks for single alerts on a Slack or Teams channel; a generic
 // webhook's deliveries are events, which do not merge.
 
 // MaxPending is how many unsent deliveries an organization may have; past
@@ -52,7 +53,7 @@ func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, ch chInfo, charged, ab
 		return err
 	}
 	var err error
-	if ch.kind == KindWebhook {
+	if ch.kind == KindWebhook || (ch.single && (ch.kind == KindSlack || ch.kind == KindTeams)) {
 		err = s.enqueueEvent(ctx, tx, ch, charged, about, subjects, ev)
 	} else {
 		err = s.enqueueDigest(ctx, tx, ch, charged, about, subjects, ev)
