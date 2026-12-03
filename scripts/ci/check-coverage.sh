@@ -180,7 +180,7 @@ floors=(
   # The endpoint agent. Its end-to-end run in a container is not
   # instrumented; these floors come from its unit tests.
   "agent/channel                           90"
-  "agent/client                            88"
+  "agent/client                            90"
   "agent/runner                            90"
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
