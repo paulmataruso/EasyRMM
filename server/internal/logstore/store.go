@@ -61,6 +61,9 @@ type Store struct {
 	log   *slog.Logger
 	now   func() time.Time
 	ready atomic.Bool
+	// policies says where an organization's retention, mode and quotas are
+	// set; nil is the defaults.
+	policies PolicySource
 }
 
 // New wraps a pool opened on the log store as easyrmm_logs_app (or a
@@ -187,6 +190,8 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		}
 	}
 	var ack agentproto.CollectedAck
+	pol := s.policyFor(ctx, d.Organization)
+	class := pol.Class()
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		ack = agentproto.CollectedAck{}
 		var acked int64
@@ -202,6 +207,13 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			WHERE device_id = $1 AND received_at > now() - interval '24 hours'`, d.ID).Scan(&used); err != nil {
 			return err
 		}
+		var orgUsed int64
+		if pol.OrganizationDailyBytes > 0 {
+			if err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(compressed_data)), 0) FROM log_blocks
+				WHERE organization_id = $1 AND received_at > now() - interval '24 hours'`, d.Organization).Scan(&orgUsed); err != nil {
+				return err
+			}
+		}
 		now := s.now()
 		stored, refused := 0, 0
 		high := acked
@@ -216,8 +228,13 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 				refused++
 				continue
 			}
-			if used+int64(len(blk.Data)) > DailyBytes {
+			if used+int64(len(blk.Data)) > pol.DeviceDailyBytes {
 				s.log.Warn("a device passed its daily limit of collected logs", "device_id", d.ID)
+				refused++
+				continue
+			}
+			if pol.OrganizationDailyBytes > 0 && orgUsed+int64(len(blk.Data)) > pol.OrganizationDailyBytes {
+				s.log.Warn("an organization passed its daily limit of collected logs", "organization_id", d.Organization)
 				refused++
 				continue
 			}
@@ -228,11 +245,11 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			if _, err := tx.Exec(ctx, `INSERT INTO log_blocks (device_id, organization_id, site_id, seq, source, retention_class,
 					start_time, end_time, event_count, raw_bytes, codec, compressed_data, facts)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-				d.ID, d.Organization, d.Site, blk.Seq, sealed.Source, sealed.Class,
+				d.ID, d.Organization, d.Site, blk.Seq, sealed.Source, class,
 				sealed.Start, sealed.End, sealed.Count, sealed.Raw, sealed.Codec, blk.Data, factsJSON); err != nil {
 				return err
 			}
-			for _, h := range sealed.Facts.Hourly {
+			for _, h := range facts(sealed, pol) {
 				if _, err := tx.Exec(ctx, `INSERT INTO log_hourly_facts (device_id, organization_id, site_id, hour, source, level, events, bytes)
 					VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 					ON CONFLICT (device_id, hour, source, level) DO UPDATE
@@ -242,6 +259,7 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 				}
 			}
 			used += int64(len(blk.Data))
+			orgUsed += int64(len(blk.Data))
 			stored++
 		}
 		if high > acked {

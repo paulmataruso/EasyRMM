@@ -79,6 +79,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/keystoreapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxfwapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/logsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
@@ -107,6 +108,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 	"github.com/paulmataruso/easyrmm/server/internal/linuxfw"
+	"github.com/paulmataruso/easyrmm/server/internal/logsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
 	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
@@ -268,6 +270,8 @@ type Deps struct {
 	Keystore *keystore.Service
 	// AgentSettings holds what operators set for agents (ADR-0058).
 	AgentSettings *agentsettings.Service
+	// LogSettings are the server's log settings: retention, mode, quotas.
+	LogSettings *logsettings.Service
 	// TLSTrust asks agents to verify the certificate chains the edge serves
 	// and keeps their answers (ADR-0055, slice 5b1).
 	TLSTrust *tlstrust.Service
@@ -580,6 +584,15 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// start, its schema is migrated in the background, and a store that is
 	// missing or broken only means no collected logs (ADR-0060).
 	d.LogStore = openLogStore(ctx, cfg, log)
+	// Retention, mode and quotas come from the main database's log settings;
+	// device logs are forwarded to the syslog destinations that carry them
+	// (ADR-0060).
+	d.LogSettings = logsettings.New(db, auditLog)
+	if d.LogStore != nil {
+		d.LogStore.SetPolicies(d.LogSettings)
+	}
+	d.AuditFwd.SetLogs(d.LogStore)
+	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})
 	d.APIKeys = apikeys.New(db, auditLog, authSvc)
 	sessions.SetAPIKeys(apikeys.NewResolver(d.APIKeys))
 	return d, nil
@@ -893,6 +906,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	softwareapi.New(d.Software).Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
+	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
