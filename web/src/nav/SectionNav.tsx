@@ -30,6 +30,7 @@ import {
   MonitorSmartphone,
   Rocket,
   Send,
+  Play,
   Plus,
   ScreenShare,
   ScrollText,
@@ -56,9 +57,10 @@ import { DeleteGroupDialog, DeviceGroupDialog } from "../pages/organizations/Gro
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { MoveDialog } from "./MoveDialog";
+import { RunScriptDialog } from "../pages/scripts/RunScriptDialog";
 import { useRunScript } from "./runScript";
 import { BulkChangeDialog } from "../pages/devices/registry/BulkChangeDialog";
-import type { JobTarget } from "../pages/devices/registry/runQuery";
+import type { JobTarget } from "../components/JobTargets";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { scrollbarWidth, textMeasure, treeWidth, type RowSpec } from "./width";
@@ -250,6 +252,9 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   // One registry change on every device of an organization, site or group (ADR-0067, Bulk changes).
   const canRegistry = can("registry.edit");
   const [bulk, setBulk] = useState<JobTarget | null>(null);
+  // One script on every device of an organization, site or group (ADR-0064, Targets).
+  const canRunScripts = can("script.run");
+  const [runOn, setRunOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
   const [groupForm, setGroupForm] = useState<{ siteId: string; group?: DeviceGroup } | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<{ group: DeviceGroup; siteName: string } | null>(null);
   const mover = useMoveDevices((r, req) => {
@@ -556,10 +561,12 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         { key: "delete", label: "Delete", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", onSelect: () => setGroupToDelete({ group, siteName }) },
       );
     }
-    if (!d && canRegistry) {
+    if (!d && (canRegistry || canRunScripts)) {
       const kind = node.kind === "org" ? "organization" : node.kind;
       const label = `${node.kind === "org" ? "Organization" : node.kind === "site" ? "Site" : "Group"} ${node.name}`;
-      items.push({ key: "registry", label: "Change registry…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk({ kind: kind as "organization" | "site" | "group", id: node.id, label }) });
+      const target = { kind: kind as "organization" | "site" | "group", id: node.id, label };
+      if (canRunScripts) items.push({ key: "run-on", label: "Run script…", icon: <Play className="size-4" aria-hidden />, onSelect: () => setRunOn(target) });
+      if (canRegistry) items.push({ key: "registry", label: "Change registry…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk(target) });
     }
     return items;
   }
@@ -953,6 +960,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         />
       )}
       {runScript.dialog}
+      {runOn && <RunScriptDialog open onClose={() => setRunOn(null)} target={runOn} />}
       {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={[bulk]} />}
       <MoveDialog devices={picker?.devices ?? []} open={picker !== null} organizationId={picker?.organizationId} onClose={() => setPicker(null)} />
       <ConfirmDialog

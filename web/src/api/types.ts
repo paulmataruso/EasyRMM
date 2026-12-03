@@ -1703,6 +1703,9 @@ export interface JobInput {
   timeoutSeconds: number;
   /** 0 is the server's default (24 hours). */
   waitHours: number;
+  /** An organization, a site or a device group in place of deviceIds; confirmCount is the number that will run it. */
+  selection?: { kind: "organization" | "site" | "group"; id: string };
+  confirmCount?: number;
 }
 
 // --- Inventory and telemetry (ADR-0018) ----------------------------------------------------
@@ -5394,7 +5397,18 @@ export interface RegistryImportSummary {
 }
 
 /** A selection's counts (none for devices chosen one by one) and, with a .reg file, what the file does. */
-export type TargetPreview = Partial<TargetCounts> & { import?: RegistryImportSummary };
+export type TargetPreview = Partial<TargetCounts> & { import?: RegistryImportSummary; devices?: TargetDevice[] };
+
+/** One device of a selection and what the job does with it. */
+export interface TargetDevice {
+  id: string;
+  name: string;
+  site: string;
+  willRun: boolean;
+  reason?: string;
+  /** Why it is left out, in words that follow its name ("has no agent"). */
+  why?: string;
+}
 
 /** The selection a job was made from, kept with it. */
 export interface JobSelection {

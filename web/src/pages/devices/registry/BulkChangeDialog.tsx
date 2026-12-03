@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../../../api/client";
-import type { RegistryBulkRun, RegistryChangeItem, RegistryHive, RegistryView, TargetPreview } from "../../../api/types";
+import type { RegistryBulkRun, RegistryChangeItem, RegistryHive, RegistryView } from "../../../api/types";
 import { Dialog } from "../../../components/Dialog";
-import { Alert, Button, InlineError, SelectField, Spinner, TextField } from "../../../components/ui";
+import { TargetPicker, TypedCount, useTargetPreview, type JobTarget } from "../../../components/JobTargets";
+import { Alert, Button, InlineError, SelectField, TextField } from "../../../components/ui";
 import { plural } from "../../../lib/format";
 import { ValueInputs } from "./EditDialog";
 import { EDITABLE_TYPES, EMPTY_FORM, valueOfForm, type ValueForm } from "./registryEdit";
 import { HIVE_NAMES } from "./registryText";
-import { previewTargets, startBulkChange, type JobTarget } from "./runQuery";
+import { startBulkChange } from "./runQuery";
 import { UndoAllDialog } from "./UndoAllDialog";
 
 type Op = "set_value" | "delete_value" | "create_key" | "delete_key" | "import";
@@ -40,8 +41,6 @@ export function parseKey(text: string, hive: RegistryHive): { hive: RegistryHive
   return { hive, path: parts };
 }
 
-const targetText = (t: JobTarget) => (t.kind === "devices" ? plural(t.devices.length, "chosen device") : t.label);
-
 /**
  * One registry change on many devices (ADR-0067, Bulk changes; ADR-0064, Targets). The targets are devices chosen one by
  * one, or an organization, a site or a device group: those show what they resolve to before anything runs, with the
@@ -63,32 +62,13 @@ export function BulkChangeDialog({ open, onClose, targets, initial }: { open: bo
   const [error, setError] = useState<unknown>(null);
   const [started, setStarted] = useState<RegistryBulkRun | null>(null);
   const [undoing, setUndoing] = useState(false);
-  const [counts, setCounts] = useState<{ for: string; counts: TargetPreview | null; error: unknown } | null>(null);
-  // A .reg file for an import, read as base64; the server says what it does.
   const [file, setFile] = useState<{ name: string; b64: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
 
-  const selection = target.kind === "devices" ? null : { kind: target.kind, id: target.id };
   const importing = op === "import" && file !== null;
-  const selKey = `${selection ? `${selection.kind}:${selection.id}` : "devices"}:${reload}:${importing ? file.b64.length : 0}`;
   // What the selection resolves to now, and what the file does. A device chosen one by one counts as itself.
-  useEffect(() => {
-    if (!open || (!selection && !importing)) return;
-    let live = true;
-    previewTargets(selection, importing ? file.b64 : undefined).then(
-      (c) => live && setCounts({ for: selKey, counts: c, error: null }),
-      (e: unknown) => live && setCounts({ for: selKey, counts: null, error: e }),
-    );
-    return () => {
-      live = false;
-    };
-    // The selection is read from its key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, selKey]);
-  const current = counts?.for === selKey ? counts : null;
-  const reading = (selection !== null || importing) && current === null;
-  const willRun = target.kind === "devices" ? target.devices.length : (current?.counts?.willRun ?? 0);
+  const state = useTargetPreview(open, target, { purpose: "registry", ...(importing ? { file: file.b64 } : {}) });
+  const { current, reading, willRun } = state;
   const summary = importing ? current?.counts?.import : undefined;
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
@@ -137,7 +117,7 @@ export function BulkChangeDialog({ open, onClose, targets, initial }: { open: bo
       // The selection changed meanwhile: show the new counts and ask again.
       if (e2 instanceof ApiError && e2.code === "selection_changed") {
         setTyped("");
-        setReload((n) => n + 1);
+        state.reload();
       }
     } finally {
       setBusy(false);
@@ -187,34 +167,15 @@ export function BulkChangeDialog({ open, onClose, targets, initial }: { open: bo
           </div>
         ) : (
           <form id="registry-bulk-form" className="flex flex-col gap-3" onSubmit={(e) => void submit(e)}>
-            {targets.length > 1 ? (
-              <SelectField
-                label="Devices"
-                value={String(which)}
-                onChange={(e) => {
-                  setWhich(Number(e.target.value));
-                  setTyped("");
-                }}
-              >
-                {targets.map((t, i) => (
-                  <option key={i} value={i}>
-                    {targetText(t)}
-                  </option>
-                ))}
-              </SelectField>
-            ) : (
-              <p className="text-sm">
-                <span className="text-muted">Devices </span>
-                <strong>{targetText(target)}</strong>
-              </p>
-            )}
-            {reading && <Spinner label="Counting the devices…" />}
-            {current?.error != null && <InlineError error={current.error} />}
-            {current?.counts?.summary !== undefined && (
-              <Alert tone={(current.counts.willRun ?? 0) > 0 ? "info" : "warn"} title={`${plural(current.counts.selected ?? 0, "device")} in ${current.counts.label ?? "the selection"}`}>
-                {current.counts.summary}
-              </Alert>
-            )}
+            <TargetPicker
+              targets={targets}
+              which={which}
+              onWhich={(i) => {
+                setWhich(i);
+                setTyped("");
+              }}
+              state={state}
+            />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <SelectField label="What to do" value={op} onChange={(e) => setOp(e.target.value as Op)}>
                 {OPS.map((o) => (
@@ -281,7 +242,7 @@ export function BulkChangeDialog({ open, onClose, targets, initial }: { open: bo
               This changes {plural(willRun, "device")} at once, and asks for your second factor. A protected key is changed too if you name one. A masked value (a password or key) is set on one device at a
               time.
             </Alert>
-            <TextField label={`Type ${willRun}, the number of devices, to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" autoComplete="off" disabled={reading || willRun === 0} />
+            <TypedCount willRun={willRun} value={typed} onChange={setTyped} disabled={reading} />
             <InlineError error={error} />
           </form>
         )}

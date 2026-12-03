@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import type { Permission, TargetCounts } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, unreportedRoutes } from "../../test/fakeApi";
-import { device, history, inventory, job, metrics, org, site } from "../../test/fixtures";
+import { device, history, inventory, job, metrics, org, script, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 
 // ADR-0067's bulk change on ADR-0064's targets, in the console: the dialog from the registry editor, from the devices
@@ -122,6 +122,29 @@ describe("the bulk change dialog", () => {
     expect(server.callsTo("POST /job-targets/preview")).toHaveLength(2);
   });
 
+  it("lists each device: the left-out ones with why, then those that will run it", async () => {
+    const user = userEvent.setup();
+    installFakeApi(
+      routes(EDITOR, {
+        "POST /job-targets/preview": ok({
+          ...COUNTS,
+          devices: [
+            { id: "d1", name: "PC-12", site: "Head office", willRun: true },
+            { id: "d3", name: "PC-14", site: "Head office", willRun: false, reason: "no_agent", why: "has no agent" },
+            { id: "d2", name: "PC-13", site: "Head office", willRun: true },
+          ],
+        }),
+      }),
+    );
+    renderApp("/devices/d1?tab=registry");
+    await user.click(await screen.findByRole("button", { name: "Change on many devices…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the registry on many devices" });
+    await within(dialog).findByText(COUNTS.summary);
+    await user.click(within(dialog).getByText(/Devices one by one \(2 will run it, 1 left out\)/));
+    const rows = within(within(dialog).getByRole("list", { name: "Devices in the selection" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["PC-14Head officeLeft out: has no agent", "PC-12Head officeWill run it", "PC-13Head officeWill run it", "2 more devices not listed. The counts above include them."]);
+  });
+
   it("is not offered without registry.edit", async () => {
     installFakeApi(routes(VIEWER));
     renderApp("/devices/d1?tab=registry");
@@ -223,6 +246,71 @@ describe("the tree's menu", () => {
     const dialog = await screen.findByRole("dialog", { name: "Change the registry on many devices" });
     await within(dialog).findByText(COUNTS.summary);
     expect(server.call("POST /job-targets/preview").body).toEqual({ selection: { kind: "site", id: "s1" }, purpose: "registry" });
+  });
+});
+
+describe("the tree's Run script on a site", () => {
+  it("picks a script, shows the counts and the devices, and runs it with the selection and the number typed", async () => {
+    const user = userEvent.setup();
+    const scripts = ok({ items: [script("sc1", "Disk report")] });
+    const server = installFakeApi({
+      ...routes(sessionView({ isSuperAdmin: false, permissions: [...VIEW, "script.run"] }), {
+        "GET /scripts": scripts,
+        "GET /scripts/:id": ok(script("sc1", "Disk report")),
+        "POST /job-targets/preview": ok({ ...COUNTS, devices: [{ id: "d1", name: "PC-12", site: "Head office", willRun: true }] }),
+        "POST /jobs": ok(job("j9", "Disk report")),
+      }),
+      "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
+      "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
+      "GET /device-tree": ok({ groups: [], counts: [{ siteId: "s1", groupId: null, total: 1, online: 1 }] }),
+      "GET /devices": ok({ items: [PC] }),
+      "GET /jobs": ok({ items: [] }),
+      "GET /audit": ok({ items: [] }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices");
+    const tree = await screen.findByRole("tree");
+    const row = await within(tree).findByRole("treeitem", { name: /^Head office/ });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    const menu = await screen.findByRole("menu", { name: "Actions for Head office" });
+    // Without registry.edit the registry entry is not there; the script one is.
+    expect(within(menu).queryByRole("menuitem", { name: "Change registry…" })).toBeNull();
+    await user.click(within(menu).getByRole("menuitem", { name: "Run script…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run a script" });
+    await user.selectOptions(await within(dialog).findByLabelText(/^Script/), "sc1");
+    await within(dialog).findByText(COUNTS.summary);
+    expect(server.call("POST /job-targets/preview").body).toEqual({ selection: { kind: "site", id: "s1" }, purpose: "script", scriptId: "sc1" });
+    expect(within(dialog).getByText("Devices one by one", { exact: false })).toBeInTheDocument();
+
+    // The number typed must be the number that will run it.
+    await user.type(within(dialog).getByLabelText(/Type 3, the number of devices/), "5");
+    await user.click(within(dialog).getByRole("button", { name: "Run on 3 devices" }));
+    expect(await within(dialog).findByText("Type 3, the number of devices that will run it.")).toBeInTheDocument();
+    expect(server.callsTo("POST /jobs")).toHaveLength(0);
+    await user.clear(within(dialog).getByLabelText(/Type 3, the number of devices/));
+    await user.type(within(dialog).getByLabelText(/Type 3, the number of devices/), "3");
+    await user.click(within(dialog).getByRole("button", { name: "Run on 3 devices" }));
+    await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(1));
+    expect(server.call("POST /jobs").body).toMatchObject({ scriptId: "sc1", deviceIds: [], selection: { kind: "site", id: "s1" }, confirmCount: 3 });
+  });
+
+  it("is not offered without script.run", async () => {
+    installFakeApi({
+      ...routes(VIEWER),
+      "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
+      "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
+      "GET /device-tree": ok({ groups: [], counts: [{ siteId: "s1", groupId: null, total: 1, online: 1 }] }),
+      "GET /devices": ok({ items: [PC] }),
+      "GET /jobs": ok({ items: [] }),
+      "GET /audit": ok({ items: [] }),
+      "GET /scripts": ok({ items: [] }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices");
+    const row = await within(await screen.findByRole("tree")).findByRole("treeitem", { name: /^Head office/ });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    // No entry at all, so no menu opens.
+    expect(screen.queryByRole("menuitem", { name: "Run script…" })).toBeNull();
   });
 });
 

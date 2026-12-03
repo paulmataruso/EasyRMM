@@ -124,23 +124,44 @@ func (s Selection) label(ctx context.Context, tx pgx.Tx) (string, error) {
 // resolveSelection finds the devices of a selection the caller sees, leaves
 // out those the rule refuses (counting them), and returns the rest.
 func (s *Service) resolveSelection(ctx context.Context, tx pgx.Tx, c access.Caller, sel Selection, r rule) ([]target, *TargetCounts, error) {
+	ts, counts, _, err := s.resolveDevices(ctx, tx, c, sel, r)
+	return ts, counts, err
+}
+
+// PreviewDevice is one device of a selection and what the job does with it: it runs there, or it is left out for a
+// reason (Why, in words that follow the name: "has no agent").
+type PreviewDevice struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Site    string    `json:"site"`
+	WillRun bool      `json:"willRun"`
+	Reason  string    `json:"reason,omitempty"`
+	Why     string    `json:"why,omitempty"`
+}
+
+// MaxPreviewDevices bounds the per-device list of a preview.
+const MaxPreviewDevices = 1000
+
+// resolveDevices is resolveSelection with the answer for each device, for the preview's list.
+func (s *Service) resolveDevices(ctx context.Context, tx pgx.Tx, c access.Caller, sel Selection, r rule) ([]target, *TargetCounts, []PreviewDevice, error) {
 	if err := sel.valid(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	label, err := sel.label(ctx, tx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	where := map[string]string{SelOrganization: "d.organization_id", SelSite: "d.site_id", SelGroup: "d.device_group_id"}[sel.Kind]
 	rows, err := tx.Query(ctx, `SELECT d.id, d.organization_id, d.site_id, d.name, d.platform, d.agent_public_key IS NOT NULL, `+acceptsNow+`,
 			d.quick_assist, si.name
 		FROM devices d JOIN sites si ON si.id = d.site_id WHERE `+where+` = $1 ORDER BY lower(d.name), d.id`, sel.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer rows.Close()
 	counts := &TargetCounts{Kind: sel.Kind, ID: sel.ID, Label: label, LeftOut: []LeftOut{}}
 	var out []target
+	var devs []PreviewDevice
 	type key struct{ reason, site string }
 	left := map[key]int{}
 	var order []key
@@ -149,7 +170,7 @@ func (s *Service) resolveSelection(ctx context.Context, tx pgx.Tx, c access.Call
 		var quick bool
 		var site string
 		if err := rows.Scan(&t.id, &t.org, &t.site, &t.name, &t.platform, &t.enrolled, &t.accepts, &quick, &site); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if !c.Can(rbac.PermDeviceView, rbac.Site(t.org, t.site)) {
 			continue
@@ -162,6 +183,13 @@ func (s *Service) resolveSelection(ctx context.Context, tx pgx.Tx, c access.Call
 			reason = leftQuick
 		case !devscope.Allowed(t.org):
 			reason = leftDevScope
+		}
+		if len(devs) < MaxPreviewDevices {
+			pd := PreviewDevice{ID: t.id, Name: t.name, Site: site, WillRun: reason == "", Reason: reason}
+			if reason != "" {
+				pd.Why = strings.TrimPrefix(leftText(reason, 1, site, r), "1 ")
+			}
+			devs = append(devs, pd)
 		}
 		if reason == "" {
 			out = append(out, t)
@@ -177,14 +205,14 @@ func (s *Service) resolveSelection(ctx context.Context, tx pgx.Tx, c access.Call
 		left[k]++
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	counts.WillRun = len(out)
 	for _, k := range order {
 		counts.LeftOut = append(counts.LeftOut, LeftOut{Reason: k.reason, Count: left[k], Site: k.site, Text: leftText(k.reason, left[k], k.site, r)})
 	}
 	counts.Summary = counts.summary()
-	return out, counts, nil
+	return out, counts, devs, nil
 }
 
 // leftText says why n devices are left out.
@@ -304,6 +332,8 @@ type ImportSummary struct {
 type TargetPreview struct {
 	*TargetCounts
 	Import *ImportSummary `json:"import,omitempty"`
+	// Devices is each device the caller sees in the selection, up to MaxPreviewDevices, with what the job does there.
+	Devices []PreviewDevice `json:"devices,omitempty"`
 }
 
 // PreviewTargets counts a selection before a job is made, without making one.
@@ -342,8 +372,9 @@ func (s *Service) PreviewTargets(ctx context.Context, c access.Caller, in Previe
 		default:
 			return apperr.Invalid("purpose", "Say what the job is for: script or registry.")
 		}
-		_, counts, err := s.resolveSelection(ctx, tx, c, *in.Selection, r)
+		_, counts, devs, err := s.resolveDevices(ctx, tx, c, *in.Selection, r)
 		out.TargetCounts = counts
+		out.Devices = devs
 		return err
 	})
 	return out, err

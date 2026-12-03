@@ -5,7 +5,8 @@ import type { Device, RegistryHive, RegistryQuery, RegistryResult, RegistryValue
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Segmented, Spinner, TableWrap } from "../../../components/ui";
 import { formatDateTime, formatRelative } from "../../../lib/format";
 import { HIVE_NAMES, locationKey, locationText, same, STATE_TEXT, stoppedText, typeName, valueData, valueName, viewName, type Location } from "./registryText";
-import { startQuery, type JobTarget } from "./runQuery";
+import type { JobTarget } from "../../../components/JobTargets";
+import { startQuery } from "./runQuery";
 import { ChangesCard } from "./ChangesCard";
 import { EditDialog, type EditAction } from "./EditDialog";
 import { BulkChangeDialog } from "./BulkChangeDialog";

@@ -39,10 +39,21 @@ func TestJobTargetsAPI(t *testing.T) {
 		Selected int    `json:"selected"`
 		WillRun  int    `json:"willRun"`
 		Summary  string `json:"summary"`
+		Devices  []struct {
+			Name    string `json:"name"`
+			WillRun bool   `json:"willRun"`
+			Reason  string `json:"reason"`
+			Why     string `json:"why"`
+		} `json:"devices"`
 	}
 	tech.expect(http.StatusOK, "POST", path, map[string]any{"selection": site, "purpose": "registry"}, &counts)
 	if counts.Label != "Site HQ" || counts.Selected != 3 || counts.WillRun != 2 || !strings.Contains(counts.Summary, "1 has an agent that cannot") {
 		t.Errorf("%+v", counts)
+	}
+	// Each device with what happens to it, in name order.
+	if len(counts.Devices) != 3 || counts.Devices[0].Name != "win-01" || !counts.Devices[0].WillRun || counts.Devices[2].Name != "win-old" ||
+		counts.Devices[2].WillRun || counts.Devices[2].Reason != "old_agent" || !strings.HasPrefix(counts.Devices[2].Why, "has an agent that cannot") {
+		t.Errorf("devices: %+v", counts.Devices)
 	}
 
 	// A bulk change and its undo need the second factor, and the number typed.

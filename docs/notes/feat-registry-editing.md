@@ -56,58 +56,19 @@
   package), `TestJobTargetsAPI` (HTTP doors). Console: vitest `registryBulk.test.tsx` (dialog on a site, wrong number, selection changed, devices list, tree
   menu, .reg file, job page, permissions). Not on a real computer, and the Playwright spec was not run (the machine is loaded; the e2e lock and server
   were not taken).
-- Not done: the console's Run script dialog still picks devices one by one (the API takes a selection for scripts); no per-device preview of a bulk
-  change; the targets are resolved when the job is made, not at every run (F3).
+- Not done: the targets are resolved when the job is made, not at every run (F3).
 
-## What was proven, and where
+## Added in the third continuation (2026-12-03): Run script on a target, per-device preview
 
-- Real Windows 11 (the shared test VM, 2026-12-03), a temp-folder build of this branch (never the installed agent, which kept running;
-  everything removed afterwards: folder, scheduled task, scratch keys), under random scratch keys `HKLM\SOFTWARE\EasyRMMTest-*`:
-  - **As LocalSystem through a scheduled task** (the real `easyrmm-agent.exe builtin registry`, driven with JSON input files, and the
-    Windows test binary): created keys and values of every type and REG_NONE (read back with .NET and `reg.exe`); a plain read of a
-    masked value shows no data and `reveal` sends it once; a masked value's backup carries its data; an import with a failing item (a key
-    at the hive's root, which Windows refuses) was rolled back, last first, restoring a changed DWORD, a masked string, a deleted value,
-    a REG_NONE value and removing the keys it made; deleting a protected key and restoring it from the backup, masked value included;
-    a preview of 7 items gave added/changed/deleted/unchanged/refused and the protected flag; the real ownership reader (Windows PowerShell
-    5.1 as LocalSystem) answered a prepare and a preview. Tests: `TestFailedImportPutsBackWhatItMadeAsSystem`,
-    `TestMaskedKeyDeleteAndRestoreFromTheBackupAsSystem`, `TestRevealAndRegNoneAsSystem`, `TestPreviewAndPrepareWarningsAsSystem`,
-    `TestRegistryImportItemsAsSystem`, `TestRegistryWritesAsSystem` all pass as LocalSystem; the first four also as the logged-in administrator.
-  - Timing: the ownership reader takes 16 to 18 seconds on that VM (a prepare or a preview with it). The edit dialog therefore asks for the
-    prepare without warnings first (`skipWarnings`) and for the warnings in a second read while the form is open.
-- PostgreSQL integration tests (`-tags integration`, `server/internal/jobs`): creation, permissions, capability gating, refusals, step-up and
-  typed name, the signed input, result checking, masking, the masked store (backups moved in, nothing in results, inputs or records), undo of
-  a masked value with step-up and the delivery that expands the reference, reveal (asker only, step-up, recorded, no data in records), removal of a
-  change's data (not by the author, undo gone, masked data gone), rollback lines stored as `rolled_back` and skipped by an undo, the import preview's
-  comparison (hashes, never data; a line for no item is not kept; an old agent gets a note), the change lock, the import.
-- Go unit tests (in-memory registry) for every outcome, the rollback (also when a rollback cannot be made), masked backups, reveal, REG_NONE,
-  the preview, the prepare's warnings with a fake reader and the manifest, `InverseItem`.
-- Web (vitest): the form, dialogs, protected flow, Changes card, import and its differences and rollback summary, reveal, data removal, the warnings,
-  the right-click menus.
-
-## Not done, or different from the ADR
-
-- (Built later, see the second continuation above: ADR-0064's targets, bulk import and the console.)
-- A masked value cannot be set in a bulk change (one input, many devices).
-- An owner found by the reader on a real Group Policy computer was not seen: the VM has no policy for the values asked, so the real reader
-  answered *none*. *Owner* and *cannot tell* are proven with a fake reader and in the console only. The hardening manifest was not on the VM
-  (no hardening applied), so *Windows hardening set this* is proven with the manifest's JSON in tests, not on a computer.
-- Not run: Playwright e2e (needs the shared e2e lock and server); ARM64; the browser against a real EasyRMM instance (the owner's host was not touched).
-- Rename of a key or value is not in the ADR ("not offered") and was not built.
-- A reveal of a value over 1 MiB is refused.
-
-## For the integrator
-
-- Migrations: `90601_registry_changes.sql` (earlier) and `92701_registry_masked_store.sql` (three functions: `easyrmm_registry_masked_data`,
-  `easyrmm_registry_reveal`, `easyrmm_registry_data_remove`; each answers only under the system scope). Renumber both. `registry_masked_values` is from 00072.
-- `agentproto`: input version 2 (`RegistryWriteVersion`), capability `builtin.registry.v2`. New ops `reveal` and `preview` (version 2, so an agent
-  without v2 is sent none), input fields `items`, `protectedConfirmed`, `undoes`, `stopOnError`, `preview`, `skipWarnings`, item field `dataRef`, tree
-  value field `ref`; result lines `prep` (now with `owner` and `hardening`), `backup` (now with the data of a masked value, replaced by `ref` on the server),
-  `outcome`, `rollback`, `diff`. `agentproto.InverseItem` is the one place an item is reversed (server undo and the agent's rollback).
-- `server/internal/jobs`: `registry_masked.go` (store, reveal, removal, expansion at delivery in `deliveryInputs`), `createQuery` is shared by reads, prepares,
-  reveals and the import's comparison; `spec.sizeInput` bounds the signed size of an undo whose input holds references.
-- API: `POST /api/v1/registry/masked/{id}/reveal`, `POST /api/v1/jobs/{id}/registry/remove-data`; the preview answers `diffRunId` and `diffNote`; a change row
-  has `dataKept`.
-- The agent's prepare starts Windows PowerShell as a child for the owner reader (`agent/registry/owner_windows.go`, a folder of its own, 20 s) and reads
-  `%ProgramData%\EasyRMM\Hardening\manifest.json`.
-- Docs: ADR-0067 status, "Slices 2 and 3 as built" and "What slices 2 and 3 left, built", the ADR index row, `docs/operations/registry-editor.md`.
-- Console: `web/src/pages/devices/registry/` (`RevealDialog`, `PrepWarnings`, the menus in `RegistryTab`); `RegistryPanel` takes `canReveal` and `canRemoveData`.
+- Changelog line: **Run script…** is in the tree's right-click menu on an organization, a site and a group (for holders of `script.run`): the Run script
+  dialog then runs one script on every device of that node that can run it. It shows the counts and why devices are left out, and asks for the number typed
+  (`JobInput.selection` + `confirmCount`; a changed selection answers `selection_changed` and the dialog counts again).
+- Changelog line: both dialogs (Run script and **Change on many devices**) list the devices one by one: those left out first with the reason, then those
+  that will run it. `POST /api/v1/job-targets/preview` returns `devices` (id, name, site, willRun, reason, why), up to 1,000; the counts above include the rest.
+- One component for both dialogs: `web/src/components/JobTargets.tsx` (`useTargetPreview`, `TargetPicker`, `TypedCount`); the type and the preview call moved
+  there from `registry/runQuery.ts`.
+- Proven: PostgreSQL integration `TestJobTargetsAPI` (devices in name order, with reason and why); vitest `registryBulk.test.tsx` (device list; the tree menu's
+  Run script on a site: the scripts you may run, counts, wrong number refused, POST /jobs with selection and count; not offered without `script.run`).
+  Playwright spec `web/e2e/targets-ui.spec.ts` written; see the report for whether it ran.
+- Not done: the script page's own device picker still picks devices one by one (the tree is the way to a whole site); a group or site cannot be chosen
+  inside the dialog, only from the tree.
