@@ -414,7 +414,6 @@ describe("audit log", () => {
     const user = userEvent.setup();
     const server = installFakeApi({
       ...baseRoutes(sessionView()),
-      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": (r) =>
         ok({ items: r.query.get("action") === "user" ? [auditEntry(2, "user.invite")] : [auditEntry(1, "organization.create", { organizationId: "o1" }), auditEntry(2, "user.invite")] }),
       "GET /audit/verify": ok({ checked: 2, restores: [] }),
@@ -438,7 +437,6 @@ describe("audit log", () => {
     const user = userEvent.setup();
     const server = installFakeApi({
       ...baseRoutes(sessionView()),
-      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({
         items: [
           auditEntry(3, "device.software_action", {
@@ -465,7 +463,6 @@ describe("audit log", () => {
     const user = userEvent.setup();
     installFakeApi({
       ...baseRoutes(sessionView()),
-      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
       "GET /audit/verify": ok({ checked: 40, firstBadId: 17, restores: [] }),
       "GET /organizations": ok({ items: [] }),
@@ -480,7 +477,6 @@ describe("audit log", () => {
     const user = userEvent.setup();
     installFakeApi({
       ...baseRoutes(sessionView()),
-      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
       "GET /audit/verify": ok({
         checked: 40,

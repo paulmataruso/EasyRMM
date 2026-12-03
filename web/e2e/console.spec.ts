@@ -5,6 +5,7 @@
 // patching engine's stand-in), and the audit trail.
 // The suite is one ordered story because each step builds on the server state of the last.
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { inflateRawSync } from "node:zlib";
@@ -1387,4 +1388,34 @@ test("a domain controller's Directory tab reads the domain, and a password reset
   // The server keeps no copy: not in the audit, not in the stored result.
   const audit = await (await page.request.get("/api/v1/audit?action=winmod.active_directory.user_reset_password")).text();
   expect(audit).not.toContain(shown);
+});
+
+// ADR-0062: a restore is recorded by `easyrmm-server audit restored` against this very database, and Verify integrity
+// lists it. The command runs with the run's own settings (scripts/e2e/start-server.sh writes them), as an operator's
+// would.
+test("Verify integrity lists a restore recorded with the command, and the chain still verifies", async () => {
+  const page = admin;
+  const newest = (await (await page.request.get("/api/v1/audit?limit=1")).json()) as { items: { id: number }[] };
+  const head = newest.items[0]?.id;
+  expect(head).toBeGreaterThan(0);
+
+  const runDir = process.env.EASYRMM_E2E_RUN_DIR ?? "e2e/.run";
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
+  for (const line of readFileSync(`${runDir}/command.env`, "utf8").split("\n")) {
+    const at = line.indexOf("=");
+    if (at > 0) env[line.slice(0, at)] = line.slice(at + 1);
+  }
+  const out = execFileSync("../bin/easyrmm-server", ["audit", "restored", "--resumes-after", String(head)], { env, encoding: "utf8" });
+  expect(out).toContain("Recorded the restore as audit record");
+
+  await page.goto("/settings?tab=audit");
+  await page.getByRole("button", { name: "Verify integrity" }).click();
+  await expect(page.getByText(/^Intact: \d+ entries checked, none altered or removed\.$/)).toBeVisible();
+  await expect(page.getByText("This log was restored from a backup")).toBeVisible();
+  await expect(page.getByText(/Restored from a backup on .*: any records written between .* are not in this log/)).toBeVisible();
+  // The record itself is in the list, named in words.
+  await page.getByLabel("Area").selectOption({ label: "All actions" });
+  await expect(page.getByRole("cell", { name: "Recorded a restore of the database" }).first()).toBeVisible();
+  // Not restricted: the banner is for a log that refuses records.
+  await expect(page.getByText("The audit log is restricted")).toHaveCount(0);
 });

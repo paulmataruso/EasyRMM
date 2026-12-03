@@ -181,6 +181,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     // A device page asks what its agent trusts (ADR-0055); by default nothing has been asked.
     "GET /devices/:id/tls-trust": ok({ capable: false, widened: false, checks: [], unprotected: false, canTerminal: false, platform: "linux", siteId: "s1" }),
     "GET /auth/identities": ok({ items: [] }),
+    // The audit log's banner asks whether the log is restricted (ADR-0062); by default it is not.
+    "GET /audit/state": ok({ restricted: false }),
     "GET /api-keys": ok({ items: [] }),
     // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.
     "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),

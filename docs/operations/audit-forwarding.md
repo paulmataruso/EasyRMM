@@ -81,7 +81,10 @@ then `audit_log.restored` (or `updater.rolled_back`), then new records.
   move, where nothing was lost.
 * To test a backup without sending to your collector, run
   `docker compose run --rm --no-deps server audit stop-forwarding` before
-  the restored server starts.
+  the restored server starts. A server that starts **restricted** (the
+  audit log's identity row is missing) holds forwarding until a super
+  administrator records the restore in **Settings → Audit log**, where
+  *Turn audit forwarding off* does the same.
 
 ## Example: rsyslog
 This configuration receives all three transports and writes each record's

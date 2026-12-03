@@ -223,11 +223,18 @@ that still has the deployment, set it aside first, as in
    ```
 
    To test a backup, not to take over, also turn audit forwarding off
-   first, so that the copy does not send records to your collector:
+   first, so that the copy does not send records to your collector. This
+   command records the restore first if it was not recorded yet, then
+   turns forwarding off:
 
    ```bash
    docker compose run --rm --no-deps server audit stop-forwarding
    ```
+
+   Both steps are in the console too when the log is restricted (a missing
+   identity row, below). A restore into a new cluster is not restricted:
+   the server records it and starts forwarding within seconds, so for a
+   test of a backup the command above comes before the start.
 
 6. Start the server: `docker compose up -d`. It serves the restored data.
    With Authentik, this starts Authentik too, on its restored database, and
@@ -255,9 +262,19 @@ for what a collector sees.
 
 Run the restore with every server stopped (`down` does this), and always
 with `--single-transaction`, as above. A server whose database is
-restored while it runs refuses audited actions until it restarts. If a
-server will not start with "the audit log's identity row is missing", run
-`docker compose run --rm --no-deps server audit restored`.
+restored while it runs refuses audited actions until it restarts.
+
+If the audit log's identity row is missing, the server starts
+**restricted**: it writes no audit record, so every change that needs one
+is refused, and audit forwarding is on hold. Signing in still works (those
+records go to the server's log only). **Settings → Audit log** shows a
+banner with **Record the restore**. A super administrator confirms it with
+their second factor, and may give the same options as `audit restored`
+below: the last record of the old server, the record the log resumes after,
+and *Turn audit forwarding off* for a test of a backup. The button writes
+the same record, and the server takes records again at once. From a
+terminal, `docker compose run --rm --no-deps server audit restored`, then a
+restart, does the same.
 
 A copy of the database files, a snapshot of the host or the virtual
 machine, or the set-aside data root put back is not seen by the server.
