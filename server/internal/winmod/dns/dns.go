@@ -35,6 +35,13 @@ type Status struct {
 	Forwarders        []string `json:"forwarders"`
 	ListenAddresses   []string `json:"listenAddresses"`
 	ScavengingHours   *int     `json:"scavengingHours"`
+	// UseRootHint says whether the server asks the root servers when its
+	// forwarders do not answer. ScavengingOn and the two periods are what
+	// the scavenging dialog starts from; an older script leaves them null.
+	UseRootHint    *bool `json:"useRootHint"`
+	ScavengingOn   *bool `json:"scavengingOn"`
+	RefreshHours   *int  `json:"refreshHours"`
+	NoRefreshHours *int  `json:"noRefreshHours"`
 	// TransferAnyZones are the zones found transferring to any server,
 	// which gives anyone the whole zone (ADR-0076 shows a warning).
 	TransferAnyZones []string `json:"transferAnyZones"`
@@ -144,8 +151,9 @@ func destructive(a winmod.Action, subject string) winmod.Action {
 	return a
 }
 
-// Actions are the DNS actions the server can run: D1 (reads), D2 (records)
-// and the zone half of D3 of ADR-0076. Tier 3 actions (removing every record
+// Actions are the DNS actions the server can run: D1 (reads), D2 (records),
+// the zone half of D3 and the server settings of D4 (forwarders, scavenging,
+// zone transfers) of ADR-0076. Transfers to any server are never offered. Tier 3 actions (removing every record
 // of a name, removing a zone, allowing unauthenticated updates) are
 // destructive: confirmed by name and behind a step-up. Dynamic update to
 // "none" or "secure" is tier 2, and unauthenticated updates a tier-3
@@ -188,5 +196,21 @@ func Actions() []winmod.Action {
 	zoneGet := read[ZoneDetail]("zone_get", "Read a DNS zone", 30, zoneParam())
 	zoneGet.Check = guardZoneOnly
 
-	return []winmod.Action{status, zoneList, zoneGet, recordList, add, set, remove, removeAll, create, removeZone, setUpdate, nonsecure}
+	forwarders := write("forwarders_set", "Set the DNS forwarders", 60,
+		winmod.Param{Name: "forwarders", Type: winmod.Text, Max: 300},
+		winmod.Param{Name: "useRootHint", Type: winmod.Bool})
+	forwarders.Check = guardForwarders
+	scavenging := write("scavenging_set", "Set DNS scavenging", 30,
+		winmod.Param{Name: "enabled", Type: winmod.Bool, Required: true},
+		winmod.Param{Name: "intervalHours", Type: winmod.Int, Min: 1, Max: 8760},
+		winmod.Param{Name: "refreshHours", Type: winmod.Int, Min: 1, Max: 8760},
+		winmod.Param{Name: "noRefreshHours", Type: winmod.Int, Min: 1, Max: 8760})
+	scavenging.Check = guardScavenging
+	transfer := write("zone_set_transfer", "Set a zone's transfers and notifications", 30, zoneParam(),
+		winmod.Param{Name: "transfer", Type: winmod.Enum, Required: true, Values: []string{"none", "name_servers", "listed"}},
+		winmod.Param{Name: "notify", Type: winmod.Enum, Required: true, Values: []string{"none", "name_servers", "listed"}},
+		winmod.Param{Name: "servers", Type: winmod.Text, Max: 300})
+	transfer.Check = guardTransfer
+
+	return []winmod.Action{status, zoneList, zoneGet, recordList, add, set, remove, removeAll, create, removeZone, setUpdate, nonsecure, forwarders, scavenging, transfer}
 }

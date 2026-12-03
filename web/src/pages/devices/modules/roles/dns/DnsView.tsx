@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Lock, Plus } from "lucide-react";
-import type { Device, DnsRecord, DnsRecordList, DnsStatus, DnsZone, DnsZoneList } from "../../../../../api/types";
+import type { Device, DnsRecord, DnsRecordList, DnsStatus, DnsZone, DnsZoneDetail, DnsZoneList } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, KeyValueList, TableWrap } from "../../../../../components/ui";
 import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
-import { CreateZoneDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, UpdateDialog } from "./DnsDialogs";
+import { CreateZoneDialog, ForwardersDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
 import { isProtectedRecord, isProtectedZone, storage, ttlText } from "./dnsText";
 
 type Dialog =
@@ -16,7 +16,10 @@ type Dialog =
   | { kind: "removeAll"; name: string }
   | { kind: "createZone" }
   | { kind: "removeZone"; zone: DnsZone }
-  | { kind: "update"; zone: DnsZone };
+  | { kind: "update"; zone: DnsZone }
+  | { kind: "transfer"; zone: DnsZone }
+  | { kind: "forwarders" }
+  | { kind: "scavenging" };
 
 const STATE_TONE = { running: "ok", stopped: "danger", absent: "neutral" } as const;
 
@@ -30,6 +33,7 @@ export function DnsView({ device }: { device: Device }) {
   const status = useWinmodRead<DnsStatus>(device.id, "dns.status", {});
   const zones = useWinmodRead<DnsZoneList>(device.id, "dns.zone_list", {});
   const records = useWinmodRead<DnsRecordList>(device.id, "dns.record_list", { zone: zoneName ?? "", offset }, zoneName !== null);
+  const detail = useWinmodRead<DnsZoneDetail>(device.id, "dns.zone_get", { zone: dialog?.kind === "transfer" ? dialog.zone.name : "" }, dialog?.kind === "transfer");
   const change = useWinmodChange(device.id, "dns");
 
   const reads = [status, zones, ...(zoneName ? [records] : [])];
@@ -62,7 +66,17 @@ export function DnsView({ device }: { device: Device }) {
     >
       <InlineError error={status.error ?? zones.error ?? records.error} />
       {st && (
-        <Card title="Server">
+        <Card
+          title="Server"
+          actions={
+            manage && (
+              <>
+                <Button size="sm" onClick={() => open({ kind: "forwarders" })}>Forwarders</Button>
+                <Button size="sm" onClick={() => open({ kind: "scavenging" })}>Scavenging</Button>
+              </>
+            )
+          }
+        >
           <KeyValueList
             items={[
               ["Service", <Badge key="s" tone={STATE_TONE[st.serviceState as keyof typeof STATE_TONE] ?? "warn"}>{st.serviceState}</Badge>],
@@ -75,7 +89,7 @@ export function DnsView({ device }: { device: Device }) {
           />
           {st.transferAnyZones.length > 0 && (
             <Alert tone="warn" className="mt-3" title="Zone transfers are open to any server">
-              {st.transferAnyZones.join(", ")} can be copied by anyone who asks. Restrict transfers to the listed name servers in the DNS console.
+              {st.transferAnyZones.join(", ")} can be copied by anyone who asks. Use Transfers on the zone to restrict them.
             </Alert>
           )}
         </Card>
@@ -110,6 +124,7 @@ export function DnsView({ device }: { device: Device }) {
                       <td className="text-right whitespace-nowrap">
                         <Button size="sm" variant="ghost" onClick={() => { setZoneName(z.name); setOffset(0); }}>Records</Button>
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "update", zone: z })}>Updates</Button>}
+                        {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "transfer", zone: z })}>Transfers</Button>}
                         {manage && !isProtectedZone(z.name) && <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "removeZone", zone: z })}>Remove</Button>}
                       </td>
                     </tr>
@@ -142,6 +157,9 @@ export function DnsView({ device }: { device: Device }) {
       {dialog?.kind === "createZone" && <CreateZoneDialog change={change} onClose={close} />}
       {dialog?.kind === "removeZone" && <RemoveZoneDialog zone={dialog.zone} change={change} onClose={() => { if (zoneName === dialog.zone.name) setZoneName(null); close(); }} />}
       {dialog?.kind === "update" && <UpdateDialog zone={dialog.zone} change={change} onClose={close} />}
+      {dialog?.kind === "transfer" && detail.data?.data && <TransferDialog zone={detail.data.data} change={change} onClose={close} />}
+      {dialog?.kind === "forwarders" && st && <ForwardersDialog status={st} change={change} onClose={close} />}
+      {dialog?.kind === "scavenging" && st && <ScavengingDialog status={st} change={change} onClose={close} />}
     </ModuleTab>
   );
 }

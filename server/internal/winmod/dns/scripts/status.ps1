@@ -41,6 +41,10 @@ try {
         forwarders       = @()
         listenAddresses  = @()
         scavengingHours  = $null
+        useRootHint      = $null
+        scavengingOn     = $null
+        refreshHours     = $null
+        noRefreshHours   = $null
         transferAnyZones = @()
     }
     if ($state -eq 'running') {
@@ -49,9 +53,15 @@ try {
         $data.adIntegratedCount = @($zones | Where-Object { $_.IsDsIntegrated }).Count
         $data.transferAnyZones = @($zones | Where-Object { [string](Get-Prop $_ 'SecureSecondaries') -eq 'TransferAnyServer' } | ForEach-Object { [string]$_.ZoneName } | Select-Object -First 50)
         $data.recursionEnabled = [bool](Get-DnsServerRecursion).Enable
-        $data.forwarders = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString })
+        $fw = Get-DnsServerForwarder
+        $data.forwarders = @($fw.IPAddress | ForEach-Object { $_.IPAddressToString })
+        $data.useRootHint = [bool]$fw.UseRootHint
         $data.listenAddresses = @((Get-DnsServerSetting).ListeningIPAddress | ForEach-Object { $_.IPAddressToString })
-        $data.scavengingHours = [int](Get-DnsServerScavenging).ScavengingInterval.TotalHours
+        $sc = Get-DnsServerScavenging
+        $data.scavengingHours = [int]$sc.ScavengingInterval.TotalHours
+        $data.scavengingOn = [bool]$sc.ScavengingState
+        $data.refreshHours = [int]$sc.RefreshInterval.TotalHours
+        $data.noRefreshHours = [int]$sc.NoRefreshInterval.TotalHours
     }
     Write-Result $true $data $null $null
 } catch {

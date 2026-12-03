@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import type { DnsRecord, DnsZone } from "../../../../../api/types";
+import type { DnsRecord, DnsStatus, DnsZone, DnsZoneDetail } from "../../../../../api/types";
 import { ConfirmDialog, Dialog } from "../../../../../components/Dialog";
 import { Alert, Button, InlineError, SelectField, TextField } from "../../../../../components/ui";
 import { confirmText, useWinmodChange } from "../../winmod";
@@ -220,6 +220,125 @@ export function UpdateDialog({ zone, change, onClose }: { zone: DnsZone; change:
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
           <Button type="submit" variant={open ? "danger" : "primary"} loading={change.isPending} disabled={blocked}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Sets the forwarders: a list of addresses, or none (the server then asks the root servers). */
+export function ForwardersDialog({ status, change, onClose }: { status: DnsStatus; change: Change; onClose: () => void }) {
+  const [list, setList] = useState(status.forwarders.join(", "));
+  const [root, setRoot] = useState(status.useRootHint ?? true);
+  const items = list.split(",").map((x) => x.trim()).filter(Boolean);
+  const tooMany = items.length > 10;
+  return (
+    <Dialog open onClose={onClose} title="DNS forwarders" description="Where this server sends names it cannot answer">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            { action: "dns.forwarders_set", params: items.length ? { forwarders: items.join(","), useRootHint: root } : {} },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <TextField label="Forwarder addresses" value={list} onChange={(e) => setList(e.target.value)} hint="IP addresses, separated by commas. Leave empty for none; at most 10." error={tooMany ? "Use at most 10 addresses." : undefined} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={root} disabled={items.length === 0} onChange={(e) => setRoot(e.target.checked)} />
+          Ask the root servers when no forwarder answers
+        </label>
+        <InlineError error={change.error} />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={change.isPending} disabled={tooMany}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Scavenging deletes records that were not refreshed; it is off until someone turns it on. */
+export function ScavengingDialog({ status, change, onClose }: { status: DnsStatus; change: Change; onClose: () => void }) {
+  const [on, setOn] = useState(status.scavengingOn ?? false);
+  const [every, setEvery] = useState(String(status.scavengingHours || 168));
+  const [refresh, setRefresh] = useState(String(status.refreshHours ?? 168));
+  const [norefresh, setNorefresh] = useState(String(status.noRefreshHours ?? 168));
+  const valid = (v: string) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 8760;
+  const ok = !on || (valid(every) && valid(refresh) && valid(norefresh));
+  return (
+    <Dialog open onClose={onClose} title="DNS scavenging" description="Removing records that computers stopped refreshing">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            { action: "dns.scavenging_set", params: on ? { enabled: true, intervalHours: Number(every), refreshHours: Number(refresh), noRefreshHours: Number(norefresh) } : { enabled: false } },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
+          Remove old records on a schedule
+        </label>
+        {on && (
+          <>
+            <TextField label="Scavenge every (hours)" value={every} onChange={(e) => setEvery(e.target.value)} inputMode="numeric" error={valid(every) ? undefined : "Use 1 to 8760."} />
+            <TextField label="No-refresh period (hours)" value={norefresh} onChange={(e) => setNorefresh(e.target.value)} inputMode="numeric" error={valid(norefresh) ? undefined : "Use 1 to 8760."} />
+            <TextField label="Refresh period (hours)" value={refresh} onChange={(e) => setRefresh(e.target.value)} inputMode="numeric" error={valid(refresh) ? undefined : "Use 1 to 8760."} />
+            <Alert tone="warn">A record that is not refreshed within both periods is deleted. Static records, which have no time stamp, are kept. This sets the server's default; each zone must also have aging on.</Alert>
+          </>
+        )}
+        <InlineError error={change.error} />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={change.isPending} disabled={!ok}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+const TRANSFER_FROM: Record<string, string> = { NoTransfer: "none", TransferToZoneNameServer: "name_servers", TransferToSecureServers: "listed" };
+const NOTIFY_FROM: Record<string, string> = { NoNotify: "none", Notify: "name_servers", NotifyServers: "listed" };
+
+/** Who may copy a primary zone, and who is told when it changes. Copying to any server is not offered. */
+export function TransferDialog({ zone, change, onClose }: { zone: DnsZoneDetail; change: Change; onClose: () => void }) {
+  const [transfer, setTransfer] = useState(TRANSFER_FROM[zone.transfer] ?? "none");
+  const [notify, setNotify] = useState(NOTIFY_FROM[zone.notify] ?? "none");
+  const [servers, setServers] = useState((transfer === "listed" ? zone.secondaryServers : zone.notifyServers).join(", "));
+  const needs = transfer === "listed" || notify === "listed";
+  const items = servers.split(",").map((x) => x.trim()).filter(Boolean);
+  return (
+    <Dialog open onClose={onClose} title="Zone transfers" description={zone.name}>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            { action: "dns.zone_set_transfer", params: { zone: zone.name, transfer, notify, ...(needs ? { servers: items.join(",") } : {}) } },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        {zone.transfer === "TransferAnyServer" && <Alert tone="warn">This zone can be copied by any server today. Saving here closes that.</Alert>}
+        <SelectField label="Who may copy the zone" value={transfer} onChange={(e) => setTransfer(e.target.value)}>
+          <option value="none">No one</option>
+          <option value="name_servers">The zone's name servers (NS records)</option>
+          <option value="listed">Only the servers I list</option>
+        </SelectField>
+        <SelectField label="Who is told of a change" value={notify} onChange={(e) => setNotify(e.target.value)}>
+          <option value="none">No one</option>
+          <option value="name_servers">The zone's name servers</option>
+          <option value="listed">Only the servers I list</option>
+        </SelectField>
+        {needs && <TextField label="Server addresses" value={servers} onChange={(e) => setServers(e.target.value)} hint="IP addresses, separated by commas." required />}
+        <InlineError error={change.error} />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={change.isPending} disabled={needs && items.length === 0}>Save</Button>
         </div>
       </form>
     </Dialog>
