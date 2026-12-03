@@ -6,6 +6,7 @@ import { Alert, Badge, Button, InlineError, SelectField, Spinner, TextareaField,
 import { formatRelative } from "../../../lib/format";
 import { EDITABLE_TYPES, EMPTY_FORM, formOf, isEditableType, outcomeText, rawValue, valueOfForm, type ValueForm } from "./registryEdit";
 import { locationText, typeName, valueData, valueName, viewName, type Location } from "./registryText";
+import { PrepWarnings } from "./PrepWarnings";
 import { startChange, startQuery } from "./runQuery";
 
 /** What a dialog changes. A value is added (no `value`) or edited; a key is created under `loc`, or `loc` is deleted. */
@@ -204,6 +205,7 @@ export function EditDialog({ device, view, action, onClose }: { device: Device; 
                   {prep?.why}. Changes here can stop the computer starting, or let programs run at start-up, so you confirm with your second factor and type the computer’s name.
                 </Alert>
               )}
+              <PrepWarnings prep={prep} />
               {prep?.undeletable && (
                 <Alert tone="danger" title="This key cannot be deleted here">
                   It is {prep.undeletable}. EasyRMM deletes only a key it can back up whole, so that it can be put back.

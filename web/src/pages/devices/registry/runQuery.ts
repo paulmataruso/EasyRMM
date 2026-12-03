@@ -1,5 +1,5 @@
 import { api, ApiError } from "../../../api/client";
-import type { RegistryChangeRequest, RegistryChangeRun, RegistryQuery, RegistryResult, RegistryRun } from "../../../api/types";
+import type { RegistryChangeRequest, RegistryChangeRun, RegistryDataRemoved, RegistryQuery, RegistryResult, RegistryRevealed, RegistryRun } from "../../../api/types";
 
 /** How often a read is asked about, and how long one is waited for: the run's own limits are 2 minutes queued and 60 seconds running. */
 const EVERY_MS = 600;
@@ -46,4 +46,14 @@ export async function startChange(deviceId: string, request: RegistryChangeReque
 export async function startUndo(runId: string, body: { anyway?: boolean; confirmName?: string }, signal?: AbortSignal): Promise<{ run: RegistryChangeRun; result: Promise<RegistryResult> }> {
   const run = await api.post<RegistryChangeRun>(`/job-runs/${runId}/registry/undo`, body);
   return { run, result: follow(run.runId, signal, CHANGE_GIVE_UP_MS) };
+}
+
+/** Shows one masked value kept apart (ADR-0067, Masked values). The session must have stepped up, which the API client asks for; it is recorded as registry.reveal. */
+export function revealMasked(ref: string): Promise<RegistryRevealed> {
+  return api.post<RegistryRevealed>(`/registry/masked/${ref}/reveal`, {});
+}
+
+/** Removes a change's data: its input, its results and its masked values. Not by the person who made the change. */
+export function removeChangeData(jobId: string): Promise<RegistryDataRemoved> {
+  return api.post<RegistryDataRemoved>(`/jobs/${jobId}/registry/remove-data`, {});
 }

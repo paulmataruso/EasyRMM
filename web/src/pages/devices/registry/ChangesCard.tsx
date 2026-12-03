@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { History, Undo2 } from "lucide-react";
+import { History, Trash2, Undo2 } from "lucide-react";
 import { useApi } from "../../../api/hooks";
 import { errorMessage } from "../../../api/client";
 import type { Device, RegistryChangeRow, RegistryResult } from "../../../api/types";
 import { ConfirmDialog } from "../../../components/Dialog";
 import { Alert, Badge, Button, Card, EmptyState, Spinner, TableWrap } from "../../../components/ui";
 import { formatDateTime } from "../../../lib/format";
-import { follow, startUndo } from "./runQuery";
+import { follow, removeChangeData, startUndo } from "./runQuery";
 import { outcomeText, rawValue } from "./registryEdit";
 import { HIVE_NAMES, typeName, valueData } from "./registryText";
 import { Outcome } from "./EditDialog";
@@ -25,7 +25,7 @@ const ACTION_TEXT: Record<string, string> = {
  * Undo puts back what a change did from its backup, and expects the state the change left: if the value changed since,
  * the agent says so and "Undo anyway" is offered. Data (before and after) is read only on request, and the read is recorded.
  */
-export function ChangesCard({ device, canUndo, refreshKey, onChanged }: { device: Device; canUndo: boolean; refreshKey: number; onChanged: () => void }) {
+export function ChangesCard({ device, canUndo, canRemoveData = false, refreshKey, onChanged }: { device: Device; canUndo: boolean; canRemoveData?: boolean; refreshKey: number; onChanged: () => void }) {
   const rows = useApi<RegistryChangeRow[]>(`/devices/${device.id}/registry/changes`, { r: refreshKey }, { refetchOnWindowFocus: false });
   const [undo, setUndo] = useState<RegistryChangeRow | null>(null);
   const [anyway, setAnyway] = useState(false);
@@ -33,6 +33,25 @@ export function ChangesCard({ device, canUndo, refreshKey, onChanged }: { device
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<RegistryResult | null>(null);
   const [data, setData] = useState<{ row: RegistryChangeRow; result: RegistryResult } | null>(null);
+  const [removing, setRemoving] = useState<RegistryChangeRow | null>(null);
+  const [removeError, setRemoveError] = useState<unknown>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+
+  const doRemove = async () => {
+    if (!removing) return;
+    setRemoveBusy(true);
+    setRemoveError(null);
+    try {
+      await removeChangeData(removing.jobId);
+      setRemoving(null);
+      setData(null);
+      void rows.refetch();
+    } catch (e) {
+      setRemoveError(e);
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
 
   const doUndo = async () => {
     if (!undo) return;
@@ -121,7 +140,21 @@ export function ChangesCard({ device, canUndo, refreshKey, onChanged }: { device
                     {g.valueName !== undefined && <span className="text-fg"> : {g.valueName === "" ? "(Default)" : g.valueName}</span>}
                     <span className="ml-1 text-muted">{g.view === "32" ? "32-bit" : ""}</span>
                   </td>
-                  <td className="py-1 pr-3">{g.ok ? <Badge tone="ok">Made</Badge> : <Badge tone="danger" title={outcomeText(g)}>{outcomeText(g)}</Badge>}</td>
+                  <td className="py-1 pr-3">
+                    {g.ok ? (
+                      <Badge tone="ok" title={g.message || undefined}>
+                        Made
+                      </Badge>
+                    ) : g.code === "rolled_back" ? (
+                      <Badge tone="neutral" title={outcomeText(g)}>
+                        Rolled back
+                      </Badge>
+                    ) : (
+                      <Badge tone="danger" title={outcomeText(g)}>
+                        {outcomeText(g)}
+                      </Badge>
+                    )}
+                  </td>
                   <td className="py-1 pr-3 whitespace-nowrap">
                     <Button size="sm" onClick={() => void showData(g)}>
                       Data
@@ -129,6 +162,11 @@ export function ChangesCard({ device, canUndo, refreshKey, onChanged }: { device
                     {canUndo && g.canUndo && (
                       <Button size="sm" className="ml-1" icon={<Undo2 className="size-3.5" aria-hidden />} onClick={() => setUndo(g)}>
                         Undo
+                      </Button>
+                    )}
+                    {canRemoveData && g.dataKept && g.item === 0 && (
+                      <Button size="sm" variant="danger-ghost" className="ml-1" icon={<Trash2 className="size-3.5" aria-hidden />} onClick={() => setRemoving(g)}>
+                        Remove data
                       </Button>
                     )}
                     {g.undone && <span className="ml-1 text-xs text-muted">Undone</span>}
@@ -140,6 +178,23 @@ export function ChangesCard({ device, canUndo, refreshKey, onChanged }: { device
         </TableWrap>
       )}
       {data && <ChangeData data={data} onClose={() => setData(null)} />}
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => {
+          setRemoving(null);
+          setRemoveError(null);
+        }}
+        onConfirm={() => void doRemove()}
+        title="Remove this change’s data?"
+        confirmLabel="Remove data"
+        tone="danger"
+        loading={removeBusy}
+        error={removeError}
+      >
+        <p>
+          This removes the data of the whole change on {device.name}: what it sent, what the agent kept to undo it, and any masked values. It can no longer be undone from here. The list keeps what was changed and who changed it. Whoever made the change cannot do this: it is for a second administrator, for example when a secret was written by mistake.
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={undo !== null}
         onClose={() => {

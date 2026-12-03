@@ -116,6 +116,8 @@ export function outcomeText(o: Pick<RegistryOutcome, "code" | "message">): strin
       return "Too large to back up, so nothing was deleted.";
     case "skipped":
       return "Not made: the time ran out.";
+    case "rolled_back":
+      return "It was made, then put back because a later item was not made.";
   }
   return "The change was not made.";
 }

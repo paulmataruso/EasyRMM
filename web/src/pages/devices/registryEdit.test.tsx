@@ -49,7 +49,7 @@ function changed(name: string): RegistryResult {
 
 const ROW: RegistryChangeRow = {
   id: "c1", runId: "r-old", jobId: "j9", item: 0, hive: "HKLM", view: "64", path: ["SOFTWARE", "Vendor"], valueName: "Count", action: "set_value", ok: true, code: "changed",
-  protected: false, by: "Tess Tech", at: "2026-12-03T09:00:00Z", canUndo: true, undone: false,
+  protected: false, by: "Tess Tech", at: "2026-12-03T09:00:00Z", canUndo: true, undone: false, dataKept: true,
 };
 
 function routes(session: ReturnType<typeof sessionView>, handlers: Record<string, unknown> = {}) {

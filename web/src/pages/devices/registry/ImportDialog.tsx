@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Upload } from "lucide-react";
 import { api, ApiError, errorMessage } from "../../../api/client";
-import type { Device, RegistryChangeRun, RegistryImportPreview, RegistryResult, RegistryView } from "../../../api/types";
+import type { Device, RegistryChangeRun, RegistryDiff, RegistryDiffState, RegistryImportPreview, RegistryResult, RegistryView } from "../../../api/types";
 import { Dialog } from "../../../components/Dialog";
 import { Alert, Badge, Button, InlineError, Spinner, TableWrap, TextField } from "../../../components/ui";
 import { outcomeText } from "./registryEdit";
@@ -24,6 +24,27 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
+/** What the preview's comparison with the computer is doing. */
+type Diff = { kind: "none" } | { kind: "reading" } | { kind: "ready"; diffs: RegistryDiff[] } | { kind: "failed"; message: string };
+
+const DIFF_TEXT: Record<RegistryDiffState, string> = {
+  added: "Added",
+  changed: "Changed",
+  deleted: "Deleted",
+  unchanged: "Unchanged",
+  unknown: "Not compared",
+  refused: "Refused",
+};
+
+const DIFF_TONE: Record<RegistryDiffState, "ok" | "warn" | "danger" | "neutral" | "info"> = {
+  added: "ok",
+  changed: "warn",
+  deleted: "danger",
+  unchanged: "neutral",
+  unknown: "info",
+  refused: "danger",
+};
+
 type Phase = { kind: "pick" } | { kind: "previewing" } | { kind: "preview"; preview: RegistryImportPreview } | { kind: "running"; text: string } | { kind: "done"; result: RegistryResult };
 
 /**
@@ -38,6 +59,7 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
   const [typed, setTyped] = useState("");
   const [needName, setNeedName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const [diff, setDiff] = useState<Diff>({ kind: "none" });
   const gone = useRef(false);
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
@@ -50,10 +72,27 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
     }
     const b64 = toBase64(await f.arrayBuffer());
     setFile(b64);
+    setDiff({ kind: "none" });
     setPhase({ kind: "previewing" });
     try {
       const preview = await api.post<RegistryImportPreview>(`/devices/${device.id}/registry/import/preview`, { file: b64, view });
-      if (!gone.current) setPhase({ kind: "preview", preview });
+      if (gone.current) return;
+      setPhase({ kind: "preview", preview });
+      // The comparison with the computer is a read of its own: the operations are shown at once, the differences when it answers.
+      if (preview.diffRunId) {
+        setDiff({ kind: "reading" });
+        follow(preview.diffRunId)
+          .then((r) => {
+            if (gone.current) return;
+            if (r.state !== "reported" || !r.diffs) setDiff({ kind: "failed", message: r.reason || "The computer did not answer." });
+            else setDiff({ kind: "ready", diffs: r.diffs });
+          })
+          .catch((e: unknown) => {
+            if (!gone.current) setDiff({ kind: "failed", message: errorMessage(e) });
+          });
+      } else if (preview.diffNote) {
+        setDiff({ kind: "failed", message: preview.diffNote });
+      }
     } catch (err) {
       if (gone.current) return;
       setError(err);
@@ -88,6 +127,12 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
   }
 
   const preview = phase.kind === "preview" ? phase.preview : null;
+  const diffs = diff.kind === "ready" ? diff.diffs : null;
+  const diffAt = (i: number) => diffs?.find((d) => d.i === i);
+  const counts = (s: RegistryDiffState) => diffs?.filter((d) => d.state === s).length ?? 0;
+  const owned = diffs?.filter((d) => d.owner === "owner") ?? [];
+  const hardened = diffs?.filter((d) => d.hardening) ?? [];
+  const protectedDiffs = diffs?.filter((d) => d.protected) ?? [];
   return (
     <Dialog
       open
@@ -132,6 +177,30 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
                 <p className="text-sm">
                   {preview.operations.toLocaleString("en-US")} operations: {preview.valuesSet} values set, {preview.valuesDeleted} deleted, {preview.keysDeleted} keys deleted, up to {preview.keysEnsured} keys made if missing.
                 </p>
+                {diff.kind === "reading" && <Spinner label="Comparing with the computer…" />}
+                {diff.kind === "failed" && (
+                  <Alert tone="info" title="Not compared with the computer">
+                    {diff.message} The operations are listed as the file gives them.
+                  </Alert>
+                )}
+                {diffs && (
+                  <p className="text-sm" aria-label="Differences">
+                    On {device.name}: {counts("added")} added, {counts("changed")} changed, {counts("deleted")} deleted, {counts("unchanged")} already as the file wants
+                    {counts("unknown") + counts("refused") > 0 ? `, ${counts("unknown") + counts("refused")} not compared` : ""}.
+                  </p>
+                )}
+                {owned.length > 0 && (
+                  <Alert tone="warn" title="Some values are set by an owner">
+                    {owned.length} of the values here {owned.length === 1 ? "is" : "are"} set by an owner{owned[0]?.policy ? ` (the first: ${owned[0].policy})` : ""}, such as Group Policy, which will set {owned.length === 1 ? "it" : "them"} back.
+                  </Alert>
+                )}
+                {hardened.length > 0 && (
+                  <Alert tone="warn" title="Windows hardening set some of these">
+                    {hardened.length} {hardened.length === 1 ? "value is" : "values are"} in the hardening record ({[...new Set(hardened.map((d) => d.hardening))].join(", ")}). Changing {hardened.length === 1 ? "it leaves" : "them leaves"} hardening’s undo for {hardened.length === 1 ? "that value" : "those values"}.
+                  </Alert>
+                )}
+                {diffs && diffs.some((d) => d.owner === "cannot_tell") && <p className="text-xs text-muted">For some values the owner cannot be told; something else may set them back.</p>}
+                {protectedDiffs.length > 0 && protectedDiffs.length !== preview.operations && <p className="text-xs text-muted">{protectedDiffs.length} operations are on protected keys.</p>}
                 {preview.protected.length > 0 && (
                   <Alert tone="warn" title="This file touches protected keys">
                     <ul className="list-disc pl-5">
@@ -149,7 +218,8 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
                         <th className="py-1 pr-2">Line</th>
                         <th className="py-1 pr-2">Operation</th>
                         <th className="py-1 pr-2">Key</th>
-                        <th className="py-1">Value</th>
+                        <th className="py-1 pr-2">Value</th>
+                        {diffs && <th className="py-1">On the computer</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -158,10 +228,30 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
                           <td className="py-0.5 pr-2">{r.line}</td>
                           <td className="py-0.5 pr-2 whitespace-nowrap">{ACTION_TEXT[r.action] ?? r.action}</td>
                           <td className="py-0.5 pr-2 font-mono break-all">{r.path.join("\\")}</td>
-                          <td className="py-0.5 font-mono break-all">
+                          <td className="py-0.5 pr-2 font-mono break-all">
                             {r.name !== undefined && (r.name === "" ? "(Default)" : r.name)}
                             {r.type ? <Badge tone="neutral" className="ml-1">{typeName(r.type)}</Badge> : null}
                           </td>
+                          {diffs && (
+                            <td className="py-0.5">
+                              {(() => {
+                                const d = diffAt(i);
+                                if (!d) return null;
+                                return (
+                                  <span className="flex flex-wrap items-center gap-1">
+                                    <Badge tone={DIFF_TONE[d.state]} title={d.message}>
+                                      {DIFF_TEXT[d.state]}
+                                    </Badge>
+                                    {d.state === "changed" && d.type !== undefined && <span className="text-muted">now {typeName(d.type)}, {d.size} bytes</span>}
+                                    {d.owner === "owner" && <Badge tone="warn" title={d.policy ? `Policy: ${d.policy}` : undefined}>Set by an owner</Badge>}
+                                    {d.owner === "cannot_tell" && <Badge tone="info">Owner unknown</Badge>}
+                                    {d.hardening && <Badge tone="warn" title={`Hardening: ${d.hardening}`}>Hardening</Badge>}
+                                    {d.protected && <Badge tone="warn" title={d.why}>Protected</Badge>}
+                                  </span>
+                                );
+                              })()}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -171,7 +261,7 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
                 {mustType && (
                   <TextField label={`Type the computer’s name, ${device.name}, to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" error={nameError} hint="You will be asked for your second factor when you import." />
                 )}
-                <p className="text-xs text-muted">The import stops at the first operation that is not made. What was made can be undone from the Changes list.</p>
+                <p className="text-xs text-muted">The import stops at the first operation that is not made and puts back what it already made. Anything that could not be put back can be undone from the Changes list.</p>
               </>
             )}
             <InlineError error={error} fields={["confirmName"]} />
@@ -186,10 +276,12 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
 
 /** What an import did, in counts, with the first item that was not made. */
 function Summary({ result }: { result: RegistryResult }) {
+  const rolled = result.rollbacks?.filter((r) => r.ok).length ?? 0;
+  const notRolled = result.rollbacks?.filter((r) => !r.ok) ?? [];
   if (result.state !== "reported" && result.state !== "unknown") return <Alert tone="danger" title="The import was not made">{result.reason}</Alert>;
   const outs = result.outcomes ?? [];
   if (outs.length === 0) return <Alert tone="warn" title="No answer yet">{result.reason || "The agent stopped before it said what happened. Look at the Changes list."}</Alert>;
-  const made = outs.filter((o) => o.ok && o.code !== "unchanged").length;
+  const made = outs.filter((o) => o.ok && o.code !== "unchanged").length - rolled;
   const same = outs.filter((o) => o.code === "unchanged").length;
   const skipped = outs.filter((o) => o.code === "skipped").length;
   const failed = outs.find((o) => !o.ok && o.code !== "skipped");
@@ -198,8 +290,10 @@ function Summary({ result }: { result: RegistryResult }) {
       <Alert tone={failed ? "danger" : "ok"} title={failed ? "The import stopped" : "Imported"}>
         {made} made, {same} already as the file wants, {skipped} not tried.
         {failed && <p>Item {failed.i + 1}: {outcomeText(failed)}</p>}
+        {rolled > 0 && <p>{rolled} {rolled === 1 ? "item that was" : "items that were"} made before it stopped {rolled === 1 ? "was" : "were"} put back, so the computer is as it was.</p>}
+        {notRolled.length > 0 && <p>{notRolled.length} could not be put back: {notRolled[0]?.message}</p>}
       </Alert>
-      {failed && <p className="text-sm text-muted">What was made is in the Changes list, and each change there can be undone.</p>}
+      {failed && (notRolled.length > 0 || rolled === 0) && <p className="text-sm text-muted">What was made is in the Changes list, and each change there can be undone.</p>}
     </div>
   );
 }

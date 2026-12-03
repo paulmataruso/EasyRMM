@@ -452,6 +452,9 @@ type RegistryChangeRow struct {
 	// undid it. A caller without registry.edit never sees it true.
 	CanUndo bool `json:"canUndo"`
 	Undone  bool `json:"undone"`
+	// DataKept: the change's result (its backups) and input are still kept, so
+	// that its data can be read and, for a holder of the permissions, removed.
+	DataKept bool `json:"dataKept"`
 }
 
 // ListRegistryChanges lists a device's changes, newest first, for a holder of
@@ -487,6 +490,7 @@ func (s *Service) ListRegistryChanges(ctx context.Context, c access.Caller, devi
 				&g.BeforeType, &g.BeforeSize, &g.AfterType, &g.AfterSize, &g.Protected, &g.UndoesRunID, &g.By, &g.At, &kept, &g.Undone); err != nil {
 				return err
 			}
+			g.DataKept = kept
 			g.CanUndo = canEdit && g.OK && g.Code != agentproto.OutUnchanged && kept && !g.Undone
 			out = append(out, g)
 		}

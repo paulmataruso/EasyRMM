@@ -4973,7 +4973,7 @@ export interface RegistryRun {
   expiresAt: string;
 }
 
-export type RegistryOp = "list" | "value" | "search" | "export" | "prepare" | "change";
+export type RegistryOp = "list" | "value" | "search" | "export" | "prepare" | "change" | "reveal" | "preview";
 export type RegistryHive = "HKLM" | "HKU" | "HKCR" | "HKCC";
 export type RegistryView = "64" | "32";
 
@@ -5033,6 +5033,8 @@ export interface RegistryValue {
   display?: string;
   odd?: boolean;
   cut?: boolean;
+  /** A revealed masked value's data is kept apart; this names it for the reveal call. */
+  ref?: string;
 }
 
 export interface RegistryMatch {
@@ -5081,9 +5083,55 @@ export interface RegistryResult {
   /** A change's backups and outcomes, by item. */
   backups?: RegistryBackup[];
   outcomes?: RegistryOutcome[];
+  /** The items of an import that were made and then put back by the agent, after a later one was not made. */
+  rollbacks?: { i: number; ok: boolean; message?: string }[];
+  /** A preview's items: what an import would do to each. */
+  diffs?: RegistryDiff[];
 }
 
 // The registry editor's writes (ADR-0067, slice 2).
+
+export type RegistryDiffState = "added" | "changed" | "deleted" | "unchanged" | "unknown" | "refused";
+
+/** One operation of an import compared with the computer. */
+export interface RegistryDiff {
+  i: number;
+  state: RegistryDiffState;
+  message?: string;
+  /** What a value holds now. */
+  type?: number;
+  size?: number;
+  protected?: boolean;
+  why?: string;
+  /** owner or cannot_tell, from the one ownership reader; policy names the owner's policy. */
+  owner?: "owner" | "cannot_tell";
+  policy?: string;
+  hardening?: string;
+}
+
+/** Who else sets a value (or the values under a key), from ADR-0054's reader. */
+export interface RegistryOwner {
+  result: "owner" | "none" | "cannot_tell";
+  owner?: string;
+  policy?: string;
+  reasons?: string[];
+  note?: string;
+  asked?: number;
+  owned?: number;
+}
+
+/** A masked value shown once, after step-up. */
+export interface RegistryRevealed {
+  path: string[];
+  value: RegistryValue;
+}
+
+export interface RegistryDataRemoved {
+  results: number;
+  resultBytes: number;
+  inputBytes: number;
+  maskedValues: number;
+}
 
 export interface RegistryPrep {
   exists: boolean;
@@ -5100,6 +5148,10 @@ export interface RegistryPrep {
   bytes?: number;
   /** Why the key cannot be deleted and backed up. */
   undeletable?: string;
+  /** Who else sets the value, or the values under the key; absent outside HKEY_LOCAL_MACHINE. */
+  owner?: RegistryOwner;
+  /** The Windows hardening module whose record lists the value (or one under the key). */
+  hardening?: string;
 }
 
 export type RegistryAction = "create_key" | "set_value" | "delete_value" | "delete_key";
@@ -5159,6 +5211,9 @@ export interface RegistryImportPreview {
   rows: RegistryImportRow[];
   more: number;
   protected: string[];
+  /** The read that compares every operation with the computer; absent when it cannot be made (diffNote says why). */
+  diffRunId?: string;
+  diffNote?: string;
 }
 
 export interface RegistryChangeRun {
@@ -5179,6 +5234,8 @@ export interface RegistryBackup {
   size?: number;
   masked?: boolean;
   data?: string;
+  /** A masked value's data is kept apart; this names it. */
+  ref?: string;
   /** A deleted key's subtree, kept for undo. */
   tree?: unknown[];
 }
@@ -5214,6 +5271,8 @@ export interface RegistryChangeRow {
   at: string;
   canUndo: boolean;
   undone: boolean;
+  /** The change's data (its result and backups) is still kept. */
+  dataKept: boolean;
 }
 
 // The event viewer (ADR-0068, slice 1).

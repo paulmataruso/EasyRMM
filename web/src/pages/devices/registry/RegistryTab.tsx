@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Download, FolderPlus, FolderTree, Upload, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Eye, FolderPlus, FolderTree, Upload, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { apiUrl, errorMessage } from "../../../api/client";
 import type { Device, RegistryHive, RegistryQuery, RegistryResult, RegistryValue, RegistryView } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Segmented, Spinner, TableWrap } from "../../../components/ui";
@@ -9,7 +9,9 @@ import { startQuery } from "./runQuery";
 import { ChangesCard } from "./ChangesCard";
 import { EditDialog, type EditAction } from "./EditDialog";
 import { ImportDialog } from "./ImportDialog";
+import { RevealDialog } from "./RevealDialog";
 import { isEditableType } from "./registryEdit";
+import { RowMenu, type RowMenuItem } from "../../../nav/RowMenu";
 
 /** The roots the tree offers. HKEY_CLASSES_ROOT is the computer's part, as ADR-0067 says; HKEY_CURRENT_USER asks which user. */
 const ROOTS: { id: string; label: string; hive: RegistryHive | "HKCU" }[] = [
@@ -30,7 +32,7 @@ interface Loaded {
  * With registry.edit (`canEdit`) a key and its values can be created, changed and deleted (ADR-0067, Writes), and the
  * Changes list offers undo.
  */
-export function RegistryPanel({ device, canEdit = false }: { device: Device; canEdit?: boolean }) {
+export function RegistryPanel({ device, canEdit = false, canReveal = false, canRemoveData = false }: { device: Device; canEdit?: boolean; canReveal?: boolean; canRemoveData?: boolean }) {
   const [view, setView] = useState<RegistryView>("64");
   const [selected, setSelected] = useState<Location | null>(null);
   const [address, setAddress] = useState("");
@@ -45,6 +47,8 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
   const [exporting, setExporting] = useState(false);
   const [edit, setEdit] = useState<EditAction | null>(null);
   const [importing, setImporting] = useState(false);
+  const [revealing, setRevealing] = useState<{ loc: Location; value: RegistryValue } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; label: string; items: RowMenuItem[] } | null>(null);
   const [changesKey, setChangesKey] = useState(0);
   const open = useRef<string | null>(null);
 
@@ -151,12 +155,12 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
     }
   };
 
-  const exportKey = async (format: "reg" | "json") => {
-    if (!selected) return;
+  const exportKey = async (format: "reg" | "json", at: Location | null = selected) => {
+    if (!at) return;
     setExporting(true);
     setError(null);
     try {
-      const { run, result } = await startQuery(device.id, queryOf(selected, { op: "export" }));
+      const { run, result } = await startQuery(device.id, queryOf(at, { op: "export" }));
       const r = await result;
       if (r.state !== "reported") throw new Error(r.reason || STATE_TEXT[r.state]);
       if (!r.complete) throw new Error("The export did not finish: export a smaller key.");
@@ -174,6 +178,46 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
   };
 
   const offline = !device.online;
+
+  /**
+   * The right-click menu of a key in the tree: the same actions as the buttons above the values and as the dialogs they open
+   * (ADR-0067, The console), for the key that was pressed. Every tree offers its row's actions the same way.
+   */
+  const keyMenu = (loc: Location, anchor: HTMLElement) => {
+    select(loc);
+    const root = loc.path.length === 0;
+    const items: RowMenuItem[] = [{ key: "refresh", label: "Refresh", icon: <RefreshCw className="size-4" aria-hidden />, disabled: offline, onSelect: () => void load(loc, true) }];
+    if (canEdit) {
+      items.push(
+        { key: "newKey", label: "New key", icon: <FolderPlus className="size-4" aria-hidden />, disabled: offline, onSelect: () => setEdit({ kind: "newKey", loc }) },
+        { key: "newValue", label: "New value", icon: <Plus className="size-4" aria-hidden />, disabled: offline || root, onSelect: () => setEdit({ kind: "value", loc }) },
+        { key: "deleteKey", label: "Delete key", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", disabled: offline || root, onSelect: () => setEdit({ kind: "deleteKey", loc }) },
+        { key: "import", label: "Import .reg", icon: <Upload className="size-4" aria-hidden />, disabled: offline, onSelect: () => setImporting(true) },
+      );
+    }
+    items.push(
+      { key: "exportReg", label: "Export .reg", icon: <Download className="size-4" aria-hidden />, disabled: offline || exporting, onSelect: () => void exportKey("reg", loc) },
+      { key: "exportJson", label: "Export JSON", icon: <Download className="size-4" aria-hidden />, disabled: offline || exporting, onSelect: () => void exportKey("json", loc) },
+    );
+    setMenu({ anchor, label: `Actions for ${locationText(loc)}`, items });
+  };
+
+  /** The right-click menu of a value row: what its buttons do. */
+  const valueMenu = (v: RegistryValue, anchor: HTMLElement) => {
+    if (!selected) return;
+    const loc = selected;
+    const items: RowMenuItem[] = [];
+    if (v.noData && !v.denied) items.push({ key: "read", label: "Read", icon: <Eye className="size-4" aria-hidden />, disabled: offline, onSelect: () => void readValue(v) });
+    if (v.masked && canReveal) items.push({ key: "reveal", label: "Reveal", icon: <Eye className="size-4" aria-hidden />, disabled: offline, onSelect: () => setRevealing({ loc, value: v }) });
+    if (canEdit) {
+      items.push(
+        { key: "edit", label: "Edit", icon: <Pencil className="size-4" aria-hidden />, disabled: offline || v.denied === true || !isEditableType(v.type), onSelect: () => setEdit({ kind: "value", loc, value: v }) },
+        { key: "delete", label: "Delete", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", disabled: offline, onSelect: () => setEdit({ kind: "deleteValue", loc, value: v }) },
+      );
+    }
+    if (items.length === 0) return;
+    setMenu({ anchor, label: `Actions for ${valueName(v)}`, items });
+  };
 
   /** A change was made (or tried): read the key again and the Changes list. */
   const afterEdit = (changed: boolean) => {
@@ -266,6 +310,7 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
                   onSelect={select}
                   load={load}
                   offline={offline}
+                  onMenu={keyMenu}
                 />
               ),
             )}
@@ -304,7 +349,7 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
           >
             {!selected && <EmptyState compact title="Choose a key" icon={<FolderTree className="size-5" aria-hidden />}>Open a hive on the left, or type a path above.</EmptyState>}
             {selected && loadingNow && !current && <Spinner label="Reading the key…" className="p-4" />}
-            {selected && current && <ResultBody result={current} filter={filter} setFilter={setFilter} values={values} onOpen={(name) => select({ hive: selected.hive, path: [...selected.path, name] })} readValue={(v) => void readValue(v)} onEdit={canEdit && !offline ? (v) => setEdit({ kind: "value", loc: selected, value: v }) : undefined} onDelete={canEdit && !offline ? (v) => setEdit({ kind: "deleteValue", loc: selected, value: v }) : undefined} />}
+            {selected && current && <ResultBody result={current} filter={filter} setFilter={setFilter} values={values} onOpen={(name) => select({ hive: selected.hive, path: [...selected.path, name] })} readValue={(v) => void readValue(v)} onEdit={canEdit && !offline ? (v) => setEdit({ kind: "value", loc: selected, value: v }) : undefined} onDelete={canEdit && !offline ? (v) => setEdit({ kind: "deleteValue", loc: selected, value: v }) : undefined} onReveal={canReveal && !offline ? (v) => setRevealing({ loc: selected, value: v }) : undefined} onMenu={valueMenu} />}
           </Card>
 
           {selected && (
@@ -321,7 +366,20 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
           )}
         </div>
       </div>
-      <ChangesCard device={device} canUndo={canEdit && !offline} refreshKey={changesKey} onChanged={() => selected && void load(selected, true)} />
+      <ChangesCard device={device} canUndo={canEdit && !offline} canRemoveData={canRemoveData} refreshKey={changesKey} onChanged={() => selected && void load(selected, true)} />
+      {menu && (
+        <RowMenu
+          anchor={menu.anchor}
+          label={menu.label}
+          items={menu.items}
+          onClose={(returnFocus) => {
+            const anchor = menu.anchor;
+            setMenu(null);
+            if (returnFocus) anchor.focus();
+          }}
+        />
+      )}
+      {revealing && <RevealDialog device={device} view={view} loc={revealing.loc} value={revealing.value} onClose={() => setRevealing(null)} />}
       {edit && <EditDialog device={device} view={view} action={edit} onClose={afterEdit} />}
       {importing && (
         <ImportDialog
@@ -337,7 +395,7 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
   );
 }
 
-function ResultBody({ result, filter, setFilter, values, onOpen, readValue, onEdit, onDelete }: { result: RegistryResult; filter: string; setFilter: (s: string) => void; values: RegistryValue[]; onOpen: (name: string) => void; readValue: (v: RegistryValue) => void; onEdit?: (v: RegistryValue) => void; onDelete?: (v: RegistryValue) => void }) {
+function ResultBody({ result, filter, setFilter, values, onOpen, readValue, onEdit, onDelete, onReveal, onMenu }: { result: RegistryResult; filter: string; setFilter: (s: string) => void; values: RegistryValue[]; onOpen: (name: string) => void; readValue: (v: RegistryValue) => void; onEdit?: (v: RegistryValue) => void; onDelete?: (v: RegistryValue) => void; onReveal?: (v: RegistryValue) => void; onMenu: (v: RegistryValue, anchor: HTMLElement) => void }) {
   if (result.state !== "reported" && result.state !== "unknown") {
     return (
       <div className="p-4">
@@ -393,11 +451,24 @@ function ResultBody({ result, filter, setFilter, values, onOpen, readValue, onEd
           </thead>
           <tbody>
             {values.map((v) => (
-              <tr key={v.name} className="border-t border-line align-top">
+              <tr
+                key={v.name}
+                className="border-t border-line align-top"
+                aria-haspopup="menu"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  onMenu(v, e.currentTarget);
+                }}
+              >
                 <td className="py-1 pr-3 font-mono break-all">{valueName(v)}</td>
                 <td className="py-1 pr-3 whitespace-nowrap">{typeName(v.type)}</td>
                 <td className="py-1 pr-3 font-mono break-all">
                   {v.masked ? <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>Masked</Badge> : valueData(v)}
+                  {v.masked && onReveal && (
+                    <Button size="sm" className="ml-2" aria-label={`Reveal ${valueName(v)}`} onClick={() => onReveal(v)} icon={<Eye className="size-3.5" aria-hidden />}>
+                      Reveal
+                    </Button>
+                  )}
                   {v.noData && !v.denied && (
                     <Button size="sm" className="ml-2" onClick={() => readValue(v)}>
                       Read
@@ -483,10 +554,12 @@ function KeyNode(props: {
   onSelect: (l: Location) => void;
   load: (l: Location, force?: boolean) => Promise<void>;
   offline: boolean;
+  /** Opens the key's right-click menu, anchored at the row. */
+  onMenu: (l: Location, anchor: HTMLElement) => void;
   state?: "link" | "denied" | "refused" | "";
   rule?: string;
 }) {
-  const { label, loc, depth, view, loaded, busy, expanded, setExpanded, selected, onSelect, load, offline, state, rule } = props;
+  const { label, loc, depth, view, loaded, busy, expanded, setExpanded, selected, onSelect, load, offline, onMenu, state, rule } = props;
   const key = `${view}|${locationKey(loc)}`;
   const isOpen = expanded[key] === true;
   const result = loaded[key]?.result;
@@ -497,7 +570,26 @@ function KeyNode(props: {
   };
   return (
     <div role="none">
-      <div role="treeitem" aria-expanded={isOpen} aria-selected={selected !== null && same(selected, loc)} className="flex items-center" style={{ paddingLeft: depth * 12 }}>
+      <div
+        role="treeitem"
+        aria-expanded={isOpen}
+        aria-selected={selected !== null && same(selected, loc)}
+        aria-haspopup="menu"
+        className="flex items-center"
+        style={{ paddingLeft: depth * 12 }}
+        onContextMenu={(e) => {
+          if (blocked || offline) return;
+          e.preventDefault();
+          onMenu(loc, e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (blocked || offline) return;
+          if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+            e.preventDefault();
+            onMenu(loc, e.currentTarget);
+          }
+        }}
+      >
         <button type="button" className="p-1 text-muted" aria-label={isOpen ? `Collapse ${label}` : `Expand ${label}`} onClick={toggle} disabled={blocked || offline}>
           {isOpen ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
         </button>
