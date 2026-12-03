@@ -522,6 +522,42 @@ type WindowsFinding struct {
 	// Restart: a change this apply made waits for a restart.
 	Restart  bool               `json:"restart,omitempty"`
 	Exposure *HardeningExposure `json:"exposure,omitempty"`
+	// Harvest is what the harvest has collected for the module's guard
+	// (ADR-0054, Evidence over weeks): the firewall's and LSA protection's.
+	Harvest *WindowsHarvest `json:"harvest,omitempty"`
+}
+
+// WindowsHarvest is how far a module's harvest has come: the days it has
+// covered without a gap against the days its guard needs, the gaps, and the
+// values found (the ports that received allowed connections, or the
+// plug-ins that protection would stop).
+type WindowsHarvest struct {
+	// Key is lsa or fw:<profile>.
+	Key string `json:"key"`
+	// State is collecting, ready, waiting_restart, ended or limit.
+	State    string   `json:"state"`
+	NeedDays float64  `json:"needDays"`
+	Days     float64  `json:"days"`
+	Since    string   `json:"since,omitempty"`
+	Gaps     []string `json:"gaps,omitempty"`
+	Values   int      `json:"values"`
+	Found    []string `json:"found,omitempty"`
+}
+
+// valid checks a harvest's state and text.
+func (h WindowsHarvest) valid() bool {
+	if _, err := time.Parse(time.RFC3339, h.Since); h.Since != "" && err != nil {
+		return false
+	}
+	return slices.Contains([]string{"collecting", "ready", "waiting_restart", "ended", "limit"}, h.State) &&
+		(h.Key == "lsa" || strings.HasPrefix(h.Key, "fw:")) && shortText(h.Key, 32) &&
+		h.NeedDays > 0 && h.Days >= 0 && h.Values >= 0 && h.Values <= 4096 &&
+		len(h.Gaps) <= 3 && len(h.Found) <= 5 && textsShort(h.Gaps) && textsShort(h.Found)
+}
+
+// textsShort: every text is within the limit for a finding's text.
+func textsShort(l []string) bool {
+	return !slices.ContainsFunc(l, func(s string) bool { return !shortText(s, maxFindingText) })
 }
 
 // HardeningSetting is one setting as the check found it.
@@ -750,6 +786,9 @@ func (f WindowsFinding) validWindows(module string) bool {
 			!slices.Contains([]string{"in_place", "managed_elsewhere"}, m.State) || !shortText(m.Item, 64) {
 			return false
 		}
+	}
+	if h := f.Harvest; h != nil && (!slices.Contains([]string{"firewall", "lsa-protection"}, module) || !h.valid()) {
+		return false
 	}
 	if e := f.Exposure; e != nil {
 		if module != "accounts" || len(e.Accounts) > maxExposureItems || len(e.Addresses) > maxExposureItems ||

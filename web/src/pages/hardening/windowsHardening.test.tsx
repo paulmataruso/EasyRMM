@@ -196,6 +196,36 @@ describe("a Windows computer's hardening", () => {
     await waitFor(() => expect(server.call("POST /jobs/hardening").body).toMatchObject({ mode: "undo", settings: ["autoplay-autorun"], modules: [] }));
   });
 
+  it("says how far the harvest of a guard's evidence has come, in plain words", async () => {
+    const harvested: DeviceHardening = {
+      ...FOUND,
+      modules: [
+        {
+          module: "lsa-protection",
+          state: "not_in_place",
+          jobId: "j2",
+          checkedAt: T,
+          restart: true,
+          harvest: { key: "lsa", state: "waiting_restart", needDays: 7, days: 0, values: 0 },
+        },
+        {
+          module: "firewall",
+          state: "partly",
+          jobId: "j2",
+          checkedAt: T,
+          harvest: { key: "fw:Public", state: "collecting", needDays: 14, days: 3.5, since: "2026-11-01T10:00:00Z", values: 12, gaps: ["2026-11-02T01:00:00Z the log was cleared or rotated away between two runs."] },
+        },
+      ],
+    };
+    installFakeApi(routes(ADMIN, { "GET /devices/:id/hardening": ok(harvested) }));
+    renderApp("/devices/d1?tab=hardening");
+    const lsa = await waitFor(() => moduleItem("LSA protection"));
+    expect(within(lsa).getByText(/waiting for a restart of the computer, which starts the count. EasyRMM never restarts it/)).toBeInTheDocument();
+    expect(within(lsa).getByText("Restart needed")).toBeInTheDocument();
+    const firewall = moduleItem("Windows Firewall");
+    expect(within(firewall).getByText(/Watching this server's allowed connections: 3.5 of 14 days covered without a gap\. 12 ports seen so far\. Last gap: .*cleared or rotated/)).toBeInTheDocument();
+  });
+
   it("asks for the computer's name when a change can cut access, and shows the server's step-up refusal", async () => {
     const server = installFakeApi(
       routes(ADMIN, {

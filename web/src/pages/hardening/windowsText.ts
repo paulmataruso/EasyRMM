@@ -1,7 +1,7 @@
 // Words and rules for hardening Windows computers and servers (ADR-0054, W3), shared by the device's Hardening tab and
 // the fleet views of organizations, sites and groups. What is checked, the tiers and the settings come from the
 // server's catalog; these are the names and the sentences a person reads beside them.
-import type { HardeningGuard, HardeningSettingState, HardeningState, WindowsHardeningSwitch } from "../../api/types";
+import type { HardeningGuard, HardeningHarvest, HardeningSettingState, HardeningState, WindowsHardeningSwitch } from "../../api/types";
 import type { Tone } from "../../components/ui";
 
 export interface WindowsModuleInfo {
@@ -31,7 +31,7 @@ export const WINDOWS_MODULES: WindowsModuleInfo[] = [
     risk: "Can cut off remote access if a needed port is not allowed. Needs the computer's name typed and a second factor.",
     options: [
       { field: "portsChecked", label: "I checked which ports the computer needs open" },
-      { field: "firewallServer", label: "Apply to this server too" },
+      { field: "firewallServer", label: "Turn this server's firewall on, in two steps: it watches the ports for 14 days first" },
     ],
   },
   {
@@ -58,10 +58,10 @@ export const WINDOWS_MODULES: WindowsModuleInfo[] = [
   {
     id: "lsa-protection",
     name: "LSA protection",
-    does: "The local security authority runs as a protected process.",
+    does: "The local security authority runs as a protected process. EasyRMM first watches for 7 days for plug-ins it would stop. It takes effect at the next restart, which EasyRMM never does.",
     risk: "A driver or plug-in that loads into it and is not signed stops loading.",
     options: [
-      { field: "lsaUefiLock", label: "Lock it in UEFI (cannot be undone remotely)" },
+      { field: "lsaUefiLock", label: "Lock it in UEFI (cannot be undone remotely; this release does not write it)" },
       { field: "lsaUnaudited", label: "Apply without waiting for the audit period" },
     ],
   },
@@ -128,6 +128,33 @@ export const TIERS: Record<number, { label: string; tone: Tone; title: string }>
 
 export function tierMeta(tier: number) {
   return TIERS[tier] ?? TIERS[2]!;
+}
+
+/** How far the harvest of a guard's evidence has come, in plain words (ADR-0054, Evidence over weeks). */
+export function harvestText(h: HardeningHarvest): string {
+  const what = h.key === "lsa" ? "LSA protection's audit events" : "this server's allowed connections";
+  const covered = `${h.days} of ${h.needDays} days covered without a gap`;
+  let text: string;
+  switch (h.state) {
+    case "ready":
+      text = `Watching ${what}: ${covered}. Apply again to finish.`;
+      break;
+    case "waiting_restart":
+      text = `Watching ${what}: waiting for a restart of the computer, which starts the count. EasyRMM never restarts it.`;
+      break;
+    case "ended":
+      text = `The harvest of ${what} ended before it covered its days. Apply again to start it.`;
+      break;
+    case "limit":
+      text = `The harvest of ${what} reached its limit of 4,096 values. Look at what it found.`;
+      break;
+    default:
+      text = `Watching ${what}: ${covered}.`;
+  }
+  if (h.found && h.found.length > 0) text += ` Found: ${h.found.join(", ")}.`;
+  else if (h.key !== "lsa" && h.values > 0) text += ` ${h.values} ports seen so far.`;
+  if (h.gaps && h.gaps.length > 0) text += ` Last gap: ${h.gaps[h.gaps.length - 1]}`;
+  return text;
 }
 
 export const SETTING_STATES: Record<HardeningSettingState, { label: string; tone: Tone; title: string }> = {

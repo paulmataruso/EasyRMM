@@ -51,7 +51,8 @@ func TestWindowsHardeningApplyUndo(t *testing.T) {
 	_, err = apply(admin, one, HardeningConfirmation{})
 	fieldErr(t, err, "confirm.agreed", "read what this change does")
 
-	// Tier 3 needs the name and then a step-up, which is not built yet.
+	// Tier 3 needs the name and then a step-up; without a step-up check the
+	// service refuses (the app gives it one: SetStepUp in internal/app).
 	_, err = apply(admin, Hardening{Mode: HardeningApply, Modules: []string{"firewall"}}, HardeningConfirmation{Agreed: true, Typed: "HQ-WIN"})
 	if e, ok := apperr.As(err); !ok || e.Code != "step_up_required" {
 		t.Errorf("tier 3: %v", err)
