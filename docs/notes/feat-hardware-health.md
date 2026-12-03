@@ -35,5 +35,5 @@ Battery warning at 40% wear and failing at 60%; memory controller warning at 100
 * Windows processor and GPU temperatures and fans (no driver; D3DKMT untested from a service).
 * History, trend charts, degradation alerts (slice 6); read-now and self-tests (slice 7); USB disks (slice 9).
 * A Devices-list column for these facts (only disks have one).
-* Notifications: the two new kinds are evaluated like disk health alerts (counts only); whether a rule delivers a message for them was not checked.
+* Alerts of the two new kinds, like disk health and remote access alerts, are not passed to the automation engine's alert-opened hook (only processor, memory, disk and offline are); the evaluator returns counts only.
 * Agents need to be rebuilt for the report sections to appear; older agents show "Not reported yet".
