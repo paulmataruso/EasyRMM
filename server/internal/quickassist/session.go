@@ -158,6 +158,7 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	f.OS, f.Version, f.Arch = clean(f.OS, 500), clean(f.Version, 64), clean(f.Arch, 32)
 
 	var res *EnrollResult
+	var orgID uuid.UUID
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
 		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, o.name
@@ -221,6 +222,7 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 		if _, err := tx.Exec(ctx, `UPDATE devices SET job_key_given_generation = $2 WHERE id = $1`, did, givenGen); err != nil {
 			return err
 		}
+		orgID = l.OrganizationID
 		res = &EnrollResult{JobKey: agentproto.EncodeKey(givenPub), DeviceID: did.String(), SessionID: sid.String(), HeartbeatSeconds: HeartbeatSeconds, Organization: l.orgName}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor:  audit.Actor{Type: audit.ActorAgent, ID: did, Label: f.Hostname, SourceIP: ip},
@@ -229,6 +231,10 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 			Details: map[string]any{"linkId": l.ID.String(), "link": l.Name, "elevated": f.Elevated, "platform": f.Platform},
 		})
 	})
+	if err == nil {
+		id, _ := uuid.Parse(res.SessionID)
+		s.notify(orgID, id, SessionRequested)
+	}
 	return res, err
 }
 
@@ -282,8 +288,8 @@ type InstallOffer struct {
 // is told without waiting for the sweep.
 func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, error) {
 	var out RunnerState
-	var claim bool
-	var sid, sorg uuid.UUID
+	var claim, changed bool
+	var sid, sorg, statusID, statusOrg uuid.UUID
 	lim, err := s.LoadSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -302,14 +308,18 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 		if err != nil {
 			return err
 		}
+		statusID, statusOrg = id, org
 		now := s.now()
 		switch {
 		case out.State == SessionRequested && now.Sub(requested) >= RequestWait:
 			out.State, out.EndReason = SessionDeclined, "not_accepted"
+			changed = true
 		case out.State == SessionActive && !now.Before(expires):
 			out.State, out.EndReason = SessionEnded, "max_length"
+			changed = true
 		case out.State == SessionActive && now.Sub(active) >= lim.Idle():
 			out.State, out.EndReason = SessionEnded, "idle"
+			changed = true
 		default:
 			if out.Install == "requested" && out.State == SessionActive {
 				out.Offer = &InstallOffer{}
@@ -326,6 +336,12 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 			if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET last_seen_at = $2 WHERE id = $1 AND state IN ('requested','active')`, id, now); err != nil {
 				return err
 			}
+			// The first answer that says "active" is when the runner learns of the accept.
+			if out.State == SessionActive {
+				if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = jsonb_build_object('runnerTold', to_jsonb($2::timestamptz)) || step_times WHERE id = $1`, id, now); err != nil {
+					return err
+				}
+			}
 			// The session's EasyPatch token is claimed here, once; it is made
 			// after the transaction, since the engine is another service.
 			if out.State == SessionActive && elevated && epState == "none" && s.patch != nil && devscope.Allowed(org) {
@@ -341,6 +357,9 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 	})
 	if err == nil && claim {
 		s.issuePatchToken(ctx, sid, sorg, &out)
+	}
+	if err == nil && changed {
+		s.notify(statusOrg, statusID, out.State)
 	}
 	return &out, err
 }
@@ -444,19 +463,54 @@ type Session struct {
 	ExpiresAt      time.Time `json:"expiresAt"`
 	Extended       bool      `json:"extended"`
 	LastActivityAt time.Time `json:"lastActivityAt"`
+	// Steps are the times of the steps of the session's start (see the Step
+	// constants), for measuring the wait from Allow to a usable session. A
+	// step that has not happened, or that the server cannot know, is missing.
+	Steps map[string]time.Time `json:"steps"`
 }
 
+// The steps of a session's start. Enrolled is the user's Allow, which the
+// runner sends at once; Accepted is the technician's code. The runner's own
+// steps are sent as milliseconds after it heard of the accept, so the two
+// clocks never meet.
+const (
+	StepEnrolled     = "enrolled"
+	StepAccepted     = "accepted"
+	StepRunnerTold   = "runnerTold"
+	StepDownloadDone = "downloadDone"
+	StepMeshStarted  = "meshStarted"
+	StepNodeIDFound  = "nodeIdFound"
+	StepNodeIDSeen   = "nodeIdSeen"
+	StepNodeOnline   = "nodeOnline"
+)
+
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
-	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at`
+	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times`
+
+// withSteps fills a session's Steps from its stored times and its columns.
+func (x *Session) withSteps(raw []byte) {
+	x.Steps = map[string]time.Time{StepEnrolled: x.RequestedAt}
+	var stored map[string]time.Time
+	if json.Unmarshal(raw, &stored) == nil {
+		for k, v := range stored {
+			x.Steps[k] = v
+		}
+	}
+	if x.AcceptedAt != nil {
+		x.Steps[StepAccepted] = *x.AcceptedAt
+	}
+}
 
 const sessionFrom = ` FROM quick_assist_sessions s JOIN quick_assist_links l ON l.id = s.link_id LEFT JOIN devices d ON d.id = s.device_id`
 
 func (s *Service) scanSession(row pgx.Row) (*Session, error) {
 	var x Session
+	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps); err != nil {
 		return nil, err
 	}
+	x.withSteps(steps)
 	x.Disconnected = (x.State == SessionActive || x.State == SessionRequested) && s.now().Sub(x.LastSeenAt) > 3*time.Duration(HeartbeatSeconds)*time.Second
 	return &x, nil
 }
@@ -515,13 +569,15 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, i
 	var hash []byte
 	row := tx.QueryRow(ctx, `SELECT `+sessionCols+`, s.session_code_hash`+sessionFrom+` WHERE s.id = $1 FOR UPDATE OF s`, id)
 	var x Session
+	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &hash); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, apperr.NotFound()
 		}
 		return nil, nil, err
 	}
+	x.withSteps(steps)
 	if !c.Can(rbac.PermQAView, rbac.Org(x.Organization)) {
 		return nil, nil, apperr.NotFound()
 	}
@@ -552,11 +608,13 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 	var out *Session
 	var wrong *ErrWrongCode
 	forbidden := false
+	var org uuid.UUID
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		x, hash, err := s.loadSession(ctx, tx, c, id)
 		if err != nil {
 			return err
 		}
+		org = x.Organization
 		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
 			return err
 		}
@@ -610,6 +668,9 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 	if forbidden {
 		return nil, apperr.Forbidden()
 	}
+	if out != nil || (wrong != nil && wrong.Left == 0) {
+		s.notify(org, id, SessionActive)
+	}
 	if wrong != nil {
 		return nil, wrong
 	}
@@ -618,11 +679,13 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 
 // Decline refuses a waiting request.
 func (s *Service) Decline(ctx context.Context, c access.Caller, id uuid.UUID) error {
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	var org uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		x, _, err := s.loadSession(ctx, tx, c, id)
 		if err != nil {
 			return err
 		}
+		org = x.Organization
 		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
 			return err
 		}
@@ -634,6 +697,10 @@ func (s *Service) Decline(ctx context.Context, c access.Caller, id uuid.UUID) er
 		}
 		return s.audit.Write(ctx, tx, s.sessionEvent(c.Actor, x, ActionDecline, audit.Success, map[string]any{"reason": "declined"}))
 	})
+	if err == nil {
+		s.notify(org, id, SessionDeclined)
+	}
+	return err
 }
 
 // holder is the holder rule: the person who accepted, or someone who may
@@ -645,13 +712,17 @@ func holder(c access.Caller, x *Session) bool {
 	return c.Can(rbac.PermQATakeover, rbac.Org(x.Organization))
 }
 
-// End ends an active session. The runner then cleans up and reports.
+// End ends an active session at once: it is in the Ended list when this
+// returns, and its remote node and EasyPatch token go. The runner then cleans
+// up and reports, and the session shows that as its cleanup state.
 func (s *Service) End(ctx context.Context, c access.Caller, id uuid.UUID) error {
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	var org uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		x, _, err := s.loadSession(ctx, tx, c, id)
 		if err != nil {
 			return err
 		}
+		org = x.Organization
 		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
 			return err
 		}
@@ -664,18 +735,28 @@ func (s *Service) End(ctx context.Context, c access.Caller, id uuid.UUID) error 
 		if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET state = 'ended', end_reason = 'technician', ended_at = now() WHERE id = $1`, x.ID); err != nil {
 			return err
 		}
+		if x.DeviceID != nil {
+			s.removeSessionNode(ctx, tx, *x.DeviceID)
+		}
+		s.removeSessionPatch(ctx, tx, x.ID)
 		return s.audit.Write(ctx, tx, s.sessionEvent(c.Actor, x, ActionEnd, audit.Success, map[string]any{"reason": "technician"}))
 	})
+	if err == nil {
+		s.notify(org, id, SessionEnded)
+	}
+	return err
 }
 
 // Takeover hands an active session to the caller, who needs the takeover
 // permission.
 func (s *Service) Takeover(ctx context.Context, c access.Caller, id uuid.UUID) error {
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	var org uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		x, _, err := s.loadSession(ctx, tx, c, id)
 		if err != nil {
 			return err
 		}
+		org = x.Organization
 		if err := c.Require(rbac.PermQATakeover, rbac.Org(x.Organization)); err != nil {
 			return err
 		}
@@ -687,6 +768,10 @@ func (s *Service) Takeover(ctx context.Context, c access.Caller, id uuid.UUID) e
 		}
 		return s.audit.Write(ctx, tx, s.sessionEvent(c.Actor, x, ActionTakeover, audit.Success, map[string]any{"from": x.AcceptedBy}))
 	})
+	if err == nil {
+		s.notify(org, id, SessionActive)
+	}
+	return err
 }
 
 // Cleanup is a runner's signed report of what it removed.
@@ -700,9 +785,13 @@ type Cleanup struct {
 	ManifestSHA256 string `json:"manifestSha256"`
 }
 
-// RunnerEnd records the runner's end of its session and its cleanup report,
-// and revokes the session's key: the session's key is valid until the
-// session ends.
+// RunnerEnd records the runner's end of its session. It is called twice. The
+// first call has no report: the runner says the session is ending before it
+// cleans up, so the session is ended, its node and EasyPatch token go, and the
+// console is told at once. The session's key still works, since the runner has
+// a report to sign. The second call carries the cleanup report, and then the
+// key is revoked. A report that never comes is closed as unconfirmed by the
+// sweep.
 func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr, reason string, rep *Cleanup) error {
 	reason = clean(reason, 40)
 	if reason == "" {
@@ -720,7 +809,8 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 			return apperr.Invalid("checks", "The report is too large.")
 		}
 	}
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	var changedOrg, changedID uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var id uuid.UUID
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT id, state FROM quick_assist_sessions WHERE device_id = $1 FOR UPDATE`, device).Scan(&id, &state); err != nil {
@@ -728,6 +818,9 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 				return apperr.NotFound()
 			}
 			return err
+		}
+		if state == SessionConverted && rep == nil {
+			return nil // the report that moves the session follows
 		}
 		if state == SessionConverted {
 			// The permanent agent answered: the session moves to its device
@@ -754,23 +847,37 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 				Outcome: audit.Success, Details: map[string]any{"result": result, "reason": "converted"},
 			})
 		}
-		if state == SessionRequested || state == SessionActive {
+		live := state == SessionRequested || state == SessionActive
+		if live {
 			state = SessionEnded
 			if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET state = 'ended', end_reason = $2, ended_at = now() WHERE id = $1`, id, reason); err != nil {
 				return err
 			}
 		}
+		var org uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT organization_id FROM quick_assist_sessions WHERE id = $1`, id).Scan(&org); err != nil {
+			return err
+		}
+		changedOrg, changedID = org, id
+		s.removeSessionNode(ctx, tx, device)
+		s.removeSessionPatch(ctx, tx, id)
+		if rep == nil {
+			// Ending, report to follow: the cleanup stays "none" (shown as
+			// running) and the key stays until the report or the sweep.
+			if !live {
+				return nil // the technician or the sweep ended it already, and audited that
+			}
+			return s.audit.Write(ctx, tx, audit.Event{
+				Actor:  audit.Actor{Type: audit.ActorAgent, ID: device, Label: "quick assist runner", SourceIP: ip},
+				Action: ActionEnd, OrganizationID: org, DeviceID: device, TargetType: "quick_assist_session", TargetID: id.String(),
+				Outcome: audit.Success, Details: map[string]any{"reason": reason},
+			})
+		}
 		if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET cleanup = $2, cleanup_report = $3 WHERE id = $1`, id, result, raw); err != nil {
 			return err
 		}
-		s.removeSessionNode(ctx, tx, device)
-		s.removeSessionPatch(ctx, tx, id)
 		// The key stops working: nothing signed by it is accepted again.
 		if _, err := tx.Exec(ctx, `UPDATE devices SET agent_public_key = NULL, enrolled_at = NULL WHERE id = $1`, device); err != nil {
-			return err
-		}
-		var org uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT organization_id FROM quick_assist_sessions WHERE id = $1`, id).Scan(&org); err != nil {
 			return err
 		}
 		return s.audit.Write(ctx, tx, audit.Event{
@@ -779,6 +886,10 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 			Outcome: audit.Success, Details: map[string]any{"result": result, "reason": reason},
 		})
 	})
+	if err == nil && changedID != uuid.Nil {
+		s.notify(changedOrg, changedID, SessionEnded)
+	}
+	return err
 }
 
 // NodeRemover removes a MeshCentral node by its id (the mesh client's
@@ -791,12 +902,13 @@ func (s *Service) SetNodeRemover(f NodeRemover) { s.removeNode = f }
 // SetMeshNode records the MeshAgent node the runner started for its session,
 // so the console's remote tools reach the computer. The key is what the
 // runner's MeshAgent printed for its own database.
-func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string) error {
+func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string, steps MeshSteps) error {
 	key, err := agentproto.MeshNodeKey(nodeID)
 	if err != nil {
 		return apperr.Invalid("nodeId", "That is not a MeshAgent node id.")
 	}
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	var org, sid uuid.UUID
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE devices SET mesh_node_id = $2 WHERE id = $1 AND quick_assist
 			AND EXISTS (SELECT 1 FROM quick_assist_sessions s WHERE s.device_id = $1 AND s.state IN ('requested', 'active'))`, device, key)
 		if database.IsUniqueViolation(err) {
@@ -808,8 +920,49 @@ func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID stri
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound()
 		}
-		return nil
+		return s.recordMeshSteps(ctx, tx, device, steps, &org, &sid)
 	})
+	if err == nil {
+		s.notify(org, sid, SessionActive)
+	}
+	return err
+}
+
+// MeshSteps are the runner's own times for the steps after it heard of the
+// accept, in milliseconds since then. They are the runner's clock against the
+// runner's clock, so the server's and the computer's clocks never meet.
+type MeshSteps struct {
+	DownloadDoneMs int64 `json:"downloadDoneMs"`
+	MeshStartedMs  int64 `json:"meshStartedMs"`
+	NodeIDFoundMs  int64 `json:"nodeIdFoundMs"`
+}
+
+// recordMeshSteps stores the steps of a session's start that the runner
+// reports with its node id, and the time the server saw the id.
+func (s *Service) recordMeshSteps(ctx context.Context, tx pgx.Tx, device uuid.UUID, in MeshSteps, org, sid *uuid.UUID) error {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT id, organization_id, step_times FROM quick_assist_sessions WHERE device_id = $1 AND state IN ('requested','active')`, device).Scan(sid, org, &raw); err != nil {
+		return err
+	}
+	var steps map[string]time.Time
+	if json.Unmarshal(raw, &steps) != nil || steps == nil {
+		steps = map[string]time.Time{}
+	}
+	add := map[string]time.Time{StepNodeIDSeen: s.now()}
+	if told, ok := steps[StepRunnerTold]; ok {
+		for k, ms := range map[string]int64{StepDownloadDone: in.DownloadDoneMs, StepMeshStarted: in.MeshStartedMs, StepNodeIDFound: in.NodeIDFoundMs} {
+			if ms > 0 && ms < int64(time.Hour/time.Millisecond) {
+				add[k] = told.Add(time.Duration(ms) * time.Millisecond)
+			}
+		}
+	}
+	out, err := json.Marshal(add)
+	if err != nil {
+		return err
+	}
+	// Merged in the database: the remote service adds its own step too.
+	_, err = tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = step_times || $2::jsonb WHERE device_id = $1 AND state IN ('requested','active')`, device, out)
+	return err
 }
 
 // removeSessionNode deletes the node a session made, best effort: a node
@@ -840,7 +993,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	swept := false
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		type row struct {
 			id, org uuid.UUID
 			device  *uuid.UUID
@@ -865,6 +1019,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 			if err := rows.Err(); err != nil {
 				return err
 			}
+			swept = swept || len(hit) > 0
 			for _, r := range hit {
 				if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET state = $2, end_reason = $3, ended_at = $4,
 						cleanup = CASE WHEN $2 = 'lost' THEN 'unconfirmed' ELSE cleanup END WHERE id = $1`, r.id, state, reason, now); err != nil {
@@ -941,6 +1096,10 @@ func (s *Service) Sweep(ctx context.Context) error {
 		_, err = tx.Exec(ctx, `DELETE FROM quick_assist_sessions WHERE ended_at < $1 AND organization_id = ANY($2)`, old, s.allowedOrgs(ctx, tx))
 		return err
 	})
+	if err == nil && swept {
+		s.notify(uuid.Nil, uuid.Nil, "")
+	}
+	return err
 }
 
 // allowedOrgs lists the organizations the dev scope lets automatic work

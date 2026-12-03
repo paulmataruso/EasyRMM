@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
@@ -140,14 +141,40 @@ func TestHTTPQuickAssist(t *testing.T) {
 	}
 	wantStatus(t, admin.do("GET", base+"/sessions?state=bogus", nil), http.StatusBadRequest, "")
 	sid := res.SessionID
+	// The console's push channel: a signed-in browser opens it, and a change
+	// of the organization's sessions arrives on it at once.
+	wsCtx, wsCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer wsCancel()
+	wsURL := strings.Replace(h.srv.URL, "http", "ws", 1) + base + "/stream"
+	if _, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: h.client().http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}}); err == nil {
+		t.Fatal("the stream opened without a session")
+	}
+	ws, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}})
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	if _, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {"https://evil.test"}}}); err == nil {
+		t.Fatal("the stream opened for another origin")
+	}
+	wantStreamState := func(want string) {
+		t.Helper()
+		_, msg, err := ws.Read(wsCtx)
+		if err != nil || !strings.Contains(string(msg), `"state":"`+want+`"`) || !strings.Contains(string(msg), sid) {
+			t.Fatalf("stream message: %s %v (want %s)", msg, err, want)
+		}
+	}
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/accept", map[string]string{"code": "000000"}), http.StatusUnprocessableEntity, "wrong_code")
 	admin.expect(http.StatusOK, "POST", "/api/v1/quickassist/sessions/"+sid+"/accept", map[string]string{"code": "424242"}, nil)
+	wantStreamState("active")
 	admin.expect(http.StatusOK, "GET", "/api/v1/quickassist/waiting", nil, &waiting)
 	if waiting.Waiting != 0 {
 		t.Fatalf("waiting after accept: %d", waiting.Waiting)
 	}
 	admin.expect(http.StatusNoContent, "POST", "/api/v1/quickassist/sessions/"+sid+"/takeover", nil, nil)
 	admin.expect(http.StatusNoContent, "POST", "/api/v1/quickassist/sessions/"+sid+"/end", nil, nil)
+	wantStreamState("active") // the takeover
+	wantStreamState("ended")
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/end", nil), http.StatusConflict, "")
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/decline", nil), http.StatusConflict, "")
 }

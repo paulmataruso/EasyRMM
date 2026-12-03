@@ -699,6 +699,47 @@ Two changes to how a technician makes a link.
   step-up standing in for ADR-0024's approval.
 * macOS is out of scope: there is no macOS EasyRMM agent.
 
+## Amended 2026-12-03 (decided in review): ending and starting faster
+
+Asked for by the owner on 2026-11-30 (see the plan's *Quick Assist, faster to
+end and faster to start*). Built on `feat/quickassist-fast`.
+
+* **An ended session leaves the Active list at once.** The runner now ends in
+  two messages. The first, with no report, says the session is ending and is
+  sent before any cleanup: the server marks the session ended, removes its
+  MeshCentral node and its EasyPatch token, and pushes the change to the
+  console. The session's key still works, since the runner has a report to
+  sign. The second message carries the signed cleanup report, sets the cleanup
+  result and revokes the key. A report that never comes is closed as
+  *unconfirmed* by the sweep after ten minutes, as before. The technician's
+  *End* also removes the node and token at once.
+* **Where it goes (decided in review).** An ended session moves to the
+  **Ended** list at once; its history stays there for the retention period.
+  Its cleanup shows as *Cleaning up on the computer* until the report comes.
+* **Push to the console.** There was no browser push channel (ADR-0059 is the
+  agent's). The console opens a WebSocket per organization,
+  `GET /api/v1/organizations/{id}/quickassist/stream` (the permission to view
+  Quick Assist is checked when it opens; the stream lasts 10 minutes and the
+  console opens another). A message carries no session data: it means "ask
+  again", and the console asks through the ordinary list. While the stream is
+  up the lists also ask every 20 seconds as a safety net (the hub is per server
+  process); while it is down, every 3 seconds as before.
+* **Step times.** The server records the time of each step of a start, and the
+  console shows them in the session's *Details*: enrolled (the user's Allow, which
+  the runner sends at once), accepted, runner told (the first status answer
+  that says *active*), the runner's own steps (download done, MeshAgent
+  started, node id found, sent as milliseconds after it was told, so two
+  clocks never meet), node id received, and node online in MeshCentral (seen by
+  the remote service). The first picture of the desktop is not known to the
+  server.
+* **The first wait removed.** The runner asks every second, not every 20,
+  while it waits for the technician (the existing signed poll; the agent
+  channel is not used for runners), and looks for MeshAgent's node id every
+  250 ms, not 2 seconds.
+* Not done: a MeshAgent disconnect shown on the row at once; downloading
+  MeshAgent before the accept; the other tunings and the second engine (the
+  plan's pieces B and C, which wait for measured numbers).
+
 ## Built so far (2026-11-26, second pass)
 
 *Amended 2026-11-26 (decided in review), while building QA1, QA2, QA3 (not run), QA4, QA5, the compile-checked part of QA6 and the Linux part of QA7:*

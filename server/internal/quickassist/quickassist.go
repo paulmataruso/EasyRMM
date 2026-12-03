@@ -123,6 +123,7 @@ type Service struct {
 	removeNode  NodeRemover
 	patch       PatchIssuer
 	onThrottled func(ctx context.Context, org uuid.UUID, link string)
+	hub         eventHub
 }
 
 // OnThrottled sets what is told that a link went over its bucket (the

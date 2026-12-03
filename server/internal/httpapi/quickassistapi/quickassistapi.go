@@ -5,6 +5,8 @@
 package quickassistapi
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
@@ -57,6 +60,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/links/{id}/revoke", a.revokeLink)
 	r("POST /api/v1/quickassist/links/{id}/pause", a.pauseLink)
 	r("GET /api/v1/organizations/{id}/quickassist/sessions", a.listSessions)
+	r("GET /api/v1/organizations/{id}/quickassist/stream", a.stream)
 	r("POST /api/v1/quickassist/sessions/{id}/accept", a.accept)
 	r("POST /api/v1/quickassist/sessions/{id}/decline", a.decline)
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
@@ -481,4 +485,47 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	}
 	_, _ = w.Write(trailer)
 	return nil
+}
+
+// streamLife is how long one console stream lasts. The console opens another,
+// and that one is checked against the session and the permission again.
+const streamLife = 10 * time.Minute
+
+// stream is the console's push channel for one organization's sessions
+// (ADR-0059, ADR-0080): a WebSocket that says "a session changed" the moment
+// it does, so the console asks again at once instead of on its next timer.
+// The messages carry no session data; the console reads that through the
+// ordinary, permission-checked list.
+func (a *API) stream(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	events, cancel, err := a.svc.Watch(r.Context(), httpapi.Caller(r), org)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	ws, err := websocket.Accept(w, r, nil) // the same origin only
+	if err != nil {
+		return nil // Accept has answered
+	}
+	defer func() { _ = ws.CloseNow() }()
+	ctx, stop := context.WithTimeout(ws.CloseRead(r.Context()), streamLife)
+	defer stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = ws.Close(websocket.StatusNormalClosure, "renew")
+			return nil
+		case ev := <-events:
+			b, _ := json.Marshal(ev)
+			wc, wcancel := context.WithTimeout(ctx, 10*time.Second)
+			err := ws.Write(wc, websocket.MessageText, b)
+			wcancel()
+			if err != nil {
+				return nil
+			}
+		}
+	}
 }
