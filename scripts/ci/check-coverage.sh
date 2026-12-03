@@ -236,10 +236,10 @@ floors=(
   # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
   "server/internal/jobkeys                 86"
   "server/internal/httpapi/tlstrustapi     75"
-  # DNS-01 challenge credentials (ADR-0055, slice 5b4): validation helpers have
-  # unit tests; the DB and sealer paths are covered by integration tests later.
-  "server/internal/tlsdns                 12"
-  "server/internal/httpapi/tlsdnsapi      16"
+  # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
+  # tested against a real database with a recording DNS provider.
+  "server/internal/tlsdns                 90"
+  "server/internal/httpapi/tlsdnsapi      90"
 )
 
 if [[ ! -f "$profile" ]]; then

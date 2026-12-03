@@ -121,6 +121,9 @@ type Deps struct {
 	Now    func() time.Time
 	// Resolve resolves a name; nil means the system resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// NewProvider builds the DNS provider of a credential; nil means the real ones
+	// (RFC 2136 and Cloudflare). Tests give one that records what it is asked.
+	NewProvider func(providerName, zone, serverAddr string, creds []byte) (certmagic.DNSProvider, []string, error)
 }
 
 // Service manages DNS-01 challenge credentials.
@@ -165,17 +168,11 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in SaveInput) (*C
 	if err != nil {
 		return nil, "", err
 	}
-	sealed, err := s.seal(uuid.Nil, creds)
-	if err != nil {
-		return nil, "", fmt.Errorf("tlsdns: sealing credentials: %w", err)
-	}
-
 	id := uuid.New()
 	sealedForRow, err := s.seal(id, creds)
 	if err != nil {
 		return nil, "", fmt.Errorf("tlsdns: sealing credentials: %w", err)
 	}
-	_ = sealed
 
 	reason := s.test(ctx, in.Provider, zone, in.OverrideDomain, serverAddr, creds)
 	now := s.deps.Now()
@@ -543,6 +540,9 @@ func (s *Service) test(ctx context.Context, provider, zone, overrideDomain, serv
 
 // provider builds a libdns provider from stored credentials.
 func (s *Service) provider(providerName, zone, serverAddr string, creds []byte) (certmagic.DNSProvider, []string, error) {
+	if s.deps.NewProvider != nil {
+		return s.deps.NewProvider(providerName, zone, serverAddr, creds)
+	}
 	switch providerName {
 	case ProviderRFC2136:
 		var c sealedRFC2136
