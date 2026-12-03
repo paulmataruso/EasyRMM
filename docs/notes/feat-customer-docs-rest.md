@@ -10,6 +10,11 @@ The orchestrator renumbers; they must stay in this order, since `94302` and
 rely on, `95302` replaces policies made in `95301`, and `95303` and `95304`
 change the terms table's check in turn.
 
+The continuation (items that were "not done") adds `95801_notes_to_pages`,
+`95802_doc_page_links` and `95803_credential_references`, in that order:
+`95801` reads and writes the pages tables of `95301` and drops two columns, and
+`95803` changes the terms table's check that `95303` made.
+
 ## For the changelog
 
 * **Files kept with a customer (slice 3).** Contracts, diagrams and photos can
@@ -60,6 +65,37 @@ change the terms table's check in turn.
   `PATCH`; **the old `PUT /custom-field-values` route is gone** (upgrade note
   for API users). `GET` stays.
 
+* **Rotating the credential key, and the keystore's encrypted export and import
+  (slice 7).** An Organization Administrator (second factor) rotates an
+  organization's credential key: the keystore re-seals every credential to the
+  new key inside itself and checks each result, and no secret is shown. The
+  same person exports an organization's credentials as one encrypted file under
+  a passphrase of their own (the only way a customer's credentials leave) and
+  imports such a file (a check proves the file opens before anything is
+  written; the file also restores into another organization). Each is recorded;
+  the export is counted against the keystore's own limits. **Key and export**
+  card on the Credentials tab.
+* **Page saves go on to 110% of the quota**, as decided; uploads stop at 100%,
+  and the server's overall limit holds back files only, never pages.
+* **Organization and site notes are pages.** Each existing note was copied into
+  a plain-text page titled *Notes* (first version by `migration`, one
+  `doc_page.create` record for each organization), and the notes fields are
+  gone: **`notes` is no longer a field of `/api/v1/organizations` or
+  `/api/v1/sites`, and sending it is refused as an unknown field (upgrade note
+  for API users).** The organization list shows the primary contact where it
+  showed notes.
+* **The secret warning covers contacts' notes, places' names and assets' notes**
+  (and references' notes), in the console and the API, and in CSV imports (rows
+  with such lines are problems unless a box is checked). A line saved anyway is
+  not raised again.
+* **Pages link to assets.** A card on each page lists and changes the assets it
+  is about; each asset lists its pages; the documentation export's manifest
+  names them.
+* **Password manager references** (1Password, Bitwarden, Dashlane, Devolutions,
+  Keeper, KeePass, LastPass, Passbolt or another): where a secret is kept, never
+  the secret, at an organization or a site, linked to assets, found by name, on
+  the Credentials tab; the warning offers to add one instead.
+
 New permissions: `doc.view_restricted`, `doc.credential_reveal`. New audit actions: `doc_attachment.upload`,
 `.download`, `.delete`, `.restore`, `.purge`; `organization.documentation_quota_update`;
 `settings.documentation_limit_update`; `network_vlan.*`, `network_subnet.*`,
@@ -68,7 +104,9 @@ New permissions: `doc.view_restricted`, `doc.credential_reveal`. New audit actio
 `doc_page.create`, `.update`, `.move`, `.delete`, `.restore`, `.purge`,
 `.empty_trash`, `.restrict`, `.unrestrict`, `.view_restricted`,
 `.redact_revision`, `.redact_history`; `credential.create`, `.update`,
-`.delete`, `.reveal`, `.copy`; the keystore's `keystore.org_key_created` now
+`.delete`, `.reveal`, `.copy`, `.export`, `.import`; `doc_page.links_update`;
+`credential_reference.create`, `.update`, `.delete`; `keystore.org_key_rotated`
+and `keystore.org_key_drained` now also for credential keys; the keystore's `keystore.org_key_created` now
 also for credential keys.
 Operator guides: `docs/operations/customer-files.md`,
 `network-documentation.md`, `custom-fields-and-import.md`,
@@ -141,24 +179,66 @@ real computer or the owner's host, and no browser run (Playwright was not run).
   tab, credentials (no secret in the page, 30-second hide, copy without showing,
   second click, errors, read-only view, add/edit/delete).
 
+## Proven, and where (the continuation)
+
+All on the disposable PostgreSQL 18 test database, the real keystore code on a
+real socket (file mode) and jsdom; nothing on a real computer or the owner's
+host, and no browser run (Playwright was not run).
+
+* `keystored` (unit): a credential re-seal moves a record without returning it
+  and refuses the same key, another credential, another organization, a damaged
+  record, a bad wrap and an escrow key; export and import keep secrets inside
+  (no secret in the file, the log line, the counters and limits rebuilt from the
+  log, the refusals of a short passphrase, a wrong passphrase, another source
+  organization, another record's ID, a truncated record).
+* `keystore` (integration): a rotation re-seals every record, twice over,
+  with no plaintext logged by the move, the old key marked drained and audited,
+  every secret still revealing; a technician, no step-up, another
+  organization's administrator and an organization with no credentials are
+  refused; an export and an import round trip (the file holds no name, user name,
+  note, secret or passphrase; one audit record with the count and the request
+  ID; the hourly reconciliation matches it; wrong passphrase, damaged and
+  swapped records refused with nothing written; the check writes nothing;
+  restoring after deleting gives the same secrets back, and so does restoring
+  into another organization under new IDs).
+* `app` (API through the real router): rotation, export (download headers, no
+  secret in the file) and import (check, restore, a wrong passphrase, an
+  oversized body) with step-up, page links, references, and the new routes in the
+  error-path test.
+* `docs` (integration): page saves to exactly 110% and refused past it, the
+  deployment limit holding back files and not pages, emptying the trash never
+  refused; the notes migration taken down and up with notes, secret lines, a
+  private key block, blank notes and a site (pages, first revisions, the quota,
+  terms without secrets, one record per organization, Down putting notes back);
+  the warning on contacts, places, imports (CSV rows) and audit counts without
+  text; page links (permissions, other organizations, the database's refusal of
+  a link across organizations, restricted and trashed pages, cascade, the
+  export manifest, the asset's list); references (validation, scopes, search by
+  name and by nothing else, audit without values, the warning on notes, the
+  database's refusal across organizations, cascade).
+* `assets` and `tenancy` (integration): the warning on asset notes; the list's
+  primary contact.
+* Web (`vitest`, 1,388 tests, `tsc --noEmit` clean): the Key and export card
+  and its dialogs, the secret warning in the contact, place, asset and
+  reference forms and the import box, page links, references, the changed forms.
+
 ## Not done
 
-* **Password manager references** (slice 1's third pull request) and the move of
-  organization and site `notes` into pages (the `notes` columns and API fields
-  stay). The secret warning covers pages only, not contacts' notes, places or
-  assets' notes.
-* **Page links to assets** (`PUT /pages/{id}/links`, slice 2's page links);
-  credentials link to assets and pages, pages do not yet link to assets.
 * **Asset attachments in the export** and assets in the ZIP: assets are exported
-  as CSV as before.
-* **Rotating an organization's credential key** (re-sealing every record) and the
-  keystore's encrypted export of an organization's credentials. The KEK's re-wrap
-  covers credential keys.
-* **A page's save is refused at 100% of the quota**, as an upload is, not allowed
-  on to 110% as the ADR said.
+  as CSV as before; the manifest names the assets each page links to.
 * **No browser or real-keystore-host test.** The copy button's behaviour after
   the read's round trip in Firefox and Safari is the ADR's "to be confirmed"; the
   console falls back to a second click (`Copy now`) when the write is refused.
-* **No Playwright spec** was added for the new tabs.
+  The rotation, export and import ran against the keystore's code in a test
+  process, not on a keystore host with a TPM.
+* **No Playwright spec** was added for the new tabs and dialogs.
+* **Deleting an organization or a site does not count credentials or references**
+  in the confirmation it asks for (they go with it, as credentials already did).
+* **A second person's approval** of a credential export is not offered; the
+  step-up, the record and the limits are the control.
+* **Page links are to assets only**; a device's own pages stay the pages of the
+  device, so a page is not linked to a device.
+* **The coverage floors** were checked with the CI method on the packages that
+  hold them (see the report), not by a full `./...` run.
 * `internet_connection` assets can be made on the Assets tab; the Network tab
   edits their built-in fields but does not create them.
