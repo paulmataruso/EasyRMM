@@ -113,6 +113,8 @@ type Service struct {
 	natives map[string]NativeRecorder
 	// fileWake asks the loop to check an exported file of lines now.
 	fileWake chan struct{}
+	// notices receives the notice of the exported files' storage (eventlog_files_notice.go).
+	notices PlatformNotices
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower
@@ -158,6 +160,9 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if err := s.CheckFiles(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("jobs: checking exported files failed", "error", err)
+		}
+		if err := s.CheckFilesNotice(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("jobs: checking the exported files' space failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

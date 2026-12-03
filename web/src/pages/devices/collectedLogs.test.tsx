@@ -38,6 +38,7 @@ function routes(session: ReturnType<typeof sessionView>, logs: CollectedLogPage)
     "GET /devices/:id/metrics": ok(history()),
     "GET /devices/:id/collected-logs": ok(logs),
     "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
+    "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
   } as Parameters<typeof installFakeApi>[0];
 }
 
@@ -60,6 +61,20 @@ describe("the Collected logs tab", () => {
     expect(screen.getByRole("group", { name: "Events by time" })).toBeInTheDocument();
     await user.click(within(list).getAllByRole("button", { name: "Details" })[0]!);
     expect(within(list).getByText("nginx.service")).toBeInTheDocument();
+  });
+
+  it("shows events per day by event ID for a Windows computer", async () => {
+    const win = device("d1", "PC-01", { platform: "windows", agent: AGENT, canUpdateAgent: true });
+    const today = new Date().toISOString().slice(0, 10);
+    installFakeApi({
+      ...routes(TECH, page([event("x")])),
+      "GET /devices/:id": ok(win),
+      "GET /devices/:id/collected-logs/trends": ok({ days: [{ day: today, source: "windows.security", id: "4624", events: 12 }] }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=collected");
+    const list = await screen.findByRole("list", { name: "Events per day by event ID" });
+    expect(within(list).getByText("Windows security 4624")).toBeInTheDocument();
+    expect(within(list).getByText("12")).toBeInTheDocument();
   });
 
   it("searches and filters on the server, and says when nothing matches", async () => {

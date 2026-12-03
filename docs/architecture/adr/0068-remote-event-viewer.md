@@ -923,10 +923,10 @@ Slice 2. *Decided in review.*
 | Unexpected shutdowns | System: Kernel-Power 41, 6008; 1074 (User32) and 6006 | 41 and 6008; 1074 and 6006 shown beside them as the planned and clean ones |
 | Blue screens | System: Kernel-Power 41 with a nonzero `BugcheckCode`; volmgr 46 | candidates: WER-SystemErrorReporting 1001 (to be confirmed) |
 | Disk and storage errors | System: disk, Ntfs, volmgr, storage controllers | candidates: disk 7, 11, 51, 153; Ntfs 55, 98 (to be confirmed) |
-| Windows Update failures | System: WindowsUpdateClient | candidate: 20 (to be confirmed) |
+| Windows Update failures | System and WindowsUpdateClient Operational | 20, 25, 31; checked 2026-12-03, sources in `docs/operations/event-log-search.md` |
 | Service crashes | System: Service Control Manager | candidates: 7031, 7034, 7023, 7024, 7000, 7009 (to be confirmed) |
 | Application crashes | Application: Application Error, Application Hang, Windows Error Reporting | candidates: 1000, 1002, 1001 (to be confirmed) |
-| Authentication failures | Security (needs `log.view_sensitive`) | candidates: 4625, 4771, 4776 (to be confirmed) |
+| Authentication failures | Security (needs `log.view_sensitive`) | 4625, 4771 (confirmed); 4776 dropped, as it records successes too |
 | Driver errors | System: errors and criticals from drivers' providers | candidates: Service Control Manager 7026, Kernel-PnP 219 (to be confirmed) |
 | Hardware errors and WHEA | System: WHEA-Logger | candidates: 1, 17, 18, 19, 46, 47 (to be confirmed) |
 | Network connectivity problems | System and the NetworkProfile Operational log | candidates: DNS Client 1014, NetworkProfile 10001 (to be confirmed) |
@@ -1841,8 +1841,10 @@ it ships:
     came and never unpacked. At most 64 MiB, one file per run, 24 hours, and
     10 GiB together unless Super Administrators set another limit
     (`settings.manage`, **Settings, General**); at the limit `409 storage_full`.
-    The notice at 80% of ADR-0053 is not built: the settings card says so
-    instead.
+    A notice opens for super administrators at 80% of the limit and another at
+    100% (platform notices of ADR-0053, kinds `eventlog_files_near_full` and
+    `eventlog_files_full`), checked every sweep and closed when the files fall
+    below 80%; the settings card shows the share too.
   * **Downloads** (`GET /api/v1/eventlog-files/{id}/download`) record
     `eventlog.export` first, in a transaction of its own; read each chunk in a
     short transaction; and check the SHA-256 as the file streams. A file of
@@ -1864,17 +1866,18 @@ it ships:
     names one channel and which has a record number has *Open on the
     computer*: the event, and the ten minutes either side of it in its log;
     if the log has moved on, *Not found on the computer: it was overwritten or
-    cleared since*. Trends from ADR-0060's counts are not built.
+    cleared since*. Trends: the log store counts each Windows event ID by day
+    (`log_daily_ids`, a year) and the collected mode shows the eight largest for
+    30 days (`GET /api/v1/devices/{id}/collected-logs/trends`).
   * **Log cleared**: a clear reported as cleared opens an alert of kind
     `log_cleared` (critical, no policy, subject `clear:<run>`), whose details
     name the log, the person and the `eventlog.clear` record's number, never an
     event. It stays open until someone resolves it; the policy reconciliation
     leaves it alone. This is the amended rule for the detection: EasyRMM's own
-    clear is not left out. ADR-0060's detection of 1102 and 104 in the log
-    store is not built (its evaluator is slice 8 of that ADR), so a clear made
-    by other means opens no alert yet.
-  * **Not built**: the notice at 80% of the files limit (ADR-0053); ADR-0060's
-    1102 and 104 detection and its trends; the owner of a setting (Group
+    clear is not left out. A clear made by other means is caught from the
+    collected events (see ADR-0060, Detections), under the subject
+    `event:<id>:<time>`.
+  * **Not built**: the owner of a setting (Group
     Policy) and free space in the card; the measured load of a clear of a log
     of hundreds of MiB.
   * **Proven on a real computer** (Windows 11 test VM, a test binary in a

@@ -147,6 +147,7 @@ export function CollectedLogsPanel({ device, onOpenOnComputer }: {
       </form>
 
       <Timeline bars={bars} focus={focus} onFocus={setFocus} />
+      {device.platform === "windows" && <Trends base={base} />}
 
       {state === "loading" && rows.length === 0 && (
         <div className="flex justify-center p-8">
@@ -266,5 +267,70 @@ function EventRow({ event: e, onOpenOnComputer }: { event: CollectedLogEvent; on
         </dl>
       )}
     </li>
+  );
+}
+
+interface DayCount {
+  day: string;
+  source: string;
+  id: string;
+  events: number;
+}
+
+const TREND_DAYS = 30;
+const TREND_ROWS = 8;
+
+/**
+ * How many events of each ID the computer logged each day over the last 30 days, from the collected logs (ADR-0060): the eight IDs
+ * with the most events, a bar for each day. It reaches back past what the computer's own logs still hold. Nothing shows when
+ * there is nothing to count.
+ */
+function Trends({ base }: { base: string }) {
+  const [days, setDays] = useState<DayCount[]>([]);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const until = new Date();
+    const since = new Date(until.getTime() - (TREND_DAYS - 1) * 86_400_000);
+    api
+      .get<{ days: DayCount[] }>(`${base}/trends`, { since: since.toISOString(), until: until.toISOString() }, ctl.signal)
+      .then((r) => setDays(r.days))
+      .catch(() => setDays([]));
+    return () => ctl.abort();
+  }, [base]);
+  const rows = useMemo(() => {
+    const byId = new Map<string, { source: string; id: string; total: number; perDay: Map<string, number> }>();
+    for (const d of days) {
+      const key = `${d.source}|${d.id}`;
+      const r = byId.get(key) ?? { source: d.source, id: d.id, total: 0, perDay: new Map<string, number>() };
+      r.total += d.events;
+      r.perDay.set(d.day.slice(0, 10), d.events);
+      byId.set(key, r);
+    }
+    return [...byId.values()].sort((a, b) => b.total - a.total).slice(0, TREND_ROWS);
+  }, [days]);
+  if (rows.length === 0) return null;
+  const stamps = Array.from({ length: TREND_DAYS }, (_, i) => new Date(Date.now() - (TREND_DAYS - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+  return (
+    <div className="border-b border-line px-3 py-2">
+      <div className="mb-1 text-xs text-subtle">Events per day, last {TREND_DAYS} days</div>
+      <ul className="space-y-1" aria-label="Events per day by event ID">
+        {rows.map((r) => {
+          const peak = Math.max(1, ...r.perDay.values());
+          return (
+            <li key={`${r.source}|${r.id}`} className="flex items-center gap-2 text-xs">
+              <span className="w-44 shrink-0 truncate">
+                {collectedSourceName(r.source)} {r.id}
+              </span>
+              <span className="w-16 shrink-0 text-right tabular-nums">{r.total}</span>
+              <span className="flex h-5 flex-1 items-end gap-px" aria-hidden>
+                {stamps.map((d) => (
+                  <span key={d} className="flex-1 bg-accent/60" style={{ height: `${((r.perDay.get(d) ?? 0) / peak) * 100}%`, minHeight: r.perDay.has(d) ? 2 : 0 }} title={`${d}: ${r.perDay.get(d) ?? 0}`} />
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

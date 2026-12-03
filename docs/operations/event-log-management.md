@@ -55,8 +55,10 @@ does not leave its own clear out: a stolen administrator account clearing logs t
 names the log, the person and the audit record (`eventlog.clear`) of the clear, never an event. It stays open until someone resolves it.
 See [Alerts](alerts.md#log-cleared).
 
-Alerts for clears made by other means (Windows' 104 and 1102 events) need the log collector's detections of
-[ADR-0060](../architecture/adr/0060-collecting-logs.md), which are not built yet.
+A clear made by other means opens the same alert when the log collector sends the event: Security **1102** and System **104**, from the
+Eventlog provider. The alert names the log, the account that cleared it (as the event gives it, for example `CONTOSO\dadmin`) and the time,
+never the rest of the event. It needs the collector ([ADR-0060](../architecture/adr/0060-collecting-logs.md)) to be running on the computer; the
+alert opens within about a minute of the event arriving.
 
 ## Not built yet
 

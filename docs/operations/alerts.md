@@ -323,3 +323,6 @@ EasyRMM ([Changing and clearing an event log](event-log-management.md#clearing-a
 the record of what happened before it, so EasyRMM raises an alert for its own clears too. The alert's details say which log, who, and the
 audit record (`eventlog.clear`) to look up in the audit log. It stays open until someone resolves it: a clear is an event, not a
 condition that clears by itself.
+
+A clear made by other means (Security event 1102 or System event 104, seen by the log collector) opens the same alert, naming the account the event
+gives. It is not a policy either, and one alert opens for each clear.

@@ -17,6 +17,11 @@
   kept 24 hours for download.
 - One tab, two modes: *On the computer* and *Collected* (the Collected logs tab is gone; its link opens the same tab). A collected Windows
   event can be opened on the computer, with the ten minutes either side of it.
+- Notice at 80% (and 100%) of the files limit for super administrators; closes when the files fall below 80%.
+- *Log cleared* now also opens for clears made outside EasyRMM (Security 1102, System 104), seen in collected logs, naming the account from the event.
+- Collected mode, Windows: *Events per day* for the eight largest event IDs over 30 days, from daily counts the log store keeps a year.
+- Presets checked against Microsoft Learn: 4776 removed from *Authentication failures* (it records successes), 129 and 157 added to *Disk and storage*,
+  the WindowsUpdateClient Operational log added to *Windows Update failures*. Sources per preset in `docs/operations/event-log-search.md`.
 - New alert *Log cleared* (critical, no policy): a clear made through EasyRMM opens it, naming the log, the person and the `eventlog.clear`
   audit record.
 
@@ -29,13 +34,18 @@
 | ADR-0068 slice 2: presets, counts, archived logs, saved searches, export (CSV, JSON lines) | built, tested (PostgreSQL, agent engine, console); counts, export, archives proven on the Win11 VM |
 | ADR-0068 slice 5: `job.files`, staging, background check, storage, limit, purge, `.evtx`, JSON lines | built, tested (PostgreSQL, full stack with the real agent client, agent engine, console); the builtin's files proven on the Win11 VM |
 | ADR-0068 slice 3: both modes in one tab, Open on the computer | built, tested (console); not proven against a real collector |
-| ADR-0060 *Log cleared* for clears through EasyRMM | built (alert kind `log_cleared`); the 1102/104 detection in the log store is not built (ADR-0060 slice 8) |
+| ADR-0060 *Log cleared* for clears through EasyRMM | built (alert kind `log_cleared`) |
+| ADR-0060 1102/104 detection and daily ID counts | built as ingest records + a worker (not the full slice 8 evaluator); tested against PostgreSQL with a stand-in agent; the agent's UserData parsing tested on sample XML |
+| Notice at 80% of the files limit | built (platform notices), unit-tested; not seen in the console against a running server |
+| Preset event IDs checked against Microsoft Learn | done where Learn documents them; the rest listed as "not on a Microsoft page" |
 
 ## For the integrator
 
 - Migration `92101_eventlog_files_and_searches.sql` (renumber): `eventlog_files`, `eventlog_file_chunks`, `eventlog_saved_searches`. No
   CHECK list to merge: the new operations run under the kind `eventlog_query` (see below) and the alert kind `log_cleared` fits the
   kind regex of migration 00057.
+- Migration `93201_log_detections.sql` is in `server/internal/logstore/migrations/` (the log store's own database, renumber there): `log_detections`,
+  `log_daily_ids`, `easyrmm_logs_purge_detections()`. New package `internal/logdetect` (wired in `app.go`), `jobs/eventlog_files_notice.go`.
 - `internal/eventrules`: ops `summary`, `archives`, `export`, `file` (input version 2, with `ManageVersion`, so `builtin.eventlog.v2`);
   result lines `summary`, `archive`, `file`; `Presets()`; `ValidArchiveName`; `SummaryBucket`.
 - `internal/agentproto`: `CapJobFiles` (`job.files`), `PathJobFile`, `FileChunk`, `ValidFileName`. Agent: `Accepts()` lists `job.files`.
@@ -70,10 +80,15 @@
 
 ## Not done / for the owner
 
-- The notice at 80% of the files limit (ADR-0053's notices are not built); the settings card says so in words.
-- ADR-0060's detection of 1102 and 104 in the log store, and trends from its counts, which need its evaluator.
-- The presets' providers and IDs other than the shutdown and bug check ones have not been checked one by one against Microsoft's pages.
-- Counts do not use a render context for system values only; they parse each event's XML and format no message.
+- Counts through an `EvtRender` system-values context instead of parsing each event's XML: **not done**. It needs measuring on a Windows computer
+  and the Win11 test VM was deleted by the owner; a change not measured is not made. Measure on a new test VM (the count of 7 days of System and
+  Application took 2 s for 12,467 events, the number to beat).
+- Still to prove on a real Windows computer: a real 1102 and 104 event through the collector, the agent and the log store (the `UserData` fields
+  are from Microsoft's XML sample for 1102; 104's `Channel` and `BackupPath` names are not on a page I could fetch and should be checked on a real
+  event); the notice in the console; the new presets' event IDs, especially those "not on a Microsoft page".
+- The full ADR-0060 evaluator (slice 8) and its other detections; this is the log-cleared step only. A clear whose collected event never arrives
+  (collector off, or the log cleared before the collector reads it) is not seen.
+- Trends read only collected logs, for Windows computers whose collector runs; there is no chart beyond the eight largest IDs.
 - The owner of a setting (Group Policy) and free space in the Manage card.
 - ADR-0068 slice 4 and 6 were marked "built only if the owner wants it": they are built on the instruction of the task, not on an owner answer to
   ADR owner question 2.
