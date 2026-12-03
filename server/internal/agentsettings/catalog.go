@@ -140,7 +140,48 @@ var catalog = []Key{{
 	},
 	Floor:   func(l Limits) int { return l.MinHeartbeatSeconds },
 	Schemas: []Schema{{Version: 1, Check: intSchema(MinHeartbeatSeconds, MaxHeartbeatSeconds)}},
-}}
+},
+	onOffKey(LogsConfigureKey, "Configure logging",
+		"1 sets the computer's own logging (audit policy, log sizes, script block logging; auditd rules and a persistent journal on Linux). "+
+			"Nothing leaves the computer for it. Group Policy and other owners always win. 0 puts back what was changed.", 0),
+	onOffKey(LogsCollectKey, "Collect logs into EasyRMM",
+		"1 lets the agent collect security-relevant logs and upload them. Turning it off deletes what the agent had not sent.", 0),
+	onOffKey(LogsCommandLinesKey, "Command lines in process events",
+		"1 records the command line of every process in Windows' Security log (event 4688), for its administrators and Event Log Readers. "+
+			"Used only where Configure logging is on. 0 leaves the value as it was.", 1),
+	onOffKey(LogsDomainControllersKey, "Configure logging on domain controllers",
+		"1 lets Configure logging set audit policy on domain controllers, where the domain's policy normally owns it. Their logs are collected either way.", 0),
+}
+
+// The logging keys (ADR-0060, slice 4). Each is an on/off switch, 1 or 0.
+const (
+	// LogsConfigureKey lets the agent set the computer's own logging.
+	LogsConfigureKey = "logs.configure"
+	// LogsCollectKey lets the agent collect logs and send them to EasyRMM.
+	LogsCollectKey = "logs.collect"
+	// LogsCommandLinesKey turns on command lines in process creation events.
+	LogsCommandLinesKey = "logs.command_lines"
+	// LogsDomainControllersKey lets Configure logging set audit policy on
+	// domain controllers, where the domain owns it.
+	LogsDomainControllersKey = "logs.domain_controllers"
+)
+
+// onOffKey is a switch key: 0 or 1, set at every scope, enforced by the
+// platform and organizations, written with the same rights as every key.
+func onOffKey(name, title, line string, def int) Key {
+	return Key{
+		Name: name, Title: title, Line: line, Default: def, Min: 0, Max: 1,
+		SetAt:     []Scope{ScopePlatform, ScopeOrganization, ScopeSite, ScopeDevice},
+		EnforceAt: []Scope{ScopePlatform, ScopeOrganization},
+		Permission: func(s Scope) rbac.Permission {
+			if s == ScopePlatform {
+				return rbac.PermSettingsManage
+			}
+			return rbac.PermDeviceConfigure
+		},
+		Schemas: []Schema{{Version: 1, Check: intSchema(0, 1)}},
+	}
+}
 
 // Catalog is every key, in the order the console lists them.
 func Catalog() []Key { return append([]Key(nil), catalog...) }

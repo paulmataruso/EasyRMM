@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/host"
 	"github.com/paulmataruso/easyrmm/agent/logcollect"
+	"github.com/paulmataruso/easyrmm/agent/settings"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
@@ -75,21 +76,123 @@ func collectSpool() string {
 // startCollected uploads the collector's blocks and, on Linux, passes it
 // auditd's log. It starts nothing unless the collector's spool exists, which
 // only an installed collector makes: a computer without one is untouched.
-func (e *env) startCollected(ctx context.Context, g *sync.WaitGroup, c *client.Client) {
-	dir := collectSpool()
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return
+func (e *env) startCollected(ctx context.Context, g *sync.WaitGroup, c *client.Client, sa *settings.Agent) {
+	g.Go(func() { e.superviseCollection(ctx, c, sa) })
+}
+
+// collectStep is what the supervisor does next about the collector.
+type collectStep int
+
+const (
+	stepNothing collectStep = iota
+	stepStart               // the collector's unit is installed and the uploader runs
+	stepStop                // the collector is removed and its spool deleted
+)
+
+// collectPlan decides from the switch (on, and held at all), whether the
+// collector's spool exists and whether the uploader runs. A computer with a
+// collector installed by hand and no setting from the server goes on as it
+// did; a setting turned off removes the collector and deletes what it had not
+// sent (ADR-0060, Two switches).
+func collectPlan(on, held, canInstall, spool, running bool) collectStep {
+	switch {
+	case held && !on:
+		if spool || running {
+			return stepStop
+		}
+	case held && on:
+		if canInstall && !spool {
+			return stepStart
+		}
+		if spool && !running {
+			return stepStart
+		}
+	case spool && !running:
+		return stepStart
 	}
-	u := &logcollect.Uploader{Spool: &logcollect.Spool{Dir: dir}, Send: sendCollected(c), Log: e.log}
-	g.Go(func() { u.Run(ctx) })
-	if runtime.GOOS == "linux" && e.isRoot() {
-		g.Go(func() {
-			sock := filepath.Join(dir, logcollect.AuditSocketName)
-			err := logcollect.ServeAudit(ctx, sock, func() ([]*os.File, error) { return logcollect.AuditFiles(auditDir) })
-			if err != nil && ctx.Err() == nil {
-				e.log.Warn("the audit log is not passed to the collector", "error", err)
+	return stepNothing
+}
+
+// superviseCollection starts and stops the collector and the uploader as the
+// platform's switch (logs.collect) says, once a minute.
+func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *settings.Agent) {
+	dir := collectSpool()
+	var stop func()
+	var done sync.WaitGroup
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+		done.Wait()
+	}()
+	linux := runtime.GOOS == "linux" && e.isRoot()
+	for {
+		on, held := sa.Switch(settings.LogsCollectKey)
+		fi, err := os.Stat(dir)
+		spool := err == nil && fi.IsDir()
+		switch collectPlan(on, held, linux, spool, stop != nil) {
+		case stepStart:
+			if linux && !spool {
+				self, err := e.self()
+				if err == nil {
+					err = logcollect.InstallUnit(logcollect.UnitPath, self, host.AgentUnit)
+				}
+				if err != nil {
+					e.log.Warn("the log collector could not be started", "error", err)
+					break
+				}
+				e.log.Info("the log collector is installed and started")
+				// The unit makes its spool as it starts.
+				for range 20 {
+					if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+						break
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(time.Second):
+					}
+				}
 			}
-		})
+			if stop == nil {
+
+				cctx, cancel := context.WithCancel(ctx)
+				stop = cancel
+				u := &logcollect.Uploader{Spool: &logcollect.Spool{Dir: dir}, Send: sendCollected(c), Log: e.log}
+				done.Go(func() { u.Run(cctx) })
+				if linux {
+					done.Go(func() {
+						sock := filepath.Join(dir, logcollect.AuditSocketName)
+						err := logcollect.ServeAudit(cctx, sock, func() ([]*os.File, error) { return logcollect.AuditFiles(auditDir) })
+						if err != nil && cctx.Err() == nil {
+							e.log.Warn("the audit log is not passed to the collector", "error", err)
+						}
+					})
+				}
+			}
+		case stepStop:
+			if stop != nil {
+				stop()
+				stop = nil
+				done.Wait()
+			}
+			if linux {
+				_ = os.RemoveAll("/var/lib/private/" + logcollect.StateDirName)
+				if err := logcollect.RemoveUnit(logcollect.UnitPath); err != nil {
+					e.log.Warn("the log collector could not be removed", "error", err)
+				}
+			}
+			if err := os.RemoveAll(dir); err != nil {
+				e.log.Warn("the collector's spool could not be deleted", "error", err)
+			} else {
+				e.log.Info("log collection is off: the collector is removed and what it held is deleted")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
 	}
 }
 

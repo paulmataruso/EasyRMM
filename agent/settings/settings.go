@@ -29,6 +29,15 @@ import (
 // HeartbeatKey is the interval the agent checks in at.
 const HeartbeatKey = "agent.heartbeat_seconds"
 
+// The logging switches (ADR-0060): each is 0 or 1. Where the server holds none,
+// the agent configures and collects nothing.
+const (
+	LogsConfigureKey         = "logs.configure"
+	LogsCollectKey           = "logs.collect"
+	LogsCommandLinesKey      = "logs.command_lines"
+	LogsDomainControllersKey = "logs.domain_controllers"
+)
+
 // Bounds of the heartbeat key in this build's schema (version 1).
 const (
 	minHeartbeat = agentproto.MinSettingsHeartbeat
@@ -51,7 +60,11 @@ type entry struct {
 // catalog lists the keys this build understands. A key without an effect in
 // the agent is not added.
 var catalog = map[string]entry{
-	HeartbeatKey: {version: 1, judge: judgeInt(minHeartbeat, maxHeartbeat)},
+	HeartbeatKey:             {version: 1, judge: judgeInt(minHeartbeat, maxHeartbeat)},
+	LogsConfigureKey:         {version: 1, judge: judgeInt(0, 1)},
+	LogsCollectKey:           {version: 1, judge: judgeInt(0, 1)},
+	LogsCommandLinesKey:      {version: 1, judge: judgeInt(0, 1)},
+	LogsDomainControllersKey: {version: 1, judge: judgeInt(0, 1)},
 }
 
 // judgeInt accepts a JSON whole number, and brings one out of bounds within
@@ -210,6 +223,18 @@ func (a *Agent) Interval(answered int) (seconds int, held bool) {
 		n = min(n, answered)
 	}
 	return max(n, minHeartbeat), true
+}
+
+// Switch is the on/off value of a logging key: whether it is held, and its
+// value. A key the server never sent is not held.
+func (a *Agent) Switch(key string) (on, held bool) {
+	a.mu.Lock()
+	raw, ok := a.values[key]
+	a.mu.Unlock()
+	if !ok {
+		return false, false
+	}
+	return string(raw) == "1", true
 }
 
 // Answered handles the document of a heartbeat answer, nil when it carried

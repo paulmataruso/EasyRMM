@@ -4,9 +4,10 @@
   independent review and five checks; first Proposed). Implemented: slice 0
   (Windows jobs inside their job object), the measuring script (1), the log
   store and Linux sign-ins (2) and the Windows Security collector with the
-  **Collected Logs** tab (3). Not built: slices 4 to 10 (configuring logging,
-  the other sources, forwarding, organizations' retention, detections, the
-  Logs page, organizations' own destinations).
+  **Collected Logs** tab (3), configuring logging with the two switches (4).
+  Not built: slices 5 to 10 (the other sources, forwarding, organizations'
+  retention, detections, the Logs page, organizations' own destinations).
+  Slice 4 is built in part: see its amendment under Slices.
 * Builds on: [ADR-0002](0002-postgresql-rls-tenant-isolation.md)
   (row-level security), [ADR-0009](0009-agent-protocol.md) (the agent
   protocol, with its section "Evolving the protocol" from pull request
@@ -1970,6 +1971,20 @@ Each merges and is verified on its own, after F1 and F2.
    together; `logs.commandLines` off leaving the value as it was before;
    a Linux job's `EXECVE` records keyed `easyrmm-logs-jobs` and matched
    to its run; the domain by hand.
+   *Amended 2026-12-03 (slice 4 as built)*: the two switches and the
+   command-line and domain-controller options are agent settings
+   (`logs.configure`, `logs.collect`, `logs.command_lines`,
+   `logs.domain_controllers`; ADR-0058), not set until the server sends them,
+   so an upgrade configures and collects nothing until a super administrator
+   turns them on. `agent/logconfig` holds the audit table (by subcategory
+   GUID), registry values, log sizes, Linux rules and the record for undo; the
+   Linux collector's unit is installed and removed by the switch. Built and
+   tested against a scripted computer, not yet on a real one. Not built: the
+   ownership reader of ADR-0054's W1 (domain members' audit policy is check
+   only; local policy and registry policies are read), the PowerShell logs'
+   readers and the collector's channel access (they need the Windows
+   collector service), the console's install card and `setup.sh` flags, and
+   H2's adoption of the auditd marker.
 5. **The other sources**: Windows System, Application, Defender,
    PowerShell, Sysmon, RDP, WMI; Linux audit, system, antivirus; custom
    sources; `logs.sources`; the counts while collection is off.
