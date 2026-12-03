@@ -55,6 +55,10 @@ const (
 	recheckEvery = 30 * time.Second
 )
 
+// touchEvery is how often the technician's use of the stream is recorded as
+// the session's activity, which keeps it from the idle limit.
+var touchEvery = 30 * time.Second
+
 // peer is one end of a session's relay.
 type peer struct {
 	ws     *websocket.Conn
@@ -397,6 +401,17 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 	limit := rate.NewLimiter(inputPerSecond, inputBurst)
 	files := rate.NewLimiter(fileBytesPerSecond, fileBurst)
 	dropped := 0
+	var touched time.Time
+	touch := func() {
+		// A technician who is working on the computer is not idle: without
+		// this a session that uses the Direct stream would end as "idle"
+		// after the limit, however busy it was.
+		if x.DeviceID != nil && time.Since(touched) >= touchEvery {
+			touched = time.Now()
+			_ = s.TouchSession(ctx, *x.DeviceID)
+		}
+	}
+	touch() // attaching is use
 	for {
 		typ, msg, err := ws.Read(ctx)
 		if err != nil {
@@ -406,6 +421,7 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 			p.close(websocket.StatusPolicyViolation, "a message the relay does not carry")
 			return nil
 		}
+		touch()
 		if msg[0] == qadirect.TypeFile {
 			// Files have a ceiling of their own, in bytes, and none of the
 			// input's; the meter holds the per-file and per-session ceilings.

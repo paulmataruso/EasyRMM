@@ -527,3 +527,33 @@ func TestDirectRelayEndsWhenTheSessionFallsBackToMesh(t *testing.T) {
 		t.Fatalf("close %d", c)
 	}
 }
+
+// A technician who is working on the stream is not idle: the session's activity
+// moves with what the viewer sends, so the idle limit does not end a session
+// that is in use. (A one-hour soak on the Win11 VM found the session ending as
+// idle after 30 minutes while it streamed.)
+func TestDirectRelayCountsTheTechniciansUseAsActivity(t *testing.T) {
+	defer quickassist.SetTouchEvery(0)()
+	f := newRelayFx(t)
+	_, viewer, dev := f.attach()
+	old := func() {
+		f.exec(`UPDATE quick_assist_sessions SET last_activity_at = now() - interval '2 hours' WHERE device_id = $1`, dev)
+	}
+	activity := func() time.Duration {
+		var at time.Time
+		f.scanTime(`SELECT last_activity_at FROM quick_assist_sessions WHERE device_id = $1`, &at, dev)
+		return time.Since(at)
+	}
+	old()
+	if activity() < time.Hour {
+		t.Fatal("the test could not age the session")
+	}
+	send(t, viewer, inputMsg())
+	deadline := time.Now().Add(5 * time.Second)
+	for activity() > time.Minute && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if a := activity(); a > time.Minute {
+		t.Fatalf("the technician's input did not count as activity (%v ago)", a)
+	}
+}
