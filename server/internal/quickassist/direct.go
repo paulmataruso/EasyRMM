@@ -27,6 +27,9 @@ import (
 const (
 	ActionViewStart = "quickassist.view.start"
 	ActionViewEnd   = "quickassist.view.end"
+	// ActionFileUpload is a file the technician sent to the user's computer:
+	// its name, size and the runner's answer (saved, refused or failed).
+	ActionFileUpload = "quickassist.file.upload"
 )
 
 // The relay's limits. The server never decodes what it carries; it checks the
@@ -44,6 +47,9 @@ const (
 	// writeWait is how long one write to either end may take; an end that is
 	// slower than this is cut off.
 	writeWait = 10 * time.Second
+	// fileBytesPerSecond is the ceiling on the files a viewer sends.
+	fileBytesPerSecond = 8 << 20
+	fileBurst          = 4 << 20
 	// recheckEvery is the safety net for the checks a change of the session
 	// triggers at once.
 	recheckEvery = 30 * time.Second
@@ -79,6 +85,9 @@ func (p *peer) close(code websocket.StatusCode, reason string) {
 type pair struct {
 	runner, viewer *peer
 	hello          []byte
+	// meter counts the session's files and clipboard messages, for the
+	// ceilings and the audit; it lives as long as an end is attached.
+	meter *qadirect.Meter
 }
 
 // relay carries Direct sessions' streams.
@@ -93,7 +102,7 @@ func (r *relay) get(id uuid.UUID) *pair {
 	}
 	p := r.by[id]
 	if p == nil {
-		p = &pair{}
+		p = &pair{meter: &qadirect.Meter{}}
 		r.by[id] = p
 	}
 	return p
@@ -137,6 +146,16 @@ func (r *relay) detach(id uuid.UUID, p *peer) {
 	if pr.runner == nil && pr.viewer == nil {
 		delete(r.by, id)
 	}
+}
+
+// meterOf is the session's meter.
+func (r *relay) meterOf(id uuid.UUID) *qadirect.Meter {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if pr := r.by[id]; pr != nil {
+		return pr.meter
+	}
+	return &qadirect.Meter{}
 }
 
 // ends are the session's current ends.
@@ -306,6 +325,7 @@ func (s *Service) RunnerStream(w http.ResponseWriter, r *http.Request, device uu
 		return err
 	}, func() { s.relay.closeSession(id, "the session is no longer open") })
 	limit := rate.NewLimiter(relayBytesPerSecond, relayBurst)
+	meter := s.relay.meterOf(id)
 	for {
 		typ, msg, err := ws.Read(ctx)
 		if err != nil {
@@ -314,6 +334,9 @@ func (s *Service) RunnerStream(w http.ResponseWriter, r *http.Request, device uu
 		if typ != websocket.MessageBinary || qadirect.Check(qadirect.FromRunner, msg) != nil {
 			p.close(websocket.StatusPolicyViolation, "a message the relay does not carry")
 			return nil
+		}
+		if ack := meter.RunnerMessage(msg); ack != nil {
+			s.auditFile(ctx, id, ack)
 		}
 		if limit.WaitN(ctx, len(msg)) != nil {
 			return nil
@@ -343,12 +366,13 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 	if !ok {
 		return nil
 	}
-	ws.SetReadLimit(qadirect.MaxSmall + 16)
+	ws.SetReadLimit(qadirect.MaxClip + 64) // the largest a viewer sends is a clipboard text
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	p := newPeer(ws, cancel)
 	runner, hello := s.relay.attach(id, p, false)
 	_ = s.auditView(ctx, c, x, ActionViewStart, nil)
+	meter := s.relay.meterOf(id)
 	defer func() {
 		s.relay.detach(id, p)
 		// With nobody viewing, the runner stops capturing.
@@ -356,7 +380,7 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 			_ = rn.write(context.WithoutCancel(ctx), ctrl(qadirect.ViewerControl{Pause: true}))
 		}
 		_ = ws.CloseNow()
-		_ = s.auditView(context.WithoutCancel(ctx), c, x, ActionViewEnd, map[string]any{"bytes": p.bytes.Load()})
+		_ = s.auditView(context.WithoutCancel(ctx), c, x, ActionViewEnd, withTotals(meter, map[string]any{"bytes": p.bytes.Load()}))
 	}()
 	if hello != nil {
 		_ = p.write(ctx, hello)
@@ -371,6 +395,7 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 		return err
 	}, func() { p.close(websocket.StatusPolicyViolation, "this session is no longer yours to view") })
 	limit := rate.NewLimiter(inputPerSecond, inputBurst)
+	files := rate.NewLimiter(fileBytesPerSecond, fileBurst)
 	dropped := 0
 	for {
 		typ, msg, err := ws.Read(ctx)
@@ -380,6 +405,24 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 		if typ != websocket.MessageBinary || qadirect.Check(qadirect.FromViewer, msg) != nil {
 			p.close(websocket.StatusPolicyViolation, "a message the relay does not carry")
 			return nil
+		}
+		if msg[0] == qadirect.TypeFile {
+			// Files have a ceiling of their own, in bytes, and none of the
+			// input's; the meter holds the per-file and per-session ceilings.
+			if _, err := meter.ViewerMessage(msg); err != nil {
+				p.close(websocket.StatusPolicyViolation, "a file the relay does not carry")
+				return nil
+			}
+			if files.WaitN(ctx, len(msg)) != nil {
+				return nil
+			}
+			if rn, _ := s.relay.ends(id); rn != nil && rn.write(ctx, msg) != nil {
+				rn.close(websocket.StatusGoingAway, "too slow")
+			}
+			continue
+		}
+		if msg[0] == qadirect.TypeClipSet {
+			_, _ = meter.ViewerMessage(msg)
 		}
 		if !limit.Allow() {
 			if dropped++; dropped > inputDropLimit {
@@ -394,6 +437,35 @@ func (s *Service) ViewerStream(w http.ResponseWriter, r *http.Request, c access.
 			}
 		}
 	}
+}
+
+// withTotals adds the session's file and clipboard counts to an audit line.
+func withTotals(m *qadirect.Meter, extra map[string]any) map[string]any {
+	for k, v := range m.Totals() {
+		extra[k] = v
+	}
+	return extra
+}
+
+// auditFile writes the runner's answer about a file the technician sent. The
+// session is the one found in the database for this stream, so the line names
+// the correct organization and device.
+func (s *Service) auditFile(ctx context.Context, id uuid.UUID, a *qadirect.Ack) {
+	_ = s.db.InTx(context.WithoutCancel(ctx), database.System, func(tx pgx.Tx) error {
+		var org, device uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT organization_id, device_id FROM quick_assist_sessions WHERE id = $1`, id).Scan(&org, &device); err != nil {
+			return err
+		}
+		outcome := audit.Success
+		if a.State != "saved" {
+			outcome = audit.Failure
+		}
+		return s.audit.Write(ctx, tx, audit.Event{
+			Actor:  audit.Actor{Type: audit.ActorAgent, ID: device, Label: "quick assist runner"},
+			Action: ActionFileUpload, OrganizationID: org, DeviceID: device, TargetType: "quick_assist_session", TargetID: id.String(),
+			Outcome: outcome, Details: map[string]any{"name": a.Name, "bytes": a.Bytes, "state": a.State, "detail": clean(a.Detail, 200)},
+		})
+	})
 }
 
 func (s *Service) auditView(ctx context.Context, c access.Caller, x *Session, action string, extra map[string]any) error {

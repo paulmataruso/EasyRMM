@@ -14,9 +14,11 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/qadirect"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
@@ -386,5 +388,142 @@ func TestDirectRelayFollowsTheHolder(t *testing.T) {
 	send(t, runner, frameMsg(7))
 	if got := read(t, fresh); got[len(got)-1] != 7 {
 		t.Fatalf("new holder got %v", got)
+	}
+}
+
+// attach connects a runner and a viewer to a fresh Direct session and returns
+// both, with the hello and the runner's refresh request read.
+func (f *relayFx) attach() (runner, viewer *websocket.Conn, device uuid.UUID) {
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	dev, sid := f.directSession(tech)
+	runner = f.mustDial("/runner/" + dev.String())
+	send(f.t, runner, helloMsg())
+	viewer = f.mustDial("/viewer/" + sid.String() + "/" + f.as("tech", tech))
+	_ = read(f.t, viewer) // the hello
+	_ = read(f.t, runner) // the refresh
+	return runner, viewer, dev
+}
+
+// auditDetails is the details of the latest audit line of an action.
+func (f *relayFx) auditDetails(action string) map[string]any {
+	f.t.Helper()
+	var raw []byte
+	err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT details FROM audit_log WHERE action = $1 ORDER BY id DESC LIMIT 1`, action).Scan(&raw)
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+// The new messages travel in their directions, and what a viewer may not send
+// is refused.
+func TestDirectRelayCarriesCursorClipboardAndControls(t *testing.T) {
+	f := newRelayFx(t)
+	runner, viewer, _ := f.attach()
+	for _, m := range [][]byte{
+		append([]byte{qadirect.TypeCursor}, `{"shape":"text"}`...),
+		append([]byte{qadirect.TypeClip}, "from the user"...),
+		append([]byte{qadirect.TypeControl}, `{"paused":true}`...),
+	} {
+		send(t, runner, m)
+		if got := read(t, viewer); got[0] != m[0] {
+			t.Fatalf("viewer got %v for %v", got[:1], m[:1])
+		}
+	}
+	for _, m := range [][]byte{
+		append([]byte{qadirect.TypeClipSet}, "from the technician"...),
+		append([]byte{qadirect.TypeViewer}, `{"clipGet":true}`...),
+		append([]byte{qadirect.TypeViewer}, `{"switch":"meshagent"}`...),
+	} {
+		send(t, viewer, m)
+		if got := read(t, runner); got[0] != m[0] {
+			t.Fatalf("runner got %v for %v", got[:1], m[:1])
+		}
+	}
+	// A viewer may not send what only a runner sends.
+	send(t, viewer, append([]byte{qadirect.TypeClip}, "x"...))
+	if c := readErr(viewer); c != websocket.StatusPolicyViolation {
+		t.Fatalf("close %d", c)
+	}
+}
+
+// A file goes through the relay to the runner, the runner's answer comes back
+// and is audited, and the end of the view is audited with the totals.
+func TestDirectRelayFilesAreMeteredAndAudited(t *testing.T) {
+	f := newRelayFx(t)
+	runner, viewer, _ := f.attach()
+	send(t, viewer, qadirect.EncodeFileBegin(qadirect.FileStart{ID: 1, Name: "notes.txt", Size: 5}))
+	send(t, viewer, qadirect.EncodeFile(qadirect.FileChunk, 1, []byte("hello")))
+	send(t, viewer, qadirect.EncodeFile(qadirect.FileEnd, 1, nil))
+	for _, op := range []byte{qadirect.FileBegin, qadirect.FileChunk, qadirect.FileEnd} {
+		if got := read(t, runner); got[0] != qadirect.TypeFile || got[1] != op {
+			t.Fatalf("runner got %v, want op %d", got[:2], op)
+		}
+	}
+	send(t, runner, append([]byte{qadirect.TypeFileAck}, `{"id":1,"state":"saved","path":"C:\\Users\\x\\Downloads\\notes.txt"}`...))
+	if got := read(t, viewer); got[0] != qadirect.TypeFileAck {
+		t.Fatalf("viewer got %v", got[:1])
+	}
+	send(t, viewer, append([]byte{qadirect.TypeClipSet}, "abc"...))
+	_ = read(t, runner)
+	_ = viewer.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(5 * time.Second)
+	for len(f.actions(quickassist.ActionViewEnd)) == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if a := f.actions(quickassist.ActionFileUpload); len(a) != 1 || a[0] != "quickassist.file.upload:success" {
+		t.Fatalf("file audit %v", a)
+	}
+	d := f.auditDetails(quickassist.ActionFileUpload)
+	if d["name"] != "notes.txt" || d["state"] != "saved" || d["bytes"] != float64(5) {
+		t.Fatalf("%v", d)
+	}
+	if _, has := d["path"]; has {
+		t.Fatal("the user's local path was written to the audit")
+	}
+	e := f.auditDetails(quickassist.ActionViewEnd)
+	if e["files"] != float64(1) || e["fileBytes"] != float64(5) || e["clipboardIn"] != float64(1) {
+		t.Fatalf("%v", e)
+	}
+}
+
+// A viewer that breaks a file ceiling or the order of the operations is cut
+// off, and a name with a path never reaches the runner.
+func TestDirectRelayRefusesBadFiles(t *testing.T) {
+	for name, msgs := range map[string][][]byte{
+		"a path in the name": {qadirect.EncodeFileBegin(qadirect.FileStart{ID: 1, Name: "..\\x", Size: 1})},
+		"too large":          {qadirect.EncodeFileBegin(qadirect.FileStart{ID: 1, Name: "x", Size: qadirect.MaxFileSize + 1})},
+		"data not begun":     {qadirect.EncodeFile(qadirect.FileChunk, 9, []byte("x"))},
+		"more than its size": {qadirect.EncodeFileBegin(qadirect.FileStart{ID: 1, Name: "x", Size: 1}), qadirect.EncodeFile(qadirect.FileChunk, 1, []byte("xx"))},
+		"short of its size":  {qadirect.EncodeFileBegin(qadirect.FileStart{ID: 1, Name: "x", Size: 3}), qadirect.EncodeFile(qadirect.FileEnd, 1, nil)},
+		"a chunk too big":    {qadirect.EncodeFile(qadirect.FileChunk, 1, make([]byte, qadirect.MaxChunk+1))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRelayFx(t)
+			_, viewer, _ := f.attach()
+			for _, m := range msgs {
+				send(t, viewer, m)
+			}
+			if c := readErr(viewer); c != websocket.StatusPolicyViolation {
+				t.Fatalf("close %d", c)
+			}
+		})
+	}
+}
+
+// When the runner continues the session with MeshAgent, the stream of the old
+// engine ends at once.
+func TestDirectRelayEndsWhenTheSessionFallsBackToMesh(t *testing.T) {
+	f := newRelayFx(t)
+	_, viewer, dev := f.attach()
+	if err := f.svc.FallbackToMesh(context.Background(), dev, "the technician chose to try MeshAgent"); err != nil {
+		t.Fatal(err)
+	}
+	if c := readErr(viewer); c != websocket.StatusNormalClosure {
+		t.Fatalf("close %d", c)
 	}
 }

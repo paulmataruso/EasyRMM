@@ -75,7 +75,7 @@ func TestMeterFile(t *testing.T) {
 		t.Fatalf("%+v %v", d, err)
 	}
 	if m.Files != 1 || m.FileBytes != 6 {
-		t.Fatalf("%+v", m)
+		t.Fatalf("%d files, %d bytes", m.Files, m.FileBytes)
 	}
 	if _, err := step(EncodeFile(FileChunk, 7, []byte("x"))); !errors.Is(err, ErrFile) {
 		t.Fatalf("data after the end: %v", err)
@@ -141,7 +141,29 @@ func TestMeterClipboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.ClipIn != 1 || m.ClipOut != 1 || m.ClipBytes != 5 {
-		t.Fatalf("%+v", m)
+		t.Fatalf("%d %d %d", m.ClipIn, m.ClipOut, m.ClipBytes)
+	}
+}
+
+func TestMeterAcks(t *testing.T) {
+	var m Meter
+	_, _ = m.ViewerMessage(EncodeFileBegin(FileStart{ID: 3, Name: "a.txt", Size: 2}))
+	_, _ = m.ViewerMessage(EncodeFile(FileChunk, 3, []byte("ab")))
+	_, _ = m.ViewerMessage(EncodeFile(FileEnd, 3, nil))
+	ack := func(body string) []byte { return append([]byte{TypeFileAck}, body...) }
+	a := m.RunnerMessage(ack(`{"id":3,"state":"saved"}`))
+	if a == nil || a.Name != "a.txt" || a.Bytes != 2 || a.State != "saved" {
+		t.Fatalf("%+v", a)
+	}
+	if a := m.RunnerMessage(ack("x")); a != nil {
+		t.Fatal("garbage was an ack")
+	}
+	if a := m.RunnerMessage(ack(`{"id":99,"state":"refused"}`)); a == nil || a.Name != "" || a.State != "refused" {
+		t.Fatalf("%+v", a)
+	}
+	tot := m.Totals()
+	if tot["files"] != 1 || tot["fileBytes"] != int64(2) {
+		t.Fatalf("%v", tot)
 	}
 }
 

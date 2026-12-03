@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -113,7 +114,9 @@ func ValidName(n string) error {
 // ceilings and for the audit. It is the relay's only state about content: it
 // reads sizes and names, never data. A Meter is for one goroutine.
 type Meter struct {
+	mu         sync.Mutex
 	open       map[uint32]*openFile
+	known      map[uint32]openFile
 	Files      int
 	FileBytes  int64
 	ClipIn     int
@@ -138,6 +141,8 @@ type Done struct {
 // It returns a Done when a file ended, and an error when a ceiling or the
 // order of operations is broken: the viewer is then cut off.
 func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	switch msg[0] {
 	case TypeClipSet:
 		m.ClipIn++
@@ -176,6 +181,7 @@ func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
 		}
 	case FileEnd:
 		delete(m.open, id)
+		m.remember(id, f)
 		m.FileBytes += f.got
 		if f.got != f.size {
 			return nil, fmt.Errorf("%w: %d bytes arrived, the file said %d", ErrFile, f.got, f.size)
@@ -183,15 +189,54 @@ func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
 		return &Done{Name: f.name, Bytes: f.got}, nil
 	case FileAbort:
 		delete(m.open, id)
+		m.remember(id, f)
 		m.FileBytes += f.got
 	}
 	return nil, nil
 }
 
-// RunnerMessage records a message from the runner (clipboard going out).
-func (m *Meter) RunnerMessage(msg []byte) {
-	if msg[0] == TypeClip {
+func (m *Meter) remember(id uint32, f *openFile) {
+	if m.known == nil {
+		m.known = map[uint32]openFile{}
+	}
+	m.known[id] = *f
+}
+
+// Ack is what the runner said about a file, with the name and size the
+// technician announced.
+type Ack struct {
+	Name   string
+	Bytes  int64
+	State  string
+	Detail string
+}
+
+// RunnerMessage records a message from the runner (already passed by
+// Check): clipboard going out, and the answer about a file, which it returns.
+func (m *Meter) RunnerMessage(msg []byte) *Ack {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch msg[0] {
+	case TypeClip:
 		m.ClipOut++
 		m.ClipBytes += int64(len(msg) - 1)
+	case TypeFileAck:
+		var st FileStatus
+		if json.Unmarshal(msg[1:], &st) != nil {
+			return nil
+		}
+		f := m.known[st.ID]
+		if o := m.open[st.ID]; o != nil {
+			f = *o
+		}
+		return &Ack{Name: f.name, Bytes: f.got, State: st.State, Detail: st.Detail}
 	}
+	return nil
+}
+
+// Totals are the counts for the audit line that ends a view.
+func (m *Meter) Totals() map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return map[string]any{"files": m.Files, "fileBytes": m.FileBytes, "clipboardIn": m.ClipIn, "clipboardOut": m.ClipOut}
 }
