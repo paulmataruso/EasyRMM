@@ -217,7 +217,7 @@ func (s *Service) removal(ctx context.Context) (*Removal, error) {
 	}
 	var row removalRow
 	if err := json.Unmarshal(raw, &row); err != nil || row.Old == "" {
-		return nil, nil
+		return nil, nil //nolint:nilerr // a row that does not parse names nothing to remove
 	}
 	devs, err := s.seen(ctx)
 	if err != nil {

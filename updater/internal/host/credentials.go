@@ -310,7 +310,7 @@ func (u *Updater) engineReplace(ctx context.Context, d *deployment, req EngineRe
 		err := fmt.Errorf("%s: %w", step, cause)
 		rec.Reason = err.Error()
 		if rerr := u.engineRestore(ctx, d, rec); rerr != nil {
-			u.engineEnd(d, rec, EngineFailed, fmt.Errorf("%w; putting the old credentials back failed too: %v", err, rerr))
+			u.engineEnd(d, rec, EngineFailed, fmt.Errorf("%w; putting the old credentials back failed too: %w", err, rerr))
 			return rerr
 		}
 		rec.Kept = false

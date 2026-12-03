@@ -186,7 +186,7 @@ func (u *Updater) handleConsoleRequest(ctx context.Context, data []byte, consume
 	switch c.Action {
 	case ActionUpgrade:
 		// An attempt refused at its check changed nothing and does not count.
-		if a := st.Attempt; a != nil && a.Action == ActionUpgrade && u.now().Sub(a.Started) < upgradeInterval && !(a.Result == ResultFailed && a.Step == StepCheck) {
+		if a := st.Attempt; a != nil && a.Action == ActionUpgrade && u.now().Sub(a.Started) < upgradeInterval && (a.Result != ResultFailed || a.Step != StepCheck) {
 			u.report(sd, c, RequestRefused, "An upgrade began at "+a.Started.Format(time.RFC3339)+"; the console asks for at most one an hour. Try again after "+a.Started.Add(upgradeInterval).Format("15:04")+" UTC.")
 			return nil
 		}

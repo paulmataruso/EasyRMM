@@ -133,7 +133,7 @@ func (u *Updater) guardRefusals(ctx context.Context, d *deployment, b *Backup) (
 	}
 	live, err := u.Docker.readGuards(ctx, d.dir, true)
 	if err != nil {
-		return []string{"the database cannot be asked what agents moved to, so the updater cannot tell whether restoring would strand agents: " + err.Error()}, nil
+		return []string{"the database cannot be asked what agents moved to, so the updater cannot tell whether restoring would strand agents: " + err.Error()}, nil //nolint:nilerr // an unreadable database is reported as a reason, not as a failure
 	}
 	var recorded Guards
 	if b.Meta.Guards != nil {

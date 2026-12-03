@@ -342,7 +342,7 @@ func decodeKey(h string) ([]byte, error) {
 }
 
 func sealedRow(sealer *secrets.Sealer, aad string, s *Secrets, p previousRow) ([]byte, error) {
-	plain, err := json.Marshal(plainSecrets{LoginKey: meshcentral.KeyHex(s.LoginKey), SessionKey: s.SessionKey})
+	plain, err := json.Marshal(plainSecrets{LoginKey: meshcentral.KeyHex(s.LoginKey), SessionKey: s.SessionKey}) //nolint:gosec // the sealed record that carries the session key is the point
 	if err != nil {
 		return nil, err
 	}

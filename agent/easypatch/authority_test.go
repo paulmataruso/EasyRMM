@@ -186,7 +186,7 @@ func TestFollowLeavesAnAgentWithoutAnAuthorityAlone(t *testing.T) {
 
 func TestFollowErrors(t *testing.T) {
 	served := testCA(t, "New")
-	in, mem, svc := followFixture(t, nil, served)
+	in, mem, _ := followFixture(t, nil, served)
 	in.Probe = func(context.Context, string, *x509.CertPool) (*x509.Certificate, error) {
 		return nil, errors.New("connection refused")
 	}
@@ -200,7 +200,7 @@ func TestFollowErrors(t *testing.T) {
 		t.Errorf("a root that is not an authority: %v", err)
 	}
 	// The restart failing is reported after the write.
-	in, mem, svc = followFixture(t, nil, served)
+	in, mem, svc := followFixture(t, nil, served)
 	svc.err = errors.New("no service manager")
 	if err := in.followOnce(t.Context()); err == nil || mem.writes != 1 {
 		t.Errorf("a failed restart: %v", err)

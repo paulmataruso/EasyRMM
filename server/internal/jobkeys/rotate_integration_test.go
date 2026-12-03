@@ -589,9 +589,7 @@ func (f *fixture) heartbeat(dev uuid.UUID, ks *trust.KeyStore) {
 	f.t.Helper()
 	f.advance(time.Minute)
 	var rep []agentproto.TrustedKey
-	for _, k := range ks.Report() {
-		rep = append(rep, k)
-	}
+	rep = append(rep, ks.Report()...)
 	f.observe(dev, f.now(), sha("a"), rep)
 	s := f.offer(dev)
 	ks.Answered(2, s.Handover, s.Cutover)

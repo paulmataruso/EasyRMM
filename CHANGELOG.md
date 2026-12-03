@@ -361,7 +361,45 @@ All notable changes to this project are documented here. The format follows
     organization, with a notice to administrators) and is recorded. New
     permission `doc.credential_reveal` (Technician and above).
 
+- **Upgrade EasyRMM from the console: Settings > Updates**
+  ([guide](docs/operations/updater.md),
+  [ADR-0052](docs/architecture/adr/0052-the-host-updater.md); migrations
+  00167 and 00168). The tab (formerly Deployment) lists the channel's newest
+  verified releases with their release notes and offers **Upgrade to vX**,
+  **Check now** and, for 24 hours after an upgrade, **Roll back**. It follows
+  the attempt (step N of 7, the result, or a waiting or refused request with
+  its reason). An upgrade and a rollback need a step-up and write an audit
+  record; the host updater carries them out.
+
+- **No step of the job key incident guide is a host step any more**
+  ([guide](docs/operations/job-key-incident.md),
+  [ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)). Settings >
+  Job key has a **Devices** card (counts by state, offline counts, a list per
+  state), a **Signing key** card on a device's page with the `trust-key`
+  command and **Open terminal**, a **MeshCentral's keys** card (replace,
+  finish, roll back, apply again), a **Certificate authority** card (make a
+  new authority, ask the agents again, switch, roll back, finish) and a
+  **Patching engine's credentials** card (replace the statements key and the
+  engine's key ring, roll back, finish). Each change needs a step-up and
+  writes an audit record.
+  - **The EasyPatch agent follows the authority** the engine's address is
+    served with, and the card counts agents on the old and the new authority.
+  - **Finishing removes the old authority** from every agent that lists it,
+    only when every target chain still verifies without it; the card counts
+    who still lists it and can ask again.
+  - The job key drill (`scripts/drill/job-key.sh`) covers all of it end to end
+    with a real agent ([drills](docs/development/drills.md)).
+
 ### Changed
+
+- **Forgetting a job key waits for the devices.** The server refuses to forget
+  a key while a device trusts it and has not reported the newest key yet (or
+  never reported), and says how many; the console offers **Forget it anyway**,
+  the host `job-key forget --strand-devices`.
+- **Roll back is refused, and greyed out with the reason,** when agents moved
+  to a job key, name or certificate authority made after the backup; the
+  host's `easyrmm-updater rollback --strand-agents` overrides it and records
+  what it strands.
 
 - **One Repair button everywhere**
   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
@@ -390,6 +428,17 @@ All notable changes to this project are documented here. The format follows
   VLANs, subnets, addresses and pages with the rest of its documentation.
 
 ### Fixed
+
+- **Forgetting the compromised job keys right after an incident rotation could
+  strand agents.** An agent that had not yet received the new key was left
+  trusting only a key the server no longer signed with, so every job was
+  refused until each agent was re-pinned by hand. Forgetting now waits for the
+  agents, and the operations guide says so.
+- **A trust widening that rewrote a CA file at the same path was never loaded
+  by the running agent,** and the agent reported the authorities it loaded at
+  start, not at each heartbeat.
+- **Two flaky CI tests are fixed** (the AIDE baseline wait in the VM tests and
+  the Rocky Linux 8 container check-in).
 
 - **A certificate for a name without DNS credentials could not be ordered or
   renewed** (rc.10 and later): the DNS solver made DNS-01 the only

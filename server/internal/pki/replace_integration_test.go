@@ -60,11 +60,10 @@ func TestReplaceTheAuthorityBeginSwitchFinish(t *testing.T) {
 	if err := in(func(tx pgx.Tx) (err error) { pending, err = Pending(ctx, tx, sealer); return }); err != nil {
 		t.Fatal(err)
 	}
-	names, ips := old.Addresses()
 	if err := old.SetAddresses(ctx, []string{"rmm.example.com"}, []net.IP{net.ParseIP("10.0.0.5")}); err != nil {
 		t.Fatal(err)
 	}
-	names, ips = old.Addresses()
+	names, ips := old.Addresses()
 	if err := pending.SetAddresses(ctx, names, ips); err != nil {
 		t.Fatal(err)
 	}
