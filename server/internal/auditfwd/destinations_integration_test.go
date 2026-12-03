@@ -142,4 +142,3 @@ func isNotFound(err error) bool {
 	e, ok := apperr.As(err)
 	return ok && e.Kind == apperr.KindNotFound
 }
-
