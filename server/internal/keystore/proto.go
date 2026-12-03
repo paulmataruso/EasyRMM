@@ -23,7 +23,7 @@ const (
 	// is a key pair of its own, separate from the one that opens recovery
 	// keys. Counted apart from recovery-key reads, with limits of its own,
 	// and written to the keystore's log before the answer leaves.
-	OpReadCredential = "read_credential"
+	OpReadCredential = "read_credential" //nolint:gosec // an operation name, not a credential
 	// OpLog returns the keystore's own log from a sequence number on, for
 	// the server's hourly reconciliation.
 	OpLog = "log"

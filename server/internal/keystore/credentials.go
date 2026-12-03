@@ -31,13 +31,13 @@ import (
 
 // Audit actions of credentials. None carries a secret, a user name or a name.
 const (
-	ActionCredentialCreate = "credential.create"
-	ActionCredentialUpdate = "credential.update"
-	ActionCredentialDelete = "credential.delete"
-	ActionCredentialReveal = "credential.reveal"
-	ActionCredentialCopy   = "credential.copy"
+	ActionCredentialCreate = "credential.create" //nolint:gosec // an audit action, not a credential
+	ActionCredentialUpdate = "credential.update" //nolint:gosec // an audit action, not a credential
+	ActionCredentialDelete = "credential.delete" //nolint:gosec // an audit action, not a credential
+	ActionCredentialReveal = "credential.reveal" //nolint:gosec // an audit action, not a credential
+	ActionCredentialCopy   = "credential.copy"   //nolint:gosec // an audit action, not a credential
 	// AlertCredentialLimit is raised when the server's limit on reads was reached.
-	AlertCredentialLimit = "credential_read_limit"
+	AlertCredentialLimit = "credential_read_limit" //nolint:gosec // an alert kind, not a credential
 )
 
 // Limits and sizes.
@@ -192,7 +192,7 @@ func (s *Service) credLevelOf(ctx context.Context, c access.Caller, kind string,
 	return org, site, err
 }
 
-const credentialColumns = `c.id, c.organization_id, c.site_id, c.name, c.kind, c.username, c.url, c.notes,
+const recordColumns = `c.id, c.organization_id, c.site_id, c.name, c.kind, c.username, c.url, c.notes,
 	EXISTS (SELECT 1 FROM credential_secrets s WHERE s.credential_id = c.id), c.secret_set_at, c.created_by, c.updated_by, c.created_at, c.updated_at`
 
 func scanCredential(row pgx.Row) (Credential, error) {
@@ -262,7 +262,7 @@ func (s *Service) ListCredentials(ctx context.Context, c access.Caller, kind str
 	}
 	out := []Credential{}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+credentialColumns+` FROM credentials c WHERE `+cond+` ORDER BY lower(c.name), c.id LIMIT $2`, id, MaxCredentialsAtLevel)
+		rows, err := tx.Query(ctx, `SELECT `+recordColumns+` FROM credentials c WHERE `+cond+` ORDER BY lower(c.name), c.id LIMIT $2`, id, MaxCredentialsAtLevel)
 		if err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func (s *Service) GetCredential(ctx context.Context, c access.Caller, id uuid.UU
 	var x Credential
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var err error
-		x, err = scanCredential(tx.QueryRow(ctx, `SELECT `+credentialColumns+` FROM credentials c WHERE c.id = $1`, id))
+		x, err = scanCredential(tx.QueryRow(ctx, `SELECT `+recordColumns+` FROM credentials c WHERE c.id = $1`, id))
 		if err != nil {
 			return err
 		}

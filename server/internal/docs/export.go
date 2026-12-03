@@ -204,7 +204,7 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 	if err != nil {
 		return nil, err
 	}
-	m := exportManifest{Format: exportFormat, ExportedAt: time.Now().UTC(), Organization: map[string]any{"id": org, "name": orgName},
+	m := exportManifest{Format: exportFormat, //nolint:gosec // a note about credentials, not one ExportedAt: time.Now().UTC(), Organization: map[string]any{"id": org, "name": orgName},
 		Sites: sites, Credentials: "Stored credentials are not exported. Their names and where they are kept stay with the MSP."}
 	contacts, _, err := s.ListContacts(ctx, c, org, ContactQuery{Limit: MaxContactsAtLevel})
 	if err != nil {

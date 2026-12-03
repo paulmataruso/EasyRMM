@@ -5,6 +5,7 @@ package keystore_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestCredentialLifecycleAndReveal(t *testing.T) {
 
 	// No step-up: refused with the step-up error, and recorded as denied.
 	_, err = r.svc.RevealCredential(tctx, tech, x.ID, keystore.RevealInput{Purpose: "reveal", Reason: "need it"})
-	if err != httpapi.ErrStepUpRequired {
+	if !errors.Is(err, httpapi.ErrStepUpRequired) {
 		t.Fatalf("without step-up: %v", err)
 	}
 	if got := r.audits(keystore.ActionCredentialReveal); !strings.Contains(got, "denied:step_up_required") {
