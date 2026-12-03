@@ -110,6 +110,22 @@ describe("Quick Assist", () => {
     expect(within(row).getByText(/Remote tools disconnected/)).toBeInTheDocument();
   });
 
+  it("says plainly that a session cannot click UAC prompts or the lock screen, on the active list and in a running session's details", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes([{ ...request, state: "active", acceptedBy: "u2" }]));
+    renderApp("/quickassist?view=active");
+    expect(await screen.findByTestId("uac-note")).toHaveTextContent(/cannot click Windows UAC prompts or the lock screen.*ask the user to click it/);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+    expect(within(await screen.findByRole("dialog")).getByText(/cannot click Windows UAC prompts/)).toBeInTheDocument();
+  });
+
+  it("does not say it on the requests or ended lists", async () => {
+    installFakeApi(routes([request]));
+    renderApp("/quickassist");
+    await screen.findByText("FRONT-DESK");
+    expect(screen.queryByTestId("uac-note")).not.toBeInTheDocument();
+  });
+
   it("offers Extend only near the end of a session, once", async () => {
     const user = userEvent.setup();
     const soon = new Date(Date.now() + 10 * 60 * 1000).toISOString();
