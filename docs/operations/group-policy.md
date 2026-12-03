@@ -89,6 +89,13 @@ each with NOT. A copy is how an item is added: it keeps Microsoft's class identi
 no file in the GPO yet, make its first item in the Group Policy Management Console; EasyRMM manages the rest. EasyRMM never writes
 a password: an item that holds a stored password is flagged, cannot be changed or copied here, and can be removed.
 
+## Areas that are not edited here
+
+A GPO's settings list shows every area the GPO has. Some are **read-only for good**: no supported command changes them (Software
+Installation, wired and wireless network policies, IP security policies, Public Key policies, Network List Manager). A GPO that has them
+is safe to change in the other areas. Others have a supported way that EasyRMM does not build yet (Policy-based QoS, the Name Resolution
+Policy Table, AppLocker, Folder Redirection). Each says which under its name. Use the Group Policy Management Console for them.
+
 Not here yet: the local policy editor. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.

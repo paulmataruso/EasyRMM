@@ -55,8 +55,8 @@ const REPORT: GpoReport = {
   computer: {
     enabled: true, version: ver(3),
     extensions: [
-      { name: "Registry", kind: "RegistrySettings", noApi: false, settings: [{ label: "Turn off Windows Defender Antivirus", state: "Disabled", children: [{ label: "Category", value: "Windows Components/Microsoft Defender Antivirus" }] }] },
-      { name: "Software Installation", kind: "SoftwareInstallationSettings", noApi: true, settings: [{ label: "Contoso Viewer 2.1", children: [{ label: "Deployment Type", value: "Assigned" }] }] },
+      { name: "Registry", kind: "RegistrySettings", noApi: false, note: "", settings: [{ label: "Turn off Windows Defender Antivirus", state: "Disabled", children: [{ label: "Category", value: "Windows Components/Microsoft Defender Antivirus" }] }] },
+      { name: "Software Installation", kind: "SoftwareInstallationSettings", noApi: true, note: "Read-only here: no supported API changes this. Use the Group Policy Management Console.", settings: [{ label: "Contoso Viewer 2.1", children: [{ label: "Deployment Type", value: "Assigned" }] }] },
     ],
   },
   user: { enabled: false, version: ver(0), extensions: [] },

@@ -28,6 +28,9 @@
   and import path. A new item is a copy of an existing one (so its class identifiers are Microsoft's); a kind with no file in the GPO is
   started in the Group Policy Management Console. No password is ever written; an item with a stored password cannot be changed or copied.
   Backup area `preferences`; no new action, no migration.
+- Group Policy settings view: every area outside the editable ones says whether it is read-only for good (Software Installation, wired and
+  wireless network, IP security, Public Key, Network List Manager, Remote Installation, Internet Explorer Maintenance) or has a supported way
+  that is not built (QoS, Name Resolution Policy, AppLocker, Folder Redirection). The report's extension carries a new `note`.
 - Group Policy: "Compare with now" on a backup lists what differs in registry policy (named by template); a GPO's Details says how many
   computers and users it reaches; a Modeling tab lists which GPOs would apply to a computer and user placed in containers.
 - New actions `group_policy.reg_list`, `reg_set`, `reg_remove`, `pref_set`, `pref_remove`, `admx_manifest`, `admx_fetch`, `pol_read`,
@@ -44,7 +47,9 @@
 - ADR-0083 slice 4 (firewall through the NetSecurity GPO session): built; scripts never run on a domain; the import fallback is not built.
 - ADR-0083 slice 5 (Preferences XML and item-level targeting, `server/internal/gpp`): built for items in existing files; never run on a domain.
   Narrowing recorded in ADR amendment 23: no new item kind and no new file (the class identifiers are not invented).
-- ADR-0083 slices 6 and 7: see below.
+- ADR-0083 slice 6 (the long tail): classification only (`LongTail`); the test-domain check was not run and nothing left read-only (ADR
+  amendments 27 to 29).
+- ADR-0083 slice 7: see below.
 
 ## Changed for everyone
 - `src/lib.txt` of the module grew, so every Group Policy script has a new SHA-256 in `pins.go` (the library is part of every script).
@@ -92,5 +97,9 @@
   flow. The sample file is written from the specification, not recorded from a domain.
 - Not proven: any of it on a domain; the `changed` stamp format; that the import applies an edited preference file.
 
+## Slice 6: proven and not proven
+- Proven: the classification table on names, and that the console shows the note. Not proven: any area's behaviour on import or by a command;
+  the real reports of the owner's domain list only Registry and Security.
+
 ## Not done
-- Slices 6 and 7 (below, updated as they are built).
+- Slice 7 (below, updated as it is built).

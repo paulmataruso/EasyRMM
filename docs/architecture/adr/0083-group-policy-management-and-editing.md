@@ -3,7 +3,7 @@
 * Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
-  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slices 6 and 7 are not built.
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slice 6 built as far as no domain allows (2026-12-03): every other area is classified, read-only or not built, with the console saying which. Slice 7 is not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -790,3 +790,23 @@ Each is *Amended 2026-12-03 (decided in review)*.
     the same read-back verification as section 4 (the controller compares the file that landed). Nothing ran on a domain. Open facts:
     that a preference file edited this way is imported and applied by clients (Import-GPO copies preference files as part of the backup),
     that the line layout of a rewritten file is accepted, and the `changed` stamp's format (`yyyy-MM-dd HH:mm:ss`, UTC).
+
+## Slice 6 amendments (the long tail, 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+27. **The check of section 5 is not run, and no area leaves read-only because of this slice.** Section 5 asks for a check on a test
+    domain, for each area, of whether an import round trip keeps it and whether a supported API writes it. No test domain exists, and
+    the owner's domain is read-only for this work, so the check could not be made. What this slice does instead is classify every
+    area outside the ones the console edits, from Microsoft's documentation, and make the console say so. `LongTail` in
+    `server/internal/winmod/grouppolicy/report.go` is the table; the console shows its note under the area in a GPO's settings (the
+    report's extensions); an area with no note is one the console edits.
+28. **Two kinds of note.** *Read-only here* (no supported API): Software Installation, wired (802.3) and wireless (802.11) network policies,
+    IP security policies, Public Key policies (certificates and enrollment settings), Network List Manager, and the legacy Remote
+    Installation and Internet Explorer Maintenance. *Not editable here yet* (a supported way exists and is not built): Policy-based QoS (the
+    NetQos policy commands take a GPO as policy store), the Name Resolution Policy Table (the DnsClient commands take a GPO name),
+    AppLocker (`Set-AppLockerPolicy` takes a GPO) and Folder Redirection (no command; it could be edited through the backup and
+    import path of section 4, as `fdeploy.ini`). Each of these four is a slice of its own; none is built, because the writer could not
+    verify a cmdlet's parameters or an import's behaviour against a domain, and an area moves out of read-only only after the check.
+29. **What a real domain shows.** The owner's controller (read-only) has eight GPOs whose reports list only the `Registry` and `Security`
+    extensions, both of which the console edits. The classification is therefore unexercised by a real report; its test runs on names.
