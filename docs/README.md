@@ -29,6 +29,8 @@ Everything about running, using and building EasyRMM. Start with the
   diagrams and photos with an organization, site or asset; storage limits.
 * [Network documentation](operations/network-documentation.md): VLANs,
   subnets, assigned addresses and internet connections.
+* [Custom fields and CSV import](operations/custom-fields-and-import.md):
+  your own fields on records, and importing contacts and assets.
 * [Patching](operations/patching.md): status, scans, installs, restarts,
   holds, policies, reports, alerts and the engine's settings.
 * [Inventory and health](operations/inventory.md)

@@ -25,6 +25,7 @@ import { useRowKeys } from "../../lib/rowKeys";
 import { useUrlState } from "../../lib/urlState";
 import { PatchAllButton } from "../patching/PatchAllButton";
 import { SecurityCard } from "./tabs/SecurityTab";
+import { CustomFieldsEditor } from "../docs/CustomFields";
 import { KeyContactsCard } from "./Contacts";
 import {
   addressLines,
@@ -259,6 +260,7 @@ export function OrganizationDetailPage() {
                 </Card>
               )}
               {documented && <KeyContactsCard organizationId={o.id} />}
+              {documented && <CustomFieldsEditor subject="organization" id={o.id} canManage={o.canManageDocumentation} />}
               <Card title="Details">
                 <KeyValueList
                   narrow

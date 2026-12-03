@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 
 	a.registerAttachments(r)
 	a.registerNetwork(r)
+	a.registerCustomFields(r)
 }
 
 func (a *API) listContacts(w http.ResponseWriter, r *http.Request) error {

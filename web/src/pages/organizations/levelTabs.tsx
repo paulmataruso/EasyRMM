@@ -9,6 +9,7 @@ import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
 import { AlertPoliciesTab } from "./tabs/AlertPoliciesTab";
 import { AssetsTab } from "./tabs/AssetsTab";
 import { ContactsTab } from "./tabs/ContactsTab";
+import { CustomFieldsTab } from "./tabs/CustomFieldsTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
@@ -91,6 +92,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site"],
     component: NetworkTab,
+  },
+  {
+    // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
+    id: "custom-fields",
+    label: "Custom fields",
+    permission: "doc.view",
+    levels: ["organization"],
+    component: CustomFieldsTab,
   },
   {
     id: "people",

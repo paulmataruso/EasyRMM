@@ -3,7 +3,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { ArrowDown, ArrowUp, Plus, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FileUp, Plus, Settings2 } from "lucide-react";
+import { ImportDialog } from "../docs/ImportDialog";
 import { api, ApiError, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList } from "../../api/hooks";
 import type { Asset, AssetAgePolicy, AssetPage } from "../../api/assetTypes";
@@ -42,6 +43,7 @@ export function AssetsList({ organizationId, siteId, groupId }: { organizationId
   const [desc, setDesc] = useState(false);
   const [offset, setOffset] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   useEffect(() => setOffset(0), [kind, status, warranty, age, q, sort, desc]);
 
@@ -95,6 +97,11 @@ export function AssetsList({ organizationId, siteId, groupId }: { organizationId
           {manage && !groupId && (
             <Button size="sm" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setAdding(true)}>
               Add asset
+            </Button>
+          )}
+          {manage && !siteId && !groupId && (
+            <Button size="sm" icon={<FileUp className="size-3.5" aria-hidden />} onClick={() => setImporting(true)}>
+              Import
             </Button>
           )}
           {!siteId && !groupId && (
@@ -179,6 +186,7 @@ export function AssetsList({ organizationId, siteId, groupId }: { organizationId
           </div>
         </>
       )}
+      {importing && <ImportDialog organizationId={organizationId} kind="assets" onClose={() => setImporting(false)} />}
       <AddAssetDialog open={adding} onClose={() => setAdding(false)} organizationId={organizationId} siteId={siteId} />
       <PolicyDialog open={policyOpen} onClose={() => setPolicyOpen(false)} organizationId={organizationId} canManage={canAt("doc.manage", { organizationId })} />
     </Card>

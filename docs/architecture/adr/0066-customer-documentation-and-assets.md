@@ -4,8 +4,9 @@
   slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
   (asset records and warranty) and slice 3 (attachments and diagrams, on
   assets, sites and organizations; see its note below) and slice 5
-  (network documentation). Not built: slices 4, 6 and 7 (restricted pages,
-  custom fields and CSV import, credentials).
+  (network documentation) and slice 6 (custom fields and CSV import). Not
+  built: slices 4 and 7 (restricted pages, which need pages; credentials,
+  which need the keystore's credential records).
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
   [requirements of 2026-11-21](../requirements/2026-11-21-msp-features.md#4-customer-documentation-and-asset-records).
@@ -1244,6 +1245,22 @@ Slice 6. *Decided in review.*
   an export of the same organization updates that asset's or contact's
   `manual` values; other rows create. Import never writes an `agent`
   value and never touches another organization.
+
+**As built (slice 6).** Values are read and written through
+`GET`/`PUT /custom-field-values?subject=kind:id` (kinds organization, site,
+contact, asset), not inside each subject's `PATCH`, which belong to other
+services; the console shows them on the record's page. A value is a column
+of text in the form its type gives. A required field cannot be cleared; it
+is not enforced on records made before it or on import. Values are not
+searched, since the terms table comes with pages. The dry run is the real
+import run in a transaction that is rolled back, so both report the same
+problems; each row runs in a savepoint, and a real run with any row in error
+changes nothing. An empty cell leaves a value as it is, a row never moves a
+record, an asset import refuses a serial number already recorded, and
+exports guard text that begins with `=`, `+`, `-` or `@` for spreadsheets.
+The exports (`/organizations/{id}/contacts/export` and `/assets/export`) give
+the IDs an import updates by and are recorded as `doc.export`. 5,000 assets
+import in about 30 seconds.
 
 ### Credentials
 Slice 7, if the owner wants credentials stored at all ([Owner
