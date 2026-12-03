@@ -103,6 +103,54 @@ func (s *Service) moveMasked(ctx context.Context, tx pgx.Tx, run uuid.UUID, inp 
 	return nil
 }
 
+// maskedPut is one secret on its way into the masked store, with the reference
+// its item will hold.
+type maskedPut struct {
+	ID   string   `json:"id"`
+	Hive string   `json:"hive"`
+	View string   `json:"view"`
+	Path []string `json:"path"`
+	Name string   `json:"name"`
+	Type uint32   `json:"type"`
+	Data string   `json:"data"`
+}
+
+// detachMasked returns the change as it is stored: every value the person
+// sets under a masked name holds a reference, not the data, and the secrets
+// to keep apart. The input it is given is not changed.
+func detachMasked(in agentproto.RegistryInput) (agentproto.RegistryInput, []maskedPut) {
+	var out []maskedPut
+	items := make([]agentproto.RegItem, len(in.Items))
+	copy(items, in.Items)
+	for i := range items {
+		it := &items[i]
+		if it.Action != agentproto.ActSetValue || it.Name == nil || it.Data == "" || it.DataRef != "" || !registryrules.IsMasked(*it.Name, it.Type) {
+			continue
+		}
+		id := uuid.NewString()
+		out = append(out, maskedPut{ID: id, Hive: in.Hive, View: in.View, Path: it.Path, Name: *it.Name, Type: it.Type, Data: it.Data})
+		it.Data, it.DataRef = "", id
+	}
+	in.Items = items
+	return in, out
+}
+
+// putMasked keeps the secrets of a change just created, in its transaction.
+func putMasked(ctx context.Context, tx pgx.Tx, job uuid.UUID, rows []maskedPut) error {
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT easyrmm_registry_masked_put($1, $2)`, job, b).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(rows) {
+		return errors.New("jobs: masked data was not all kept")
+	}
+	return nil
+}
+
 // hasMaskedRefs says whether a change's items hold a reference to masked data.
 func hasMaskedRefs(in agentproto.RegistryInput) bool { return in.Unresolved() }
 

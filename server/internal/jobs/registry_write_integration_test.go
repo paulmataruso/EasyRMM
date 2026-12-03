@@ -281,7 +281,7 @@ func TestRegistryChangeResultAndUndo(t *testing.T) {
 	forbidden(t, func() error { _, err := r.svc.ListRegistryChanges(r.ctx, r.reader, r.pc, 50); return err }())
 
 	// The masked data is in the store, not in the result, the input or any record.
-	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE run_id = $1 AND value_name = 'ApiToken' AND octet_length(data) = 36`, run.RunID); n != "1" {
+	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE run_id = $1 AND value_name = 'ApiToken' AND data = $2`, run.RunID, utf16z("old-secret-marker")); n != "1" {
 		t.Errorf("the masked backup is in the store %s times", n)
 	}
 	if n := r.ownerStr(`SELECT count(*)::text FROM job_runs WHERE id = $1 AND result::text LIKE '%secret%'`, run.RunID); n != "0" {
@@ -300,7 +300,7 @@ func TestRegistryChangeResultAndUndo(t *testing.T) {
 	if n := r.str(`SELECT count(*)::text FROM audit_log WHERE action = 'registry.change' AND details::text LIKE '%secret-marker%'`); n != "0" {
 		t.Errorf("masked data in the record of the undo: %s", n)
 	}
-	if n := r.ownerStr(`SELECT count(*)::text FROM job_inputs WHERE input::text LIKE '%dataRef%'`); n != "1" {
+	if n := r.ownerStr(`SELECT count(*)::text FROM job_inputs WHERE input::text LIKE '%dataRef%' AND input::text LIKE '%undoes%'`); n != "1" {
 		t.Errorf("the undo's stored input holds the reference: %s", n)
 	}
 	for _, p := range r.deliver() {

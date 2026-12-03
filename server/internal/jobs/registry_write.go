@@ -287,6 +287,21 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 		if len(body) > agentproto.MaxInputBytes {
 			return nil, apperr.Invalid("input", "The change is too large.")
 		}
+		// A secret the person typed for a masked value is not kept in the
+		// input: it goes into the masked store behind a reference, and the
+		// delivery puts it back into the signed payload only (ADR-0067).
+		stored, masked := detachMasked(in)
+		if len(masked) > 0 {
+			if sizeInput == nil {
+				sizeInput = body // the signed size is the expanded input's
+			}
+			if body, err = json.Marshal(stored); err != nil {
+				return nil, err
+			}
+			sp.inserted = func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, _ time.Time) error {
+				return putMasked(ctx, tx, jobID, masked)
+			}
+		}
 		sp.input, sp.sizeInput, sp.details = body, sizeInput, changeAudit(in, why, protected, t.name)
 		if maskedBack {
 			sp.details["steppedUp"] = true

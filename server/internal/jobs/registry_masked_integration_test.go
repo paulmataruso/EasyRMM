@@ -151,7 +151,7 @@ func TestRegistryRemoveChangeData(t *testing.T) {
 	if _, err := r.svc.RemoveRegistryChangeData(r.ctx, r.reader, run.JobID); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("a read-only user: %v", err)
 	}
-	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE job_id = $1 AND data IS NOT NULL`, run.JobID); n != "1" {
+	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE job_id = $1 AND data IS NOT NULL`, run.JobID); n != "2" {
 		t.Fatalf("the masked data: %s", n)
 	}
 
@@ -159,7 +159,7 @@ func TestRegistryRemoveChangeData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Results != 1 || out.MaskedValues != 1 || out.InputBytes == 0 {
+	if out.Results != 1 || out.MaskedValues != 2 || out.InputBytes == 0 {
 		t.Errorf("%+v", out)
 	}
 	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE job_id = $1 AND data IS NOT NULL`, run.JobID); n != "0" {
@@ -184,7 +184,7 @@ func TestRegistryRemoveChangeData(t *testing.T) {
 		t.Error("removed twice")
 	}
 	d := r.str(`SELECT details::text FROM audit_log WHERE action = 'registry.data_remove' AND outcome = 'success'`)
-	if !strings.Contains(d, `"maskedValues": 1`) || strings.Contains(d, "old-secret") {
+	if !strings.Contains(d, `"maskedValues": 2`) || strings.Contains(d, "old-secret") {
 		t.Errorf("the record: %s", d)
 	}
 	if n := r.str(`SELECT count(*)::text FROM audit_log WHERE action = 'registry.data_remove' AND outcome = 'denied'`); n != "2" {
