@@ -88,8 +88,11 @@ type Service struct {
 	sealer *secrets.Sealer
 	auth   *auth.Service
 	public *url.URL
-	client *http.Client
-	now    func() time.Time
+	// primary is the console origin sign-ins start at and the redirect URI
+	// names, which follows a move to a new name (ADR-0061); nil is public.
+	primary func() string
+	client  *http.Client
+	now     func() time.Time
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]discovered
@@ -140,10 +143,27 @@ func providerClient() *http.Client {
 // SetClock replaces the clock (tests).
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
-// RedirectURI is what administrators register with every provider.
-func (s *Service) RedirectURI() string {
-	return strings.TrimSuffix(s.public.String(), "/") + CallbackPath
+// SetPrimary has sign-ins start at the primary console name, the one a move
+// chose, instead of EASYRMM_PUBLIC_URL (ADR-0061, slice 6). f returns an
+// origin; an empty answer is EASYRMM_PUBLIC_URL.
+func (s *Service) SetPrimary(f func() string) { s.primary = f }
+
+// Primary is the console origin sign-ins start at: scheme and host, no path.
+func (s *Service) Primary() string {
+	if s.primary != nil {
+		if o := s.primary(); o != "" {
+			return strings.TrimSuffix(o, "/")
+		}
+	}
+	return (&url.URL{Scheme: s.public.Scheme, Host: s.public.Host}).String()
 }
+
+// RedirectURI is what administrators register with every provider for the
+// primary console name.
+func (s *Service) RedirectURI() string { return RedirectURIAt(s.Primary()) }
+
+// RedirectURIAt is the redirect URI of one console origin.
+func RedirectURIAt(origin string) string { return strings.TrimSuffix(origin, "/") + CallbackPath }
 
 func secretAD(id uuid.UUID) []byte { return []byte("easyrmm:sso:client_secret:" + id.String()) }
 
@@ -209,7 +229,7 @@ func (s *Service) Buttons(ctx context.Context) ([]Button, error) {
 			if err := rows.Scan(&b.ID, &b.Name); err != nil {
 				return err
 			}
-			b.StartURL = strings.TrimSuffix(s.public.String(), "/") + "/api/v1/auth/sso/" + b.ID.String() + "/start"
+			b.StartURL = s.Primary() + "/api/v1/auth/sso/" + b.ID.String() + "/start"
 			b.Protocol = "oidc"
 			out = append(out, b)
 		}

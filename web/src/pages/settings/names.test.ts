@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openMove, remoteSummary, targets, type NameMove, type NamesStatus } from "./NamesPage";
+import { openMove, redirectSummary, remoteSummary, targets, type NameMove, type NamesStatus } from "./NamesPage";
 
 const A = "https://a.example.test";
 const B = "https://b.example.test";
@@ -30,6 +30,7 @@ describe("Settings > Names helpers", () => {
       devices: { moved: 1, total: 2 },
       remote: { state: "idle" },
       failures: [],
+      redirect: { state: "idle", blockers: [] },
     };
     expect(targets(s).sort()).toEqual([A, "https://c.example.test"]);
   });
@@ -40,5 +41,11 @@ describe("Settings > Names helpers", () => {
     expect(remoteSummary({ state: "no_name" })).toMatch(/no remote access address/);
     expect(remoteSummary({ state: "ready", name: "https://mesh.example.test" })).toBe("Remote access will move to https://mesh.example.test.");
     expect(remoteSummary({ state: "done", name: "https://mesh.example.test" })).toBe("Remote access is on https://mesh.example.test.");
+  });
+
+  it("says what step 4 will do", () => {
+    expect(redirectSummary({ state: "idle", blockers: [] }, B)).toMatch(/step 1/);
+    expect(redirectSummary({ state: "ready", blockers: [] }, B)).toContain("sent to https://b.example.test");
+    expect(redirectSummary({ state: "done", blockers: [] }, B)).toContain("sends browsers to https://b.example.test");
   });
 });

@@ -837,6 +837,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
+	// Sign-ins start at the primary name, and at another only once the provider
+	// has accepted that name's redirect URI (slice 6).
+	d.SSO.SetPrimary(moves.PrimaryName)
 	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).WithPrimary(moves.PrimaryName).Register(mux)
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
@@ -876,7 +879,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
 	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
-	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).Register(mux)
+	// Providers set up before there were names to move to keep working at the
+	// name their redirect URI was registered for (slice 6).
+	if err := d.SSO.SeedConfirmed(context.Background(), originString(cfg.PublicURL)); err != nil {
+		log.Warn("single sign-on: recording the name the providers are registered for failed", "error", err)
+	}
+	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).WithNames(ssoNames(moves, agentAddresses)).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
 	agentfilesapi.New(d.AgentFiles).Register(mux)
 	removalapi.New(d.Agents, d.Devices).Register(mux)
@@ -956,6 +964,13 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 			return
 		}
 		r = httpapi.WithOrigin(r, m.origin)
+		if !m.mesh && !strings.HasPrefix(r.URL.Path, agentproto.PathPrefix) && !(patchingAgents != nil && easypatch.AgentPath(r.URL.Path)) {
+			// Step 4: an old console name sends browsers to the new one.
+			if to, ok := moves.RedirectFor(r.Host, r.URL.RequestURI()); ok {
+				http.Redirect(w, r, to, http.StatusPermanentRedirect) //nolint:gosec // G710: the primary console name this server records and the request's own path
+				return
+			}
+		}
 		switch {
 		case m.mesh:
 			// Remote access: agents, and browsers holding a session grant.

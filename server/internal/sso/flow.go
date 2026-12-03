@@ -67,6 +67,9 @@ type flow struct {
 	Verifier string    `json:"v"`
 	ReturnTo string    `json:"r"`
 	Expires  int64     `json:"e"`
+	// Redirect is the redirect URI the sign-in was started with; the code is
+	// exchanged with the same one. Empty in a flow begun before ADR-0061.
+	Redirect string `json:"u,omitempty"`
 }
 
 func randomString() string {
@@ -85,21 +88,29 @@ func SafeReturn(p string) string {
 	return p
 }
 
-func (s *Service) oauthConfig(p *providerRow, op *oidc.Provider) (*oauth2.Config, error) {
+func (s *Service) oauthConfig(p *providerRow, op *oidc.Provider, redirect string) (*oauth2.Config, error) {
 	secret, err := s.sealer.Open(p.sealed, secretAD(p.ID))
 	if err != nil {
 		return nil, fmt.Errorf("the client secret cannot be opened with this server's secret key: %w", err)
 	}
 	return &oauth2.Config{
 		ClientID: p.ClientID, ClientSecret: string(secret), Endpoint: op.Endpoint(),
-		RedirectURL: s.RedirectURI(), Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
+		RedirectURL: redirect, Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
 	}, nil
 }
 
 // Start begins a sign-in through a provider. It returns the provider's
 // authorization URL and the sealed flow to keep in a cookie until the
 // callback.
-func (s *Service) Start(ctx context.Context, providerID uuid.UUID, returnTo string) (authURL, sealed string, err error) {
+//
+// origin is the console origin the browser is at ("" is the primary): the
+// redirect URI is that name's, so the provider sends the browser back to the
+// host that holds the flow's cookie. The caller has checked that the name is
+// one the provider accepts (Allowed) or is being tested.
+func (s *Service) Start(ctx context.Context, providerID uuid.UUID, returnTo, origin string) (authURL, sealed string, err error) {
+	if origin == "" {
+		origin = s.Primary()
+	}
 	p, err := s.load(ctx, providerID)
 	if errors.Is(err, apperr.ErrNotFound) {
 		return "", "", fail(FailUnavailable, err)
@@ -114,12 +125,13 @@ func (s *Service) Start(ctx context.Context, providerID uuid.UUID, returnTo stri
 	if err != nil {
 		return "", "", fail(FailUnavailable, err)
 	}
-	cfg, err := s.oauthConfig(p, op)
+	redirect := RedirectURIAt(origin)
+	cfg, err := s.oauthConfig(p, op, redirect)
 	if err != nil {
 		return "", "", fail(FailUnavailable, err)
 	}
 	f := flow{Provider: p.ID, State: randomString(), Nonce: randomString(), Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: SafeReturn(returnTo), Expires: s.now().Add(FlowTTL).Unix()}
+		ReturnTo: SafeReturn(returnTo), Expires: s.now().Add(FlowTTL).Unix(), Redirect: redirect}
 	raw, err := json.Marshal(f)
 	if err != nil {
 		return "", "", err
@@ -207,7 +219,11 @@ func (s *Service) Callback(ctx context.Context, in CallbackInput, meta auth.Requ
 	if err != nil {
 		return refuse(FailUnavailable, "", map[string]any{"error": cut(err.Error(), 300)}, err)
 	}
-	cfg, err := s.oauthConfig(p, op)
+	redirect := f.Redirect
+	if redirect == "" {
+		redirect = s.RedirectURI()
+	}
+	cfg, err := s.oauthConfig(p, op, redirect)
 	if err != nil {
 		return refuse(FailUnavailable, "", map[string]any{"error": cut(err.Error(), 300)}, err)
 	}
@@ -258,6 +274,12 @@ func (s *Service) Callback(ctx context.Context, in CallbackInput, meta auth.Requ
 		return nil, fail(FailAccountState, err)
 	case err != nil:
 		return nil, err
+	}
+	// A sign-in that completed at this name proves the provider accepts its
+	// redirect URI (ADR-0061).
+	if origin := strings.TrimSuffix(redirect, CallbackPath); origin != redirect {
+		// Best effort: the sign-in itself has succeeded.
+		_ = s.confirm(ctx, p.ID, origin, "sign_in")
 	}
 	return &Result{Token: token, Session: sess, ReturnTo: f.ReturnTo}, nil
 }

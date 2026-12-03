@@ -46,6 +46,8 @@ export function SingleSignOnTab() {
         </div>
       </Card>
 
+      <NamesCard providers={providers} />
+
       {editing && (
         <ProviderForm
           key={editing === "new" ? "new" : editing.id}
@@ -298,6 +300,49 @@ function ProviderForm({ provider, onDone }: { provider: SsoProvider | null; onDo
           </div>
         </div>
       </form>
+    </Card>
+  );
+}
+
+/**
+ * Redirect URIs by console name (ADR-0061). A provider accepts a sign-in's return to a name only once an administrator
+ * registered that name's URI there; a sign-in that completes at the name confirms it. Shown only when the deployment
+ * has more than one console name.
+ */
+export function NamesCard({ providers }: { providers: SsoProvider[] }) {
+  const rows = providers.filter((p) => p.names.length > 1);
+  if (rows.length === 0) return null;
+  return (
+    <Card title="Redirect URIs by name">
+      <div className="flex flex-col gap-4 text-sm" data-testid="sso-names">
+        <p className="text-muted">
+          The console has more than one name. Register each name's redirect URI at the provider, then press Test to sign in there. People can sign in through a
+          provider at a name only once that has worked.
+        </p>
+        {rows.map((p) => (
+          <div key={p.id}>
+            <p className="font-medium">{p.name}</p>
+            <ul className="mt-1 flex flex-col gap-1.5">
+              {p.names.map((n) => (
+                <li key={n.origin} className="flex flex-wrap items-center gap-2">
+                  <Mono className="break-all">{n.redirectUri}</Mono>
+                  <CopyButton text={n.redirectUri} />
+                  {n.confirmed ? (
+                    <Badge tone="ok">Works</Badge>
+                  ) : (
+                    <>
+                      <Badge tone="neutral">Not tested</Badge>
+                      <a className="text-accent underline" href={`${n.origin}/api/v1/auth/sso/${p.id}/start?test=1`}>
+                        Test at {n.origin.replace(/^https:\/\//, "")}
+                      </a>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

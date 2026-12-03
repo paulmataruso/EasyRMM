@@ -29,6 +29,18 @@ Each computer's remote agent follows its EasyRMM agent at its next check-in, wit
 
 Remote access moves at most once in ten minutes: **Move back** after step 2 waits ten minutes, and so does step 2 after a move back.
 
+## Step 3: single sign-on
+
+Each single sign-on provider accepts a return to a redirect URI only after you registered it. Under **Settings, Single sign-on, Redirect URIs by name**, each name has its exact redirect URI. Register the new name's at the provider, then press **Test at the new name**: it signs you in there. A sign-in that completes at a name marks it as working. Until then people who start at the new name are sent through the old one, so sign-in never breaks.
+
+Providers set up before the move keep working at the name they were registered for.
+
+## Step 4: browsers
+
+When the new name works for every provider, press **Redirect browsers**. The old console name then sends every browser to the same page on the new name. People sign in again there, because a sign-in belongs to one name. IP addresses are never redirected: they stay the way in when DNS fails.
+
+If a provider has not completed a sign-in at the new name, the page lists it and offers **Redirect anyway**.
+
 ## Move back
 
 **Move back** sends agents to the name they left and returns remote access to its old name. Nothing done at other services has to be undone.

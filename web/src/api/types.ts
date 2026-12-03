@@ -3534,6 +3534,17 @@ export interface SsoProvider {
   managed: boolean;
   createdAt: string;
   updatedAt: string;
+  /** The provider's state at each console name (ADR-0061); empty for a deployment with one name. */
+  names: SsoName[];
+}
+
+/** One console name's redirect URI at a provider, and whether a sign-in completed there. */
+export interface SsoName {
+  origin: string;
+  /** Exactly what to register at the provider. */
+  redirectUri: string;
+  confirmed: boolean;
+  confirmedAt?: string;
 }
 
 /** Creates or changes a provider; an empty clientSecret keeps the stored one. */

@@ -13,6 +13,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -43,7 +45,17 @@ var (
 	ErrRemoteDone = errors.New("namemoves: remote access has moved already")
 	ErrBadMesh    = errors.New("namemoves: the remote access name must contain a dot and be on the same site as the console's name")
 	ErrTooSoon    = errors.New("namemoves: remote access moved less than 10 minutes ago; wait before moving it again or back")
+	// Step 4 (slice 6).
+	ErrRedirected = errors.New("namemoves: browsers are sent to the new name already")
 )
+
+// BlockedError is step 4 refused because something is not ready; Anyway
+// overrides it.
+type BlockedError struct{ Reasons []string }
+
+func (e *BlockedError) Error() string {
+	return "namemoves: step 4 is waiting: " + strings.Join(e.Reasons, "; ")
+}
 
 // MeshGap is the least time between MeshCentral's move to a new name and its
 // move back, and the reverse: MeshCentral reads the certificate agents see
@@ -73,6 +85,9 @@ type Move struct {
 	// RemoteAt is when step 2 moved MeshCentral to To.Mesh (ADR-0061, slice
 	// 5); nil while MeshCentral is where it was.
 	RemoteAt *time.Time `json:"remoteMovedAt,omitempty"`
+	// RedirectAt is when step 4 began sending browsers from the old console
+	// names to the new one (slice 6).
+	RedirectAt *time.Time `json:"redirectAt,omitempty"`
 }
 
 // Deps is what the service needs.
@@ -89,6 +104,11 @@ type Deps struct {
 	Now func() time.Time
 	// Env is the pair .env names, the primary until the first move.
 	Env Pair
+	// Blockers lists what step 4 waits for before the old console name sends
+	// browsers to the new one: providers not confirmed there, and from slice
+	// 7 people whose only second factor is a key that has not worked there.
+	// Nil lists nothing.
+	Blockers func(ctx context.Context, to Pair) ([]string, error)
 }
 
 // Service reads and writes moves.
@@ -125,7 +145,7 @@ func (s *Service) List(ctx context.Context) ([]Move, error) {
 
 func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	rows, err := tx.Query(ctx, `SELECT id, generation, from_console, coalesce(from_mesh, ''), to_console, coalesce(to_mesh, ''),
-		started_at, started_by, started_via, moved_back_at, remote_moved_at FROM name_moves ORDER BY started_at, id`)
+		started_at, started_by, started_via, moved_back_at, remote_moved_at, redirect_at FROM name_moves ORDER BY started_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +154,7 @@ func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	for rows.Next() {
 		var m Move
 		if err := rows.Scan(&m.ID, &m.Generation, &m.From.Console, &m.From.Mesh, &m.To.Console, &m.To.Mesh,
-			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack, &m.RemoteAt); err != nil {
+			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack, &m.RemoteAt, &m.RedirectAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -520,6 +540,126 @@ func (s *Service) MoveRemote(ctx context.Context, actor audit.Actor) (Move, erro
 		}
 		m.RemoteAt = &at
 		return s.record(ctx, tx, actor, "names.remote_moved", m)
+	})
+	if err == nil {
+		s.forget()
+	}
+	return m, err
+}
+
+// RedirectFor says where a browser that asked for path at host should be sent
+// (ADR-0061, step 4): the same path on the primary console name, when the move
+// in progress has taken step 4 and host is one of the old console names. IP
+// addresses are never redirected: they are the way in when DNS fails. The
+// well-known paths (ACME's challenges, the passkeys' related origins) are
+// answered where they are asked. Agent routes are not the console's and are
+// dispatched before this.
+func (s *Service) RedirectFor(host, path string) (target string, ok bool) {
+	if strings.HasPrefix(path, "/.well-known/") {
+		return "", false
+	}
+	moves, err := s.snapshot(context.Background())
+	if err != nil {
+		return "", false
+	}
+	return redirectTarget(moves, host, path)
+}
+
+func redirectTarget(moves []Move, host, path string) (string, bool) {
+	open := -1
+	for i := len(moves) - 1; i >= 0; i-- {
+		if moves[i].MovedBack == nil {
+			open = i
+			break
+		}
+	}
+	if open < 0 || moves[open].RedirectAt == nil {
+		return "", false
+	}
+	h := strings.ToLower(host)
+	if hh, _, err := net.SplitHostPort(h); err == nil {
+		h = hh
+	}
+	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil {
+		return "", false
+	}
+	primary := moves[open].To.Console
+	if hostOf(primary) == h {
+		return "", false
+	}
+	for _, m := range moves {
+		if m.MovedBack != nil {
+			continue
+		}
+		if hostOf(m.From.Console) == h {
+			if path == "" || path[0] != '/' {
+				path = "/" + path
+			}
+			return primary + path, true
+		}
+	}
+	return "", false
+}
+
+// Blocking says what step 4 of the move to `to` is waiting for.
+func (s *Service) Blocking(ctx context.Context, to Pair) ([]string, error) {
+	if s.d.Blockers == nil {
+		return nil, nil
+	}
+	return s.d.Blockers(ctx, to)
+}
+
+// MoveRedirect is step 4 of the move in progress: the old console names send
+// browsers to the new one. It waits for Deps.Blockers, which anyway overrides,
+// and for nothing else; people sign in again at the new name, since sessions
+// are per host. A move back ends it with the move.
+func (s *Service) MoveRedirect(ctx context.Context, actor audit.Actor, anyway bool) (Move, error) {
+	var m Move
+	err := s.d.DB.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, moveLock); err != nil {
+			return err
+		}
+		if s.held() {
+			return ErrHeld
+		}
+		moves, err := list(ctx, tx)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i := len(moves) - 1; i >= 0; i-- {
+			if moves[i].MovedBack == nil {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return ErrNoMove
+		}
+		m = moves[idx]
+		if m.RedirectAt != nil {
+			return ErrRedirected
+		}
+		if !anyway && s.d.Blockers != nil {
+			reasons, err := s.d.Blockers(ctx, m.To)
+			if err != nil {
+				return err
+			}
+			if len(reasons) > 0 {
+				return &BlockedError{Reasons: reasons}
+			}
+		}
+		at := s.now()
+		var by *uuid.UUID
+		if actor.Type == audit.ActorUser {
+			id := actor.ID
+			by = &id
+		}
+		if _, err := tx.Exec(ctx, `UPDATE name_moves SET redirect_at = $2, redirect_by = $3 WHERE id = $1`, m.ID, at, by); err != nil {
+			return err
+		}
+		m.RedirectAt = &at
+		return s.record(ctx, tx, actor, "names.redirect_started", m)
 	})
 	if err == nil {
 		s.forget()

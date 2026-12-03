@@ -19,6 +19,7 @@ const ENTRA: SsoProvider = {
   managed: false,
   createdAt: "2026-11-17T09:00:00Z",
   updatedAt: "2026-11-17T09:00:00Z",
+  names: [],
 };
 
 // The deployment's own Authentik (ADR-0044).
@@ -211,5 +212,35 @@ describe("linked accounts on the account page", () => {
     renderApp("/account");
     expect(await screen.findByRole("heading", { name: "Security keys and passkeys" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Single sign-on" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Single sign-on > redirect URIs by name", () => {
+  const OLD = "https://old.example.com";
+  const NEW = "https://rmm.example.com";
+  const named: SsoProvider = {
+    ...ENTRA,
+    names: [
+      { origin: OLD, redirectUri: `${OLD}/api/v1/auth/sso/callback`, confirmed: true, confirmedAt: "2026-12-03T10:00:00Z" },
+      { origin: NEW, redirectUri: `${NEW}/api/v1/auth/sso/callback`, confirmed: false },
+    ],
+  };
+
+  it("shows each name's URI, and a test for the one that has not worked", async () => {
+    installFakeApi(settingsRoutes({ redirectUri: REDIRECT, providers: [named] }));
+    renderApp("/settings?tab=sso");
+    const card = within(await screen.findByTestId("sso-names"));
+    expect(card.getByText(`${NEW}/api/v1/auth/sso/callback`)).toBeInTheDocument();
+    expect(card.getByText("Works")).toBeInTheDocument();
+    expect(card.getByText("Not tested")).toBeInTheDocument();
+    expect(card.getByRole("link", { name: "Test at rmm.example.com" })).toHaveAttribute("href", `${NEW}/api/v1/auth/sso/${named.id}/start?test=1`);
+    expect(card.queryByRole("link", { name: /Test at old/ })).toBeNull();
+  });
+
+  it("is not shown while the console has one name", async () => {
+    installFakeApi(settingsRoutes({ redirectUri: REDIRECT, providers: [ENTRA] }));
+    renderApp("/settings?tab=sso");
+    await screen.findByText("Microsoft");
+    expect(screen.queryByTestId("sso-names")).toBeNull();
   });
 });

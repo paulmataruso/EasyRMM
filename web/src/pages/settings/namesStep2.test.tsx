@@ -27,6 +27,7 @@ const status = (over: Partial<NamesStatus> = {}): NamesStatus => ({
   addresses: [OLD, NEW],
   devices: { moved: 3, total: 4 },
   remote: { state: "ready", name: "https://mesh.rmm.example.test" },
+  redirect: { state: "ready", blockers: ["single sign-on through Entra has not completed a sign-in at rmm.example.test"] },
   failures: [{ deviceId: "d1", name: "front-desk", error: "the name does not resolve", at: "2026-12-03T10:05:00Z" }],
   ...over,
 });
@@ -75,5 +76,30 @@ describe("Settings > Names > step 2", () => {
     const again = within(await screen.findByRole("main"));
     expect(await again.findByTestId("remote-summary")).toHaveTextContent("Remote access is on https://mesh.rmm.example.test.");
     expect(again.queryByRole("button", { name: /Move remote access/ })).toBeNull();
+  });
+});
+
+describe("Settings > Names > step 4", () => {
+  it("waits for a provider, and redirects anyway after a confirmation", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(status({ failures: [] }), { "POST /settings/names/redirect": { status: 202, body: {} } }));
+    renderApp("/settings?tab=names");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByTestId("redirect-blockers")).toHaveTextContent("single sign-on through Entra");
+    await user.click(main.getByRole("button", { name: /Redirect anyway/ }));
+    await user.click(await screen.findByRole("button", { name: "Redirect anyway" }));
+    expect(server.call("POST /settings/names/redirect").body).toEqual({ anyway: true });
+  });
+
+  it("redirects without the override when nothing is waited for", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(status({ failures: [], redirect: { state: "ready", blockers: [] } }), { "POST /settings/names/redirect": { status: 202, body: {} } }),
+    );
+    renderApp("/settings?tab=names");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: /Redirect browsers/ }));
+    await user.click(await screen.findByRole("button", { name: "Redirect browsers" }));
+    expect(server.call("POST /settings/names/redirect").body).toEqual({ anyway: false });
   });
 });

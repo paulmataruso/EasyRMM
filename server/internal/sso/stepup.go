@@ -49,7 +49,7 @@ func (s *Service) StartStepUp(ctx context.Context, sess *auth.Session, returnTo 
 	if err != nil {
 		return "", fail(FailUnavailable, err)
 	}
-	cfg, err := s.oauthConfig(p, op)
+	cfg, err := s.oauthConfig(p, op, s.RedirectURI())
 	if err != nil {
 		return "", fail(FailUnavailable, err)
 	}
@@ -106,7 +106,7 @@ func (s *Service) CompleteStepUp(ctx context.Context, in CallbackInput, meta aut
 	if err != nil {
 		return refuse(FailUnavailable, map[string]any{"error": cut(err.Error(), 300)}, err)
 	}
-	cfg, err := s.oauthConfig(p, op)
+	cfg, err := s.oauthConfig(p, op, s.RedirectURI())
 	if err != nil {
 		return refuse(FailUnavailable, map[string]any{"error": cut(err.Error(), 300)}, err)
 	}

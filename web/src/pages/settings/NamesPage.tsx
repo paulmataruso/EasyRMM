@@ -45,6 +45,27 @@ export interface NamesStatus {
   devices: { moved: number; total: number };
   remote: RemoteStep;
   failures: NameFailure[];
+  redirect: RedirectStep;
+}
+
+/** Step 4: the old console name sends browsers to the new one. */
+export interface RedirectStep {
+  state: "idle" | "ready" | "done";
+  redirectAt?: string;
+  /** What step 4 waits for; "Redirect anyway" overrides it. */
+  blockers: string[];
+}
+
+/** What step 4 says on the page, in plain words. */
+export function redirectSummary(r: RedirectStep, primary: string): string {
+  switch (r.state) {
+    case "idle":
+      return "Move the agents first (step 1).";
+    case "ready":
+      return `Browsers that ask the old name for a page are sent to ${primary}.`;
+    case "done":
+      return `The old name sends browsers to ${primary}.`;
+  }
 }
 
 /** What step 2 says on the page, in plain words. */
@@ -89,7 +110,7 @@ export function NamesPage() {
   const q = useApi<NamesStatus>("/settings/names", undefined, { refetchInterval: 10_000 });
   const [address, setAddress] = useState("");
   const [mesh, setMesh] = useState("");
-  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | null>(null);
+  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | "redirect" | null>(null);
   const refresh = ["/settings/names", "/audit", "/devices"];
   const start = useApiMutation((b: NamePair) => api.post("/settings/names/move", b), {
     invalidate: refresh,
@@ -112,6 +133,13 @@ export function NamesPage() {
     onSuccess: () => {
       setConfirm(null);
       toast.success("Remote access is moving. Each computer's remote agent follows at its next check-in.");
+    },
+  });
+  const redirect = useApiMutation((anyway: boolean) => api.post("/settings/names/redirect", { anyway }), {
+    invalidate: refresh,
+    onSuccess: () => {
+      setConfirm(null);
+      toast.success("The old name now sends browsers to the new one.");
     },
   });
   if (q.isPending) return <Spinner />;
@@ -231,6 +259,36 @@ export function NamesPage() {
         </div>
       </Card>
 
+      <Card title="Step 4: Browsers">
+        <div className="flex max-w-xl flex-col gap-3 text-sm">
+          <p data-testid="redirect-summary">{redirectSummary(s.redirect, s.primary.console)}</p>
+          {s.redirect.state === "ready" && (
+            <>
+              {s.redirect.blockers.length > 0 && (
+                <Alert tone="warn">
+                  <p>Waiting for:</p>
+                  <ul className="list-disc pl-5" data-testid="redirect-blockers">
+                    {s.redirect.blockers.map((b) => (
+                      <li key={b}>{b}</li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              <p className="text-muted">
+                People are sent to the new name and sign in again there, because a sign-in belongs to one name. IP addresses are never redirected: they stay
+                the way in when DNS fails.
+              </p>
+              <InlineError error={redirect.error} />
+              <div>
+                <Button variant="primary" disabled={redirect.isPending} onClick={() => setConfirm("redirect")}>
+                  {s.redirect.blockers.length > 0 ? "Redirect anyway…" : "Redirect browsers…"}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+
       <Card title="History">
         {s.moves.length === 0 ? (
           <p className="text-sm text-muted">No move yet.</p>
@@ -288,6 +346,20 @@ export function NamesPage() {
         <p>
           Remote access restarts, which ends every open remote session. Each computer's remote agent then follows its EasyRMM agent at its next check-in, within a
           minute or two for computers that are on. You will be asked to confirm it is you.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "redirect"}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => redirect.mutate(s.redirect.blockers.length > 0)}
+        title={`Send browsers to ${s.primary.console}?`}
+        confirmLabel={s.redirect.blockers.length > 0 ? "Redirect anyway" : "Redirect browsers"}
+        loading={redirect.isPending}
+        error={redirect.error}
+      >
+        <p>
+          Every browser that asks the old name for a page is sent to the same page on {s.primary.console}, where people sign in again. Move back undoes it. You
+          will be asked to confirm it is you.
         </p>
       </ConfirmDialog>
       <ConfirmDialog
