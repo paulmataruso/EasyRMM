@@ -19,6 +19,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 // StateFile is the record of what was changed, in the agent's state folder.
@@ -50,6 +53,45 @@ type Report struct {
 
 func (r *Report) add(id, status, detail string) {
 	r.Items = append(r.Items, Item{ID: id, Status: status, Detail: detail})
+}
+
+// AuditChanges lists, for the server, the changes of a run that make the
+// computer write audit-policy events (Windows 4719, auditd's CONFIG_CHANGE), so
+// that the server tells them from someone else's (ADR-0060, Detections). Each
+// kind is named at the run's start and at its end, since the events fall in
+// between. A change is a status of set or put back; a registry value or the
+// journal writes no such event. It carries no setting values.
+func (r Report) AuditChanges(windows bool, start, end time.Time) []agentproto.CollectedChange {
+	kinds := map[string]string{}
+	for _, i := range r.Items {
+		if i.Status != StatusSet && i.Status != StatusRemoved {
+			continue
+		}
+		switch {
+		case windows && isSubcategory(i.ID):
+			kinds[agentproto.ChangeAuditPolicy] = "an audit subcategory"
+		case !windows && (i.ID == idRules || i.ID == idBacklog || i.ID == "auditd"):
+			kinds[agentproto.ChangeAuditRules] = "the audit rules"
+		}
+	}
+	var out []agentproto.CollectedChange
+	for _, kind := range []string{agentproto.ChangeAuditPolicy, agentproto.ChangeAuditRules} {
+		if detail, ok := kinds[kind]; ok {
+			out = append(out,
+				agentproto.CollectedChange{Time: start.UTC(), Kind: kind, Detail: detail},
+				agentproto.CollectedChange{Time: end.UTC(), Kind: kind, Detail: detail})
+		}
+	}
+	return out
+}
+
+func isSubcategory(id string) bool {
+	for _, sc := range AuditTable {
+		if id == "audit."+sc.Name {
+			return true
+		}
+	}
+	return false
 }
 
 // Failed lists the items that failed.

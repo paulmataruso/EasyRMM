@@ -208,3 +208,17 @@ func sendCollected(c *client.Client) logcollect.SendFunc {
 		return ack, err
 	}
 }
+
+// sendChanges sends the audit changes Configure logging made, in a request of
+// the collected logs' route with no blocks. A server that takes no collected
+// logs is one they are dropped for: it would not know what to do with them.
+func sendChanges(c *client.Client) changeSender {
+	return func(ctx context.Context, changes []agentproto.CollectedChange) error {
+		_, err := c.CollectedLogs(ctx, agentproto.CollectedBatch{Changes: changes})
+		var ce *client.Error
+		if errors.As(err, &ce) && ce.Status == http.StatusNotFound {
+			return nil
+		}
+		return err
+	}
+}

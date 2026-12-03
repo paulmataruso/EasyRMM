@@ -783,7 +783,7 @@ func (e *env) run(ctx context.Context) error {
 	g.Go(func() { _ = w.Run(ctx) })
 	g.Go(func() { ship.Run(ctx, send) })
 	e.startCollected(ctx, &g, c, sa)
-	e.startLogging(ctx, &g, sa)
+	e.startLogging(ctx, &g, sa, sendChanges(c))
 	if ship != nil && mesh != nil {
 		// MeshAgent's side of the device's log: what the agent observes of it.
 		emit := func(level, msg string, attrs map[string]string) {

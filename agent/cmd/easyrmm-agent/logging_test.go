@@ -14,10 +14,10 @@ func TestSupervisorsDoNothingWithoutASetting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	sa := &settings.Agent{}
-	h.e.superviseLogging(ctx, sa)
+	h.e.superviseLogging(ctx, sa, nil)
 	h.e.superviseCollection(ctx, nil, sa)
 	var g sync.WaitGroup
-	h.e.startLogging(ctx, &g, sa)
+	h.e.startLogging(ctx, &g, sa, nil)
 	h.e.startCollected(ctx, &g, nil, sa)
 	g.Wait()
 	for _, c := range h.calls {

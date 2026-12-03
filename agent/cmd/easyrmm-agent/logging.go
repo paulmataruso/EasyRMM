@@ -10,6 +10,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/agent/logconfig"
 	"github.com/paulmataruso/easyrmm/agent/settings"
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 // jobsUser is the user EasyRMM's Linux jobs run as (ADR-0060), when there is one.
@@ -58,16 +59,22 @@ func loggingSettings(sa *settings.Agent) logconfig.Settings {
 // startLogging applies Configure logging when its switch is on and the agent
 // is allowed to change the computer, and puts back what it changed when the
 // switch is turned off. Nothing is configured while the server holds no value.
-func (e *env) startLogging(ctx context.Context, g *sync.WaitGroup, sa *settings.Agent) {
+func (e *env) startLogging(ctx context.Context, g *sync.WaitGroup, sa *settings.Agent, send changeSender) {
 	if !supported() || (!e.isRoot() && !e.paths.Windows()) {
 		return
 	}
-	g.Go(func() { e.superviseLogging(ctx, sa) })
+	g.Go(func() { e.superviseLogging(ctx, sa, send) })
 }
 
-func (e *env) superviseLogging(ctx context.Context, sa *settings.Agent) {
+// changeSender tells the server the audit changes Configure logging made, so
+// that the events they cause are not alerted as someone else's (ADR-0060). It
+// may be nil.
+type changeSender func(ctx context.Context, changes []agentproto.CollectedChange) error
+
+func (e *env) superviseLogging(ctx context.Context, sa *settings.Agent, send changeSender) {
 	var lastSig string
 	var last time.Time
+	var pending []agentproto.CollectedChange
 	for {
 		on, held := sa.Switch(settings.LogsConfigureKey)
 		set := loggingSettings(sa)
@@ -75,6 +82,7 @@ func (e *env) superviseLogging(ctx context.Context, sa *settings.Agent) {
 		due := sig != lastSig || time.Since(last) >= loggingReapply
 		if due && held {
 			lc := e.newLogConfigurer(set)
+			began := time.Now()
 			var rep logconfig.Report
 			if on {
 				rep = lc.Apply(ctx)
@@ -83,6 +91,18 @@ func (e *env) superviseLogging(ctx context.Context, sa *settings.Agent) {
 			}
 			e.reportLogging(on, rep)
 			lastSig, last = sig, time.Now()
+			pending = append(pending, rep.AuditChanges(runtime.GOOS == "windows", began, last)...)
+			if len(pending) > agentproto.MaxCollectedChanges {
+				pending = pending[len(pending)-agentproto.MaxCollectedChanges:]
+			}
+		}
+		if len(pending) > 0 && send != nil {
+			// A server that cannot take them now gets them next time.
+			if err := send(ctx, pending); err == nil {
+				pending = nil
+			} else if ctx.Err() == nil {
+				e.log.Debug("the audit changes could not be sent yet", "error", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
