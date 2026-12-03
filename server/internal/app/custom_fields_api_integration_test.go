@@ -47,11 +47,33 @@ func TestCustomFieldsAndImportAPI(t *testing.T) {
 	admin.expect(http.StatusOK, "PUT", "/api/v1/custom-fields/"+own.ID, map[string]any{"label": "Opened on", "position": 0}, &own)
 
 	// Values.
-	admin.expect(http.StatusOK, "PUT", "/api/v1/custom-field-values?subject=site:"+hq.ID, map[string]any{"values": map[string]any{"opened": "2021-05-01", "alarm": "swordfish"}}, &list)
+	// Values are set through the record's own PATCH: a refused value changes nothing.
+	admin.expect(http.StatusOK, "PATCH", "/api/v1/sites/"+hq.ID, map[string]any{"customFields": map[string]any{"opened": "2021-05-01", "alarm": "swordfish"}}, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/custom-field-values?subject=site:"+hq.ID, nil, &list)
 	if len(list.Items) != 2 || list.Items[0].Value == nil {
 		t.Fatalf("values %+v", list)
 	}
-	wantStatus(t, admin.do("PUT", "/api/v1/custom-field-values?subject=site:"+hq.ID, map[string]any{"values": map[string]any{"opened": "someday"}}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("PATCH", "/api/v1/sites/"+hq.ID, map[string]any{"customFields": map[string]any{"opened": "someday", "alarm": "changed"}}), http.StatusUnprocessableEntity, "validation_failed")
+	admin.expect(http.StatusOK, "GET", "/api/v1/custom-field-values?subject=site:"+hq.ID, nil, &list)
+	for _, f := range list.Items {
+		if f.Value != nil && *f.Value == "changed" {
+			t.Fatalf("a refused PATCH changed a value: %+v", list)
+		}
+	}
+	// The old route is gone, and the values are searched.
+	if r := admin.do("PUT", "/api/v1/custom-field-values?subject=site:"+hq.ID, map[string]any{"values": map[string]any{}}); r.status != http.StatusMethodNotAllowed && r.status != http.StatusNotFound {
+		t.Errorf("the old PUT route answers %d", r.status)
+	}
+	var found struct {
+		Hits []struct {
+			Kind    string `json:"kind"`
+			Subject string `json:"subject"`
+		} `json:"hits"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/search?q=swordfish", nil, &found)
+	if len(found.Hits) != 1 || found.Hits[0].Kind != "field" || found.Hits[0].Subject != "site:"+hq.ID {
+		t.Fatalf("search for a custom field value: %+v", found)
+	}
 	wantStatus(t, admin.do("GET", "/api/v1/custom-field-values?subject=planet:"+hq.ID, nil), http.StatusUnprocessableEntity, "validation_failed")
 	admin.expect(http.StatusOK, "GET", "/api/v1/custom-field-values?subject=organization:"+acme, nil, &list)
 

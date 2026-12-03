@@ -498,10 +498,30 @@ func (s *Service) GetFieldValues(ctx context.Context, c access.Caller, kind stri
 	return out, err
 }
 
-// SetFieldValues sets, or with null clears, values by the fields' keys. A
-// required field cannot be cleared. Nothing is written if any value is
-// refused.
-func (s *Service) SetFieldValues(ctx context.Context, c access.Caller, kind string, id uuid.UUID, values map[string]*string) ([]FieldValue, error) {
+// FieldChanges is a set of custom field values checked against the record's
+// definitions, ready to be written. Values are set through each subject's own
+// PATCH (an organization's or a site's details, a contact, an asset): the
+// request is checked first, so that a refused value changes nothing, then the
+// subject is changed, then the values are written.
+type FieldChanges struct {
+	svc     *Service
+	sub     *valueSubject
+	changes []fieldChange
+}
+
+type fieldChange struct {
+	def   FieldDef
+	value string
+}
+
+// PrepareFieldValues checks values, by the fields' keys, for a record: that
+// the caller may manage its documentation, that each field applies to it,
+// that each value suits its type, and that no required field is cleared. A
+// null or empty value clears. It returns nil when there are no values.
+func (s *Service) PrepareFieldValues(ctx context.Context, c access.Caller, kind string, id uuid.UUID, values map[string]*string) (*FieldChanges, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
 	sub, err := s.valueSubject(ctx, c, kind, id)
 	if err != nil {
 		return nil, err
@@ -519,11 +539,7 @@ func (s *Service) SetFieldValues(ctx context.Context, c access.Caller, kind stri
 			byKey[d.Key] = d
 		}
 	}
-	type change struct {
-		def   FieldDef
-		value string
-	}
-	var changes []change
+	var changes []fieldChange
 	f := apperr.Fields{}
 	for key, p := range values {
 		d, ok := byKey[key]
@@ -547,46 +563,58 @@ func (s *Service) SetFieldValues(ctx context.Context, c access.Caller, kind stri
 			f.Add(key, "This field is required.")
 			continue
 		}
-		changes = append(changes, change{d, v})
+		changes = append(changes, fieldChange{d, v})
 	}
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(changes, func(a, b change) int { return strings.Compare(a.def.Key, b.def.Key) })
-	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		ids := make([]string, 0, len(changes))
-		for _, ch := range changes {
+	slices.SortFunc(changes, func(a, b fieldChange) int { return strings.Compare(a.def.Key, b.def.Key) })
+	return &FieldChanges{svc: s, sub: sub, changes: changes}, nil
+}
+
+// Apply writes the values in one transaction, with the terms that make them
+// searchable and one audit record naming the fields, never the values.
+func (fc *FieldChanges) Apply(ctx context.Context, c access.Caller) error {
+	if fc == nil || len(fc.changes) == 0 {
+		return nil
+	}
+	sub := fc.sub
+	return fc.svc.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		ids := make([]string, 0, len(fc.changes))
+		for _, ch := range fc.changes {
 			cond, arg := sub.where(2)
 			if ch.value == "" {
+				// The value's terms go with it, by the foreign key's cascade.
 				if _, err := tx.Exec(ctx, `DELETE FROM custom_field_values WHERE field_id = $1 AND `+cond, ch.def.ID, arg); err != nil {
 					return err
 				}
-			} else {
-				tag, err := tx.Exec(ctx, `UPDATE custom_field_values SET value = $3 WHERE field_id = $1 AND `+cond, ch.def.ID, arg, ch.value)
-				if err != nil {
-					return err
-				}
-				if tag.RowsAffected() == 0 {
-					if _, err := tx.Exec(ctx, `INSERT INTO custom_field_values (field_id, organization_id, site_id, contact_id, asset_id, value) VALUES ($1, $2, $3, $4, $5, $6)`,
-						ch.def.ID, sub.org, sub.site, sub.contact, sub.asset, ch.value); err != nil {
-						return err
-					}
-				}
+				ids = append(ids, ch.def.ID.String())
+				continue
+			}
+			var vid uuid.UUID
+			err := tx.QueryRow(ctx, `UPDATE custom_field_values SET value = $3 WHERE field_id = $1 AND `+cond+` RETURNING id`, ch.def.ID, arg, ch.value).Scan(&vid)
+			if errors.Is(err, pgx.ErrNoRows) {
+				err = tx.QueryRow(ctx, `INSERT INTO custom_field_values (field_id, organization_id, site_id, contact_id, asset_id, value) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+					ch.def.ID, sub.org, sub.site, sub.contact, sub.asset, ch.value).Scan(&vid)
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM doc_search_terms WHERE custom_field_value_id = $1`, vid); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO doc_search_terms (organization_id, site_id, term, custom_field_value_id)
+				SELECT $1, $2, t, $3 FROM (SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('simple', $4))) AS t) x
+				WHERE octet_length(t) <= 64 LIMIT $5`, sub.org, sub.siteForPermission, vid, ch.value, MaxTermsPerPage); err != nil {
+				return err
 			}
 			ids = append(ids, ch.def.ID.String())
 		}
-		if len(ids) == 0 {
-			return nil
-		}
 		e := audit.Event{Actor: c.Actor, Action: "custom_field.values_update", Outcome: audit.Success, OrganizationID: sub.org,
-			TargetType: sub.kind, TargetID: id.String(), Details: map[string]any{"fieldIds": ids}}
+			TargetType: sub.kind, TargetID: sub.id.String(), Details: map[string]any{"fieldIds": ids}}
 		if sub.siteForPermission != nil {
 			e.SiteID = *sub.siteForPermission
 		}
-		return s.audit.Write(ctx, tx, e)
+		return fc.svc.audit.Write(ctx, tx, e)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return s.GetFieldValues(ctx, c, kind, id)
 }

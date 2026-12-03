@@ -140,6 +140,26 @@ func (c *Client) ReadEscrow(ctx context.Context, requestID, record, wrappedPriva
 	return r.Plaintext, nil
 }
 
+// ReadCredential has the keystore open a credential's record and return its
+// secret, exactly as it was stored: the one call that returns a credential.
+// The caller zeroes the slice. The record is sealed to the organization's
+// credential key; ec names what it was sealed for (the organization, the
+// credential, and the key's ID).
+func (c *Client) ReadCredential(ctx context.Context, requestID, record, wrappedPrivate string, ec EscrowContext, enc, ct []byte) ([]byte, error) {
+	r, err := c.do(ctx, Request{Op: OpReadCredential, ID: requestID, Record: record, WrappedPrivate: wrappedPrivate, Context: &ec,
+		Enc: enc, Ciphertext: ct}, true)
+	if err != nil {
+		if r != nil {
+			clear(r.Plaintext)
+		}
+		return nil, err
+	}
+	if len(r.Plaintext) == 0 {
+		return nil, fmt.Errorf("%w: unexpected answer", ErrUnavailable)
+	}
+	return r.Plaintext, nil
+}
+
 // LogPage is a stretch of the keystore's log.
 type LogPage struct {
 	// Prev is the hash of the entry before the first one here.

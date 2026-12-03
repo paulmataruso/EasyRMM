@@ -21,7 +21,6 @@ func (a *API) registerCustomFields(r func(string, httpapi.HandlerFunc)) {
 	r("GET /api/v1/organizations/{id}/custom-fields", a.listFields)
 	r("POST /api/v1/organizations/{id}/custom-fields", a.createOrgField)
 	r("GET /api/v1/custom-field-values", a.getFieldValues)
-	r("PUT /api/v1/custom-field-values", a.setFieldValues)
 
 	r("POST /api/v1/organizations/{id}/contacts/import", a.importContacts)
 	r("POST /api/v1/organizations/{id}/assets/import", a.importAssets)
@@ -122,25 +121,6 @@ func (a *API) getFieldValues(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	items, err := a.svc.GetFieldValues(r.Context(), httpapi.Caller(r), kind, id)
-	if err != nil {
-		return err
-	}
-	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[docs.FieldValue]{Items: items})
-	return nil
-}
-
-func (a *API) setFieldValues(w http.ResponseWriter, r *http.Request) error {
-	kind, id, err := valueSubject(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Values map[string]*string `json:"values"`
-	}
-	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
-		return err
-	}
-	items, err := a.svc.SetFieldValues(r.Context(), httpapi.Caller(r), kind, id, in.Values)
 	if err != nil {
 		return err
 	}

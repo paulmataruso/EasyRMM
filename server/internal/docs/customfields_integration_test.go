@@ -9,10 +9,23 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
+
+// setValues sets values the way a subject's PATCH does: checked, then written.
+func (e *env) setValues(c access.Caller, kind string, id uuid.UUID, v map[string]*string) ([]docs.FieldValue, error) {
+	fc, err := e.svc.PrepareFieldValues(e.ctx, c, kind, id, v)
+	if err != nil {
+		return nil, err
+	}
+	if err := fc.Apply(e.ctx, c); err != nil {
+		return nil, err
+	}
+	return e.svc.GetFieldValues(e.ctx, c, kind, id)
+}
 
 func TestCustomFieldDefinitions(t *testing.T) {
 	e := newEnv(t)
@@ -129,19 +142,19 @@ func TestCustomFieldValues(t *testing.T) {
 	pt := func(s string) *string { return &s }
 
 	// The organization's own value, a required choice.
-	vals, err := e.svc.SetFieldValues(e.ctx, admin, "organization", e.acme, map[string]*string{"tier": pt("Gold")})
+	vals, err := e.setValues(admin, "organization", e.acme, map[string]*string{"tier": pt("Gold")})
 	if err != nil || len(vals) != 1 || vals[0].Value == nil || *vals[0].Value != "Gold" || !vals[0].CanManage {
 		t.Fatalf("organization values = %+v %v", vals, err)
 	}
-	if _, err := e.svc.SetFieldValues(e.ctx, admin, "organization", e.acme, map[string]*string{"tier": pt("Bronze")}); err == nil {
+	if _, err := e.setValues(admin, "organization", e.acme, map[string]*string{"tier": pt("Bronze")}); err == nil {
 		t.Error("a choice outside the list was accepted")
 	}
-	if _, err := e.svc.SetFieldValues(e.ctx, admin, "organization", e.acme, map[string]*string{"tier": nil}); err == nil {
+	if _, err := e.setValues(admin, "organization", e.acme, map[string]*string{"tier": nil}); err == nil {
 		t.Error("a required field was cleared")
 	}
 
 	// A site: each type normalizes, and nothing is written if one is refused.
-	vals, err = e.svc.SetFieldValues(e.ctx, admin, "site", e.hq, map[string]*string{"opened": pt("2020-02-29"), "portal": pt("wifi.example.com/login"), "alarm": pt("Yes")})
+	vals, err = e.setValues(admin, "site", e.hq, map[string]*string{"opened": pt("2020-02-29"), "portal": pt("wifi.example.com/login"), "alarm": pt("Yes")})
 	if err != nil || len(vals) != 3 {
 		t.Fatalf("site values = %+v %v", vals, err)
 	}
@@ -154,7 +167,7 @@ func TestCustomFieldValues(t *testing.T) {
 	if got["opened"] != "2020-02-29" || got["portal"] != "https://wifi.example.com/login" || got["alarm"] != "true" {
 		t.Errorf("stored = %v", got)
 	}
-	_, err = e.svc.SetFieldValues(e.ctx, admin, "site", e.hq, map[string]*string{"opened": pt("2021-02-30"), "alarm": pt("no")})
+	_, err = e.setValues(admin, "site", e.hq, map[string]*string{"opened": pt("2021-02-30"), "alarm": pt("no")})
 	if err == nil || len(e.entries("custom_field.values_update")) != 2 {
 		t.Errorf("a refused set: %v (%d records)", err, len(e.entries("custom_field.values_update")))
 	}
@@ -165,11 +178,11 @@ func TestCustomFieldValues(t *testing.T) {
 		}
 	}
 	// Clearing removes the value; an unknown key is refused.
-	vals, err = e.svc.SetFieldValues(e.ctx, admin, "site", e.hq, map[string]*string{"alarm": nil})
+	vals, err = e.setValues(admin, "site", e.hq, map[string]*string{"alarm": nil})
 	if err != nil || e.count(`SELECT count(*) FROM custom_field_values WHERE site_id IS NOT NULL`) != 2 {
 		t.Errorf("clearing: %v", err)
 	}
-	if _, err := e.svc.SetFieldValues(e.ctx, admin, "site", e.hq, map[string]*string{"nope": pt("x")}); err == nil {
+	if _, err := e.setValues(admin, "site", e.hq, map[string]*string{"nope": pt("x")}); err == nil {
 		t.Error("an unknown key was accepted")
 	}
 
@@ -184,22 +197,22 @@ func TestCustomFieldValues(t *testing.T) {
 	if len(av) != 2 || len(rv) != 1 || rv[0].Key != "rack_units" {
 		t.Errorf("asset fields: laptop %d, router %d (%+v)", len(av), len(rv), rv)
 	}
-	if _, err := e.svc.SetFieldValues(e.ctx, admin, "asset", router, map[string]*string{"cost_centre": pt("A1")}); err == nil {
+	if _, err := e.setValues(admin, "asset", router, map[string]*string{"cost_centre": pt("A1")}); err == nil {
 		t.Error("a laptop's field was set on a router")
 	}
-	num, err := e.svc.SetFieldValues(e.ctx, admin, "asset", router, map[string]*string{"rack_units": pt(" 04.50 ")})
+	num, err := e.setValues(admin, "asset", router, map[string]*string{"rack_units": pt(" 04.50 ")})
 	if err != nil || *num[0].Value != "4.5" {
 		t.Errorf("number = %v %v", num, err)
 	}
 	for _, bad := range []string{"abc", "NaN", "1e999", "0x10", "1_000"} {
-		if _, err := e.svc.SetFieldValues(e.ctx, admin, "asset", router, map[string]*string{"rack_units": pt(bad)}); err == nil {
+		if _, err := e.setValues(admin, "asset", router, map[string]*string{"rack_units": pt(bad)}); err == nil {
 			t.Errorf("number %q accepted", bad)
 		}
 	}
 
 	// A contact.
 	ct := e.contact(admin, e.acme, docs.ContactInput{SiteID: &e.hq, Name: "Ann"})
-	if _, err := e.svc.SetFieldValues(e.ctx, hqTech, "contact", ct.ID, map[string]*string{"nickname": pt("Annie")}); err != nil {
+	if _, err := e.setValues(hqTech, "contact", ct.ID, map[string]*string{"nickname": pt("Annie")}); err != nil {
 		t.Errorf("a site-scoped technician at their site: %v", err)
 	}
 	orgContact := e.contact(admin, e.acme, docs.ContactInput{Name: "Org person"})
@@ -211,7 +224,7 @@ func TestCustomFieldValues(t *testing.T) {
 	if err != nil || len(rov) != 3 || rov[0].CanManage {
 		t.Errorf("read-only read = %+v %v", rov, err)
 	}
-	if _, err := e.svc.SetFieldValues(e.ctx, ro, "site", e.hq, map[string]*string{"alarm": pt("yes")}); !errors.Is(err, apperr.ErrForbidden) {
+	if _, err := e.setValues(ro, "site", e.hq, map[string]*string{"alarm": pt("yes")}); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("read-only write: %v", err)
 	}
 	other := e.caller(rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: e.globex})

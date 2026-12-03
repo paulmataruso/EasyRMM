@@ -1,0 +1,142 @@
+//go:build integration
+
+package app_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// TestPagesAPI drives pages through the console API (ADR-0066, slice 1): the
+// secret warning with line numbers and no text, a save from an old version,
+// search with excerpts that mark matches by control characters, the ZIP
+// export and its headers, and a credential route with no keystore behind it.
+func TestPagesAPI(t *testing.T) {
+	h := newHarness(t, false)
+	admin, _ := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	var hq idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ"}, &hq)
+	pages := "/api/v1/pages?subject=site:" + hq.ID
+
+	// The warning names the lines, never their text, and passes once acknowledged.
+	body := map[string]any{"title": "Router notes", "body": "uplink: wan1\npassword: hunter2hunter2\n<script>alert(1)</script>"}
+	r := admin.do("POST", pages, body)
+	wantStatus(t, r, http.StatusConflict, "secret_like_text")
+	var warn struct {
+		Error struct {
+			Lines   []int  `json:"lines"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	r.decode(t, &warn)
+	if len(warn.Error.Lines) != 1 || warn.Error.Lines[0] != 2 || strings.Contains(string(r.body), "hunter2") {
+		t.Fatalf("warning = %s", r.body)
+	}
+	body["acknowledgeSecrets"] = true
+	type pageView struct {
+		ID        string  `json:"id"`
+		Title     string  `json:"title"`
+		Body      *string `json:"body"`
+		Version   int     `json:"version"`
+		Revision  int     `json:"revision"`
+		CanManage bool    `json:"canManage"`
+	}
+	var p pageView
+	admin.expect(http.StatusCreated, "POST", pages, body, &p)
+	if p.Version != 1 || p.Body == nil || !strings.Contains(*p.Body, "<script>") || !p.CanManage {
+		t.Fatalf("page = %+v", p)
+	}
+	// The source comes back as text: never rendered, never as HTML.
+	r = admin.do("GET", "/api/v1/pages/"+p.ID, nil)
+	if ct := r.header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") || r.header.Get("Cache-Control") == "" {
+		t.Errorf("page headers: %v", r.header)
+	}
+
+	// A save names its version; one from an old version is refused.
+	admin.expect(http.StatusOK, "PATCH", "/api/v1/pages/"+p.ID, map[string]any{"body": "uplink: wan2\nsecond", "baseVersion": 1}, &p)
+	if p.Version != 2 {
+		t.Fatalf("version = %d", p.Version)
+	}
+	wantStatus(t, admin.do("PATCH", "/api/v1/pages/"+p.ID, map[string]any{"body": "stale", "baseVersion": 1}), http.StatusConflict, "page_changed")
+	wantStatus(t, admin.do("PATCH", "/api/v1/pages/"+p.ID, map[string]any{"body": "no version"}), http.StatusUnprocessableEntity, "validation_failed")
+
+	var revs struct {
+		Items []struct{ Number int } `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/pages/"+p.ID+"/revisions", nil, &revs)
+	if len(revs.Items) != 1 {
+		t.Errorf("a quick second save is one revision: %+v", revs)
+	}
+
+	// Search: the excerpt marks the match with control characters.
+	var found struct {
+		Hits []struct {
+			Kind    string `json:"kind"`
+			ID      string `json:"id"`
+			Excerpt string `json:"excerpt"`
+		} `json:"hits"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/search?q=uplink&organizationId="+acme, nil, &found)
+	if len(found.Hits) != 1 || found.Hits[0].ID != p.ID || !strings.Contains(found.Hits[0].Excerpt, "\x02uplink\x03") {
+		t.Fatalf("search = %+v", found)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/search?q=hunter2hunter2", nil, &found)
+	if len(found.Hits) != 0 {
+		t.Errorf("a secret was found by search: %+v", found)
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/search?q=ab", nil), http.StatusUnprocessableEntity, "validation_failed")
+
+	// The export is a ZIP sent as a download, with the page and a manifest.
+	r = admin.do("GET", "/api/v1/organizations/"+acme+"/documentation/export", nil)
+	if r.status != http.StatusOK || r.header.Get("Content-Type") != "application/zip" || !strings.HasPrefix(r.header.Get("Content-Disposition"), "attachment") ||
+		r.header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("export: %d %v", r.status, r.header)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(r.body), int64(len(r.body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+	}
+	if !names["manifest.json"] || !names["sites/HQ/Router notes.md"] {
+		t.Errorf("export holds %v", names)
+	}
+	var man map[string]any
+	for _, f := range zr.File {
+		if f.Name == "manifest.json" {
+			rc, _ := f.Open()
+			if err := json.NewDecoder(rc).Decode(&man); err != nil {
+				t.Fatal(err)
+			}
+			rc.Close()
+		}
+	}
+	if man["format"] == nil {
+		t.Errorf("manifest = %v", man)
+	}
+
+	// Trash and restore.
+	admin.expect(http.StatusNoContent, "DELETE", "/api/v1/pages/"+p.ID, nil, nil)
+	admin.expect(http.StatusNoContent, "POST", "/api/v1/pages/"+p.ID+"/restore", nil, nil)
+
+	// Credentials with no keystore behind the server: stated plainly, nothing stored.
+	r = admin.do("POST", "/api/v1/credentials?subject=site:"+hq.ID, map[string]any{"name": "Firewall", "secret": "s3cret"})
+	wantStatus(t, r, http.StatusServiceUnavailable, "keystore_unavailable")
+	if strings.Contains(string(r.body), "s3cret") {
+		t.Error("an error answer holds the secret")
+	}
+	var creds struct {
+		Items []any `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/credentials?subject=site:"+hq.ID, nil, &creds)
+	if len(creds.Items) != 0 {
+		t.Errorf("credentials = %+v", creds)
+	}
+}

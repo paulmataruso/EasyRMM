@@ -438,6 +438,7 @@ func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, 
 	if err != nil {
 		return nil, err
 	}
+	s.noticeAfterWrite(ctx, w.org)
 	return s.GetPage(ctx, c, pid)
 }
 
@@ -543,6 +544,9 @@ func (s *Service) UpdatePage(ctx context.Context, c access.Caller, id uuid.UUID,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if saving {
+		s.noticeAfterWrite(ctx, cur.OrganizationID)
 	}
 	return s.GetPage(ctx, c, id)
 }

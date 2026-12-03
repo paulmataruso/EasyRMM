@@ -52,6 +52,7 @@ type Service struct {
 	// pageSaves keeps saves of pages to 60 a minute per person.
 	pageSaves pageLimiter
 	exports   exportState
+	notifier  Notifier
 }
 
 // New builds the service.

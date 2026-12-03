@@ -64,9 +64,11 @@ type SearchHit struct {
 	SiteID         *uuid.UUID `json:"siteId"`
 	DeviceID       *uuid.UUID `json:"deviceId,omitempty"`
 	Subject        string     `json:"subject,omitempty"`
-	Section        string     `json:"section,omitempty"`
-	Excerpt        string     `json:"excerpt,omitempty"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	// SubjectName is the name of the record a field value belongs to.
+	SubjectName string    `json:"subjectName,omitempty"`
+	Section     string    `json:"section,omitempty"`
+	Excerpt     string    `json:"excerpt,omitempty"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // SearchResult is a page of hits; More says there are further ones.
@@ -143,9 +145,9 @@ func (s *Service) termFilter(ctx context.Context, c access.Caller, q SearchQuery
 	return ` AND t.organization_id = ANY ($` + n + `)`, []any{orgs}, nil
 }
 
-// Search finds pages (and, where later slices add them, custom field values
-// and credentials) with every word of the query, titles first, then the
-// most recently changed, 50 to a page.
+// Search finds pages, custom field values and credentials (by name) with
+// every word of the query, titles first, then the most recently changed, 50
+// to a page.
 func (s *Service) Search(ctx context.Context, c access.Caller, q SearchQuery) (*SearchResult, error) {
 	words, err := QueryWords(q.Q)
 	if err != nil {
@@ -173,23 +175,39 @@ func (s *Service) Search(ctx context.Context, c access.Caller, q SearchQuery) (*
 	ph := func(i int) string { return "$" + strconv.Itoa(n+i) }
 	var out []SearchHit
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT p.id, p.title, p.organization_id, p.site_id, p.device_id, p.section, p.updated_at,
-				ts_headline('simple', left(p.body, 16384), to_tsquery('simple', `+ph(3)+`), `+ph(4)+`)
-			FROM doc_pages p
-			WHERE p.deleted_at IS NULL AND p.id IN (
-				SELECT t.page_id FROM doc_search_terms t
+		rows, err := tx.Query(ctx, `WITH hits AS (
+				SELECT t.page_id, t.credential_id, t.custom_field_value_id FROM doc_search_terms t
 				JOIN unnest($1::text[], $2::text[]) WITH ORDINALITY AS w(lo, hi, i) ON t.term >= w.lo AND t.term < w.hi
-				WHERE t.page_id IS NOT NULL`+cond+`
-				GROUP BY t.page_id HAVING count(DISTINCT w.i) = `+ph(1)+`)
-			ORDER BY position(`+ph(2)+` in lower(p.title)) > 0 DESC, p.updated_at DESC, p.id
+				WHERE true`+cond+`
+				GROUP BY 1, 2, 3 HAVING count(DISTINCT w.i) = `+ph(1)+`)
+			SELECT kind, id, title, organization_id, site_id, device_id, subject, subject_name, section, excerpt, updated_at FROM (
+				SELECT 'page' AS kind, p.id, p.title, p.organization_id, p.site_id, p.device_id, '' AS subject, '' AS subject_name, p.section,
+					ts_headline('simple', left(p.body, 16384), to_tsquery('simple', `+ph(3)+`), `+ph(4)+`) AS excerpt, p.updated_at,
+					position(`+ph(2)+` in lower(p.title)) > 0 AS title_hit
+				FROM hits h JOIN doc_pages p ON p.id = h.page_id WHERE p.deleted_at IS NULL
+				UNION ALL
+				SELECT 'credential', c.id, c.name, c.organization_id, c.site_id, NULL::uuid, '', '', '', '', c.updated_at,
+					position(`+ph(2)+` in lower(c.name)) > 0
+				FROM hits h JOIN credentials c ON c.id = h.credential_id
+				UNION ALL
+				SELECT 'field', v.id, d.label, v.organization_id, coalesce(v.site_id, ct.site_id, a.site_id), NULL::uuid,
+					CASE WHEN v.site_id IS NOT NULL THEN 'site:' || v.site_id WHEN v.contact_id IS NOT NULL THEN 'contact:' || v.contact_id
+						WHEN v.asset_id IS NOT NULL THEN 'asset:' || v.asset_id ELSE 'organization:' || v.organization_id END,
+					coalesce(st.name, ct.name, a.name, o.name, ''), '', left(v.value, 200), v.updated_at,
+					position(`+ph(2)+` in lower(v.value)) > 0
+				FROM hits h JOIN custom_field_values v ON v.id = h.custom_field_value_id
+				JOIN custom_field_definitions d ON d.id = v.field_id
+				LEFT JOIN sites st ON st.id = v.site_id LEFT JOIN contacts ct ON ct.id = v.contact_id
+				LEFT JOIN assets a ON a.id = v.asset_id LEFT JOIN organizations o ON o.id = v.organization_id
+			) r ORDER BY title_hit DESC, updated_at DESC, id
 			LIMIT `+strconv.Itoa(SearchPage+1)+` OFFSET `+ph(5), args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			h := SearchHit{Kind: HitPage}
-			if err := rows.Scan(&h.ID, &h.Title, &h.OrganizationID, &h.SiteID, &h.DeviceID, &h.Section, &h.UpdatedAt, &h.Excerpt); err != nil {
+			var h SearchHit
+			if err := rows.Scan(&h.Kind, &h.ID, &h.Title, &h.OrganizationID, &h.SiteID, &h.DeviceID, &h.Subject, &h.SubjectName, &h.Section, &h.Excerpt, &h.UpdatedAt); err != nil {
 				return err
 			}
 			out = append(out, h)

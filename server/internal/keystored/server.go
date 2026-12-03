@@ -137,7 +137,7 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 // the host's journal's, through the process log.
 func (s *Server) journal(req *keystore.Request, resp *keystore.Response) {
 	switch req.Op {
-	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpRewrapOrgKey, keystore.OpResealEscrow:
+	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpReadCredential, keystore.OpRewrapOrgKey, keystore.OpResealEscrow:
 		return
 	}
 	res := "ok"
@@ -198,6 +198,19 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 		c := req.Context
 		pt, err := s.KS.ReadEscrow(ReadRequest{
 			RequestID: req.ID, Record: req.Record, Kind: req.Kind, Wrapped: req.WrappedPrivate, Enc: req.Enc, Ciphertext: req.Ciphertext, Fingerprint: req.Fingerprint,
+			Context: escrowcrypto.Context{Org: c.Org, Device: c.Device, Volume: c.Volume, Protector: c.Protector, OrgKey: c.OrgKey},
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Plaintext: pt}
+	case keystore.OpReadCredential:
+		if admin || req.Context == nil {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not a valid request"}
+		}
+		c := req.Context
+		pt, err := s.KS.ReadCredential(CredentialRequest{
+			RequestID: req.ID, Record: req.Record, Wrapped: req.WrappedPrivate, Enc: req.Enc, Ciphertext: req.Ciphertext,
 			Context: escrowcrypto.Context{Org: c.Org, Device: c.Device, Volume: c.Volume, Protector: c.Protector, OrgKey: c.OrgKey},
 		})
 		if err != nil {

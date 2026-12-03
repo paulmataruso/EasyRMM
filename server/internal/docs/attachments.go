@@ -282,6 +282,7 @@ func (s *Service) Upload(ctx context.Context, c access.Caller, t *Target, rawNam
 	if err != nil {
 		return nil, err
 	}
+	s.noticeAfterWrite(ctx, t.OrganizationID)
 	return s.GetAttachment(ctx, c, id)
 }
 

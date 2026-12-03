@@ -89,12 +89,25 @@ func (a *API) updateContact(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in docs.ContactPatch
+	// Custom fields are set through the contact's own PATCH: checked first, so
+	// that a refused value changes nothing, then the contact, then the values.
+	var in struct {
+		docs.ContactPatch
+		CustomFields map[string]*string `json:"customFields"`
+	}
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	x, err := a.svc.UpdateContact(r.Context(), httpapi.Caller(r), id, in)
+	c := httpapi.Caller(r)
+	fc, err := a.svc.PrepareFieldValues(r.Context(), c, "contact", id, in.CustomFields)
 	if err != nil {
+		return err
+	}
+	x, err := a.svc.UpdateContact(r.Context(), c, id, in.ContactPatch)
+	if err != nil {
+		return err
+	}
+	if err := fc.Apply(r.Context(), c); err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, x)
