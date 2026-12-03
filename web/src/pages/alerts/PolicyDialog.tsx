@@ -7,7 +7,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Button, cx, Field, InlineError, Input, KeyValueList, Segmented, SelectField, TextareaField, TextField } from "../../components/ui";
 import { plural } from "../../lib/format";
-import { CHECK_NAMES, CHECKS, conditionText, KIND_NAMES, KINDS, policyScope, POLICY_LIMITS } from "./alertText";
+import { CHECK_NAMES, CHECKS, conditionText, DEGRADATION_KINDS, degradation, KIND_NAMES, KINDS, policyScope, POLICY_LIMITS } from "./alertText";
 import { SlowDevices, slowText, WAITS_FOR_INTERVAL } from "./SlowDevices";
 
 const FIELDS = ["name", "description", "kind", "checkName", "threshold", "minutes", "severity"];
@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, log_cleared: 0 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, log_cleared: 0 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",
@@ -182,8 +182,9 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
   const offline = MINUTES_ONLY.includes(kind);
   const diskHealth = kind === "disk_health";
   // Battery wear and hardware errors are judged on each report: a percentage or a count, and no minutes.
-  const hardware = kind === "battery" || kind === "hardware_errors";
-  const maxThreshold = kind === "hardware_errors" ? 1000 : 100;
+  const rising = DEGRADATION_KINDS.includes(kind);
+  const hardware = kind === "battery" || kind === "hardware_errors" || rising;
+  const maxThreshold = kind === "hardware_errors" || kind === "disk_errors_rising" ? 1000 : 100;
   const temperature = diskHealth && checkName === "temperature";
   // Offline and the failing check take no threshold; a temperature check none when it uses each drive's own limit.
   const noThreshold = offline || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
@@ -216,7 +217,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
     if (!name.trim()) m.name = "Enter a name.";
     if (!validThreshold) m.threshold = diskHealth
         ? CHECK_RANGE[checkName]
-        : kind === "hardware_errors"
+        : kind === "hardware_errors" || kind === "disk_errors_rising"
           ? "Use a whole count from 1 to 1,000."
           : "Use a whole percentage from 1 to 100.";
     if (!validMinutes) m.minutes = `Use ${minMinutes} to 1,440 minutes.`;
@@ -326,7 +327,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                 setKind(k);
                 if (k === "disk_health") {
                   if (kind !== "disk_health") chooseCheck(checkName);
-                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors") {
+                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind)) {
                   setThreshold(String(DEFAULT_THRESHOLD[k]));
                 }
                 edited("threshold");
@@ -350,7 +351,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               </SelectField>
             ) : (
               <>
-                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : "At or above", kind === "hardware_errors" ? "errors" : kind === "battery" ? "% worn" : "%")}
+                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : "%")}
                 {!hardware && minutesField}
               </>
             )}
@@ -379,7 +380,9 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               ? `${MINUTES_HELP[kind] ?? ""} 3 to 1,440 minutes.`
               : diskHealth
                 ? checkHelp(checkName, driveLimit)
-                : kind === "battery"
+                : rising
+                  ? `Opens when the hardware history shows a rise of at least this much over the last ${degradation(kind).window}, whatever the level is today. Resolves when the rise is no longer inside that time. 1 to ${degradation(kind).max.toLocaleString()}.`
+                  : kind === "battery"
                   ? "Opens when a battery has lost this percentage of its design capacity, and resolves when it is 2 points under it. Read from each report the agent sends, every 30 minutes."
                   : kind === "hardware_errors"
                     ? "Opens when the computer has this many uncorrected hardware errors: memory errors the kernel counted since it started, or Windows hardware error events of the last 7 days. Resolves when the count falls under it. 1 to 1,000."

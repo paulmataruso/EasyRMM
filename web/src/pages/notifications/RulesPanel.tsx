@@ -27,6 +27,9 @@ const CONDITIONS = [
   { value: "disk_health", label: "Disk health" },
   { value: "battery", label: "Battery wear" },
   { value: "hardware_errors", label: "Hardware errors" },
+  { value: "battery_falling", label: "Battery capacity falling" },
+  { value: "disk_wear_rising", label: "Disk wear rising" },
+  { value: "disk_errors_rising", label: "Disk errors rising" },
   { value: "agent_removed", label: "Agent removed without a request" },
 ];
 const CHECKS = [

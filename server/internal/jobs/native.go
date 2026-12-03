@@ -23,9 +23,12 @@ import (
 // KindLinuxFirewall is the kind of a Linux firewall job (ADR-0090).
 const KindLinuxFirewall = "linux_firewall"
 
+// KindDiskSelfTest is the kind of a drive self-test job (ADR-0065, slice 7).
+const KindDiskSelfTest = "disk_selftest"
+
 // NativeJob is what a native job does, on one device.
 type NativeJob struct {
-	// Kind is a native kind (KindLinuxFirewall).
+	// Kind is a native kind (KindLinuxFirewall, KindDiskSelfTest).
 	Kind string
 	// Name labels the job in lists.
 	Name string
@@ -37,6 +40,10 @@ type NativeJob struct {
 	Timeout int
 	// Payload is a JSON object the job keeps for the result's reader.
 	Payload json.RawMessage
+	// Params is a JSON object the agent's native handler takes (ShellNative
+	// jobs, ADR-0073); empty for a script. The job requires an agent that
+	// takes parameters.
+	Params json.RawMessage
 	// Perm is the permission the caller needs on the device; Verb names the
 	// action in refusals ("change the firewall").
 	Perm rbac.Permission
@@ -92,7 +99,7 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 		return nil, err
 	}
 	sp := &spec{
-		kind: in.Kind, native: in.Payload, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
+		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
 		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details,
 	}
 	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}

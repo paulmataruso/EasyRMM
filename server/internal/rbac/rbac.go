@@ -188,7 +188,10 @@ const (
 	// PermEventlogManage changes a channel's settings and clears it (every
 	// channel but Security), at a site; PermEventlogClearSecurity does so for the
 	// Security log, from organization-wide grants only (slices 4 and 6).
-	PermEventlogManage        Permission = "eventlog.manage"
+	PermEventlogManage Permission = "eventlog.manage"
+	// PermDiskSelfTest starts a drive self-test (SMART short or extended) or reads its log (ADR-0065, slice 7): a test
+	// writes to the drive, so it starts at Site Administrator, at their sites.
+	PermDiskSelfTest          Permission = "disk.selftest"
 	PermEventlogClearSecurity Permission = "eventlog.clear_security"
 )
 
@@ -221,7 +224,7 @@ var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
-	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity,
+	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
@@ -339,7 +342,7 @@ var technicianPerms = union(viewPerms, []Permission{
 
 var siteAdminPerms = union(technicianPerms, []Permission{
 	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
-	PermEventlogManage,
+	PermEventlogManage, PermDiskSelfTest,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,

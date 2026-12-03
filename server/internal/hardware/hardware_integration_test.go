@@ -195,7 +195,7 @@ func TestRecordAndShow(t *testing.T) {
 	}
 	n := disks["nvme0n1"]
 	if n.Key != key("nvme0n1", "Example NVMe 1TB", "N1") || n.Unstable || n.Protocol != "nvme" || n.Route != "nvme" || n.FactsAt == nil ||
-		len(n.Facts) != 17 || n.JudgedLevel == nil || *n.JudgedLevel != hardware.StateHealthy || n.Since != 0 || n.MissingSince != nil {
+		len(n.Facts) != 19 || n.JudgedLevel == nil || *n.JudgedLevel != hardware.StateHealthy || n.Since != 0 || n.MissingSince != nil {
 		t.Errorf("nvme0n1 = %+v", n)
 	}
 	if v := disks["vda"]; v.Key != key("vda", "", "") || !v.Unstable || len(v.Facts) != 0 || v.FactsAt != nil || v.JudgedLevel != nil {
@@ -213,7 +213,7 @@ func TestRecordAndShow(t *testing.T) {
 	f.report(dev, nvme("nvme0n1", "N1", 0), asleep, notRead("sdb", "R1", agentproto.FactUnavailable, agentproto.ReasonRAIDController))
 	sda = f.disks(f.super, dev)["sda"]
 	if sda.State != hardware.StateWarning || sda.Reason != hardware.RuleReallocated || sda.Since != 1 ||
-		sda.Latest.State != agentproto.FactUnknown || sda.Latest.Reason != agentproto.ReasonAsleep || len(sda.Facts) != 17 ||
+		sda.Latest.State != agentproto.FactUnknown || sda.Latest.Reason != agentproto.ReasonAsleep || len(sda.Facts) != 19 ||
 		sda.FactsAt == nil || sda.FactsAt.After(*sda.JudgedAt) {
 		t.Errorf("asleep after a warning: %+v", sda)
 	}
@@ -268,6 +268,46 @@ func TestRecordAndShow(t *testing.T) {
 	// Nothing is audited: the agent reads on its own.
 	if n := f.count(`SELECT count(*) FROM audit_log`); n != 0 {
 		t.Errorf("%d audit records", n)
+	}
+}
+
+// A drive's own self-test log, read by the agent, reaches the disk's state
+// through the whole path (clean, judge, store, show): a failed latest test fails
+// the disk with its own rule, and a later pass makes it healthy again.
+func TestSelfTestLogReachesTheState(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.acme, f.hq, "srv-02")
+	d := ata("sda", "A1", agentproto.SMARTPassed, 0)
+	d.SelfTest, d.SelfTestHours = agentproto.Read(agentproto.SelfTestFailed), agentproto.Read(35_000)
+	f.report(dev, d)
+	got := f.disks(f.super, dev)["sda"]
+	if got.State != hardware.StateFailing || got.Reason != hardware.RuleSelfTest || got.Detail != "The drive's own self-test failed (at 35000 power-on hours)" {
+		t.Fatalf("failed test: %s %s %q", got.State, got.Reason, got.Detail)
+	}
+	shown := map[string]hardware.FactView{}
+	for _, v := range got.Facts {
+		shown[v.Name] = v
+	}
+	if v := shown["selfTest"]; v.State != hardware.StateFailing || v.Value == nil || *v.Value != 1 {
+		t.Errorf("selfTest fact %+v", v)
+	}
+	// The next reading's test passed: the disk is healthy, the old failure is not kept as a state.
+	d.SelfTest, d.SelfTestHours = agentproto.Read(agentproto.SelfTestPassed), agentproto.Read(35_100)
+	f.report(dev, d)
+	if got = f.disks(f.super, dev)["sda"]; got.State != hardware.StateHealthy || got.Reason != "" {
+		t.Errorf("later pass: %s %s %q", got.State, got.Reason, got.Detail)
+	}
+	// An agent from before the facts sends none: they are kept as not kept and the disk is judged on the rest.
+	old := ata("sda", "A1", agentproto.SMARTPassed, 0)
+	f.report(dev, old)
+	got = f.disks(f.super, dev)["sda"]
+	for _, v := range got.Facts {
+		if v.Name == "selfTest" && (v.State != agentproto.FactUnsupported || v.Reason != agentproto.ReasonNotKept) {
+			t.Errorf("old agent's selfTest fact %+v", v)
+		}
+	}
+	if got.State != hardware.StateHealthy {
+		t.Errorf("old agent: %s", got.State)
 	}
 }
 

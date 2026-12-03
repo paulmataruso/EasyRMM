@@ -20,6 +20,8 @@ func TestStepCheck(t *testing.T) {
 		{StepRestart, Step{Platform: "windows"}},
 		{StepShutdown, Step{Platform: "linux"}},
 		{StepService, Step{Action: jobs.MaintServiceRestart, Service: "Spooler", Platform: "windows"}},
+		{StepSelfTest, Step{Action: "short"}},
+		{StepSelfTest, Step{Action: "extended", Platform: "linux"}},
 	}
 	for _, c := range good {
 		f := apperr.Fields{}
@@ -39,6 +41,9 @@ func TestStepCheck(t *testing.T) {
 		{StepService, Step{Action: jobs.MaintServiceStart, Service: "x"}},
 		{StepService, Step{Action: jobs.MaintRestart, Service: "x", Platform: "linux"}},
 		{StepService, Step{Action: jobs.MaintServiceStart, Service: "", Platform: "linux"}},
+		{StepSelfTest, Step{}},
+		{StepSelfTest, Step{Action: "log"}},
+		{StepSelfTest, Step{Action: "short", Platform: "mac"}},
 	}
 	for _, c := range bad {
 		f := apperr.Fields{}
@@ -69,6 +74,14 @@ func TestStepPermissionsAndPlatforms(t *testing.T) {
 	}
 	if (&Task{StepKind: StepSoftware}).permVerb() != "manage software" || (&Task{StepKind: StepService}).permVerb() != "run scripts" {
 		t.Error("verb by step")
+	}
+	if (&Task{StepKind: StepSelfTest}).perm() != rbac.PermDiskSelfTest || (&Task{StepKind: StepSelfTest}).permVerb() != "run drive self-tests" {
+		t.Error("a self-test step needs the right to run self-tests, not to run scripts")
+	}
+	st := Step{Action: "short", Platform: "linux", Service: "stray"}
+	st.check(apperr.Fields{}, StepSelfTest)
+	if st != (Step{Action: "short", Platform: "linux"}) {
+		t.Errorf("self-test step kept %+v", st)
 	}
 	both := (&Task{StepKind: StepRestart}).platforms(nil)
 	if len(both) != 2 {

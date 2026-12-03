@@ -305,6 +305,10 @@ func readATA(d ataDevice, wake bool) (agentproto.DiskHealth, error) {
 	if h.DriveErrors, err = errorCount(d, smartDir, sd, dataErr); fatal(err) {
 		return h, err
 	}
+	h.SelfTest, h.SelfTestHours, err = ataSelfTestFacts(d, smartDir)
+	if fatal(err) {
+		return h, err
+	}
 	stats, err := deviceStatistics(d, gplDir, smartDir)
 	if fatal(err) {
 		return h, err

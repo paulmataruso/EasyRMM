@@ -70,6 +70,10 @@ func TestHardwareAPI(t *testing.T) {
 			Label  string         `json:"label"`
 			States map[string]int `json:"states"`
 		} `json:"diskHealth"`
+		HardwareHealth *struct {
+			Label  string         `json:"label"`
+			States map[string]int `json:"states"`
+		} `json:"hardwareHealth"`
 	}
 	var list struct{ Items []deviceRow }
 	listed := func(c *client, filter string) []deviceRow {
@@ -83,8 +87,16 @@ func TestHardwareAPI(t *testing.T) {
 	if disks.Items == nil || len(disks.Items) != 0 {
 		t.Errorf("before any report %+v", disks.Items)
 	}
-	if rows := listed(admin, "not_reported"); len(rows) != 1 || rows[0].DiskHealth != nil {
+	if rows := listed(admin, "not_reported"); len(rows) != 1 || rows[0].DiskHealth != nil || rows[0].HardwareHealth != nil {
 		t.Errorf("not reported %+v", rows)
+	}
+	hardwareListed := func(c *client, filter string) []deviceRow {
+		t.Helper()
+		c.expect(http.StatusOK, "GET", "/api/v1/devices?hardwareHealth="+filter, nil, &list)
+		return list.Items
+	}
+	if rows := hardwareListed(admin, "not_reported"); len(rows) != 1 {
+		t.Errorf("hardware not reported %+v", rows)
 	}
 
 	read := agentproto.Read
@@ -116,6 +128,33 @@ func TestHardwareAPI(t *testing.T) {
 	if len(items.Items) != 1 || items.Items[0].Kind != "battery" || items.Items[0].State != "unsupported" || items.Items[0].Reason != agentproto.ReasonNoBattery {
 		t.Errorf("hardware health %+v", items.Items)
 	}
+
+	// The Devices list's hardware column: a computer with no battery says
+	// unsupported, never healthy; the filters follow the disk filters'.
+	if rows := hardwareListed(admin, "unsupported"); len(rows) != 1 || rows[0].HardwareHealth == nil ||
+		rows[0].HardwareHealth.Label != "unsupported" || rows[0].HardwareHealth.States["unsupported"] != 1 {
+		t.Errorf("hardware unsupported %+v", rows)
+	}
+	for _, f := range []string{"healthy", "failing", "not_reported"} {
+		if rows := hardwareListed(admin, f); len(rows) != 0 {
+			t.Errorf("hardware %s %+v", f, rows)
+		}
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/devices?hardwareHealth=reported", nil), http.StatusUnprocessableEntity, "validation_failed")
+
+	// History and "read now".
+	var trend struct {
+		Kind   string
+		Points []any
+	}
+	admin.expect(http.StatusOK, "GET", device+"/hardware-health/history?kind=battery&key=BAT0&days=30", nil, &trend)
+	if trend.Kind != "battery" || trend.Points == nil || len(trend.Points) != 0 {
+		t.Errorf("history %+v", trend)
+	}
+	wantStatus(t, admin.do("GET", device+"/hardware-health/history?kind=fan&key=x", nil), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("GET", device+"/hardware-health/history?kind=battery&key=x&days=abc", nil), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", device+"/hardware-health/read", nil), http.StatusNoContent, "")
+	wantStatus(t, admin.do("POST", device+"/hardware-health/read", nil), http.StatusTooManyRequests, "read_now_too_soon")
 
 	admin.expect(http.StatusOK, "GET", device+"/disks", nil, &disks)
 	if len(disks.Items) != 2 || disks.Items[0].Name != "nvme0n1" || disks.Items[0].State != "failing" ||
@@ -152,12 +191,34 @@ func TestHardwareAPI(t *testing.T) {
 		t.Errorf("read-only %+v", disks.Items)
 	}
 	viewer.expect(http.StatusOK, "GET", device+"/disks/"+disks.Items[0].Key, nil, &detail)
+	viewer.expect(http.StatusOK, "GET", device+"/hardware-health/history?kind=battery&key=BAT0", nil, &trend)
+	// A viewer may ask too (the Hardware tab asks when it opens); the admin's request above holds the 5 minutes.
+	wantStatus(t, viewer.do("POST", device+"/hardware-health/read", nil), http.StatusTooManyRequests, "read_now_too_soon")
+	// Drive self-tests write to the drive: a viewer may not; a super administrator may, and gets the job.
+	selfTest := device + "/disks/" + disks.Items[0].Key + "/self-test"
+	wantStatus(t, viewer.do("POST", selfTest, map[string]string{"action": "short"}), http.StatusForbidden, "forbidden")
+	wantStatus(t, admin.do("POST", selfTest, map[string]string{"action": "abort"}), http.StatusUnprocessableEntity, "validation_failed")
+	var started struct{ Kind string }
+	admin.expect(http.StatusAccepted, "POST", selfTest, map[string]string{"action": "short"}, &started)
+	if started.Kind != "disk_selftest" {
+		t.Errorf("job %+v", started)
+	}
+	// The volume scan and the memory test are Windows' and, like a self-test, a super administrator's or a site administrator's:
+	// this device is a Linux one, a viewer may not, and a bad request is refused before the computer is looked at.
+	diagnose := device + "/windows-diagnostics"
+	wantStatus(t, viewer.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusForbidden, "forbidden")
+	wantStatus(t, admin.do("POST", diagnose, map[string]string{"action": "repair"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusUnprocessableEntity, "validation_failed")
 	var other idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Other"}, &other)
 	invite(t, h, admin, "olga@other.example", []map[string]any{{"role": "org_admin", "organizationId": other.ID}})
 	stranger := h.client()
 	stranger.signIn("olga@other.example", "a long and unusual passphrase", "")
 	wantStatus(t, stranger.do("GET", device+"/disks", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("GET", device+"/hardware-health/history?kind=battery&key=BAT0", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("POST", device+"/hardware-health/read", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("POST", selfTest, map[string]string{"action": "short"}), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("GET", device+"/disks/"+disks.Items[0].Key, nil), http.StatusNotFound, "not_found")
 	if rows := listed(stranger, "failing"); len(rows) != 0 {
 		t.Errorf("another organization's failing devices %+v", rows)

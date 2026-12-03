@@ -75,6 +75,8 @@ export const REASONS: Record<string, string> = {
   reallocated_sectors: "reallocated sectors",
   pending_sectors: "sectors pending reallocation",
   uncorrectable_sectors: "uncorrectable sectors",
+  self_test_failed: "the drive's own self-test failed",
+  no_self_test: "the drive keeps no self-test log, or no test has completed",
 };
 
 /** A reason in words; a code a newer server or agent sends shows as itself. */
@@ -185,17 +187,27 @@ export interface DeviceDiskHealth {
  * reported.
  */
 export function deviceDiskHealth(s: DiskHealthSummary | null): DeviceDiskHealth {
-  if (!s) return { label: "Not reported", tone: "neutral", title: "The device's agent has reported no disk health.", rank: NOT_REPORTED_RANK };
+  return summarize(s, "disk", "The device's agent has reported no disk health.");
+}
+
+/** The same label for the rest of a device's hardware (batteries, memory errors, sensors, power supplies, RAID), which
+ * counts "items" where the disks' counts disks. */
+export function deviceHardwareHealth(s: DiskHealthSummary | null): DeviceDiskHealth {
+  return summarize(s, "item", "The device's agent has reported no hardware health beyond its disks.");
+}
+
+function summarize(s: DiskHealthSummary | null, noun: string, notReported: string): DeviceDiskHealth {
+  if (!s) return { label: "Not reported", tone: "neutral", title: notReported, rank: NOT_REPORTED_RANK };
   const n = (state: DiskState) => s.states[state] ?? 0;
   const title = RANK.filter((st) => n(st) > 0)
-    .map((st) => `${plural(n(st), "disk")} ${STATES[st].label.toLowerCase()}`)
+    .map((st) => `${plural(n(st), noun)} ${STATES[st].label.toLowerCase()}`)
     .join(", ");
   const head = stateWords(s.label);
   const rank = RANK.indexOf(s.label);
   const parts = [head.label];
-  if (s.label === "unavailable" || s.label === "unsupported") parts.push(plural(n(s.label), "disk"));
+  if (s.label === "unavailable" || s.label === "unsupported") parts.push(plural(n(s.label), noun));
   for (const other of ["unavailable", "unsupported"] as const) {
-    if (other !== s.label && n(other) > 0) parts.push(`${plural(n(other), "disk")} ${other}`);
+    if (other !== s.label && n(other) > 0) parts.push(`${plural(n(other), noun)} ${other}`);
   }
   return { label: parts.join(", "), tone: head.tone, title, rank: rank < 0 ? RANK.length : rank };
 }
@@ -268,6 +280,8 @@ export const FACTS: Record<string, FactWords> = {
   // NVMe counts data units of 1,000 units of 512 bytes.
   dataWritten: { label: "Data written", value: (v) => decimalSize(v * 512_000) },
   unsafeShutdowns: { label: "Unsafe shutdowns", value: count },
+  selfTest: { label: "Latest completed self-test", value: (v) => (v === 0 ? "Passed" : "Failed") },
+  selfTestHours: { label: "Power-on hours at that test", value: count },
   powerMode: { label: "Power mode", value: (v) => ({ 0: "Standby", 128: "Idle", 255: "Active or idle" })[v] ?? `0x${v.toString(16).toUpperCase()}` },
 };
 

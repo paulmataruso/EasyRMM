@@ -13,6 +13,9 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   disk_health: "Disk health",
   battery: "Battery wear",
   hardware_errors: "Hardware errors",
+  battery_falling: "Battery capacity falling",
+  disk_wear_rising: "Disk wear rising",
+  disk_errors_rising: "Disk errors rising",
   remote_down: "Remote access down",
   agent_silent: "EasyRMM agent silent",
   repair_failed: "Repair failed",
@@ -21,7 +24,21 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   log_cleared: "Log cleared",
 };
 
-export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "remote_down", "agent_silent"];
+export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent"];
+
+/** The kinds that read the hardware history for a rise (ADR-0065, slice 6), and the kinds with a named thing (a disk or battery). */
+export const DEGRADATION_KINDS: AlertKind[] = ["battery_falling", "disk_wear_rising", "disk_errors_rising"];
+export function degradation(kind: AlertKind): { unit: string; window: string; max: number } {
+  return DEGRADATION_UNITS[kind] ?? { unit: "", window: "", max: 100 };
+}
+const SUBJECT_KINDS: AlertKind[] = ["disk_health", "battery", "hardware_errors", ...DEGRADATION_KINDS];
+
+/** What a rising-kind policy counts, beside its field, and the window it looks over. */
+const DEGRADATION_UNITS: Record<string, { unit: string; window: string; max: number }> = {
+  battery_falling: { unit: "points of wear", window: "30 days", max: 100 },
+  disk_wear_rising: { unit: "points of wear", window: "30 days", max: 100 },
+  disk_errors_rising: { unit: "sectors and errors", window: "7 days", max: 1000 },
+};
 
 /** A disk health policy's checks, in words. */
 export const CHECK_NAMES: Record<DiskCheck, string> = {
@@ -65,6 +82,12 @@ export function conditionText(c: Condition): string {
       return `A battery that has lost ${c.threshold ?? 0}% or more of its design capacity`;
     case "hardware_errors":
       return `${(c.threshold ?? 0).toLocaleString()} or more uncorrected hardware errors`;
+    case "battery_falling":
+      return `A battery whose wear rose ${c.threshold ?? 0} points or more in 30 days`;
+    case "disk_wear_rising":
+      return `A disk whose used endurance rose ${c.threshold ?? 0} points or more in 30 days`;
+    case "disk_errors_rising":
+      return `A disk with ${(c.threshold ?? 0).toLocaleString()} or more new reallocated sectors and media errors in 7 days`;
     case "remote_down":
       return `MeshAgent not connected to MeshCentral for ${span}, while the EasyRMM agent checks in`;
     case "agent_silent":
@@ -113,6 +136,8 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
   if (a.kind === "battery") return `${v}% worn`;
   if (a.kind === "hardware_errors") return plural(v, "error");
+  if (a.kind === "battery_falling" || a.kind === "disk_wear_rising") return `+${v} points`;
+  if (a.kind === "disk_errors_rising") return `+${v.toLocaleString()} errors`;
   if (a.kind !== "disk_health") return `${v}%`;
   switch (a.checkName) {
     case "failing":
@@ -211,7 +236,7 @@ export function AlertFlashToggle() {
 
 /** A disk alert's disk and what holds on it: "PhysicalDrive1 · Samsung SSD 870 EVO 1TB", "Pending sectors 8". */
 export function DiskSubject({ alert: a, className }: { alert: Pick<AlertEntry, "kind" | "subjectLabel" | "detail">; className?: string }) {
-  if ((a.kind !== "disk_health" && a.kind !== "battery" && a.kind !== "hardware_errors") || (!a.subjectLabel && !a.detail)) return null;
+  if (!SUBJECT_KINDS.includes(a.kind) || (!a.subjectLabel && !a.detail)) return null;
   return (
     <p className={className}>
       {a.subjectLabel && <span className="block text-xs font-medium text-fg">{a.subjectLabel}</span>}

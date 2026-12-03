@@ -64,9 +64,12 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		installer = validInstaller(req.Installer)
 		interval  = int(HeartbeatInterval.Seconds())
 		rescan    bool
-		logOn     bool
-		logAck    *agentproto.DefenderLogAck
-		logBatch  = req.DefenderLog
+		// readHardware: a person asked for a hardware reading no answer has
+		// carried yet (ADR-0065, slice 7).
+		readHardware bool
+		logOn        bool
+		logAck       *agentproto.DefenderLogAck
+		logBatch     = req.DefenderLog
 	)
 	if logBatch != nil && logBatch.Check() != nil {
 		logBatch = nil
@@ -157,6 +160,12 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 			return err
 		}
 		settings = s.followSettings(ctx, tx, d, f, req)
+		tag, readErr := tx.Exec(ctx, `UPDATE device_hardware_read_requests SET delivered_at = now()
+			WHERE device_id = $1 AND delivered_at IS NULL`, d.ID)
+		if readErr != nil {
+			return readErr
+		}
+		readHardware = tag.RowsAffected() > 0
 		// The update is an extra: when settling it fails, the heartbeat
 		// still counts.
 		sp, err := tx.Begin(ctx)
@@ -209,6 +218,7 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		KeyCutover:       cutover,
 		Defender:         &agentproto.DefenderPolicy{Enabled: allowed, Events: logOn, EventsAck: logAck},
 		RescanRoles:      rescan,
+		ReadHardware:     readHardware,
 	}, nil
 }
 

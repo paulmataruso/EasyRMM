@@ -9,7 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Battery and hardware error alerts (ADR-0065, slices 3 and 4). Both read the
+// Battery and hardware error alerts (ADR-0065, slices 3 and 4; the degradation
+// kinds of slice 6 are in degradation.go and are applied by the same code). Both read the
 // latest rows of device_hardware_items, which the server judged when the
 // report arrived:
 //
@@ -105,6 +106,9 @@ func decideHardware(f *hardwareFact) action {
 
 // hardwareDetail says in words what holds.
 func hardwareDetail(f *hardwareFact) string {
+	if d, ok := degradationDetail(f); ok {
+		return d
+	}
 	if f.kind == KindBattery {
 		return fmt.Sprintf("%.0f%% of its design capacity lost; holds %.0f%%", f.value, 100-f.value)
 	}
@@ -112,12 +116,18 @@ func hardwareDetail(f *hardwareFact) string {
 }
 
 // evaluateHardware opens, updates and resolves battery and hardware error
-// alerts at now, returning how many it opened and resolved.
-func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened, resolved int, err error) {
+// alerts at now, returning the alerts it opened (for the automation engine)
+// and how many it resolved.
+func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened []OpenedAlert, resolved int, err error) {
 	list, err := loadHardwareFacts(ctx, tx, now)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
+	rising, err := loadDegradationFacts(ctx, tx, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	list = append(list, rising...)
 	type row struct {
 		ids, devices           []uuid.UUID
 		subjects, labels, text []string
@@ -146,26 +156,26 @@ func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened, re
 		}
 	}
 	if len(opens.ids) > 0 {
-		tag, err := tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity,
+		opened, err = insertOpened(ctx, tx, `INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity,
 				subject, subject_label, detail, value, last_value, opened_at)
 			SELECT p.id, x.device_id, p.name, p.kind, p.threshold, p.minutes, p.severity,
 				x.subject, x.label, x.detail, x.value, x.value, $7
 			FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::float8[])
 				AS x(policy_id, device_id, subject, label, detail, value)
 			JOIN alert_policies p ON p.id = x.policy_id
-			ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING`,
+			ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING
+			RETURNING id, device_id, (SELECT organization_id FROM devices WHERE id = device_id), kind, severity, name`,
 			opens.ids, opens.devices, opens.subjects, opens.labels, opens.text, opens.values, now)
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
-		opened = int(tag.RowsAffected())
 	}
 	if len(updates.ids) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE alerts a SET last_value = x.value, detail = x.detail
 			FROM unnest($1::uuid[], $2::float8[], $3::text[]) AS x(id, value, detail)
 			WHERE a.id = x.id AND a.status <> 'resolved' AND (a.last_value <> x.value OR a.detail <> x.detail)`,
 			updates.ids, updates.values, updates.text); err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 	}
 	if len(resolves.ids) > 0 {
@@ -175,7 +185,7 @@ func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened, re
 			WHERE a.id = x.id AND a.status <> 'resolved'`,
 			resolves.ids, resolves.values, resolves.text, now)
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 		resolved = int(tag.RowsAffected())
 	}
@@ -187,7 +197,26 @@ func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened, re
 		  AND NOT EXISTS (SELECT 1 FROM device_hardware_items i
 			WHERE i.device_id = a.device_id AND i.kind = 'battery' AND left(i.item_key, 64) = a.subject)`, now)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	return opened, resolved + int(tag.RowsAffected()), nil
+}
+
+// insertOpened runs an INSERT ... RETURNING id, device_id, organization_id,
+// kind, severity, name and returns the alerts it opened.
+func insertOpened(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]OpenedAlert, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OpenedAlert
+	for rows.Next() {
+		var o OpenedAlert
+		if err := rows.Scan(&o.ID, &o.DeviceID, &o.OrganizationID, &o.Kind, &o.Severity, &o.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }

@@ -4,7 +4,9 @@ package hardwareapi
 
 import (
 	"net/http"
+	"strconv"
 
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 )
@@ -26,6 +28,41 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/disks", a.disks)
 	r("GET /api/v1/devices/{id}/disks/{key}", a.disk)
 	r("GET /api/v1/devices/{id}/hardware-health", a.items)
+	r("GET /api/v1/devices/{id}/hardware-health/history", a.history)
+	r("POST /api/v1/devices/{id}/hardware-health/read", a.read)
+}
+
+// history gives one thing's samples: ?kind=&key=&days= (30 by default).
+func (a *API) history(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	days := 30
+	if v := r.URL.Query().Get("days"); v != "" {
+		if days, err = strconv.Atoi(v); err != nil {
+			return apperr.Invalid("days", "Use a number of days from 1 to 730.")
+		}
+	}
+	out, err := a.svc.History(r.Context(), httpapi.Caller(r), id, r.URL.Query().Get("kind"), r.URL.Query().Get("key"), days)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// read asks the device's agent for a hardware reading at once.
+func (a *API) read(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.svc.ReadNow(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // items lists a device's memory modules, batteries, hardware errors, sensors

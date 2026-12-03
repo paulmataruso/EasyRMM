@@ -183,7 +183,7 @@ func TestSeededPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Battery worn out", "Device offline", "Disk almost full", "Disk errors", "Disk failing", "Disk sectors pending", "Disk too hot",
+	want := []string{"Battery capacity falling", "Battery worn out", "Device offline", "Disk almost full", "Disk errors", "Disk errors rising", "Disk failing", "Disk sectors pending", "Disk too hot", "Disk wear rising fast",
 		"Disk wearing out", "EasyRMM agent silent", "Hardware errors", "High memory use", "High processor use", "Remote access down"}
 	if got := names(list); !slices.Equal(got, want) {
 		t.Fatalf("seeded = %v", got)
@@ -191,8 +191,8 @@ func TestSeededPolicies(t *testing.T) {
 	for _, p := range list {
 		// Of the disk health policies only Disk failing is on (ADR-0065); the
 		// two remote access policies are on (ADR-0069).
-		// Hardware errors is on and Battery worn out off (ADR-0065, slices 3 and 4).
-		on := (p.Kind != KindDiskHealth && p.Kind != KindBattery) || p.Name == "Disk failing"
+		// Hardware errors is on and Battery worn out off (ADR-0065, slices 3 and 4); of the degradation policies only Disk errors rising is on.
+		on := (p.Kind != KindDiskHealth && p.Kind != KindBattery && p.Name != "Disk wear rising fast" && p.Name != "Battery capacity falling") || p.Name == "Disk failing"
 		if p.Level != LevelShared || p.Enabled != on || !p.CanEdit {
 			t.Errorf("%s: level %s enabled %v canEdit %v", p.Name, p.Level, p.Enabled, p.CanEdit)
 		}

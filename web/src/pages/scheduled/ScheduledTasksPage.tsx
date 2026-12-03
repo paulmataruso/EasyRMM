@@ -281,9 +281,11 @@ export function describeStep(t: Pick<ScheduledTask, "stepKind" | "step" | "scrip
     case "shutdown":
       return `Shut down${where}`;
     case "service": {
-      const verb = { service_start: "Start", service_stop: "Stop", service_restart: "Restart" }[t.step.action ?? "service_restart"];
+      const verb = ({ service_start: "Start", service_stop: "Stop", service_restart: "Restart" } as Record<string, string>)[t.step.action ?? "service_restart"] ?? "Restart";
       return `${verb} service ${t.step.service ?? ""}${where}`;
     }
+    case "selftest":
+      return `${t.step.action === "extended" ? "Extended" : "Short"} drive self-test${where}`;
     case "software": {
       const sw = t.step.software;
       const verb = { install: "Install", upgrade: "Update", uninstall: "Uninstall" }[sw?.action ?? "install"];
@@ -305,7 +307,10 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
   const [stepKind, setStepKind] = useState<TaskStepKind>(task?.stepKind ?? "script");
   const [scriptId, setScriptId] = useState(task?.scriptId ?? "");
   const [platform, setPlatform] = useState(task?.step.platform ?? "");
-  const [svcAction, setSvcAction] = useState(task?.step.action ?? "service_restart");
+  const [svcAction, setSvcAction] = useState<"service_start" | "service_stop" | "service_restart">(
+    task?.stepKind === "service" && task.step.action ? (task.step.action as "service_start" | "service_stop" | "service_restart") : "service_restart",
+  );
+  const [testKind, setTestKind] = useState<"short" | "extended">(task?.stepKind === "selftest" && task.step.action === "extended" ? "extended" : "short");
   const [svcName, setSvcName] = useState(task?.step.service ?? "");
   const [swAction, setSwAction] = useState(task?.step.software?.action ?? "install");
   const [swManager, setSwManager] = useState(task?.step.software?.manager ?? "system");
@@ -341,7 +346,9 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
         ? { software: { action: swAction, manager: swManager, package: swPackage, ...(swVersion ? { version: swVersion } : {}) } }
         : stepKind === "service"
           ? { action: svcAction, service: svcName, platform: platform as "windows" | "linux" }
-          : { platform };
+          : stepKind === "selftest"
+            ? { action: testKind, platform }
+            : { platform };
 
   const save = useApiMutation(
     (schedule: TaskSchedule) => {
@@ -448,6 +455,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
             <option value="restart">Restart computers</option>
             <option value="shutdown">Shut down computers</option>
             <option value="service">Start, stop or restart a service</option>
+            <option value="selftest">Test the drives (SMART self-test)</option>
           </Select>
         </Field>
         {stepKind === "script" && (
@@ -517,6 +525,23 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
                 <option value="">Choose…</option>
                 <option value="windows">Windows</option>
                 <option value="linux">Linux</option>
+              </Select>
+            </Field>
+          </div>
+        )}
+        {stepKind === "selftest" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Test" htmlFor="st-test-kind" hint="Each drive tests itself in the background and stays usable. A drive reports the result in its own log, which EasyRMM reads with the next hardware reading; a failed test makes the disk Failing.">
+              <Select id="st-test-kind" value={testKind} onChange={(e) => setTestKind(e.target.value as typeof testKind)}>
+                <option value="short">Short (about two minutes)</option>
+                <option value="extended">Extended (minutes to hours)</option>
+              </Select>
+            </Field>
+            <Field label="On" htmlFor="st-test-platform" hint="Needs the right to run drive self-tests, as for a test started by hand. Linux computers need smartctl installed; EasyRMM never installs it. Virtual machines and drives that were not read are skipped.">
+              <Select id="st-test-platform" value={platform} onChange={(e) => setPlatform(e.target.value as typeof platform)}>
+                <option value="">Windows and Linux</option>
+                <option value="windows">Windows only</option>
+                <option value="linux">Linux only</option>
               </Select>
             </Field>
           </div>

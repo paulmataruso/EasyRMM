@@ -84,6 +84,36 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [HARDWARE],
       };
+    case "battery_falling":
+      return {
+        means: `A battery in this device lost capacity quickly: its wear rose ${a.threshold ?? 0} points or more in the last 30 days.`,
+        next: [
+          "The Hardware tab's Batteries card has a History toggle that draws the wear over time.",
+          "A battery that loses capacity this fast is usually near the end of its life; plan the replacement before it shuts the device off.",
+          "It resolves on its own when the history no longer shows the rise inside the 30 days, or when the battery is taken out. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "disk_wear_rising":
+      return {
+        means: `A disk used ${a.threshold ?? 0} points or more of its rated endurance in the last 30 days. At this rate it wears out far sooner than its age suggests.`,
+        next: [
+          "The Disks card on the Hardware tab has a History toggle that draws the wear over time.",
+          "Look for what writes so much (a log or database that grew, a backup job), and plan the disk's replacement.",
+          "It resolves on its own when the history no longer shows the rise inside the 30 days. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "disk_errors_rising":
+      return {
+        means: `A disk's reallocated sectors and media errors grew by ${a.threshold ?? 0} or more in the last 7 days. A disk whose error count keeps growing is failing, even while its own verdict still says healthy.`,
+        next: [
+          "The Disks card on the Hardware tab shows the counts and their history.",
+          "Back up what is on the disk now, then replace it.",
+          "It resolves on its own when the history no longer shows the rise inside the 7 days; the errors themselves do not go away. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
     case "hardware_errors":
       return {
         means: `The hardware has reported ${a.threshold ?? 1} or more errors it could not correct: memory errors counted by the kernel since the computer started, or Windows hardware error events of the last 7 days. Memory, a processor or a PCIe device may be failing.`,

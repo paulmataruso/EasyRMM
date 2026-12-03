@@ -116,8 +116,16 @@ const (
 	ReasonNoDriver = "no_driver"
 	// The system exposes no sensors of this kind (unavailable).
 	ReasonNoSensors = "no_sensors"
+	// The computer has no management controller EasyRMM can talk to from
+	// inside: no IPMI device (unavailable).
+	ReasonNoIPMI = "no_ipmi"
+	// The management controller offers Redfish over its host interface,
+	// which needs credentials EasyRMM does not have (unavailable).
+	ReasonNeedsCredentials = "needs_credentials" //nolint:gosec // a reason code, not a credential
 	// SMBIOS could not be read (unavailable).
 	ReasonNoSMBIOS = "no_smbios"
+	// The drive keeps no self-test log, or none has run (unsupported).
+	ReasonNoSelfTest = "no_self_test"
 	// Set by the server: a healthy disk not read for over 2 hours
 	// (unknown).
 	ReasonStale = "stale"
@@ -138,6 +146,7 @@ var reasons = map[string]bool{
 	ReasonAccessDenied: true, ReasonBadChecksum: true, ReasonBadAnswer: true, ReasonAgentError: true, ReasonOtherDisk: true,
 	ReasonNotKept: true, ReasonNotValid: true, ReasonNotExposed: true, ReasonNoVerdict: true,
 	ReasonNoBattery: true, ReasonNoEDAC: true, ReasonNoDriver: true, ReasonNoSensors: true, ReasonNoSMBIOS: true,
+	ReasonNoIPMI: true, ReasonNeedsCredentials: true, ReasonNoSelfTest: true,
 	ReasonStale: true, ReasonMissing: true, ReasonInvalidReport: true,
 }
 
@@ -188,6 +197,12 @@ type HardwareReport struct {
 	// RAID: Linux software RAID arrays (slice 8, the part that needs no
 	// controller tool).
 	RAID *RAIDReport `json:"raid,omitempty"`
+	// Power: the power supplies, from SMBIOS and, on a server with an IPMI
+	// device, its sensors (slice 8).
+	Power *PowerReport `json:"power,omitempty"`
+	// Controller: the management controller (BMC), as far as it can be
+	// reached from inside the computer without credentials (slice 8).
+	Controller *ControllerReport `json:"controller,omitempty"`
 }
 
 // Limits on the lists of the sections above, which the server holds to as
@@ -198,6 +213,7 @@ const (
 	MaxCounters  = 128
 	MaxSensors   = 96
 	MaxArrays    = 32
+	MaxSupplies  = 16
 )
 
 // Section says whether one kind of hardware was read as a whole. State is
@@ -381,6 +397,63 @@ type RAIDArray struct {
 	Progress int `json:"progress"`
 }
 
+// Power supply sources (PowerSupply.Source).
+const (
+	// SourceSMBIOS: the firmware's table (type 39), whose status is the
+	// firmware's own and need not change while the computer runs.
+	SourceSMBIOS = "smbios"
+	// SourceIPMI: a sensor of the management controller, read now.
+	SourceIPMI = "ipmi"
+)
+
+// Power supply statuses (PowerSupply.Status), as the source says them.
+const (
+	SupplyOK         = "ok"
+	SupplyNonCrit    = "non_critical"
+	SupplyCritical   = "critical"
+	SupplyUnknown    = "unknown"
+	SupplyNotPresent = "not_present"
+)
+
+// PowerReport is the computer's power supplies. A computer that lists none
+// says why in State and Reason (a virtual machine: unsupported).
+type PowerReport struct {
+	Section
+	Supplies []PowerSupply `json:"supplies,omitempty"`
+}
+
+// PowerSupply is one power supply. Serial numbers are never sent.
+type PowerSupply struct {
+	// Name is its location (PSU 1, Bay 2) or the sensor's name.
+	Name         string `json:"name"`
+	Source       string `json:"source"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	Model        string `json:"model,omitempty"`
+	// MaxWatts is the rated power, 0 when not known.
+	MaxWatts int    `json:"maxWatts,omitempty"`
+	Status   string `json:"status"`
+	// Unplugged: the supply says it is not connected to mains power.
+	Unplugged bool `json:"unplugged,omitempty"`
+	// Detail says in words what an IPMI sensor reports ("input lost").
+	Detail string `json:"detail,omitempty"`
+}
+
+// ControllerReport is what is known of the computer's management controller
+// (BMC) from inside it.
+type ControllerReport struct {
+	Section
+	// IPMI: the kernel's IPMI device answered (Linux).
+	IPMI bool `json:"ipmi,omitempty"`
+	// Firmware is the controller's firmware revision, as "2.10".
+	Firmware string `json:"firmware,omitempty"`
+	// Vendor is the IANA enterprise number's name, when it is one EasyRMM
+	// knows.
+	Vendor string `json:"vendor,omitempty"`
+	// RedfishHostInterface: SMBIOS lists a Redfish host interface (type
+	// 42), which needs credentials EasyRMM does not have.
+	RedfishHostInterface bool `json:"redfishHostInterface,omitempty"`
+}
+
 // Disk protocols.
 const (
 	ProtocolNVMe = "nvme"
@@ -459,10 +532,24 @@ type DiskHealth struct {
 	// PowerMode is ATA CHECK POWER MODE's answer: 00h standby, 80h idle,
 	// FFh active or idle.
 	PowerMode Fact `json:"powerMode,omitzero"`
+	// SelfTest is the outcome of the latest self-test the drive's own log
+	// shows as completed (a test aborted or still running is skipped):
+	// SelfTestPassed or SelfTestFailed. A drive that keeps no log, or has
+	// none run, is unsupported. Read from the drive's log, never started by
+	// the reading (ADR-0065, slice 7).
+	SelfTest Fact `json:"selfTest,omitzero"`
+	// SelfTestHours is the drive's power-on hours when that test ended.
+	SelfTestHours Fact `json:"selfTestHours,omitzero"`
 	// Attributes is the ATA SMART attribute table, with each attribute's
 	// threshold when Thresholds was read.
 	Attributes []Attribute `json:"attributes,omitempty"`
 }
+
+// Values of DiskHealth.SelfTest.
+const (
+	SelfTestPassed int64 = 0
+	SelfTestFailed int64 = 1
+)
 
 // Attribute is one entry of the ATA SMART attribute table. The meaning of
 // Raw is the drive maker's, but for the few attributes whose meaning makers

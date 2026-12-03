@@ -56,6 +56,7 @@ export type Permission =
   | "log.view_sensitive"
   | "eventlog.manage"
   | "eventlog.clear_security"
+  | "disk.selftest"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -568,6 +569,9 @@ export interface Device {
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
   diskHealth: DiskHealthSummary | null;
+  /** The rest of its hardware (batteries, memory errors, sensors, power supplies, RAID), summed up as the disks are; null
+   * while its agent has reported none (ADR-0065). */
+  hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
 }
@@ -1867,7 +1871,24 @@ export interface DiskAlert {
 }
 
 /** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
-export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid";
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller";
+
+/** One sample of a thing's history (GET /devices/{id}/hardware-health/history): a battery's wear in percent, an error
+ * count or a temperature in °C or a fan's RPM. */
+export interface HardwarePoint {
+  at: string;
+  state: FactState;
+  metric: number;
+}
+
+/** A thing's history, oldest first, and the change from its first number to its latest (0 with fewer than two). */
+export interface HardwareTrend {
+  kind: HardwareKind;
+  key: string;
+  days: number;
+  points: HardwarePoint[];
+  change: number;
+}
 
 /**
  * One row of a device's hardware beyond its disks. state is a disk's: healthy, warning, failing, unknown, unsupported,
@@ -2026,8 +2047,8 @@ export interface SoftwareDevice {
 // Monitoring and alerts (ADR-0019) ----------------------------------------------------------------
 
 /** What a policy watches: no check-in, processor, memory or the fullest disk at a percentage, or each disk's health
- * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors
- * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
+ * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors;
+ * battery_falling, disk_wear_rising, disk_errors_rising: wear or errors that rose over the last days (ADR-0065, slice 6). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
  * are alerts of no policy too (ADR-0078, ADR-0082); log_cleared: a log was cleared through EasyRMM, naming the record
@@ -2040,6 +2061,9 @@ export type AlertKind =
   | "disk_health"
   | "battery"
   | "hardware_errors"
+  | "battery_falling"
+  | "disk_wear_rising"
+  | "disk_errors_rising"
   | "remote_down"
   | "agent_silent"
   | "repair_failed"
@@ -5638,13 +5662,13 @@ export interface TaskSchedule {
 }
 
 /** What a scheduled task does: run a library script, or one of EasyRMM's own actions. */
-export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service";
+export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service" | "selftest";
 
 export interface TaskStep {
   /** A software step's action. */
   software?: { action: "install" | "upgrade" | "uninstall"; manager: "winget" | "chocolatey" | "system"; package: string; version?: string };
   /** A service step's action: service_start, service_stop or service_restart. */
-  action?: "service_start" | "service_stop" | "service_restart";
+  action?: "service_start" | "service_stop" | "service_restart" | "short" | "extended";
   service?: string;
   /** Restart and shutdown: limit to one platform (empty is both). A service step needs one. */
   platform?: "windows" | "linux" | "";

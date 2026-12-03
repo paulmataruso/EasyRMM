@@ -3,6 +3,7 @@
 package monitoring
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -203,5 +204,38 @@ func TestHardwareDefaultPolicies(t *testing.T) {
 	p := f.policy(f.super, PolicyInput{Name: "Worn", Kind: KindBattery, Threshold: ref(50), Minutes: 900, Severity: SeverityCritical})
 	if p.Minutes != DiskMinutes || p.CheckName != nil || *p.Threshold != 50 {
 		t.Errorf("%+v", p)
+	}
+}
+
+// The alerts of the two hardware kinds, like disk health, reach OnOpened,
+// which feeds the automation engine's alert hook (app.followAlerts).
+func TestHardwareAlertsReachTheOpenedHook(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindBattery)
+	f.enableKind(KindHardwareErrors)
+	var heard []OpenedAlert
+	f.svc.OnOpened(func(_ context.Context, o []OpenedAlert) { heard = append(heard, o...) })
+	dev := f.device(f.acme, f.hq, "laptop-02", 0)
+
+	rep := batteryReport(20000)
+	rep.Errors = errorsReport(3).Errors
+	f.hardwareReport(dev, rep)
+	if r := f.evaluate(); r.Opened != 2 {
+		t.Fatalf("opened %+v", r)
+	}
+	kinds := map[string]OpenedAlert{}
+	for _, o := range heard {
+		kinds[o.Kind] = o
+	}
+	if len(heard) != 2 || kinds[KindBattery].DeviceID != dev || kinds[KindHardwareErrors].DeviceID != dev ||
+		kinds[KindBattery].OrganizationID != f.acme || kinds[KindBattery].ID == uuid.Nil ||
+		kinds[KindBattery].Name != "Battery worn out" || kinds[KindHardwareErrors].Severity != SeverityCritical {
+		t.Fatalf("heard %+v", heard)
+	}
+	// Told once: a second evaluation opens nothing new.
+	heard = nil
+	f.evaluate()
+	if len(heard) != 0 {
+		t.Fatalf("heard again %+v", heard)
 	}
 }

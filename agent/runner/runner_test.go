@@ -67,6 +67,9 @@ type server struct {
 	settingsSHA string
 	// rescan makes the heartbeat answer ask for a roles rescan (ADR-0073).
 	rescan bool
+	// readHardware makes the heartbeat answer ask for a hardware reading at
+	// once (ADR-0065, slice 7).
+	readHardware bool
 	// escrow is its signed escrow key, JSON (ADR-0081).
 	escrow string
 	// trust is its signed trust instruction, JSON (ADR-0055).
@@ -131,6 +134,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.rescan {
 			update += `,"rescanRoles":true`
+		}
+		if s.readHardware {
+			update += `,"readHardware":true`
 		}
 		if s.escrow != "" {
 			update += `,"escrow":` + s.escrow

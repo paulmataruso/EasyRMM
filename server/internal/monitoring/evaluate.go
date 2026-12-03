@@ -120,26 +120,28 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 			}
 			r.Resolved += int(tag.RowsAffected())
 		}
-		opened, resolved, err := evaluateDisks(ctx, tx, now)
-		r.Opened += opened
+		more, resolved, err := evaluateDisks(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = evaluateHardware(ctx, tx, now)
-		r.Opened += opened
+		more, resolved, err = evaluateHardware(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = s.evaluateRemote(ctx, tx, now, floor)
-		r.Opened += opened
+		n, resolved, err = s.evaluateRemote(ctx, tx, now, floor)
+		r.Opened += n
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = s.evaluateModules(ctx, tx, now)
-		r.Opened += opened
+		n, resolved, err = s.evaluateModules(ctx, tx, now)
+		r.Opened += n
 		r.Resolved += resolved
 		return err
 	})

@@ -144,6 +144,7 @@ export function device(id: string, name: string, extra: Partial<Device> = {}): D
     removal: null,
     hardening: null,
     diskHealth: null,
+    hardwareHealth: null,
     posture: null,
     ...extra,
   };

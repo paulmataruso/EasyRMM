@@ -23,7 +23,9 @@ describe("describeStep", () => {
     expect(describeStep({ stepKind: "service", step: { action: "service_stop", service: "Spooler", platform: "windows" }, scriptName: "" })).toBe(
       "Stop service Spooler (Windows only)",
     );
-    const software = { action: "install", manager: "system", package: "jq", version: "1.7" } as const;
+    expect(describeStep({ stepKind: "selftest", step: { action: "short", platform: "" }, scriptName: "" })).toBe("Short drive self-test");
+    expect(describeStep({ stepKind: "selftest", step: { action: "extended", platform: "linux" }, scriptName: "" })).toBe("Extended drive self-test (Linux only)");
+    const software ={ action: "install", manager: "system", package: "jq", version: "1.7" } as const;
     expect(describeStep({ stepKind: "software", step: { software }, scriptName: "" })).toBe("Install jq 1.7");
   });
 });

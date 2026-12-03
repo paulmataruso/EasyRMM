@@ -62,16 +62,21 @@ func u128(b []byte) int64 {
 // drive is the disk the inventory lists, and WCTEMP (bytes 267:266), the
 // warning composite temperature threshold in kelvins, 0 when the drive
 // reports none. A reading still names the disk as the inventory does.
+//
+// selfTest is OACS (bytes 257:256) bit 4: the controller supports the Device
+// Self-test command, and so keeps the Device Self-test log.
 type nvmeIdentity struct {
-	serial  string
-	warning uint16
+	serial   string
+	warning  uint16
+	selfTest bool
 }
 
 func parseIdentifyController(b []byte) (nvmeIdentity, error) {
 	if len(b) != 4096 {
 		return nvmeIdentity{}, badAnswer("NVMe Identify Controller: %d bytes, want 4096", len(b))
 	}
-	return nvmeIdentity{serial: inventory.Printable(b[4:24]), warning: binary.LittleEndian.Uint16(b[266:268])}, nil
+	return nvmeIdentity{serial: inventory.Printable(b[4:24]), warning: binary.LittleEndian.Uint16(b[266:268]),
+		selfTest: binary.LittleEndian.Uint16(b[256:258])&(1<<4) != 0}, nil
 }
 
 // celsius converts a temperature in kelvins, as NVMe gives it, to whole
@@ -126,6 +131,19 @@ func readNVMe(d nvmeDevice) (agentproto.DiskHealth, error) {
 		h.TemperatureLimit = notKept
 	default:
 		h.TemperatureLimit = agentproto.Read(celsius(id.warning))
+	}
+	switch {
+	case err != nil:
+		h.SelfTest = asFailure(err).fact()
+		h.SelfTestHours = h.SelfTest
+	case !id.selfTest:
+		h.SelfTest, h.SelfTestHours = notKept, notKept
+	default:
+		entries, _, lerr := nvmeSelfTestEntries(d)
+		if fatal(lerr) {
+			return h, lerr
+		}
+		h.SelfTest, h.SelfTestHours = selfTestFacts(entries, lerr)
 	}
 	return h, nil
 }

@@ -10,7 +10,7 @@ import { canQuickConnect, QuickConnectPanel } from "../nav/QuickConnect";
 import { formatDateTime, formatNumber, formatRelative, plural } from "../lib/format";
 import { AlertActions, useAlertAction } from "./alerts/AlertActions";
 import { AlertLink } from "./alerts/alertLink";
-import { SeverityBadge, valueText } from "./alerts/alertText";
+import { DEGRADATION_KINDS, SeverityBadge, valueText } from "./alerts/alertText";
 
 export function DashboardPage() {
   const { can, isSuperAdmin, session } = useAuth();
@@ -199,7 +199,7 @@ function ActiveAlertsCard({ total }: { total: number }) {
                   {a.deviceName}
                 </Link>
                 <span className="block text-xs text-muted">
-                  {(a.kind === "disk_health" || a.kind === "battery") && a.subjectLabel && <>{a.subjectLabel} · </>}
+                  {(a.kind === "disk_health" || a.kind === "battery" || DEGRADATION_KINDS.includes(a.kind)) && a.subjectLabel && <>{a.subjectLabel} · </>}
                   <span className="tabular-nums">{valueText(a)}</span> ·{" "}
                   <span title={formatDateTime(a.openedAt)}>opened {formatRelative(a.openedAt)}</span>
                   {a.status === "acknowledged" && " · acknowledged"}

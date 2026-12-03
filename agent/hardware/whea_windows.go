@@ -3,6 +3,7 @@
 package hardware
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"unsafe"
@@ -44,7 +45,7 @@ func readWHEA() *agentproto.WHEAReport {
 	events, truncated, err := queryWHEA()
 	if err != nil {
 		reason := agentproto.ReasonIOError
-		if err == windows.ERROR_ACCESS_DENIED {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			reason = agentproto.ReasonAccessDenied
 		}
 		return &agentproto.WHEAReport{Section: agentproto.Section{State: agentproto.FactUnknown, Reason: reason, Detail: shortError(err)}}
@@ -59,14 +60,14 @@ func queryWHEA() ([]wheaEvent, bool, error) {
 	if h == 0 {
 		return nil, false, e
 	}
-	defer procEvtClose.Call(h)
+	defer func() { _, _, _ = procEvtClose.Call(h) }()
 	var out []wheaEvent
 	for len(out) < wheaMaxEvents {
 		var batch [64]uintptr
 		var n uint32
 		ok, _, e := procEvtNext.Call(h, uintptr(len(batch)), uintptr(unsafe.Pointer(&batch[0])), 5000, 0, uintptr(unsafe.Pointer(&n)))
 		if ok == 0 {
-			if errno, _ := e.(windows.Errno); errno == errorNoMoreItems {
+			if errors.Is(e, windows.Errno(errorNoMoreItems)) {
 				return out, false, nil
 			}
 			return out, false, e
@@ -75,7 +76,7 @@ func queryWHEA() ([]wheaEvent, bool, error) {
 			if x, err := renderEvent(ev); err == nil {
 				out = append(out, x)
 			}
-			procEvtClose.Call(ev)
+			_, _, _ = procEvtClose.Call(ev)
 		}
 	}
 	return out, true, nil
@@ -84,7 +85,7 @@ func queryWHEA() ([]wheaEvent, bool, error) {
 // renderEvent renders an event handle as XML and reads it.
 func renderEvent(ev uintptr) (wheaEvent, error) {
 	var used, props uint32
-	procEvtRender.Call(0, ev, evtRenderEventXML, 0, 0, uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&props)))
+	_, _, _ = procEvtRender.Call(0, ev, evtRenderEventXML, 0, 0, uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&props)))
 	if used == 0 || used > 1<<20 {
 		return wheaEvent{}, fmt.Errorf("event size %d", used)
 	}

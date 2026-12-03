@@ -663,6 +663,7 @@ func (e *env) run(ctx context.Context) error {
 		r.Escrow = &escrow.Agent{DeviceID: cfg.DeviceID, Keys: ks.Keys, Reader: escrow.SystemReader{}, Manager: escrow.SystemManager{}, LUKS: cryptsetup.System(), Server: c, Store: e.store, Log: e.log}
 	}
 	var mesh *meshagent.Manager
+	var hw *hardware.Reader
 	var ship *logship.Shipper
 	if supported() {
 		// The agent's log level and its records for the server come first,
@@ -681,7 +682,7 @@ func (e *env) run(ctx context.Context) error {
 		r.Metrics = mc.Collect
 		r.Inventory = inventory.Collector{}.Collect
 		// Disks are named as the inventory names them (ADR-0065).
-		hw := &hardware.Reader{Log: e.log}
+		hw = &hardware.Reader{Log: e.log}
 		r.Hardware = hw.Read
 		if in := e.installedFiles(); in != nil {
 			r.Installed = in
@@ -712,10 +713,20 @@ func (e *env) run(ctx context.Context) error {
 	}
 	w := &jobs.Worker{Client: c, DeviceID: cfg.DeviceID, Accepts: accepts, Dir: e.store.JobsDir(), Log: e.log, Finished: r.RefreshInventory,
 		Keys: ks.Keys, Dropped: ks.Dropped, Report: ks.Report, Record: il.Record}
+	natives := map[string]jobs.NativeHandler{}
 	if ea, ok := r.Escrow.(*escrow.Agent); ok && e.paths.Windows() {
 		// Native actions (ADR-0081): BitLocker's enable runs as agent code, so
 		// the recovery password it makes never passes through a script.
-		w.Execute = jobs.WithNative(jobs.Execute, map[string]jobs.NativeHandler{agentproto.NativeBitLockerEnable: enableBitLocker(ea)})
+		natives[agentproto.NativeBitLockerEnable] = enableBitLocker(ea)
+	}
+	if e.paths.Windows() && hw != nil {
+		// Drive self-tests (ADR-0065, slice 7): the drive's own short or
+		// extended test, or its log, through the storage APIs the disk
+		// health reading uses.
+		natives[agentproto.NativeDiskSelfTest] = diskSelfTest(hw)
+	}
+	if len(natives) > 0 {
+		w.Execute = jobs.WithNative(jobs.Execute, natives)
 	}
 	// Private packages (ADR-0092): the agent downloads the installer itself,
 	// through its signed client, and checks the job's hash.
@@ -1059,6 +1070,20 @@ func (e *env) removeFiles() (later bool, err error) {
 
 // enableBitLocker is the native handler of BitLocker's enable action. The
 // parameters are the server's, signed and hash-checked; they are read strictly.
+// diskSelfTest runs a drive self-test (ADR-0065, slice 7): the parameters are
+// checked as a whole, and the disk must be one of the inventory's.
+func diskSelfTest(hw *hardware.Reader) jobs.NativeHandler {
+	return func(ctx context.Context, params []byte) string {
+		var p agentproto.DiskSelfTestParams
+		dec := json.NewDecoder(bytes.NewReader(params))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil || p.Action == "" || p.Disk == "" {
+			return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, nil, "bad_params", "The action's parameters are not valid.")
+		}
+		return hw.RunSelfTest(ctx, p)
+	}
+}
+
 func enableBitLocker(ea *escrow.Agent) jobs.NativeHandler {
 	return func(ctx context.Context, params []byte) string {
 		var p agentproto.BitLockerEnableParams

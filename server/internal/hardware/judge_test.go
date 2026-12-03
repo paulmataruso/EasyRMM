@@ -222,6 +222,70 @@ func TestJudgeFacts(t *testing.T) {
 	}
 }
 
+// TestJudgeSelfTest: a failed self-test fails the disk with its own rule, even
+// where the drive's verdict could not be read; a pass is reported, never
+// healthy on its own; a drive that keeps no log is not judged on it.
+func TestJudgeSelfTest(t *testing.T) {
+	d := ata()
+	d.SelfTest, d.SelfTestHours = read(agentproto.SelfTestFailed), read(35000)
+	r := judge(&d)
+	if r.state != StateFailing || r.reason != RuleSelfTest || r.detail != "The drive's own self-test failed (at 35000 power-on hours)" {
+		t.Errorf("failed: %s %s %q", r.state, r.reason, r.detail)
+	}
+	if f := fact(r, "selfTest"); f.State != StateFailing || f.Reason != RuleSelfTest || !same(f.Value, ptr(1)) {
+		t.Errorf("fact %+v", f)
+	}
+	if f := fact(r, "selfTestHours"); f.State != StateReported || !same(f.Value, ptr(35000)) {
+		t.Errorf("hours %+v", f)
+	}
+
+	// No verdict from the drive, but a failed test: failing, and judged, so
+	// the state is not hidden behind no_verdict.
+	n := nvme()
+	n.CriticalWarning = timedOut
+	n.SelfTest = read(agentproto.SelfTestFailed)
+	if r := judge(&n); r.state != StateFailing || r.reason != RuleSelfTest || !r.judged {
+		t.Errorf("no verdict: %s %s judged %v", r.state, r.reason, r.judged)
+	}
+
+	// A pass is reported healthy, and a missing verdict stays unknown.
+	p := ata()
+	p.SelfTest = read(agentproto.SelfTestPassed)
+	if r := judge(&p); r.state != StateHealthy || fact(r, "selfTest").State != StateHealthy {
+		t.Errorf("passed: %s %+v", r.state, fact(r, "selfTest"))
+	}
+	p.SMARTStatus, p.Thresholds, p.Attributes = timedOut, timedOut, nil
+	if r := judge(&p); r.state != StateUnknown || r.reason != agentproto.ReasonNoVerdict {
+		t.Errorf("a pass with no verdict: %s %s", r.state, r.reason)
+	}
+
+	// Not kept, or not run: the fact says so and the disk's state is the rest's.
+	q := ata()
+	q.SelfTest = agentproto.NotRead(agentproto.FactUnsupported, agentproto.ReasonNoSelfTest)
+	if r := judge(&q); r.state != StateHealthy || fact(r, "selfTest").Reason != agentproto.ReasonNoSelfTest {
+		t.Errorf("not run: %s %+v", r.state, fact(r, "selfTest"))
+	}
+}
+
+// TestCleanSelfTestFacts: an agent from before the log sends no such facts and
+// they are not kept; a value outside 0 and 1 is invalid.
+func TestCleanSelfTestFacts(t *testing.T) {
+	d := ata()
+	out := clean([]agentproto.DiskHealth{d}, time.Now())
+	if f := out[0].SelfTest; f.State != agentproto.FactUnsupported || f.Reason != agentproto.ReasonNotKept {
+		t.Errorf("missing: %+v", f)
+	}
+	d.SelfTest = read(2)
+	out = clean([]agentproto.DiskHealth{d}, time.Now())
+	if f := out[0].SelfTest; f.State != agentproto.FactUnknown || f.Reason != agentproto.ReasonInvalidReport {
+		t.Errorf("out of range: %+v", f)
+	}
+	d.SelfTest = read(1)
+	if out = clean([]agentproto.DiskHealth{d}, time.Now()); out[0].SelfTest.Value == nil || *out[0].SelfTest.Value != 1 {
+		t.Errorf("kept: %+v", out[0].SelfTest)
+	}
+}
+
 func ptr(v int64) *int64 { return &v }
 
 func same(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

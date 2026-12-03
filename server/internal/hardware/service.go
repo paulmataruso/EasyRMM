@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
@@ -29,6 +30,7 @@ type Service struct {
 	// retention how long one a day is (EASYRMM_HARDWARE_RETENTION).
 	full, retention time.Duration
 	log             *slog.Logger
+	audit           *audit.Logger
 }
 
 // New builds the service. Every reading is kept for full, then one a day
@@ -117,6 +119,7 @@ func queueItems(b *pgx.Batch, deviceID uuid.UUID, report *agentproto.HardwareRep
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
 			deviceID, it.Kind, it.Key, it.Label, it.State, it.Reason, it.Detail, facts, it.Metric, now)
 	}
+	queueSamples(b, deviceID, items, now)
 	return nil
 }
 
@@ -171,25 +174,34 @@ func diskKeys(ctx context.Context, tx pgx.Tx, disks []agentproto.DiskHealth) ([]
 // day is a transaction of its own, so a backlog (a server that was down, a
 // retention made shorter) is never one long transaction holding its rows.
 func (s *Service) Purge(ctx context.Context) error {
+	// The items' samples (slice 6) are thinned the same way, by the same
+	// retentions, whatever happens to the disks'.
+	disks := s.purgeTable(ctx, "device_disk_health_samples", s.thinDay)
+	items := s.purgeTable(ctx, "device_hardware_item_samples", s.thinItemDay)
+	return errors.Join(disks, items)
+}
+
+// purgeTable thins and removes one table's samples (see Purge).
+func (s *Service) purgeTable(ctx context.Context, table string, thinDay func(ctx context.Context, tx pgx.Tx, from, to time.Time) (int64, error)) error {
 	var thinned, removed int64
 	thin, err := s.purgeDays(ctx, `SELECT date_trunc('day', min(at), 'UTC'), date_trunc('day', now() - $1::interval, 'UTC')
-		FROM device_disk_health_samples WHERE NOT daily AND at < date_trunc('day', now() - $1::interval, 'UTC')`, s.full)
+		FROM `+table+` WHERE NOT daily AND at < date_trunc('day', now() - $1::interval, 'UTC')`, s.full)
 	if err == nil {
-		thinned, err = s.eachDay(ctx, thin, s.thinDay)
+		thinned, err = s.eachDay(ctx, thin, thinDay)
 	}
 	var drop []time.Time
 	if err == nil {
 		drop, err = s.purgeDays(ctx, `SELECT date_trunc('day', min(at), 'UTC'), now() - $1::interval
-			FROM device_disk_health_samples WHERE daily AND at < now() - $1::interval`, s.retention)
+			FROM `+table+` WHERE daily AND at < now() - $1::interval`, s.retention)
 	}
 	if err == nil {
 		removed, err = s.eachDay(ctx, drop, func(ctx context.Context, tx pgx.Tx, from, to time.Time) (int64, error) {
-			tag, err := tx.Exec(ctx, `DELETE FROM device_disk_health_samples WHERE daily AND at >= $1 AND at < $2`, from, to)
+			tag, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE daily AND at >= $1 AND at < $2`, from, to)
 			return tag.RowsAffected(), err
 		})
 	}
 	if thinned > 0 || removed > 0 {
-		s.log.Info("hardware: thinned and removed disk health samples", "days_kept", thinned, "days_removed", removed,
+		s.log.Info("hardware: thinned and removed samples", "table", table, "days_kept", thinned, "days_removed", removed,
 			"retention", s.retention.String())
 	}
 	return err

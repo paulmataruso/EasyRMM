@@ -1,7 +1,9 @@
 // Package hardware reads the device's hardware health (ADR-0065). Slice 1
 // reads disks: the NVMe health log and ATA SMART, on Linux and Windows,
 // through the operating system's storage interfaces and with the agent's
-// own code: no WMI, no PowerShell, no smartctl and no library.
+// own code: no WMI, no PowerShell and no library. On Linux, smartctl is asked
+// about the disks these readers cannot reach, where an operator installed it
+// (smartctl.go); EasyRMM never installs it.
 //
 // The agent judges nothing: it reports what it read, fact by fact, each
 // with its state, and why what it did not read was not, and the server
@@ -43,6 +45,9 @@ type Reader struct {
 	now func() time.Time
 	// sys tells disks apart and opens them; nil is this system's.
 	sys *platform
+	// smartctl runs smartctl for a disk the readers cannot reach; nil finds
+	// the real one (Linux only).
+	smartctl smartctlRunner
 
 	mu     sync.Mutex
 	memory map[string]*memo
@@ -172,6 +177,7 @@ func (r *Reader) Read(ctx context.Context) agentproto.HardwareReport {
 		})
 	}
 	wg.Wait()
+	r.useSmartctl(ctx, &report)
 	r.readExtras(st.Virtualization, &report)
 
 	r.mu.Lock()

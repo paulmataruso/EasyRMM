@@ -61,3 +61,50 @@ func NativeResult(version int, data any, code, message string) string {
 	}
 	return NativeResultPrefix + string(b) + "\n"
 }
+
+// NativeDiskSelfTest runs a drive self-test on a Windows computer through the
+// storage APIs the agent already reads disk health with (ADR-0065, slice 7):
+// it starts the drive's own short or extended self-test, or reads its log.
+// Nothing else is sent to the drive.
+const (
+	NativeDiskSelfTest = "disk.selftest"
+	// NativeDiskSelfTestVersion is the action's version, which the result
+	// line carries.
+	NativeDiskSelfTestVersion = 1
+)
+
+// The actions of NativeDiskSelfTest.
+const (
+	SelfTestShort    = "short"
+	SelfTestExtended = "extended"
+	SelfTestLog      = "log"
+)
+
+// DiskSelfTestParams are the parameters of NativeDiskSelfTest.
+type DiskSelfTestParams struct {
+	// Action is SelfTestShort, SelfTestExtended or SelfTestLog.
+	Action string `json:"action"`
+	// Disk is the inventory's name for the disk, PhysicalDriveN.
+	Disk string `json:"disk"`
+}
+
+// DiskSelfTestResult is the data of a successful NativeDiskSelfTest.
+type DiskSelfTestResult struct {
+	Action string `json:"action"`
+	Disk   string `json:"disk"`
+	// Started: the drive accepted the command to start a test.
+	Started bool `json:"started,omitempty"`
+	// Entries are the log's entries, the latest first (log only).
+	Entries []SelfTestEntry `json:"entries,omitempty"`
+}
+
+// SelfTestEntry is one entry of a drive's self-test log.
+type SelfTestEntry struct {
+	// Test is "short", "extended" or "other".
+	Test string `json:"test"`
+	// Outcome is "passed", "failed", "aborted" or "running".
+	Outcome string `json:"outcome"`
+	// Hours is the drive's power-on hours when the test ended; -1 if the
+	// log does not say.
+	Hours int64 `json:"hours"`
+}

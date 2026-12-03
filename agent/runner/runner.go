@@ -283,6 +283,9 @@ type Runner struct {
 	// reading (2 min); HardwareEvery is the wait between readings (30
 	// min), each plus up to HardwareJitter (1 min).
 	HardwareFirst, HardwareEvery, HardwareJitter time.Duration
+	// hardwareNow carries a request for a reading at once (the heartbeat
+	// answer's ReadHardware), made in defaults.
+	hardwareNow chan struct{}
 	// Defender keeps the Microsoft Defender exclusions (ADR-0070) and
 	// Installed hashes the installed programs; nil never does. Both run
 	// only where the server's last answer allowed it.
@@ -355,6 +358,9 @@ type Runner struct {
 func (r *Runner) RefreshInventory() { r.invStale.Store(true) }
 
 func (r *Runner) defaults() {
+	if r.hardwareNow == nil {
+		r.hardwareNow = make(chan struct{}, 1)
+	}
 	if r.MinWake == 0 {
 		r.MinWake = time.Second
 	}
@@ -578,6 +584,14 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 	r.defendAnswered(resp.Defender)
 	if resp.RescanRoles && r.Roles != nil {
 		r.Roles.Rescan()
+	}
+	if resp.ReadHardware && r.Hardware != nil {
+		// A person asked for a reading: the loop reads now. One request waits
+		// at most; a second while it waits changes nothing.
+		select {
+		case r.hardwareNow <- struct{}{}:
+		default:
+		}
 	}
 	if r.Update != nil {
 		r.Update.Reached()
@@ -924,10 +938,14 @@ func (r *Runner) save() {
 func (r *Runner) hardwareLoop(ctx context.Context) {
 	wait := r.HardwareFirst
 	for {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(wait):
+		case <-timer.C:
+		case <-r.hardwareNow:
+			timer.Stop()
 		}
 		r.sendHardware(ctx)
 		wait = r.hardwareWait()
