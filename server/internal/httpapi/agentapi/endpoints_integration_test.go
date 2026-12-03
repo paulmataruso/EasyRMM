@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +27,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
@@ -34,6 +37,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
+	"github.com/paulmataruso/easyrmm/server/internal/software"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 )
 
@@ -62,7 +66,8 @@ func TestAgentEndpointRefusals(t *testing.T) {
 		WithHardware(hardware.New(inst.DB, time.Hour, time.Hour, log)).
 		WithAgentLogs(agentlogs.New(inst.DB, au, 1, log)).
 		WithEscrow(keystore.New(inst.DB, au, nil, jobkeys.Static(ksKey), log)).
-		WithQuickAssist(quickassist.New(inst.DB, au, qaKey, "https://rmm.example.com"))
+		WithQuickAssist(quickassist.New(inst.DB, au, qaKey, "https://rmm.example.com")).
+		WithPackages(&packageStore{t: t})
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 
@@ -124,6 +129,7 @@ func TestAgentEndpointRefusals(t *testing.T) {
 		agentproto.PathEscrowVolumes, agentproto.PathEscrow,
 		qaticket.PathEnd, qaticket.PathMesh, qaticket.PathInstall,
 		"/api/agent/v1/jobs/" + uuid.NewString() + "/result",
+		"/api/agent/v1/jobs/" + uuid.NewString() + "/live-output",
 	}
 	for _, p := range jsonRoutes {
 		want(p+" content type", send(p, "text/plain", []byte(`{}`)), http.StatusUnsupportedMediaType, "unsupported_media_type")
@@ -153,6 +159,33 @@ func TestAgentEndpointRefusals(t *testing.T) {
 	want("start, no such run", send("/api/agent/v1/jobs/"+uuid.NewString()+"/start", js, nil), http.StatusNotFound, "run_not_found")
 	want("result, not a run id", send("/api/agent/v1/jobs/nope/result", js, []byte(`{}`)), http.StatusNotFound, "run_not_found")
 	want("result, no such run", send("/api/agent/v1/jobs/"+uuid.NewString()+"/result", js, []byte(`{"status":"succeeded"}`)), http.StatusBadRequest, "result_invalid")
+
+	// A running script's output goes only to a run this device has.
+	want("live output, not a run id", send("/api/agent/v1/jobs/nope/live-output", js, []byte(`{}`)), http.StatusNotFound, "run_not_found")
+	if a := send("/api/agent/v1/jobs/"+uuid.NewString()+"/live-output", js, []byte(`{"position":0,"tail":"x"}`)); a.code < 400 || a.code >= 500 {
+		t.Errorf("live output, no such run: got %d %q, want a 4xx", a.code, a.body)
+	}
+
+	// A private package is served, signed, to the device that asks for one that is there; one that is not is not found.
+	get := func(path string) answer {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		auth, _ := agentproto.Sign(key, dev, http.MethodGet, path, nil, time.Now())
+		req.Header.Set("Authorization", auth)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		defer func() { _ = r.Body.Close() }()
+		b, _ := io.ReadAll(r.Body)
+		if r.StatusCode == http.StatusOK && (r.Header.Get("X-Checksum-Sha256") != packageSHA || r.Header.Get("Content-Type") != "application/octet-stream") {
+			t.Errorf("%s: headers %v", path, r.Header)
+		}
+		return answer{r.StatusCode, string(b)}
+	}
+	want("a package", get(agentproto.PathSoftwarePackage(packageID.String())), http.StatusOK, "the installer")
+	want("a package that is not there", get(agentproto.PathSoftwarePackage(uuid.NewString())), http.StatusNotFound, "not_found")
+	want("a package id that is not one", get(agentproto.PathSoftwarePackage("nope")), http.StatusNotFound, "not_found")
 
 	// A heartbeat that carries what the build accepts keeps it on the device.
 	a := send(agentproto.PathHeartbeat, js, []byte(`{"facts":{"hostname":"h","platform":"linux","arch":"amd64","agentVersion":"1"},"accepts":["script.run"]}`))
@@ -260,4 +293,29 @@ func TestAgentEndpointRefusals(t *testing.T) {
 	if a := send(agentproto.PathJobsPoll, js, []byte(`{}`)); a.code != http.StatusUnauthorized || !strings.Contains(a.body, "device_unknown") {
 		t.Errorf("a poll from a removed device: %d %q, want device_unknown", a.code, a.body)
 	}
+}
+
+// packageID is the one private package the test server has, with the checksum its entry carries.
+var packageID = uuid.MustParse("6f1c0d0e-7d0b-4c43-9d0e-000000000001")
+
+const packageSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// packageStore serves one package, as software.Service does for the device's organization.
+type packageStore struct{ t *testing.T }
+
+func (p *packageStore) ServePackage(_ context.Context, _, id uuid.UUID) (*software.Package, error) {
+	if id != packageID {
+		return nil, apperr.NotFound()
+	}
+	f, err := os.Create(filepath.Join(p.t.TempDir(), "installer.msi"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.WriteString("the installer"); err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return &software.Package{File: f, Entry: &software.Entry{ID: id, SHA256: packageSHA, UpdatedAt: time.Now()}}, nil
 }
