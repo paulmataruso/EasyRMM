@@ -185,6 +185,7 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /devices/:id/tls-trust": ok({ capable: false, widened: false, checks: [], unprotected: false, canTerminal: false, platform: "linux", siteId: "s1" }),
     "GET /devices/:id/job-key": ok({ state: "current", needed: false, generation: 1, fingerprint: "1a2b", command: "", force: false, unknownKeys: [], reasons: [], platform: "linux", online: true, canTerminal: true, siteId: "s1" }),
     "GET /settings/incident/remote-keys": fail(404, "not_found", "Not found."),
+    "GET /settings/incident/authority": fail(404, "not_found", "Not found."),
     "GET /auth/identities": ok({ items: [] }),
     "GET /api-keys": ok({ items: [] }),
     // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.

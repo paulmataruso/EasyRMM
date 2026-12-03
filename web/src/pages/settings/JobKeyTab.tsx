@@ -9,6 +9,7 @@ import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { JobKeyDevicesCard } from "./JobKeyDevices";
 import { RemoteKeysCard } from "./IncidentCards";
+import { AuthorityCard } from "./AuthorityCard";
 
 // Settings > Job key (ADR-0057): the key the server signs everything it asks of an agent with. Starting, finishing and
 // forgetting need a step-up; the API client shows its dialog and sends the request again. The server audits each change.
@@ -252,6 +253,7 @@ export function JobKeyTab() {
         </TableWrap>
       </Card>
 
+      <AuthorityCard />
       <RemoteKeysCard />
 
       <StartDialog open={starting} onClose={() => setStarting(false)} underWay={rotation !== undefined} />

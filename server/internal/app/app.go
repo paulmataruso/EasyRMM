@@ -131,6 +131,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsaddname"
+	"github.com/paulmataruso/easyrmm/server/internal/tlsauthority"
 	"github.com/paulmataruso/easyrmm/server/internal/tlscert"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsdns"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsmove"
@@ -285,6 +286,9 @@ type Deps struct {
 	// TLSMove records which source each name is served from and moves names
 	// between sources (ADR-0055, slice 5b2); the edge routes by it.
 	TLSMove *tlsmove.Service
+	// TLSAuthority replaces EasyRMM's own certificate authority after a leak
+	// (ADR-0057); nil unless the server uses its own authority.
+	TLSAuthority *tlsauthority.Service
 	// TLSAdd adds a name pair to an IP install (ADR-0055, 5b3).
 	TLSAdd *tlsaddname.Service
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
@@ -566,6 +570,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		EasyPatchHost: easyPatchHost(db, cfg.PublicURL), Log: log})
 	if err := d.TLSMove.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the names' sources: %w", err)
+	}
+	if d.PKI != nil {
+		d.TLSAuthority = tlsauthority.New(tlsauthority.Deps{DB: db, Audit: auditLog, Sealer: sealer, Served: d.PKI, Trust: d.TLSTrust,
+			Hosts: func() []string { return originHosts(cfg) }, Restart: restartServer, Log: log})
 	}
 	d.TLSAdd = newTLSAdd(cfg, db, auditLog, d, log)
 	if err := d.TLSAdd.Load(ctx); err != nil {
@@ -873,7 +881,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
 	}
-	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).Register(mux)
+	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit).Register(mux)

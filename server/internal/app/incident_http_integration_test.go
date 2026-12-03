@@ -26,7 +26,8 @@ func TestHTTPIncidentRoutesNeedStepUpAndSayWhenAComponentIsOff(t *testing.T) {
 	if r := h.client().do("GET", base+"/remote-keys", nil); r.status != http.StatusUnauthorized {
 		t.Fatalf("signed out: %d %s", r.status, r.body)
 	}
-	for _, p := range []string{"/remote-keys/replace", "/remote-keys/rollback", "/remote-keys/finish", "/remote-keys/apply"} {
+	for _, p := range []string{"/remote-keys/replace", "/remote-keys/rollback", "/remote-keys/finish", "/remote-keys/apply",
+		"/authority/begin", "/authority/switch", "/authority/rollback", "/authority/finish", "/authority/resend"} {
 		if r := admin.do("POST", base+p, map[string]string{}); r.status != http.StatusUnauthorized || r.errorCode(t) != "step_up_required" {
 			t.Fatalf("%s without step-up: %d %s", p, r.status, r.body)
 		}
@@ -38,5 +39,12 @@ func TestHTTPIncidentRoutesNeedStepUpAndSayWhenAComponentIsOff(t *testing.T) {
 	}
 	if r := admin.do("POST", base+"/remote-keys/replace", map[string]string{}); r.status != http.StatusNotFound {
 		t.Fatalf("replace with remote access off: %d %s", r.status, r.body)
+	}
+	// The harness serves a certificate of its own, not the server's authority.
+	if r := admin.do("GET", base+"/authority", nil); r.status != http.StatusNotFound {
+		t.Fatalf("authority off: %d %s", r.status, r.body)
+	}
+	if r := admin.do("POST", base+"/authority/begin", map[string]string{}); r.status != http.StatusNotFound {
+		t.Fatalf("begin with the authority off: %d %s", r.status, r.body)
 	}
 }

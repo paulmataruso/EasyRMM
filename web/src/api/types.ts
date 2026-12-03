@@ -6081,6 +6081,20 @@ export interface RemoteKeysStatus {
   connected: boolean;
 }
 
+/** GET /settings/incident/authority: the replacement of EasyRMM's own certificate authority. */
+export interface AuthorityStatus {
+  phase: "none" | "both" | "switched";
+  beganAt?: string;
+  /** SHA-256 fingerprints (hex) of the old and the new authority. */
+  old?: string;
+  new?: string;
+  /** Agents seen in the last 30 days, by the authorities they trust. */
+  agents: { oldOnly: number; both: number; newOnly: number; notReporting: number; other: number };
+  total: number;
+  /** The server has to restart before it serves what was just chosen. */
+  restartPending: boolean;
+}
+
 /** Where a device stands in the ring (ADR-0057, Console). */
 export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting";
 

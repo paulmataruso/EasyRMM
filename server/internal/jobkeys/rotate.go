@@ -539,6 +539,9 @@ var sealedSettings = []struct{ key, aad string }{
 	{"meshcentral.secrets", "setting:meshcentral.secrets"},
 	// What a replacement of MeshCentral's keys keeps until it is finished.
 	{"meshcentral.secrets.previous", "setting:meshcentral.secrets.previous"},
+	// What a replacement of the authority keeps until it is finished.
+	{"tls.internal_ca.pending", "easyrmm:tls.internal_ca.pending"},
+	{"tls.internal_ca.retired", "easyrmm:tls.internal_ca.retired"},
 }
 
 // checkEnv refuses unless every other sealed value the database holds opens
