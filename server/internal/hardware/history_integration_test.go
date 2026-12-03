@@ -197,9 +197,11 @@ func TestReadNow(t *testing.T) {
 	dev := f.device(f.acme, f.hq, "laptop-01")
 	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme})
 	viewer := f.user("viewer@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
-	if err := f.svc.ReadNow(f.ctx, viewer, dev); !errors.Is(err, apperr.ErrForbidden) {
-		t.Errorf("a viewer: %v", err)
+	// No permission beyond seeing the device: a viewer's request is the one accepted.
+	if err := f.svc.ReadNow(f.ctx, viewer, dev); err != nil {
+		t.Fatalf("a viewer: %v", err)
 	}
+	f.exec(`DELETE FROM device_hardware_read_requests`)
 	other := f.device(f.other, f.plant, "theirs")
 	if err := f.svc.ReadNow(f.ctx, tech, other); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("another organization's device: %v", err)

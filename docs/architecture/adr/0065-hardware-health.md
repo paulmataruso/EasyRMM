@@ -1,8 +1,8 @@
 # ADR-0065: Hardware diagnostics and health monitoring
 
 * Status: Accepted (2026-11-21, after an independent review); slice 1
-  implemented in PR #86; slices 2 to 7 (history and read now, without the
-  self-tests and the degradation alerts) and slice 8 in part (software
+  implemented in PR #86; slices 2 to 7 (history, degradation alerts and
+  the reading on opening the tab, without the self-tests) and slice 8 in part (software
   RAID, power supplies, in-band IPMI, `smartctl`) implemented on
   `feat/hardware-health` (see the amendments of 2026-12-03), the rest not yet.
 * Amended 2026-12-03, decided in review while slices 5 to 8 were finished:
@@ -11,12 +11,25 @@
     controllers' and WHEA's uncorrected counts and up to 16 temperatures;
     thinned and kept as `device_disk_health_samples` are (`EASYRMM_METRICS_RETENTION`,
     then one a day for `EASYRMM_HARDWARE_RETENTION`). The console draws the last
-    30 days with `TimeChart`. Degradation alerts and the report columns are
-    not built.
-  * **Read now (slice 7)**: `POST /devices/{id}/hardware-health/read`
-    (device.edit, audited, one in 5 minutes) stores a request in
-    `device_hardware_read_requests`; the next heartbeat answer carries
-    `readHardware` once and the agent's hardware loop reads at once. Drive
+    30 days with `TimeChart`. The report columns are not built.
+  * **Degradation alerts (slice 6)**, amended 2026-12-03: three kinds,
+    `disk_errors_rising` (reallocated sectors plus media errors up by the
+    threshold in 7 days), `disk_wear_rising` and `battery_falling` (points of
+    wear up by the threshold in 30 days), one alert for each disk or battery,
+    judged from the history by `monitoring.Evaluate` with the other hardware
+    kinds, so they reach notification rules and the automation alert hook. The
+    rise is the latest sample less the lowest in the window (two samples
+    needed); an alert resolves when the rise leaves the window, since wear and
+    counts do not fall. Shared policies: errors on, the other two off.
+  * **Reading when the tab opens (slice 7)**, amended 2026-12-03 (the rule is
+    no "Read now" button anywhere): the console's Hardware tab calls
+    `POST /devices/{id}/hardware-health/read` by itself when it opens. It needs
+    only the right to see the device, is audited when accepted
+    (`device.hardware_read`), and is accepted once in 5 minutes (429
+    `read_now_too_soon` otherwise, which the console ignores). It stores a
+    request in `device_hardware_read_requests`; the next heartbeat answer
+    carries `readHardware` once and the agent's hardware loop reads at once.
+    The earlier amendment's button and its `device.edit` gate are removed. Drive
     self-tests are **not built**: they write to a drive, so they need a signed
     job, a permission and a record that this slice did not add.
   * **Power supplies and the management controller (slice 8)**: SMBIOS type

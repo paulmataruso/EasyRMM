@@ -129,28 +129,24 @@ describe("history", () => {
   });
 });
 
-describe("read now", () => {
-  it("asks for a reading, and says when the server wants a wait", async () => {
-    const user = userEvent.setup();
+describe("reading when the tab opens", () => {
+  it("asks for a reading by itself, with no button, and ignores a wait answer", async () => {
     const server = installFakeApi({
       ...routes([item("battery", "")], EDIT),
-      "POST /devices/:id/hardware-health/read": noContent,
+      "POST /devices/:id/hardware-health/read": fail(429, "read_now_too_soon", "A reading was asked for less than 5 minutes ago. Try again later."),
     } as Parameters<typeof installFakeApi>[0]);
     renderApp("/devices/d1?tab=hardware");
     await card("Batteries");
-    await user.click(await screen.findByRole("button", { name: "Read now" }));
     await waitFor(() => expect(server.callsTo("POST /devices/:id/hardware-health/read")).toHaveLength(1));
-    expect(await screen.findByText(/The agent reads at its next check-in/)).toBeInTheDocument();
-    server.on("POST /devices/:id/hardware-health/read", fail(429, "read_now_too_soon", "A reading was asked for less than 5 minutes ago. Try again later."));
-    await user.click(screen.getByRole("button", { name: "Read now" }));
-    expect(await screen.findByText(/A reading was asked for less than 5 minutes ago/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Read now/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/less than 5 minutes ago/)).not.toBeInTheDocument();
   });
 
-  it("is not offered to someone who may only view the device", async () => {
-    installFakeApi(routes([item("battery", "")]));
+  it("asks for someone who may only view the device too", async () => {
+    const server = installFakeApi({ ...routes([item("battery", "")]), "POST /devices/:id/hardware-health/read": noContent } as Parameters<typeof installFakeApi>[0]);
     renderApp("/devices/d1?tab=hardware");
     await card("Batteries");
-    expect(screen.queryByRole("button", { name: "Read now" })).not.toBeInTheDocument();
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/hardware-health/read")).toHaveLength(1));
   });
 });
 

@@ -318,7 +318,7 @@ func (cd *condition) validate() error {
 	f.Check(cd.severity == SeverityWarning || cd.severity == SeverityCritical, "severity", "Choose warning or critical.")
 	switch {
 	case !validKind(cd.kind):
-		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, remote access down, EasyRMM agent silent or a Windows module's alert.")
+		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, battery or disk degradation, remote access down, EasyRMM agent silent or a Windows module's alert.")
 	case isModuleKind(cd.kind):
 		k, _ := ModuleKindOf(cd.kind)
 		if err := cd.validateModule(k); err != nil {
@@ -326,6 +326,16 @@ func (cd *condition) validate() error {
 		}
 	case cd.kind == KindDiskHealth:
 		cd.validateDisk(f)
+	case isDegradationKind(cd.kind):
+		// A rise in points of wear (1 to 100) or in a count (1 to 1,000)
+		// over a window the kind fixes (degradation.go).
+		cd.checkName = nil
+		cd.minutes = DiskMinutes
+		if cd.kind == KindDiskErrorsRising {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 1000, "threshold", "Use a count from 1 to 1,000.")
+		} else {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 100, "threshold", "Use a number of points from 1 to 100.")
+		}
 	case cd.kind == KindBattery || cd.kind == KindHardwareErrors:
 		// Wear in percent, or a count of uncorrected errors; both are
 		// judged on each report, so minutes are the reading interval.

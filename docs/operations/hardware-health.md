@@ -82,7 +82,8 @@ and can change without an agent update.
 
 ## Alerts
 
-Two [alert kinds](alerts.md) read these rows:
+Two [alert kinds](alerts.md) read these rows (the three that read the history are
+under [Degradation alerts](#degradation-alerts)):
 
 | Policy kind | Threshold | Shared policy at upgrade |
 |---|---|---|
@@ -96,6 +97,25 @@ under the threshold, or when the battery is taken out. A hardware errors
 alert resolves when the count falls under the threshold, which on Linux
 happens when the computer restarts, since the kernel's counters start again.
 
+## Degradation alerts
+
+Three more kinds read the history, and open when a thing is getting worse
+whatever its level is today:
+
+| Policy kind | Opens when | Shared policy at upgrade |
+|---|---|---|
+| **Disk errors rising** | A disk's reallocated sectors plus NVMe media errors grew by at least the count (1 to 1,000) in the last **7 days** | *Disk errors rising*, 5, warning, **on** |
+| **Disk wear rising** | A disk's used endurance grew by at least the points (1 to 100) in the last **30 days** | *Disk wear rising fast*, 5, warning, off |
+| **Battery capacity falling** | A battery's wear grew by at least the points (1 to 100) in the last **30 days** | *Battery capacity falling*, 5, warning, off |
+
+The rise is the latest sample less the lowest in the window, and two samples
+are needed, so a new computer opens nothing. Wear and error counts do not fall
+by themselves, so an alert resolves when the rise is no longer inside the
+window (the Hardware tab's History keeps showing it), or when the disk or
+battery is gone. A reading that could not be taken, or one more than a day old,
+changes nothing. Like every kind they reach notification rules (choose them
+under *Conditions*) and the automation engine's alert trigger.
+
 ## History and trends
 
 The server keeps a history of the numbers worth a chart: a battery's wear, a
@@ -108,13 +128,16 @@ Choose **History** beside a battery, a temperature or a memory controller to
 see the last 30 days as a chart, with a sentence ("Wear rose 3 points in 30
 days"). The API is `GET /api/v1/devices/{id}/hardware-health/history?kind=&key=&days=`.
 
-## Reading now
+## Reading when you open the tab
 
-**Read now** on the Hardware tab asks the device's agent to read at once,
-instead of at its next half hour. It needs the right to edit the device, is
-recorded in the audit log (`device.hardware_read`), and is allowed once in 5
-minutes for a device; the answer to the device's next heartbeat (within a
-minute or two) carries the request once. A disk that timed out in the last 24
+There is no button. Opening a device's **Hardware** tab asks its agent to read
+at once, instead of at its next half hour, and the cards refresh by themselves
+when the reading arrives. Anyone who may see the device may open the tab; no
+other right is needed. The request is allowed once in 5 minutes for a device
+(a second one inside that time is ignored, and the tab shows the last
+reading), is recorded in the audit log (`device.hardware_read`) when it is
+accepted, and is carried to the agent once by the answer to the device's next
+heartbeat (within a minute or two). A disk that timed out in the last 24
 hours is still left alone until then.
 
 ## What is not read yet
@@ -132,9 +155,8 @@ hours is still left alone until then.
   `chkdsk /scan`, the Windows memory test): they write to the drive, so they
   need a signed job, a permission of their own and a record, which are not
   built yet.
-* **Degradation alerts** (a rate of wear, sectors reallocated since the last
-  reading) and the *Device health* report columns: the history is there for
-  them; the alerts are not built yet.
+* The *Device health* report columns with CSV: the history is there for them;
+  they are not built yet.
 * Real hardware faults have been tested with fixtures only, and the IPMI
   reader has not run against a real controller; see the notes of the change
   that added this page.

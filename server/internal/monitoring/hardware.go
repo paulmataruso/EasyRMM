@@ -9,7 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Battery and hardware error alerts (ADR-0065, slices 3 and 4). Both read the
+// Battery and hardware error alerts (ADR-0065, slices 3 and 4; the degradation
+// kinds of slice 6 are in degradation.go and are applied by the same code). Both read the
 // latest rows of device_hardware_items, which the server judged when the
 // report arrived:
 //
@@ -105,6 +106,9 @@ func decideHardware(f *hardwareFact) action {
 
 // hardwareDetail says in words what holds.
 func hardwareDetail(f *hardwareFact) string {
+	if d, ok := degradationDetail(f); ok {
+		return d
+	}
 	if f.kind == KindBattery {
 		return fmt.Sprintf("%.0f%% of its design capacity lost; holds %.0f%%", f.value, 100-f.value)
 	}
@@ -119,6 +123,11 @@ func evaluateHardware(ctx context.Context, tx pgx.Tx, now time.Time) (opened []O
 	if err != nil {
 		return nil, 0, err
 	}
+	rising, err := loadDegradationFacts(ctx, tx, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	list = append(list, rising...)
 	type row struct {
 		ids, devices           []uuid.UUID
 		subjects, labels, text []string

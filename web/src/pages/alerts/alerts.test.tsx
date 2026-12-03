@@ -311,6 +311,30 @@ describe("alert policies", () => {
     expect(within(again).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
   });
 
+  it("adds degradation policies: a rise over a fixed window, no minutes (ADR-0065, slice 6)", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p10", (r.body as { name: string }).name) }) });
+    renderApp("/settings?tab=alert-policies");
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const dialog = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(dialog).getByLabelText(/Name/), "Disks getting worse");
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "disk_errors_rising");
+    const rise = within(dialog).getByLabelText("Rise of at least");
+    expect(rise).toHaveValue(5);
+    expect(within(dialog).queryByLabelText(/Minutes|For/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/last 7 days/)).toBeInTheDocument();
+    await user.clear(rise);
+    await user.type(rise, "1001");
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    expect(within(dialog).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "battery_falling");
+    expect(within(dialog).getByLabelText("Rise of at least")).toHaveValue(5);
+    expect(within(dialog).getByText(/last 30 days/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(1));
+    expect(server.callsTo("POST /alert-policies")[0]!.body).toMatchObject({ kind: "battery_falling", threshold: 5, minutes: 30 });
+  });
+
   it("adds a remote access policy with minutes and no threshold (ADR-0069)", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p9", (r.body as { name: string }).name) }) });

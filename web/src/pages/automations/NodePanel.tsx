@@ -16,7 +16,7 @@ import {
   type WorkflowNode,
 } from "./model";
 
-const ALERT_KINDS = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "remote_down", "agent_silent", "repair_failed"];
+const ALERT_KINDS = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "repair_failed"];
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 

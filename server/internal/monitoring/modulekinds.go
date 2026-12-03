@@ -161,7 +161,7 @@ func RegisterModuleAlerts(m ModuleAlerts) error {
 
 func validBuiltin(k string) bool {
 	return k == KindOffline || k == KindCPU || k == KindMemory || k == KindDisk || k == KindDiskHealth ||
-		k == KindRemoteDown || k == KindAgentSilent || k == KindBattery || k == KindHardwareErrors
+		k == KindRemoteDown || k == KindAgentSilent || k == KindBattery || k == KindHardwareErrors || isDegradationKind(k)
 }
 
 // ModuleKindOf returns a registered module kind.

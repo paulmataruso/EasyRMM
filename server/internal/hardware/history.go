@@ -13,7 +13,6 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
-	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
 // History and "read now" of the hardware beyond disks (ADR-0065, slices 6
@@ -162,9 +161,10 @@ func (s *Service) History(ctx context.Context, c access.Caller, deviceID uuid.UU
 func (s *Service) SetAudit(a *audit.Logger) { s.audit = a }
 
 // ReadNow asks the device's agent for a hardware reading at once: the next
-// heartbeat answer carries the request once. A person with the right to edit
-// the device may, at most once in ReadNowEvery; an earlier request that was
-// not yet carried out counts. It is recorded in the audit log.
+// heartbeat answer carries the request once. The console asks when a person
+// opens the device's Hardware tab, so anyone who may see the device may, at
+// most once in ReadNowEvery; an earlier request that was not yet carried out
+// counts. Only a request that is accepted is recorded in the audit log.
 func (s *Service) ReadNow(ctx context.Context, c access.Caller, deviceID uuid.UUID) error {
 	dev, err := devices.Lookup(ctx, s.db, c, deviceID)
 	if err != nil {
@@ -172,9 +172,6 @@ func (s *Service) ReadNow(ctx context.Context, c access.Caller, deviceID uuid.UU
 	}
 	if dev.Agent == nil {
 		return apperr.Conflict("no_agent", "This computer has no EasyRMM agent to read its hardware.")
-	}
-	if !c.Can(rbac.PermDeviceEdit, rbac.Site(dev.OrganizationID, dev.SiteID)) {
-		return apperr.Forbidden()
 	}
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO device_hardware_read_requests AS r (device_id, requested_at) VALUES ($1, now())

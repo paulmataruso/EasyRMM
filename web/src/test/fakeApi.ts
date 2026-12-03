@@ -191,6 +191,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /patching/package-gaps": ok({ items: [] }),
     // A device's Hardware tab asks for memory, batteries, hardware errors and sensors (ADR-0065); by default none.
     "GET /devices/:id/hardware-health": ok({ items: [] }),
+    // ... and asks the agent for a reading when it opens, which the server answers with no content.
+    "POST /devices/:id/hardware-health/read": noContent,
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
     // A device page lists the alerts suppressed on it.

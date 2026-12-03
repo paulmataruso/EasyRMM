@@ -2007,8 +2007,8 @@ export interface SoftwareDevice {
 // Monitoring and alerts (ADR-0019) ----------------------------------------------------------------
 
 /** What a policy watches: no check-in, processor, memory or the fullest disk at a percentage, or each disk's health
- * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors
- * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
+ * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors;
+ * battery_falling, disk_wear_rising, disk_errors_rising: wear or errors that rose over the last days (ADR-0065, slice 6). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
  * are alerts of no policy too (ADR-0078, ADR-0082). */
@@ -2020,6 +2020,9 @@ export type AlertKind =
   | "disk_health"
   | "battery"
   | "hardware_errors"
+  | "battery_falling"
+  | "disk_wear_rising"
+  | "disk_errors_rising"
   | "remote_down"
   | "agent_silent"
   | "repair_failed"

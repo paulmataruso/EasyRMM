@@ -2,15 +2,14 @@
 // modules, hardware errors, batteries, temperatures and fans, RAID arrays, power supplies and the management controller.
 // Each card says what it could not read, and why, in the same five states as the disks: a virtual machine is Unsupported,
 // never Healthy. A battery, a temperature and an error count have a history (slice 6), and the agent can be asked to read
-// now (slice 7).
-import { useMemo, useState, type ReactNode } from "react";
+// at once when the tab opens (slice 7).
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
-import { useApi, useApiMutation, useList } from "../../api/hooks";
+import { useApi, useList } from "../../api/hooks";
 import type { Device, HardwareItem, HardwarePoint, HardwareTrend } from "../../api/types";
-import { useAuth } from "../../auth/AuthContext";
 import { TimeChart } from "../../components/TimeChart";
-import { useToast } from "../../components/Toast";
-import { Badge, Button, Card, Dot, EmptyState, InlineError, KeyValueList, Mono, Spinner, TableWrap } from "../../components/ui";
+import { Badge, Card, Dot, EmptyState, InlineError, KeyValueList, Mono, Spinner, TableWrap } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
 import { deviceHardwareHealth, stateWords } from "./diskHealthText";
 import {
@@ -96,34 +95,40 @@ export function HardwareHealthCell({ device }: { device: Pick<Device, "hardwareH
   );
 }
 
-/** "Read now": asks the device's agent for a hardware reading at once. The server allows one in 5 minutes, and says so. */
-function ReadNow({ device }: { device: Pick<Device, "id" | "organizationId" | "siteId" | "agent"> }) {
-  const { canAt } = useAuth();
-  const toast = useToast();
-  const ask = useApiMutation(() => api.post(`/devices/${device.id}/hardware-health/read`), {
-    invalidate: [`/devices/${device.id}/hardware-health`],
-    onSuccess: () => toast.success("Asked. The agent reads at its next check-in, within a minute or two."),
-  });
-  if (!device.agent || !canAt("device.edit", { organizationId: device.organizationId, siteId: device.siteId })) return null;
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <Button size="sm" loading={ask.isPending} onClick={() => ask.mutate(undefined)}>
-        Read now
-      </Button>
-      {ask.isError && <InlineError error={ask.error} />}
-    </div>
-  );
+/**
+ * Opening the Hardware tab asks the agent for a reading at once (no button: data loads by itself). The server allows one
+ * in 5 minutes and answers "too soon" otherwise; that, and any other failure, is not shown: the cards keep the latest
+ * reading, which the agent refreshes every 30 minutes anyway.
+ */
+function useReadOnOpen(device: Pick<Device, "id" | "agent">) {
+  const qc = useQueryClient();
+  const deviceId = device.id;
+  const hasAgent = device.agent !== null;
+  useEffect(() => {
+    if (!hasAgent) return;
+    let live = true;
+    api
+      .post(`/devices/${deviceId}/hardware-health/read`)
+      .then(() => {
+        if (live) void qc.invalidateQueries({ queryKey: [`/devices/${deviceId}/hardware-health`] });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [deviceId, hasAgent, qc]);
 }
 
 /** The hardware health cards of a device. Shows one card saying so when the agent has reported none. */
 export function HardwareHealthCards({ device }: { device: Pick<Device, "id" | "organizationId" | "siteId" | "agent"> }) {
   const deviceId = device.id;
+  useReadOnOpen(device);
   const q = useList<HardwareItem>(`/devices/${deviceId}/hardware-health`, undefined, { refetchInterval: 60_000 });
   if (q.isPending || q.isError) return null;
   const items = q.items;
   if (items.length === 0) {
     return (
-      <Card title="Memory, batteries, errors and sensors" actions={<ReadNow device={device} />}>
+      <Card title="Memory, batteries, errors and sensors">
         <p className="text-sm text-muted">
           Not reported yet. The agent reports memory modules, batteries, hardware errors, temperatures, fans, RAID arrays and power supplies from the
           release that adds them, every 30 minutes.
@@ -135,12 +140,10 @@ export function HardwareHealthCards({ device }: { device: Pick<Device, "id" | "o
   const newest = items.reduce((at, i) => (i.receivedAt > at ? i.receivedAt : at), "");
   return (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs text-muted">
-          The agent reads memory, batteries, errors, sensors and power supplies every 30 minutes. Latest reading {formatRelative(newest)}.
-        </p>
-        <ReadNow device={device} />
-      </div>
+      <p className="text-xs text-muted">
+        The agent reads memory, batteries, errors, sensors and power supplies every 30 minutes, and again when you open this tab. Latest reading{" "}
+        {formatRelative(newest)}.
+      </p>
       <MemoryCard items={items} />
       <MemoryErrorsCard items={items} deviceId={deviceId} />
       <BatteriesCard items={items} deviceId={deviceId} />
