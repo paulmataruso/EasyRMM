@@ -1126,6 +1126,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
 	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })
 	wg.Go(func() { deps.Posture.Run(ctx) })
+	// The logs of an organization or site the main database deleted are purged
+	// from the log store a little later (ADR-0060).
+	wg.Go(func() { deps.LogSettings.RunPurges(ctx, deps.LogStore) })
 	ld := logdetect.New(deps.LogStore, deps.DB, log)
 	ld.SetNotices(deps.Notify)
 	wg.Go(func() { ld.Run(ctx) })

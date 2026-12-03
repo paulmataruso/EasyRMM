@@ -2,9 +2,10 @@ import { useState } from "react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { LogSettings, LogSettingsValues, LogSpace, LogUsage } from "../../api/types";
+import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField } from "../../components/ui";
-import { formatSize } from "../../lib/format";
+import { formatNumber, formatSize } from "../../lib/format";
 
 const RETENTION = [7, 14, 30, 60, 90, 180, 365];
 const MIB = 1 << 20;
@@ -132,8 +133,52 @@ function OrganizationsTable({ items }: { items: LogUsage[] }) {
   );
 }
 
+/**
+ * Logs of an organization the main database does not know: nothing deletes them but their retention and this button,
+ * so that a wrong or restored main database never deletes logs by itself (ADR-0060).
+ */
+function OrphanedRow({ u }: { u: LogUsage }) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const purge = useApiMutation(() => api.del<{ blocks: number; events: number }>(`/logs/orphaned/${u.organizationId}`), {
+    invalidate: ["/logs/usage", "/audit"],
+    onSuccess: (r) => {
+      toast.success(`Deleted ${formatNumber(r.events)} events.`);
+      setAsking(false);
+    },
+  });
+  return (
+    <tr>
+      <td className="font-medium">
+        {u.name}
+        <span className="block text-xs text-warn">Orphaned: the organization is gone, its logs stay until their retention ends</span>
+      </td>
+      <td colSpan={2}>Kept by retention</td>
+      <td>{formatSize(u.dayBytes)}</td>
+      <td>{formatSize(u.totalBytes)}</td>
+      <td className="text-right">
+        <Button size="sm" onClick={() => setAsking(true)} aria-label={`Delete the orphaned logs of ${u.name}`}>
+          Delete logs
+        </Button>
+        <ConfirmDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          onConfirm={() => purge.mutate()}
+          title="Delete orphaned logs?"
+          confirmLabel="Delete"
+          loading={purge.isPending}
+          error={purge.error}
+        >
+          Every event the log store holds of this organization is deleted now. It cannot be undone, and it is recorded in the audit log.
+        </ConfirmDialog>
+      </td>
+    </tr>
+  );
+}
+
 function OrganizationRows({ u, editing, onEdit }: { u: LogUsage; editing: boolean; onEdit: (on: boolean) => void }) {
   const e = u.effective;
+  if (u.orphaned) return <OrphanedRow u={u} />;
   return (
     <>
       <tr>

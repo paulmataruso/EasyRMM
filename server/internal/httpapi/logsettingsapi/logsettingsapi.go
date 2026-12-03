@@ -35,6 +35,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	handle("PUT /api/v1/settings/logs", a.platform(a.putPlatform))
 	handle("GET /api/v1/logs/usage", a.platform(a.usage))
 	handle("GET /api/v1/logs/space", a.platform(a.space))
+	handle("DELETE /api/v1/logs/orphaned/{org}", a.platform(a.purgeOrphaned))
 	handle("GET /api/v1/organizations/{org}/log-settings", a.getOrg)
 	handle("PUT /api/v1/organizations/{org}/log-settings", a.putOrg)
 	handle("DELETE /api/v1/devices/{id}/logs/purge", a.purge)
@@ -88,6 +89,24 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[logsettings.OrganizationUsage]{Items: u})
+	return nil
+}
+
+// purgeOrphaned deletes the logs of an organization the main database does not
+// have: a super administrator's own act, never done by itself.
+func (a *API) purgeOrphaned(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathUUID(r, "org")
+	if err != nil {
+		return err
+	}
+	res, err := a.svc.PurgeOrphaned(r.Context(), a.store, httpapi.Actor(r), org)
+	if errors.Is(err, logstore.ErrUnavailable) {
+		return apperr.Unavailable("logs_unavailable", "The log store is not available.")
+	}
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, res)
 	return nil
 }
 

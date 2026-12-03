@@ -98,6 +98,23 @@ func (s *Store) PurgeDevice(ctx context.Context, device uuid.UUID) (blocks, even
 	return blocks, events, nil
 }
 
+// PurgeScope deletes every block, fact and detection of an organization or a
+// site ("organization" or "site"), and returns what it deleted. The log store
+// is not asked who the scope was: a purge of logs the main database no longer
+// knows is a super administrator's, and of one it just deleted the worker's.
+func (s *Store) PurgeScope(ctx context.Context, kind string, id uuid.UUID) (blocks, events int64, err error) {
+	if !s.Ready() {
+		return 0, 0, ErrUnavailable
+	}
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT blocks_deleted, events_deleted FROM easyrmm_logs_purge_scope($1, $2)`, kind, id).Scan(&blocks, &events)
+	})
+	if err != nil {
+		return 0, 0, s.unavailable(ctx, err)
+	}
+	return blocks, events, nil
+}
+
 // OrganizationUsage is what an organization's devices stored in the last 24
 // hours and in all (compressed bytes), and the blocks held, for the console.
 type OrganizationUsage struct {

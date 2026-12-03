@@ -1177,6 +1177,8 @@ export interface LogUsage {
   totalBytes: number;
   blocks: number;
   effective: LogSettings["effective"];
+  /** The store holds logs of it but the main database does not know it (after a restore, say). */
+  orphaned?: boolean;
 }
 
 // The mail server (ADR-0053) ---------------------------------------------------------------------

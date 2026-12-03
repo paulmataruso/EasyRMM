@@ -152,4 +152,34 @@ describe("log settings", () => {
     await waitFor(() => expect(server.callsTo("PUT /organizations/o1/log-settings")).toHaveLength(1));
     expect(server.callsTo("PUT /organizations/o1/log-settings")[0]!.body).toMatchObject({ maxSizeBytes: null, sharePercent: 10 });
   });
+
+  it("lists logs of an organization that is gone and deletes them only when asked", async () => {
+    const user = userEvent.setup();
+    const platform: LogSettings = {
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
+      storeReady: true,
+    };
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /settings/logs": ok(platform),
+      "GET /logs/space": ok({ measured: false, totalBytes: 0, freeBytes: 0, floorBytes: 0, storeBytes: 0, maxBytes: 0, stopped: false, ballast: "unknown", sharePastStart: false }),
+      "GET /logs/usage": ok({
+        items: [
+          { organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective },
+          { organizationId: "o9", name: "Unknown organization (0a1b2c3d)", dayBytes: 0, totalBytes: 3 << 20, blocks: 2, effective: platform.effective, orphaned: true },
+        ],
+      }),
+      "DELETE /logs/orphaned/o9": ok({ blocks: 2, events: 40 }),
+    });
+    renderApp("/settings?tab=log-settings");
+    expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText(/Orphaned: the organization is gone/)).toBeInTheDocument();
+    // Acme keeps its settings button; the orphan has none, only the deletion.
+    expect(main().getAllByRole("button", { name: /^Settings of/ })).toHaveLength(1);
+    await user.click(main().getByRole("button", { name: /Delete the orphaned logs of/ }));
+    expect(server.callsTo("DELETE /logs/orphaned/o9")).toHaveLength(0);
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(server.callsTo("DELETE /logs/orphaned/o9")).toHaveLength(1));
+  });
 });
