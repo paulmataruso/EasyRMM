@@ -2024,6 +2024,21 @@ export interface AlertPolicyInput {
   enabled: boolean;
 }
 
+/** An alert kind someone suppressed on a device (GET /alerts/suppressions). */
+export interface AlertSuppression {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  kind: string;
+  subject: string;
+  subjectLabel?: string;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+  /** The caller may allow it again. */
+  canManage: boolean;
+}
+
 /** One policy's condition on one device. */
 export interface AlertEntry {
   id: string;
@@ -5905,4 +5920,46 @@ export interface LinuxFirewallRules {
   chains: { name: string; table: string; policy: string }[];
   appProfiles: string[];
   listedAt: string | null;
+}
+
+/** One key of the server's job-signing ring (ADR-0057). The seed is never sent. */
+export interface JobKey {
+  generation: number;
+  /** The key's public half, shortened the way agents print it. */
+  fingerprint: string;
+  reason: "initial" | "planned" | "moving" | "compromised" | "lost_replacement";
+  createdAt: string;
+  cutOverAt?: string;
+  compromisedAt?: string;
+  lostAt?: string;
+  seedDeletedAt?: string;
+  /** The server still holds the seed and can sign with it. */
+  held: boolean;
+}
+
+/** A running server of the deployment, as the ring sees it. */
+export interface JobKeyServer {
+  id: string;
+  version: string;
+  startedAt: string;
+  reloadedAt: string;
+  held: boolean;
+}
+
+/** GET /settings/job-key. */
+export interface JobKeyStatus {
+  /** The generation of the key every device is moved to first. */
+  floor: number;
+  keys: JobKey[];
+  servers: JobKeyServer[];
+  /** The planned or moving rotation under way, if any. */
+  rotation?: {
+    generation: number;
+    reason: "planned" | "moving";
+    startedAt: string;
+    mayFinishAt: string;
+    /** Enrolled devices whose report already has the new key, out of all enrolled devices. */
+    devicesReporting: number;
+    devicesTotal: number;
+  };
 }
