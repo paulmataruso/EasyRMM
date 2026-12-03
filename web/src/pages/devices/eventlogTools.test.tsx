@@ -72,6 +72,7 @@ function routes(session: ReturnType<typeof sessionView>, extra: Record<string, u
     "GET /devices/:id/metrics": ok(history()),
     "GET /eventlog/presets": ok({ items: PRESETS }),
     "GET /eventlog/saved-searches": ok({ items: [] }),
+    "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
     "POST /devices/:id/eventlog": (req: { body: unknown }): Reply => {
       const q = req.body as EventlogRequest;
       const run: EventlogRun = { jobId: "j1", runId: `r-${q.op}`, op: q.op, sensitive: q.sensitive === true, expiresAt: "2026-12-03T10:05:00Z" };
