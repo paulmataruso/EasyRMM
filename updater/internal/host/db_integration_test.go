@@ -263,3 +263,48 @@ func TestLossSinceSQL(t *testing.T) {
 		t.Errorf("nothing after: %+v, %v", loss, err)
 	}
 }
+
+func TestReadGuardsSQL(t *testing.T) {
+	ctx := context.Background()
+	db, r := migrated(t)
+	d := Docker{R: r}
+	want := func(live bool, jobKey, move, authority int64) {
+		t.Helper()
+		g, err := d.readGuards(ctx, "/d", live)
+		if err != nil || g.JobKey == nil || g.Move == nil || g.Authority == nil || *g.JobKey != jobKey || *g.Move != move || *g.Authority != authority {
+			t.Fatalf("live %v: %+v, %v; want %d|%d|%d", live, g, err, jobKey, move, authority)
+		}
+	}
+	// A database in which nothing happened is at the baselines.
+	want(false, 1, 0, 0)
+	want(true, 1, 0, 0)
+	key := func(gen int64, seed, cutOver bool) {
+		t.Helper()
+		sealed, deleted := "x", "NULL"
+		if !seed {
+			sealed, deleted = "", "now()"
+		}
+		cut := "NULL"
+		if cutOver {
+			cut = "now()"
+		}
+		sql := `INSERT INTO job_keys (generation, public_key, sealed_seed, reason, cut_over_at, seed_deleted_at)
+			VALUES ($1::bigint, decode(lpad(to_hex($1::bigint), 64, '0'), 'hex'), nullif($2::text, ''), 'planned', ` + cut + `, ` + deleted + `)`
+		if _, err := db.Exec(ctx, sql, gen, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key(1, false, true)
+	key(5, true, true)
+	key(9, true, false) // a rotation under way: made, not cut over to
+	// The backup records the newest key whose seed is held; live, the floor.
+	want(false, 9, 0, 0)
+	want(true, 5, 0, 0)
+	if _, err := db.Exec(ctx, `INSERT INTO name_moves (generation, from_console, to_console, started_via) VALUES (1796000000000, 'a.example', 'b.example', 'console')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('tls.internal_ca.generation', to_jsonb(1796000000123::bigint))`); err != nil {
+		t.Fatal(err)
+	}
+	want(true, 5, 1796000000000, 1796000000123)
+}

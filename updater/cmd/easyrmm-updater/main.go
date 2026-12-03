@@ -43,7 +43,9 @@ const usage = `usage: easyrmm-updater [--config FILE] COMMAND
   status              the running version, the last attempt, the rollback on offer
   check               what the channel offers, its newest version verified; changes nothing
   upgrade [VERSION]   upgrade to VERSION, or to the newest the channel offers
-  rollback [--yes]    roll the last confirmed upgrade back (within 24 hours)
+  rollback [--yes]    roll the last confirmed upgrade back (within 24 hours); refused when agents moved
+                      to a signing key, name or certificate authority made after the backup,
+                      unless --strand-agents
   requests            carry out what the console asked for (an upgrade, a rollback, a look at the channel, replacing the patching engine's credentials)
   version             the updater's version
 
@@ -131,6 +133,7 @@ type command struct {
 	automatic bool            // upgrade --automatic
 	yes       bool            // rollback --yes
 	repaired  bool            // upgrade and rollback --deployment-repaired
+	strand    bool            // rollback --strand-agents
 }
 
 const repairedUsage = "the deployment was repaired by hand after an attempt whose rollback failed: act again"
@@ -148,6 +151,7 @@ func parseCommand(name string, args []string, stderr io.Writer) (*command, error
 		maxArgs = 1
 	case "rollback":
 		fs.BoolVar(&c.yes, "yes", false, "roll back without asking")
+		fs.BoolVar(&c.strand, "strand-agents", false, "roll back although agents moved to a key, name or authority made after the backup would be stranded")
 		fs.BoolVar(&c.repaired, "deployment-repaired", false, repairedUsage)
 	default:
 		return nil, fmt.Errorf("unknown command %q", name)
@@ -257,6 +261,16 @@ func rollback(ctx context.Context, u *host.Updater, c *command, e env, log *slog
 		fmt.Fprintf(e.stdout, "everything written since the upgrade (the database cannot say what: %v)\n", plan.LossErr)
 	}
 	fmt.Fprintln(e.stdout, "EasyRMM's agents that updated move back to the restored server's build (in Manual mode, once approved).")
+	if len(plan.Refusals) > 0 {
+		fmt.Fprintln(e.stdout, "\nThis rollback would strand agents:")
+		for _, r := range plan.Refusals {
+			fmt.Fprintln(e.stdout, "  - "+r)
+		}
+		if !c.strand {
+			fmt.Fprintln(e.stderr, "Nothing was changed. --strand-agents rolls back anyway; every agent named above then has to be given the old key or enrolled again by hand.")
+			return 1
+		}
+	}
 	if !c.yes {
 		if !e.isTerminal {
 			fmt.Fprintln(e.stderr, "add --yes to roll back without a terminal to confirm on")
@@ -271,7 +285,7 @@ func rollback(ctx context.Context, u *host.Updater, c *command, e env, log *slog
 	}
 	ctx, stop := stopSignals(ctx, log)
 	defer stop()
-	if err := u.Rollback(ctx, by(), c.repaired); err != nil {
+	if err := u.Rollback(ctx, by(), c.repaired, c.strand); err != nil {
 		log.Error("rollback", "error", err)
 		return 1
 	}

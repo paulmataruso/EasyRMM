@@ -45,6 +45,7 @@ export function DeploymentTab() {
   const waiting = s.request?.state === "waiting" && s.request.action !== "check";
   const busy = running || s.held || waiting;
   const canAsk = s.installed && s.requestsEnabled && !busy;
+  const blocked = s.rollback?.blocked ?? [];
   const releases = s.releases;
 
   function close() {
@@ -147,7 +148,20 @@ export function DeploymentTab() {
               ]}
             />
             <p className="mt-3 text-xs text-muted">A rollback restores the backup made before the upgrade. Everything recorded since is lost.</p>
-            <Button className="mt-3" variant="danger" disabled={!canAsk} onClick={() => setDialog({ kind: "rollback" })}>
+            {blocked.length > 0 && (
+              <Alert tone="warn" title="Rolling back would strand agents" className="mt-3">
+                <ul className="list-disc pl-4">
+                  {blocked.map((why) => (
+                    <li key={why}>{why}</li>
+                  ))}
+                </ul>
+                <p className="mt-2">
+                  Agents that moved after the backup would stop working with the restored server and need a command run on each. Roll back on the host with{" "}
+                  <Mono>easyrmm-updater rollback --strand-agents</Mono> only if you accept that.
+                </p>
+              </Alert>
+            )}
+            <Button className="mt-3" variant="danger" disabled={!canAsk || blocked.length > 0} onClick={() => setDialog({ kind: "rollback" })}>
               Roll back…
             </Button>
           </Card>

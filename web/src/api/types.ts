@@ -5685,7 +5685,13 @@ export interface UpdaterStatus {
   previous?: string;
   channel?: string;
   attempt?: UpdaterAttempt;
-  rollback?: { to: string; since: string; until: string };
+  rollback?: {
+    to: string;
+    since: string;
+    until: string;
+    /** Why a rollback would strand agents (a signing key, name or certificate authority made after the backup). Empty when it would not. */
+    blocked?: string[];
+  };
   needsRoom?: { version: string; short: number; path: string };
   cutShort?: { version: string; times: number; last: string };
   updated?: string;

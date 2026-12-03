@@ -58,6 +58,7 @@ func (a *auditor) Record(_ context.Context, e audit.Event) error {
 
 type fixture struct {
 	status, requests string
+	api              *API
 	handler          http.Handler
 	admin, tech      string
 	audit            *auditor
@@ -81,7 +82,8 @@ func newFixture(t *testing.T, withRequests bool) *fixture {
 	}
 	mux := http.NewServeMux()
 	f.res = res
-	New(f.status, f.requests, "v1.2.3", f.audit, s).Register(mux)
+	f.api = New(f.status, f.requests, "v1.2.3", f.audit, s)
+	f.api.Register(mux)
 	f.handler = s.Load(mux)
 	f.admin, f.tech = adminID.String(), techID.String()
 	return f
@@ -364,5 +366,81 @@ func TestPermissions(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(f.requests); len(entries) != 0 {
 		t.Error("a forbidden request wrote a file")
+	}
+}
+
+func i64(v int64) *int64 { return &v }
+
+func TestGuardsBlockWhatStrandsAgents(t *testing.T) {
+	backup := Guards{JobKey: i64(5), Move: i64(0), Authority: i64(0)}
+	for name, c := range map[string]struct {
+		backup, live Guards
+		want         int
+	}{
+		"nothing changed":        {backup, Guards{JobKey: i64(5), Move: i64(0), Authority: i64(0)}, 0},
+		"a floor below":          {backup, Guards{JobKey: i64(4), Move: i64(0), Authority: i64(0)}, 0},
+		"a newer job key":        {backup, Guards{JobKey: i64(6), Move: i64(0), Authority: i64(0)}, 1},
+		"a name move":            {backup, Guards{JobKey: i64(5), Move: i64(9), Authority: i64(0)}, 1},
+		"a new authority":        {backup, Guards{JobKey: i64(5), Move: i64(0), Authority: i64(7)}, 1},
+		"all three":              {backup, Guards{JobKey: i64(6), Move: i64(9), Authority: i64(7)}, 3},
+		"no record, baseline":    {Guards{}, Guards{JobKey: i64(1), Move: i64(0), Authority: i64(0)}, 0},
+		"no record, a rotation":  {Guards{}, Guards{JobKey: i64(2), Move: i64(0), Authority: i64(0)}, 1},
+		"live cannot be read":    {backup, Guards{JobKey: i64(5), Move: i64(0)}, 1},
+		"unknown and a new name": {Guards{JobKey: i64(1)}, Guards{JobKey: i64(1), Move: i64(3), Authority: i64(0)}, 1},
+	} {
+		if got := c.backup.Blocked(c.live); len(got) != c.want {
+			t.Errorf("%s: %d reasons %v, want %d", name, len(got), got, c.want)
+		}
+	}
+}
+
+// A rollback across a key, name or authority change is refused at once, as the
+// host refuses it without --strand-agents, and the page shows why.
+func TestRollbackIsRefusedWhenAgentsMovedSinceTheBackup(t *testing.T) {
+	status := strings.Replace(idleStatus, `"until":"2099-01-01T00:00:00Z"`,
+		`"until":"2099-01-01T00:00:00Z","guards":{"jobKeyGeneration":5,"moveGeneration":0,"authorityGeneration":0}`, 1)
+	for name, c := range map[string]struct {
+		live    Guards
+		liveErr error
+		code    string
+	}{
+		"nothing moved":   {Guards{JobKey: i64(5), Move: i64(0), Authority: i64(0)}, nil, ""},
+		"a newer key":     {Guards{JobKey: i64(6), Move: i64(0), Authority: i64(0)}, nil, "updater_rollback_strands_agents"},
+		"a name move":     {Guards{JobKey: i64(5), Move: i64(8), Authority: i64(0)}, nil, "updater_rollback_strands_agents"},
+		"an authority":    {Guards{JobKey: i64(5), Move: i64(0), Authority: i64(8)}, nil, "updater_rollback_strands_agents"},
+		"unreadable live": {Guards{}, errors.New("db down"), "updater_rollback_strands_agents"},
+	} {
+		f := newFixture(t, true)
+		f.install(t, status, releaseList)
+		live, liveErr := c.live, c.liveErr
+		f.api.WithGuards(func(context.Context) (Guards, error) { return live, liveErr })
+		w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"rollback"}`)
+		if c.code == "" {
+			if w.Code != 202 {
+				t.Errorf("%s: %d %s", name, w.Code, w.Body)
+			}
+		} else {
+			if w.Code != 409 || !strings.Contains(w.Body.String(), c.code) || !strings.Contains(w.Body.String(), "--strand-agents") {
+				t.Errorf("%s: %d %s", name, w.Code, w.Body)
+			}
+			if entries, _ := os.ReadDir(f.requests); len(entries) != 0 {
+				t.Errorf("%s: a refused rollback wrote a request", name)
+			}
+		}
+		s := f.do("GET", "/api/v1/updater/status", f.admin, "")
+		var got Response
+		if err := json.Unmarshal(s.Body.Bytes(), &got); err != nil || got.Rollback == nil || (len(got.Rollback.Blocked) > 0) != (c.code != "") {
+			t.Errorf("%s: the page shows %+v (%v)", name, got.Rollback, err)
+		}
+	}
+	// A backup from before the guards records nothing: unknown, and a changed
+	// ring blocks.
+	f := newFixture(t, true)
+	f.install(t, idleStatus, releaseList)
+	f.api.WithGuards(func(context.Context) (Guards, error) {
+		return Guards{JobKey: i64(3), Move: i64(0), Authority: i64(0)}, nil
+	})
+	if w := f.do("POST", "/api/v1/updater/request", f.admin, `{"action":"rollback"}`); w.Code != 409 {
+		t.Errorf("no record: %d %s", w.Code, w.Body)
 	}
 }

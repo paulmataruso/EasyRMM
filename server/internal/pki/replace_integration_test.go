@@ -76,9 +76,22 @@ func TestReplaceTheAuthorityBeginSwitchFinish(t *testing.T) {
 		t.Error("the new authority has the old server key")
 	}
 
+	var gen int64
+	readGen := func() int64 {
+		t.Helper()
+		_ = inst.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) { gen, err = Generation(ctx, tx); return })
+		return gen
+	}
+	if readGen() != 0 {
+		t.Fatalf("a generation before any switch: %d", gen)
+	}
 	var sw Info
 	if err := in(func(tx pgx.Tx) (err error) { sw, err = Switch(ctx, tx, sealer, now); return }); err != nil {
 		t.Fatal(err)
+	}
+	// The switch is counted, by the clock and never backwards.
+	if g := readGen(); g != now.UnixMilli() {
+		t.Fatalf("generation after the switch: %d, want %d", g, now.UnixMilli())
 	}
 	if sw.Phase != PhaseSwitched || sw.Served != begun.Pending || sw.Retired != FingerprintHex(old.DER()) {
 		t.Fatalf("switch: %+v", sw)

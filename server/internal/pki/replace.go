@@ -28,10 +28,15 @@ import (
 // state does not allow, which makes a retry harmless.
 
 const (
-	pendingSetting = setting + ".pending"
-	retiredSetting = setting + ".retired"
-	pendingAAD     = aad + ".pending"
-	retiredAAD     = aad + ".retired"
+	// generationSetting counts the switches to a new authority (ADR-0052's
+	// rollback guards): the milliseconds of the switch, or one above the last
+	// value when that is later, so that it never goes down, even across a
+	// restore. The updater reads it with the backup and before a rollback.
+	generationSetting = setting + ".generation"
+	pendingSetting    = setting + ".pending"
+	retiredSetting    = setting + ".retired"
+	pendingAAD        = aad + ".pending"
+	retiredAAD        = aad + ".retired"
 )
 
 // Phase is where a replacement stands.
@@ -254,6 +259,9 @@ func Switch(ctx context.Context, tx pgx.Tx, sealer *secrets.Sealer, now time.Tim
 	if _, err := tx.Exec(ctx, `DELETE FROM settings WHERE key = $1`, certSetting); err != nil {
 		return Info{}, err
 	}
+	if err := bumpGeneration(ctx, tx, now); err != nil {
+		return Info{}, err
+	}
 	return Info{Phase: PhaseSwitched, Served: FingerprintHex(p.CACert), Retired: in.Served, BeganAt: in.BeganAt}, nil
 }
 
@@ -323,5 +331,27 @@ func Finish(ctx context.Context, tx pgx.Tx, sealer *secrets.Sealer) (Info, error
 // servers (or a retry) never interleave them.
 func lockReplacement(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, pendingSetting)
+	return err
+}
+
+// Generation is the generation of the last switch to a new authority, 0 when
+// there was none.
+func Generation(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) (int64, error) {
+	var g int64
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT (value #>> '{}')::bigint FROM settings WHERE key = $1), 0)`, generationSetting).Scan(&g)
+	return g, err
+}
+
+// bumpGeneration records a switch: the larger of now in milliseconds and the
+// last generation plus one.
+func bumpGeneration(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	last, err := Generation(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1, to_jsonb($2::bigint))
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, generationSetting, max(now.UnixMilli(), last+1))
 	return err
 }

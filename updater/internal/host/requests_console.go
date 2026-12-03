@@ -193,7 +193,7 @@ func (u *Updater) handleConsoleRequest(ctx context.Context, data []byte, consume
 		v, _ := release.ParseVersion(c.Version)
 		runErr = u.Upgrade(ctx, Request{Version: v, By: "the console, for " + c.By})
 	default:
-		runErr = u.Rollback(ctx, "the console, for "+c.By, false)
+		runErr = u.Rollback(ctx, "the console, for "+c.By, false, false)
 	}
 	st, err = loadState(u.StateDir)
 	if err == nil && attemptID(st) != before {

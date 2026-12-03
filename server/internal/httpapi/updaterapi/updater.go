@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,6 +49,9 @@ type API struct {
 	audit       Auditor
 	stepUp      StepUp
 	now         func() time.Time
+	// live reads the values the rollback guards compare (ADR-0052); nil
+	// when the server cannot.
+	live func(context.Context) (Guards, error)
 }
 
 // StepUp is the session's step-up check (ADR-0055); Sessions implements it.
@@ -57,6 +61,14 @@ type StepUp interface{ StepUp(*http.Request) error }
 // An upgrade or a rollback needs the step-up.
 func New(statusDir, requestsDir, version string, a Auditor, s StepUp) *API {
 	return &API{statusDir: statusDir, requestsDir: requestsDir, version: version, audit: a, stepUp: s, now: time.Now}
+}
+
+// WithGuards gives the API the live values of the rollback guards, so that
+// the page hides Roll back, with the reason, and a request is refused at once
+// when the rollback would strand agents (ADR-0052, "Rollback guards").
+func (a *API) WithGuards(live func(context.Context) (Guards, error)) *API {
+	a.live = live
+	return a
 }
 
 // Register mounts the routes.
@@ -88,11 +100,57 @@ type Attempt struct {
 	Ended   *time.Time `json:"ended,omitempty"`
 }
 
-// Rollback mirrors the rollback a confirmed upgrade offers.
+// Rollback mirrors the rollback a confirmed upgrade offers. Guards is what the
+// backup recorded; Blocked, set by this server, says why a rollback would
+// strand agents.
 type Rollback struct {
-	To    string    `json:"to"`
-	Since time.Time `json:"since"`
-	Until time.Time `json:"until"`
+	To      string    `json:"to"`
+	Since   time.Time `json:"since"`
+	Until   time.Time `json:"until"`
+	Guards  *Guards   `json:"guards,omitempty"`
+	Blocked []string  `json:"blocked,omitempty"`
+}
+
+// Guards mirrors the values the updater's rollback guards compare: the job
+// key's generation, the name move's and the certificate authority's. A nil
+// value is unknown.
+type Guards struct {
+	JobKey    *int64 `json:"jobKeyGeneration"`
+	Move      *int64 `json:"moveGeneration"`
+	Authority *int64 `json:"authorityGeneration"`
+}
+
+// The baselines: the values of a database in which nothing of the kind has
+// happened.
+const (
+	baseJobKey    = 1
+	baseMove      = 0
+	baseAuthority = 0
+)
+
+// Blocked lists the reasons a rollback to a backup that recorded b would
+// strand agents, given the live values: each value above the backup's, and a
+// value the backup could not record above its baseline. The updater decides
+// the same way (updater/internal/host/guards.go) and has the last word.
+func (b Guards) Blocked(live Guards) []string {
+	var out []string
+	check := func(name, what string, backup, now *int64, base int64) {
+		switch {
+		case now == nil:
+			out = append(out, "EasyRMM cannot tell "+what+", so it cannot tell whether restoring would strand agents.")
+		case backup == nil && *now > base:
+			out = append(out, "The backup does not say "+what+", and "+name+" has changed since the install began, so restoring it could strand agents.")
+		case backup != nil && *now > *backup:
+			out = append(out, name)
+		}
+	}
+	check("Agents moved to a signing key made after this backup; restoring it would leave them unable to accept anything from the server.",
+		"which signing key agents use", b.JobKey, live.JobKey, baseJobKey)
+	check("Agents moved to a new address after this backup; restoring it would leave them unable to reach the server.",
+		"which address agents use", b.Move, live.Move, baseMove)
+	check("Agents were moved to a new certificate authority after this backup; restoring it would leave them unable to trust the server.",
+		"which certificate authority agents use", b.Authority, live.Authority, baseAuthority)
+	return out
 }
 
 // NeedsRoom mirrors a version that ran out of room.
@@ -191,7 +249,8 @@ func (a *API) readJSON(name string, v any) bool {
 	return err == nil && json.Unmarshal(data, v) == nil
 }
 
-func (a *API) status(w http.ResponseWriter, _ *http.Request) error {
+func (a *API) status(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
 	out := Response{Version: a.version, RequestsEnabled: a.requestsAvailable()}
 	var rep RequestReport
 	if a.readJSON(requestFile, &rep) {
@@ -227,11 +286,32 @@ func (a *API) status(w http.ResponseWriter, _ *http.Request) error {
 	out.Installed = true
 	out.Running, out.Previous, out.Channel = s.Running, s.Previous, s.Channel
 	out.Attempt, out.Rollback, out.NeedsRoom, out.CutShort = s.Attempt, s.Rollback, s.NeedsRoom, s.CutShort
+	if s.Rollback != nil {
+		s.Rollback.Blocked = a.rollbackBlocked(ctx, s.Rollback)
+	}
 	if !s.Updated.IsZero() {
 		out.Updated = &s.Updated
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// rollbackBlocked is why a rollback to the backup rp describes would strand
+// agents, empty when it would not. A backup from before the guards, whose
+// status has no record, has every value unknown.
+func (a *API) rollbackBlocked(ctx context.Context, rp *Rollback) []string {
+	if a.live == nil {
+		return nil
+	}
+	var b Guards
+	if rp.Guards != nil {
+		b = *rp.Guards
+	}
+	live, err := a.live(ctx)
+	if err != nil {
+		return []string{"EasyRMM cannot read what agents have moved to, so it cannot tell whether restoring would strand them."}
+	}
+	return b.Blocked(live)
 }
 
 func (a *API) requestsAvailable() bool {
@@ -288,7 +368,7 @@ func (a *API) request(w http.ResponseWriter, r *http.Request) error {
 		if err := a.stepUp.StepUp(r); err != nil {
 			return err
 		}
-		if err := a.admit(body); err != nil {
+		if err := a.admit(r.Context(), body); err != nil {
 			return err
 		}
 	}
@@ -317,7 +397,7 @@ func conflict(code, msg string) error {
 // admit refuses an upgrade or a rollback the page would not have offered. The
 // updater checks everything again; this keeps a refused request from waiting
 // in a directory and says why at once.
-func (a *API) admit(body requestBody) error {
+func (a *API) admit(ctx context.Context, body requestBody) error {
 	if _, err := os.Lstat(filepath.Join(a.statusDir, holdFile)); err == nil {
 		return conflict("updater_held", "EasyRMM is being upgraded. Wait for it to finish.")
 	}
@@ -335,6 +415,10 @@ func (a *API) admit(body requestBody) error {
 	if body.Action == "rollback" {
 		if st.Rollback == nil || !a.now().Before(st.Rollback.Until) {
 			return conflict("updater_no_rollback", "There is no upgrade to roll back, or its 24 hours are over.")
+		}
+		// The host can override this with --strand-agents; the console never.
+		if why := a.rollbackBlocked(ctx, st.Rollback); len(why) > 0 {
+			return conflict("updater_rollback_strands_agents", strings.Join(why, " ")+" Roll back on the host with --strand-agents only if you accept that.")
 		}
 		return nil
 	}

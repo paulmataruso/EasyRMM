@@ -127,6 +127,8 @@ type RollbackPoint struct {
 	Backup     string    `json:"backup"`
 	Since      time.Time `json:"since"`
 	Until      time.Time `json:"until"`
+	// Guards is what the backup recorded for the rollback guards.
+	Guards *Guards `json:"guards,omitempty"`
 }
 
 // Attempt is one upgrade or rollback.

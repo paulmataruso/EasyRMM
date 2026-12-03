@@ -103,6 +103,10 @@ type RollbackStatus struct {
 	To    string    `json:"to"`
 	Since time.Time `json:"since"`
 	Until time.Time `json:"until"`
+	// Guards is what the backup recorded; the console compares it with the
+	// live values and hides Roll back, with the reason, when a rollback would
+	// strand agents.
+	Guards *Guards `json:"guards,omitempty"`
 }
 
 // read reads status.json.

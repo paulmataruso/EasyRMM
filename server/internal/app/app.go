@@ -911,7 +911,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
-	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit, d.Sessions).Register(mux)
+	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit, d.Sessions).WithGuards(rollbackGuards(d)).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
@@ -1311,5 +1311,27 @@ func channelKey(db *database.DB, ring *jobkeys.Ring) func(context.Context, uuid.
 			return nil
 		})
 		return k, err
+	}
+}
+
+// rollbackGuards reads the live values of ADR-0052's rollback guards: the job
+// key's floor, the newest name move's generation and the last switch to a new
+// certificate authority's.
+func rollbackGuards(d *Deps) func(context.Context) (updaterapi.Guards, error) {
+	return func(ctx context.Context) (updaterapi.Guards, error) {
+		var g updaterapi.Guards
+		floor := d.JobKeys.Floor().Generation
+		g.JobKey = &floor
+		err := d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			var move int64
+			if err := tx.QueryRow(ctx, `SELECT coalesce(max(generation), 0) FROM name_moves`).Scan(&move); err != nil {
+				return err
+			}
+			g.Move = &move
+			authority, err := pki.Generation(ctx, tx)
+			g.Authority = &authority
+			return err
+		})
+		return g, err
 	}
 }

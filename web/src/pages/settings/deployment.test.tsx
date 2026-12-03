@@ -103,6 +103,17 @@ describe("updates", () => {
     expect(server.callsTo("POST /updater/request")[0]?.body).toEqual({ action: "rollback" });
   });
 
+  it("hides Roll back, with the reason, when agents moved since the backup", async () => {
+    const blocked = { ...IDLE, rollback: { ...IDLE.rollback!, blocked: ["Agents moved to a signing key made after this backup."] } };
+    installFakeApi(routes(blocked));
+    renderApp("/settings?tab=deployment");
+    await screen.findByRole("heading", { name: "Updates", level: 1 });
+    expect(await main().findByText("Rolling back would strand agents")).toBeInTheDocument();
+    expect(main().getByText(/signing key made after this backup/)).toBeInTheDocument();
+    expect(main().getByText(/rollback --strand-agents/)).toBeInTheDocument();
+    expect(main().getByRole("button", { name: "Roll back…" })).toBeDisabled();
+  });
+
   it("shows why the server refused", async () => {
     const user = userEvent.setup();
     installFakeApi(routes(IDLE, { "POST /updater/request": fail(409, "updater_busy", "An upgrade or a rollback is under way. Wait for its result.") }));

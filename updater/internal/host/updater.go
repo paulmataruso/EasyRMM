@@ -300,7 +300,7 @@ func (u *Updater) writeStatus(st *State, d *deployment) error {
 	}
 	s := Status{Running: st.Running, Previous: st.Previous, Channel: string(u.Config.Channel), Attempt: st.Attempt, NeedsRoom: st.NeedsRoom, CutShort: st.CutShort, Updated: u.now()}
 	if rp := st.Rollback; rp != nil && u.now().Before(rp.Until) {
-		s.Rollback = &RollbackStatus{To: rp.To, Since: rp.Since, Until: rp.Until}
+		s.Rollback = &RollbackStatus{To: rp.To, Since: rp.Since, Until: rp.Until, Guards: rp.Guards}
 	}
 	return statusDirOf(d.dataRoot).Write(s)
 }
@@ -775,6 +775,10 @@ func (up *upgrade) steps(ctx context.Context) error {
 	if err := u.step(st, d, StepStop); err != nil {
 		return err
 	}
+	// The rollback guards' values, read while PostgreSQL still answers: a
+	// change made after this read is in the backup but not in its record,
+	// which only makes a later rollback refuse more, never less (guards.go).
+	guards := u.guardsRecord(ctx, d.dir)
 	up.stopped = true
 	if err := u.Docker.Stop(ctx, d.dir); err != nil {
 		return err
@@ -783,7 +787,7 @@ func (up *upgrade) steps(ctx context.Context) error {
 	if err := u.step(st, d, StepBackup); err != nil {
 		return err
 	}
-	meta := BackupMeta{Version: up.running.String(), Deployment: d.dir, DataRoot: d.dataRoot, Taken: u.now()}
+	meta := BackupMeta{Version: up.running.String(), Deployment: d.dir, DataRoot: d.dataRoot, Taken: u.now(), Guards: guards}
 	dir := backupDirFor(u.Config.BackupDir, meta)
 	b, err := takeBackup(ctx, dir, meta, u.Config.Path, up.dataSize+up.treeSize, func() error {
 		was := st.Attempt.Backup
@@ -842,7 +846,7 @@ func (up *upgrade) steps(ctx context.Context) error {
 	st.Previous, st.Running = up.running.String(), up.target.String()
 	st.Rollback = &RollbackPoint{
 		From: up.target.String(), To: up.running.String(), Deployment: d.dir,
-		Backup: b.Dir, Since: b.Meta.Taken, Until: u.now().Add(RollbackWindow),
+		Backup: b.Dir, Since: b.Meta.Taken, Until: u.now().Add(RollbackWindow), Guards: b.Meta.Guards,
 	}
 	st.Failed = removeString(st.Failed, up.target.String())
 	st.NeedsRoom, st.CutShort = nil, nil

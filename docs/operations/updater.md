@@ -76,7 +76,7 @@ Run as root:
 | `easyrmm-updater check` | What the channel offers, and its newest version verified. Changes nothing |
 | `easyrmm-updater upgrade` | Upgrades to the newest version of the channel |
 | `easyrmm-updater upgrade v1.2.4` | Upgrades to that version. Never to a lower one |
-| `easyrmm-updater rollback` | Rolls the last confirmed upgrade back, within 24 hours, after you confirm what it loses (`--yes` confirms without a terminal) |
+| `easyrmm-updater rollback` | Rolls the last confirmed upgrade back, within 24 hours, after you confirm what it loses (`--yes` confirms without a terminal). Refused when agents moved to a key, name or certificate authority made after the backup, unless `--strand-agents` |
 | `easyrmm-updater requests` | Carries out what the console asked for ([below](#requests-from-the-console)). `easyrmm-updater-requests.path` runs it; you need not |
 | `easyrmm-updater version` | The updater's version |
 | `easyrmm-updater upgrade --deployment-repaired`, `rollback --deployment-repaired` | After an attempt whose rollback failed, once you have repaired the deployment by hand ([below](#when-a-rollback-fails)): the updater acts again |
@@ -343,6 +343,21 @@ agent updates were held for those 24 hours (unless someone updated one by
 hand). EasyRMM's agents move to the restored server's build as to any
 build. The updater keeps its own, newer, version.
 
+**Agents that moved since the backup.** A rollback is refused when it would
+leave agents that moved after the backup unable to work with the restored
+server: a signing key made and cut over to since (Settings, Job key), a move
+to a new name, or a switch to a new certificate authority. The backup records
+the three counters when it is taken, and `rollback` reads them again, with the
+server held, before it stops anything; it says which one changed and changes
+nothing. The Updates page does the same: Roll back is greyed out with the
+reason. A backup taken by an updater from before these guards records nothing,
+so the rollback is refused whenever any of the three has changed since the
+install began. `easyrmm-updater rollback --strand-agents`, on the host only
+(the console never does it), rolls back anyway: it lists what it strands, asks
+you to type `yes`, and writes the list into the rollback's audit record.
+Afterwards each stranded agent needs the old key (its device page, Signing
+key) or the old address or authority by hand, or to be enrolled again.
+
 Audit collectors may receive records again, with the same IDs and contents:
 forwarding resumes from the backup's position. Records of the discarded
 version keep IDs that no later record reuses.
@@ -517,9 +532,9 @@ healthy. Only one attempt runs at a time: a request that finds one running waits
 file stays in the requests directory, and it starts when the updater is free (also
 after the host restarts). The console asks for at most one upgrade an hour. The page
 follows the step and the result; `request.json` says when a request was refused and
-why. A rollback asked for here does not yet refuse when agents moved to a key or name
-made after the backup (the guards of ADR-0052 are not built); it loses what was
-recorded since.
+why. A rollback asked for here is refused, with the reason, when agents moved to a key,
+name or certificate authority made after the backup (see "Rolling back after an
+upgrade"); otherwise it loses what was recorded since.
 
 A replacement takes the updater's lock and refuses while an upgrade attempt is
 unfinished. It keeps a copy of `.env` in `/var/lib/easyrmm-updater/engine-credentials/`
@@ -539,7 +554,7 @@ the server and the engine's worker mount read-only at `/run/easyrmm-updater`:
 
 | File | What |
 |---|---|
-| `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
+| `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`, and `guards`, the three counters the backup recorded), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
 | `releases.json` | What the channel offers, for the Updates page: `checked`, `channel`, `running`, `releases` (the newest six: `version`, `kind`, `relation` to the running version, `verified` and `problem`, `commit`, `notes`, `failed`, `stop`) and `error`, when the channel could not be read. Written by the hourly run, a `check` request and an upgrade |
 | `request.json` | What became of the console's last request: `id`, `action`, `version`, `by`, `state` (`waiting`, `refused`, `done`), `reason`, `at` |
 | `engine-credentials.json` | The last replacement of the patching engine's credentials: `id`, `op`, `by`, `statements`, `keyRing`, `step`, `result` (`running`, `replaced`, `failed`, `rolled-back` or `finished`), `reason`, `started`, `ended`, and `kept` (the old credentials are still on the host). No secret and no path |

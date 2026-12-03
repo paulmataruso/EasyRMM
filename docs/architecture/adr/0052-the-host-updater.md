@@ -11,9 +11,9 @@
   backup, the upgrade, the rollback and the status, as amended below
   (2026-11-21, with the implementation). Requests from the
   console (feature 4b) are built, amended 2026-12-03 ("Requests from the
-  console, as built"). Not built: the rollback guards ("Rollback guards", due
-  before ADR-0057's slice 2 or ADR-0061's slice 4, whichever comes
-  first), and the test on `main` that upgrades from the
+  console, as built"). The rollback guards ("Rollback guards") are built
+  (2026-12-03, "Rollback guards, as built"). Not built: the test on `main`
+  that upgrades from the
   previous edge build with the updater ([Testing](#testing)); until it
   is, that test verifies each published build as the updater does before
   `edge` moves.
@@ -785,12 +785,37 @@ none.*
   page would not offer: a version that is not listed, not verified or not
   newer, a rollback outside its 24 hours, a held server, an attempt under
   way or a request waiting. The updater checks everything again.
-* **Not built, and a risk.** The rollback guards (above) are still not
-  built, so a rollback asked for from the console, like one on the host
-  without `--strand-agents`, does not refuse when agents moved to a key or
-  name made after the backup. The rollback dialog says that everything
-  recorded since is lost. The guards remain due before ADR-0057's slice 2
-  or ADR-0061's slice 4 relies on them.
+* **The rollback guards** are built, see "Rollback guards, as built" below.
+
+### Rollback guards, as built (amended 2026-12-03)
+Built as the section above says, with these differences, decided in review:
+
+* **A third value, the certificate authority.** ADR-0057's replacement of the
+  authority moves agents too: after its finish they trust only the new one, so
+  restoring a backup from before the switch strands them. The server keeps
+  `authorityGeneration`, the settings row `tls.internal_ca.generation`, set by
+  the switch like the move generation (the larger of the time in milliseconds
+  and the last value plus one); 0 without a switch, which is its baseline. It
+  is guarded like the other two.
+* **Where the backup reads.** The backup's record is read at step 3 while
+  PostgreSQL still answers, just before the services stop, not after the others
+  have stopped. A change made in between is in the backup but not in its
+  record, which can only make a later rollback refuse more.
+* **The live read.** Before anything is stopped, `rollback` writes `hold`
+  and reads the three values in one `psql` call with `lock_timeout` 10 s; a
+  refusal removes `hold` and changes nothing. The wait for other servers'
+  `server_instances` (step 2) and the advisory locks (step 3) are not built:
+  a server changing the ring after the read and before the stop is the same
+  small window the hold leaves, and a rollback with several hosts needs the
+  operator to stop the others (as above).
+* **The console.** `GET /updater/status` carries the backup's record in
+  `rollback.guards` and, from the server's own live values, `rollback.blocked`
+  (the reasons). The page greys out Roll back and says why; a request is
+  refused at once with `409 updater_rollback_strands_agents`. The updater
+  decides again and has the last word.
+* **`--strand-agents`** is on the host's `rollback` only. It lists the
+  refusals, asks for the confirmation, and writes them into the rollback's
+  audit record's reason.
 
 ## Testing
 * **Verification** against real published artifacts: the latest release
