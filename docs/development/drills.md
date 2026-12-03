@@ -113,6 +113,19 @@ It checks that:
   again, runs a job signed with it;
 * the newest key cannot be forgotten, the older keys can, and the agent
   still runs a job;
+* the patching engine's credentials are replaced through the console and
+  the host updater (the drill runs the updater's `requests` command, which
+  the path unit runs on a host): a replacement without a step-up is refused,
+  the statements key in `.env` and the engine's key ring change and the
+  stack is healthy again, a roll back puts the old ones back, a second
+  replacement is finished and the old copies are gone;
+* the certificate authority is replaced end to end with a stand-in for an
+  EasyPatch agent's settings in the device container: the new authority is
+  learned beside the old, the switch restarts the server, the stand-in's
+  authority follows the new one by itself and the console counts it, and
+  after the finish the agent has taken the old authority out of its trust
+  and still runs a job;
+* a device whose agent update failed is *Cannot follow* on the page;
 * the audit chain verifies and holds a record of each change.
 
 ### Runs

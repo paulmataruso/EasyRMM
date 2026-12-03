@@ -77,6 +77,7 @@ Run as root:
 | `easyrmm-updater upgrade` | Upgrades to the newest version of the channel |
 | `easyrmm-updater upgrade v1.2.4` | Upgrades to that version. Never to a lower one |
 | `easyrmm-updater rollback` | Rolls the last confirmed upgrade back, within 24 hours, after you confirm what it loses (`--yes` confirms without a terminal) |
+| `easyrmm-updater requests` | Carries out what the console asked for ([below](#requests-from-the-console)). `easyrmm-updater-requests.path` runs it; you need not |
 | `easyrmm-updater version` | The updater's version |
 | `easyrmm-updater upgrade --deployment-repaired`, `rollback --deployment-repaired` | After an attempt whose rollback failed, once you have repaired the deployment by hand ([below](#when-a-rollback-fails)): the updater acts again |
 
@@ -490,6 +491,36 @@ URLs, the TLS and IP settings) must hold no backslash, `$` or quote inside
 their value; the updater's must be plain (letters, digits and `._/:@,+-`)
 and set once.
 
+## Requests from the console
+
+The console asks the updater for what only root on the host can do. Today that is
+one thing: replacing the patching engine's statements key and key ring after a leak
+([the job key incident guide](job-key-incident.md#the-patching-engines-credentials),
+[ADR-0057](../architecture/adr/0057-rotating-the-job-key.md)). The console, which
+needs a step-up and writes an audit record, leaves a small file in
+`<data root>/updater/requests/` (owned by the server's user, mode 750, which
+`setup.sh` makes). `easyrmm-updater-requests.path` starts
+`easyrmm-updater-requests.service` when the directory is not empty, and that runs
+`easyrmm-updater requests`. `setup.sh` installs both units beside the timer, and a
+confirmed upgrade installs them from the new bundle. The updater reads only regular
+files named `*.json` that belong to the directory's owner and are at most 1 KiB, opened
+without following links, and removes each entry it looks at; anything else in the
+directory is removed. It acts on no other kind of request: the console's upgrade and
+rollback requests are removed with a warning in the journal (`journalctl -u
+easyrmm-updater-requests`), since upgrades and rollbacks are not asked for from the
+console yet.
+
+A replacement takes the updater's lock and refuses while an upgrade attempt is
+unfinished. It keeps a copy of `.env` in `/var/lib/easyrmm-updater/engine-credentials/`
+(root's, mode 600) and moves the engine's key ring to
+`<data root>/easypatch/keys.replaced-<id>`. It writes a new statements key into `.env`,
+recreates `server`, `easypatch-api` and `easypatch-worker` and waits up to 10 minutes
+for them to turn healthy. When one does not, it puts `.env` and the ring back and
+recreates them again. Either way, `engine-credentials.json` in the status directory says
+how it went. What it replaced stays until the console finishes it (the old copies are
+deleted) or rolls it back (they are put back); it does neither by itself. Both hold the
+leaked secrets, so finish when the new ones work.
+
 ## Status
 
 The updater writes `<data root>/updater/status/`, root's, mode 755, which
@@ -498,6 +529,7 @@ the server and the engine's worker mount read-only at `/run/easyrmm-updater`:
 | File | What |
 |---|---|
 | `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
+| `engine-credentials.json` | The last replacement of the patching engine's credentials: `id`, `op`, `by`, `statements`, `keyRing`, `step`, `result` (`running`, `replaced`, `failed`, `rolled-back` or `finished`), `reason`, `started`, `ended`, and `kept` (the old credentials are still on the host). No secret and no path |
 | `hold` | While it exists the server is held |
 | `agent-updates-held-until` | One RFC 3339 time: until then the engine starts no automatic agent update |
 
@@ -529,8 +561,9 @@ has the details. Releases come from their GitHub release, edge builds from
 ## Removing it
 
 ```bash
-sudo systemctl disable --now easyrmm-updater.timer
+sudo systemctl disable --now easyrmm-updater.timer easyrmm-updater-requests.path
 sudo rm /etc/systemd/system/easyrmm-updater.service /etc/systemd/system/easyrmm-updater.timer \
+  /etc/systemd/system/easyrmm-updater-requests.service /etc/systemd/system/easyrmm-updater-requests.path \
   /usr/local/sbin/easyrmm-updater /etc/easyrmm/updater.conf
 sudo systemctl daemon-reload
 ```

@@ -239,6 +239,7 @@ floors=(
   # The incident steps after a leak (ADR-0057, amended 2026-12-03): replacing EasyRMM's own authority and its API.
   "server/internal/tlsauthority            80"
   "server/internal/httpapi/incidentapi     60"
+  "server/internal/enginecreds             80"
   # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
   # tested against a real database with a recording DNS provider.
   "server/internal/tlsdns                 90"

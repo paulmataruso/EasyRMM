@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -68,7 +69,7 @@ func TestDeviceStatesCountAndListByState(t *testing.T) {
 
 	// Finishing the rotation makes the newest key the target: the device that
 	// trusts both is still moving, the one on the old key alone is older.
-	f.advance(MinOverlap)
+	f.advance(MinOverlap + time.Minute) // the key was made a moment after the clock started
 	if _, err := f.ring.Finish(f.ctx, FinishInput{BackupTaken: true, By: HostBy()}); err != nil {
 		t.Fatal(err)
 	}

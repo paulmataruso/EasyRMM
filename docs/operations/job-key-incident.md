@@ -40,8 +40,10 @@ is done in the console, in **Settings > Job key**, as a super administrator.
    devices by state and how many of each are offline. Choose a state to list
    them. *Current* trusts the new key and nothing else. *Moving* and *On an
    older key* follow by themselves, when they are online. *Not reporting* is
-   an older agent build, or one that has not connected since. Act only on
-   *Needs re-pinning* and *Trusts an unknown key*: open the device. Its page
+   an older agent build, or one that has not connected since. *Cannot follow* is a
+   device that is not current and whose agent update failed: it keeps the build it has,
+   which cannot follow, so uninstall the agent and install it again with the install
+   command. Act on *Needs re-pinning* and *Trusts an unknown key* by opening the device. Its page
    has a **Signing key** card with a command to run on the computer, and
    **Open terminal** where remote access is connected. The command gives the
    agent the current key. It is the one step that has to run on the computer
@@ -101,14 +103,47 @@ IP address). The card *The certificate authority* has the steps:
    itself, two seconds after it answers, and the page reconnects. If the server
    was started without a restart policy (Docker's `unless-stopped`), start it by
    hand. Install commands change, because they pin the server's key.
-3. Repair each **patching agent** from its device page: it was installed with the
-   old authority and is not counted above.
+3. The **patching agents** (the EasyPatch agents, which hold one authority of their own
+   for their connection to the engine) move by themselves. Once the server serves the new
+   authority, the EasyRMM agent beside each one gives it the authority the engine's address is
+   served with, and restarts its service, within a few minutes of the agent being online. The
+   card counts them as old and new. They never hold up the switch.
 4. **Finish** deletes the old authority's key. **Roll back** before that puts
-   the old one back (after the switch, the server restarts again).
+   the old one back (after the switch, the server restarts again). Finishing also asks
+   every agent to take the old authority out of the ones it trusts. An agent does it only
+   when the server's certificate verifies without the old authority, so none is cut off. The
+   card then counts the agents that still list it; **Ask the agents again** repeats the
+   question for those that were offline. An agent that does not report its authorities is an
+   older build and keeps the old one until it updates.
 
-Agents keep the old authority in the list they trust until they are installed
-again. The job key, not the authority, is what stops anyone running code on
-them, which is why the job key comes first.
+The job key, not the authority, is what stops anyone running code on agents, which is why
+the job key comes first.
+
+### The patching engine's credentials
+
+The card *The patching engine's credentials* replaces what the engine and the server share
+or seal. The server holds neither, so the console asks the host updater, which runs as root
+on the host and does it the way an upgrade is done. Choose what leaked:
+
+* **The statements key** (`EASYRMM_PATCHING_KEY` in `.env`), if `.env` leaked. It lets anyone
+  who can reach the engine on loopback speak as EasyRMM.
+* **The engine's key ring**, if its data directory leaked. It seals the engine's mail
+  password and its Slack, Teams and webhook secrets.
+
+Choose **Replace…** and confirm. The updater keeps the old `.env` and the old key ring,
+makes the new ones, and restarts the server and the engine (patching pages fail for about a
+minute). If a container does not turn healthy, it puts the old ones back by itself and the
+card says why. When it is done the card says **Replaced**. If you replaced the key ring,
+enter again, in **Patching settings**, the mail password, the Slack and Teams webhook URLs
+and the webhook signing keys, after replacing each at its source. The old credentials stay on
+the host until you choose **Finish: delete the old credentials…**; **Roll back…** puts them
+back (they may have leaked, so use it only to get patching working again).
+
+The card needs the host updater, which `setup.sh` installs. An installation that has none
+yet gets it with its next upgrade, and the card says so until then.
+
+EasyPatch agents hold only their own public keys on the engine's side, so nothing in the
+set lets anyone act as one.
 
 ### What stays readable with the leaked encryption key
 
@@ -116,26 +151,6 @@ Replace each at its source: authenticator apps enrolled again, single sign-on
 client secrets changed at the provider, audit forwarding credentials replaced,
 deployment and approval tokens revoked and made again
 ([docker.md](../deployment/docker.md#rotating-the-encryption-key)).
-
-## Host steps that remain
-
-Two steps cannot be done from the console, because the server does not hold
-what they change. Both belong to the patching engine, which runs in its own
-container with its own volume, and the server cannot write `.env` or restart
-containers.
-
-* **The statements key.** If `.env` leaked, empty `EASYRMM_PATCHING_KEY` in it,
-  run `setup.sh` again (it makes a new one) and `docker compose up -d`
-  ([patching.md](patching.md)). The server and the engine must start with the
-  same key, which is why one command restarts both.
-* **The engine's own key ring**, if its data directory leaked: move
-  `/srv/easyrmm/easypatch/keys` aside and start the engine, which makes a new
-  ring. Then enter again, in **Patching settings**, the mail password, the
-  Slack and Teams webhook URLs and the webhook signing keys, after replacing
-  each at its source.
-
-EasyPatch agents hold only their own public keys on the engine's side, so
-nothing in the set lets anyone act as one.
 
 ## Drilling it
 
