@@ -81,6 +81,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/devices/{id}/registry/change", a.registryChange)
 	r("GET /api/v1/devices/{id}/registry/changes", a.registryChanges)
 	r("POST /api/v1/job-runs/{id}/registry/undo", a.registryUndo)
+	r("POST /api/v1/registry/bulk-change", a.registryBulkChange)
+	r("POST /api/v1/jobs/{id}/registry/undo-all", a.registryUndoAll)
 	r("POST /api/v1/registry/masked/{id}/reveal", a.registryReveal)
 	r("POST /api/v1/jobs/{id}/registry/remove-data", a.registryRemoveData)
 	r("POST /api/v1/devices/{id}/registry/import/preview", a.registryImportPreview)
@@ -693,6 +695,40 @@ func (a *API) registryUndo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryBulkChange makes one change on several devices (ADR-0067, slice 4).
+func (a *API) registryBulkChange(w http.ResponseWriter, r *http.Request) error {
+	var in jobs.RegistryBulkInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryBulkChange(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryUndoAll undoes a bulk change on every device it can.
+func (a *API) registryUndoAll(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Anyway bool `json:"anyway"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.UndoRegistryBulkChange(r.Context(), httpapi.Caller(r), id, in.Anyway)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, res)
 	return nil
 }
 

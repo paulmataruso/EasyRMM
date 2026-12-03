@@ -4,8 +4,10 @@
   Implemented in part: slice 1 (reading), slice 2 (writes, backup, undo,
   reveal, data removal and the warnings of a prepare) and slice 3 (import, with
   its differences and its rollback), with the amendments at the end ("Slices 2
-  and 3 as built" and "What slices 2 and 3 left, built"). Bulk changes (slice
-  4) are not built: ADR-0064's targets are not.
+  and 3 as built" and "What slices 2 and 3 left, built"). Slice 4 (bulk
+  changes) is built for devices chosen one by one (API only, no console yet; see
+  "Bulk changes as built"); ADR-0064's organization, site and group targets are
+  not built, so neither are they here.
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
@@ -1824,9 +1826,35 @@ not on main: `jobs.go` still takes `DeviceIDs` only).
   above the values; a value row offers Read, Reveal, Edit and Delete. What a row
   offers depends on the row and on what the caller may do (`registry.edit`,
   `job.view_sensitive`), as the other trees' menus do.
-* **Still not built.** Bulk changes (slice 4), until ADR-0064's targets exist. The
-  data a person types for a masked value is still in the change's input (as
-  base64 in `job_inputs`, read only through the guarded function and removed with
-  the change's data) and not behind a reference: the stored input of an undo holds
-  references, a typed value's does not. A reveal of a value over 1 MiB is refused.
+* **A masked value's typed data is behind a reference** (built later; see "Bulk
+  changes as built"). A reveal of a value over 1 MiB is refused.
+* **Still not built.** Bulk changes by organization, site or group, and the
+  console for bulk changes (ADR-0064's targets).
 
+### Bulk changes as built
+
+* **The typed secret of a masked value is kept apart.** When a change is
+  created, the data a person typed for a masked value is moved into
+  `registry_masked_values` and the stored input holds a `dataRef`, as an undo's
+  input does; the delivery puts the data into the signed payload only
+  (`detachMasked`, `easyrmm_registry_masked_put`, migration 93301). The function
+  takes data only for a registry change created in the same transaction, with one
+  run that has not started, and takes the organization, site and device from that
+  run. A test (`TestMaskedSecretTypedForAChangeIsNeverKeptInClear`) searches every
+  table of the database but the store, the API answers and the log for the typed
+  secret and finds none.
+* **Bulk change** (`POST /api/v1/registry/bulk-change`): one change on 2 to 500
+  devices named one by one, with ADR-0064's rule for named devices (a device that
+  cannot take it refuses the whole job, naming it). Step-up for every job and the
+  number of devices typed (`confirmCount`); that confirms a protected key too. A
+  masked value cannot be set in bulk (its data would sit in one input for many
+  devices). One run per device, each backing up first and reporting before and
+  after; the wait for an offline device is one hour; a device with a change open
+  refuses the job. One `registry.change` record per organization with
+  `deviceCount`, and one change row per device.
+* **Undo on all** (`POST /api/v1/jobs/{id}/registry/undo-all`): step-up, then one
+  undo per device from its own backup and with its own check; a device whose change
+  cannot be undone is skipped and named in the answer.
+* **Not built:** selecting by organization, site or group with the counts and the
+  confirmed number (ADR-0064's targets are not on main), a bulk import, and the
+  console dialog for any of it.

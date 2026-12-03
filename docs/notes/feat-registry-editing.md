@@ -26,6 +26,17 @@
 - Audit: `registry.change`, `registry.change_result` (before/after per item), `registry.import`, `registry.change_view`,
   `registry.reveal`, `registry.data_remove`.
 
+## Added in the continuation (2026-12-03)
+
+- Security: the secret typed for a masked value is no longer kept in the change's input. At creation it moves into `registry_masked_values` behind a
+  `dataRef` (migration `93301_registry_masked_put.sql`: `easyrmm_registry_masked_put`, callable only for a change created in the same transaction); the
+  delivery expands it into the signed payload only. Proven by `TestMaskedSecretTypedForAChangeIsNeverKeptInClear` (PostgreSQL): the stored input, every
+  table but the store, API answers (job, result, changes list) and the log hold no trace; the function refuses a committed change.
+- Changelog line: Bulk registry changes (ADR-0067 slice 4, API only): one change on 2 to 500 named devices with step-up and the count typed, one record per
+  organization, one change row per device; **Undo on all** makes an undo per device.
+- Proven in PostgreSQL integration tests only (`TestRegistryBulkChange`); not on a real computer (the Win11 VM is gone), not in the browser.
+- Renumber `93301_` at integration.
+
 ## What was proven, and where
 
 - Real Windows 11 (the shared test VM, 2026-12-03), a temp-folder build of this branch (never the installed agent, which kept running;
@@ -53,10 +64,10 @@
 
 ## Not done, or different from the ADR
 
-- Bulk changes (slice 4): ADR-0064's targets (organization, site, group, at most 500) are not on main (`jobs.go` takes `DeviceIDs` only), so there is
-  nothing to choose targets with. Built when they exist.
-- The data a person types for a masked value is still in the change's input (`job_inputs`, readable only through the guarded function, removed with
-  the change's data); the ADR keeps a reference there. An undo's input does hold a reference.
+- ADR-0064's targets (organization, site, group, with counts, the confirmed number and devices left out) are not on main (`jobs.go` takes `DeviceIDs` only) and
+  were not built (too large beside the rest). Bulk registry changes are built against named devices only; selecting by organization, site or group, a
+  bulk import, and the console dialog for bulk change / Undo on all are not done.
+- A masked value cannot be set in a bulk change (one input, many devices).
 - An owner found by the reader on a real Group Policy computer was not seen: the VM has no policy for the values asked, so the real reader
   answered *none*. *Owner* and *cannot tell* are proven with a fake reader and in the console only. The hardening manifest was not on the VM
   (no hardening applied), so *Windows hardening set this* is proven with the manifest's JSON in tests, not on a computer.

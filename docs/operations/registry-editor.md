@@ -94,12 +94,26 @@ value: you confirm with your second factor, the computer sends it once, and the
 audit log records who revealed which value (name and size, never the data). The
 dialog forgets it when it closes.
 
+A secret you type for a masked value is not kept with the change either: EasyRMM keeps
+it apart, sends it to the computer once, and shows it nowhere in the change, the audit
+log or the logs.
+
 ### Removing a change's data
 
 **Remove data** on the Changes card removes the whole change's data: what was sent,
 what the agent kept to undo it, and its masked values. Undo goes with it; the list
 keeps what changed and who changed it. It is for a second administrator, for example
 when a secret was written by mistake: whoever made the change cannot remove its data.
+
+## One change on several computers
+
+The API can make one change on 2 to 500 computers you name (`POST /api/v1/registry/bulk-change`;
+the console has no dialog for it yet). You need `registry.edit` at every computer's site, a
+second-factor confirmation, and you type the number of computers. If one computer cannot take
+the change, nothing is sent and the answer names it. A masked value cannot be set this way. Each
+computer backs up first and reports before and after; one record per organization is written.
+`POST /api/v1/jobs/{id}/registry/undo-all` undoes it on every computer where it can, and names the
+ones where it could not.
 
 ## Importing a .reg file
 
