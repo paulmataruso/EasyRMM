@@ -41,13 +41,17 @@ func TestRouterRoutesAnAddedPair(t *testing.T) {
 	}
 }
 
-// An IP install's added names use the default port; a nil value is empty.
+// An IP install's added names use the public URL's port, as they share its
+// listener; a nil value is empty.
 func TestAddedOriginsOnAnIPInstall(t *testing.T) {
 	cfg := &config.Config{PublicURL: mustURL("https://203.0.113.10:8443"), MeshPublicURL: mustURL("https://203.0.113.10:4443")}
 	a := newAddedOrigins(cfg, nil)
 	a.Set([]string{"rmm.example.com", "mesh.rmm.example.com"})
-	if got := a.Consoles(); got[0] != "https://rmm.example.com" {
+	if got := a.Consoles(); got[0] != "https://rmm.example.com:8443" {
 		t.Errorf("console: %v", got)
+	}
+	if got := a.Meshes(); got[0] != "https://mesh.rmm.example.com:8443" {
+		t.Errorf("mesh: %v", got)
 	}
 	var none *addedOrigins
 	if none.All() != nil || none.Consoles() != nil || none.Meshes() != nil {

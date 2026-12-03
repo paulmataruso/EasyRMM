@@ -259,25 +259,35 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	iss := certmagic.NewACMEIssuer(s.magic, certmagic.ACMEIssuer{
-		CA:                   s.set.Directory,
-		TestCA:               s.set.Directory, // never staging: only EasyRMM's own trial order (5b) goes there
-		Email:                s.set.Email,
-		Agreed:               true, // the operator accepted the agreement by choosing acme
-		AccountKeyPEM:        string(key),
-		TrustedRoots:         s.set.roots(),
-		DisableHTTPChallenge: s.set.HTTPPort == "",
-		Logger:               zl,
-	})
-	if p := s.set.HTTPPort; p != "" {
-		iss.AltHTTPPort = portNumber(p)
+	newIssuer := func() *certmagic.ACMEIssuer {
+		iss := certmagic.NewACMEIssuer(s.magic, certmagic.ACMEIssuer{
+			CA:                   s.set.Directory,
+			TestCA:               s.set.Directory, // never staging: only EasyRMM's own trial order (5b) goes there
+			Email:                s.set.Email,
+			Agreed:               true, // the operator accepted the agreement by choosing acme
+			AccountKeyPEM:        string(key),
+			TrustedRoots:         s.set.roots(),
+			DisableHTTPChallenge: s.set.HTTPPort == "",
+			Logger:               zl,
+		})
+		if p := s.set.HTTPPort; p != "" {
+			iss.AltHTTPPort = portNumber(p)
+		}
+		iss.AltTLSALPNPort = portNumber(s.set.TLSPort)
+		return iss
 	}
-	iss.AltTLSALPNPort = portNumber(s.set.TLSPort)
-	if s.set.DNSSolver != nil {
-		iss.DNS01Solver = newDNSSolverMux(s.set.DNSSolver)
-	}
+	iss := newIssuer()
 	s.issuer = iss
 	s.magic.Issuers = []certmagic.Issuer{iss}
+	if s.set.DNSSolver != nil {
+		// CertMagic uses DNS-01 exclusively when an issuer has a DNS solver, so
+		// a second issuer, for the same CA and account, holds it: a name whose
+		// zone has credentials is ordered through DNS-01, any other through
+		// HTTP-01 or TLS-ALPN-01 (ADR-0055, 5b4).
+		dns := newIssuer()
+		dns.DNS01Solver = newDNSSolverMux(s.set.DNSSolver)
+		s.magic.Issuers = []certmagic.Issuer{&routingIssuer{ACMEIssuer: iss, dns: dns, has: s.hasDNSSolver}}
+	}
 
 	dropped, err := s.ensureRows(ctx, s.names())
 	if err != nil {
@@ -317,6 +327,12 @@ func portNumber(p string) int {
 	var n int
 	_, _ = fmt.Sscanf(p, "%d", &n)
 	return n
+}
+
+// hasDNSSolver says whether DNS credentials cover the name's zone.
+func (s *Service) hasDNSSolver(ctx context.Context, name string) bool {
+	sol, err := s.set.DNSSolver(ctx, name)
+	return err == nil && sol != nil
 }
 
 // GetCertificate answers a handshake. No name is ordered at a handshake:

@@ -96,3 +96,53 @@ func TestServersAndForget(t *testing.T) {
 		t.Errorf("forgetting it twice: %v", err)
 	}
 }
+
+// Step 5 also waits for MeshAgents still on the old remote access name and for
+// computers waiting for approval, which keep asking on the old address.
+func TestRemovalCountsMeshAgentsAndComputersWaitingForApproval(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.New(t).DB
+	clock := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	const oldMesh, newMesh = "https://mesh.old.example.net", "https://mesh.rmm.example.com"
+	env := Pair{Console: a, Mesh: oldMesh}
+	s := New(Deps{DB: db, Env: env, Now: func() time.Time { return clock }, Served: func(string) bool { return true }})
+	sys := audit.Actor{Type: audit.ActorSystem}
+	if _, err := s.Start(ctx, sys, env, Pair{Console: b, Mesh: newMesh}, "host"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveRemote(ctx, sys); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveRedirect(ctx, sys, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var org, site, tok uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Mesh') RETURNING id`).Scan(&org); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, org).Scan(&site); err != nil {
+			return err
+		}
+		// Its EasyRMM agent is on the new name; its MeshAgent is not.
+		if _, err := tx.Exec(ctx, `INSERT INTO devices (organization_id, site_id, name, agent_public_key, enrolled_at, agent_last_seen_at, agent_last_origin, agent_mesh_host)
+			VALUES ($1, $2, 'remote-pc', decode(md5(random()::text) || md5(random()::text), 'hex'), now(), $3, $4, 'mesh.old.example.net:443')`, org, site, clock, b); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO approval_tokens (name, token_hash, expires_at) VALUES ('t', decode(md5('x') || md5('y'), 'hex'), now() + interval '1 day') RETURNING id`).Scan(&tok); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO enrollment_requests (token_id, public_key, hostname, os_description, platform, agent_version, agent_arch, last_seen_at)
+			VALUES ($1, decode(md5('k') || md5('l'), 'hex'), 'waiting-pc', 'os', 'linux', '1', 'amd64', $2)`, tok, clock)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.PendingRemoval(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Devices) != 1 || p.Devices[0].Agent != "meshagent" || len(p.Reasons) != 2 {
+		t.Fatalf("pending: %+v", p)
+	}
+}

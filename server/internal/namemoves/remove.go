@@ -50,7 +50,7 @@ type OldDevice struct {
 	DeviceID uuid.UUID `json:"deviceId"`
 	Name     string    `json:"name"`
 	// What is on the old name: "easyrmm" for EasyRMM's agent, "easypatch" for
-	// the EasyPatch agent.
+	// the EasyPatch agent, "meshagent" for its MeshAgent.
 	Agent  string    `json:"agent"`
 	SeenAt time.Time `json:"seenAt"`
 }
@@ -184,15 +184,20 @@ func (s *Service) pending(ctx context.Context, moves []Move) (Pending, error) {
 		out.Reasons = append(out.Reasons, fmt.Sprintf("the updater can still roll back until %s, and step 5 waits an hour after that",
 			until.UTC().Format("2006-01-02 15:04 MST")))
 	}
-	console, _ := OldNames(moves, s.d.Env)
-	if len(console) == 0 {
+	console, mesh := OldNames(moves, s.d.Env)
+	if len(console) == 0 && len(mesh) == 0 {
 		return out, nil
 	}
 	hosts := make([]string, 0, len(console))
 	for _, o := range console {
 		hosts = append(hosts, hostOf(o))
 	}
+	meshHosts := make([]string, 0, len(mesh))
+	for _, o := range mesh {
+		meshHosts = append(meshHosts, hostOf(o))
+	}
 	since := s.now().Add(-SeenWithin)
+	waiting := 0
 	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		// EasyRMM's agent last reached the server on an old name, and the
 		// EasyPatch agent reports an old name as its server.
@@ -206,7 +211,12 @@ func (s *Service) pending(ctx context.Context, moves []Move) (Pending, error) {
 			FROM devices d JOIN device_inventory i ON i.device_id = d.id
 			WHERE d.agent_uninstalled_at IS NULL AND d.agent_last_seen_at >= $1
 			  AND split_part(split_part(coalesce(i.data->'easyPatch'->>'serverUrl', ''), '://', 2), '/', 1) = ANY($2)
-			ORDER BY 2, 3 LIMIT $3`, since, hosts, MaxFailures)
+			UNION ALL
+			SELECT d.id, d.name, 'meshagent', d.agent_last_seen_at
+			FROM devices d
+			WHERE d.agent_uninstalled_at IS NULL AND d.agent_last_seen_at >= $1
+			  AND split_part(coalesce(d.agent_mesh_host, ''), ':', 1) = ANY($4)
+			ORDER BY 2, 3 LIMIT $3`, since, hosts, MaxFailures, meshHosts)
 		if err != nil {
 			return err
 		}
@@ -218,10 +228,20 @@ func (s *Service) pending(ctx context.Context, moves []Move) (Pending, error) {
 			}
 			out.Devices = append(out.Devices, d)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		// Computers waiting for approval keep asking on the address they began
+		// with, which serves enrollment until step 5; the request names no
+		// address, so every one asking lately counts.
+		return tx.QueryRow(ctx, `SELECT count(*) FROM enrollment_requests WHERE state = 'pending' AND last_seen_at >= $1`, since).Scan(&waiting)
 	})
 	if err != nil {
 		return out, err
+	}
+	if waiting > 0 {
+		out.Reasons = append(out.Reasons, fmt.Sprintf("%d computer%s waiting for approval %s asking on an old name", waiting, plural(waiting), isAre(waiting)))
 	}
 	if n := len(out.Devices); n > 0 {
 		out.Reasons = append(out.Reasons, fmt.Sprintf("%d agent%s seen in the last 30 days %s still on an old name", n, plural(n), isAre(n)))

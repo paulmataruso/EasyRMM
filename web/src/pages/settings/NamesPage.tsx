@@ -78,7 +78,7 @@ export interface RemovalStep {
   /** What step 5 waits for; "Remove anyway" overrides it. */
   reasons: string[];
   /** Computers still on an old name. */
-  devices: { deviceId: string; name: string; agent: "easyrmm" | "easypatch"; seenAt: string }[];
+  devices: { deviceId: string; name: string; agent: "easyrmm" | "easypatch" | "meshagent"; seenAt: string }[];
   /** The names that stop being served. */
   names: string[];
 }
@@ -89,6 +89,18 @@ export interface RedirectStep {
   redirectAt?: string;
   /** What step 4 waits for; "Redirect anyway" overrides it. */
   blockers: string[];
+}
+
+/** Which agent of a computer is still on an old name, in words. */
+export function agentLabel(agent: "easyrmm" | "easypatch" | "meshagent"): string {
+  switch (agent) {
+    case "easypatch":
+      return "the EasyPatch agent";
+    case "meshagent":
+      return "the remote access agent";
+    default:
+      return "the EasyRMM agent";
+  }
 }
 
 /** What step 5 says on the page, in plain words. */
@@ -454,7 +466,7 @@ export function NamesPage() {
                 <ul className="list-disc pl-5" data-testid="removal-devices">
                   {s.removal.devices.map((d) => (
                     <li key={`${d.deviceId}-${d.agent}`}>
-                      <strong>{d.name}</strong>: {d.agent === "easypatch" ? "the EasyPatch agent" : "the EasyRMM agent"} is on an old name
+                      <strong>{d.name}</strong>: {agentLabel(d.agent)} is on an old name
                     </li>
                   ))}
                 </ul>

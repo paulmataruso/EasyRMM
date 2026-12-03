@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -108,6 +109,9 @@ func New(o Options) (*Client, error) {
 // transport builds the HTTP transport that trusts the system's roots, or, with
 // a CA file, that file alone, or, with trustSystem too, both (ADR-0055). The
 // plain cases use Go's own verification; only the two together need ours.
+// A DNS name is always reached through both (ADR-0055, 5b1): the file is the
+// internal authority of an IP address, and a name may carry a public
+// certificate, as when a deployment moves from an address to a name.
 func transport(caFile string, trustSystem bool, host string) (*http.Transport, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -121,6 +125,9 @@ func transport(caFile string, trustSystem bool, host string) (*http.Transport, e
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, fmt.Errorf("%s holds no PEM certificates", caFile)
+	}
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
+		trustSystem = true // a DNS name
 	}
 	if !trustSystem {
 		t.TLSClientConfig.RootCAs = pool

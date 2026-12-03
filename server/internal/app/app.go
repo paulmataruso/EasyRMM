@@ -529,8 +529,14 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
-	if cfg.TLSMode == config.TLSAcme {
+	// The certificate service runs in acme mode for the names .env gives
+	// certificates to, and in internal mode only for a name pair the console
+	// adds (ADR-0055, 5b3): an IP install gets a DNS name this way.
+	if cfg.TLSMode == config.TLSAcme || cfg.TLSMode == config.TLSInternal {
 		set := tlsSettings(cfg)
+		if cfg.TLSMode == config.TLSInternal {
+			set.Names, set.MeshName = nil, "" // the authority issues for .env's names; only an added pair is ordered
+		}
 		set.DNSSolver = d.TLSDNS.SolverFor
 		d.TLS = tlscert.New(tlscert.Deps{DB: db, Sealer: sealer, Audit: auditLog, Alerts: tlsNotices{n: d.Notify}, Log: log}, set)
 	}
@@ -882,7 +888,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
-	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
+	tlsapi.New(pageTLS(cfg, d.TLS), string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)

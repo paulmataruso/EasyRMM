@@ -32,20 +32,19 @@ func (a *addedOrigins) Set(names []string) {
 		a.cur.Store(nil)
 		return
 	}
-	o := httpapi.Origin{Console: a.origin(names[0], a.cfg.PublicURL), Mesh: a.origin(names[1], a.cfg.MeshPublicURL)}
+	o := httpapi.Origin{Console: a.origin(names[0]), Mesh: a.origin(names[1])}
 	if a.ca != nil {
 		o.Pin, o.KeyPin = a.ca.Pin(), a.ca.KeyPin()
 	}
 	a.cur.Store(&o)
 }
 
-// origin is the name on the port the server's own public URL uses, when that
-// URL is a name too (the same listener); an IP install's names use the
-// default port.
-func (a *addedOrigins) origin(name string, like *url.URL) string {
+// origin is the name on the port of the public URL: the added names are
+// served by the same listener, whatever the address the install began with.
+func (a *addedOrigins) origin(name string) string {
 	host := name
-	if like != nil && net.ParseIP(like.Hostname()) == nil && like.Port() != "" {
-		host = net.JoinHostPort(name, like.Port())
+	if a.cfg.PublicURL != nil && a.cfg.PublicURL.Port() != "" {
+		host = net.JoinHostPort(name, a.cfg.PublicURL.Port())
 	}
 	return originString(&url.URL{Scheme: "https", Host: host})
 }

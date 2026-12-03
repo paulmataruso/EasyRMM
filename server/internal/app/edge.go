@@ -154,6 +154,14 @@ func (e *edge) run(ctx context.Context) error {
 		}
 		primary = e.pki.GetCertificate
 		plain = redirect
+		if e.tls != nil {
+			// An added pair gets Let's Encrypt certificates (ADR-0055, 5b3):
+			// challenges are answered here too. The service answers only for
+			// the names it holds.
+			acmeALPN = true
+			plain = e.tls.HTTPHandler(redirect)
+			handler = e.tls.CheckHandler(handler)
+		}
 	default:
 		return fmt.Errorf("unsupported TLS mode %q", e.cfg.TLSMode)
 	}

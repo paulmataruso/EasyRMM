@@ -44,6 +44,16 @@ func tlsSettings(cfg *config.Config) tlscert.Settings {
 	return set
 }
 
+// pageTLS is the certificate service the Certificates page manages: in acme
+// mode the service, otherwise none (internal mode's service holds only an
+// added pair, which the page for added names shows).
+func pageTLS(cfg *config.Config, s *tlscert.Service) *tlscert.Service {
+	if cfg.TLSMode != config.TLSAcme {
+		return nil
+	}
+	return s
+}
+
 func portOf(listen string) string {
 	if _, p, err := net.SplitHostPort(listen); err == nil {
 		return p
