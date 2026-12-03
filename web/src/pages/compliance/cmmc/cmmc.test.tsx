@@ -37,9 +37,9 @@ const DETAIL = (over: Partial<AssessmentDetail> = {}): AssessmentDetail => ({
 });
 
 const REQS: RequirementRow[] = [
-  { reqId: "AC.L2-3.1.1", nistId: "3.1.1", title: "Authorized access only", family: "AC", class: "technical", weight: 5, status: "not_met", origin: "scan", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "", objectives: 1, objectivesMet: 0, evidence: 0 },
-  { reqId: "AC.L2-3.1.3", nistId: "3.1.3", title: "Control the flow", family: "AC", class: "organisational", weight: 1, status: "not_assessed", origin: "scan", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "", objectives: 1, objectivesMet: 0, evidence: 1 },
-  { reqId: "AT.L2-3.2.1", nistId: "3.2.1", title: "Awareness", family: "AT", class: "organisational", weight: 5, status: "met", origin: "attested", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "We train.", objectives: 1, objectivesMet: 1, evidence: 0 },
+  { reqId: "AC.L2-3.1.1", nistId: "3.1.1", title: "Authorized access only", family: "AC", class: "technical", weight: 5, status: "not_met", origin: "scan", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "", objectives: 1, objectivesMet: 0, evidence: 0, needsObjectives: false },
+  { reqId: "AC.L2-3.1.3", nistId: "3.1.3", title: "Control the flow", family: "AC", class: "organisational", weight: 1, status: "not_assessed", origin: "scan", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "", objectives: 1, objectivesMet: 0, evidence: 1, needsObjectives: false },
+  { reqId: "AT.L2-3.2.1", nistId: "3.2.1", title: "Awareness", family: "AT", class: "organisational", weight: 5, status: "met", origin: "attested", partial: false, hasPartial: false, responsibility: "customer", ownerUser: null, nextReview: null, statement: "We train.", objectives: 1, objectivesMet: 1, evidence: 0, needsObjectives: false },
 ];
 
 const REQ_DETAIL: RequirementDetail = {
@@ -238,6 +238,38 @@ describe("the CMMC workspace", () => {
       expect(await main.findByRole("link", { name: e.label })).toHaveAttribute("href", `/api/v1/organizations/o1/compliance/assessments/a1/export?format=${e.format}`);
     }
     expect(main.getAllByText(/never posts a score to SPRS/).length).toBeGreaterThan(1);
+  });
+
+  it("marks a requirement whose old whole-requirement call needs one per objective, and copies it in one click", async () => {
+    const needing = { ...REQS[1]!, needsObjectives: true, wholeDetermination: "met" as const };
+    const routesWith = { [`GET ${A}/requirements`]: ok({ items: [REQS[0]!, needing, REQS[2]!] }) };
+    let copied = 0;
+    const main = await open(ADMIN, DETAIL(), {
+      ...routesWith,
+      [`POST ${A}/requirements/:req/copy-whole-determination`]: () => {
+        copied++;
+        return ok({ copied: 3 });
+      },
+    });
+    const table = await main.findByRole("table", { name: "Requirements" });
+    expect(within(table).getAllByText("Needs a determination per objective")).toHaveLength(1);
+    await userEvent.click(within(table).getByRole("button", { name: /Copy "met" to each objective/ }));
+    await waitFor(() => expect(copied).toBe(1));
+  });
+
+  it("shows the marker in the requirement, and no copy button to a viewer or on a requirement that does not need it", async () => {
+    const needing = { ...REQS[1]!, needsObjectives: true, wholeDetermination: "not_met" as const };
+    const main = await open(VIEWER, DETAIL(), {
+      [`GET ${A}/requirements`]: ok({ items: [REQS[0]!, needing] }),
+      [`GET ${A}/requirements/:req`]: ok({ ...REQ_DETAIL, needsObjectives: true, wholeDetermination: "not_met" }),
+    });
+    const table = await main.findByRole("table", { name: "Requirements" });
+    expect(within(table).getByText("Needs a determination per objective")).toBeInTheDocument();
+    expect(within(table).queryByRole("button", { name: /to each objective/ })).toBeNull();
+    await userEvent.click(within(table).getByRole("button", { name: /3\.1\.3/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText(/before NIST's assessment objectives were added/)).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: /to each objective/ })).toBeNull();
   });
 
   it("edits the system security plan: only a section a person writes is saved", async () => {

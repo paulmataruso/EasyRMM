@@ -4589,6 +4589,10 @@ export interface RequirementRow {
   objectives: number;
   objectivesMet: number;
   evidence: number;
+  /** A determination was recorded for the whole requirement before it had objectives; some objective still has none of its own. */
+  needsObjectives: boolean;
+  /** That older whole-requirement determination (set only when needsObjectives is). */
+  wholeDetermination?: Determination;
 }
 
 export interface ObjectiveView {
