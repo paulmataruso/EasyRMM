@@ -155,7 +155,7 @@ func (f *fixture) mapped(weight int) (req, nist, control string) {
 	err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(f.ctx, `SELECT m.req_id, r.flags->>'nist', m.control_id FROM compliance_mappings m
 			JOIN compliance_requirements r USING (framework_key, framework_version, req_id)
-			WHERE m.framework_key = 'cmmc-l2' AND m.relation = 'satisfies_objective' AND m.obj_id IS NULL AND r.class = 'technical' AND r.weight = $1
+			WHERE m.framework_key = 'cmmc-l2' AND m.relation = 'satisfies_objective' AND m.obj_id IS NULL AND r.class = 'technical' AND r.weight = $1 AND r.flags->>'partial_points' IS NULL
 			ORDER BY m.req_id, m.control_id LIMIT 1`, weight).Scan(&req, &nist, &control)
 	})
 	if err != nil {

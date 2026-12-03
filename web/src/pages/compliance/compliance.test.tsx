@@ -71,12 +71,15 @@ const ITEMS = [
 
 const ADMIN = sessionView({
   isSuperAdmin: false,
-  permissions: ["org.view", "site.view", "device.view", "compliance.view", "compliance.scan", "compliance.fix", "compliance.fix_high", "compliance.fix_approve", "compliance.edit", "device.harden"],
+  permissions: ["org.view", "site.view", "device.view", "compliance.view", "compliance.scan", "compliance.fix", "compliance.fix_high", "compliance.fix_approve", "compliance.edit", "compliance.approve", "compliance.export", "device.harden"],
 });
 const TECH = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "compliance.view", "compliance.scan", "compliance.fix"] });
 const READ_ONLY = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view"] });
 
-const SUMMARY = { enabled: true, devices: 2, meets: 10, doesNotMeet: 4, cannotTell: 1, stale: 2, failingDevices: 2, lastScan: "2026-11-26T08:00:00Z", disclaimer: "Assessment aid. It reports what EasyRMM could check." };
+// The shared score (ADR-0082): 10 results in place of 17 that apply.
+const SCORE = { word: "does not meet", percent: 58, passingWeight: 10, applicableWeight: 17, meeting: 10, failing: 4, cannotTell: 3, notApplicable: 0 };
+const SUMMARY = { enabled: true, devices: 2, meets: 10, doesNotMeet: 4, cannotTell: 1, stale: 2, failingDevices: 2, lastScan: "2026-11-26T08:00:00Z", disclaimer: "Assessment aid. It reports what EasyRMM could check.", score: SCORE };
+const RETENTION = { years: 6, cutoff: "2020-12-03T00:00:00Z", results: 40, evidence: 3, done: false };
 const FRAMEWORK = {
   framework: "nist-800-171r2",
   version: "r2",
@@ -90,6 +93,7 @@ const FRAMEWORK = {
     { reqId: "3.2.1", status: "not_assessed", label: "not assessed", reason: "People show this.", meeting: 0, cannotTell: 0 },
   ],
   inScope: 2,
+  score: SCORE,
   disclaimer: "Assessment aid. It reports what EasyRMM could check.",
   titles: { "3.1.1": "Limit system access to authorized users", "3.1.2": "Limit the kinds of transactions users may do" },
 };
@@ -106,15 +110,17 @@ function routes(session = ADMIN, extra: Record<string, unknown> = {}) {
     "GET /organizations/:id/sites": ok({ items: [site("s1", "o1", "Head office")] }),
     "GET /patching": ok({ configured: false }),
     "GET /audit": ok({ items: [] }),
-    "GET /organizations/:id/compliance/settings": ok({ enabled: true, freshnessDays: 30, scanSchedule: null, scanProfile: null }),
+    "GET /organizations/:id/compliance/settings": ok({ enabled: true, freshnessDays: 30, scanSchedule: null, scanProfile: null, retentionYears: 6 }),
     "GET /organizations/:id/compliance/summary": ok(SUMMARY),
+    "GET /organizations/:id/compliance/retention": ok(RETENTION),
+    "GET /devices/:id/compliance/summary": ok(SUMMARY),
     "GET /sites/:id/compliance/summary": ok(SUMMARY),
     "GET /organizations/:id/compliance/assessments": ok({ items: [] }),
     "GET /organizations/:id/compliance/fixes": ok({ items: ITEMS }),
     "GET /organizations/:id/compliance/fix-settings": ok({ requireApproval: [] }),
     "GET /organizations/:id/compliance/packs": ok({
       items: [
-        { key: "nist-800-171r2", version: "r2", kind: "framework", title: "NIST SP 800-171 Rev. 2", reviewState: "none", enabled: true, framework: "nist-800-171r2" },
+        { key: "nist-800-171r2", version: "r2", kind: "framework", title: "NIST SP 800-171 Rev. 2", reviewState: "none", enabled: true, framework: "nist-800-171r2", licenceClass: "PUBLIC_DOMAIN" },
         { key: "cis-xref", version: "1", kind: "framework", title: "Cross-reference", reviewState: "needed", enabled: false, framework: "cis-xref" },
       ],
     }),
@@ -153,8 +159,8 @@ describe("the organization's Compliance tab", () => {
   it("holds only the switch while the module is off", async () => {
     const api = installFakeApi(
       routes(ADMIN, {
-        "GET /organizations/:id/compliance/settings": ok({ enabled: false, freshnessDays: 30, scanSchedule: null, scanProfile: null }),
-        "PUT /organizations/:id/compliance/settings": ok({ enabled: true, freshnessDays: 30, scanSchedule: null, scanProfile: null }),
+        "GET /organizations/:id/compliance/settings": ok({ enabled: false, freshnessDays: 30, scanSchedule: null, scanProfile: null, retentionYears: 6 }),
+        "PUT /organizations/:id/compliance/settings": ok({ enabled: true, freshnessDays: 30, scanSchedule: null, scanProfile: null, retentionYears: 6 }),
       }),
     );
     renderApp("/organizations/o1?tab=compliance");
@@ -312,7 +318,7 @@ describe("the site's card and the computer's tab", () => {
   });
 
   it("does not show the card where the module is off", async () => {
-    installFakeApi(routes(ADMIN, { "GET /organizations/:id/compliance/settings": ok({ enabled: false, freshnessDays: 30, scanSchedule: null, scanProfile: null }) }));
+    installFakeApi(routes(ADMIN, { "GET /organizations/:id/compliance/settings": ok({ enabled: false, freshnessDays: 30, scanSchedule: null, scanProfile: null, retentionYears: 6 }) }));
     renderApp("/sites/s1");
     await screen.findByRole("heading", { name: "Device groups" });
     expect(screen.queryByRole("heading", { name: "Compliance" })).toBeNull();
@@ -343,6 +349,117 @@ describe("the site's card and the computer's tab", () => {
     expect(controls.getByText("out of date")).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "NIST SP 800-171 Rev. 2 requirements" })).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Fix queue" })).toBeInTheDocument();
+  });
+});
+
+describe("the shared score", () => {
+  it("shows the score of ADR-0082 on the organization's tab, a framework, the site's card and a computer, in one set of words", async () => {
+    installFakeApi(routes());
+    renderApp("/organizations/o1?tab=compliance");
+    const main = within(await screen.findByRole("main"));
+    // The organization's line and the framework's line carry the same figure in the same words.
+    expect(await main.findAllByText("Does not meet its security policy")).toHaveLength(2);
+    expect(main.getAllByText("58%")).toHaveLength(2);
+    expect(main.getByText(/for this organization's computers/)).toBeInTheDocument();
+    expect(main.getByText(/for the controls NIST SP 800-171 Rev. 2 relates to/)).toBeInTheDocument();
+  });
+
+  it("is on the site's card and the computer's tab, and says so plainly where nothing applies", async () => {
+    installFakeApi(routes());
+    renderApp("/sites/s1");
+    const heading = await screen.findByRole("heading", { name: "Compliance" });
+    const card = within(heading.closest("section, div")!.parentElement!);
+    expect(await card.findByText("58%")).toBeInTheDocument();
+    expect(card.getByText(/for the computers here/)).toBeInTheDocument();
+  });
+
+  it("says no score yet when no control that applies has a result", async () => {
+    const empty = { ...SUMMARY, devices: 1, score: { ...SCORE, word: "cannot tell", percent: null, passingWeight: 0, applicableWeight: 0, meeting: 0, failing: 0, cannotTell: 0 } };
+    installFakeApi(routes(ADMIN, { "GET /sites/:id/compliance/summary": ok(empty) }));
+    renderApp("/sites/s1");
+    expect(await screen.findByText(/No score yet for the computers here/)).toBeInTheDocument();
+  });
+
+  it("is on a computer's Compliance tab", async () => {
+    const AGENT = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
+    const api = installFakeApi(
+      routes(ADMIN, {
+        "GET /devices/:id": ok(device("d1", "HQ-WIN", { platform: "windows", agent: AGENT })),
+        "GET /devices/:id/compliance": ok({ items: [{ controlId: "win.uac", controlVersion: 1, title: "UAC is on", state: "in_place", word: "meets", checkedAt: "2026-11-26T08:00:00Z", scanId: "sc1" }] }),
+        "GET /devices/:id/compliance/frameworks/:key": ok(FRAMEWORK),
+        "GET /devices/:id/roles": ok({ roles: [] }),
+      }),
+    );
+    renderApp("/devices/d1?tab=compliance");
+    expect(await screen.findAllByText(/results in place for this computer/)).toHaveLength(1);
+    expect(api.callsTo("GET /devices/:id/compliance/summary")).toHaveLength(1);
+  });
+});
+
+describe("the OSCAL catalog", () => {
+  it("is offered for a framework of public documents, to who may export", async () => {
+    installFakeApi(routes());
+    renderApp("/organizations/o1?tab=compliance");
+    const link = await screen.findByRole("link", { name: "Download OSCAL catalog" });
+    expect(link.getAttribute("href")).toMatch(/\/organizations\/o1\/compliance\/frameworks\/nist-800-171r2\/oscal-catalog$/);
+    expect(link).toHaveAttribute("download");
+  });
+
+  it("is not offered without the export permission", async () => {
+    installFakeApi(routes(TECH));
+    renderApp("/organizations/o1?tab=compliance");
+    await screen.findByRole("table", { name: "NIST SP 800-171 Rev. 2 requirements" });
+    expect(screen.queryByRole("link", { name: "Download OSCAL catalog" })).toBeNull();
+  });
+});
+
+describe("keeping records", () => {
+  it("saves the retention period, with 6 years as the default", async () => {
+    const api = installFakeApi(routes(ADMIN, { "PUT /organizations/:id/compliance/settings": ok({ enabled: true, freshnessDays: 30, scanSchedule: null, scanProfile: null, retentionYears: 3 }) }));
+    renderApp("/organizations/o1?tab=compliance");
+    const years = await screen.findByLabelText("Keep records for (years)");
+    expect(years).toHaveValue(6);
+    const save = screen.getByRole("button", { name: "Save", description: "" });
+    expect(save).toBeDisabled();
+    await userEvent.clear(years);
+    await userEvent.type(years, "3");
+    await userEvent.click(within(years.closest("section, div")!.parentElement!).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.call("PUT /organizations/:id/compliance/settings").body).toMatchObject({ enabled: true, retentionYears: 3 }));
+  });
+
+  it("refuses a period outside 1 to 50 years", async () => {
+    installFakeApi(routes());
+    renderApp("/organizations/o1?tab=compliance");
+    const years = await screen.findByLabelText("Keep records for (years)");
+    await userEvent.clear(years);
+    await userEvent.type(years, "51");
+    expect(within(years.closest("section, div")!.parentElement!).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows what would go, and removes it only after a confirmation", async () => {
+    const api = installFakeApi(routes(ADMIN, { "POST /organizations/:id/compliance/retention/purge": ok({ ...RETENTION, done: true }) }));
+    renderApp("/organizations/o1?tab=compliance");
+    expect(await screen.findByText(/40 old results and 3 superseded or expired evidence items/)).toBeInTheDocument();
+    expect(api.callsTo("POST /organizations/:id/compliance/retention/purge")).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Remove old records" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove old records" });
+    expect(within(dialog).getByText(/It cannot be undone/)).toBeInTheDocument();
+    expect(api.callsTo("POST /organizations/:id/compliance/retention/purge")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(api.callsTo("POST /organizations/:id/compliance/retention/purge")).toHaveLength(1));
+  });
+
+  it("offers the purge only to who may approve, and nothing to remove when nothing is old", async () => {
+    const noApprove = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "compliance.view", "compliance.edit"] });
+    installFakeApi(routes(noApprove));
+    const { unmount } = renderApp("/organizations/o1?tab=compliance");
+    await screen.findByLabelText("Keep records for (years)");
+    expect(screen.queryByRole("button", { name: "Remove old records" })).toBeNull();
+    unmount();
+    installFakeApi(routes(ADMIN, { "GET /organizations/:id/compliance/retention": ok({ ...RETENTION, results: 0, evidence: 0 }) }));
+    renderApp("/organizations/o1?tab=compliance");
+    expect(await screen.findByText(/so there is nothing to remove/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove old records" })).toBeDisabled();
   });
 });
 

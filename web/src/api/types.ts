@@ -4423,6 +4423,29 @@ export interface ComplianceSettings {
   freshnessDays: number;
   scanSchedule: "weekly" | null;
   scanProfile: string | null;
+  /** How long records are kept before an administrator may purge them (ADR-0078, section 11); 6 by default. */
+  retentionYears: number;
+}
+
+/** The shared weighted score (ADR-0082): the weight of the controls in place over the weight of those that apply. */
+export interface ComplianceScore {
+  word: PostureWord;
+  percent: number | null;
+  passingWeight: number;
+  applicableWeight: number;
+  meeting: number;
+  failing: number;
+  cannotTell: number;
+  notApplicable: number;
+}
+
+/** What the retention purge would remove (preview), or removed (done). */
+export interface RetentionPreview {
+  years: number;
+  cutoff: string;
+  results: number;
+  evidence: number;
+  done: boolean;
 }
 
 export interface ComplianceProfile {
@@ -4442,6 +4465,8 @@ export interface CompliancePack {
   reviewState: string;
   enabled: boolean;
   framework?: string;
+  /** Packs of public documents that EasyRMM ships can be exported as an OSCAL catalog. */
+  licenceClass?: string;
 }
 
 /** Counts of an organization's or a site's latest stored results, in the console's words (section 9). */
@@ -4455,6 +4480,7 @@ export interface ComplianceSummary {
   failingDevices: number;
   lastScan: string | null;
   disclaimer: string;
+  score: ComplianceScore;
 }
 
 export type RequirementStatus = "checked_meets" | "checked_not_meets" | "not_assessed" | "not_applicable";
@@ -4484,6 +4510,7 @@ export interface FrameworkStatus {
   disclaimer: string;
   notes?: string[];
   titles: Record<string, string>;
+  score: ComplianceScore;
 }
 
 export type FixTier = "T1" | "T2" | "T3";

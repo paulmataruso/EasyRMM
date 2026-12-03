@@ -16,6 +16,7 @@ import (
 func (a *API) registerFix(r func(pattern string, h httpapi.HandlerFunc)) {
 	r("GET /api/v1/organizations/{id}/compliance/summary", a.orgSummary)
 	r("GET /api/v1/sites/{id}/compliance/summary", a.siteSummary)
+	r("GET /api/v1/devices/{id}/compliance/summary", a.deviceSummary)
 	r("GET /api/v1/organizations/{id}/compliance/fixes", a.fixes)
 	r("POST /api/v1/organizations/{id}/compliance/fixes/apply", a.fixApply)
 	r("GET /api/v1/organizations/{id}/compliance/fixes/{itemId}", a.fixGet)
@@ -55,6 +56,19 @@ func (a *API) siteSummary(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := a.svc.Summarize(r.Context(), c, org, site)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (a *API) deviceSummary(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.SummarizeDevice(r.Context(), httpapi.Caller(r), id)
 	if err != nil {
 		return err
 	}
