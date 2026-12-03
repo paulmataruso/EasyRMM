@@ -27,10 +27,9 @@ import { PostureHistory } from "./PostureHistory";
 import { WindowsHardeningPanel } from "../hardening/WindowsHardening";
 import { LinuxFirewallPanel } from "./DeviceLinuxFirewall";
 import { AgentLogsPanel } from "./DeviceLogs";
-import { CollectedLogsPanel } from "./CollectedLogs";
 import { AssetPanel } from "../assets/AssetPanel";
 import { RegistryPanel } from "./registry/RegistryTab";
-import { EventLogPanel } from "./eventlog/EventLogTab";
+import { EventLogsTab } from "./eventlog/EventLogsTab";
 import { DefenderPanel } from "./DeviceDefender";
 import { InventoryHistoryPanel } from "./DeviceInventoryHistory";
 import { platformName } from "./platform";
@@ -103,6 +102,8 @@ export function DeviceDetailPage() {
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
   const d = device.data;
   const atDevice = (p: Parameters<typeof can>[0]) => canAt(p, { organizationId: d.organizationId, siteId: d.siteId });
+  const eventlogLive = d.platform === "windows" && atDevice("eventlog.view");
+  const collectedLogs = can("log.view");
   const tabs = [
     { id: "overview", label: "Overview" },
     { id: "hardware", label: "Hardware", hidden: !hasAgent },
@@ -116,13 +117,12 @@ export function DeviceDetailPage() {
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
     // Agent logs (ADR-0069) need log.view: Technicians and above.
     { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
-    // The logs the collector gathered from the computer itself (ADR-0060): the same permission.
-    { id: "collected", label: "Collected logs", hidden: !hasAgent || !can("log.view") },
     // The registry editor (ADR-0067): Windows devices with the agent, for holders of registry.view at the device's site.
     { id: "registry", label: "Registry", hidden: !hasAgent || d.platform !== "windows" || !atDevice("registry.view") },
-    // The event viewer (ADR-0068): Windows devices with the agent, for holders of eventlog.view at the device's site. The
-    // Logs tab above is the agent's own log (ADR-0069), so this one is its own tab.
-    { id: "eventlog", label: "Event logs", hidden: !hasAgent || d.platform !== "windows" || !atDevice("eventlog.view") },
+    // The computer's own logs, and the ones the collector gathered (ADR-0068, With ADR-0060: two modes of one tab). Reading
+    // a Windows computer's logs live needs eventlog.view at the device's site, the collected ones log.view. The Logs tab
+    // above is the agent's own log (ADR-0069), so this one is its own tab.
+    { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
@@ -134,7 +134,8 @@ export function DeviceDetailPage() {
     ...DEVICE_MODULE_TABS.map((m) => ({ id: m.id, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" })),
     { id: "history", label: "History", hidden: !hasAgent },
   ];
-  const requested = url.get("tab");
+  // The collected logs used to be a tab of their own; its link opens the same tab in that mode.
+  const requested = url.get("tab") === "collected" ? "eventlog" : url.get("tab");
   // A module that is off is not in the strip, but its URL says so instead of falling back to Overview.
   const offModule = DEVICE_MODULE_TABS.find((m) => m.id === requested && moduleTabState(m, roles.data, atDevice) === "off");
   const tab = offModule ? offModule.id : tabs.some((t) => t.id === requested && !t.hidden) ? requested : "overview";
@@ -275,12 +276,6 @@ export function DeviceDetailPage() {
         </div>
       )}
 
-      {tab === "collected" && (
-        <div role="tabpanel" aria-labelledby="tab-collected">
-          <CollectedLogsPanel device={d} />
-        </div>
-      )}
-
       {tab === "registry" && (
         <div role="tabpanel" aria-labelledby="tab-registry">
           <RegistryPanel device={d} />
@@ -289,7 +284,7 @@ export function DeviceDetailPage() {
 
       {tab === "eventlog" && (
         <div role="tabpanel" aria-labelledby="tab-eventlog">
-          <EventLogPanel device={d} />
+          <EventLogsTab device={d} live={eventlogLive} collected={collectedLogs} initialMode={url.get("tab") === "collected" || !eventlogLive ? "collected" : "computer"} />
         </div>
       )}
 

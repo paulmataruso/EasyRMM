@@ -116,10 +116,11 @@ func (s *Service) keepAccepts(ctx context.Context, device uuid.UUID, accepts []s
 // claim delivers one to a device only while none is running there, so that at
 // most one of the quick lane's two slots holds an event log query and registry
 // reads are not starved by searches (ADR-0068, Settings per kind). $2 is the
-// time after which a delivered run is sent again.
-const oneEventlogAtATime = `(j.kind <> 'eventlog_query' OR NOT EXISTS (
+// time after which a delivered run is sent again. A file operation is not in
+// the quick lane and neither holds nor is held (slice 5).
+const oneEventlogAtATime = `(j.kind <> 'eventlog_query' OR j.script_name = 'Event log: file' OR NOT EXISTS (
 	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
-	WHERE r2.device_id = r.device_id AND r2.id <> r.id AND j2.kind = 'eventlog_query'
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id AND j2.kind = 'eventlog_query' AND j2.script_name <> 'Event log: file'
 	  AND (r2.status = 'running' OR (r2.status = 'sent' AND r2.sent_at >= now() - make_interval(secs => $2)))
 ))`
 

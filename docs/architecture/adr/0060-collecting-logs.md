@@ -1449,6 +1449,18 @@ deleted by hand leaves logging configured, which is harmless.
   the list (ADR-0048's rule).
 
 ### Detections
+*Amended by [ADR-0068](0068-remote-event-viewer.md) (2026-12-03): a clear made
+through EasyRMM opens a critical *Log cleared* alert of kind `log_cleared`
+that names the `eventlog.clear` audit record and the person, built there
+without this section's evaluator. The detection of 1102 (Security) and 104
+(System, provider Microsoft-Windows-Eventlog) is built (2026-12-03) as a small
+step of its own, not the full evaluator: ingest records each such event in
+`log_detections` in the log store with who cleared the log (the event's
+`SubjectDomainName` and `SubjectUserName`, which the agent now reads from
+`UserData`); a worker in the server opens the `log_cleared` alert once a minute
+(subject `event:<id>:<time>`, one alert per clear) and marks the row handled.
+The store also counts each event ID by day (`log_daily_ids`, a year) for
+trends. The other detections of this table still wait for the evaluator.*
 * **Built in, not a rule language.** A rule language (Sigma, say) is a
   later ADR. Detections are alert policies (ADR-0019) of a new kind, `log`,
   naming one detection (`kind` gains `log`). A migration adds the

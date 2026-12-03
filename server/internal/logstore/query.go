@@ -178,6 +178,26 @@ func (s *Service) Timeline(ctx context.Context, c access.Caller, deviceID uuid.U
 	return s.store.Timeline(ctx, c.Scope, deviceID, q)
 }
 
+// Trends returns how many events of each ID a device logged each day, from
+// what was collected (ADR-0060), so that a trend reaches back past what the
+// computer's own logs still hold. since and until are whole days; ids limits
+// to these event IDs.
+func (s *Service) Trends(ctx context.Context, c access.Caller, deviceID uuid.UUID, since, until time.Time, ids []string) ([]DayCount, error) {
+	if !s.Available() {
+		return nil, ErrUnavailable
+	}
+	if _, _, err := s.lookup(ctx, c, deviceID); err != nil {
+		return nil, err
+	}
+	if until.IsZero() {
+		until = s.store.now()
+	}
+	if since.IsZero() || until.Sub(since) > 366*24*time.Hour {
+		since = until.AddDate(0, 0, -30)
+	}
+	return s.store.DailyCounts(ctx, c.Scope, deviceID, since, until, ids)
+}
+
 // Read is Service.Read after the caller was checked; scope is what row-level
 // security applies, so a device the scope does not cover has no blocks here
 // whatever the id.

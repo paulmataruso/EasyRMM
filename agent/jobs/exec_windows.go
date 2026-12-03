@@ -39,7 +39,7 @@ func systemRoot() string { return cmp.Or(os.Getenv("SystemRoot"), `C:\Windows`) 
 // structured jobs with the registry builtin (ADR-0067) and the event viewer's
 // (ADR-0068).
 func Accepts() []string {
-	return []string{agentproto.CapJobPwsh, agentproto.CapJobParams, agentproto.CapJobNative, agentproto.CapJobStructured,
+	return []string{agentproto.CapJobPwsh, agentproto.CapJobParams, agentproto.CapJobNative, agentproto.CapJobStructured, agentproto.CapJobFiles,
 		agentproto.CapBuiltin(agentproto.BuiltinRegistry, agentproto.RegistryInputVersion),
 		agentproto.CapBuiltin(agentproto.BuiltinEventlog, eventrules.InputVersion),
 		agentproto.CapBuiltin(agentproto.BuiltinEventlog, eventrules.ManageVersion)}

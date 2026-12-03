@@ -412,6 +412,25 @@ func TestParseWindowsEvent(t *testing.T) {
 	}
 }
 
+func TestParseWindowsLogCleared(t *testing.T) {
+	x := `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Eventlog"/><EventID>1102</EventID><Level>4</Level>` +
+		`<TimeCreated SystemTime="2026-11-27T10:00:00Z"/><EventRecordID>5</EventRecordID><Computer>dc1</Computer></System>` +
+		`<UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserSid>S-1-5-21-1</SubjectUserSid>` +
+		`<SubjectUserName>dadmin</SubjectUserName><SubjectDomainName>CONTOSO</SubjectDomainName><SubjectLogonId>0x55cd1d</SubjectLogonId></LogFileCleared></UserData></Event>`
+	e, _, err := ParseWindowsEvent(x, "windows.security")
+	if err != nil || e.ID != "1102" || e.Fields["SubjectUserName"] != "dadmin" || e.Fields["SubjectDomainName"] != "CONTOSO" {
+		t.Fatalf("%v %+v", err, e)
+	}
+	if _, ok := e.Fields["SubjectLogonId"]; ok {
+		t.Fatal("a field outside the list was kept")
+	}
+	y := strings.Replace(strings.Replace(x, "1102", "104", 1), "<SubjectLogonId>0x55cd1d</SubjectLogonId>", "<Channel>Application</Channel><BackupPath>C:\\b.evtx</BackupPath>", 1)
+	e, _, err = ParseWindowsEvent(y, "windows.system")
+	if err != nil || e.Fields["Channel"] != "Application" || e.Fields["BackupPath"] != `C:\b.evtx` {
+		t.Fatalf("%v %+v", err, e)
+	}
+}
+
 func TestUnitIsConfined(t *testing.T) {
 	u := Unit("/usr/local/bin/easyrmm-agent", "easyrmm-agent.service")
 	for _, want := range []string{

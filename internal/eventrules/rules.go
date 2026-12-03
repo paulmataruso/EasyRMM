@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -40,10 +41,33 @@ const (
 	OpConfigure = "configure"
 	OpUndo      = "undo"
 	OpClear     = "clear"
+	// The read operations of input version 2 (slice 2): counts for a filter,
+	// the archived logs on the computer, and a query whose events are cut for
+	// a file.
+	OpSummary  = "summary"
+	OpArchives = "archives"
+	OpExport   = "export"
+	// OpFile writes the events to a file the agent uploads (slice 5): an
+	// .evtx of the filter, or JSON lines of up to 100,000 events.
+	OpFile = "file"
 )
 
 // IsManage reports whether an operation changes a channel.
 func IsManage(op string) bool { return op == OpConfigure || op == OpUndo || op == OpClear }
+
+// IsRead2 reports whether an operation is one of version 2's reads.
+func IsRead2(op string) bool {
+	return op == OpSummary || op == OpArchives || op == OpExport || op == OpFile
+}
+
+// Filters says whether an operation takes the query's filters.
+func Filters(op string) bool {
+	return op == OpQuery || op == OpSummary || op == OpExport || op == OpFile
+}
+
+// Lists says whether an operation lists events: its lines are event lines
+// and it ends with a cursor.
+func Lists(op string) bool { return op == OpQuery || op == OpExport }
 
 // Limits (ADR-0068, Bounds and Filters).
 const (
@@ -58,12 +82,15 @@ const (
 	PageBytes          = 1792 * 1024 // 1.75 MiB of event lines
 	MaxRead            = 100000      // events read per page
 	QuerySeconds       = 45
-	InfoSeconds        = 30
-	PageLineBytes      = 32 << 10
-	EventLineBytes     = 3 << 19 // 1.5 MiB
-	MaxValues          = 256
-	MaxChannelList     = 5000
-	MaxEventID         = 65535
+	// FileSeconds is how long a file operation works, a clear's backup
+	// being its closest kin.
+	FileSeconds    = 540
+	InfoSeconds    = 30
+	PageLineBytes  = 32 << 10
+	EventLineBytes = 3 << 19 // 1.5 MiB
+	MaxValues      = 256
+	MaxChannelList = 5000
+	MaxEventID     = 65535
 	// MinLogSize and MaxLogSize bound a channel's maximum size (1 MiB to
 	// 4 GiB); Windows rounds a size to 64 KiB.
 	MinLogSize  = 1 << 20
@@ -78,6 +105,24 @@ const (
 	// BackupFolder is where a clear's backups go, under the event log folder
 	// (%windir%\System32\winevt\Logs).
 	BackupFolder = "EasyRMM-backups"
+	// ExportEvents and ExportLineBytes bound an export's part: a page of up to
+	// this many events, each line held to 8 KiB as encoded (ADR-0068, Export).
+	// MaxFileEvents is the most events a file of lines holds, and MaxFileBytes
+	// the most compressed bytes a file may be (ADR-0068, Export).
+	MaxFileEvents   = 100000
+	MaxFileBytes    = 64 << 20
+	ExportEvents    = 5000
+	ExportLineBytes = 8 << 10
+	// SummaryRead and SummarySeconds bound a count: events read and seconds
+	// spent; SummaryGroups is how many groups it keeps; the ranges are the
+	// longest an hourly and a daily count cover.
+	SummaryRead    = 1000000
+	SummarySeconds = 45
+	SummaryGroups  = 100
+	SummaryHourly  = 7 * 24 * time.Hour
+	SummaryDaily   = 90 * 24 * time.Hour
+	// MaxArchives is how many archived logs a list holds.
+	MaxArchives = 2000
 	// FreeSpaceMargin is what a clear or a larger size must leave free beyond
 	// the log's own size (ADR-0068, Clearing a log).
 	FreeSpaceMargin = 1 << 30
