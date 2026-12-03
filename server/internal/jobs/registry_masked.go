@@ -21,7 +21,7 @@ import (
 // The masked store in use (ADR-0067, Masked values): the data of a masked
 // value that must reach the server is kept in registry_masked_values, apart
 // from every input, result, backup and view, which hold a reference. It is
-// read by three functions only (migration 92701): the delivery of an undo,
+// read by three functions only (migration 00141): the delivery of an undo,
 // a reveal, and the removal of a change's data.
 
 // maxMaskedBytes is what a row of the store holds.
