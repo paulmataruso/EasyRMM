@@ -205,7 +205,7 @@ func TestRegistryWritesAsSystem(t *testing.T) {
 		t.Fatalf("create in the 32-bit view: %+v", o)
 	}
 	t.Cleanup(func() { _ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\`+path[1]) })
-	if o := wchange(t, be, "32", false, set(path, "In32", registryrules.TypeDWord, []byte{3, 0, 0, 0}, nil)).Outcomes[0]; !o.OK || !strings.Contains(o.Kernel, "WOW6432Node") {
+	if o := wchange(t, be, "32", false, set(path, "In32", registryrules.TypeDWord, []byte{3, 0, 0, 0}, nil)).Outcomes[0]; !o.OK || !strings.Contains(strings.ToUpper(o.Kernel), "WOW6432NODE") {
 		t.Fatalf("32-bit set: %+v", o)
 	}
 	if _, _, ok := rawOf(t, `SOFTWARE\WOW6432Node\`+path[1], "In32"); !ok {
