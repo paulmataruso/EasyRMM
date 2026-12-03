@@ -103,6 +103,9 @@ func (c *Collector) seal(evs []logblock.Event) (int, error) {
 	by := map[string][]logblock.Event{}
 	var order []string
 	for _, e := range evs {
+		if !KeepEvent(e) {
+			continue
+		}
 		e = Redact(e)
 		if _, ok := by[e.Source]; !ok {
 			order = append(order, e.Source)

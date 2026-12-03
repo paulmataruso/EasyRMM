@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,11 @@ var DefaultChannels = []Channel{
 	{"Application", "windows.application"},
 	{"Microsoft-Windows-Windows Defender/Operational", "windows.defender"},
 	{"Microsoft-Windows-PowerShell/Operational", "windows.powershell"},
+	{"PowerShellCore/Operational", "windows.powershell"},
+	{"Microsoft-Windows-Sysmon/Operational", "windows.sysmon"},
+	{"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "windows.rdp"},
+	{"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "windows.rdp"},
+	{"Microsoft-Windows-WMI-Activity/Operational", "windows.wmi"},
 }
 
 // WindowsChannel reads a channel through winevents; the cursor is the highest
@@ -151,4 +157,57 @@ func windowsLevel(level int, keywords string) string {
 		return "warn" // an audit failure, as in a failed sign-in
 	}
 	return "info"
+}
+
+// Optional is a channel read only where it exists (Sysmon, PowerShell 7,
+// Remote Desktop's logs): absent, it reads nothing and is looked for again
+// every ten minutes, so that a Sysmon installed later is picked up.
+type Optional struct {
+	Reader
+	// Exists says whether the channel is on the computer.
+	Exists func() bool
+	// Now is the clock; nil is the real one.
+	Now func() time.Time
+
+	checked time.Time
+	there   bool
+}
+
+const recheckAfter = 10 * time.Minute
+
+// Read implements Reader.
+func (o *Optional) Read(ctx context.Context, cursor string, since time.Time, limit int) ([]logblock.Event, string, error) {
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	if t := now(); o.checked.IsZero() || t.Sub(o.checked) >= recheckAfter {
+		o.checked, o.there = t, o.Exists()
+	}
+	if !o.there {
+		return nil, cursor, nil
+	}
+	return o.Reader.Read(ctx, cursor, since, limit)
+}
+
+// optionalChannels are the channels that exist only on some computers.
+var optionalChannels = map[string]bool{
+	"PowerShellCore/Operational":                                             true,
+	"Microsoft-Windows-Sysmon/Operational":                                   true,
+	"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational":     true,
+	"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational": true,
+}
+
+// ChannelExists asks wevtutil whether a channel is on the computer.
+func ChannelExists(name string) bool {
+	return exec.Command("wevtutil", "gl", name).Run() == nil //nolint:gosec // fixed program, a channel name from this package
+}
+
+// ReaderFor is the reader of a channel: an optional one only where it exists.
+func ReaderFor(c Channel) Reader {
+	r := NewWindowsChannel(c)
+	if !optionalChannels[c.Name] {
+		return r
+	}
+	return &Optional{Reader: r, Exists: func() bool { return ChannelExists(c.Name) }}
 }

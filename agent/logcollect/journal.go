@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
@@ -15,9 +16,10 @@ import (
 
 // Sources of the Linux reader.
 const (
-	SourceJournal = "linux.journal"
-	SourceAuth    = "linux.auth"
-	SourceAudit   = "linux.audit"
+	SourceSystem = "linux.system"
+	SourceAuth   = "linux.auth"
+	SourceAudit  = "linux.audit"
+	SourceAV     = "linux.av"
 )
 
 // Journal reads systemd's journal through journalctl, which the collector
@@ -134,7 +136,7 @@ func ParseJournal(line []byte) (logblock.Event, string, bool) {
 	}
 	e := logblock.Event{
 		Time:    time.UnixMicro(us).UTC(),
-		Source:  SourceJournal,
+		Source:  SourceSystem,
 		Message: str("MESSAGE"),
 		Level:   journalLevel(str("PRIORITY")),
 		Fields:  map[string]string{},
@@ -147,11 +149,25 @@ func ParseJournal(line []byte) (logblock.Event, string, bool) {
 			e.Fields[key] = v
 		}
 	}
-	if id := e.Fields["identifier"]; authIdentifiers[id] || str("SYSLOG_FACILITY") == "4" || str("SYSLOG_FACILITY") == "10" {
+	switch id := e.Fields["identifier"]; {
+	case authIdentifiers[id] || str("SYSLOG_FACILITY") == "4" || str("SYSLOG_FACILITY") == "10":
 		e.Source = SourceAuth
+		e.ID = id
+	case avUnit(e.Fields["unit"]):
+		e.Source = SourceAV
 		e.ID = id
 	}
 	return e, cursor, true
+}
+
+// avUnit says whether a systemd unit is an antivirus one: Defender for
+// Endpoint's or ClamAV's.
+func avUnit(u string) bool {
+	switch u {
+	case "mdatp.service", "clamav-daemon.service", "clamav-freshclam.service":
+		return true
+	}
+	return strings.HasPrefix(u, "clamd@") && strings.HasSuffix(u, ".service")
 }
 
 func journalLevel(p string) string {

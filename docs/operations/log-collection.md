@@ -75,3 +75,28 @@ package's own files are unchanged and removing it removes nothing else.
 
 The agent writes each change, and each setting it left and why, to the
 device's agent log (device page, Logs).
+
+## What is collected
+
+Each source keeps only its security-relevant part (the "default filter"); the
+computer's own log keeps the rest. A channel that is not on the computer
+(Sysmon, PowerShell 7, Remote Desktop's logs) is skipped and looked for again
+every ten minutes.
+
+| Source | Where | Kept |
+|---|---|---|
+| `windows.security` | Security | Log cleared (1102) and the events of the audit table. Sign-ins of system accounts, services and computer accounts are left out |
+| `windows.system` | System | Errors and worse; log cleared, restarts, service changes (104, 1074, 6005, 6006, 6008, 7040, 7045) |
+| `windows.application` | Application | Errors and worse; programs installed and removed |
+| `windows.defender` | Defender Operational | Detections and actions, failed scans, protection changed or off |
+| `windows.powershell` | PowerShell and PowerShell 7 Operational | Script blocks (4104) |
+| `windows.sysmon` | Sysmon Operational | Everything but network connections, image loads, process access and DNS queries |
+| `windows.rdp` | Terminal Services logs | 21, 23, 24, 25, 39, 40, 1149 |
+| `windows.wmi` | WMI-Activity Operational | 5861 (permanent WMI subscriptions) |
+| `linux.auth` | journal | Everything from sshd, sudo, su, login, PAM and the account tools |
+| `linux.audit` | auditd's log | Records with an EasyRMM key, commands (EXECVE), sign-ins, accounts, audit configuration, SELinux |
+| `linux.system` | journal | Errors and worse |
+| `linux.av` | journal | Everything from Defender for Endpoint and ClamAV units |
+
+Command lines and script text are stored as sensitive fields and need the
+`log.view_sensitive` permission to be seen.

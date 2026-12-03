@@ -84,7 +84,7 @@ func TestCollectorWritesBlocksAndMovesCursorsAfter(t *testing.T) {
 
 func TestCollectorGroupsSourcesAndClasses(t *testing.T) {
 	sp := newSpool(t)
-	evs := append(events(2, SourceAuth), events(3, SourceJournal)...)
+	evs := append(events(2, SourceAuth), events(3, "custom.source")...)
 	c := &Collector{Readers: []Reader{&fakeReader{name: "j", events: evs}}, Spool: sp}
 	if n := c.Pass(context.Background()); n != 2 {
 		t.Fatalf("wrote %d", n)
@@ -94,14 +94,14 @@ func TestCollectorGroupsSourcesAndClasses(t *testing.T) {
 	for _, b := range blocks {
 		classes[b.Source] = b.Class
 	}
-	if classes[SourceAuth] != logblock.ClassSecurity || classes[SourceJournal] != logblock.ClassOperational {
+	if classes[SourceAuth] != logblock.ClassSecurity || classes["custom.source"] != logblock.ClassOperational {
 		t.Fatalf("classes: %v", classes)
 	}
 }
 
 func TestCollectorRedactsTokens(t *testing.T) {
 	sp := newSpool(t)
-	e := logblock.Event{Time: time.Now(), Source: SourceJournal, Message: "enroll with ert_abcdef123456 now",
+	e := logblock.Event{Time: time.Now(), Source: "custom.source", Message: "enroll with ert_abcdef123456 now",
 		Fields: map[string]string{"password": "hunter2"}, Sensitive: map[string]string{"cmdline": "tool --password hunter2"}}
 	c := &Collector{Readers: []Reader{&fakeReader{name: "j", events: []logblock.Event{e}}}, Spool: sp}
 	c.Pass(context.Background())
@@ -115,7 +115,7 @@ func TestCollectorRedactsTokens(t *testing.T) {
 
 func TestCollectorKeepsCursorOnFailure(t *testing.T) {
 	sp := newSpool(t)
-	good := &fakeReader{name: "good", events: events(1, SourceJournal)}
+	good := &fakeReader{name: "good", events: events(1, "custom.source")}
 	bad := &fakeReader{name: "bad", err: errors.New("boom")}
 	c := &Collector{Readers: []Reader{bad, good}, Spool: sp}
 	if n := c.Pass(context.Background()); n != 1 {
@@ -128,7 +128,7 @@ func TestCollectorKeepsCursorOnFailure(t *testing.T) {
 
 func TestSpoolSequencesSurviveAWipe(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(1, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(1, "custom.source"))
 	s1, _, _ := sp.Put(b)
 	if err := sp.Ack(s1); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestSpoolSequencesSurviveAWipe(t *testing.T) {
 func TestSpoolDropsOldestOverItsSize(t *testing.T) {
 	sp := newSpool(t)
 	sp.MaxBytes = 1
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(50, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(50, "custom.source"))
 	var last int64
 	var dropped int
 	for range 4 {
@@ -185,7 +185,7 @@ func TestSpoolRemovesDamagedFiles(t *testing.T) {
 
 func TestUploaderSendsInOrderAndDeletesWhatIsAcknowledged(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(2, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(2, "custom.source"))
 	var seqs []int64
 	for range 10 {
 		s, _, _ := sp.Put(b)
@@ -214,7 +214,7 @@ func TestUploaderSendsInOrderAndDeletesWhatIsAcknowledged(t *testing.T) {
 
 func TestUploaderKeepsBlocksWhenTheServerFails(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(1, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(1, "custom.source"))
 	_, _, _ = sp.Put(b)
 	u := &Uploader{Spool: sp, Send: func(context.Context, agentproto.CollectedBatch) (agentproto.CollectedAck, error) {
 		return agentproto.CollectedAck{}, ErrUnsupported
@@ -247,7 +247,7 @@ func TestParseJournal(t *testing.T) {
 		t.Fatalf("time %v", e.Time)
 	}
 	bin := `{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1","MESSAGE":[1,2,3]}`
-	if e, _, ok := ParseJournal([]byte(bin)); !ok || !strings.Contains(e.Message, "binary") || e.Source != SourceJournal {
+	if e, _, ok := ParseJournal([]byte(bin)); !ok || !strings.Contains(e.Message, "binary") || e.Source != SourceSystem {
 		t.Fatalf("binary message: %+v", e)
 	}
 	for _, bad := range []string{"", "not json", `{"MESSAGE":"x"}`} {
