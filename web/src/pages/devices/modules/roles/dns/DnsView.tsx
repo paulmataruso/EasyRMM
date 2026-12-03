@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, EmptyState, InlineError, KeyValueList, Tabl
 import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
-import { CacheDialog, CreateZoneDialog, ForwardersDialog, ReloadDialog, RestartDialog, ScopeDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
+import { CacheDialog, CreateZoneDialog, ForwardersDialog, ReloadDialog, RestartDialog, ScavengeNowDialog, ScopeDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
 import { isProtectedRecord, isProtectedZone, storage, ttlText } from "./dnsText";
 
 type Dialog =
@@ -22,6 +22,7 @@ type Dialog =
   | { kind: "reload"; zone: DnsZone }
   | { kind: "cache" }
   | { kind: "restart" }
+  | { kind: "scavengeNow" }
   | { kind: "forwarders" }
   | { kind: "scavenging" };
 
@@ -77,6 +78,7 @@ export function DnsView({ device }: { device: Device }) {
               <>
                 <Button size="sm" onClick={() => open({ kind: "forwarders" })}>Forwarders</Button>
                 <Button size="sm" onClick={() => open({ kind: "scavenging" })}>Scavenging</Button>
+                <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "scavengeNow" })}>Delete stale records now</Button>
                 <Button size="sm" onClick={() => open({ kind: "cache" })}>Clear cache</Button>
                 <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "restart" })}>Restart service</Button>
               </>
@@ -169,6 +171,7 @@ export function DnsView({ device }: { device: Device }) {
       {dialog?.kind === "scope" && <ScopeDialog zone={dialog.zone} change={change} onClose={close} />}
       {dialog?.kind === "reload" && <ReloadDialog zone={dialog.zone} change={change} onClose={close} />}
       {dialog?.kind === "cache" && <CacheDialog change={change} onClose={close} />}
+      {dialog?.kind === "scavengeNow" && <ScavengeNowDialog deviceName={device.name} change={change} onClose={close} />}
       {dialog?.kind === "restart" && <RestartDialog deviceName={device.name} change={change} onClose={close} />}
       {dialog?.kind === "forwarders" && st && <ForwardersDialog status={st} change={change} onClose={close} />}
       {dialog?.kind === "scavenging" && st && <ScavengingDialog status={st} change={change} onClose={close} />}

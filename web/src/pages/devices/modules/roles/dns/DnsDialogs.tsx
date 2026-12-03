@@ -402,6 +402,25 @@ export function CacheDialog({ change, onClose }: { change: Change; onClose: () =
   );
 }
 
+/** Tier 3: deletes stale records now. Confirmed by the computer's name. */
+export function ScavengeNowDialog({ deviceName, change, onClose }: { deviceName: string; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Delete stale DNS records now"
+      confirmLabel="Delete stale records"
+      tone="danger"
+      confirmText={deviceName}
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dns.scavenging_run", params: { device: deviceName }, confirm: confirmText("dns.scavenging_run", deviceName) }, { onSuccess: onClose })}
+    >
+      Records that are old enough by their zone's aging settings are deleted now, not at the next scheduled run. They cannot be brought back from here. It needs a second factor.
+    </ConfirmDialog>
+  );
+}
+
 /** Tier 3: DNS stops answering while the service restarts. Confirmed by the computer's name. */
 export function RestartDialog({ deviceName, change, onClose }: { deviceName: string; change: Change; onClose: () => void }) {
   return (

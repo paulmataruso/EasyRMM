@@ -8,6 +8,7 @@ func TestMaintenanceGuards(t *testing.T) {
 		{"dns.cache_clear", `{}`},
 		{"dns.zone_reload", `{"zone":"example.com"}`},
 		{"dns.service_restart", `{"device":"DC1"}`},
+		{"dns.scavenging_run", `{"device":"DC1"}`},
 	}
 	for _, c := range ok {
 		if err := run(t, c.action, c.p); err != nil {

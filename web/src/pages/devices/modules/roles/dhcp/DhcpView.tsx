@@ -29,12 +29,14 @@ import {
   RangeDialog,
   ScopeRangeDialog,
   ReservationDialog,
+  RestartDialog,
   SimpleConfirm,
 } from "./DhcpDialogs";
 import { failoverMode, leaseText, rangeText } from "./dhcpText";
 
 type Dialog =
   | { kind: "createScope" }
+  | { kind: "restart" }
   | { kind: "failoverCreate" }
   | { kind: "failoverBreak" | "failoverReplicate"; name: string }
   | { kind: "editScope"; scope: DhcpScope }
@@ -112,7 +114,7 @@ export function DhcpView({ device }: { device: Device }) {
     >
       <InlineError error={status.error ?? scopes.error} />
       {st && (
-        <Card title="Server">
+        <Card title="Server" actions={manage && <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "restart" })}>Restart service</Button>}>
           <KeyValueList
             items={[
               ["Service", <Badge key="s" tone={st.serviceState === "running" ? "ok" : st.serviceState === "stopped" ? "danger" : "warn"}>{st.serviceState}</Badge>],
@@ -309,6 +311,7 @@ export function DhcpView({ device }: { device: Device }) {
           )}
         </Card>
       )}
+      {dialog?.kind === "restart" && <RestartDialog deviceName={device.name} change={change} onClose={close} />}
       {dialog?.kind === "createScope" && <CreateScopeDialog change={change} onClose={close} />}
       {dialog?.kind === "failoverCreate" && <FailoverCreateDialog scopes={list?.scopes ?? []} change={change} onClose={close} />}
       {dialog?.kind === "failoverBreak" && <FailoverBreakDialog name={dialog.name} change={change} onClose={close} />}

@@ -28,5 +28,6 @@ var pins = map[string]string{
 	"scope_range_set":      "c72bc07c1d7b8f1aab0a1b70f58261085af838a92cfa2a38a64786c62db276b9",
 	"scope_remove":         "a89f84623a810d6003d65161ff0ed679cd8912c39f4df59ae791d6fce7233244",
 	"scope_set":            "c5ed4777342f14404ce0891197babef866f1f74c78f17d29fa1fe29ca95e6e0f",
+	"service_restart":      "2711a6ea7a7fda2fcf5ebdde796a03af379863c9c86759e43c48f1f0fec4e79b",
 	"status":               "9f72cb8ba6ec5bd9f2b5adffbbd9dd21f66b05dfac74a4355ffa59d373dda513",
 }
