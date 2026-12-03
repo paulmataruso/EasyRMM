@@ -25,6 +25,15 @@ const ServiceAccount = "easyrmm-service"
 // EasyRMM writes its configuration into (deploy/docker-compose.yml).
 const ContainerConfigDir = "/easyrmm/config"
 
+// How long MeshCentral keeps its history records, in seconds (settings
+// dbExpire). Its defaults are 20 days of events, 10 of power events and 30 of
+// server statistics; EasyRMM reads none of them.
+const (
+	DBExpireEvents      = 7 * 24 * 3600
+	DBExpirePowerEvents = 2 * 24 * 3600
+	DBExpireStatsEvents = 24 * 3600
+)
+
 // ServerConfig is what EasyRMM decides about its MeshCentral server.
 type ServerConfig struct {
 	// Hostname is the public MeshCentral hostname (mesh.rmm.example.com) or
@@ -192,6 +201,16 @@ func (c ServerConfig) Render() ([]byte, error) {
 			"selfUpdate":               false,
 			"autoBackup":               false,
 			"plugins":                  map[string]any{"enabled": false},
+			// MeshCentral keeps its history in its own database, which
+			// grows without bound. EasyRMM keeps its own audit and alerts
+			// and reads none of these records, so they expire after a few
+			// days (seconds). The expiry is a TTL index: MeshCentral drops
+			// older rows when it starts, which also shrinks existing data.
+			"dbExpire": map[string]any{
+				"events":      DBExpireEvents,
+				"powerevents": DBExpirePowerEvents,
+				"statsevents": DBExpireStatsEvents,
+			},
 			"agentPong":                300,
 			"browserPong":              60,
 			// Gzip pages and scripts: a session view loads about 4.6 MB
