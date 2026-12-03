@@ -19,6 +19,7 @@ import (
 func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 	table, err := firmwareTable()
 	setSMBIOS(rep, virtualization, table, err)
+	setPower(rep, virtualization, table, err)
 
 	// Temperatures: Windows exposes processor temperatures only through
 	// vendor drivers or undocumented counters; the ADR (slice 5) reads no
@@ -27,6 +28,7 @@ func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 		rep.Batteries = &agentproto.BatteryReport{Section: sec}
 		rep.Errors = &agentproto.ErrorReport{Memory: sec, WHEA: &agentproto.WHEAReport{Section: sec}}
 		rep.Sensors = &agentproto.SensorReport{Section: sec}
+		rep.Controller = &agentproto.ControllerReport{Section: sec}
 		return
 	}
 	rep.Batteries = readBatteriesWindows()
@@ -37,8 +39,14 @@ func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 			Detail: "Windows keeps no memory error counters; hardware error events are counted below."},
 		WHEA: readWHEA(),
 	}
-	rep.Sensors = &agentproto.SensorReport{Section: agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoDriver,
-		Detail: "Processor temperatures and fan speeds need a kernel driver, which EasyRMM does not install."}}
+	// The GPU's temperature is the one documented source (gpu.go).
+	gpus, _ := readGPUs()
+	rep.Sensors = windowsSensors(gpus)
+	// Windows' IPMI interface is a WMI provider, which EasyRMM does not use
+	// (ADR-0065: a second exception to the no-WMI rule is for the owner to
+	// decide). SMBIOS still says whether a Redfish host interface exists.
+	rep.Controller = controllerFromSMBIOS(virtualization, table, agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoIPMI,
+		Detail: "Windows' IPMI interface is reachable only through WMI, which EasyRMM does not use."})
 }
 
 var procGetSystemFirmwareTable = kernel32.NewProc("GetSystemFirmwareTable")
