@@ -571,6 +571,13 @@ removed, such as servicing stack updates; the job then fails and nothing
 changes. Removing also excludes the update on the device unless you untick
 it. Linux packages are not removed this way.
 
+**Also hold it in the organization** (needs `patch.configure`) removes the
+update and holds it in one step, from a device's Remove dialog, from the
+bulk bar on Patching → Updates, and from an update's page. The hold is made
+first, so the policy does not install the update again anywhere in the
+organization; if you may not hold it, nothing is removed. Give a reason. An
+update that is held already stays held. See [Holds](#holds) to release it.
+
 ### Messages to users
 
 **Message users…** shows a preset message to the people signed in to a
@@ -674,6 +681,22 @@ EasyPatch agent changed; the install's job says so. It stops waiting for an
 install that has not ended within 40 days of when it was to start, and
 does not restart on behalf of someone deleted since. Finished restarts are
 kept for 180 days.
+
+#### Restart now, outside the policy
+
+**Restart N devices now…** on the Devices page (after choosing devices) and
+**Restart now…** on a device's Patches tab restart computers at once, whether
+or not a restart is pending and whatever the patch policy's restart rules
+say. Use it when a computer has to come back now. It is for people who hold
+`patch.force_restart` (Organization administrator and above), and it is not
+in Patch all: choose the devices, at most 100.
+
+* You give a reason and tick a confirmation. Servers restart only when
+  ticked by name.
+* People signed in are warned: the computer shows a countdown of 1 to 60
+  minutes (5 by default) before it restarts. It never restarts without one.
+* It is recorded as `patch.force_restart` with the reason, not as a normal
+  restart.
 
 ### Policies
 
@@ -797,6 +820,12 @@ tags** on an organization's, site's or device's page gives it tags, at most
 20, for super administrators. A device also has its site's and
 organization's tags, shown with a dashed outline. Others with patching see
 the tags in use in their organizations.
+
+To tag many devices at once, choose them on the Devices page and use **Tag N
+devices**: pick tags to give and tags to take. Each device keeps its other
+own tags, and the tags it has through its site or organization are not
+changed. A device that cannot be changed is listed with why; the others are
+changed. Each device has its own audit record.
 
 ### Reports
 
@@ -974,6 +1003,7 @@ warns about them; see
 |---|---|---|
 | `patch.view` (with `device.view`) | Patching, a device's Patches tab | Every role |
 | `patch.manage` | Scan, install, restart, Patch all, Update all now and Schedule restart all (on the devices where you hold it), cancel, retry, exclude and include updates, remove an update, install or remove an update across devices, message users, install and update the EasyPatch agent, stop and allow patching for a device | Technician and above |
+| `patch.force_restart` | Restart chosen devices now, outside the patch policy's restart rules, with a reason, a confirmation and a countdown for people signed in. Needs `patch.manage` too | Organization administrator and above |
 | `patch.configure` | Change the standing rules of patching: the patch policy of the organization, its sites and devices; hold an update in the organization and release its holds (in every organization, the default policy, tags and tags' policies: super administrators only). Only organization-wide roles hold it | Organization administrator and above |
 | `report.view` (with `patch.view`) | The patch reports: compliance and installations for the devices you see; the compliance trend, monthly reports and report schedules of organizations you see whole | Every role |
 | `report.view` and `patch.manage` over the organization | Make, email and delete its monthly reports | Technician and above, with an organization-wide role |
@@ -996,10 +1026,11 @@ checks them again.
 |---|---|
 | `patch.scan`, `patch.install` | One record per device that started, with the job id; installs record which updates (what each policy allows, every available update with how many, or chosen ones), any scheduled time, a restart afterwards and how, and an install from an update's page its update id. Part of a Patch all: the organization or site, and the request's id |
 | `patch.restart` | One record per device that was asked to restart, with the job id, how signed-in users were treated (the countdown or deadline), whether only if a restart is pending or always, how long it waits for an offline device, any scheduled time and the servers you confirmed. A restart after an install is recorded by EasyRMM's patching component, with the install's job and who asked for it |
+| `patch.force_restart` | One record per device restarted outside the policy, with the job, the reason, the countdown and the servers you confirmed |
 | `patch.install_all`, `patch.restart_all` | One record per Patch all, Update all now or Schedule restart all, for the organization or site: how many devices it reached, succeeded and failed, how many were left out and why, the platforms, each batch sent to the engine, the presets (updates, feature upgrades, time, restart afterwards) and, for a restart, the servers left out |
 | `patch.cancel` | The job and its device |
 | `patch.exclude`, `patch.include` | The update excluded on the device, or included again, and the reason given |
-| `patch.remove_update` | The update, the removal job, and whether it was excluded too, with the reason; from an update's page, one record per device |
+| `patch.remove_update` | The update, the removal job, and whether it was excluded and held too, with the reason; from an update's page, one record per device |
 | `patch.hold`, `patch.release_hold` | The update, the reason and where it is held: the organization, or every organization |
 | `patch.notify` | One record per device messaged: the message, and the restart time it names |
 | `patch.agent_update` | One record per device whose agent was asked to update, with the job id |

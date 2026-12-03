@@ -37,6 +37,7 @@ export type Permission =
   | "patch.view"
   | "patch.manage"
   | "patch.configure"
+  | "patch.force_restart"
   | "monitoring.view"
   | "monitoring.manage"
   | "alert.view"

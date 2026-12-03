@@ -558,7 +558,7 @@ describe("update page", () => {
     await user.type(within(dialog).getByLabelText("Reason (optional)"), "Breaks printing");
     await user.click(within(dialog).getByRole("button", { name: "Remove update" }));
     await waitFor(() => expect(server.callsTo("POST /patching/updates/u1/remove")).toHaveLength(1));
-    expect(server.call("POST /patching/updates/u1/remove").body).toEqual({ all: true, organizationId: "o1", siteId: "s1", block: true, reason: "Breaks printing" });
+    expect(server.call("POST /patching/updates/u1/remove").body).toEqual({ all: true, organizationId: "o1", siteId: "s1", block: true, hold: false, reason: "Breaks printing" });
     expect(await screen.findByText("Removal queued on 5 devices.")).toBeInTheDocument();
 
     // Without the exclusion, no reason is sent.
@@ -568,7 +568,7 @@ describe("update page", () => {
     expect(within(again).queryByLabelText("Reason (optional)")).not.toBeInTheDocument();
     await user.click(within(again).getByRole("button", { name: "Remove update" }));
     await waitFor(() => expect(server.callsTo("POST /patching/updates/u1/remove")).toHaveLength(2));
-    expect(server.callsTo("POST /patching/updates/u1/remove")[1]!.body).toEqual({ all: true, organizationId: "o1", siteId: "s1", block: false, reason: "" });
+    expect(server.callsTo("POST /patching/updates/u1/remove")[1]!.body).toEqual({ all: true, organizationId: "o1", siteId: "s1", block: false, hold: false, reason: "" });
   });
 
   it("offers no removal for packages", async () => {

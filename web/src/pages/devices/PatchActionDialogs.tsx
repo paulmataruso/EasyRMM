@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { api, fieldError } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { PATCH_AGENT_CAN, type Device, type PatchActionResult, type PatchEndpointDetail, type PatchMessagePreset, type PatchUpdate } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
@@ -96,12 +97,18 @@ export function useInclude(device: Pick<Device, "id" | "name">) {
 /** Has the device uninstall an installed Windows update. The agent never restarts the computer for it. */
 export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device: Device; update: PatchUpdate | null; onClose: () => void; onDone?: () => void }) {
   const toast = useToast();
+  const { can } = useAuth();
   const [block, setBlock] = useState(true);
+  const [hold, setHold] = useState(false);
   const [reason, setReason] = useState("");
   const [refused, setRefused] = useState<string | null>(null);
   const remove = useApiMutation(
-    (vars: { updateId: string; block: boolean; reason: string }) =>
-      api.post<PatchActionResult>(`/patching/devices/${device.id}/updates/${vars.updateId}/remove`, { block: vars.block, reason: vars.reason }),
+    (vars: { updateId: string; block: boolean; hold: boolean; reason: string }) =>
+      api.post<PatchActionResult>(`/patching/devices/${device.id}/updates/${vars.updateId}/remove`, {
+        block: vars.block,
+        hold: vars.hold,
+        reason: vars.reason,
+      }),
     {
       invalidate: PATCH_KEYS,
       onSuccess: (r) => {
@@ -117,12 +124,16 @@ export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device
   useEffect(() => {
     if (update) {
       setBlock(true);
+      setHold(false);
       setReason("");
       setRefused(null);
       reset();
     }
   }, [update, reset]);
   const blockId = useId();
+  const holdId = useId();
+  const canHold = can("patch.configure");
+  const needsReason = block || hold;
   return (
     <Dialog
       open={update !== null}
@@ -136,7 +147,8 @@ export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device
           <Button
             variant="danger"
             loading={remove.isPending}
-            onClick={() => update && remove.mutate({ updateId: update.updateGuid, block, reason: block ? reason.trim() : "" })}
+            disabled={hold && reason.trim() === ""}
+            onClick={() => update && remove.mutate({ updateId: update.updateGuid, block, hold, reason: needsReason ? reason.trim() : "" })}
           >
             Remove update
           </Button>
@@ -162,9 +174,21 @@ export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device
               The patching engine then does not install it again. Windows Update can still offer it if the computer also updates outside EasyRMM.
             </p>
           </div>
-          {block && (
+          {canHold && (
+            <div>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={hold} onChange={(e) => setHold(e.target.checked)} aria-describedby={holdId} />
+                <span>Also hold it in {device.organizationName}</span>
+              </label>
+              <p id={holdId} className="mt-1 pl-6 text-xs text-subtle">
+                Scheduled installs there leave it out until you release the hold, so it does not come back on other devices. It is held first, then removed.
+              </p>
+            </div>
+          )}
+          {needsReason && (
             <TextField
-              label="Reason (optional)"
+              label={hold ? "Reason" : "Reason (optional)"}
+              required={hold}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={MAX_REASON}
@@ -177,7 +201,7 @@ export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device
               {refused}
             </Alert>
           )}
-          <InlineError error={remove.error} fields={block ? ["reason"] : []} />
+          <InlineError error={remove.error} fields={needsReason ? ["reason"] : []} />
         </div>
       )}
     </Dialog>

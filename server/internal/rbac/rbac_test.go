@@ -253,6 +253,18 @@ func TestPatchConfigure(t *testing.T) {
 	}
 }
 
+func TestPatchForceRestart(t *testing.T) {
+	for role, want := range map[Role]bool{RoleSuperAdmin: true, RoleOrgAdmin: true, RoleSiteAdmin: false, RoleTechnician: false, RoleReadOnly: false} {
+		if got := slices.Contains(Roles[role].Permissions, PermPatchForceRestart); got != want {
+			t.Errorf("%s holds patch.force_restart: %v", role, got)
+		}
+	}
+	org := mustPrincipal(t, Assignment{Role: RoleOrgAdmin, OrganizationID: orgA})
+	if !org.Can(PermPatchForceRestart, Org(orgA)) || org.Can(PermPatchForceRestart, Org(orgB)) {
+		t.Error("organization administrator: patch.force_restart outside their organization, or not in it")
+	}
+}
+
 func TestScopeMergesOrgAndSiteGrants(t *testing.T) {
 	p := mustPrincipal(t,
 		Assignment{Role: RoleTechnician, OrganizationID: orgA},

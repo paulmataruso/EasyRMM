@@ -179,6 +179,7 @@ const ACTIONS: Record<string, string> = {
   "patch.cancel": "Cancelled patch job",
   "patch.agent_install": "Requested EasyPatch agent install",
   "patch.restart": "Requested a restart",
+  "patch.force_restart": "Requested a restart outside the patch policy",
   "patch.restart_all": "Requested a restart across an organization or site",
   "patch.retry": "Retried patch job",
   "patch.stop": "Stopped patching",

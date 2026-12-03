@@ -1639,10 +1639,34 @@ describe("device patch actions", () => {
     await waitFor(() => expect(server.callsTo("POST /patching/devices/:id/updates/:update/remove")).toHaveLength(1));
     const call = server.call("POST /patching/devices/:id/updates/:update/remove");
     expect(call.params).toEqual({ id: "d2", update: "k8" });
-    expect(call.body).toEqual({ block: false, reason: "" });
+    expect(call.body).toEqual({ block: false, hold: false, reason: "" });
     expect(await screen.findByText("Removal queued on APP-01.")).toBeInTheDocument();
     // The jobs list opens to follow it.
     expect(await main().findByText("No patch jobs yet")).toBeInTheDocument();
+  });
+
+  it("removes an update and holds it in the organization in one step, for someone who may hold", async () => {
+    const user = userEvent.setup();
+    const admin = sessionView({
+      isSuperAdmin: false,
+      permissions: ["org.view", "site.view", "device.view", "patch.view", "patch.manage", "patch.configure", "software.view"],
+    });
+    const server = installFakeApi(
+      winRoutes(WIN_LINKED, {
+        "GET /auth/session": ok(admin),
+        "POST /patching/devices/:id/updates/:update/remove": ok(queued("j7")),
+      }),
+    );
+    renderApp("/devices/d2?tab=patches");
+    await screen.findByRole("main");
+    await user.click(await main().findByRole("radio", { name: "Installed" }));
+    await user.click(await main().findByRole("button", { name: /^Remove 2026-10 Cumulative Update/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove this update from APP-01?" });
+    await user.click(within(dialog).getByRole("checkbox", { name: /Also hold it in/ }));
+    await user.type(within(dialog).getByLabelText(/^Reason/), "Breaks printing");
+    await user.click(within(dialog).getByRole("button", { name: "Remove update" }));
+    await waitFor(() => expect(server.callsTo("POST /patching/devices/:id/updates/:update/remove")).toHaveLength(1));
+    expect(server.call("POST /patching/devices/:id/updates/:update/remove").body).toEqual({ block: true, hold: true, reason: "Breaks printing" });
   });
 
   it("shows a removal EasyPatch refused in the dialog", async () => {

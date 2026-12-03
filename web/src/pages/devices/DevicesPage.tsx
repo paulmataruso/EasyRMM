@@ -22,6 +22,7 @@ import { POSTURE_FILTERS } from "./postureText";
 import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
 import { RestartDialog } from "../patching/PatchDialogs";
+import { ForceRestartDialog } from "../patching/ForceRestartDialog";
 import { BulkTagDialog } from "./BulkTagDialog";
 import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
@@ -77,6 +78,7 @@ export function DevicesPage() {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
   const [restarting, setRestarting] = useState(false);
+  const [forcing, setForcing] = useState(false);
   const [tagging, setTagging] = useState(false);
   const [registering, setRegistering] = useState(false);
   // The registry editor's bulk change (ADR-0067): for those who may edit the registry somewhere; each device is checked.
@@ -152,6 +154,11 @@ export function DevicesPage() {
             <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
               Restart {plural(picked.length, "device")}
             </Button>
+            {can("patch.force_restart") && (
+              <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setForcing(true)}>
+                Restart {plural(picked.length, "device")} now…
+              </Button>
+            )}
             <Button icon={<TagIcon className="size-4" aria-hidden />} onClick={() => setTagging(true)}>
               Tag {plural(picked.length, "device")}
             </Button>
@@ -160,6 +167,7 @@ export function DevicesPage() {
       </Toolbar>
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
       {registering && <BulkChangeDialog open onClose={() => setRegistering(false)} targets={[{ kind: "devices", devices: picked }]} />}
+      <ForceRestartDialog open={forcing} onClose={() => setForcing(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
 

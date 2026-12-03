@@ -404,7 +404,11 @@ type FleetActionInput struct {
 	SiteID         uuid.UUID   `json:"siteId"`
 	// Block, for a removal, also excludes the update on each device, with
 	// Reason.
-	Block  bool   `json:"block"`
+	Block bool `json:"block"`
+	// Hold, for a removal, also holds the update in OrganizationID first, so
+	// that it is not installed again by the policy; Reason is the hold's
+	// reason. A hold that is already there is kept.
+	Hold   bool   `json:"hold"`
 	Reason string `json:"reason"`
 }
 
@@ -512,7 +516,7 @@ func (s *Service) RemoveUpdateFromDevices(ctx context.Context, c access.Caller, 
 	if len([]rune(in.Reason)) > maxReason {
 		return ActionResult{}, apperr.Invalid("reason", "Keep the reason under 500 characters.")
 	}
-	if !in.Block {
+	if !in.Block && !in.Hold {
 		in.Reason = ""
 	}
 	_, cl, err := s.operable(ctx)
@@ -520,11 +524,20 @@ func (s *Service) RemoveUpdateFromDevices(ctx context.Context, c access.Caller, 
 		return ActionResult{}, err
 	}
 	res := ActionResult{Results: []ActionItem{}}
+	if in.Hold {
+		// Held first: nothing installs it again between the two steps.
+		if in.OrganizationID == uuid.Nil {
+			return ActionResult{}, apperr.Invalid("organizationId", "Choose the organization to hold the update in.")
+		}
+		if err := s.holdForRemoval(ctx, c, guid, in.OrganizationID, in.Reason); err != nil {
+			return ActionResult{}, err
+		}
+	}
 	devices, err := s.fleetTargets(ctx, c, cl, guid, in, []string{"Installed", "PendingReboot"}, &res)
 	if err != nil {
 		return ActionResult{}, err
 	}
-	details := map[string]any{"updateId": guid.String(), "block": in.Block}
+	details := map[string]any{"updateId": guid.String(), "block": in.Block, "hold": in.Hold}
 	if in.Reason != "" {
 		details["reason"] = in.Reason
 	}
@@ -536,6 +549,17 @@ func (s *Service) RemoveUpdateFromDevices(ctx context.Context, c access.Caller, 
 	unanswered(&res, "The update is not installed on this device.")
 	s.fleet.clear()
 	return res, err
+}
+
+// holdForRemoval holds an update in an organization as the first step of
+// removing it. An update already held there stays held.
+func (s *Service) holdForRemoval(ctx context.Context, c access.Caller, guid, org uuid.UUID, reason string) error {
+	_, err := s.HoldUpdate(ctx, c, guid, HoldInput{OrganizationID: org, Reason: reason})
+	// The engine answers a conflict for an update held there already.
+	if e, ok := apperr.As(err); ok && e.Kind == apperr.KindConflict {
+		return nil
+	}
+	return err
 }
 
 // HoldInput holds an update in one organization, or in every organization

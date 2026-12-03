@@ -374,6 +374,9 @@ func TestEasyPatchAPI(t *testing.T) {
 	}
 	wantStatus(t, admin.do("POST", "/api/v1/patching/restart/plan", map[string]any{"deviceIds": []string{device}, "condition": "Sometimes"}),
 		http.StatusUnprocessableEntity, "validation_failed")
+	// A restart outside the policy needs a confirmation and a reason (ADR-0030, amended 2026-12-03).
+	wantStatus(t, admin.do("POST", "/api/v1/patching/restart/force", map[string]any{"deviceIds": []string{device}, "confirmServers": []string{device}}),
+		http.StatusUnprocessableEntity, "validation_failed")
 
 	// Patch all of Acme, or of HQ (ADR-0030, amended 2026-11-22).
 	var scope struct {

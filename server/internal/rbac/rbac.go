@@ -51,15 +51,18 @@ const (
 	// (policies, exclusions, windows): it makes someone an Admin in
 	// EasyPatch rather than ReadOnly. Only organization-wide grants count.
 	PermPatchConfigure Permission = "patch.configure"
-	PermMonitorView    Permission = "monitoring.view"
-	PermMonitorManage  Permission = "monitoring.manage"
-	PermAlertView      Permission = "alert.view"
-	PermAlertManage    Permission = "alert.manage"      // acknowledge, resolve
-	PermEnrollManage   Permission = "enrollment.manage" // deployment tokens
-	PermUserView       Permission = "user.view"
-	PermUserManage     Permission = "user.manage"
-	PermAuditView      Permission = "audit.view"
-	PermReportView     Permission = "report.view"
+	// PermPatchForceRestart marks who may restart computers now, outside the
+	// patch policy's restart rules (ADR-0030, amended 2026-12-03).
+	PermPatchForceRestart Permission = "patch.force_restart"
+	PermMonitorView       Permission = "monitoring.view"
+	PermMonitorManage     Permission = "monitoring.manage"
+	PermAlertView         Permission = "alert.view"
+	PermAlertManage       Permission = "alert.manage"      // acknowledge, resolve
+	PermEnrollManage      Permission = "enrollment.manage" // deployment tokens
+	PermUserView          Permission = "user.view"
+	PermUserManage        Permission = "user.manage"
+	PermAuditView         Permission = "audit.view"
+	PermReportView        Permission = "report.view"
 	// PermReportManage saves, changes, runs and deletes scheduled reports,
 	// checked at the schedule's organization or site.
 	PermReportManage   Permission = "report.manage"
@@ -225,7 +228,7 @@ var AllPermissions = []Permission{
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
 	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
-	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
+	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure, PermPatchForceRestart,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
 	PermDocView, PermDocManage, PermLogView,
@@ -349,7 +352,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 })
 
-var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
+var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
 	PermCAManage, PermADManage, PermADResetPassword, PermGPOEdit, PermGPOLink, PermGPOManage,
 	// Every compliance permission but compliance.admin, which is server-wide.
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
