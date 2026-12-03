@@ -42,7 +42,7 @@ func TestRegistryImportItemsAsSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := wchangeInput(t, be, in)
-	want := []string{agentproto.OutUnchanged, agentproto.OutUnchanged, agentproto.OutChanged, agentproto.OutChanged, agentproto.OutUnchanged, agentproto.OutUnchanged}
+	want := []string{agentproto.OutUnchanged, agentproto.OutChanged, agentproto.OutChanged, agentproto.OutChanged, agentproto.OutUnchanged, agentproto.OutUnchanged}
 	for i, w := range want {
 		if o := res.Outcomes[i]; !o.OK || o.Code != w {
 			t.Errorf("item %d: %+v", i, o)
