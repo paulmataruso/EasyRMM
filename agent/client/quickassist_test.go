@@ -87,6 +87,10 @@ func TestQADirectOpensTheSignedStream(t *testing.T) {
 			return
 		}
 		_ = ws.Write(r.Context(), websocket.MessageBinary, []byte{qadirect.TypeViewer, '{', '}'})
+		// What the technician sends is larger than a control message: a file
+		// chunk and a clipboard text must get through the runner's read limit.
+		_ = ws.Write(r.Context(), websocket.MessageBinary, qadirect.EncodeFile(qadirect.FileChunk, 1, make([]byte, qadirect.MaxChunk)))
+		_ = ws.Write(r.Context(), websocket.MessageBinary, append([]byte{qadirect.TypeClipSet}, make([]byte, qadirect.MaxClip)...))
 		_ = ws.Close(websocket.StatusNormalClosure, "")
 	}))
 	defer srv.Close()
@@ -100,6 +104,12 @@ func TestQADirectOpensTheSignedStream(t *testing.T) {
 	defer func() { _ = ws.CloseNow() }()
 	if _, msg, err := ws.Read(ctx); err != nil || msg[0] != qadirect.TypeViewer {
 		t.Fatalf("%v %v", msg, err)
+	}
+	if _, msg, err := ws.Read(ctx); err != nil || msg[0] != qadirect.TypeFile || len(msg) != 6+qadirect.MaxChunk {
+		t.Fatalf("a file chunk did not arrive: %d bytes, %v", len(msg), err)
+	}
+	if _, msg, err := ws.Read(ctx); err != nil || msg[0] != qadirect.TypeClipSet || len(msg) != 1+qadirect.MaxClip {
+		t.Fatalf("a clipboard text did not arrive: %d bytes, %v", len(msg), err)
 	}
 	if !signed {
 		t.Fatal("the upgrade was not signed")

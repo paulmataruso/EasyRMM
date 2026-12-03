@@ -32,7 +32,7 @@ const (
 	x11Lock    = 0x2
 	x11NumLock = 0x10 // Mod2
 	x11Thick   = 4
-	x11BarW    = 760
+	x11BarW    = 850
 	x11BarH    = 40
 )
 
@@ -126,7 +126,7 @@ func (s *x11Showing) build(scr *xproto.ScreenInfo) error {
 		return fmt.Errorf("making the bar: %w", err)
 	}
 	s.bar = bar
-	x := 310
+	x := 410
 	for i, w := range []int{170, 130, 110} {
 		s.buttons[i] = [4]int{x, 6, w, x11BarH - 12}
 		x += w + 6

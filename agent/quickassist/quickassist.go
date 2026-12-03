@@ -173,6 +173,11 @@ this session. Nothing is installed, and everything is removed when it ends.
 The technician cannot see or control Windows security prompts (such as a
 request to run as administrator) or the lock screen: you click those yourself.
 
+If the technician uses the built-in screen sharing, a red frame is round your
+screen while they are connected, and a bar at the top says so. The bar lets you
+pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at
+any time. Files they send you are saved in your Downloads folder.
+
   Your session code: %s
   Read this code to the technician on the phone. Only they can accept the
   session, and only by typing it.

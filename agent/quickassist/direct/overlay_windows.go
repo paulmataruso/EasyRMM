@@ -261,7 +261,7 @@ func (s *overlayState) build() error {
 		_, _, _ = procSetWindowRgn.Call(h, outer, 1) // the window owns outer now
 		_, _, _ = procSetLayeredWindowAttrs.Call(h, 0, 255, lwaAlpha)
 	}
-	bw, bh := 760*s.scale/100, 44*s.scale/100
+	bw, bh := 850*s.scale/100, 44*s.scale/100
 	bx, by := main.X+(main.W-bw)/2, main.Y
 	bar, _, err := procCreateWindowExW.Call(wsExTopmost|wsExToolWindow|wsExNoActivate,
 		uintptr(unsafe.Pointer(utf16("EasyRMMQABar"))), 0, wsPopup, uintptr(bx), uintptr(by), uintptr(bw), uintptr(bh), 0, 0, inst, 0)
@@ -270,7 +270,7 @@ func (s *overlayState) build() error {
 	}
 	s.bar = bar
 	pad := 6 * s.scale / 100
-	x := 310 * s.scale / 100
+	x := 410 * s.scale / 100
 	for i, w := range []int{170, 130, 110} {
 		ww := w * s.scale / 100
 		s.buttons[i] = rect{int32(x), int32(pad), int32(x + ww), int32(bh - pad)} //nolint:gosec // a few hundred pixels
@@ -364,7 +364,7 @@ func (s *overlayState) paint() {
 	brush, _, _ := procCreateSolidBrush.Call(bg)
 	btn, _, _ := procCreateSolidBrush.Call(rgb(245, 245, 245))
 	defer func() { _, _, _ = procDeleteObject.Call(brush); _, _, _ = procDeleteObject.Call(btn) }()
-	full := rect{0, 0, int32(760 * s.scale / 100), int32(44 * s.scale / 100)} //nolint:gosec // a few hundred pixels
+	full := rect{0, 0, int32(850 * s.scale / 100), int32(44 * s.scale / 100)} //nolint:gosec // a few hundred pixels
 	_, _, _ = procFillRect.Call(hdc, uintptr(unsafe.Pointer(&full)), brush)
 	_, _, _ = procSelectObject.Call(hdc, s.font)
 	_, _, _ = procSetBkMode.Call(hdc, transparentBk)

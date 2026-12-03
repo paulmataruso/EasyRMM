@@ -165,7 +165,7 @@ func (c *Client) QADirect(ctx context.Context) (*websocket.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws.SetReadLimit(qadirect.MaxSmall + 16)
+	ws.SetReadLimit(qadirect.MaxClip + 64) // the largest message the technician sends is a clipboard text; a file chunk is smaller
 	return ws, nil
 }
 

@@ -130,6 +130,19 @@ func TestMeterLimits(t *testing.T) {
 	}
 }
 
+func TestMeterIgnoresShortMessages(t *testing.T) {
+	var m Meter
+	if _, err := m.ViewerMessage(nil); !errors.Is(err, ErrEmpty) {
+		t.Errorf("%v", err)
+	}
+	if _, err := m.ViewerMessage([]byte{TypeFile}); !errors.Is(err, ErrBadStruct) {
+		t.Errorf("%v", err)
+	}
+	if a := m.RunnerMessage(nil); a != nil {
+		t.Error("an empty message was an ack")
+	}
+}
+
 func TestMeterClipboard(t *testing.T) {
 	var m Meter
 	if d, err := m.ViewerMessage(append([]byte{TypeClipSet}, "abc"...)); d != nil || err != nil {

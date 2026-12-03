@@ -143,6 +143,9 @@ type Done struct {
 func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if len(msg) == 0 {
+		return nil, ErrEmpty
+	}
 	switch msg[0] {
 	case TypeClipSet:
 		m.ClipIn++
@@ -151,6 +154,9 @@ func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
 	case TypeFile:
 	default:
 		return nil, nil
+	}
+	if len(msg) < 2 {
+		return nil, ErrBadStruct
 	}
 	if m.open == nil {
 		m.open = map[uint32]*openFile{}
@@ -216,6 +222,9 @@ type Ack struct {
 func (m *Meter) RunnerMessage(msg []byte) *Ack {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if len(msg) == 0 {
+		return nil
+	}
 	switch msg[0] {
 	case TypeClip:
 		m.ClipOut++

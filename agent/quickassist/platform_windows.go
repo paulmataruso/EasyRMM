@@ -32,7 +32,7 @@ func BaseFor(elevated bool) string {
 func askWindow(server, code string) (yes, handled bool) {
 	text := "Allow remote support?\n\nRequested by the server: " + server +
 		"\n\nThis lets the technician see and control your screen, run programs, see your computer's details and installed updates, and transfer files, until you close this program.\n\nYour session code: " + code +
-		"\nRead it to the technician on the phone. Only they can accept the session, by typing it.\n\nNothing is installed, and everything is removed when the session ends.\n\nThe technician cannot see or control Windows security prompts (such as a request to run as administrator) or the lock screen: you click those yourself."
+		"\nRead it to the technician on the phone. Only they can accept the session, by typing it.\n\nNothing is installed, and everything is removed when the session ends.\n\nThe technician cannot see or control Windows security prompts (such as a request to run as administrator) or the lock screen: you click those yourself.\n\nIf the technician uses the built-in screen sharing, a red frame is round your screen while they are connected, and a bar at the top says so. The bar lets you pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at any time. Files they send you are saved in your Downloads folder."
 	t, _ := syscall.UTF16PtrFromString(text)
 	c, _ := syscall.UTF16PtrFromString("EasyRMM remote support")
 	const mbYesNo, mbIconQuestion, mbTopmost, mbSetForeground, idYes = 0x4, 0x20, 0x40000, 0x10000, 6
