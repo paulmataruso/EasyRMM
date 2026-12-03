@@ -211,8 +211,8 @@ func (c ServerConfig) Render() ([]byte, error) {
 				"powerevents": DBExpirePowerEvents,
 				"statsevents": DBExpireStatsEvents,
 			},
-			"agentPong":                300,
-			"browserPong":              60,
+			"agentPong":   300,
+			"browserPong": 60,
 			// Gzip pages and scripts: a session view loads about 4.6 MB
 			// uncompressed, 1.1 MB compressed (ADR-0025). WebSockets and
 			// file downloads are not compressed.
