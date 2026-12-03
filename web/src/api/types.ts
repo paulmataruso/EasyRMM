@@ -521,6 +521,10 @@ export interface Device {
   canRepairPatching: boolean;
   /** patch.manage here, the EasyRMM agent, and a linked EasyPatch agent: the EasyPatch agent can repair the EasyRMM agent (ADR-0069). */
   canRepairEasyRmm: boolean;
+  /** patch.manage here and the device lacks a linked EasyPatch agent: Repair installs it or checks its link (ADR-0096). */
+  canInstallPatching: boolean;
+  /** The both-agents check: whether the device has its EasyPatch agent, linked to it (ADR-0096). */
+  patchingAgent: PatchingAgentCheck;
   /** Whether remote access is connected and, when not, why; null without the EasyRMM agent (ADR-0069). */
   remote: RemoteStatus | null;
   /** The caller may install and remove software here (software.manage), on Windows or Linux with the agent (ADR-0028). */
@@ -637,12 +641,31 @@ export interface Repair {
   error: string;
 }
 
+export type PatchingAgentState = "linked" | "not_linked" | "installing" | "install_failed" | "missing" | "not_applicable";
+
+/** A device's both-agents check: the state of its EasyPatch agent, and in words what is missing or wrong. */
+export interface PatchingAgentCheck {
+  state: PatchingAgentState;
+  reason: string;
+}
+
+/** A platform and architecture that devices run and the patching engine has no agent package for (ADR-0096). */
+export interface PackageGap {
+  platform: string;
+  arch: string;
+  devices: number;
+  without: number;
+  message: string;
+}
+
 /** What pressing Repair does for a device now (ADR-0069, amended 2026-11-26). */
 export interface RepairPlan {
   down: RepairTarget[];
   repairs: { target: RepairTarget; carriedBy: RepairTarget }[];
   later: RepairTarget[] | null;
   running: RepairTarget[] | null;
+  /** Repair installs the EasyPatch agent, or checks its link again where it is there but not linked (ADR-0096). */
+  installPatching: boolean;
   summary: string;
   /** A code when nothing can be started: nothing_to_repair, no_running_agent, repair_running, ... */
   refusal?: string;
@@ -653,6 +676,8 @@ export interface RepairOutcome {
   id: string;
   plan: RepairPlan;
   repairs: Repair[];
+  /** How the step for a missing EasyPatch agent went; absent when the plan had none. */
+  patching?: { action: "install" | "relink"; ok: boolean; message: string };
 }
 
 /**

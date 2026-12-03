@@ -69,7 +69,7 @@ export function shownRepair(items: Repair[] | undefined, now: number = Date.now(
 
 /** True when someone may press Repair here: the device has an EasyRMM agent and the caller may repair some agent of it. */
 export function canRepair(d: Device): boolean {
-  return d.canReconnectRemote || d.canRepairPatching || d.canRepairEasyRmm;
+  return d.canReconnectRemote || d.canRepairPatching || d.canRepairEasyRmm || d.canInstallPatching;
 }
 
 /** The short name of an agent, as the repair plan uses it. */
@@ -103,9 +103,12 @@ function RepairDialog({ device: d, onClose }: { device: Device; onClose: () => v
   const toast = useToast();
   const plan = useApi<RepairPlan>(`/devices/${d.id}/repair-plan`, undefined, { refetchInterval: false });
   const ask = useApiMutation(() => api.post<RepairOutcome>(`/devices/${d.id}/repairs`, {}), {
-    invalidate: [`/devices/${d.id}/repairs`, `/devices/${d.id}/repair-plan`],
+    invalidate: [`/devices/${d.id}/repairs`, `/devices/${d.id}/repair-plan`, `/devices/${d.id}`, "/devices"],
     onSuccess: (r) => {
-      toast.success(`Repair started on ${d.name}: ${r.repairs.map((x) => AGENT_NAMES[x.target]).join(" and ")}.`);
+      const what = r.repairs.map((x) => AGENT_NAMES[x.target]);
+      if (r.patching) what.push(r.patching.action === "relink" ? "the EasyPatch agent's link" : "the EasyPatch agent's install");
+      toast.success(`Repair started on ${d.name}: ${what.join(" and ")}.`);
+      if (r.patching && !r.patching.ok) toast.error(r.patching.message);
       onClose();
     },
   });
@@ -134,7 +137,7 @@ function RepairDialog({ device: d, onClose }: { device: Device; onClose: () => v
   );
 }
 
-function StepIcon({ state }: { state: RepairStepState }) {
+export function StepIcon({ state }: { state: RepairStepState }) {
   switch (state) {
     case "done":
       return <CircleCheck className="size-4 text-ok" aria-hidden />;

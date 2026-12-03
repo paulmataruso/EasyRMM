@@ -187,6 +187,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /api-keys": ok({ items: [] }),
     // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.
     "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),
+    // The package warning asks people who manage patching which platforms the engine has no agent package for (ADR-0096); by default none.
+    "GET /patching/package-gaps": ok({ items: [] }),
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
     // A device page lists the alerts suppressed on it.

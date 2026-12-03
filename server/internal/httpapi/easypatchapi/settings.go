@@ -21,7 +21,15 @@ func (a *API) registerSettings(r func(string, httpapi.HandlerFunc)) {
 	r("PUT /api/v1/patching/lifecycle/{id}", a.updateLifecycle)
 	r("DELETE /api/v1/patching/lifecycle/{id}", a.deleteLifecycle)
 	r("GET /api/v1/patching/agent-packages", a.agentPackages)
+	r("GET /api/v1/patching/package-gaps", a.packageGaps)
 	r("GET /api/v1/patching/audit", a.engineAudit)
+}
+
+// packageGaps lists the platforms devices run that the engine has no agent
+// package for, for the console's warning (ADR-0096).
+func (a *API) packageGaps(w http.ResponseWriter, r *http.Request) error {
+	list, err := a.svc.PackageGaps(r.Context(), httpapi.Caller(r))
+	return ok(w, map[string]any{"items": list}, err)
 }
 
 func (a *API) serverSettings(w http.ResponseWriter, r *http.Request) error {
