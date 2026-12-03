@@ -209,3 +209,37 @@ func (s *Service) OnlyKeysFromTheOldName(ctx context.Context, primary string) ([
 	})
 	return emails, err
 }
+
+// LegacyPasskeyNames are the relying party IDs, other than the one in force,
+// that security keys are registered under: after a move, the names whose
+// passkeys the sign-in page offers separately ("Use a passkey from
+// rmm.example.net"), each usable at the new console through the old name's
+// well-known document (ADR-0061, slice 7).
+func (s *Service) LegacyPasskeyNames(ctx context.Context) []string {
+	wa := s.webAuthn()
+	if wa == nil {
+		return []string{}
+	}
+	out := []string{}
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT coalesce(rp_id, $1) AS id FROM user_webauthn_credentials ORDER BY id`, s.keyRP(""))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			if id != "" && id != wa.Config.RPID {
+				out = append(out, id)
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return []string{}
+	}
+	return out
+}

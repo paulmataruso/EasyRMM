@@ -146,6 +146,8 @@ export interface AuthOptions {
   mfaRequired: boolean;
   passwordMinLength: number;
   webauthn?: WebAuthnStatus;
+  /** Names that passkeys are registered under besides this one, after a move to a new name (ADR-0061). */
+  legacyPasskeys?: string[];
 }
 
 /** Whether security keys and passkeys can be used (ADR-0032), and at which address. */

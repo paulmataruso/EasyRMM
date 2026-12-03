@@ -201,6 +201,7 @@ func (a *API) options(w http.ResponseWriter, r *http.Request) error {
 		"mfaRequired":            a.svc.Config().RequireMFA,
 		"passwordMinLength":      auth.MinPasswordLength,
 		"webauthn":               a.svc.WebAuthn(),
+		"legacyPasskeys":         a.svc.LegacyPasskeyNames(r.Context()),
 	})
 	return nil
 }

@@ -38,6 +38,11 @@ func TestKeysSurviveAMoveToANewName(t *testing.T) {
 		t.Fatalf("status after the move: %+v", st)
 	}
 
+	// The sign-in page offers the old name's passkeys by their own button.
+	if names := e.svc.LegacyPasskeyNames(ctx); len(names) != 1 || names[0] != rpID {
+		t.Errorf("passkey names of earlier consoles: %v, want [%s]", names, rpID)
+	}
+
 	// The old key is asked for under its own ID, and works from the new name
 	// (the browser read the old name's related origins document).
 	oldKey.Origin = newOrigin
