@@ -12,7 +12,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, S
 import { EMAIL_INPUT, mailtoHref } from "../../lib/links";
 import { CustomFieldsEditor } from "../docs/CustomFields";
 import { ImportDialog } from "../docs/ImportDialog";
-import { SecretWarning, secretLines } from "../docs/SecretWarning";
+import { SecretWarning, referencesHref, secretLines } from "../docs/SecretWarning";
 
 const PRIORITY_LABELS: Record<ContactPriority, string> = { primary: "Primary", secondary: "Secondary", none: "None" };
 
@@ -353,7 +353,7 @@ function ContactDialog({ open, onClose, organizationId, contact, levels }: {
           </Button>
         </div>
       </form>
-      <SecretWarning error={save.error} text={form.note} what="the note" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...form, acknowledgeSecrets: true })} />
+      <SecretWarning error={save.error} text={form.note} what="the note" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...form, acknowledgeSecrets: true })} referenceHref={referencesHref("organization", organizationId)} />
       {contact && <CustomFieldsEditor subject="contact" id={contact.id} canManage={contact.canManage} bare className="mt-4 border-t border-line pt-3" />}
     </Dialog>
   );

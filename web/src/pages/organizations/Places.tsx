@@ -9,7 +9,7 @@ import type { Place, PlaceInput, PlaceKind, Site } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
-import { SecretWarning, secretLines } from "../docs/SecretWarning";
+import { SecretWarning, referencesHref, secretLines } from "../docs/SecretWarning";
 
 const PLACE_KINDS: [PlaceKind, string][] = [
   ["building", "Building"],
@@ -241,6 +241,7 @@ function PlaceDialog({ open, onClose, site, places, place, parentId }: {
         saving={save.isPending}
         onBack={() => save.reset()}
         onConfirm={() => save.mutate({ ...form, name: form.name.trim(), acknowledgeSecrets: true })}
+        referenceHref={referencesHref("site", site.id)}
       />
     </Dialog>
   );

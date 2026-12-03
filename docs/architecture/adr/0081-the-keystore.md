@@ -1069,6 +1069,29 @@ Amended 2026-12-03 (ADR-0066 slice 7, credentials):
   notices to every Super Administrator) does not apply to credentials; the
   ADR-0066 credentials section says why.
 
+Amended 2026-12-03 (ADR-0066 slice 7, rotation and export of credentials):
+
+* **Three operations on the service socket.** `reseal_credential` opens a
+  credential record under the organization's old credential key and seals it to
+  the new one derived inside the keystore from the new key's wrapped form (a
+  caller cannot name a recipient), opens the result under the new key and
+  compares before it answers, and logs the move without the plaintext flag.
+  `export_credentials` opens a batch of records and returns each sealed under
+  an AES-256-GCM key made by Argon2id (the keystore's parameters) from a
+  passphrase the caller supplies (12 to 256 bytes, with a 16-byte salt), bound
+  to the organization and the record, with the record's non-secret fields inside;
+  it opens each sealed record again before it answers, counts the records
+  against `keystored.ExportLimits` (2,000 an hour and 4,000 a day for an
+  organization, 4,000 an hour in all, rebuilt from the log at start) and writes
+  one log line per batch with `Plaintext: true` and the request ID, which the
+  server's reconciliation accounts for against one `credential.export` audit
+  record however many batches it took. `import_credentials` opens the records of
+  such a file with the passphrase and seals each secret to the organization's
+  credential key; only the non-secret fields and the new seal come back.
+* **Messages stay within 64 KiB**, so the server splits a batch by size; each
+  batch makes the keystore derive the key again, and the passphrase is held by
+  the server only for the request.
+
 ## References
 
 ADR-0007, 0009, 0023, 0037, 0047, 0052, 0053, 0054, 0055 (step-up), 0057, 0066,

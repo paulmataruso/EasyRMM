@@ -193,3 +193,70 @@ func TestPageAssetLinksAPI(t *testing.T) {
 		t.Fatalf("after unlinking: %+v %+v", got, onAsset)
 	}
 }
+
+// TestPasswordManagerReferencesAPI drives references through the console API:
+// made at a level, listed with their assets, found by name, the secret warning
+// on the notes, and the refusals of a link that is not an https address.
+func TestPasswordManagerReferencesAPI(t *testing.T) {
+	h := newHarness(t, false)
+	admin, _ := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	var hq, sw idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ"}, &hq)
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/assets", map[string]any{"siteId": hq.ID, "kind": "firewall", "fields": map[string]string{"name": "Edge firewall"}}, &sw)
+
+	wantStatus(t, admin.do("POST", "/api/v1/credential-references", map[string]any{"name": "x"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", "/api/v1/credential-references?subject=organization:"+acme, map[string]any{"name": "Firewall login", "manager": "1password", "url": "http://x.example.com"}), http.StatusUnprocessableEntity, "validation_failed")
+	body := map[string]any{"name": "Firewall login", "manager": "1password", "vault": "Customers", "itemName": "fw01", "itemId": "abc123", "url": "https://acme.1password.com/items/abc123",
+		"notes": "owner: it\npassword: hunter2-hunter2", "assets": []string{sw.ID}}
+	r := admin.do("POST", "/api/v1/credential-references?subject=organization:"+acme, body)
+	wantStatus(t, r, http.StatusConflict, "secret_like_text")
+	if strings.Contains(string(r.body), "hunter2") {
+		t.Fatalf("the warning holds the text: %s", r.body)
+	}
+	body["acknowledgeSecrets"] = true
+	var ref struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		URL    string `json:"url"`
+		Assets []struct {
+			Name string `json:"name"`
+		} `json:"assets"`
+		CanManage bool `json:"canManage"`
+	}
+	admin.expect(http.StatusCreated, "POST", "/api/v1/credential-references?subject=organization:"+acme, body, &ref)
+	if ref.Name != "Firewall login" || len(ref.Assets) != 1 || ref.Assets[0].Name != "Edge firewall" || !ref.CanManage {
+		t.Fatalf("reference = %+v", ref)
+	}
+	var list struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/credential-references?subject=organization:"+acme, nil, &list)
+	if len(list.Items) != 1 || list.Items[0].ID != ref.ID {
+		t.Fatalf("list = %+v", list)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/credential-references?subject=site:"+hq.ID, nil, &list)
+	if len(list.Items) != 0 {
+		t.Fatalf("the site's own list = %+v", list)
+	}
+	var found struct {
+		Hits []struct{ Kind string } `json:"hits"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/search?q=firewall", nil, &found)
+	if len(found.Hits) != 1 || found.Hits[0].Kind != "reference" {
+		t.Fatalf("search by name: %+v", found)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/search?q=customers", nil, &found)
+	if len(found.Hits) != 0 {
+		t.Fatalf("a vault was searched: %+v", found)
+	}
+	admin.expect(http.StatusOK, "PATCH", "/api/v1/credential-references/"+ref.ID, map[string]any{"vault": "Customers/Acme", "assets": []string{}}, &ref)
+	if len(ref.Assets) != 0 {
+		t.Fatalf("after the patch: %+v", ref)
+	}
+	wantStatus(t, admin.do("PATCH", "/api/v1/credential-references/"+ref.ID, map[string]any{"nonsense": 1}), http.StatusUnprocessableEntity, "validation_failed")
+	admin.expect(http.StatusNoContent, "DELETE", "/api/v1/credential-references/"+ref.ID, nil, nil)
+	wantStatus(t, admin.do("GET", "/api/v1/credential-references/"+ref.ID, nil), http.StatusNotFound, "not_found")
+}

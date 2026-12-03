@@ -11,7 +11,12 @@ export function secretLines(error: unknown): number[] | null {
   return error instanceof ApiError && error.code === "secret_like_text" ? error.lines : null;
 }
 
-export function SecretWarning({ error, text, what, saving, onBack, onConfirm }: {
+/** Where a person adds a password manager reference for an organization or a site: the Credentials tab. */
+export function referencesHref(level: "organization" | "site", id: string): string {
+  return level === "site" ? `/sites/${id}?tab=credentials` : `/organizations/${id}?tab=credentials`;
+}
+
+export function SecretWarning({ error, text, what, saving, onBack, onConfirm, referenceHref }: {
   error: unknown;
   /** The text whose lines were named, as it was sent. */
   text: string;
@@ -20,6 +25,8 @@ export function SecretWarning({ error, text, what, saving, onBack, onConfirm }: 
   saving: boolean;
   onBack: () => void;
   onConfirm: () => void;
+  /** Where to add a password manager reference instead, opened in a new tab so that the unsaved text stays. */
+  referenceHref?: string;
 }) {
   const lines = secretLines(error);
   const all = text.split("\n");
@@ -45,7 +52,16 @@ export function SecretWarning({ error, text, what, saving, onBack, onConfirm }: 
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-sm text-muted">Store it in the Credentials tab instead, then remove it from {what}.</p>
+      <p className="mt-2 text-sm text-muted">
+        Store it in a credential, or note where it is kept in a password manager reference, both on the Credentials tab. Then remove it from {what}.
+      </p>
+      {referenceHref && (
+        <p className="mt-2 text-sm">
+          <a href={referenceHref} target="_blank" rel="noopener noreferrer" className="text-accent underline">
+            Add a password manager reference instead
+          </a>
+        </p>
+      )}
     </Dialog>
   );
 }

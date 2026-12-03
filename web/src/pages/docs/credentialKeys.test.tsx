@@ -15,6 +15,7 @@ const routes = (o = NORTHWIND) => ({
   "GET /organizations/:id/contacts": ok({ items: [] }),
   "GET /organizations/:id/assets": ok({ items: [], total: 0 }),
   "GET /credentials": ok({ items: [] }),
+  "GET /credential-references": ok({ items: [] }),
   "GET /pages": ok({ items: [] }),
   "GET /audit": ok({ items: [] }),
 });

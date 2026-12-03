@@ -13,7 +13,7 @@ import { formatDate } from "../../lib/format";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { AssetPages } from "../docs/PageAssetLinks";
 import { CustomFieldsEditor } from "../docs/CustomFields";
-import { SecretWarning, secretLines } from "../docs/SecretWarning";
+import { SecretWarning, referencesHref, secretLines } from "../docs/SecretWarning";
 import { ageBadge, ASSET_KINDS, ASSET_STATUSES, kindLabel, osSupportBadge, statusLabel, warrantyBadge } from "./assetText";
 
 const DATE_FIELDS = new Set(["purchase_date", "warranty_expiry", "os_eol_date"]);
@@ -257,7 +257,7 @@ export function AssetDialog({ asset, open, onClose, invalidate }: { asset: Asset
           </Button>
         </div>
       </form>
-      <SecretWarning error={save.error} text={notes} what="the notes" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...patch(false), acknowledgeSecrets: true })} />
+      <SecretWarning error={save.error} text={notes} what="the notes" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...patch(false), acknowledgeSecrets: true })} referenceHref={referencesHref("organization", asset.organizationId)} />
     </Dialog>
   );
 }

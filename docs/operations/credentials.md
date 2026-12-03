@@ -30,6 +30,26 @@ pages where it is used, so a technician looking at a switch finds its login.
 The secret field hides what you type and is empty when you edit; leave it empty
 to keep the stored one.
 
+## Password manager references
+
+If the MSP keeps a secret in its own password manager (1Password, Bitwarden,
+Dashlane, Devolutions, Keeper, KeePass, LastPass, Passbolt or another), note
+where, on the same tab under *Password manager references*, instead of storing
+the secret here. A reference holds a name, the manager (a name of your own for
+*Other*), the vault or collection, the item's name and ID, an `https://` link
+that opens the item in the manager, notes and the assets it is for. It holds no
+secret. EasyRMM never calls the manager: the link opens in your browser. Anyone
+who can read the customer's documentation sees a reference; Technicians and
+above add, change and delete them. A reference is found by its name when you
+search; its vault, item, link and notes are never searched. The link may not
+carry a user name, a query or a fragment. The audit log records a reference's
+creation, change and deletion with the manager and the names of the fields
+changed, never a value.
+
+When a note or a page holds a line that looks like a password, the warning
+offers to add a reference instead. Notes of a reference are checked the same
+way.
+
 ## Showing and copying
 
 Choose the eye or the copy button. The console asks for your second factor (an
