@@ -6,6 +6,70 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A library of built-in scripts**
+  ([guide](docs/operations/scripts-and-jobs.md#the-built-in-library),
+  [ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)).
+  EasyRMM now comes with 211 scripts for everyday administration (169 for
+  Windows in 15 categories, 42 for Linux in 11; the
+  [catalog](docs/operations/script-library.md) lists them all), listed on the
+  Scripts page with your own and marked **Built-in**. Each was written for
+  EasyRMM, runs as the agent does (SYSTEM or root, no prompts), says what it
+  found on a last `Result:` line and exits 1 when something needs a look;
+  a script that changes something has a dry run, and none downloads code,
+  turns protection off, reads secrets, clears logs or changes disks. Every
+  Windows script ran on a Windows 11 computer and every Linux script on
+  Debian 13 and Rocky Linux 9 before release. They are starred and
+  run like any other shared script, from a script's page, a device's page
+  and the tree's **Run script** menu. Nobody can edit or delete one;
+  **Duplicate**, new on every script's page, opens the new-script form
+  filled in with the script's text, shell, timeout, description and
+  category, to save as a script of your own. The server brings the built-in
+  scripts in line with its version each time it starts, keeping each
+  script's stars and every job's own copy of what it ran, and records what
+  it added, updated and removed in the audit log (`script.builtin_sync`).
+  A scheduled task that runs a built-in script keeps running across an
+  upgrade that changes the script: the upgrade moves the task's pin to the
+  new text (a task already flagged **Script changed** stays flagged).
+- **One way to choose a script, in groups, narrowed by typing**
+  ([guide](docs/operations/scripts-and-jobs.md#choosing-a-script)). The Run
+  dialog on a device's page, a scheduled task's form and an automation's
+  **Run script** step now list scripts in groups (your favourites, then by
+  category, then those without one), with a field to narrow the list by
+  typing, and say of the chosen script what it does and takes. The
+  scheduled-task form and the automation step offered an organization's own
+  scripts only; they now offer the shared ones too, built-in or your own.
+- **Filters and categories on the Scripts page.** Beside the search and the
+  library, the list narrows by **Source** (built-in or yours), **Category**
+  and **Platform** (Windows or Linux, from the shell), and the filters are
+  part of the page's address. A script of your own can be given a category
+  from the same list. A script's description is shown with its paragraphs
+  and line breaks on its page and in the Run dialog, and a list of
+  arguments as a list. In the API a script has `builtin` and `category`,
+  `GET /api/v1/scripts` takes `?source=builtin|custom` and
+  `?category=<name>`, `GET /api/v1/script-categories` lists the categories,
+  and changing or deleting a built-in script answers `409 builtin_script`
+  (migration 00121).
+
+### Changed
+
+- **A script's name is unique among your own scripts only.** A built-in
+  script may have the name of one of yours, and two built-in scripts share a
+  name when one is for Windows and one for Linux; the list shows each
+  script's shell.
+- **A scheduled task whose script is gone says so.** A task outlives the
+  script it runs. It used to be flagged *Script changed*, with an offer to
+  run "its current version"; it now says **Script no longer exists**, in the
+  list, in its form and in each failed run, and asks for another script. A
+  task has `scriptMissing` in the API.
+
+### Fixed
+
+- **A filter changed right after another could undo the first.** On pages
+  that keep their filters in the address, a second change made before the
+  page had shown the first was built on the address from before both.
+
 ## [1.0.0-rc.12] - 2026-12-02
 
 ### Fixed

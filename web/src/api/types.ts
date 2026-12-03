@@ -1228,6 +1228,10 @@ export interface Script {
   shell: Shell;
   /** A PowerShell 7 script that may run in Windows PowerShell 5.1 where no usable PowerShell 7 is found (ADR-0064). */
   pwshFallback: boolean;
+  /** A script that ships with EasyRMM (ADR-0094): run, starred and scheduled like any other, never changed or deleted. */
+  builtin: boolean;
+  /** The section it is listed under, one of GET /script-categories; "" for none. */
+  category: string;
   /** Only in the response for one script. */
   body?: string;
   sha256: string;
@@ -1251,6 +1255,8 @@ export interface ScriptInput {
   pwshFallback: boolean;
   body: string;
   timeoutSeconds: number;
+  /** One of GET /script-categories, or "" for none. */
+  category: string;
 }
 
 export type ScriptPatch = Partial<
@@ -1262,6 +1268,7 @@ export type ScriptPatch = Partial<
     | "pwshFallback"
     | "body"
     | "timeoutSeconds"
+    | "category"
   >
 >;
 
@@ -5316,6 +5323,11 @@ export interface ScheduledTask {
   scriptSha256: string;
   /** The library's script is no longer the pinned one; runs fail until the task is saved with the new one. */
   scriptChanged: boolean;
+  /**
+   * The script is gone from the library: it was deleted, or it was a built-in script this version of EasyRMM no longer
+   * has. Runs fail until the task is given another script.
+   */
+  scriptMissing: boolean;
   scriptArgs: string[];
   targets: { deviceIds: string[] };
   timezone: string;

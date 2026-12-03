@@ -10,6 +10,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 )
 
 // How often one person may download a job's output archive (ADR-0064): six
@@ -46,6 +47,7 @@ func (a *API) Register(mux *http.ServeMux) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
 	r("GET /api/v1/scripts", a.listScripts)
+	r("GET /api/v1/script-categories", a.scriptCategories)
 	r("POST /api/v1/scripts", a.createScript)
 	r("GET /api/v1/scripts/{id}", a.getScript)
 	r("PATCH /api/v1/scripts/{id}", a.updateScript)
@@ -102,11 +104,20 @@ func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	items, err := a.svc.ListScripts(r.Context(), httpapi.Caller(r), jobs.ScriptQuery{
 		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"), Favorites: q.Get("favorite") == "true",
+		Source: q.Get("source"), Category: q.Get("category"),
 	})
 	if err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[*jobs.Script]{Items: items})
+	return nil
+}
+
+// scriptCategories lists the categories a script can have, in the order the
+// console offers them: the built-in library's (ADR-0094), which an
+// installation's own scripts may carry too.
+func (a *API) scriptCategories(w http.ResponseWriter, _ *http.Request) error {
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[string]{Items: scriptlib.Categories})
 	return nil
 }
 

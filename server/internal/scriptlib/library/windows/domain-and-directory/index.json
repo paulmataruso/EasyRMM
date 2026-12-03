@@ -1,0 +1,205 @@
+[
+  {
+    "key": "win.domain.membership-check",
+    "file": "domain-membership-check.ps1",
+    "name": "Domain membership check",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Shows whether the computer is in a domain and, when it is, the domain, the domain controller it finds, its site, the age of its computer account's password and whether its secure channel to the domain works. Use it when domain accounts cannot sign in on the computer or it has lost its trust relationship with the domain.",
+    "failsWhen": "the computer is in a domain and its secure channel is broken, or no domain controller can be found",
+    "notes": "A computer that is not in a domain is not a failure: the result says so, and whether it is joined to Microsoft Entra. On a domain controller the test of a member's secure channel does not apply: use the Domain controller health check. What nltest prints is in the language of the computer's Windows."
+  },
+  {
+    "key": "win.domain.entra-join-status",
+    "file": "entra-join-status.ps1",
+    "name": "Microsoft Entra join status",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows how the computer is joined: to Microsoft Entra (formerly Azure AD), to a domain or to both (hybrid), with the tenant, the device ID, whether the device authenticates, and whether it is enrolled in device management (MDM, such as Intune). Use it when single sign-on, conditional access or enrolment does not work on the computer.",
+    "notes": "The status comes from dsregcmd /status and, for device management, from the computer's enrolments in the registry. The script runs as SYSTEM, which has no user's sign-in: whether a user's work account is registered on the computer, or a user holds a sign-in token for Microsoft Entra, shows only when dsregcmd /status is run as that user."
+  },
+  {
+    "key": "win.domain.group-policy-results",
+    "file": "group-policy-results.ps1",
+    "name": "Group Policy applied to the computer",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the Group Policy objects in the computer's scope with where each is linked, its version and whether it applies, and shows when the computer's policy and each kind of policy were last processed and with what result. Use it to see why a setting did not arrive on a computer.",
+    "notes": "It covers the computer's policy, not the policy of the users who sign in. It reads the Group Policy state in the registry and the Group Policy log, so the words are the same in every language. On a computer that is not in a domain only the local Group Policy is listed, and the result says so."
+  },
+  {
+    "key": "win.domain.refresh-group-policy",
+    "file": "refresh-group-policy.ps1",
+    "name": "Refresh Group Policy",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "change",
+    "summary": "Makes the computer read its Group Policy again now and reapply all of it, instead of waiting for the next refresh. Use it after a policy was changed and the computer should have it at once.",
+    "changes": "the computer's Group Policy is processed again and every setting in it reapplied, changed or not (gpupdate /target:computer /force); no user is signed out and nothing is restarted",
+    "notes": "Only the computer's policy is refreshed: the script runs as SYSTEM, so no user's policy is, and users get theirs at their next sign-in or periodic refresh. The outcome is judged by gpupdate's exit code and by the event with which Windows ends the processing in the Group Policy log. Settings that can only be applied when the computer starts, such as software installation, wait for the next restart: the result names them. What gpupdate prints is in the language of the computer's Windows."
+  },
+  {
+    "key": "win.domain.controller-health-check",
+    "file": "domain-controller-health-check.ps1",
+    "name": "Domain controller health check",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "check",
+    "summary": "Checks a domain controller: that the directory's services run (Active Directory Domain Services, Net Logon, the Kerberos Key Distribution Center, Windows Time, Active Directory Web Services, DNS Server where it is installed, and the service that replicates SYSVOL), that SYSVOL and NETLOGON are shared, that SYSVOL replication is in its normal state, and what dcdiag finds wrong.",
+    "failsWhen": "one of these services is not running, a share is missing, SYSVOL is not replicating normally, or dcdiag reports a failure",
+    "requires": "A domain controller.",
+    "notes": "On a computer that is not a domain controller it says so and succeeds. dcdiag can take several minutes; it prints only what failed, in the language of the computer's Windows, and one of its tests looks for errors in the last hour of the System log, so a controller that has just restarted may fail for a while. Where SYSVOL is still replicated by the old File Replication Service the result says so; that replication is not judged."
+  },
+  {
+    "key": "win.domain.replication-check",
+    "file": "replication-check.ps1",
+    "name": "Active Directory replication check",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Lists every inbound replication link of the domain controller: the partner it replicates from, the directory partition, the last attempt, the last success, the last result and the failures in a row. Use it to find a controller that no longer receives changes.",
+    "failsWhen": "a link's last result is an error, a link has not succeeded within MaxHours, the links cannot be read, or the controller has no link although there are other controllers",
+    "requires": "A domain controller with the ActiveDirectory PowerShell module, which the remote administration tools for Active Directory Domain Services install.",
+    "arguments": [
+      {
+        "name": "MaxHours",
+        "value": "a number of hours from 1 to 720",
+        "default": "24",
+        "description": "The longest a link may go without a successful replication and still be fine."
+      }
+    ],
+    "notes": "It looks at the controller it runs on: run it on each controller to see the whole picture. A domain with a single controller has no links, which is not a failure. On a computer that is not a domain controller, or has no ActiveDirectory module, it says so and succeeds. A link between sites that replicates on a slow schedule may need a larger MaxHours."
+  },
+  {
+    "key": "win.domain.stale-computers",
+    "file": "stale-computers.ps1",
+    "name": "Computer accounts not seen recently",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the enabled computer accounts of the domain that have not signed in for a number of days, oldest first: name, operating system, last sign-in, when the account was created and where it lies in the directory. Use it to find the accounts of computers that are gone.",
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 30 to 3650",
+        "default": "90",
+        "description": "How long an account must have gone without a sign-in to be listed."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 1000",
+        "default": "200",
+        "description": "The most accounts to print; the result gives the count of all."
+      }
+    ],
+    "notes": "The last sign-in is the stamp that the directory replicates (lastLogonTimestamp), which can be up to 14 days behind the real one. An account that has never signed in is listed when it was created more than Days days ago. Some accounts never sign in by design, such as AZUREADSSOACC, which Microsoft Entra seamless single sign-on needs: check before disabling or deleting anything. Disabled accounts are only counted. It asks the domain the computer is in, not the other domains of a forest."
+  },
+  {
+    "key": "win.domain.stale-users",
+    "file": "stale-users.ps1",
+    "name": "User accounts not used recently",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the enabled user accounts of the domain that have not signed in for a number of days, or never, oldest first: account, name, last sign-in, when the account was created, whether its password never expires and where it lies in the directory. Use it to find the accounts of people who have left and service accounts nobody uses.",
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 30 to 3650",
+        "default": "90",
+        "description": "How long an account must have gone without a sign-in to be listed."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 1000",
+        "default": "200",
+        "description": "The most accounts to print; the result gives the count of all."
+      }
+    ],
+    "notes": "The last sign-in is the stamp that the directory replicates (lastLogonTimestamp), which can be up to 14 days behind the real one and counts sign-ins to the domain only: an account that is used for nothing but Microsoft 365 looks unused. An account that has never signed in is listed when it was created more than Days days ago. Built-in and service accounts are listed like any other: check before disabling anything. It asks the domain the computer is in, not the other domains of a forest."
+  },
+  {
+    "key": "win.domain.locked-out-users",
+    "file": "locked-out-users.ps1",
+    "name": "Locked-out accounts",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the user accounts of the domain that are locked out now: account, name, locked since, failed attempts and the last failed attempt. On the domain controller that holds the PDC emulator role it also shows which computer each lockout of the last 24 hours came from.",
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools.",
+    "notes": "Whether a lockout still holds is taken from the directory itself, so fine-grained password policies are honoured. Where a lockout came from is recorded only on the holder of the PDC emulator role, as event 4740 in its Security log; on any other computer the script names that controller. A lockout that comes from a device that does not give its name, such as a mail client or a wireless network, has no source recorded. It asks the domain the computer is in, not the other domains of a forest."
+  },
+  {
+    "key": "win.domain.passwords-expiring",
+    "file": "passwords-expiring.ps1",
+    "name": "Passwords that expire soon",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the enabled users of the domain whose password expires within a number of days, soonest first, and separately those whose password has expired already and those who must change it at their next sign-in. Use it to warn people before they are locked out of mail, VPN or remote access.",
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "14",
+        "description": "How far ahead to look for passwords that expire."
+      }
+    ],
+    "notes": "It reads when each password expires as the directory itself works it out (msDS-UserPasswordExpiryTimeComputed), so fine-grained password policies are honoured; it never reads a password. Accounts whose password never expires are left out. Each list prints at most 200 accounts; the result gives the count of all. It reads every enabled user account, which takes a while in a very large domain. It asks the domain the computer is in, not the other domains of a forest."
+  },
+  {
+    "key": "win.domain.privileged-groups",
+    "file": "privileged-groups.ps1",
+    "name": "Members of privileged groups",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists who is in the domain's privileged groups, with the members of nested groups: Domain Admins, Enterprise Admins, Schema Admins, Administrators, Account Operators, Server Operators, Print Operators, Backup Operators, Group Policy Creator Owners and DnsAdmins. For each member it shows the account, name, how it is a member, whether it is enabled, its last sign-in, when its password was set and whether the password never expires. Use it to review who can administer the domain.",
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools.",
+    "notes": "The groups are found by their security identifiers, so it works in every language of Windows; a group with another name shows both. A member is direct, nested (through another group) or a member because the group is its primary group. Members that belong to another domain are named but their details are not read. In a forest with several domains Enterprise Admins and Schema Admins are listed only when it runs in the root domain. Each group prints at most 200 members. The last sign-in is the stamp that the directory replicates, which can be up to 14 days behind the real one."
+  },
+  {
+    "key": "win.domain.unlock-user",
+    "file": "unlock-user.ps1",
+    "name": "Unlock a domain account",
+    "category": "Domain and directory",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Unlocks a domain user account that is locked out after too many wrong passwords, so that the user can sign in again without waiting for the lockout to run out.",
+    "changes": "nothing on the computer itself; the change is made in the directory, where the lockout of the one account is lifted on a domain controller, and it replicates from there to the other domain controllers; the password is not touched",
+    "dryRun": true,
+    "requires": "A computer in a domain with the ActiveDirectory PowerShell module: a domain controller, or a computer with the remote administration tools. On a domain controller the script acts with the controller's own rights; on another computer the computer's account must have been given the right to unlock accounts.",
+    "arguments": [
+      {
+        "name": "SamAccountName",
+        "value": "the account's sign-in name, such as jdoe",
+        "required": true,
+        "description": "The sign-in name (pre-Windows 2000 name) of the user account to unlock, without the domain."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "An account that is not locked out is left alone and the run succeeds; the run fails when the domain has no user account of that name. On a domain controller the lockout is lifted on that controller, on any other computer on the controller that holds the PDC emulator role; a controller in another site may go on refusing the account until the change has replicated to it. Unlocking does not remove the cause: a device that keeps trying an old password locks the account again, and the script Locked-out accounts shows where lockouts come from."
+  }
+]

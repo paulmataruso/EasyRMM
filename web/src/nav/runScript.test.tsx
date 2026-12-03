@@ -182,6 +182,39 @@ describe("Run script in a device's menu", () => {
     expect(location()).toBe("/devices");
   });
 
+  it("offers a starred built-in script on the devices it fits, and runs it like any other", async () => {
+    const user = userEvent.setup();
+    // The library has one script of this name for each platform (ADR-0094); nobody may edit either.
+    const winCheck = script("b1", "Disk space check", { shell: "powershell", builtin: true, canEdit: false, category: "Disk and storage", timeoutSeconds: 120 });
+    const linuxCheck = script("b2", "Disk space check", { shell: "bash", builtin: true, canEdit: false, category: "Disk and storage", timeoutSeconds: 90 });
+    const server = installFakeApi({
+      ...routes([winCheck, linuxCheck, EVENTS]),
+      ...unreportedRoutes(),
+      "GET /scripts/:id": (r: FakeRequest) => ok({ ...[winCheck, linuxCheck, EVENTS].find((s) => s.id === r.params.id), body: "true\n" }),
+    });
+    renderApp("/devices");
+
+    // The Linux device is offered the Linux script only.
+    fireEvent.contextMenu(await row("WEB-01"));
+    await user.click(screen.getByRole("menuitem", { name: "Run script" }));
+    const sub = await screen.findByRole("menu", { name: "Run script" });
+    await waitFor(() => expect(within(sub).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Disk space check"]));
+    await user.click(within(sub).getByRole("menuitem", { name: "Disk space check" }));
+    await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(1));
+    expect(server.call("POST /jobs").body).toEqual({ scriptId: "b2", deviceIds: ["d1"], args: [], timeoutSeconds: 90, waitHours: 24 });
+    const card = await screen.findByRole("dialog", { name: "Disk space check on WEB-01" });
+    await user.click(within(card).getByRole("button", { name: "Close" }));
+
+    // The Windows device is offered the Windows one, beside the person's own Windows favourite.
+    fireEvent.contextMenu(await row("FRONT-DESK"));
+    await user.click(screen.getByRole("menuitem", { name: "Run script" }));
+    const winSub = await screen.findByRole("menu", { name: "Run script" });
+    await waitFor(() => expect(within(winSub).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Disk space check", "Event log"]));
+    await user.click(within(winSub).getByRole("menuitem", { name: "Disk space check" }));
+    await waitFor(() => expect(server.callsTo("POST /jobs")).toHaveLength(2));
+    expect(server.call("POST /jobs", 1).body).toEqual({ scriptId: "b1", deviceIds: ["d2"], args: [], timeoutSeconds: 120, waitHours: 24 });
+  });
+
   it("is not offered to someone who may not run scripts on the device", async () => {
     installFakeApi({ ...routes([DISK]), ...unreportedRoutes() });
     renderApp("/devices");

@@ -1,0 +1,102 @@
+[
+  {
+    "key": "win.hardware.inventory",
+    "file": "hardware-inventory.ps1",
+    "name": "Hardware inventory",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "read",
+    "summary": "Lists the computer's hardware: maker, model, serial number, kind of chassis and whether it is a virtual machine, the board, the firmware with its date, the processors, memory, graphics adapters with driver version, disks and hardware network adapters.",
+    "notes": "What the hardware does not tell Windows is shown as not reported; a virtual machine reports little. Memory modules, disk health and monitors have their own scripts."
+  },
+  {
+    "key": "win.hardware.memory-modules",
+    "file": "memory-modules.ps1",
+    "name": "Memory modules",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists each memory module with its slot, size, type (DDR3, DDR4, DDR5), form, speed, maker and part number, then the number of slots, how many are free and the most memory the board takes. Useful before ordering an upgrade.",
+    "notes": "The figures are what the firmware's tables say: a virtual machine and some boards report little, and the board's manual has the last word on the most it takes."
+  },
+  {
+    "key": "win.hardware.disk-health-check",
+    "file": "disk-health-check.ps1",
+    "name": "Disk health check",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "check",
+    "summary": "Shows each physical disk with its health and status, its kind, the reliability counters the drive reports (wear, temperature, read and write errors, power-on hours) and whether the drive predicts its own failure (SMART).",
+    "failsWhen": "a disk is not healthy, predicts its own failure, is worn 90% or more or does not answer, or Windows' storage management cannot be asked",
+    "notes": "A drive behind a RAID controller and a virtual disk report little: what is missing is shown as not reported and does not fail the check. Mounted disk images are counted, not judged. Every question has a time limit, so that the check fails within a minute or two when Windows' storage management does not answer, instead of waiting for its whole timeout. Free space is checked by Disk space check."
+  },
+  {
+    "key": "win.hardware.battery-check",
+    "file": "battery-check.ps1",
+    "name": "Battery check",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Shows each battery's health, which is what it holds when full against what it was designed to hold, with its cycle count, charge and state. Useful to find laptops whose battery is due for replacement.",
+    "failsWhen": "a battery's health is below the limit",
+    "arguments": [
+      {
+        "name": "MinHealthPercent",
+        "value": "a number from 1 to 100",
+        "default": "60",
+        "description": "The least health, in percent of the design capacity, that is still fine."
+      }
+    ],
+    "notes": "A computer without a battery passes, and the result says that it has none. A battery that does not report its capacities, such as an uninterruptible power supply on USB, is listed and cannot be judged."
+  },
+  {
+    "key": "win.hardware.device-problems-check",
+    "file": "device-problems-check.ps1",
+    "name": "Devices with problems",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Lists the devices that Device Manager marks with a problem, such as a missing driver or a device that cannot start, with the device's name and class and what the problem code means in plain words.",
+    "failsWhen": "a device has a problem, other than being disabled by somebody or not being connected",
+    "notes": "A device that was disabled on purpose is listed and does not fail the check."
+  },
+  {
+    "key": "win.hardware.monitors",
+    "file": "monitors.ps1",
+    "name": "Monitors",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the monitors connected to the computer with maker, model, serial number, year of manufacture, size and kind of connection, as each monitor reports itself. Useful for an inventory of screens without walking to the desk.",
+    "notes": "A virtual machine, and a monitor behind some adapters and KVM switches, report nothing: the script then says that it does not apply. A monitor that is connected but switched off is still listed, as not in use."
+  },
+  {
+    "key": "win.hardware.firmware-security",
+    "file": "firmware-security.ps1",
+    "name": "TPM, Secure Boot and firmware",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Shows whether the computer starts with UEFI or a legacy BIOS, the firmware's version and date, whether Secure Boot is on, the TPM (present, ready, specification version, maker) and whether virtualization-based security runs.",
+    "notes": "It reads no secret: of the TPM only its state, version and maker. BitLocker is covered by the Security scripts."
+  },
+  {
+    "key": "win.hardware.windows-11-readiness-check",
+    "file": "windows-11-readiness-check.ps1",
+    "name": "Windows 11 readiness check",
+    "category": "Hardware",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "check",
+    "summary": "Sets each hardware requirement of Windows 11 beside what the computer has: a 64-bit processor with two cores and 1 GHz, 4 GB of memory, a 64 GB system disk, UEFI, Secure Boot and a TPM 2.0. Useful to sort the computers that can be upgraded from those that need a setting changed or have to be replaced.",
+    "failsWhen": "a requirement is not met, or the computer does not tell whether it is",
+    "notes": "The processor model is not judged against Microsoft's list of supported processors: the script shows the processor's name for that. A TPM or Secure Boot that is only turned off in the firmware setup can be turned on there. It reports on a computer that runs Windows 11 already, too."
+  }
+]
