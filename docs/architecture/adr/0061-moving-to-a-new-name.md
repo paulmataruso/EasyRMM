@@ -1,12 +1,13 @@
 # ADR-0061: Moving EasyRMM to a new name
 
 * Status: Proposed (2026-11-21), revised after review. Slices 1 to 8 are
-  built (2026-12-03): slice 2 (the EasyPatch agent's `set-server`) and slices
-  5 to 8 in `feat/new-name-rest`. What they leave out is listed in
-  `docs/notes/feat-new-name-rest.md`: Authentik's names files and the
-  long-running `authentik-setup` (slice 6), the step 1 gate and the
-  `.env` machinery of slice 4, the restore drill, and the checks that need
-  the owner's host or a real browser. Not yet accepted.
+  built (2026-12-03), and a move was run end to end against a local server
+  and an agent in a container (`docs/notes/feat-new-name-rest.md`). What they
+  leave out is listed there: Authentik's names files and the long-running
+  `authentik-setup` (slice 6), part of slice 4's `.env` machinery (the
+  shared-ID alert, the alert for a start with no record, the host command),
+  SAML's names, the restore drill and the checks that need the owner's host
+  or a real browser. Not yet accepted.
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is
   trusted and reachable, 5b3; agent trust, 5b1; MeshCentral's name; `tls
   reset`; and its section "Step-up authentication", the one definition

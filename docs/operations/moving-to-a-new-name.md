@@ -6,12 +6,14 @@ Only a super administrator can move, and each step asks you to confirm it is you
 
 ## Before you start
 
-* Add the new name first, under **Settings, Certificates**. The server must hold a certificate for it.
+* Add the new name first, under **Settings, Certificates** (**Add a name**). The server orders a Let's Encrypt certificate for it and the remote access name, and reaches itself through them. This works on an installation with an IP address and on one with a name. Agents enrolled on an address reach a name through the computer's own trusted roots as well as the server's authority, so they can follow the move.
 * Give the remote access name too (for example `mesh.rmm.example.com`) if you use remote access. It must be on the same site as the console name and contain a dot.
 
 ## Step 1: agents
 
 Choose the new console address and, if you use remote access, its remote access address. Press **Move to**.
+
+Step 1 waits for computers seen in the last 30 days whose agent cannot follow a move yet (an old build). The page lists them. **Update these agents** asks every outdated agent to update itself, and **Start anyway** starts the move over the list: those computers stay on the old name until they update or you move them by hand.
 
 Each computer is told at its next check-in. Its EasyRMM agent first asks the new address to prove it is this server (a signature with a key the agent already trusts). Only then does it switch. If the proof fails, the agent stays where it is and the computer is listed under **Computers that could not move**, with the reason.
 
@@ -20,6 +22,12 @@ The EasyPatch agent on the computer moves the same way, with its own `set-server
 An agent that cannot reach its server for an hour tries the address it came from and goes back to it if that address proves itself, so a computer is never left without a server.
 
 On a computer, `easyrmm-agent set-server https://rmm.example.com` (and `EasyPatch.Agent.exe set-server` or `easypatch-agent set-server`) does the same by hand.
+
+### The `.env` file
+
+A move does not change `.env`: the server cannot write the host's files. Once the move has started, the page shows the two lines to put in `.env` (`EASYRMM_PUBLIC_URL` and `EASYRMM_MESH_PUBLIC_URL`) so that an upgrade by `setup.sh` keeps the new name. Until you change them, nothing breaks.
+
+If `.env` names a pair that no move explains (you edited it, or restored an older one), nothing moves by itself. The page offers **Move to the names in .env**, which is an ordinary step 1 with the same checks. The page also lists the servers that share the database and the names their `.env` gives, and **Forget** removes the record of one that has not been seen for 30 days. `setup.sh --upgrade` warns when `.env` differs from the running server.
 
 ## Step 2: remote access
 
@@ -43,7 +51,7 @@ If a provider has not completed a sign-in at the new name, the page lists it and
 
 ## Security keys and passkeys
 
-A key is tied to the name it was made for. After a move, keys from the old name keep working at the new one: the old name tells browsers which names may use its keys. New keys are made at the new name. The second-factor step asks for a person's new keys first, and for the old ones if those are all they have. A key that came from the old name shows **From the old name** on the account page, and its owner should add one at the new name too.
+A key is tied to the name it was made for. After a move, keys from the old name keep working at the new one: the old name tells browsers which names may use its keys. New keys are made at the new name. The second-factor step asks for a person's new keys first, and for the old ones if those are all they have. A key that came from the old name shows **From the old name** on the account page, and its owner should add one at the new name too. After a move the sign-in page has a button for each earlier name, **Use a passkey from rmm.example.net**, for a passkey that browsers do not offer under the new name, and a person whose keys are all from an old name sees a reminder at the top of the console to add one at the new name.
 
 Step 4 waits for people whose only second factor is such a key that has not yet worked at the new name, and lists them. Not every browser can use the old name's keys at the new name (Chrome and Edge 128 and later, Safari 18 and later, Firefox 152 and later after a prompt). Those people use their authenticator app or a recovery code, or you reset their second factor.
 
@@ -56,7 +64,8 @@ When browsers are redirected and every computer has moved, press **Remove the ol
 The step waits for:
 
 * the updater's rollback window, which it reads from the updater's status, and an hour after it closes. A rollback restores the database from before the move;
-* every computer seen in the last 30 days: none may still have its EasyRMM agent or its EasyPatch agent on an old name. The page lists them. Once the old domain lapses, whoever holds it could give an EasyPatch agent left on it jobs.
+* every computer seen in the last 30 days: none may still have its EasyRMM agent, its EasyPatch agent or its remote access agent on an old name. The page lists them;
+* computers waiting for approval: they keep asking on the address they began with, which serves enrollment until this step. Once the old domain lapses, whoever holds it could give an EasyPatch agent left on it jobs.
 
 **Remove anyway** (it asks you to confirm it is you) takes the step over that list.
 

@@ -24,16 +24,36 @@ Branch `feat/new-name-rest`, based on `origin/main` (rc.12). Migrations `91101` 
 * Web: vitest for the page (steps 2, 4, 5) and the Single sign-on card; typecheck.
 * Not run here: the Dex-backed SSO integration tests and `make test-integration` as a whole (they need Dex and MeshCentral containers); the coverage script over the whole profile. The packages with floors that I touched were measured on their own: `agent/move` 91, `agent/easypatch` 93, `agent/inventory` 96, `namemoves` 85.
 
+## Continued (2026-12-03): what the second builder added
+
+Migrations `92301` (`devices.agent_move_capable`) and `92302` (`devices.agent_mesh_host`).
+
+* **ADR-0055 5b3's follow-up: an added name is routed and gets its certificate.**
+  * The certificate service (`tlscert`) holds names added while it runs (`SetExtraNames`) and now also runs in `internal` TLS mode, where it holds only an added pair, answers HTTP-01 and TLS-ALPN-01 (edge, `moveCerts.route`), and is not shown on the Certificates page (`pageTLS`). A DNS install can add a pair too, to move to it (`tlsaddname` no longer refuses it; it refuses a name the server serves already, `ErrConfigured`; agents are asked about the authority's second certificate only on an IP install).
+  * `addedOrigins` (app) is the pair as an origin, on the public URL's port: `newRouter` routes it (`router.added`), the session's origin check (`Sessions.WithExtraOrigins`) and the framing policy (`SecurityHeaders`' extra function) read it at each request.
+  * **A bug found on the way, in rc.10 to rc.12:** CertMagic uses DNS-01 only when an issuer has a DNS solver, and the app always gave it one, so any name without DNS credentials could not be ordered or renewed. A second issuer for the same CA now holds the DNS solver and `routingIssuer` picks per name (`tlscert/routing.go`, test `TestNamesWithoutDNSCredentials...`). On the owner's host this matters at the next renewal.
+  * **Agents reach a name through the system's roots as well as their CA file** (`agent/client` `transport`, ADR-0055 5b1 as the ADR describes it; the code only did so after a trust instruction, which an agent on an IP address never gets). Without it an agent enrolled on an address could not follow a move to a name.
+* **Slice 4:** step 1's gate (`namemoves.StartBlockers`, `IncapableAgents`; **Start anyway**, **Update these agents** through `RequestAll`); the heartbeat records `agent_move_capable` (kept when a heartbeat reports no capabilities); the page's "Names in .env" card (lines to write after a move, **Move to the names in .env**, the servers' records, **Forget**), all in the console, no host command; `upgradeFrom` in release manifests (`scripts/release/upgrade-from` names 1.0.0-rc.5, which began recording each server's names; `manifest.sh` takes `UPGRADE_FROM`); `setup.sh --upgrade` warns when `.env` differs from the running server.
+* **Slice 7:** `/auth/options` lists the names other keys are registered under; the sign-in page has **Use a passkey from <name>** for each (calls `/auth/passkey/begin?rpId=`); the session user carries `keysFromOldName` and the console shows a reminder to add a key at the new name when all of a person's keys are from an old name.
+* **Slice 8:** step 5 counts MeshAgents on an old remote access name (the heartbeat records the host their settings name) and computers waiting for approval.
+* **Slice 2:** `set-server` and its `capabilities` entry in the EasyPatch macOS agent (builds in the .NET SDK image; not run on a Mac).
+
+## Proven, and where (second builder)
+
+* **One whole move, locally, from the API:** a server started as `scripts/e2e/start-server.sh` starts one (fresh database and roles, `internal` TLS on `127.0.0.1:19443`, remote access on, no MeshCentral, no engine), Pebble as the certificate authority with its mock DNS, one EasyRMM agent in a container (host network, `/etc/hosts` for the names, enrolled on the IP address with the server's CA file). From the console API: **Add name** (both certificates ordered and stored, trusted after a browser confirmed through the name, signing in at the name works: routing, certificate, CSRF origin), **step 1** (the agent verified the name against Pebble's chain and the job key, switched, and its heartbeats arrived at `rmm.easyrmm.test`), **step 2**, **step 4**, **step 5**; after each the agent was in contact and recorded as on the name. The harness is in the builder's scratchpad (`proof/`), not in the repository.
+  * What this did not exercise: step 2 had no MeshCentral to restart and no MeshAgent; step 3 had no single sign-on provider; no EasyPatch agent; no real browser; no real Let's Encrypt.
+* Tests: `tlsaddname` (DNS install, hooks), `tlscert` (extra names, Pebble: no DNS credentials), `namemoves` (gate, servers, step 5 counts), `auth` (legacy passkey names), `app` (router with an added pair), `httpapi` (extra origins), `agent/client` (transport), web (step 1, `.env`, passkey button, reminder).
+
 ## Not done
 
-* **No run on a real computer or a real browser.** Nothing was proven end to end with a real server, a real agent in a container and a real DNS name; the owner's host was not touched. The Windows `set-server` was built, not run.
-* **ADR-0055 5b3's follow-up is not here**: an added DNS name is not yet routed as an origin by `newRouter` (`docs/notes/5b3.md`, item 2). A move needs the new name to be a configured origin (`EASYRMM_PUBLIC_URL`, IP access, or the names the edge answers on); until that wiring exists, a move on a DNS-to-DNS install has no route for the new name.
-* **Authentik** (slice 6): the names files, the blueprint's `!Context` values, the long-running `authentik-setup` with its liveness check, `names-status.json`. Authentik's redirect URI for the new name still has to be added by hand there. A provider of the deployment shows as any other one.
-* The legacy-passkey button on the sign-in page (the API takes `?rpId=` on `/auth/passkey/begin`), the banner after sign-in asking for a key at the new name, and **Test at** for SAML providers (SAML still uses the configured public URL).
-* From slice 4's list, still open: the step 1 gate (**Start anyway**, **Update these agents**), the `.env` machinery (offered per server, `names move --to-env`, **Forget**), the shared-ID alert, `setup.sh --upgrade`'s warning, `upgradeFrom`, the primary pair read by install commands for EasyPatch, the alert for a confirmation that does not verify, `NOTIFY` on `name_moves`.
-* Step 5: MeshAgents and computers waiting for approval on an old name are not counted; the list of earlier install commands is not on the page; the certificate of the old name is not stopped being renewed.
-* The restore drill, the contract test (`scripts/contract/easypatch.sh`) additions, and a check of whether MeshCentral's new code-signing certificate makes Windows MeshAgents download a re-signed build (slice 5).
-* The EasyPatch macOS agent has no `set-server`; it does not list the capability and is left on its name.
+* **Authentik** (slice 6): the names files, the blueprint's context values, the long-running `authentik-setup` with its liveness check, `names-status.json`. Not attempted: it needs the Authentik bundle test. Authentik's redirect URI for the new name still has to be added by hand there.
+* **SAML**: the ADR does not mention it. A SAML provider's entity ID and ACS URL come from the primary name, so after step 1 the identity provider must be pointed at the new name by hand; **Test at** for SAML is not built.
+* From slice 4: the shared-ID alert, the alert for a start with no record and for a confirmation that does not verify, the primary pair read by install commands for EasyPatch, `NOTIFY` on `name_moves`, and the host command `names move --to-env` (left out on purpose: no host step for operators).
+* Step 5: the list of earlier install commands on the page; stopping renewal of the old name's certificate.
+* The code-signing check of MeshCentral's new certificate (needs MeshCentral and a Windows MeshAgent), the restore drill and the contract-test additions (need the full bundle and the engine image).
+* The self-check of an added name fetches `https://<name>/` on port 443; behind another port a browser confirmation is the evidence.
+* A trust instruction for a host other than the agent's origin (the ADR's "would not trust the target by what it trusts" check for old agents) is not built; an agent without the new transport rule fails the check at step 1 and shows under **Computers that could not move**.
+* Not run here: `make test-integration` as a whole, the Dex-backed SSO tests, `scripts/ci/check-coverage.sh` over the whole profile.
 
 ## CHANGELOG
 
@@ -47,4 +67,16 @@ Branch `feat/new-name-rest`, based on `origin/main` (rc.12). Migrations `91101` 
   lately). Single sign-on has one redirect URI per name and starts a sign-in only at a
   name the provider has accepted. Security keys keep working at the new name, and new
   ones are made there. Migrations 91101 to 91104.
+- **Fix: a certificate for a name without DNS credentials could not be ordered or
+  renewed** (rc.10 and later): the DNS solver made DNS-01 the only challenge. A name
+  whose zone has no credentials is ordered over HTTP-01 or TLS-ALPN-01 again.
+- **A name added from the console is served and gets a Let's Encrypt certificate**,
+  on an IP install (internal mode) and on a DNS install, to move to it. Agents with a
+  CA file reach a DNS name through the system's roots too, so an agent enrolled on an
+  address follows a move to a name. Step 1 waits for computers whose agent cannot
+  follow (**Update these agents**, **Start anyway**); the page shows the `.env` lines
+  to write and offers a move to a pair in `.env`; step 5 counts remote access agents
+  and computers waiting for approval; the sign-in page offers the passkeys of an
+  earlier name and a reminder asks for a key at the new one; release manifests can
+  name a required upgrade stop. Migrations 92301 and 92302.
 ```
