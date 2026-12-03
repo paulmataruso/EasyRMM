@@ -86,3 +86,23 @@ func TestRegistryImportPreviewComparesWithTheComputer(t *testing.T) {
 		t.Errorf("%+v %v", pv3, err)
 	}
 }
+
+// TestRegistryPrepareCanSkipItsWarnings: the console asks for the prepare
+// without the owner and hardening warnings first, and for them after; only a
+// prepare may skip them.
+func TestRegistryPrepareCanSkipItsWarnings(t *testing.T) {
+	r := writeFixture(t)
+	app := []string{"SOFTWARE", "Vendor", "App"}
+	run, err := r.svc.CreateRegistryQuery(r.ctx, r.tech, RegistryQueryInput{DeviceID: r.pc, Op: agentproto.RegOpPrepare, Hive: "HKLM", Path: app, ValueName: sPtr("Level"), SkipWarnings: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.deliver()
+	inp, err := agentproto.DecodeRegistryInput(got[0].Input)
+	if err != nil || inp.Op != "prepare" || !inp.SkipWarnings {
+		t.Fatalf("%s %v", got[0].Input, err)
+	}
+	r.exec(`UPDATE job_runs SET status = 'failed', error = 'test', finished_at = now() WHERE id = $1`, run.RunID)
+	_, err = r.svc.CreateRegistryQuery(r.ctx, r.tech, RegistryQueryInput{DeviceID: r.pc, Op: agentproto.RegOpList, Hive: "HKLM", Path: app, SkipWarnings: true})
+	fieldErr(t, err, "input", "only a prepare")
+}

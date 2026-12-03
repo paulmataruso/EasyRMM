@@ -93,6 +93,10 @@ type RegistryInput struct {
 	ProtectedConfirmed bool `json:"protectedConfirmed,omitempty"`
 	// Undoes is the run a change undoes, for the record; the agent ignores it.
 	Undoes string `json:"undoes,omitempty"`
+	// SkipWarnings makes a prepare leave out the owner and hardening warnings,
+	// which take the ownership reader's time (seconds): the console asks for
+	// the prepare without them first and for the warnings after it.
+	SkipWarnings bool `json:"skipWarnings,omitempty"`
 	// Preview are the operations of an import a preview compares with the
 	// computer (version 2, op "preview").
 	Preview []RegPreviewItem `json:"preview,omitempty"`
@@ -192,6 +196,9 @@ func (in RegistryInput) Check() error {
 		}
 	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" || in.StopOnError {
 		return bad("only a change carries items")
+	}
+	if in.SkipWarnings && in.Op != RegOpPrepare {
+		return bad("only a prepare can leave out its warnings")
 	}
 	if in.Op == RegOpPreview {
 		if len(in.Path) != 0 || in.ValueName != nil {

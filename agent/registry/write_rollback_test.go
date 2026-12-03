@@ -292,6 +292,18 @@ func TestPrepareWarnsOfAnOwnerAndOfHardening(t *testing.T) {
 	}
 }
 
+func TestPrepareCanLeaveOutItsWarnings(t *testing.T) {
+	f := newWritable()
+	app := []string{"SOFTWARE", "Vendor", "App"}
+	f.add(registryrules.HKLM, app...).set("Level", registryrules.TypeDWord, dword(1))
+	owners := &fakeOwners{answer: func(OwnerValue) OwnerAnswer { return OwnerAnswer{Result: "owner"} }}
+	o := Options{Owners: owners.read, Manifest: func() ([]byte, error) { return []byte(manifestJSON), nil }}
+	res, _ := run(t, f, agentproto.RegistryInput{Op: "prepare", Path: app, ValueName: sp("Level"), SkipWarnings: true}, o)
+	if res.Prep == nil || !res.Prep.Exists || res.Prep.Owner != nil || res.Prep.Hardening != "" || len(owners.asked) != 0 {
+		t.Errorf("%+v asked %d times", res.Prep, len(owners.asked))
+	}
+}
+
 func TestHardeningModuleMatchesValuesAndKeys(t *testing.T) {
 	m := []byte(manifestJSON)
 	cases := []struct {

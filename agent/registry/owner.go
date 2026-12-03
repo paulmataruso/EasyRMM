@@ -66,7 +66,7 @@ func (e *engine) typedHKLM() string {
 // path ("" when it is not under HKLM: no warning), values the values the
 // reader is asked about, and name the one value a value prepare is about.
 func (e *engine) warn(p *agentproto.RegPrep, base string, values []OwnerValue, name *string) {
-	if base == "" {
+	if base == "" || e.in.SkipWarnings {
 		return
 	}
 	if len(values) > 0 {

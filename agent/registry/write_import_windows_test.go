@@ -58,7 +58,20 @@ func TestRegistryImportItemsAsSystem(t *testing.T) {
 	if _, _, ok := rawOf(t, base, "v"); ok {
 		t.Error("an item after the stop was made")
 	}
-	if typ, got, ok := rawOf(t, base+`\A`, "v"); !ok || typ != registryrules.TypeDWord || got[0] != 5 {
-		t.Errorf("the item before the stop: %d %x %v", typ, got, ok)
+	// The import put back what it made: the value, then the keys it created.
+	if _, _, ok := rawOf(t, base+`\A`, "v"); ok {
+		t.Error("the value the import made was not put back")
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, base, registry.QUERY_VALUE); err == nil {
+		k.Close()
+		t.Error("the key the import made was not put back")
+	}
+	if len(res.Rollbacks) != 3 {
+		t.Errorf("rollbacks: %+v", res.Rollbacks)
+	}
+	for _, r := range res.Rollbacks {
+		if !r.OK {
+			t.Errorf("a rollback failed: %+v", r)
+		}
 	}
 }

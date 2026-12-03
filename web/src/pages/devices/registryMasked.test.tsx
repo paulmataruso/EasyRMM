@@ -87,6 +87,25 @@ describe("the warnings of a prepare", () => {
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
+  it("opens the form at once and asks for the warnings after it, as a second read", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(EDITOR, {
+        "GET /job-runs/:id/result": (req: { params: Record<string, string> }) => ok(req.params.id === "r-prepare" ? prepare({ hardening: "autoplay" }) : list()),
+      }),
+    );
+    renderApp("/devices/d1?tab=registry");
+    await openVendor(user);
+    await user.click(await screen.findByRole("button", { name: "Edit Count" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByLabelText("Data")).toBeInTheDocument();
+    const prepares = () => server.callsTo("POST /devices/:id/registry/query").map((c) => c.body as RegistryQuery).filter((q) => q.op === "prepare");
+    expect(prepares()[0]).toMatchObject({ skipWarnings: true });
+    await waitFor(() => expect(prepares()).toHaveLength(2));
+    expect(prepares()[1]?.skipWarnings).toBeUndefined();
+    expect(await within(dialog).findByText("Windows hardening set this")).toBeInTheDocument();
+  });
+
   it("says when the owner cannot be told, and why", async () => {
     const user = userEvent.setup();
     installFakeApi(

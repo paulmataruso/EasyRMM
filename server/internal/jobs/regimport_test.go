@@ -41,6 +41,7 @@ const sample = `Windows Registry Editor Version 5.00
 "Expand"=hex(2):25,00,41,00,25,00,00,00
 "List"=hex(7):61,00,00,00,62,00,00,00,\
   00,00
+"None"=hex(0):01,02
 "Gone"=-
 
 [-HKEY_LOCAL_MACHINE\SOFTWARE\Vendor\Old]
@@ -55,7 +56,7 @@ func TestParseRegFileReadsEveryEditableType(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if plan.Hive != "HKLM" || plan.ValuesSet != 8 || plan.ValuesDeleted != 1 || plan.KeysDeleted != 1 {
+		if plan.Hive != "HKLM" || plan.ValuesSet != 9 || plan.ValuesDeleted != 1 || plan.KeysDeleted != 1 {
 			t.Fatalf("%+v", plan)
 		}
 		by := map[string]agentproto.RegItem{}
@@ -78,6 +79,7 @@ func TestParseRegFileReadsEveryEditableType(t *testing.T) {
 		check("Quad", 11, []byte{1, 0, 0, 0, 0, 0, 0, 0})
 		check("Expand", 2, utf16le("%A%\x00", false))
 		check("List", 7, utf16le("a\x00b\x00\x00", false))
+		check("None", 0, []byte{1, 2})
 		// Every key on the way to a value is made when missing, once each; keys and a missing value are "ensure".
 		var creates []string
 		for _, it := range plan.Items {
@@ -104,7 +106,7 @@ func TestParseRegFileRefusesWhatItCannotImport(t *testing.T) {
 		"empty":              {"", "empty"},
 		"a link":             {head + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\A]\n\"l\"=hex(6):01\n", "Line 4: REG_LINK"},
 		"a resource list":    {head + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\A]\n\"l\"=hex(8):01\n", "Line 4: type 8"},
-		"none":               {head + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\A]\n\"l\"=hex(0):01\n", "Line 4: type 0"},
+		"a big-endian dword": {head + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\A]\n\"l\"=hex(5):01\n", "Line 4: type 5"},
 		"current user":       {head + "[HKEY_CURRENT_USER\\Software\\A]\n", "Line 3: HKEY_CURRENT_USER"},
 		"two hives":          {head + "[HKEY_LOCAL_MACHINE\\SOFTWARE\\A]\n[HKEY_USERS\\S-1-5-18\\A]\n", "Line 4: one import changes one hive"},
 		"a value first":      {head + "\"a\"=dword:00000001\n", "before any key"},

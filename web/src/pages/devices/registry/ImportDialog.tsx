@@ -230,7 +230,7 @@ export function ImportDialog({ device, view, onClose }: { device: Device; view: 
                           <td className="py-0.5 pr-2 font-mono break-all">{r.path.join("\\")}</td>
                           <td className="py-0.5 pr-2 font-mono break-all">
                             {r.name !== undefined && (r.name === "" ? "(Default)" : r.name)}
-                            {r.type ? <Badge tone="neutral" className="ml-1">{typeName(r.type)}</Badge> : null}
+                            {r.action === "set_value" ? <Badge tone="neutral" className="ml-1">{typeName(r.type ?? 0)}</Badge> : null}
                           </td>
                           {diffs && (
                             <td className="py-0.5">

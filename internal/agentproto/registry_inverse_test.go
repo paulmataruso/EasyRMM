@@ -174,6 +174,18 @@ func TestRevealAndPreviewInputs(t *testing.T) {
 
 func ptrTo(s string) *string { return &s }
 
+func TestOnlyAPrepareCanLeaveOutItsWarnings(t *testing.T) {
+	name := "Level"
+	p := RegistryInput{V: 2, Op: RegOpPrepare, Hive: "HKLM", View: "64", Path: []string{"SOFTWARE", "V"}, ValueName: &name, SkipWarnings: true}
+	if err := p.Check(); err != nil {
+		t.Errorf("a prepare without warnings: %v", err)
+	}
+	p.Op = RegOpReveal
+	if p.Check() == nil {
+		t.Error("a reveal that skips warnings")
+	}
+}
+
 func TestRollbackAndDiffLinesParse(t *testing.T) {
 	lines := [][]byte{
 		[]byte(`{"t":"begin","v":1,"op":"change","hive":"HKLM","view":"64","path":[],"rules":1,"agentVersion":"1"}`),

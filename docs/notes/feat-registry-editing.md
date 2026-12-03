@@ -1,4 +1,4 @@
-# Notes for feat/registry-editing (ADR-0067 slices 2 and 3: writes, backup, undo, import), for the integrator
+# Notes for feat/registry-editing (ADR-0067 slices 2 and 3: writes, backup, undo, import, masked store, reveal), for the integrator
 
 ## Changelog lines
 
@@ -11,41 +11,72 @@
   deleting near a root) need step-up and the computer's name typed, checked on the server and again on the computer; SAM, SECURITY
   and the agents' own keys are refused. One change at a time per computer (waits for another change or a hardening apply).
 - Registry import (slice 3): **Import .reg** parses a version 5.00 file (UTF-16/UTF-8, 256 KiB, 2,000 operations, one hive) on the
-  server, previews it, and makes it as one change that stops at the first failure; one `registry.import` record.
-- Audit: `registry.change`, `registry.change_result` (before/after per item), `registry.import`, `registry.change_view`.
+  server, previews it, and makes it as one change; one `registry.import` record. `hex(0)` (`REG_NONE`) is imported.
+- The import's preview compares every operation with the computer (added, changed, deleted, unchanged), with the protected keys and
+  the owner and hardening warnings; it shows the operations at once and the differences when the computer answers.
+- A failed import puts back what it already made (the agent reverses its own items from its backups, last first, and says which
+  could not be put back); the Changes card shows such items as rolled back.
+- Masked values: the data of a masked value that a change overwrites or deletes is kept apart (migration 92701, the existing
+  `registry_masked_values`), so the change can be undone (with step-up; the data goes back without being shown). **Reveal** shows a
+  masked value after step-up and is recorded as `registry.reveal` (never the data). **Remove data** on the Changes card removes a
+  change's input, results and masked values at once, by someone other than the change's author (`registry.data_remove`).
+- The edit dialog warns when Group Policy (or another owner) sets the value and will set it back, when the owner cannot be told, and
+  when Windows hardening's record lists the value. They arrive after the form opens (the ownership reader takes seconds).
+- The Registry tree has a right-click menu (also Menu key / Shift+F10) with the same actions as the dialogs, for a key and for a value row.
+- Audit: `registry.change`, `registry.change_result` (before/after per item), `registry.import`, `registry.change_view`,
+  `registry.reveal`, `registry.data_remove`.
 
 ## What was proven, and where
 
-- Real Windows 11 (the shared test VM, as the logged-in administrator, not as LocalSystem): the Windows test binary
-  (`TestRegistryWritesAsSystem`, built with `GOOS=windows go test -c`) and the real `easyrmm-agent.exe builtin registry` built from this
-  branch, driven with JSON input files, under a scratch key `HKLM\SOFTWARE\EasyRMMTest-feat-registry-editing`: created keys; set
-  REG_SZ, REG_EXPAND_SZ, REG_DWORD, REG_QWORD, REG_BINARY, REG_MULTI_SZ, the default value and a masked name; changed a DWORD to a
-  string with an expectation, and the same change again was refused as changed since; deleted a value and put it back from its
-  backup; deleted a subtree and restored it with its values and the same permissions (SDDL equal); the `Run` key was refused without
-  the flag, `SAM` and EasyRMM's own keys refused even with it; the scratch key's own deletion needed the flag. Checked independently
-  with `reg query`. The scratch keys and the temporary folder were removed; the installed rc.12 agent was not touched.
-- PostgreSQL integration tests (`-tags integration`): creation, permissions, capability gating, refusals, step-up and typed name,
-  the signed input, result checking against the input, masking, rows and audit, undo and undo anyway, the change lock, the import.
-- Go unit tests with an in-memory registry for every outcome (denied, stale, ghost values, restore, time budget, stop on error).
-- Web: vitest for the form, dialogs, protected flow, Changes card, import.
+- Real Windows 11 (the shared test VM, 2026-12-03), a temp-folder build of this branch (never the installed agent, which kept running;
+  everything removed afterwards: folder, scheduled task, scratch keys), under random scratch keys `HKLM\SOFTWARE\EasyRMMTest-*`:
+  - **As LocalSystem through a scheduled task** (the real `easyrmm-agent.exe builtin registry`, driven with JSON input files, and the
+    Windows test binary): created keys and values of every type and REG_NONE (read back with .NET and `reg.exe`); a plain read of a
+    masked value shows no data and `reveal` sends it once; a masked value's backup carries its data; an import with a failing item (a key
+    at the hive's root, which Windows refuses) was rolled back, last first, restoring a changed DWORD, a masked string, a deleted value,
+    a REG_NONE value and removing the keys it made; deleting a protected key and restoring it from the backup, masked value included;
+    a preview of 7 items gave added/changed/deleted/unchanged/refused and the protected flag; the real ownership reader (Windows PowerShell
+    5.1 as LocalSystem) answered a prepare and a preview. Tests: `TestFailedImportPutsBackWhatItMadeAsSystem`,
+    `TestMaskedKeyDeleteAndRestoreFromTheBackupAsSystem`, `TestRevealAndRegNoneAsSystem`, `TestPreviewAndPrepareWarningsAsSystem`,
+    `TestRegistryImportItemsAsSystem`, `TestRegistryWritesAsSystem` all pass as LocalSystem; the first four also as the logged-in administrator.
+  - Timing: the ownership reader takes 16 to 18 seconds on that VM (a prepare or a preview with it). The edit dialog therefore asks for the
+    prepare without warnings first (`skipWarnings`) and for the warnings in a second read while the form is open.
+- PostgreSQL integration tests (`-tags integration`, `server/internal/jobs`): creation, permissions, capability gating, refusals, step-up and
+  typed name, the signed input, result checking, masking, the masked store (backups moved in, nothing in results, inputs or records), undo of
+  a masked value with step-up and the delivery that expands the reference, reveal (asker only, step-up, recorded, no data in records), removal of a
+  change's data (not by the author, undo gone, masked data gone), rollback lines stored as `rolled_back` and skipped by an undo, the import preview's
+  comparison (hashes, never data; a line for no item is not kept; an old agent gets a note), the change lock, the import.
+- Go unit tests (in-memory registry) for every outcome, the rollback (also when a rollback cannot be made), masked backups, reveal, REG_NONE,
+  the preview, the prepare's warnings with a fake reader and the manifest, `InverseItem`.
+- Web (vitest): the form, dialogs, protected flow, Changes card, import and its differences and rollback summary, reveal, data removal, the warnings,
+  the right-click menus.
 
 ## Not done, or different from the ADR
 
-- Not built: bulk changes (slice 4, needs ADR-0064's targets), reveal, `registry.data_remove`, the owner/hardening warnings of a
-  prepare (W1/W2 not in main), masked values in the masked store (so a change that overwrote or deleted a masked value cannot be undone),
-  differences against the computer in the import's preview, `REG_NONE` (`hex(0)`) import, automatic rollback of a failed import
-  (it stops; Undo reverts what was made).
+- Bulk changes (slice 4): ADR-0064's targets (organization, site, group, at most 500) are not on main (`jobs.go` takes `DeviceIDs` only), so there is
+  nothing to choose targets with. Built when they exist.
+- The data a person types for a masked value is still in the change's input (`job_inputs`, readable only through the guarded function, removed with
+  the change's data); the ADR keeps a reference there. An undo's input does hold a reference.
+- An owner found by the reader on a real Group Policy computer was not seen: the VM has no policy for the values asked, so the real reader
+  answered *none*. *Owner* and *cannot tell* are proven with a fake reader and in the console only. The hardening manifest was not on the VM
+  (no hardening applied), so *Windows hardening set this* is proven with the manifest's JSON in tests, not on a computer.
+- Not run: Playwright e2e (needs the shared e2e lock and server); ARM64; the browser against a real EasyRMM instance (the owner's host was not touched).
 - Rename of a key or value is not in the ADR ("not offered") and was not built.
-- Not run: Playwright e2e (needs the shared e2e lock and server); the Windows runners as LocalSystem and ARM64; the browser against a
-  real EasyRMM instance (the owner's host was not touched).
-- The console tree has no right-click menu for the new actions (the Registry tree has none today); the buttons are on the key card
-  and in each value row.
+- A reveal of a value over 1 MiB is refused.
 
 ## For the integrator
 
-- Migration `90601_registry_changes.sql` (table `registry_changes`, RLS read by scope, insert by the system); renumber. The ADR called
-  for it in slice 2; `registry_masked_values` from 00072 is unchanged.
-- `agentproto`: input version 2 (`RegistryWriteVersion`), capability `builtin.registry.v2` (the agent lists it in `agent/jobs/exec_windows.go`),
-  new input fields `items`, `protectedConfirmed`, `undoes`, `stopOnError`, new result lines `prep`, `backup`, `outcome`.
-- `server/internal/jobs/delivery.go` and `channel.go`: a new `oneRegistryChangeAtATime` clause beside the existing two.
-- Docs: ADR-0067 status and "Slices 2 and 3 as built", the ADR index row, `docs/operations/registry-editor.md`.
+- Migrations: `90601_registry_changes.sql` (earlier) and `92701_registry_masked_store.sql` (three functions: `easyrmm_registry_masked_data`,
+  `easyrmm_registry_reveal`, `easyrmm_registry_data_remove`; each answers only under the system scope). Renumber both. `registry_masked_values` is from 00072.
+- `agentproto`: input version 2 (`RegistryWriteVersion`), capability `builtin.registry.v2`. New ops `reveal` and `preview` (version 2, so an agent
+  without v2 is sent none), input fields `items`, `protectedConfirmed`, `undoes`, `stopOnError`, `preview`, `skipWarnings`, item field `dataRef`, tree
+  value field `ref`; result lines `prep` (now with `owner` and `hardening`), `backup` (now with the data of a masked value, replaced by `ref` on the server),
+  `outcome`, `rollback`, `diff`. `agentproto.InverseItem` is the one place an item is reversed (server undo and the agent's rollback).
+- `server/internal/jobs`: `registry_masked.go` (store, reveal, removal, expansion at delivery in `deliveryInputs`), `createQuery` is shared by reads, prepares,
+  reveals and the import's comparison; `spec.sizeInput` bounds the signed size of an undo whose input holds references.
+- API: `POST /api/v1/registry/masked/{id}/reveal`, `POST /api/v1/jobs/{id}/registry/remove-data`; the preview answers `diffRunId` and `diffNote`; a change row
+  has `dataKept`.
+- The agent's prepare starts Windows PowerShell as a child for the owner reader (`agent/registry/owner_windows.go`, a folder of its own, 20 s) and reads
+  `%ProgramData%\EasyRMM\Hardening\manifest.json`.
+- Docs: ADR-0067 status, "Slices 2 and 3 as built" and "What slices 2 and 3 left, built", the ADR index row, `docs/operations/registry-editor.md`.
+- Console: `web/src/pages/devices/registry/` (`RevealDialog`, `PrepWarnings`, the menus in `RegistryTab`); `RegistryPanel` takes `canReveal` and `canRemoveData`.

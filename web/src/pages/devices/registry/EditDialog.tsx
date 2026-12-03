@@ -33,6 +33,8 @@ type Phase = { kind: "preparing" } | { kind: "form" } | { kind: "running"; text:
 export function EditDialog({ device, view, action, onClose }: { device: Device; view: RegistryView; action: EditAction; onClose: (changed: boolean) => void }) {
   const [phase, setPhase] = useState<Phase>({ kind: "preparing" });
   const [prep, setPrep] = useState<RegistryPrep | null>(null);
+  /** The same prepare with the owner and hardening warnings, which the ownership reader takes seconds to give. */
+  const [warned, setWarned] = useState<{ pending: boolean; prep: RegistryPrep | null }>({ pending: true, prep: null });
   const [error, setError] = useState<unknown>(null);
   const [full, setFull] = useState<RegistryValue | null>(action.kind === "value" ? (action.value ?? null) : null);
   const [name, setName] = useState(action.kind === "value" ? (action.value?.name ?? "") : "");
@@ -51,14 +53,24 @@ export function EditDialog({ device, view, action, onClose }: { device: Device; 
     void (async () => {
       try {
         const q = { op: "prepare" as const, view, hive: action.loc.hive, path: action.loc.path, ...(existing ? { valueName: existing.name } : {}) };
-        const p = await (await startQuery(device.id, q)).result;
+        const p = await (await startQuery(device.id, { ...q, skipWarnings: true })).result;
         if (gone.current) return;
         if (p.state !== "reported" || !p.prep) {
           setError(new Error(p.reason || "The registry could not be read."));
+          setWarned({ pending: false, prep: null });
           setPhase({ kind: "form" });
           return;
         }
         setPrep(p.prep);
+        // Who else sets the value is asked for while the form is open: the form does not wait for it.
+        void (async () => {
+          try {
+            const w = await (await startQuery(device.id, q)).result;
+            if (!gone.current) setWarned({ pending: false, prep: w.state === "reported" ? (w.prep ?? null) : null });
+          } catch {
+            if (!gone.current) setWarned({ pending: false, prep: null });
+          }
+        })();
         // A value too large for a list is read whole before it is edited.
         if (action.kind === "value" && action.value && (action.value.noData || action.value.cut)) {
           const r = await (await startQuery(device.id, { op: "value", view, hive: action.loc.hive, path: action.loc.path, valueName: action.value.name })).result;
@@ -72,6 +84,7 @@ export function EditDialog({ device, view, action, onClose }: { device: Device; 
       } catch (e) {
         if (gone.current) return;
         setError(e);
+        setWarned({ pending: false, prep: null });
         setPhase({ kind: "form" });
       }
     })();
@@ -205,7 +218,8 @@ export function EditDialog({ device, view, action, onClose }: { device: Device; 
                   {prep?.why}. Changes here can stop the computer starting, or let programs run at start-up, so you confirm with your second factor and type the computer’s name.
                 </Alert>
               )}
-              <PrepWarnings prep={prep} />
+              {warned.pending && <p className="text-xs text-muted" role="status">Checking who else sets this…</p>}
+              <PrepWarnings prep={warned.prep} />
               {prep?.undeletable && (
                 <Alert tone="danger" title="This key cannot be deleted here">
                   It is {prep.undeletable}. EasyRMM deletes only a key it can back up whole, so that it can be put back.

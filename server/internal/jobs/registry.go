@@ -49,6 +49,10 @@ type RegistryQueryInput struct {
 	Term       string                     `json:"term"`
 	Depth      int                        `json:"depth"`
 	MaxMatches int                        `json:"maxMatches"`
+	// SkipWarnings, for a prepare, leaves out the owner and hardening
+	// warnings (the ownership reader takes seconds); a second prepare asks
+	// for them.
+	SkipWarnings bool `json:"skipWarnings"`
 }
 
 // RegistryRun is what a new read answers: the run to follow, and the key
@@ -69,7 +73,7 @@ func normalizeRegistryInput(in RegistryQueryInput) (agentproto.RegistryInput, er
 	out := agentproto.RegistryInput{
 		V: agentproto.RegistryInputVersion, Op: in.Op, Hive: in.Hive, View: in.View, Path: in.Path, ValueName: in.ValueName,
 		Cursor: in.Cursor, MaxSubkeys: in.MaxSubkeys, MaxValues: in.MaxValues, Term: in.Term, Depth: in.Depth,
-		MaxMatches: in.MaxMatches, Rules: registryrules.Version,
+		MaxMatches: in.MaxMatches, Rules: registryrules.Version, SkipWarnings: in.SkipWarnings,
 	}
 	if in.Op == agentproto.RegOpPrepare || in.Op == agentproto.RegOpReveal {
 		out.V = agentproto.RegistryWriteVersion

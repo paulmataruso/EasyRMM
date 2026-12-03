@@ -19,8 +19,9 @@ import (
 // the change items the agent makes, one at a time, each backed up. A file of
 // at most 256 KiB, UTF-16LE with a byte order mark or UTF-8 (REGEDIT4 only
 // when it is ASCII), with at most 2,000 operations. Every path goes through
-// the same rules as any change. Types: the six the editor writes; REG_LINK
-// and every other type are refused, naming the line.
+// the same rules as any change. Types: the six the editor writes and REG_NONE
+// (hex(0), which file associations use); REG_LINK and every other type are
+// refused, naming the line.
 
 // Limits of an import.
 const (
@@ -195,7 +196,7 @@ func regData(line int, d string) (typ uint32, data []byte, err error) {
 			return 0, nil, importErr(line, "that is not a value the editor reads.")
 		}
 		switch t {
-		case registryrules.TypeSZ, registryrules.TypeExpandSZ, registryrules.TypeMultiSZ, registryrules.TypeDWord, registryrules.TypeQWord, registryrules.TypeBinary:
+		case registryrules.TypeSZ, registryrules.TypeExpandSZ, registryrules.TypeMultiSZ, registryrules.TypeDWord, registryrules.TypeQWord, registryrules.TypeBinary, registryrules.TypeNone:
 		case registryrules.TypeLink:
 			return 0, nil, importErr(line, "REG_LINK is not imported: a registry link is never written.")
 		default:

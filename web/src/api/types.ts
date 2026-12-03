@@ -4988,6 +4988,8 @@ export interface RegistryQuery {
   cursor?: { subkey?: string; value?: string };
   term?: string;
   depth?: number;
+  /** A prepare without the owner and hardening warnings, which take seconds: ask again for them. */
+  skipWarnings?: boolean;
 }
 
 /** reported: read; unavailable: Windows denied access; refused: EasyRMM's rule; not_found; unknown: no answer, with why. */
