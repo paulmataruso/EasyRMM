@@ -161,6 +161,45 @@ describe("Run script in a device's menu", () => {
     expect(within(card).getByText(/FRONT-DESK is offline\. The script is queued and runs when the device is back online, for up to a day\./)).toBeInTheDocument();
   });
 
+  it("gives keyboard focus back to the tree row when the output card closes, however it was started and closed", async () => {
+    const user = userEvent.setup();
+    installFakeApi({
+      ...routes([DISK, PWSH]),
+      ...unreportedRoutes(),
+      "GET /devices/:id/script-runs": ok({ items: [started("d1", "WEB-01", "succeeded")] }),
+      "GET /job-runs/:id/output": ok({ stdout: "42% used\n", stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+    });
+    renderApp("/devices");
+
+    // Started with the keyboard, closed with Escape.
+    const web = await row("WEB-01");
+    act(() => web.focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Disk usage" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    const card = await screen.findByRole("dialog", { name: "Disk usage on WEB-01" });
+    expect(await within(card).findByText("42% used")).toBeInTheDocument();
+    // The browser turns Escape into a cancel event on the dialog; jsdom does not.
+    fireEvent(card, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(web).toHaveFocus();
+
+    // Started through the Run dialog, closed with the Close button.
+    const till = await row("TILL-01");
+    act(() => till.focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Inventory (PowerShell 7)" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Run Inventory (PowerShell 7)" });
+    await user.click(within(dialog).getByRole("button", { name: /^Run/ }));
+    const second = await screen.findByRole("dialog", { name: "ran on TILL-01" });
+    await user.click(within(second).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(till).toHaveFocus();
+  });
+
   it("opens the Run dialog for that script and device where it has something to show first", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({ ...routes([PWSH]), ...unreportedRoutes() });
