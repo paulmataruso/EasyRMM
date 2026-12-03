@@ -7,11 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/gpp"
 	"github.com/paulmataruso/easyrmm/server/internal/secedit"
 )
 
@@ -24,6 +28,8 @@ const (
 	AreaSecurity = "security"
 	AreaAudit    = "audit"
 	AreaScripts  = "scripts"
+	// AreaPreferences is the Group Policy Preferences files of a GPO.
+	AreaPreferences = "preferences"
 )
 
 const (
@@ -94,6 +100,27 @@ type EditRequest struct {
 	Security *SecurityEdit `json:"security,omitempty"`
 	Audit    []AuditEdit   `json:"audit,omitempty"`
 	Scripts  []ScriptsEdit `json:"scripts,omitempty"`
+	// Preferences changes items in existing preference files.
+	Preferences []PrefFileEdit `json:"preferences,omitempty"`
+}
+
+// PrefOp is one change to an item of a preference file: "update" (name, properties, enabled or disabled, filters), "remove", "duplicate"
+// (a copy after the item, which is how an item is added) or "move" (Delta -1 or 1).
+type PrefOp struct {
+	Op       string        `json:"op"`
+	UID      string        `json:"uid"`
+	Name     string        `json:"name,omitempty"`
+	Set      []gpp.Attr    `json:"set,omitempty"`
+	Unset    []string      `json:"unset,omitempty"`
+	Disabled *bool         `json:"disabled,omitempty"`
+	Filters  *[]gpp.Filter `json:"filters,omitempty"`
+	Delta    int           `json:"delta,omitempty"`
+}
+
+// PrefFileEdit is the changes to one preference file, named by its path under the GPO's tree.
+type PrefFileEdit struct {
+	File string   `json:"file"`
+	Ops  []PrefOp `json:"ops"`
 }
 
 // DiffLine is a line a plan adds or removes, in a file.
@@ -163,8 +190,10 @@ func BuildEdit(req EditRequest, files map[string][]byte) (*EditOutput, error) {
 		err = editAudit(set, req.Audit)
 	case AreaScripts:
 		err = editScripts(set, req.Scripts)
+	case AreaPreferences:
+		err = editPreferences(set, req.Preferences)
 	default:
-		return nil, bad("Choose security, audit or scripts.")
+		return nil, bad("Choose security, audit, scripts or preferences.")
 	}
 	if err != nil {
 		return nil, bad(err.Error())
@@ -435,4 +464,50 @@ func isASCII(s string) bool {
 		}
 	}
 	return true
+}
+
+// PrefPathRe is a preference file's path under the GPO's tree: a side, Preferences, a group folder and the group's XML file.
+var PrefPathRe = regexp.MustCompile(`^(Machine|User)/Preferences/[A-Za-z]{3,30}/[A-Za-z]{3,30}\.xml$`)
+
+func editPreferences(set *fileSet, edits []PrefFileEdit) error {
+	if len(edits) == 0 || len(edits) > 20 {
+		return fmt.Errorf("a change has from 1 to 20 preference files")
+	}
+	seen := map[string]bool{}
+	for _, fe := range edits {
+		if !PrefPathRe.MatchString(fe.File) || seen[fe.File] {
+			return fmt.Errorf("%q is not a preference file of this GPO, or is named twice", fe.File)
+		}
+		seen[fe.File] = true
+		b, ok := set.current(fe.File)
+		if !ok {
+			return fmt.Errorf("%s is not in the GPO; the first item of a kind is made in the Group Policy Management Console, then EasyRMM manages the rest", fe.File)
+		}
+		f, err := gpp.Parse(b)
+		if err != nil {
+			return fmt.Errorf("%s could not be read: %v", fe.File, err)
+		}
+		if len(fe.Ops) == 0 || len(fe.Ops) > 100 {
+			return fmt.Errorf("a file takes from 1 to 100 changes")
+		}
+		for _, op := range fe.Ops {
+			switch op.Op {
+			case "update":
+				err = f.Update(op.UID, op.Name, op.Set, op.Unset, op.Disabled, op.Filters)
+			case "remove":
+				err = f.Remove(op.UID)
+			case "duplicate":
+				err = f.Duplicate(op.UID, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name)
+			case "move":
+				err = f.Move(op.UID, op.Delta)
+			default:
+				err = fmt.Errorf("a change is update, remove, duplicate or move")
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %v", fe.File, err)
+			}
+		}
+		set.put(fe.File, f.Bytes())
+	}
+	return nil
 }

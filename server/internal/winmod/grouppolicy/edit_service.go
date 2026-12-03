@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/gpp"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/secedit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -237,8 +239,10 @@ func (s *Service) EditModel(ctx context.Context, c access.Caller, device uuid.UU
 			out, err = BuildAuditModel(br, files)
 		case AreaScripts:
 			out, err = BuildScriptsModel(br, files)
+		case AreaPreferences:
+			out, err = BuildPrefModel(br, files)
 		default:
-			err = apperr.Invalid("area", "Choose security, audit or scripts.")
+			err = apperr.Invalid("area", "Choose security, audit, scripts or preferences.")
 		}
 		return err
 	})
@@ -328,4 +332,40 @@ func (s *Service) EditChunk(ctx context.Context, c access.Caller, device, plan u
 		return nil
 	})
 	return out, wrap(err, "reading a planned edit")
+}
+
+// PrefFile is one preference file of a GPO and its items.
+type PrefFile struct {
+	File  string     `json:"file"`
+	Side  string     `json:"side"`
+	Group string     `json:"group"`
+	Items []gpp.Item `json:"items"`
+}
+
+// PrefModel is the Preferences of a GPO.
+type PrefModel struct {
+	Versions Versions   `json:"versions"`
+	Files    []PrefFile `json:"files"`
+}
+
+// BuildPrefModel reads the items of every preference file the controller returned. A file that cannot be read is skipped and named in
+// the model as having no items, so one damaged file does not hide the rest.
+func BuildPrefModel(br *BackupRead, files map[string][]byte) (*PrefModel, error) {
+	m := &PrefModel{Versions: br.Versions, Files: []PrefFile{}}
+	var paths []string
+	for p := range files {
+		if PrefPathRe.MatchString(p) {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		parts := strings.Split(p, "/")
+		pf := PrefFile{File: p, Side: parts[0], Group: parts[2], Items: []gpp.Item{}}
+		if f, err := gpp.Parse(files[p]); err == nil {
+			pf.Items = f.Items()
+		}
+		m.Files = append(m.Files, pf)
+	}
+	return m, nil
 }

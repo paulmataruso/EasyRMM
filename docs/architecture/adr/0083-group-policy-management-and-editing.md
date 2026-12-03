@@ -3,7 +3,7 @@
 * Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
-  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slices 5 to 7 are not built.
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slices 6 and 7 are not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -761,3 +761,32 @@ Each is *Amended 2026-12-03 (decided in review)*.
     `Get-NetFirewallRule -PolicyStore` reads a GPO by `<domain>\<name>` from the controller, that the filters' `InstanceID` equals the
     rule's `Name`, that `Set-NetFirewallRule` takes `-LocalPort` and the others as written, and that `Save-NetGPO` raises the GPO's version
     in the directory and SYSVOL together.
+
+## Slice 5 amendments (Preferences built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+22. **Preferences go through the same backup, edit and import path as section 4's other files.** `backup_read` has a fourth area,
+    `preferences`: the XML file of each group folder under `Machine\Preferences` and `User\Preferences` (at most 40 files, 48 KiB each).
+    `server/internal/gpp` reads a file into a tree that keeps every attribute and element in its place (a test round-trips a file
+    byte for byte), lists its items (an element with a `uid` and a `Properties` child, in any folder collection), and changes them:
+    update (name, properties set and unset, enabled or disabled, filters), remove, duplicate and move. Registry preference items with
+    no targeting still use `Set-GPPrefRegistryValue` (slice 2); the others, and any item with targeting, use this path.
+23. **No item kind is invented, and no file is created.** An item kind has class identifiers (`clsid`) that are Microsoft's. The writer
+    could not read them from a page it could verify and will not type them from memory, so a new item is a **copy of an existing one**
+    (new `uid`, the original's class identifiers, then changed), and a preference file that is not in the GPO is not made: the console
+    says the first item of a kind is made in the Group Policy Management Console, after which EasyRMM manages the rest. This is the
+    sole narrowing of ADR section 4's list of kinds; it is recorded here, not hidden.
+24. **Item-level targeting is a typed filter tree with the specification's element names** (`FilterGroup`, `FilterComputer`,
+    `FilterOrgUnit`, `FilterIpRange`, `FilterSite`, `FilterOs`, `FilterRegistry`, `FilterFile`, `FilterWmi`, `FilterCollection` and the
+    rest of the pattern `Filter[A-Za-z]+`), each with `bool` (AND or OR), `not` and its attributes, nested at most four deep, at most
+    30 in a list. Attribute names and values are checked (a name is letters, digits and underscore; a value has no line break and at
+    most 2048 characters). The console offers the common kinds with their usual attribute names and takes any attribute as a
+    name and value; it does not check that a filter's attributes are the ones the kind takes.
+25. **Credentials are never written.** The editor has no password field. An attribute whose name holds "password" (including
+    `cpassword`) is refused in a change. An item that already carries one is shown, flagged "stored password" and is refused for
+    update, copy and move; it can be removed. Its value is never sent to the console.
+26. **Proven where.** The engine on a file written from the specification (not a recording), the payload build, the model, the web flow, and
+    the same read-back verification as section 4 (the controller compares the file that landed). Nothing ran on a domain. Open facts:
+    that a preference file edited this way is imported and applied by clients (Import-GPO copies preference files as part of the backup),
+    that the line layout of a rewritten file is accepted, and the `changed` stamp's format (`yyyy-MM-dd HH:mm:ss`, UTC).

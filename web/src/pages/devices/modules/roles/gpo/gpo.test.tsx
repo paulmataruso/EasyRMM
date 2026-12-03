@@ -607,6 +607,42 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
   });
 
+  it("lists the items of a preference file with their targeting, and changes one through a plan", async () => {
+    const UID = "{AAAAAAAA-0000-4000-8000-000000000001}";
+    const FILE = "User/Preferences/Drives/Drives.xml";
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) },
+      files: [{ file: FILE, side: "User", group: "Drives", items: [
+        { uid: UID, name: "H:", kind: "Drive", action: "U", disabled: false, secret: false, collection: "", props: [{ name: "path", value: "\\\\srv\\home" }, { name: "letter", value: "H" }],
+          filters: [{ kind: "FilterGroup", bool: "AND", not: false, attrs: [{ name: "name", value: "CORP\\Staff" }] }] },
+        { uid: "{AAAAAAAA-0000-4000-8000-000000000003}", name: "F:", kind: "Drive", action: "R", disabled: false, secret: true, collection: "Finance", props: [{ name: "cpassword", value: "abc" }, { name: "letter", value: "F" }], filters: [] },
+      ] }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "preferences", diff: [{ file: FILE, op: "+", text: "<Drive/>" }] }),
+        "GET /devices/:id/gpo/edit/plans/:planId/chunks/:index": ok({ index: 0, count: 1, chunk: "UEs=" }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    const row = (await screen.findByText("H:")).closest("tr")!;
+    expect(within(row).getByText("1 filter")).toBeInTheDocument();
+    expect(within(row).getByText("Update")).toBeInTheDocument();
+    const secret = screen.getByText("F:").closest("tr")!;
+    expect(within(secret).getByText("stored password")).toBeInTheDocument();
+    expect(within(secret).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(within(secret).queryByText(/cpassword/)).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Disable" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disable H:" });
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toEqual({ gpoId: BASELINE.id, area: "preferences", preferences: [{ file: FILE, ops: [{ op: "update", uid: UID, disabled: true }] }] });
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Stop mapping the home drive");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.backup_edit")).toBeTruthy());
+    expect(winmod(api, "group_policy.backup_edit")!.body).toMatchObject({ params: { area: "preferences", parts: 1 } });
+  });
+
   it("offers no security change to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {

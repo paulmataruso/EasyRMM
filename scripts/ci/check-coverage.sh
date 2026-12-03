@@ -76,6 +76,8 @@ floors=(
   "server/internal/admx                    82"
   # The files of a GPO's Security Settings and scripts (ADR-0083 section 4): INF, audit CSV, script lists.
   "server/internal/secedit                 90"
+  # The Group Policy Preferences files (ADR-0083 section 4): the XML tree, items, filters.
+  "server/internal/gpp                     90"
   # Snapshots of the Windows modules: reads, scheduled reads, retention (ADR-0073).
   "server/internal/modsnap                 75"
   # Windows hardening (ADR-0054): the ownership reader's package and the

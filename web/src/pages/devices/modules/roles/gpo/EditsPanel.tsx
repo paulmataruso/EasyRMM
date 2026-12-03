@@ -3,13 +3,14 @@ import type { Device } from "../../../../../api/types";
 import { Alert, Card, Segmented } from "../../../../../components/ui";
 import { AuditPolicy, Scripts } from "./AuditScriptsPanel";
 import { FirewallPanel } from "./FirewallPanel";
+import { PreferencesPanel } from "./PreferencesPanel";
 import { SecurityAccess, SecuritySettings } from "./SecurityPanel";
 import type { Gpo } from "./types";
 
-type Tab = "security" | "access" | "audit" | "scripts" | "firewall";
+type Tab = "security" | "access" | "audit" | "scripts" | "firewall" | "preferences";
 
 /**
- * Security Settings, audit policy, scripts and the firewall of a GPO (ADR-0083 section 4). No Group Policy command edits the first three, so a change is made the
+ * Security Settings, audit policy, scripts, the firewall and Preferences of a GPO (ADR-0083 section 4). No Group Policy command edits the first three, so a change is made the
  * way Microsoft's own security baselines are applied: the GPO is backed up, the files are changed in the copy, and the copy is imported.
  * EasyRMM never writes SYSVOL itself. Each change shows the lines it changes, keeps a backup, and is read back afterwards.
  */
@@ -17,7 +18,7 @@ export function EditsPanel({ device, gpo, writable, canEdit }: { device: Device;
   const [tab, setTab] = useState<Tab>("security");
   const can = canEdit && writable;
   return (
-    <Card title="Security settings, audit policy, scripts and firewall">
+    <Card title="Security settings, audit policy, scripts, firewall and preferences">
       <div className="flex flex-col gap-3">
         <Segmented
           label="Area"
@@ -29,6 +30,7 @@ export function EditsPanel({ device, gpo, writable, canEdit }: { device: Device;
             { value: "audit", label: "Audit policy" },
             { value: "scripts", label: "Scripts" },
             { value: "firewall", label: "Firewall" },
+            { value: "preferences", label: "Preferences" },
           ]}
         />
         {!can && <Alert tone="info">Changes need the Group Policy manage permission, and the controller the domain&apos;s changes go through.</Alert>}
@@ -37,6 +39,7 @@ export function EditsPanel({ device, gpo, writable, canEdit }: { device: Device;
         {tab === "audit" && <AuditPolicy device={device} gpo={gpo} canEdit={can} />}
         {tab === "scripts" && <Scripts device={device} gpo={gpo} canEdit={can} />}
         {tab === "firewall" && <FirewallPanel device={device} gpo={gpo} canEdit={can} />}
+        {tab === "preferences" && <PreferencesPanel device={device} gpo={gpo} canEdit={can} />}
       </div>
     </Card>
   );

@@ -23,6 +23,11 @@
 - Group Policy firewall: under a GPO's Settings, Firewall lists the rules and the three profiles and adds, changes and removes a rule and
   changes a profile, through Microsoft's NetSecurity GPO session (`Open-NetGPO`, `New-`/`Set-`/`Remove-NetFirewallRule`,
   `Set-NetFirewallProfile`, `Save-NetGPO`). New actions `fw_list`, `fw_rule_set`, `fw_rule_remove`, `fw_profile_set`; no migration.
+- Group Policy Preferences: under a GPO's Settings, Preferences lists the items of each preference file with their action and item-level
+  targeting and disables, enables, copies, reorders, removes and changes them (name, properties, targeting filters), through the backup, edit
+  and import path. A new item is a copy of an existing one (so its class identifiers are Microsoft's); a kind with no file in the GPO is
+  started in the Group Policy Management Console. No password is ever written; an item with a stored password cannot be changed or copied.
+  Backup area `preferences`; no new action, no migration.
 - Group Policy: "Compare with now" on a backup lists what differs in registry policy (named by template); a GPO's Details says how many
   computers and users it reaches; a Modeling tab lists which GPOs would apply to a computer and user placed in containers.
 - New actions `group_policy.reg_list`, `reg_set`, `reg_remove`, `pref_set`, `pref_remove`, `admx_manifest`, `admx_fetch`, `pol_read`,
@@ -37,7 +42,9 @@
 - ADR-0083 slice 3 (Security Settings, audit policy, scripts; `server/internal/secedit`; the generic backup, edit, import path with plan, gate,
   verification and approval binding): built. `backup_read` and `backup_edit` never run on a domain (they write there); everything else tested.
 - ADR-0083 slice 4 (firewall through the NetSecurity GPO session): built; scripts never run on a domain; the import fallback is not built.
-- ADR-0083 slices 5 to 7: see below.
+- ADR-0083 slice 5 (Preferences XML and item-level targeting, `server/internal/gpp`): built for items in existing files; never run on a domain.
+  Narrowing recorded in ADR amendment 23: no new item kind and no new file (the class identifiers are not invented).
+- ADR-0083 slices 6 and 7: see below.
 
 ## Changed for everyone
 - `src/lib.txt` of the module grew, so every Group Policy script has a new SHA-256 in `pins.go` (the library is part of every script).
@@ -79,5 +86,11 @@
   PostgreSQL, the row building on stand-in objects in PowerShell 7, the AST check, the web flow (list, add with validation, remove).
 - Not proven: every firewall script on a domain controller (see ADR-0083 amendment 21 for the open facts).
 
+## Slice 5: proven and not proven
+- Proven: the XML tree round-trips a file byte for byte; item list, update, remove, duplicate (class identifiers kept), move, filters, the
+  refusals (password attributes, an item with a stored password, bad names and values, past the cap), the payload build and the model, the web
+  flow. The sample file is written from the specification, not recorded from a domain.
+- Not proven: any of it on a domain; the `changed` stamp format; that the import applies an edited preference file.
+
 ## Not done
-- Slices 5 to 7 (below, updated as they are built).
+- Slices 6 and 7 (below, updated as they are built).

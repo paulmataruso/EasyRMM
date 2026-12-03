@@ -425,6 +425,17 @@ function Get-EditPaths([string]$Area, [string]$Root) {
         $list.Add('Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
     } elseif ($Area -eq 'audit') {
         $list.Add('Machine/Microsoft/Windows NT/Audit/audit.csv')
+    } elseif ($Area -eq 'preferences') {
+        foreach ($side in @('Machine', 'User')) {
+            $pref = Join-Path (Join-Path $Root $side) 'Preferences'
+            if (Test-Path -LiteralPath $pref -PathType Container) {
+                foreach ($grp in @(Get-ChildItem -LiteralPath $pref -Directory)) {
+                    foreach ($x in @(Get-ChildItem -LiteralPath $grp.FullName -Filter '*.xml' -File)) {
+                        if ($list.Count -lt 40) { $list.Add((Join-Text (Join-Text (Join-Text (Join-Text $side '/Preferences/') ([string]$grp.Name)) '/') ([string]$x.Name))) }
+                    }
+                }
+            }
+        }
     } elseif ($Area -eq 'scripts') {
         foreach ($side in @('Machine', 'User')) {
             $list.Add((Join-Text $side '/Scripts/scripts.ini'))
