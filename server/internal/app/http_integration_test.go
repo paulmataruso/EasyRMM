@@ -460,7 +460,7 @@ func TestHTTPEndToEnd(t *testing.T) {
 	}
 	// Within her own organization she can manage.
 	olivia.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+orgA+"/sites", map[string]string{"name": "Branch"}, &siteA2)
-	olivia.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+orgA, map[string]string{"name": "Acme Corp", "notes": "Edited by its administrator."}, nil)
+	olivia.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+orgA, map[string]string{"name": "Acme Corp", "timezone": "Europe/Rome"}, nil)
 	// Names are unique on the server, so only a Super Administrator renames:
 	// a rename to a taken name would tell her another customer's name.
 	if r := olivia.do("PUT", "/api/v1/organizations/"+orgA, map[string]string{"name": "Globex"}); r.status != http.StatusUnprocessableEntity ||
