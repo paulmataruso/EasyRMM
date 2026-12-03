@@ -280,7 +280,7 @@ export function DeviceDetailPage() {
 
       {tab === "registry" && (
         <div role="tabpanel" aria-labelledby="tab-registry">
-          <RegistryPanel device={d} />
+          <RegistryPanel device={d} canEdit={atDevice("registry.edit")} />
         </div>
       )}
 

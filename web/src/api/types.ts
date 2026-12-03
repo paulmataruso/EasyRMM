@@ -4973,7 +4973,7 @@ export interface RegistryRun {
   expiresAt: string;
 }
 
-export type RegistryOp = "list" | "value" | "search" | "export";
+export type RegistryOp = "list" | "value" | "search" | "export" | "prepare" | "change";
 export type RegistryHive = "HKLM" | "HKU" | "HKCR" | "HKCC";
 export type RegistryView = "64" | "32";
 
@@ -5076,6 +5076,119 @@ export interface RegistryResult {
   refused?: { path: string[]; rule: string; kernel?: string }[];
   exportKeys?: number;
   exportValues?: number;
+  /** A prepare's answer: what a change would touch. */
+  prep?: RegistryPrep;
+  /** A change's backups and outcomes, by item. */
+  backups?: RegistryBackup[];
+  outcomes?: RegistryOutcome[];
+}
+
+// The registry editor's writes (ADR-0067, slice 2).
+
+export interface RegistryPrep {
+  exists: boolean;
+  /** Writing here needs step-up and the device's name typed. */
+  protected?: boolean;
+  why?: string;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  sha256?: string;
+  lastWrite?: string;
+  keys?: number;
+  values?: number;
+  bytes?: number;
+  /** Why the key cannot be deleted and backed up. */
+  undeletable?: string;
+}
+
+export type RegistryAction = "create_key" | "set_value" | "delete_value" | "delete_key";
+
+export interface RegistryExpect {
+  absent?: boolean;
+  type?: number;
+  sha256?: string;
+  lastWrite?: string;
+}
+
+/** A value as the console types it: the one field of its type. */
+export interface RegistryValueIn {
+  text?: string;
+  items?: string[];
+  number?: number;
+  decimal?: string;
+  base64?: string;
+}
+
+export interface RegistryChangeItem {
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  value?: RegistryValueIn;
+  expect?: RegistryExpect;
+}
+
+export interface RegistryChangeRequest {
+  hive: RegistryHive;
+  view: RegistryView;
+  items: RegistryChangeItem[];
+  confirmName?: string;
+}
+
+export interface RegistryChangeRun {
+  jobId: string;
+  runId: string;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+export interface RegistryBackup {
+  i: number;
+  action: string;
+  path: string[];
+  name?: string;
+  existed: boolean;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  data?: string;
+  /** A deleted key's subtree, kept for undo. */
+  tree?: unknown[];
+}
+
+export interface RegistryOutcome {
+  i: number;
+  ok: boolean;
+  code: string;
+  message?: string;
+  after?: { existed: boolean; type?: number; size?: number; masked?: boolean; data?: string };
+}
+
+export interface RegistryChangeRow {
+  id: string;
+  runId: string;
+  jobId: string;
+  item: number;
+  hive: RegistryHive;
+  view: RegistryView;
+  path: string[];
+  valueName?: string;
+  action: string;
+  ok: boolean;
+  code: string;
+  message?: string;
+  beforeType?: number;
+  beforeSize?: number;
+  afterType?: number;
+  afterSize?: number;
+  protected: boolean;
+  undoesRunId?: string;
+  by: string;
+  at: string;
+  canUndo: boolean;
+  undone: boolean;
 }
 
 // The event viewer (ADR-0068, slice 1).

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Download, FolderTree, Link2, Lock, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FolderPlus, FolderTree, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { apiUrl, errorMessage } from "../../../api/client";
 import type { Device, RegistryHive, RegistryQuery, RegistryResult, RegistryValue, RegistryView } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Segmented, Spinner, TableWrap } from "../../../components/ui";
 import { formatDateTime, formatRelative } from "../../../lib/format";
 import { HIVE_NAMES, locationKey, locationText, same, STATE_TEXT, stoppedText, typeName, valueData, valueName, viewName, type Location } from "./registryText";
 import { startQuery } from "./runQuery";
+import { ChangesCard } from "./ChangesCard";
+import { EditDialog, type EditAction } from "./EditDialog";
+import { isEditableType } from "./registryEdit";
 
 /** The roots the tree offers. HKEY_CLASSES_ROOT is the computer's part, as ADR-0067 says; HKEY_CURRENT_USER asks which user. */
 const ROOTS: { id: string; label: string; hive: RegistryHive | "HKCU" }[] = [
@@ -23,8 +26,10 @@ interface Loaded {
 /**
  * A Windows device's registry (ADR-0067): a tree of keys and a list of values, an address bar, search and export.
  * Every read is a job the agent runs as a builtin; the page follows it and says when it was read. Needs registry.view.
+ * With registry.edit (`canEdit`) a key and its values can be created, changed and deleted (ADR-0067, Writes), and the
+ * Changes list offers undo.
  */
-export function RegistryPanel({ device }: { device: Device }) {
+export function RegistryPanel({ device, canEdit = false }: { device: Device; canEdit?: boolean }) {
   const [view, setView] = useState<RegistryView>("64");
   const [selected, setSelected] = useState<Location | null>(null);
   const [address, setAddress] = useState("");
@@ -37,6 +42,8 @@ export function RegistryPanel({ device }: { device: Device }) {
   const [found, setFound] = useState<{ result: RegistryResult; at: Location; term: string } | null>(null);
   const [searching, setSearching] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [edit, setEdit] = useState<EditAction | null>(null);
+  const [changesKey, setChangesKey] = useState(0);
   const open = useRef<string | null>(null);
 
   const cacheKey = useCallback((l: Location) => `${view}|${locationKey(l)}`, [view]);
@@ -166,6 +173,14 @@ export function RegistryPanel({ device }: { device: Device }) {
 
   const offline = !device.online;
 
+  /** A change was made (or tried): read the key again and the Changes list. */
+  const afterEdit = (changed: boolean) => {
+    setEdit(null);
+    if (!changed) return;
+    setChangesKey((n) => n + 1);
+    if (selected) void load(selected, true);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <Card padded>
@@ -256,6 +271,19 @@ export function RegistryPanel({ device }: { device: Device }) {
             actions={
               selected && (
                 <div className="flex flex-wrap items-center gap-2">
+                  {canEdit && (
+                    <>
+                      <Button size="sm" onClick={() => setEdit({ kind: "newKey", loc: selected })} disabled={offline} icon={<FolderPlus className="size-4" aria-hidden />}>
+                        New key
+                      </Button>
+                      <Button size="sm" onClick={() => setEdit({ kind: "value", loc: selected })} disabled={offline || selected.path.length === 0} icon={<Plus className="size-4" aria-hidden />}>
+                        New value
+                      </Button>
+                      <Button size="sm" variant="danger-ghost" onClick={() => setEdit({ kind: "deleteKey", loc: selected })} disabled={offline || selected.path.length === 0} icon={<Trash2 className="size-4" aria-hidden />}>
+                        Delete key
+                      </Button>
+                    </>
+                  )}
                   <Button size="sm" onClick={() => void exportKey("reg")} disabled={offline || exporting} icon={<Download className="size-4" aria-hidden />}>
                     Export .reg
                   </Button>
@@ -269,7 +297,7 @@ export function RegistryPanel({ device }: { device: Device }) {
           >
             {!selected && <EmptyState compact title="Choose a key" icon={<FolderTree className="size-5" aria-hidden />}>Open a hive on the left, or type a path above.</EmptyState>}
             {selected && loadingNow && !current && <Spinner label="Reading the key…" className="p-4" />}
-            {selected && current && <ResultBody result={current} filter={filter} setFilter={setFilter} values={values} onOpen={(name) => select({ hive: selected.hive, path: [...selected.path, name] })} readValue={(v) => void readValue(v)} />}
+            {selected && current && <ResultBody result={current} filter={filter} setFilter={setFilter} values={values} onOpen={(name) => select({ hive: selected.hive, path: [...selected.path, name] })} readValue={(v) => void readValue(v)} onEdit={canEdit && !offline ? (v) => setEdit({ kind: "value", loc: selected, value: v }) : undefined} onDelete={canEdit && !offline ? (v) => setEdit({ kind: "deleteValue", loc: selected, value: v }) : undefined} />}
           </Card>
 
           {selected && (
@@ -286,11 +314,13 @@ export function RegistryPanel({ device }: { device: Device }) {
           )}
         </div>
       </div>
+      <ChangesCard device={device} canUndo={canEdit && !offline} refreshKey={changesKey} onChanged={() => selected && void load(selected, true)} />
+      {edit && <EditDialog device={device} view={view} action={edit} onClose={afterEdit} />}
     </div>
   );
 }
 
-function ResultBody({ result, filter, setFilter, values, onOpen, readValue }: { result: RegistryResult; filter: string; setFilter: (s: string) => void; values: RegistryValue[]; onOpen: (name: string) => void; readValue: (v: RegistryValue) => void }) {
+function ResultBody({ result, filter, setFilter, values, onOpen, readValue, onEdit, onDelete }: { result: RegistryResult; filter: string; setFilter: (s: string) => void; values: RegistryValue[]; onOpen: (name: string) => void; readValue: (v: RegistryValue) => void; onEdit?: (v: RegistryValue) => void; onDelete?: (v: RegistryValue) => void }) {
   if (result.state !== "reported" && result.state !== "unknown") {
     return (
       <div className="p-4">
@@ -340,7 +370,8 @@ function ResultBody({ result, filter, setFilter, values, onOpen, readValue }: { 
             <tr className="text-xs text-muted">
               <th className="py-1 pr-3">Name</th>
               <th className="py-1 pr-3">Type</th>
-              <th className="py-1">Data</th>
+              <th className="py-1 pr-3">Data</th>
+              {(onEdit || onDelete) && <th className="py-1" />}
             </tr>
           </thead>
           <tbody>
@@ -348,7 +379,7 @@ function ResultBody({ result, filter, setFilter, values, onOpen, readValue }: { 
               <tr key={v.name} className="border-t border-line align-top">
                 <td className="py-1 pr-3 font-mono break-all">{valueName(v)}</td>
                 <td className="py-1 pr-3 whitespace-nowrap">{typeName(v.type)}</td>
-                <td className="py-1 font-mono break-all">
+                <td className="py-1 pr-3 font-mono break-all">
                   {v.masked ? <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>Masked</Badge> : valueData(v)}
                   {v.noData && !v.denied && (
                     <Button size="sm" className="ml-2" onClick={() => readValue(v)}>
@@ -357,11 +388,25 @@ function ResultBody({ result, filter, setFilter, values, onOpen, readValue }: { 
                   )}
                   {v.cut && <span className="ml-1 text-xs text-muted">(cut)</span>}
                 </td>
+                {(onEdit || onDelete) && (
+                  <td className="py-1 whitespace-nowrap">
+                    {onEdit && (
+                      <Button size="sm" aria-label={`Edit ${valueName(v)}`} disabled={v.denied || !isEditableType(v.type)} title={isEditableType(v.type) ? undefined : "The editor does not change this type"} onClick={() => onEdit(v)} icon={<Pencil className="size-3.5" aria-hidden />}>
+                        Edit
+                      </Button>
+                    )}
+                    {onDelete && (
+                      <Button size="sm" variant="danger-ghost" className="ml-1" aria-label={`Delete ${valueName(v)}`} onClick={() => onDelete(v)} icon={<Trash2 className="size-3.5" aria-hidden />}>
+                        Delete
+                      </Button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
             {values.length === 0 && (
               <tr>
-                <td colSpan={3} className="py-3 text-center text-muted">
+                <td colSpan={onEdit || onDelete ? 4 : 3} className="py-3 text-center text-muted">
                   {filter ? "No value matches the filter." : "This key has no values."}
                 </td>
               </tr>
