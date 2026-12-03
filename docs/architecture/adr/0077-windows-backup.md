@@ -1,6 +1,7 @@
 # ADR-0077: Managing Windows backup from the console
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  Windows backup status, policy, restore and versions, in the Backup tab.
 * Asked for by the owner (2026-11-26): "A module to control windows backup, we
   should have full managment over windows backup for both desktops and
   servers via our GUI". Those words are the only owner decisions here.

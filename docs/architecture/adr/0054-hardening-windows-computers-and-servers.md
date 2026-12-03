@@ -1,6 +1,13 @@
 # ADR-0054: Hardening Windows computers and servers
 
-* Status: Accepted (2026-11-22, after an independent review and its check). W1, check, built in #92, except what needs real computers EasyRMM's tests do not have, which moved out of W1 (see Slices): the MDM reader's proof on an Intune-enrolled Windows 11, which waits for a tenant, and reading what Defender for Endpoint's security settings management, Configuration Manager's baselines and DSC's configurations cover; until then each makes the computer check only. W2 and W3 not started.
+* Status: Accepted (2026-11-22, after an independent review and its check). W1
+  (check, PR #92), W2 (apply and undo, with the connectivity guard and the
+  daily check) and W3 (the console: a **Hardening** tab per computer and per
+  organization, site and group) are implemented. Apply and undo write
+  registry, security-policy and SMB settings; firewall, attack surface
+  reduction, Defender, feature and custom settings are reported only. Not
+  proven: the MDM reader on an Intune-enrolled computer, and apply and undo on
+  a real Windows computer.
 * Revised (2026-11-21) after its independent review and again after that
   review's check. On acceptance, brought up to date with the ADRs merged
   since (ADR-0060, and ADR-0063 to ADR-0068), each where it touches this

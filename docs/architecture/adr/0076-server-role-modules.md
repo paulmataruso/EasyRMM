@@ -1,6 +1,8 @@
 # ADR-0076: Managing the Windows server roles from the console (certificate authority, DNS, DHCP, file sharing, print)
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  DNS, DHCP, Certificate Services, file shares and print server modules, in
+  the Roles tab. Gaps in each role's depth are on the ROADMAP.
 * Asked for by the owner (2026-11-26): "In addiitnal to AD, I would like
   modules for AD Cert Authority, DNS, DHCP, File Shareing and Print Server
   as well. These modules can be toggled off if the user does not want them.

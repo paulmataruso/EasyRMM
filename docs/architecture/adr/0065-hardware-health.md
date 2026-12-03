@@ -1,7 +1,9 @@
 # ADR-0065: Hardware diagnostics and health monitoring
 
-* Status: Accepted (2026-11-21, after an independent review); slice 1
-  implemented in PR #86, the later slices not yet.
+* Status: Accepted (2026-11-21, after an independent review). Slice 1 (disk
+  health, PR #86) is implemented. Not built: slices 2 to 9 (SMBIOS details,
+  battery, hardware error counts, thermal, trends, on-demand diagnostics,
+  management controllers and RAID, USB disks).
 * Revised after an independent review (2026-11-21): commands allowed
   whole rather than by opcode, kernel default timeouts, failing disks
   that stay in view, and the review's other findings, each in its

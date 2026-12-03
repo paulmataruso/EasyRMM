@@ -1,7 +1,8 @@
 # ADR-0069: Recovering agents from either side, live agent logs, and one device tree
 
-* Status: Accepted (2026-11-23, after an independent review). Slice R1
-  implemented; the rest not implemented.
+* Status: Accepted (2026-11-23, after an independent review). Implemented and
+  released (PRs #114 to #120): recovery from either side, verbose agent logs,
+  one device tree on every view, and moving devices by drag and drop.
 * Revised after an independent review (2026-11-23): logs go over signed
   HTTPS, since the agent channel carries nothing from the agent; the
   EasyPatch agent is repaired in place, keeping its enrollment; the

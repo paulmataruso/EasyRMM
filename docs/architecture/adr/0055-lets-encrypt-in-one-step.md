@@ -1,9 +1,10 @@
 # ADR-0055: Let's Encrypt in one step
 
-* Status: Proposed (2026-11-21). Revised after an independent review the
-  same day. Slice 5a is built (see its amendment below). Slice 5b1, agent
-  trust, is built (2026-11-26; its amendment below); 5b2 to 5b4 and 5c are
-  not.
+* Status: Accepted (2026-11-21, revised after review; first Proposed).
+  Implemented: 5a (CertMagic, status and alerts), 5b1 (agent trust), 5b2
+  (sources and moves), 5b3 (an IP install's added name) and 5b4 (DNS-01
+  providers). 5c (moving agents, single sign-on and Authentik to a new name)
+  is ADR-0061's, in part built.
 * Builds on: [ADR-0003](0003-go-edge-host-networking.md) (the TLS edge),
   [ADR-0004](0004-meshcentral-dedicated-origin.md) and
   [ADR-0014](0014-remote-access-gateway-and-device-discovery.md)
