@@ -790,23 +790,35 @@ end and faster to start*). Built on `feat/quickassist-fast`.
   user's local data. **Not verified:** nothing was run on Windows or against
   MeshCentral; where MeshAgent keeps the node certificate, and whether
   `connect` works as a standard user, are the spike's questions still open.
-  The server does not yet cross-check the node's `Tag` (it needs MeshCentral).
+  *Built 2026-12-03:* the server cross-checks the node's `Tag` (the session's
+  id without dashes) against the session. When the runner names a node that
+  MeshCentral already lists with another Tag, or none, the report is refused
+  (`node_mismatch`) and audited (`quickassist.session.node_refused`). A node
+  MeshCentral lists only later is checked by the device sync, which unlinks it
+  and audits the same way. The node itself is never removed on a mismatch: it
+  may be another computer's. Tested against a fake MeshCentral node list; the
+  real MeshCentral's `agent.tag` field has not been read.
+  *Disconnect:* the sync tells the console's stream when a session's node
+  connects or disconnects (event state `mesh`), and the session carries
+  `meshDisconnected` (was online, is not now); the row shows "Remote tools
+  disconnected".
   The Windows folder's ACL uses the existing protect helper and is untested
   for the not-elevated folder.
-* **EasyPatch ad hoc (QA6), compile-checked only.** `EasyPatch.Agent run
-  --adhoc --data-dir D --registry-key K --lock L` uses its own data
-  directory, registry key and lock name, skips the Windows-service wiring,
-  needs an elevated process and exits 8 when a real install is there (its
-  service, data directory or registry key). It builds; there is no test for
-  it (the test project does not reference the Windows agent) and it has not
-  run on Windows. **Not built:** the runner starting it, the EasyPatch token
-  and the removal of its device at the end.
+* **EasyPatch ad hoc (QA6).** `EasyPatch.Agent run --adhoc --data-dir D
+  --registry-key K --lock L` uses its own data directory, registry key and
+  lock name, skips the Windows-service wiring, needs an elevated process and
+  exits 8 when a real install is there. The server gives an elevated session
+  of a linked organization one token (claimed once, `devscope` checked); the
+  runner starts the agent as a confined child with the token in its
+  environment, and on every way a session ends (end, decline, lost, sweep)
+  the server revokes the token and the endpoint the agent made. Proven with
+  Go integration tests against the engine's stand-in and runner tests with a
+  fake agent; the ad-hoc agent itself has not run on Windows.
 * **Not built yet:** the 9-character link code; the stale-link revoker; the
   settings for the bucket, caps and timings (constants in
   `server/internal/quickassist`); the idle limit; the maximum-length
   extension; the MeshCentral group per organization (the site's own group is
-  used, which is one per Quick Assist site); the shell fetcher for Linux; the
-  runner's EasyPatch child. The page cannot show the hash of the file the user
+  used, which is one per Quick Assist site); the shell fetcher for Linux. The page cannot show the hash of the file the user
   downloads (the trailer differs per download); the response carries the
   program's hash in `X-Program-Sha256`.
 
