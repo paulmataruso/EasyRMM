@@ -1,0 +1,34 @@
+# Moving EasyRMM to a new name
+
+Use this when the console gets a new name (a new domain, a rebrand) or moves from an IP address to a name. Everything is done in the console, under **Settings, Names**. The design is [ADR-0061](../architecture/adr/0061-moving-to-a-new-name.md).
+
+Only a super administrator can move, and each step asks you to confirm it is you. The old name keeps working until you remove it, so you can **Move back** until then.
+
+## Before you start
+
+* Add the new name first, under **Settings, Certificates**. The server must hold a certificate for it.
+* Give the remote access name too (for example `mesh.rmm.example.com`) if you use remote access. It must be on the same site as the console name and contain a dot.
+
+## Step 1: agents
+
+Choose the new console address and, if you use remote access, its remote access address. Press **Move to**.
+
+Each computer is told at its next check-in. Its EasyRMM agent first asks the new address to prove it is this server (a signature with a key the agent already trusts). Only then does it switch. If the proof fails, the agent stays where it is and the computer is listed under **Computers that could not move**, with the reason.
+
+The EasyPatch agent on the computer moves the same way, with its own `set-server` command. It checks in at the new address first and changes nothing if the patching engine there does not accept it. An EasyPatch agent that is too old to have the command stays on the old name until it updates.
+
+An agent that cannot reach its server for an hour tries the address it came from and goes back to it if that address proves itself, so a computer is never left without a server.
+
+On a computer, `easyrmm-agent set-server https://rmm.example.com` (and `EasyPatch.Agent.exe set-server` or `easypatch-agent set-server`) does the same by hand.
+
+## Step 2: remote access
+
+When most computers have moved, press **Move remote access**. MeshCentral restarts under the new remote access name. This ends every open remote session, and the page says so before you confirm.
+
+Each computer's remote agent follows its EasyRMM agent at its next check-in, within a minute or two for computers that are on. A computer that is off follows when it comes back. A computer whose EasyRMM agent has not moved loses remote access until it does, which is why the page shows how many have moved and who could not.
+
+Remote access moves at most once in ten minutes: **Move back** after step 2 waits ten minutes, and so does step 2 after a move back.
+
+## Move back
+
+**Move back** sends agents to the name they left and returns remote access to its old name. Nothing done at other services has to be undone.

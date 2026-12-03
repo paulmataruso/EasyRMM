@@ -21,12 +21,46 @@ export interface NameMove {
   movedBackAt?: string;
 }
 
+export interface NameFailure {
+  deviceId: string;
+  name: string;
+  error: string;
+  at: string;
+}
+
+/** Step 2, remote access (ADR-0061). */
+export interface RemoteStep {
+  state: "off" | "idle" | "no_name" | "ready" | "done";
+  name?: string;
+  movedAt?: string;
+  /** When MeshCentral may move again, while it moved less than ten minutes ago. */
+  waitUntil?: string;
+}
+
 export interface NamesStatus {
   primary: NamePair;
   moves: NameMove[];
   generation: number;
   addresses: string[];
   devices: { moved: number; total: number };
+  remote: RemoteStep;
+  failures: NameFailure[];
+}
+
+/** What step 2 says on the page, in plain words. */
+export function remoteSummary(r: RemoteStep): string {
+  switch (r.state) {
+    case "off":
+      return "Remote access is not turned on, so there is nothing to move.";
+    case "idle":
+      return "Move the agents first (step 1). Remote access moves after it.";
+    case "no_name":
+      return "This move has no remote access address. Move back and start the move again with one to move remote access too.";
+    case "ready":
+      return `Remote access will move to ${r.name}.`;
+    case "done":
+      return `Remote access is on ${r.name}.`;
+  }
 }
 
 /** The last move that has not been moved back, if any: the one "Move back" undoes. */
@@ -55,7 +89,7 @@ export function NamesPage() {
   const q = useApi<NamesStatus>("/settings/names", undefined, { refetchInterval: 10_000 });
   const [address, setAddress] = useState("");
   const [mesh, setMesh] = useState("");
-  const [confirm, setConfirm] = useState<"move" | "back" | null>(null);
+  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | null>(null);
   const refresh = ["/settings/names", "/audit", "/devices"];
   const start = useApiMutation((b: NamePair) => api.post("/settings/names/move", b), {
     invalidate: refresh,
@@ -71,6 +105,13 @@ export function NamesPage() {
     onSuccess: () => {
       setConfirm(null);
       toast.success("Moving back. Each agent follows at its next check-in.");
+    },
+  });
+  const remote = useApiMutation(() => api.post("/settings/names/remote", { confirm: true }), {
+    invalidate: refresh,
+    onSuccess: () => {
+      setConfirm(null);
+      toast.success("Remote access is moving. Each computer's remote agent follows at its next check-in.");
     },
   });
   if (q.isPending) return <Spinner />;
@@ -156,6 +197,40 @@ export function NamesPage() {
         </form>
       </Card>
 
+      <Card title="Step 2: Remote access">
+        <div className="flex max-w-xl flex-col gap-3 text-sm">
+          <p data-testid="remote-summary">{remoteSummary(s.remote)}</p>
+          {s.remote.state === "ready" && (
+            <>
+              <p className="text-muted">
+                {moved} of {total} devices have moved. A computer whose agent has not moved loses remote access when this step is taken, until it does. Open
+                remote sessions end when remote access restarts.
+              </p>
+              {s.remote.waitUntil && <Alert tone="info">Remote access moved a moment ago. Wait until {formatDateTime(s.remote.waitUntil)}.</Alert>}
+              <InlineError error={remote.error} />
+              <div>
+                <Button variant="primary" disabled={remote.isPending || !!s.remote.waitUntil} onClick={() => setConfirm("remote")}>
+                  Move remote access…
+                </Button>
+              </div>
+            </>
+          )}
+          {s.remote.state === "done" && s.remote.movedAt && <p className="text-muted">Moved {formatDateTime(s.remote.movedAt)}. Move back undoes it, after ten minutes.</p>}
+          {s.failures.length > 0 && (
+            <div>
+              <p className="font-medium">Computers that could not move</p>
+              <ul className="mt-1 list-disc pl-5" data-testid="move-failures">
+                {s.failures.map((f) => (
+                  <li key={f.deviceId}>
+                    <strong>{f.name}</strong>: {f.error}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </Card>
+
       <Card title="History">
         {s.moves.length === 0 ? (
           <p className="text-sm text-muted">No move yet.</p>
@@ -199,6 +274,20 @@ export function NamesPage() {
         <p>
           Each agent is told at its next check-in and switches only after the new address proves it is this server. The old name keeps working, so you can move
           back. You will be asked to confirm it is you.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "remote"}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => remote.mutate(undefined)}
+        title={`Move remote access to ${s.remote.name ?? "the new name"}?`}
+        confirmLabel="Move remote access"
+        loading={remote.isPending}
+        error={remote.error}
+      >
+        <p>
+          Remote access restarts, which ends every open remote session. Each computer's remote agent then follows its EasyRMM agent at its next check-in, within a
+          minute or two for computers that are on. You will be asked to confirm it is you.
         </p>
       </ConfirmDialog>
       <ConfirmDialog

@@ -281,6 +281,9 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// meshFollow keeps MeshCentral's name in step with a move's step 2; nil
+	// without remote access.
+	meshFollow *meshFollower
 }
 
 // Build constructs the services over an open database.
@@ -869,7 +872,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
-	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
+	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).WithRemote(d.Remote != nil).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
 	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
@@ -914,9 +917,11 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
-	// MeshAgents follow MeshCentral's address when it changes (ADR-0061).
+	// MeshAgents follow MeshCentral's address when it changes (ADR-0061); it
+	// is .env's until a move's step 2 (slice 5).
 	if cfg.Mesh.Enabled {
-		d.Agents.SetMeshServer(cfg.MeshPublicURL)
+		d.meshFollow = newMeshFollower(cfg, d, moves, log)
+		d.meshFollow.publish(d.meshFollow.url())
 	}
 	// Agents carry no browser session: their routes skip the session and
 	// CSRF layers and authenticate every request themselves.
@@ -1036,9 +1041,16 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}
 	var tasks []func(context.Context) error
 	if deps.Remote != nil {
-		if err := writeMeshConfig(cfg, deps.MeshSecrets, log); err != nil {
+		meshCfg := cfg
+		if deps.meshFollow != nil {
+			meshCfg = deps.meshFollow.config()
+		}
+		if err := writeMeshConfig(meshCfg, deps.MeshSecrets, log); err != nil {
 			// Remote access stays unavailable; everything else works.
 			log.Error("remote access: writing the MeshCentral configuration failed", "error", err, "dir", cfg.Mesh.ConfigDir)
+		}
+		if deps.meshFollow != nil {
+			wg.Go(func() { deps.meshFollow.Run(ctx) })
 		}
 		wg.Go(func() { deps.Mesh.Run(ctx) })
 		wg.Go(func() { deps.Remote.Run(ctx) })
@@ -1097,6 +1109,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
 	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	if deps.meshFollow != nil {
+		e.meshHost = deps.meshFollow.host
+	}
 	wg.Go(func() { deps.TLSMove.Run(ctx, 0) })
 	wg.Go(func() { deps.TLSAdd.Run(ctx, 0) })
 	runErr := e.run(ctx)

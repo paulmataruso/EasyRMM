@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/config"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/updater"
 )
@@ -35,7 +37,18 @@ var (
 	ErrNotServed = errors.New("namemoves: this server does not serve agents on that address yet")
 	ErrHeld      = errors.New("namemoves: the server is held for an upgrade or rollback; try again when it ends")
 	ErrNothing   = errors.New("namemoves: there is no move to move back")
+	// Step 2 (slice 5).
+	ErrNoMove     = errors.New("namemoves: there is no move in progress; move agents first")
+	ErrNoMesh     = errors.New("namemoves: this move names no remote access address")
+	ErrRemoteDone = errors.New("namemoves: remote access has moved already")
+	ErrBadMesh    = errors.New("namemoves: the remote access name must contain a dot and be on the same site as the console's name")
+	ErrTooSoon    = errors.New("namemoves: remote access moved less than 10 minutes ago; wait before moving it again or back")
 )
+
+// MeshGap is the least time between MeshCentral's move to a new name and its
+// move back, and the reverse: MeshCentral reads the certificate agents see
+// as it starts, and ADR-0055 holds a change of its name until it has.
+const MeshGap = 10 * time.Minute
 
 // moveLock is the advisory lock steps of a move and a rollback's check share.
 const moveLock = int64(0x6e61_6d65_6d76) // "namemv"
@@ -57,6 +70,9 @@ type Move struct {
 	StartedBy  *uuid.UUID `json:"startedBy,omitempty"`
 	Via        string     `json:"via"`
 	MovedBack  *time.Time `json:"movedBackAt,omitempty"`
+	// RemoteAt is when step 2 moved MeshCentral to To.Mesh (ADR-0061, slice
+	// 5); nil while MeshCentral is where it was.
+	RemoteAt *time.Time `json:"remoteMovedAt,omitempty"`
 }
 
 // Deps is what the service needs.
@@ -109,7 +125,7 @@ func (s *Service) List(ctx context.Context) ([]Move, error) {
 
 func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	rows, err := tx.Query(ctx, `SELECT id, generation, from_console, coalesce(from_mesh, ''), to_console, coalesce(to_mesh, ''),
-		started_at, started_by, started_via, moved_back_at FROM name_moves ORDER BY started_at, id`)
+		started_at, started_by, started_via, moved_back_at, remote_moved_at FROM name_moves ORDER BY started_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +134,7 @@ func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	for rows.Next() {
 		var m Move
 		if err := rows.Scan(&m.ID, &m.Generation, &m.From.Console, &m.From.Mesh, &m.To.Console, &m.To.Mesh,
-			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack); err != nil {
+			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack, &m.RemoteAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -351,6 +367,9 @@ func (s *Service) Back(ctx context.Context, actor audit.Actor) (Move, error) {
 			return ErrNothing
 		}
 		m = moves[idx]
+		if m.RemoteAt != nil && s.now().Sub(*m.RemoteAt) < MeshGap {
+			return ErrTooSoon
+		}
 		// A move back changes the primary, so it takes a new generation.
 		gen := nextGeneration(Generation(moves), s.now())
 		at := s.now()
@@ -376,6 +395,153 @@ func (s *Service) Back(ctx context.Context, actor audit.Actor) (Move, error) {
 		s.forget()
 	}
 	return m, err
+}
+
+// MeshActive is the MeshCentral origin MeshCentral serves under: env's until a
+// move's step 2 has been taken, then that move's, and env's again when it was
+// moved back. Empty without remote access.
+func MeshActive(moves []Move, env Pair) string {
+	mesh := env.Mesh
+	for _, m := range moves {
+		if m.RemoteAt != nil && m.MovedBack == nil {
+			mesh = m.To.Mesh
+		}
+	}
+	return mesh
+}
+
+// MeshActiveNow is MeshActive over the cached moves.
+func (s *Service) MeshActiveNow() (string, error) {
+	moves, err := s.snapshot(context.Background())
+	if err != nil {
+		return "", err
+	}
+	return MeshActive(moves, s.d.Env), nil
+}
+
+// Failure is a device whose agent tried to move and could not.
+type Failure struct {
+	DeviceID uuid.UUID `json:"deviceId"`
+	Name     string    `json:"name"`
+	Error    string    `json:"error"`
+	At       time.Time `json:"at"`
+}
+
+// MaxFailures bounds the list of failures.
+const MaxFailures = 100
+
+// Failures lists the devices whose agent reported, since the move began, that
+// it could not move, and that have not reached the primary name since: the
+// ones to look at before step 2, with the reason each agent gave.
+func (s *Service) Failures(ctx context.Context, since time.Time, primary string) ([]Failure, error) {
+	var out []Failure
+	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (a.device_id) a.device_id, d.hostname,
+				coalesce(a.details->>'error', ''), a.occurred_at
+			FROM audit_log a JOIN devices d ON d.id = a.device_id
+			WHERE a.action = 'device.address_change_failed' AND a.occurred_at >= $1
+			  AND d.agent_uninstalled_at IS NULL AND d.agent_last_origin IS DISTINCT FROM $2
+			ORDER BY a.device_id, a.occurred_at DESC`, since, primary)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f Failure
+			if err := rows.Scan(&f.DeviceID, &f.Name, &f.Error, &f.At); err != nil {
+				return err
+			}
+			out = append(out, f)
+			if len(out) >= MaxFailures {
+				break
+			}
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// MoveRemote is step 2 of the move in progress: MeshCentral moves to the
+// move's remote access name. The server follows it within seconds (the app
+// compares MeshActiveNow with what it serves). It needs step 1 (the move), the name on the
+// console's site with a dot in it (MeshCentral's LAN-only rule), and at least
+// MeshGap since MeshCentral's last move. MeshAgents follow through their
+// EasyRMM agents at the next check-in.
+func (s *Service) MoveRemote(ctx context.Context, actor audit.Actor) (Move, error) {
+	var m Move
+	err := s.d.DB.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, moveLock); err != nil {
+			return err
+		}
+		if s.held() {
+			return ErrHeld
+		}
+		moves, err := list(ctx, tx)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i := len(moves) - 1; i >= 0; i-- {
+			if moves[i].MovedBack == nil {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return ErrNoMove
+		}
+		m = moves[idx]
+		switch {
+		case m.To.Mesh == "":
+			return ErrNoMesh
+		case m.RemoteAt != nil:
+			return ErrRemoteDone
+		}
+		if u, err := url.Parse(m.To.Mesh); err != nil || !strings.Contains(u.Hostname(), ".") ||
+			!config.SameSite(hostOf(m.To.Console), u.Hostname()) {
+			return ErrBadMesh
+		}
+		for _, o := range moves {
+			if o.RemoteAt == nil {
+				continue
+			}
+			if last := lastMeshChange(o); s.now().Sub(last) < MeshGap {
+				return ErrTooSoon
+			}
+		}
+		at := s.now()
+		var by *uuid.UUID
+		if actor.Type == audit.ActorUser {
+			id := actor.ID
+			by = &id
+		}
+		if _, err := tx.Exec(ctx, `UPDATE name_moves SET remote_moved_at = $2, remote_moved_by = $3 WHERE id = $1`, m.ID, at, by); err != nil {
+			return err
+		}
+		m.RemoteAt = &at
+		return s.record(ctx, tx, actor, "names.remote_moved", m)
+	})
+	if err == nil {
+		s.forget()
+	}
+	return m, err
+}
+
+// lastMeshChange is the later of a move's step 2 and its move back.
+func lastMeshChange(m Move) time.Time {
+	t := *m.RemoteAt
+	if m.MovedBack != nil && m.MovedBack.After(t) {
+		t = *m.MovedBack
+	}
+	return t
+}
+
+func hostOf(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 func (s *Service) record(ctx context.Context, tx pgx.Tx, actor audit.Actor, action string, m Move) error {

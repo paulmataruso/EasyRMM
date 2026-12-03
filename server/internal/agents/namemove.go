@@ -23,7 +23,7 @@ import (
 // meshURL is MeshCentral's public URL; nil names nothing.
 func (s *Service) SetMeshServer(meshURL *url.URL) {
 	if meshURL == nil || meshURL.Hostname() == "" {
-		s.meshServer = ""
+		s.meshServer.Store(nil)
 		return
 	}
 	port := meshURL.Port()
@@ -31,7 +31,8 @@ func (s *Service) SetMeshServer(meshURL *url.URL) {
 		port = "443"
 	}
 	// What MeshCentral writes in every settings file it serves.
-	s.meshServer = "wss://" + net.JoinHostPort(meshURL.Hostname(), port) + "/agent.ashx"
+	addr := "wss://" + net.JoinHostPort(meshURL.Hostname(), port) + "/agent.ashx"
+	s.meshServer.Store(&addr)
 }
 
 // MoveInstruction signs the instruction that moves the device's agent from

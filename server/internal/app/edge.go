@@ -32,11 +32,14 @@ import (
 // HTTP on loopback behind a proxy. While the updater holds the server,
 // every listener answers 503, except to ACME's challenges (ADR-0052).
 type edge struct {
-	cfg     *config.Config
-	handler http.Handler
-	hold    *updater.Hold
-	log     *slog.Logger
-	pki     *pki.Authority
+	cfg *config.Config
+	// meshHost is MeshCentral's name now, which follows a move's step 2
+	// (ADR-0061); nil is the configured one.
+	meshHost func() string
+	handler  http.Handler
+	hold     *updater.Hold
+	log      *slog.Logger
+	pki      *pki.Authority
 	// tls obtains and renews the certificates of the DNS names in acme mode
 	// (ADR-0055); nil in the other modes.
 	tls *tlscert.Service
@@ -295,11 +298,17 @@ func (e *edge) certificates(primary getCertificate) getCertificate {
 // for MeshCentral's name at that moment, from the same function.
 func (e *edge) meshCertificate(primary getCertificate) getCertificate {
 	get := e.certificates(primary)
-	name := ""
-	if e.cfg.MeshPublicURL != nil && net.ParseIP(e.cfg.MeshPublicURL.Hostname()) == nil {
-		name = e.cfg.MeshPublicURL.Hostname()
-	}
 	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		name := ""
+		if e.cfg.MeshPublicURL != nil {
+			name = e.cfg.MeshPublicURL.Hostname()
+		}
+		if e.meshHost != nil {
+			name = e.meshHost()
+		}
+		if net.ParseIP(name) != nil {
+			name = ""
+		}
 		h := *hello
 		h.ServerName, h.SupportedProtos = name, nil
 		return get(&h)
