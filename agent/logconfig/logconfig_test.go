@@ -508,21 +508,39 @@ func TestLinuxInstallsAndRemovesAuditdLast(t *testing.T) {
 	f := newFake()
 	f.pkgInstall = true
 	l, root := newLinux(t, f)
-	l.Look = func(n string) bool { return n == "apt-get" || n == "dpkg" || (n == "auditctl" && installed(f)) }
+	l.Look = func(n string) bool { return n == "apt-get" || n == "dpkg" || n == "dpkg-query" || (n == "auditctl" && installed(f)) }
 	l.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		if name == "env" && strings.Contains(strings.Join(args, " "), "install") {
 			f.reg["pkg|"] = "1"
 		}
+		if name == "dpkg-query" && strings.Contains(args[1], "Status-Abbrev") {
+			out := "ii  libc6\n"
+			if installed(f) {
+				out += "ii  auditd\nii  libaudit1\n"
+			}
+			return out, nil
+		}
+		if name == "dpkg-query" {
+			return "1:3.0.9", nil
+		}
 		if name == "apt-get" && args[0] == "-s" {
-			return "Remv auditd [1:3.0]\n", nil
+			return "Remv auditd [1:3.0]\nRemv libaudit1 [1:3.0]\n", nil
 		}
 		return f.run(ctx, name, args...)
 	}
 	if status(l.Apply(context.Background()), "auditd") != StatusSet {
 		t.Fatal("auditd was not installed")
 	}
-	if _, err := os.Stat(filepath.Join(root, AuditdMarker)); err != nil {
+	marker, err := os.ReadFile(filepath.Join(root, AuditdMarker))
+	if err != nil {
 		t.Fatal("no marker")
+	}
+	// In hardening's form: comment lines, then NAME/VERSION/TIME tokens.
+	if !strings.HasPrefix(string(marker), "# ") || !strings.Contains(string(marker), "\nauditd/1:3.0.9/") || !strings.Contains(string(marker), " libaudit1/1:3.0.9/") {
+		t.Errorf("the marker is not in hardening's form:\n%s", marker)
+	}
+	if names, ok := l.markerPackages(); !ok || strings.Join(names, " ") != "auditd libaudit1" {
+		t.Errorf("markerPackages: %v %v", names, ok)
 	}
 	undo := l.Undo(context.Background())
 	if status(undo, "auditd") != StatusRemoved {
@@ -546,7 +564,7 @@ func TestLinuxInstallsAndRemovesAuditdLast(t *testing.T) {
 	if status(l2.Undo(context.Background()), "auditd") != StatusLeft {
 		t.Error("auditd was removed while hardening's rules remain")
 	}
-	if !otherRemovals("Remv auditd\nRemv libfoo\n") || otherRemovals("Inst x\nRemv auditd [1]\n") {
+	if !otherRemovals("Remv auditd\nRemv libfoo\n", []string{"auditd"}) || otherRemovals("Inst x\nRemv auditd [1]\nRemv auditd-plugins [1]\n", []string{"auditd", "auditd-plugins"}) {
 		t.Error("otherRemovals")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -264,15 +265,17 @@ func (l *Linux) auditd(ctx context.Context, rep *Report, rec *Record) bool {
 			rep.add("auditd", StatusFailed, "auditd is not installed and no package manager was found")
 			return false
 		}
+		before := l.packageNames(ctx)
 		if out, err := l.run(ctx, install[0], install[1:]...); err != nil {
 			rep.add("auditd", StatusFailed, "installing auditd failed: "+errText(out, err))
 			return false
 		}
-		if err := os.MkdirAll(filepath.Dir(l.path(AuditdMarker)), 0o755); err == nil { //nolint:gosec // a folder of EasyRMM's own
-			_ = os.WriteFile(l.path(AuditdMarker), []byte("EasyRMM installed auditd\n"), 0o644) //nolint:gosec // a marker
-		}
 		rec.put(Change{ID: idAuditdPackage, Target: "auditd", Absent: true, Set: "installed"})
-		rep.add("auditd", StatusSet, "auditd was installed")
+		if err := l.markAuditd(ctx, before); err != nil {
+			rep.add("auditd", StatusSet, "auditd was installed; "+AuditdMarker+" could not be written ("+err.Error()+"), so it stays when logging is undone")
+		} else {
+			rep.add("auditd", StatusSet, "auditd was installed; "+AuditdMarker+" says EasyRMM did")
+		}
 	}
 	if out, err := l.run(ctx, "systemctl", "enable", "--now", "auditd"); err != nil {
 		rep.add("auditd", StatusFailed, "auditd could not be started: "+errText(out, err))
@@ -382,6 +385,7 @@ func (l *Linux) loaded(ctx context.Context, body string) error {
 func (l *Linux) Undo(ctx context.Context) Report {
 	var rep Report
 	rec := l.Store.Load()
+	had := rec.find(idRules) != nil
 	if c := rec.find(idRules); c != nil {
 		l.undoRules(ctx, &rep, &rec, c)
 	}
@@ -392,7 +396,9 @@ func (l *Linux) Undo(ctx context.Context) Report {
 		rep.add(idJournal, StatusLeft, "the journal stays on disk: removing it would delete the logs kept since")
 		rec.drop(idJournal)
 	}
-	if c := rec.find(idAuditdPackage); c != nil {
+	// Whichever EasyRMM feature installed auditd, the last one out removes
+	// it (ADR-0060, "auditd itself, last one out").
+	if rec.find(idAuditdPackage) != nil || had {
 		l.undoAuditd(ctx, &rep, &rec)
 	}
 	if err := l.Store.Save(rec); err != nil {
@@ -454,7 +460,18 @@ func (l *Linux) undoAuditd(ctx context.Context, rep *Report, rec *Record) {
 		rec.drop(idAuditdPackage)
 	}
 	if !l.exists(AuditdMarker) {
-		keep("auditd stays: the marker of EasyRMM's install is gone")
+		if rec.find(idAuditdPackage) != nil {
+			keep("auditd stays: the marker of EasyRMM's install is gone")
+		}
+		return
+	}
+	pkgs, ok := l.markerPackages()
+	if !ok {
+		keep("auditd stays: " + AuditdMarker + " names its packages in a form not known here")
+		return
+	}
+	if l.Root == "" && !markerDirOK(ctx, l) {
+		keep("auditd stays: " + filepath.Dir(AuditdMarker) + " is not a directory, not a link, that root owns and root alone may write, so " + AuditdMarker + " is not read")
 		return
 	}
 	es, _ := os.ReadDir(l.path(rulesDir))
@@ -489,18 +506,18 @@ func (l *Linux) undoAuditd(ctx context.Context, rep *Report, rec *Record) {
 	}
 	var remove []string
 	if deb {
-		sim, serr := l.run(ctx, "apt-get", "-s", "remove", "auditd")
-		if serr != nil || otherRemovals(sim) {
+		sim, serr := l.run(ctx, "apt-get", append([]string{"-s", "remove"}, pkgs...)...)
+		if serr != nil || otherRemovals(sim, pkgs) {
 			keep("auditd stays: removing it would remove other packages")
 			return
 		}
-		remove = []string{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", "auditd"}
+		remove = append([]string{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y"}, pkgs...)
 	} else {
-		if _, terr := l.run(ctx, "rpm", "-e", "--test", "audit"); terr != nil {
+		if _, terr := l.run(ctx, "rpm", append([]string{"-e", "--test"}, pkgs...)...); terr != nil {
 			keep("auditd stays: removing it would remove other packages")
 			return
 		}
-		remove = []string{"rpm", "-e", "audit"}
+		remove = append([]string{"rpm", "-e"}, pkgs...)
 	}
 	_, _ = l.run(ctx, "systemctl", "stop", "auditd")
 	if o, err := l.run(ctx, remove[0], remove[1:]...); err != nil {
@@ -513,10 +530,10 @@ func (l *Linux) undoAuditd(ctx context.Context, rep *Report, rec *Record) {
 }
 
 // otherRemovals reports whether apt's simulation removes any package but auditd.
-func otherRemovals(sim string) bool {
+func otherRemovals(sim string, pkgs []string) bool {
 	for _, line := range strings.Split(sim, "\n") {
 		if rest, ok := strings.CutPrefix(line, "Remv "); ok {
-			if f := strings.Fields(rest); len(f) > 0 && f[0] != "auditd" {
+			if f := strings.Fields(rest); len(f) > 0 && !slices.Contains(pkgs, f[0]) {
 				return true
 			}
 		}
