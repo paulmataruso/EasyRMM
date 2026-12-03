@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
@@ -55,8 +56,19 @@ type Inputs struct {
 	// DHCPParameters: the DHCPServer\Parameters key exists.
 	DHCPParameters bool
 	// Shares counts the shares that are neither administrative nor IPC.
-	Shares   int
-	Defender Defender
+	Shares int
+	// PrintShared: the Print$ share exists or a printer carries the shared
+	// flag.
+	PrintShared bool
+	// PrintQueue: a printer queue on a real port (not the PDF, XPS, fax or
+	// file ports every server has), shared or not: an installed Print
+	// Server role with a printer is the role in use, though nothing is
+	// shared yet.
+	PrintQueue bool
+	// PrintFeature: the Print Server role service (Win32_ServerFeature ID 135) is installed. A fresh print server has no
+	// printer, port or share yet, and the print module is how the first is added.
+	PrintFeature bool
+	Defender     Defender
 	// GroupPolicyModule: the GroupPolicy PowerShell module (GPMC) is installed.
 	GroupPolicyModule bool
 }
@@ -91,9 +103,7 @@ func Evaluate(in Inputs) []agentproto.Role {
 	if server && running("LanmanServer") && in.Shares > 0 {
 		add(agentproto.RoleFileServer, agentproto.RolePresent, "")
 	}
-	// A server whose print spooler runs is a print server: a fresh one has no printer, port or share yet, and the print module
-	// is how the first is added, so none of them can be asked for.
-	if server && running("Spooler") {
+	if server && running("Spooler") && (in.PrintFeature || in.PrintShared || in.PrintQueue) {
 		add(agentproto.RolePrintServer, agentproto.RolePresent, "")
 	}
 	switch {
@@ -142,4 +152,23 @@ func ParseDefender(b []byte) (Defender, error) {
 		return Defender{}, errors.New("roles: Defender reported no running mode")
 	}
 	return Defender{Read: true, RunningMode: v.Mode, Version: v.Version}, nil
+}
+
+// virtualPrintPorts are the ports of printers that print to nothing a print
+// server serves: the print-to-PDF, XPS and fax queues and a null port.
+var virtualPrintPorts = []string{"portprompt:", "nul:", "xpsport:", "shrfax:", "file:", "microsoft.windows.printing.pdf"}
+
+// realPrintPort says whether a port is one a print server's printers use
+// rather than one of the virtual ports.
+func realPrintPort(port string) bool {
+	p := strings.ToLower(strings.TrimSpace(port))
+	if p == "" {
+		return false
+	}
+	for _, v := range virtualPrintPorts {
+		if strings.HasPrefix(p, v) {
+			return false
+		}
+	}
+	return true
 }

@@ -51,11 +51,19 @@ func Read(ctx context.Context) (Inputs, error) {
 	in.CAConfigured = regHasSubKey(`SYSTEM\CurrentControlSet\Services\CertSvc\Configuration`)
 	in.DHCPParameters = regKeyExists(`SYSTEM\CurrentControlSet\Services\DHCPServer\Parameters`)
 	// The shares the server holds are the values of one key; administrative
-	// shares (C$, ADMIN$) and IPC$ are not stored there.
+	// shares (C$, ADMIN$) and IPC$ are not stored there, and Print$ is
+	// told apart for the print role.
 	for _, share := range regValueNames(`SYSTEM\CurrentControlSet\Services\LanmanServer\Shares`) {
-		if !strings.HasSuffix(share, "$") {
+		switch {
+		case strings.EqualFold(share, "Print$"):
+			in.PrintShared = true
+		case !strings.HasSuffix(share, "$"):
 			in.Shares++
 		}
+	}
+	in.PrintShared, in.PrintQueue = printerState()
+	if server := in.ProductType == ProductServer || in.ProductType == ProductController; server && in.Services["Spooler"] == Running {
+		in.PrintFeature = queryPrintFeature(ctx)
 	}
 	in.GroupPolicyModule = groupPolicyModuleInstalled()
 	if in.Services["WinDefend"].Installed() {
@@ -129,6 +137,55 @@ func regValueNames(path string) []string {
 	defer func() { _ = k.Close() }()
 	names, _ := k.ReadValueNames(-1)
 	return names
+}
+
+// printerShared is the PRINTER_ATTRIBUTE_SHARED bit of a printer's
+// Attributes value.
+const printerShared = 0x8
+
+// printerState reads the printer queues: whether one is shared, and whether
+// one is on a real port. It is only a guess at what an admin set up, so a
+// queue that cannot be read is skipped.
+func printerState() (shared, queue bool) {
+	const path = `SYSTEM\CurrentControlSet\Control\Print\Printers`
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false, false
+	}
+	defer func() { _ = k.Close() }()
+	names, _ := k.ReadSubKeyNames(-1)
+	for _, n := range names {
+		p, err := registry.OpenKey(registry.LOCAL_MACHINE, path+`\`+n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		v, _, aerr := p.GetIntegerValue("Attributes")
+		port, _, perr := p.GetStringValue("Port")
+		_ = p.Close()
+		if aerr == nil && v&printerShared != 0 {
+			shared = true
+		}
+		if perr == nil && realPrintPort(port) {
+			queue = true
+		}
+	}
+	return shared, queue
+}
+
+// printFeatureScript asks Win32_ServerFeature (Windows Server only) for the Print Server role service, ID 135.
+const printFeatureScript = `$ErrorActionPreference='Stop'; if (@(Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135').Count -gt 0) { 'yes' } else { 'no' }`
+
+// queryPrintFeature says whether the Print Server role service is installed; a failed query says no.
+func queryPrintFeature(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, defenderBudget)
+	defer cancel()
+	exe, err := windows.KnownFolderPath(windows.FOLDERID_System, 0)
+	if err != nil {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", printFeatureScript) //nolint:gosec // fixed command
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
 }
 
 const defenderScript = `$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | Select-Object -First 1 AMRunningMode,AMProductVersion | ConvertTo-Json -Compress`

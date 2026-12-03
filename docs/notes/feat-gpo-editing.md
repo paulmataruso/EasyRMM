@@ -152,9 +152,8 @@ Not proven (needs a Windows computer or a test domain):
   real domain: every script reads a site through the one helper `Get-SomObject` (sites container `GetSite`; `GetSOM` only for a domain or OU).
 - Changelog: `reg_list` on a key a GPO does not hold returns an empty list (Get-GPRegistryValue raises ArgumentException 0x80070057 with
   parameter `keyPath`; an unknown GPO raises the same HRESULT with parameter `Guid` and stays "not found"). Also fixes the before-state of `reg_set`.
-- Changelog: a Windows server whose print spooler runs is reported as `print_server`, so the print module works on a fresh print server.
+- Changelog: a Windows server with the Print Server role service installed (Win32_ServerFeature ID 135, checked on the test DC) and its spooler running is reported as `print_server`, so the print module works on a fresh print server.
   The first "Rescan" now shows the role: the agent sends its fresh read in the next heartbeat (within seconds) instead of an interval later.
 - Changelog: DHCP `status` `authorized` is read from AD's list (`Get-DhcpServerInDC`), not `IsAuthorized`; null when the list cannot be read.
 - Proven where: the GetSitesContainer call, the keyPath/Guid split and the DHCP check on `easyrmm-test.lab` read-only. The scripts as a
   whole were not re-run through the server; unit tests check the script text and the role rules.
-- Not done: the print rule cannot tell a server with the Print-Services feature from one with the spooler only; no marker was found to test.
