@@ -9,9 +9,8 @@ by module, what is in place, what is missing, and what applying the module
 would change. The design is in
 [ADR-0051](../architecture/adr/0051-hardening-linux-computers.md).
 
-Applying and undoing modules work through the API (ADR-0051's second
-part; see [Applying and undoing](#applying-and-undoing)). The console starts
-checks only, for now.
+Applying and undoing modules are done on the same tab, as on a Windows
+computer's (ADR-0051's second part; see [Applying and undoing](#applying-and-undoing)).
 
 ## Who can do what
 
@@ -21,7 +20,7 @@ checks only, for now.
 | Run a check | `script.run`: Technicians and above, as for any script |
 | Open the job a finding came from | `job.view` as well |
 | Read the run's raw output | `job.view_sensitive` as well: Technicians and above ([Who sees output and arguments](scripts-and-jobs.md#who-sees-output-and-arguments)) |
-| Apply or undo modules (through the API, for now) | `device.harden`: Site Administrators and above |
+| Apply or undo modules | `device.harden`: Site Administrators and above |
 
 See [Roles and permissions](../security/rbac.md).
 
@@ -117,8 +116,13 @@ opens the list of devices to look at; the API takes the same parameter on
 
 ## Applying and undoing
 
-The console starts checks only, for now. Apply and undo run through the
-API: `POST /api/v1/jobs/hardening` with `"mode": "apply"` or `"undo"`, the
+On the device's **Hardening** tab, tick the modules to change (a module that
+only reports, or that EasyRMM has not tested on the computer, has no box), then
+choose **Apply…** or **Undo…**. The dialog lists each module with what it does
+and, for Apply, what it can break and its options (the table below), and asks
+you to tick that you have read it. A computer on a release marked *Check only*
+or *Not supported* has no boxes. The same is open to scripts through the API:
+`POST /api/v1/jobs/hardening` with `"mode": "apply"` or `"undo"`, the
 devices, the modules and `waitHours`, as for a check, and `device.harden` on
 every device. Each is a job like a check's, recorded in the audit log as
 *Hardening job* with its mode, modules and options. It ends by checking the
@@ -313,6 +317,28 @@ hash, as for any job. The script changes nothing it reports on. It runs
 Windows' own readers (`secedit /export`, `auditpol /backup`,
 `gpresult /x`) into a folder under `%SystemRoot%\Temp` that only SYSTEM
 and Administrators can open, and removes it.
+
+### What apply and undo change on Windows
+
+Apply writes only what is not in place and that no other owner holds, and
+undo puts each value back as it was, or leaves it if it changed since.
+Besides registry values, the security policy and SMB, apply writes:
+
+| Kind | How | Undo |
+|---|---|---|
+| Firewall (logging, state, default inbound action) | `Set-NetFirewallProfile` on the local store; a profile turned on first gets allow rules for what listens (group *EasyRMM hardening*) | The value goes back, or back to *not configured*; the rules are removed |
+| Defender preferences, SmartScreen | `Set-MpPreference`; a registry policy value for SmartScreen | The old value goes back |
+| Attack surface reduction | One rule at a time with `Add-MpPreference`; block only once EasyRMM's agent folders are excluded | The rule is removed, or set to the mode it had |
+| Windows features | Disabled, files kept | Enabled again, even while a restart waits |
+| Remote Desktop (NLA, encryption level), UAC on, Print Spooler | Remote Desktop's provider, the registry, the service | The old value or state goes back |
+
+A protection is never weakened: Defender and attack surface reduction
+values are only made stronger, and a setting is left if writing it would
+not do that. If Defender's running mode or Tamper Protection changes with a
+write, the write is put back. A feature is not removed while Windows waits
+for a restart. The result says *restart needed* where a change needs one.
+LSA protection and the settings of the report-only modules are still only
+reported. Removing a feature takes about a minute.
 
 ### What a check reports
 

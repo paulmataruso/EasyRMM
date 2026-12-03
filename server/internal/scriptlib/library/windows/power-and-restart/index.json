@@ -1,0 +1,255 @@
+[
+  {
+    "key": "win.power.restart",
+    "file": "restart-computer.ps1",
+    "name": "Restart the computer",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Restarts the computer after a delay and says at what time that will be. Whoever is signed in sees a warning with the message.",
+    "changes": "the computer restarts when the delay is over; programs that are still open then are closed without saving",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DelaySeconds",
+        "value": "a number from 0 to 3600",
+        "default": "60",
+        "description": "How long Windows waits before it restarts."
+      },
+      {
+        "name": "Message",
+        "value": "a sentence of at most 200 characters",
+        "description": "What the warning says to whoever is signed in. It must not hold a double quote."
+      },
+      {
+        "name": "OnlyIfNobodySignedIn",
+        "switch": true,
+        "description": "Does nothing, and succeeds, while someone is signed in, also when the session is locked or disconnected."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Until the delay is over, \"Cancel a pending restart or shutdown\" calls the restart off. With a delay of 0 the computer goes down at once, and the run's result may not reach the console. When a restart or shutdown is planned already, the run fails and says so."
+  },
+  {
+    "key": "win.power.shutdown",
+    "file": "shut-down-computer.ps1",
+    "name": "Shut the computer down",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Shuts the computer down completely after a delay and says at what time that will be. Someone has to switch it on again: until then it cannot be reached from the console.",
+    "changes": "the computer shuts down and switches off when the delay is over, and stays off; programs that are still open then are closed without saving",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DelaySeconds",
+        "value": "a number from 0 to 3600",
+        "default": "60",
+        "description": "How long Windows waits before it shuts down."
+      },
+      {
+        "name": "Message",
+        "value": "a sentence of at most 200 characters",
+        "description": "What the warning says to whoever is signed in. It must not hold a double quote."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Until the delay is over, \"Cancel a pending restart or shutdown\" calls the shutdown off. It is a full shutdown, also where fast startup is on. Think twice on a computer nobody is near: only someone on site, or a wake-up over the network where that is set up, brings it back."
+  },
+  {
+    "key": "win.power.cancel-restart",
+    "file": "cancel-restart.ps1",
+    "name": "Cancel a pending restart or shutdown",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Calls off a restart or shutdown that is counting down, whoever planned it. When none is planned, it says so and succeeds.",
+    "changes": "a restart or shutdown that is counting down is called off; nothing else is touched",
+    "notes": "It stops the countdown of \"Restart the computer\", \"Shut the computer down\", shutdown.exe and programs that use the same countdown. It does not stop a restart that Windows Update has scheduled for a later time, and it does not change that Windows may still be waiting for a restart."
+  },
+  {
+    "key": "win.power.restart-if-pending",
+    "file": "restart-if-pending.ps1",
+    "name": "Restart if Windows is waiting for one",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Restarts the computer after a delay, but only when Windows is waiting for a restart: after updates, after servicing, or for a new computer name or domain. Otherwise it does nothing and succeeds, which makes it fit for a nightly schedule.",
+    "changes": "when Windows is waiting for a restart, the computer restarts when the delay is over, and programs that are still open then are closed without saving; otherwise nothing is changed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DelaySeconds",
+        "value": "a number from 0 to 3600",
+        "default": "60",
+        "description": "How long Windows waits before it restarts."
+      },
+      {
+        "name": "OnlyIfNobodySignedIn",
+        "switch": true,
+        "description": "Does nothing, and succeeds, while someone is signed in, also when the session is locked or disconnected."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Files that wait to be replaced at the next start are shown but are no reason by themselves: many installers leave some behind. Until the delay is over, \"Cancel a pending restart or shutdown\" calls the restart off."
+  },
+  {
+    "key": "win.power.plan",
+    "file": "power-plan.ps1",
+    "name": "Power plan and sleep settings",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows the active power plan and, on mains and on battery, when the display turns off and the computer sleeps or hibernates, what the lid and the power button do, and whether hibernation and fast startup are on. Useful when a computer sleeps at the wrong time, or does not.",
+    "notes": "A setting that a group policy sets is marked: the policy wins, and a change to the plan does not move it. It works the same in every language of Windows."
+  },
+  {
+    "key": "win.power.set-plan",
+    "file": "set-power-plan.ps1",
+    "name": "Set the power plan",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Makes Balanced, High performance or Power saver the active power plan and shows the plan before and after.",
+    "changes": "the active power plan is switched, for every user and at once; the plans' own settings are not touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Plan",
+        "value": "Balanced, HighPerformance or PowerSaver",
+        "required": true,
+        "description": "The plan to make active."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The run fails on a computer that does not have the plan, and makes none: computers with Modern Standby have Balanced only. The plans are found by their fixed identifiers, so it works in every language of Windows."
+  },
+  {
+    "key": "win.power.set-sleep-timeouts",
+    "file": "set-sleep-timeouts.ps1",
+    "name": "Set the sleep and display timeouts",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Sets after how many idle minutes the computer sleeps and the display turns off, for mains power or for battery power, and shows the times before and after.",
+    "changes": "the sleep time, the display time or both are set in the active power plan, for every user and at once; no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "SleepMinutes",
+        "value": "a number from 0 to 1440",
+        "description": "Idle minutes until the computer sleeps; 0 is never. Give this, -DisplayMinutes or both."
+      },
+      {
+        "name": "DisplayMinutes",
+        "value": "a number from 0 to 1440",
+        "description": "Idle minutes until the display turns off; 0 is never."
+      },
+      {
+        "name": "OnBattery",
+        "switch": true,
+        "description": "Sets the times for battery power instead of mains power."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Where a group policy sets a time, the policy wins: the run fails and says so."
+  },
+  {
+    "key": "win.power.set-fast-startup",
+    "file": "set-fast-startup.ps1",
+    "name": "Turn fast startup on or off",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Turns fast startup on or off. With fast startup, \"Shut down\" saves Windows' core to disk instead of ending it, so the next start is quicker but is no fresh start; turning it off helps where updates, drivers or dual boot need a real shutdown.",
+    "changes": "the fast startup setting is switched; it holds from the next shutdown, and nothing restarts now",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "State",
+        "value": "On or Off",
+        "required": true,
+        "description": "Whether fast startup is to be on or off."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Fast startup needs hibernation: where hibernation is off, turning fast startup on fails and says so. Where a group policy sets fast startup, the policy wins and the run says so."
+  },
+  {
+    "key": "win.power.set-hibernation",
+    "file": "set-hibernation.ps1",
+    "name": "Turn hibernation on or off",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Turns hibernation on or off. Off removes the hibernation file, which frees gigabytes on the system drive, and ends fast startup, which needs hibernation; on makes the file again.",
+    "changes": "hibernation is switched on or off at once, and the hibernation file on the system drive is made or removed; with hibernation off, fast startup no longer works; no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "State",
+        "value": "On or Off",
+        "required": true,
+        "description": "Whether hibernation is to be on or off."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "On a computer that cannot hibernate (many virtual machines and servers), turning it on fails, and the run shows the reason Windows gives. The hibernation file is about 40% of the memory's size."
+  },
+  {
+    "key": "win.power.wake-history",
+    "file": "wake-history.ps1",
+    "name": "What woke the computer",
+    "category": "Power and restart",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Shows what woke the computer from sleep last, which scheduled tasks and devices are allowed to wake it, and its recent sleeps and wakes from the event log. Useful for a computer that wakes at night or will not stay asleep.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number from 1 to 90",
+        "default": "7",
+        "description": "How many days back the sleeps and wakes are listed."
+      }
+    ],
+    "notes": "A computer that never sleeps, as most servers and virtual machines, has nothing to show, which is not a failure. At most 40 sleeps and wakes are listed, the newest first."
+  }
+]

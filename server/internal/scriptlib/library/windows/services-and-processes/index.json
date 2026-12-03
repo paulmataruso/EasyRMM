@@ -1,0 +1,294 @@
+[
+  {
+    "key": "win.services.stopped-automatic-check",
+    "file": "stopped-automatic-check.ps1",
+    "name": "Automatic services that are not running",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the services that are set to start automatically and are not running, with the code each one ended with. Useful as a first look when something on the computer has stopped working, and as a scheduled check.",
+    "failsWhen": "an automatic service that should be running is not",
+    "notes": "Not counted, because they are stopped on a healthy computer: services that Windows starts on a trigger, delayed-start services in the first ten minutes after Windows started, the per-user services of whoever is signed in, and a few that stop by themselves when idle (such as Software Protection, Downloaded Maps Manager and the Google and Edge updaters). The script lists what it did not count."
+  },
+  {
+    "key": "win.services.list",
+    "file": "services.ps1",
+    "name": "Services",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the computer's services with their state, startup type (with delayed and trigger start), the account each runs as and its process ID. Useful to find a service's real name before starting, stopping or restarting it.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "text",
+        "description": "Lists only the services whose name or display name contains this text."
+      },
+      {
+        "name": "State",
+        "value": "Running or Stopped",
+        "description": "Lists only the services in this state."
+      }
+    ]
+  },
+  {
+    "key": "win.services.restart",
+    "file": "restart-service.ps1",
+    "name": "Restart a service",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Stops a service and starts it again, together with the running services that depend on it, and says which went with it. Useful when a service hangs or has to read its settings again.",
+    "changes": "the service and every running service that depends on it are stopped and started again; startup types are not changed and no restart of the computer is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name or its exact display name",
+        "required": true,
+        "description": "The service to restart, as \"Services\" lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "It waits up to a minute for the services to stop and up to a minute for them to start; when one does not start again, the run fails and names it. A service that was not running is started. It refuses the EasyRMM agent's own services (use the Repair button on the device's page) and the computer's protection: Microsoft Defender, the firewall, the Security Center and the event log."
+  },
+  {
+    "key": "win.services.start",
+    "file": "start-service.ps1",
+    "name": "Start a service",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Starts a service and waits up to a minute until it runs. A service that already runs is left alone.",
+    "changes": "the service is started, and Windows starts the services it depends on with it; its startup type is not changed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name or its exact display name",
+        "required": true,
+        "description": "The service to start, as \"Services\" lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "A disabled service is not started: the run fails and says so. It refuses the EasyRMM agent's own services, which the agent looks after itself (use the Repair button on the device's page)."
+  },
+  {
+    "key": "win.services.stop",
+    "file": "stop-service.ps1",
+    "name": "Stop a service",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Stops a service, and before it the running services that depend on it, and says which went with it. It waits up to a minute until they have stopped.",
+    "changes": "the service and every running service that depends on it are stopped; startup types are not changed, so Windows starts them again when the computer restarts",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name or its exact display name",
+        "required": true,
+        "description": "The service to stop, as \"Services\" lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "It refuses the EasyRMM agent's own services (use the Repair button on the device's page) and the computer's protection: Microsoft Defender, the firewall, the Security Center and the event log. A service that Windows does not allow to be stopped is left alone, and the run fails."
+  },
+  {
+    "key": "win.services.set-startup-type",
+    "file": "set-service-startup-type.ps1",
+    "name": "Set a service's startup type",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Sets how a service starts: automatically, automatically with a delay, by hand or not at all, and shows the startup type before and after.",
+    "changes": "the service's startup type is set; the service itself is not started or stopped, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name or its exact display name",
+        "required": true,
+        "description": "The service to change, as \"Services\" lists it."
+      },
+      {
+        "name": "StartupType",
+        "value": "Automatic, AutomaticDelayed, Manual or Disabled",
+        "required": true,
+        "description": "How the service is to start from now on."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "It refuses the EasyRMM agent's own services (use the Repair button on the device's page). It sets nothing but Automatic for the computer's protection (Microsoft Defender, the firewall, the Security Center, the event log), for the services Windows needs to start and sign people in, and for a running service that takes no stop request, which is how antivirus products protect theirs. Windows itself refuses a change to some of its services; the run then fails and says so."
+  },
+  {
+    "key": "win.services.named-accounts",
+    "file": "services-with-named-accounts.ps1",
+    "name": "Services that run as a named account",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the services that run as a local, domain or managed service account instead of Local System, Local Service or Network Service, with their state and startup type. Useful before such an account's password is changed, and to find services that run with more rights than they need.",
+    "notes": "It shows account names only, never a password. Services that run as a virtual account (NT SERVICE), which has no password to manage, are listed apart."
+  },
+  {
+    "key": "win.services.top-processes",
+    "file": "top-processes.ps1",
+    "name": "Top processes",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 240,
+    "effect": "read",
+    "summary": "Shows the processes that use the most processor time over a short sample and the ones that use the most memory, each with the user it runs as. Useful when a computer is slow and the question is what is keeping it busy.",
+    "arguments": [
+      {
+        "name": "Top",
+        "value": "a number from 1 to 50",
+        "default": "15",
+        "description": "How many processes each of the two tables lists."
+      },
+      {
+        "name": "SampleSeconds",
+        "value": "a number from 1 to 60",
+        "default": "5",
+        "description": "How long the processor use is measured."
+      }
+    ],
+    "notes": "Processor use is in percent of the whole computer: on four processors, a process that keeps one of them busy shows 25. Memory is the working set (what the process holds in memory now) and its private memory."
+  },
+  {
+    "key": "win.services.processes",
+    "file": "processes.ps1",
+    "name": "Processes",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the running processes with their process ID, the user and session each runs in, when it started, its processor time, memory and program file. Useful to see what runs on a computer and to find a process ID.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "text",
+        "description": "Lists only the processes whose name contains this text."
+      }
+    ],
+    "notes": "Command lines are left out on purpose: they can hold passwords. At most 400 processes are listed; the script says how many more there are."
+  },
+  {
+    "key": "win.services.stop-process",
+    "file": "stop-process.ps1",
+    "name": "End a process",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Ends the process with a given ID, or every process of a given name, and says how many it ended. Useful for a program that hangs or will not close.",
+    "changes": "the processes are ended at once, without being asked to close, so what they had not saved is lost; processes they started keep running, and nothing else is touched",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "a process name, as \"Processes\" lists it, with or without .exe",
+        "description": "Ends every process of exactly this name. Give this or -Id."
+      },
+      {
+        "name": "Id",
+        "value": "a process ID",
+        "description": "Ends the one process with this ID. Give this or -Name."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "One of -Name and -Id is required. It refuses, and says by which rule: Windows' own critical processes and Microsoft Defender, by a list of names; a process that runs a service of the computer's protection or one that Windows does not allow to be stopped, which also covers other antivirus products; and the EasyRMM agent, its programs and whatever runs this script. When no such process is running, the run succeeds and says so. To end a service's process, stop the service instead where that works."
+  },
+  {
+    "key": "win.services.performance-snapshot",
+    "file": "performance-snapshot.ps1",
+    "name": "Performance snapshot",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Measures the computer for a short while and shows the processor (use and queue), memory (in use, available, committed, paging), each disk (throughput, response time, queue), each network adapter (throughput) and the five heaviest processes. Useful as the first look at a computer that is reported as slow.",
+    "arguments": [
+      {
+        "name": "SampleSeconds",
+        "value": "a number from 5 to 60",
+        "default": "10",
+        "description": "How long the computer is measured."
+      }
+    ],
+    "notes": "The result line names what stands out: a processor at 90% or more, more than two waiting threads per processor, memory or committed memory at 90% or more, a disk that answers in 25 milliseconds or more or is busy 90% of the time. These are rules of thumb, not limits. It works the same in every language of Windows."
+  },
+  {
+    "key": "win.services.failed-tasks-check",
+    "file": "failed-tasks-check.ps1",
+    "name": "Scheduled tasks that failed",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Lists the enabled scheduled tasks whose last run failed, with when that was, the result code and what the usual codes mean. Useful to find a backup, a maintenance job or an updater that has quietly stopped working.",
+    "failsWhen": "an enabled scheduled task failed at its last run",
+    "arguments": [
+      {
+        "name": "IncludeMicrosoft",
+        "switch": true,
+        "description": "Also looks at Windows' own tasks below \\Microsoft\\, several of which fail on a healthy computer."
+      }
+    ],
+    "notes": "Not a failure: a task that is running, queued or has not run yet, one that did not start because its user was not signed in, one that was ended with its session, and one that found the service it starts already running. The script counts these."
+  },
+  {
+    "key": "win.services.run-scheduled-task",
+    "file": "run-scheduled-task.ps1",
+    "name": "Run a scheduled task now",
+    "category": "Services and processes",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Starts a scheduled task at once, whatever its schedule, watches it for up to 20 seconds and says whether it runs or how it ended. Useful to try a task after repairing it, or to bring a job forward.",
+    "changes": "the task is started once, as its own account and with its own settings, and does whatever it is made to do; the task and its schedule are not changed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "TaskName",
+        "value": "the task's name, or its full path such as \\Folder\\Name",
+        "required": true,
+        "description": "The task to run. A name alone must be the name of one task only."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The run fails when no task or more than one task has the name (it lists them), when the task is disabled, when Windows does not start it, and when it ends within the 20 seconds with a failure. A task that runs already is left alone. A task that takes longer goes on by itself after the script has ended. The task's own conditions still hold: where they are not met (the computer is not idle, runs on battery, has no network), Windows queues the run, and the script says so."
+  }
+]

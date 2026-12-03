@@ -73,6 +73,7 @@ describe("graph helpers", () => {
 
   it("says how long a run took", () => {
     expect(duration({ startedAt: "2026-11-01T10:00:00Z", completedAt: null })).toBe("running");
+    expect(duration({ startedAt: "2026-11-01T10:00:00Z", completedAt: null, state: "waiting" })).toBe("waiting");
     expect(duration({ startedAt: "2026-11-01T10:00:00Z", completedAt: "2026-11-01T10:00:00.2Z" })).toBe("under a second");
     expect(duration({ startedAt: "2026-11-01T10:00:00Z", completedAt: "2026-11-01T10:05:09Z" })).toBe("5 min 9 s");
   });
@@ -241,13 +242,14 @@ describe("workflow editor", () => {
     expect(screen.getAllByText(/loops back on itself/).length).toBeGreaterThan(0);
   });
 
-  it("warns that device events do not fire yet", async () => {
+  it("says what each device event means", async () => {
     const user = userEvent.setup();
     installFakeApi({ ...routes(), "GET /automations/:id": ok(workflow("w1", "Devices")) });
     renderApp("/automations/w1");
     await user.click(await screen.findByRole("button", { name: "Add trigger" }));
     await user.selectOptions(screen.getByLabelText("Starts when"), "device_offline");
-    expect(screen.getByText("Not firing yet")).toBeInTheDocument();
+    expect(screen.getByText(/missed three check-ins/)).toBeInTheDocument();
+    expect(screen.queryByText("Not firing yet")).not.toBeInTheDocument();
   });
 
   it("runs a saved workflow by hand", async () => {

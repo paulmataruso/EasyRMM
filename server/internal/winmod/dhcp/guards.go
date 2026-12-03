@@ -187,3 +187,43 @@ func guardOption(network bool) func(map[string]any) error {
 		return nil
 	}
 }
+
+var failoverName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$`)
+
+// guardFailoverCreate checks the partner (a host name or an address), the
+// scopes (a comma-separated list of scope IDs, at most 20), and that the mode's
+// own value is given and the other mode's is not.
+func guardFailoverCreate(p map[string]any) error {
+	partner := rolekit.Str(p, "partnerServer")
+	if !rolekit.IPv4(partner) && !rolekit.DNSName(partner, rolekit.DNSOpts{}) {
+		return rolekit.Invalid("partnerServer", "Give the partner's host name or IPv4 address.")
+	}
+	n := 0
+	for _, f := range strings.Split(rolekit.Str(p, "scopeIds"), ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if !rolekit.IPv4(f) {
+			return rolekit.Invalid("scopeIds", "'"+f+"' is not a scope ID.")
+		}
+		n++
+	}
+	if n == 0 || n > 20 {
+		return rolekit.Invalid("scopeIds", "Choose 1 to 20 scopes.")
+	}
+	_, hasLB := rolekit.Int(p, "loadBalancePercent")
+	_, hasReserve := rolekit.Int(p, "reservePercent")
+	hasRole := rolekit.Str(p, "serverRole") != ""
+	switch rolekit.Str(p, "mode") {
+	case "load_balance":
+		if !hasLB || hasReserve || hasRole {
+			return rolekit.Invalid("loadBalancePercent", "Load balance takes this server's share in percent, and nothing else.")
+		}
+	case "hot_standby":
+		if hasLB || !hasReserve || !hasRole {
+			return rolekit.Invalid("serverRole", "Hot standby takes this server's role and the reserve in percent, and nothing else.")
+		}
+	}
+	return nil
+}

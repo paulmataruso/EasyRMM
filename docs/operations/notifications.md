@@ -1,7 +1,7 @@
 # Notification channels
 
 EasyRMM sends its notifications through channels: an email to a list of
-people, or a signed webhook for another system. This is the part of
+people, a message in Slack or Microsoft Teams, or a signed webhook for another system. This is the part of
 [ADR-0053](../architecture/adr/0053-one-notification-sender.md) built so far
 (slice 3): the channels, the sender, notices and the address policy. Rules
 that decide what each channel is told come with device alert rules.
@@ -24,6 +24,41 @@ server in **Settings → Notifications → Mail server**. A retry goes only to
 the recipients who did not accept the message. Notification mail stops at
 80% of the mail server's day so that invitations and password resets always
 have room (see [Mail](mail.md)).
+
+## Slack and Microsoft Teams channels
+
+Add one under **Add channel**, choosing Slack or Microsoft Teams, and paste
+its web address. They are read by people, so they get what email gets: one
+message that gathers the alerts, not one message an alert. Whatever an email
+says, a Slack or Teams channel says in the same words, with a button to open
+the alerts. A channel can be renamed, turned off, deleted and tested like any
+other, and **Edit** replaces its address.
+
+The address is a secret in itself (the secret is in its path or query). It is
+stored sealed, never shown again (not even to the person who added it), never
+in the audit log or the server's log, and never in an error. To change it,
+paste a new one.
+
+* **Slack**: an incoming webhook, `https://hooks.slack.com/services/T…/B…/…`
+  (or `hooks.slack-gov.com`), made in a Slack app under Incoming Webhooks.
+  The message is Block Kit. Slack's Workflow Builder addresses
+  (`/triggers/…`) take no Block Kit and are refused.
+* **Microsoft Teams**: a Workflows (Power Automate) address, made in Teams
+  with the "Post to a channel when a webhook request is received" template.
+  EasyRMM takes addresses on `*.logic.azure.com` and
+  `*.api.powerplatform.com` that hold a `/workflows/` path and a `sig`. The
+  old Office 365 connector addresses (`*.webhook.office.com`,
+  `outlook.office.com/webhook/…`) are retired by Microsoft and are refused
+  with a sentence that says so. The message is an Adaptive Card.
+
+Names that come from computers or people are shown as plain text: a name that
+holds a link, a `www.` name or an email address has its dots and at signs in
+brackets, and nothing in a name can mention anyone or format the message. A
+long message is cut to Slack's and Teams' limits and ends with "…and N more".
+The address policy below, retries, back-off and the delivery log work as for
+a webhook; an organization's Slack or Teams channel to a private address needs
+a super administrator's approval just like a webhook. A Slack or Teams
+channel has no signing secret and no certificate authority.
 
 ## Webhooks
 

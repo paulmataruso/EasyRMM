@@ -1,0 +1,24 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    Assert-RegistryKey ([string]$p.scope) ([string]$p.key)
+    $ctx = 'Computer'
+    if ([string]$p.scope -eq 'user') { $ctx = 'User' }
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $old = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $true ([string]$p.scope) $c
+    $backup = Save-GpoBackup $g 'pref_set' $c
+    if ([string]$p.action -eq 'Delete') {
+        [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Action Delete @common)
+    } else {
+        [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Type ([string]$p.type) -Value (ConvertTo-RegValue ([string]$p.type) ([string]$p.value)) -Action ([string]$p.action) @common)
+    }
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $new = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $true ([string]$p.scope) $c
+    $path = Get-RegPath ([string]$p.key) ([string]$p.valueName)
+    Write-Changed (Format-Text 'Set the registry preference {0} in {1}.' ([string]$p.valueName) ([string]$g.DisplayName)) ([ordered]@{ $path = (Format-RegRow $old) }) ([ordered]@{ $path = (Format-RegRow $new) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

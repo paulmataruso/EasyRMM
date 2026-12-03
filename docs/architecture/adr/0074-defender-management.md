@@ -1,6 +1,7 @@
 # ADR-0074: Managing Microsoft Defender from the console
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented: the
+  Defender tab (status, settings, exclusions, scans, threats).
 * Asked for by the owner (2026-11-26): "I want a module to manage Windows
   Defender from our GUI. Full Management, or as much as we can from the UI.
   I also want alerts from defender to be able to be used as alert rules in

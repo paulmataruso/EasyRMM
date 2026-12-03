@@ -108,6 +108,7 @@ type installTarget struct {
 	name, siteName             string
 	platform, arch             string
 	enrolled, inventoried      bool
+	quickAssist                bool
 	report                     *agentproto.EasyPatchAgent
 	easyPatchOrg               *uuid.UUID
 	autoInstall                bool
@@ -118,7 +119,7 @@ type installTarget struct {
 	optedOut, removing bool
 }
 
-const targetSelect = `SELECT d.id, d.organization_id, d.site_id, d.name, s.name, d.platform, coalesce(d.agent_arch, ''), d.agent_public_key IS NOT NULL,
+const targetSelect = `SELECT d.id, d.organization_id, d.site_id, d.name, s.name, d.platform, coalesce(d.agent_arch, ''), d.agent_public_key IS NOT NULL, d.quick_assist,
 		i.device_id IS NOT NULL, i.data->'easyPatch', l.easypatch_id, coalesce(l.auto_install, false), ls.easypatch_id,
 		EXISTS (SELECT 1 FROM easypatch_opt_outs o WHERE o.device_id = d.id), EXISTS (SELECT 1 FROM easypatch_removals r WHERE r.device_id = d.id)
 	FROM devices d JOIN sites s ON s.id = d.site_id
@@ -131,7 +132,7 @@ func loadTarget(ctx context.Context, tx pgx.Tx, id uuid.UUID) (installTarget, er
 	var t installTarget
 	var report []byte
 	err := tx.QueryRow(ctx, targetSelect, id).Scan(&t.id, &t.organizationID, &t.siteID, &t.name, &t.siteName, &t.platform, &t.arch,
-		&t.enrolled, &t.inventoried, &report, &t.easyPatchOrg, &t.autoInstall, &t.easyPatchSite, &t.optedOut, &t.removing)
+		&t.enrolled, &t.quickAssist, &t.inventoried, &report, &t.easyPatchOrg, &t.autoInstall, &t.easyPatchSite, &t.optedOut, &t.removing)
 	if err != nil {
 		return t, err
 	}
@@ -168,6 +169,8 @@ func (t *installTarget) ineligible() string {
 		return "EasyRMM is removing this device's EasyPatch agent. Try again once it is gone."
 	case t.easyPatchOrg == nil:
 		return "This device's organization has no patching organization yet: EasyRMM makes it on its next pass. Try again in a minute."
+	case t.quickAssist:
+		return "A Quick Assist computer has a temporary agent for the session only; EasyRMM installs no EasyPatch agent on it."
 	case !t.enrolled:
 		return "This device has no EasyRMM agent to install the EasyPatch agent with."
 	case formats(t.platform) == nil:
@@ -654,6 +657,20 @@ func (s *Service) SweepInstalls(ctx context.Context) (int, error) {
 			JOIN device_inventory i ON i.device_id = d.id
 			WHERE x.device_id = d.id AND x.automatic AND x.state = 'failed' AND x.attempts < $1 AND x.finished_at < $2 AND `+qualifies,
 			autoAttempts, s.now().Add(-autoRetry))
+		if err != nil {
+			return err
+		}
+		waiting += int(tag.RowsAffected())
+		// An install that succeeded is left in place; when the device
+		// reports no EasyPatch agent an hour later, the agent was removed
+		// (or never came up), and the install waits again from the start
+		// (ADR-0096): every device keeps both agents.
+		tag, err = tx.Exec(ctx, `UPDATE easypatch_installs x SET state = 'waiting', error = '', note = '', attempt_id = NULL, token_id = NULL,
+				sent_at = NULL, finished_at = NULL, attempts = 0, automatic = true
+			FROM devices d
+			JOIN easypatch_organizations l ON l.organization_id = d.organization_id AND l.auto_install
+			JOIN device_inventory i ON i.device_id = d.id
+			WHERE x.device_id = d.id AND x.state = 'succeeded' AND x.finished_at < $1 AND `+qualifies, s.now().Add(-autoRetry))
 		if err != nil {
 			return err
 		}

@@ -121,7 +121,7 @@ test("the exports download, the OSCAL one is the pinned version, and a new draft
   const ssp = await page.request.get(`/api/v1/organizations/${orgId}/compliance/assessments/${id}/export?format=oscal-ssp`);
   expect(ssp.status()).toBe(200);
   const doc = (await ssp.json()) as { "system-security-plan": { metadata: { "oscal-version": string } } };
-  expect(doc["system-security-plan"].metadata["oscal-version"]).toBe("1.1.2");
+  expect(doc["system-security-plan"].metadata["oscal-version"]).toBe("1.2.3");
   expect(ssp.headers()["x-content-sha256"]).toHaveLength(64);
   const pdf = await page.request.get(`/api/v1/organizations/${orgId}/compliance/assessments/${id}/export?format=pdf`);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");

@@ -56,6 +56,9 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		// wasUninstalled: the device was marked Uninstalled before this
 		// heartbeat (ADR-0053).
 		wasUninstalled bool
+		// wasOffline: the device was announced offline (ADR-0093) and this
+		// heartbeat is the first since.
+		wasOffline bool
 		// installer is the package kind the agent reported (ADR-0056); a
 		// value that is not one is ignored.
 		installer = validInstaller(req.Installer)
@@ -72,7 +75,8 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		logBatch = nil
 	}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_ = tx.QueryRow(ctx, `SELECT coalesce(agent_version, ''), agent_uninstalled_at IS NOT NULL FROM devices WHERE id = $1`, d.ID).Scan(&before, &wasUninstalled)
+		_ = tx.QueryRow(ctx, `SELECT coalesce(agent_version, ''), agent_uninstalled_at IS NOT NULL, offline_announced_until IS NOT NULL AND offline_announced_until = agent_online_until
+			FROM devices WHERE id = $1`, d.ID).Scan(&before, &wasUninstalled, &wasOffline)
 		// The interval operators set for this device (ADR-0058). A failed
 		// read never fails the heartbeat: the agent keeps today's minute.
 		if n, err := agentsettings.EffectiveHeartbeat(ctx, tx, d.OrganizationID, d.SiteID, d.ID); err != nil {
@@ -187,6 +191,9 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 	}
 	if linked && s.mesh != nil {
 		s.mesh.Linked()
+	}
+	if wasOffline {
+		s.emit("device_online", d.OrganizationID, d.ID)
 	}
 	if s.version != nil && f.version != "" && f.version != before {
 		// A build the list may not hold yet (ADR-0070).

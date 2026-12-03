@@ -44,6 +44,8 @@ func (s *Service) attempt(ctx context.Context, d *delivery) {
 	switch l.kind {
 	case KindWebhook:
 		res = s.sendWebhook(ctx, d, l)
+	case KindSlack, KindTeams:
+		res = s.sendChat(ctx, d, l)
 	case KindEmail:
 		res = s.sendEmail(ctx, d, l)
 		s.circuitRecord(res.mailFailure, res.mailOK)
@@ -382,7 +384,7 @@ func (s *Service) Test(ctx context.Context, c access.Caller, id uuid.UUID) (Test
 			return err
 		}
 		rs := recipients
-		if kind == KindWebhook {
+		if usesURL(kind) {
 			rs = []string{webhookRecipient}
 		}
 		for _, r := range rs {

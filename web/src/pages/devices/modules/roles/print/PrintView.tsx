@@ -7,10 +7,12 @@ import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, send, type Op } from "../kit";
+import { DefaultsDialog, RenameDialog } from "./PrinterDialogs";
 import type { Hardening, PrintDriver, PrintJobDocs, PrintJobList, PrintPort, PrintStatus, Printer, PrinterList } from "./types";
 
 const M = "print";
 type Dialog =
+  | { printer: string; edit: "defaults" | "rename" }
   | { op: Op; title: string; label: string; body: string; danger: boolean }
   | null;
 
@@ -124,6 +126,8 @@ export function PrintView({ device }: { device: Device }) {
                       <td>{p.jobCount}{p.jobsInError > 0 && <Badge tone="danger" className="ml-2">{p.jobsInError} in error</Badge>}</td>
                       <td className="text-right whitespace-nowrap">
                         <Button size="sm" variant="ghost" onClick={() => setPrinter(p.name)}>Jobs</Button>
+                        {manage && <Button size="sm" variant="ghost" onClick={() => ask({ printer: p.name, edit: "defaults" })}>Defaults</Button>}
+                        {manage && <Button size="sm" variant="ghost" onClick={() => ask({ printer: p.name, edit: "rename" })}>Rename</Button>}
                         {manage && <Button size="sm" variant="ghost" onClick={() => quick(p.paused ? "printer_resume" : "printer_pause", { printer: p.name })}>{p.paused ? "Resume" : "Pause"}</Button>}
                         {destroy && p.jobCount > 0 && (
                           <Button size="sm" variant="danger-ghost" onClick={() => ask({ danger: true, title: "Cancel every job", label: "Cancel all jobs", body: `Cancel all ${p.jobCount} jobs of ${p.name}? People must print again. This needs a second factor.`, op: { action: `${M}.queue_clear`, params: { printer: p.name }, confirmed: true } })}>
@@ -231,7 +235,9 @@ export function PrintView({ device }: { device: Device }) {
           </Card>
         </>
       )}
-      {dialog && (
+      {dialog && "edit" in dialog && dialog.edit === "defaults" && <DefaultsDialog device={device} printer={dialog.printer} change={change} onClose={() => setDialog(null)} />}
+      {dialog && "edit" in dialog && dialog.edit === "rename" && <RenameDialog device={device} printer={dialog.printer} change={change} onClose={() => setDialog(null)} />}
+      {dialog && "op" in dialog && (
         <ActionDialog title={dialog.title} label={dialog.label} op={dialog.op} danger={dialog.danger} device={device} change={change} onClose={() => setDialog(null)}>
           {dialog.body}
         </ActionDialog>

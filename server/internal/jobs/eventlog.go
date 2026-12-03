@@ -351,6 +351,9 @@ type EventlogResultView struct {
 	Events   []eventrules.Event       `json:"events,omitempty"`
 	End      *eventrules.End          `json:"end,omitempty"`
 	Errors   []eventrules.ErrorLine   `json:"errors,omitempty"`
+	// Change and Cleared are what a configure, undo or clear reported.
+	Change  *eventrules.Change  `json:"change,omitempty"`
+	Cleared *eventrules.Cleared `json:"cleared,omitempty"`
 }
 
 func stateOfEventlogErrors(errs []eventrules.ErrorLine) (state, reason string) {
@@ -384,7 +387,22 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 		runErr, agent, kind *string
 		started, finished   *time.Time
 	)
+	// A change's result is read with the permission that changes logs, not
+	// the one that reads them.
+	var runKind *string
+	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT j.kind FROM job_runs jr JOIN jobs j ON j.id = jr.job_id WHERE jr.id = $1`, id).Scan(&runKind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	kindDef := Kinds[KindEventlogQuery]
+	if runKind != nil && *runKind == KindEventlogManage {
+		kindDef = Kinds[KindEventlogManage]
+	}
 	read := scopeOf(c, kindDef.ReadPerm)
 	var askerOnly []string
 	record := map[string]string{}
@@ -447,7 +465,7 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 	v := &EventlogResultView{State: "reported", RunStatus: deref(runStatus), Kind: deref(kind), Complete: complete != nil && *complete && parsed.End != nil,
 		Op: parsed.Begin.Op, ReadAt: finished, AgentVersion: parsed.Begin.AgentVersion, Rules: parsed.Begin.Rules, Clock: parsed.Begin.Clock,
 		Arch: parsed.Begin.Arch, Crash: parsed.Crash, Channels: parsed.Channels, Pos: parsed.Pos, Provider: parsed.Provider,
-		Events: parsed.Events, End: parsed.End, Errors: parsed.Errors}
+		Events: parsed.Events, End: parsed.End, Errors: parsed.Errors, Change: parsed.Change, Cleared: parsed.Cleared}
 	if state, reason := stateOfEventlogErrors(parsed.Errors); state != "" {
 		v.State, v.Reason = state, reason
 	} else if parsed.End == nil {

@@ -95,6 +95,25 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 			})
 		},
 		"remove": func() error { return f.ring.Remove(f.ctx) },
+		"offer": func() error {
+			return f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+				_, err := f.ring.Offer(f.ctx, tx, dev)
+				return err
+			})
+		},
+		"snapshot": func() error { _, err := f.ring.Snapshot(f.ctx); return err },
+		"start":    func() error { _, err := f.ring.Start(f.ctx, ReasonPlanned, HostBy()); return err },
+		"finish": func() error {
+			_, err := f.ring.Finish(f.ctx, FinishInput{BackupTaken: true, Now: true, By: HostBy()})
+			return err
+		},
+		"forget": func() error { _, err := f.ring.Forget(f.ctx, 1, HostBy()); return err },
+		"sweep":  func() error { _, err := f.ring.SweepSeeds(f.ctx); return err },
+		"replace lost": func() error {
+			_, _, err := f.ring.ReplaceLost(f.ctx, HostBy())
+			return err
+		},
+		"recover": func() error { _, err := f.ring.Recover(f.ctx, 1, HostBy()); return err },
 	}
 	for _, table := range []string{"issued_instructions", "device_unknown_keys", "device_instruction_log", "device_instruction_flags",
 		"server_restores", "server_instances", "job_keys"} {

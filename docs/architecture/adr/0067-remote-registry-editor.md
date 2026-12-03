@@ -1,7 +1,9 @@
 # ADR-0067: Remote Windows registry editor
 
-* Status: Accepted (2026-11-21, after an independent review). Not
-  implemented.
+* Status: Accepted (2026-11-21, after an independent review). Slice 1
+  (read-only: browsing, search and export through F2's fixed-script kinds) is
+  implemented. Not built: slice 2 (writes, backup and undo) and slice 3
+  (import).
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.

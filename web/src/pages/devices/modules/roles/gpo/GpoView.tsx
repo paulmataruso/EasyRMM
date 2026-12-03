@@ -14,6 +14,7 @@ import { BackupsPanel } from "./BackupsPanel";
 import { BlockDialog, CreateGpoDialog } from "./GpoDialogs";
 import { GpoDetailDialog } from "./GpoDetail";
 import { KIND_LABEL, MODULE, STATUS_LABEL, versionText } from "./gpoText";
+import { RegistryPanel } from "./RegistryPanel";
 import { SettingsTree } from "./SettingsTree";
 import type { Gpo, GpoPage, GpoReport, GpoStatus, LinkTree, WmiFilters } from "./types";
 
@@ -96,7 +97,7 @@ export function GpoView({ device }: { device: Device }) {
             <GposPanel device={device} perms={perms} writable={writable} onSettings={(g) => { setSettingsGpo(g); setPanel("settings"); }} />
           )}
           {panel === "links" && <LinksPanel device={device} perms={perms} writable={writable} />}
-          {panel === "settings" && <SettingsPanel device={device} gpo={settingsGpo} onPick={setSettingsGpo} />}
+          {panel === "settings" && <SettingsPanel device={device} gpo={settingsGpo} onPick={setSettingsGpo} writable={writable} canEdit={perms.manage} />}
           {panel === "wmi" && <WmiPanel device={device} />}
           {panel === "backups" && <BackupsPanel device={device} perms={perms} writable={writable} />}
           {panel === "approvals" && <ApprovalsPanel device={device} perms={perms} />}
@@ -240,7 +241,7 @@ function LinksPanel({ device, perms, writable }: { device: Device; perms: { link
   );
 }
 
-function SettingsPanel({ device, gpo, onPick }: { device: Device; gpo: Gpo | null; onPick: (g: Gpo | null) => void }) {
+function SettingsPanel({ device, gpo, onPick, writable, canEdit }: { device: Device; gpo: Gpo | null; onPick: (g: Gpo | null) => void; writable: boolean; canEdit: boolean }) {
   const [offset, setOffset] = useState(0);
   const list = useWinmodRead<GpoPage>(device.id, `${MODULE}.gpo_list`, { offset, pageSize: 30 }, gpo === null);
   const report = useWinmodRead<GpoReport>(device.id, `${MODULE}.gpo_report`, { id: gpo?.id ?? "" }, gpo !== null);
@@ -270,13 +271,14 @@ function SettingsPanel({ device, gpo, onPick }: { device: Device; gpo: Gpo | nul
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-semibold">{gpo.name}</h3>
-        <Badge>Read-only</Badge>
+        <Badge>This list is read-only</Badge>
         <Button size="sm" variant="ghost" onClick={() => onPick(null)}>Choose another GPO</Button>
         {r && <span className="text-xs text-muted">Modified {r.modified ? formatDateTime(r.modified) : "—"}</span>}
       </div>
       <InlineError error={report.error} />
       {report.data?.failure && <Alert tone="warn">{failureText(report.data.failure)}</Alert>}
       {r ? <SettingsTree report={r} /> : !report.data?.failure && <SkeletonTable title="Settings" columns={2} rows={6} />}
+      <RegistryPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
     </div>
   );
 }

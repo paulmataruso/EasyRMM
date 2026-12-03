@@ -35,8 +35,8 @@ export interface Workflow {
   canManage: boolean;
 }
 
-export type RunState = "running" | "completed" | "failed";
-export type StepState = "pending" | "running" | "completed" | "failed" | "skipped";
+export type RunState = "running" | "waiting" | "completed" | "failed";
+export type StepState = "pending" | "running" | "waiting" | "completed" | "failed" | "skipped";
 
 export interface RunStep {
   id: string;
@@ -85,8 +85,13 @@ export const TRIGGER_KINDS: [string, string][] = [
   ["device_removed", "A device is removed"],
 ];
 
-/** Triggers no service emits yet (ADR-0093): they save, but do not fire. */
-export const INERT_TRIGGERS = ["device_online", "device_offline", "device_added", "device_removed"];
+/** What each device trigger means, shown under the trigger's settings. */
+export const DEVICE_TRIGGER_HINTS: Record<string, string> = {
+  device_online: "Starts when a device that was reported offline checks in again.",
+  device_offline: "Starts once when a device has missed three check-ins. A device that was already offline is not reported again.",
+  device_added: "Starts when a new device enrolls, or when an enrollment request is approved.",
+  device_removed: "Starts when a device is removed. The device is already gone, so its actions cannot act on it.",
+};
 
 export const CONDITION_KINDS: [string, string][] = [
   ["platform", "Device platform is"],

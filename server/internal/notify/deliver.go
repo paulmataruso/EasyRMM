@@ -262,6 +262,30 @@ func (s *Service) sendWebhook(ctx context.Context, d *delivery, l *loaded) resul
 	if err := json.Unmarshal(d.message, &m); err != nil {
 		return result{err: "The message could not be read.", recips: map[string]recipientResult{webhookRecipient: {status: StatusFailed, err: "The message could not be read."}}}
 	}
+	at := s.now()
+	body, err := s.webhookBody(d, m, at)
+	if err != nil {
+		return fail("The message could not be written.")
+	}
+	sig := Sign(string(secret), at, body)
+	return s.postURL(ctx, d, l, string(rawURL), body, at, func(req *http.Request) {
+		req.Header.Set("X-EasyRMM-Event", d.event)
+		req.Header.Set("X-EasyRMM-Delivery", d.id.String())
+		req.Header.Set("X-EasyRMM-Signature", sig)
+		if l.legacy {
+			req.Header.Set("X-EasyPatch-Event", d.event)
+			req.Header.Set("X-EasyPatch-Signature", sig)
+		}
+	})
+}
+
+// postURL sends one JSON body to a channel's address through the channel's
+// own transport, which holds the address policy, and turns the answer into
+// a result. It follows no redirect and reads and discards the response.
+func (s *Service) postURL(ctx context.Context, d *delivery, l *loaded, rawURL string, body []byte, at time.Time, headers func(*http.Request)) result {
+	fail := func(msg string) result {
+		return result{err: msg, recips: map[string]recipientResult{webhookRecipient: {status: StatusPending, err: msg}}}
+	}
 	pol, err := s.policy(d.owner, l.approved)
 	if err != nil {
 		return fail("The approved networks could not be read.")
@@ -270,25 +294,13 @@ func (s *Service) sendWebhook(ctx context.Context, d *delivery, l *loaded) resul
 	if err != nil {
 		return fail(err.Error())
 	}
-	at := s.now()
-	body, err := s.webhookBody(d, m, at)
-	if err != nil {
-		return fail("The message could not be written.")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, string(rawURL), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {
 		return fail("The channel's web address is not usable.")
 	}
-	sig := Sign(string(secret), at, body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "EasyRMM")
-	req.Header.Set("X-EasyRMM-Event", d.event)
-	req.Header.Set("X-EasyRMM-Delivery", d.id.String())
-	req.Header.Set("X-EasyRMM-Signature", sig)
-	if l.legacy {
-		req.Header.Set("X-EasyPatch-Event", d.event)
-		req.Header.Set("X-EasyPatch-Signature", sig)
-	}
+	headers(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		msg := describe(err, l.host)

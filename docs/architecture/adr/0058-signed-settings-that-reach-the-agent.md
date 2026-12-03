@@ -1,9 +1,9 @@
 # ADR-0058: Signed settings that reach the agent
 
-* Status: Proposed (2026-11-21). Slice 1 built (2026-11-26; see *Amended
-  2026-11-26 (decided in review): as built in slice 1*); slice 2 built
-  (2026-11-28; see *Amended 2026-11-28 (decided in review): as built in
-  slice 2*); slice 3 not implemented.
+* Status: Accepted (2026-11-21, revised after an independent review; first
+  Proposed). Slices 1 (settings on the server, the heartbeat interval), 2
+  (signed delivery) and 3 (the console's settings editor at platform,
+  organization, site and device scope) are implemented.
 * Revised 2026-11-21 after an independent review: what a longer interval
   does to monitoring and to online, a server rolled back, protocol levels
   in place of a fallback, what ADR-0057 must provide, technicians and the

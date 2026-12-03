@@ -39,6 +39,94 @@ export const SHELL_PLATFORM: Record<Shell, "windows" | "linux"> = {
 
 export const PLATFORM_NAMES: Record<string, string> = { windows: "Windows", linux: "Linux" };
 
+/** The platforms a script list can be narrowed to, in the order the filter offers them. */
+export const SCRIPT_PLATFORMS = ["windows", "linux"] as const;
+export type ScriptPlatform = (typeof SCRIPT_PLATFORMS)[number];
+
+/**
+ * Whether a script is for a platform: its shell runs there. The rule the device's Run script menu applies to a device
+ * (cannotRunReason), so that a list narrowed to Windows holds what a Windows device is offered.
+ */
+export function scriptOnPlatform(s: Pick<Script, "shell">, platform: ScriptPlatform): boolean {
+  return SHELL_PLATFORM[s.shell] === platform;
+}
+
+/** Where a script list's scripts come from: with EasyRMM (ADR-0094), or written in this installation. */
+export const SCRIPT_SOURCES = ["builtin", "custom"] as const;
+export type ScriptSource = (typeof SCRIPT_SOURCES)[number];
+export const SOURCE_NAMES: Record<ScriptSource, string> = { builtin: "Built-in", custom: "Yours" };
+
+/** The first line of a description, which is what a list has room for: a built-in script's says what it does. */
+export function descriptionSummary(description: string): string {
+  return description.trim().split("\n", 1)[0]?.trim() ?? "";
+}
+
+/** A description's paragraphs, each as its lines: blank lines part paragraphs. */
+export function descriptionParagraphs(description: string): string[][] {
+  return description
+    .split(/\n[ \t]*\n/)
+    .map((p) => p.split("\n").map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0);
+}
+
+/**
+ * Whether a script can be used at a place: in an organization, or in one of its sites. The shared scripts (the built-in
+ * ones among them) can be used everywhere, an organization's own in it and in its sites, and a site's own only where
+ * that site is the place. This is the rule a scheduled task's script is held to on the server (schedule.pin).
+ */
+export function scriptUsableAt(s: Pick<Script, "level" | "organizationId" | "siteId">, organizationId: string, siteId = ""): boolean {
+  return scriptCovers(s, { organizationId, siteId });
+}
+
+/** A group of a script picker: its heading and its scripts, in the order they were given. */
+export interface ScriptGroup {
+  label: string;
+  scripts: Script[];
+}
+
+/** The picker's group for the person's favourites, and for their own scripts that have no category. */
+export const FAVOURITES_GROUP = "Your favourites";
+export const NO_CATEGORY_GROUP = "Without a category";
+
+/**
+ * The scripts a picker offers, in groups: the person's favourites first, then by category in the library's order
+ * (a category the library does not list comes after those it does), then the scripts without one. A favourite is
+ * listed once, among the favourites.
+ */
+export function groupScripts(scripts: Script[], categories: string[]): ScriptGroup[] {
+  const groups: ScriptGroup[] = [];
+  const add = (label: string, of: Script[]) => {
+    if (of.length > 0) groups.push({ label, scripts: of });
+  };
+  add(FAVOURITES_GROUP, scripts.filter((s) => s.favorite));
+  const rest = scripts.filter((s) => !s.favorite);
+  const unlisted = [...new Set(rest.map((s) => s.category).filter((c) => c && !categories.includes(c)))].sort();
+  for (const category of [...categories, ...unlisted]) add(category, rest.filter((s) => s.category === category));
+  add(NO_CATEGORY_GROUP, rest.filter((s) => !s.category));
+  return groups;
+}
+
+/** Whether a script matches what was typed to narrow a picker: every word is in its name, category, shell or description. */
+export function scriptMatches(s: Pick<Script, "name" | "description" | "category" | "shell">, typed: string): boolean {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = `${s.name}\n${s.category}\n${SHELL_NAMES[s.shell] ?? s.shell}\n${PLATFORM_NAMES[SHELL_PLATFORM[s.shell]] ?? ""}\n${s.description}`.toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/**
+ * A script as a picker's option names it: its name, its platform where the picker's scripts are for more than one (two
+ * built-in scripts share a name when one is for Windows and one for Linux), and "Built-in" for one that comes with EasyRMM.
+ */
+export function scriptOptionLabel(s: Pick<Script, "name" | "shell" | "builtin">, withPlatform: boolean): string {
+  const platform = withPlatform ? ` (${PLATFORM_NAMES[SHELL_PLATFORM[s.shell]] ?? s.shell})` : "";
+  return `${s.name}${platform}${s.builtin ? " · Built-in" : ""}`;
+}
+
+/** The name a duplicate of a script starts with, cut to the name's limit as the server counts it (in characters, not UTF-16 units). */
+export function copyName(name: string): string {
+  return [...`Copy of ${name}`].slice(0, LIMITS.name).join("").trimEnd();
+}
+
 export const LEVEL_NAMES: Record<ScriptLevel, string> = {
   shared: "Shared",
   organization: "Organization",

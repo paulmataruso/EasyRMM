@@ -619,3 +619,51 @@ func TestNeverReadGPONeedsApproval(t *testing.T) {
 		t.Errorf("rule off: %v", err)
 	}
 }
+
+// A registry edit (ADR-0083 slice 2) is a content change like any other: an Organization Administrator only, the approval
+// gate looks at it (a GPO never read counts as linked at the root), a recorded result lands its diff and backup in the audit
+// row, and a Technician can list the values but not change one.
+func TestRegistryEditRunsThroughTheSameGates(t *testing.T) {
+	f := newFx(t)
+	f.unread = true
+	if _, err := f.run(f.admin, f.dev, "reg_set", `{"id":"`+gpoID+`","scope":"computer","key":"HKLM\\Software\\X","valueName":"N","type":"String","value":"x",`+why+`}`, ""); code(err) != "approval_required" {
+		t.Errorf("an edit of a GPO never read: %v", err)
+	}
+	f.unread = false
+	set := `{"id":"` + gpoID + `","scope":"computer","key":"HKLM\\Software\\Policies\\Contoso","valueName":"Mode","type":"DWord","value":"1",` + why + `}`
+	list := `{"id":"` + gpoID + `","scope":"computer","key":"HKLM\\Software\\Policies\\Contoso"}`
+	if _, err := f.run(f.tech, f.dev, "reg_list", list, ""); err != nil {
+		t.Errorf("a Technician listing: %v", err)
+	}
+	if _, err := f.run(f.ro, f.dev, "reg_list", list, ""); err == nil {
+		t.Error("Read-Only listed registry policies")
+	}
+	for _, a := range []string{"reg_set", "reg_remove", "pref_set", "pref_remove"} {
+		if _, err := f.run(f.tech, f.dev, a, set, ""); err == nil {
+			t.Errorf("a Technician ran %s", a)
+		}
+	}
+	run, err := f.run(f.admin, f.dev, "reg_set", set, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zip := zipBytes(3000)
+	sum := sha256.Sum256(zip)
+	bid := uuid.NewString()
+	f.finish(f.dev, run, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"summary":"Set the registry policy Mode in A.","before":{"HKLM\\Software\\Policies\\Contoso\\Mode":"not configured"},`+
+		`"after":{"HKLM\\Software\\Policies\\Contoso\\Mode":"DWord: 1"},"gpoId":"`+gpoID+`","gpoName":"A",`+
+		`"backup":{"backupId":"`+bid+`","domain":"corp.example","gpoId":"`+gpoID+`","gpoName":"A","size":3000,"sha256":"`+hex.EncodeToString(sum[:])+`",`+
+		`"computer":{"directory":2,"sysvol":2},"user":{"directory":0,"sysvol":0},"zip":"`+base64.StdEncoding.EncodeToString(zip)+`"},`+
+		`"versionBefore":{"computer":{"directory":2,"sysvol":2},"user":{"directory":0,"sysvol":0}},"versionAfter":{"computer":{"directory":3,"sysvol":3},"user":{"directory":0,"sysvol":0}}},"error":null}`+"\n")
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'winmod.group_policy.reg_set.change' AND details->>'reason' = 'Tidy up the name' AND details->>'backupId' <> '' AND details->>'diff' LIKE '%DWord: 1%' AND details->>'diff' LIKE '%not configured%'`); n != 1 {
+		t.Errorf("the registry edit's audit row: %d", n)
+	}
+	if n := f.count(`SELECT count(*) FROM gpo_backups WHERE gpo_id = $1 AND action = 'group_policy.reg_set'`, gpoID); n != 1 {
+		t.Errorf("the backup before the edit: %d", n)
+	}
+	// A Default policy needs its name, then two people.
+	dp := `{"id":"` + DefaultDomainPolicyID + `","scope":"computer","key":"HKLM\\Software\\Policies\\Contoso","valueName":"Mode","type":"DWord","value":"1",` + why + `,"confirmName":"Default Domain Policy"}`
+	if _, err := f.run(f.admin, f.dev, "reg_set", dp, ""); code(err) != "approval_required" {
+		t.Errorf("a registry edit of the Default Domain Policy: %v", err)
+	}
+}

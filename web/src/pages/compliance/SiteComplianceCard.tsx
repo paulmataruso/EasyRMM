@@ -4,6 +4,7 @@ import type { ComplianceSettings, ComplianceSummary } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Card, Spinner } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
+import { ScoreLine } from "./ScoreLine";
 
 /**
  * The site's result card (ADR-0078, section 7): counts of the site's computers' stored results, with a link to the
@@ -39,6 +40,9 @@ export function SiteComplianceCard({ organizationId, siteId }: { organizationId:
               <dd className="text-lg font-semibold tabular-nums">{s.cannotTell + s.stale}</dd>
             </div>
           </dl>
+          <div className="mt-3">
+            <ScoreLine score={s.score} scope="the computers here" />
+          </div>
           <p className="mt-2 text-xs text-muted">
             {s.failingDevices} of {s.devices} computers have a control that does not meet. Last scan {s.lastScan ? formatRelative(s.lastScan) : "none yet"}.
           </p>

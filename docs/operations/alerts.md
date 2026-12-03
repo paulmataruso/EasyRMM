@@ -180,6 +180,9 @@ The server checks every enabled policy once a minute. An alert is
 
 * **Acknowledge** says someone is on it. The alert stays active and
   resolves on its own when the condition clears.
+* **Suppress** keeps that alert kind from opening again on that device
+  (ADR-0085). The device page's **Suppressed alerts** card lists what is
+  suppressed, and **Allow again** lets the next check open it.
 * **Resolve** closes it by hand. If the condition still holds, the next
   check opens a new alert within a minute; acknowledge instead to quiet it.
 * Alerts also resolve when their policy is turned off, deleted or given a

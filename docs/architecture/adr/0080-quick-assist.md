@@ -1,6 +1,9 @@
 # ADR-0080: Quick Assist, ad-hoc support sessions
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  one-time and permanent links, the Quick Assist section, session limits and
+  keeping a device. A faster start and end, and a second engine, are still to
+  do (see ROADMAP).
 * Asked for by the owner on 2026-11-26 (binding): "one time quick assist
   agent package, we can generate a link to send to a user, or we can
   generate a permanemt link. Upon download it will run the full RMM
@@ -699,6 +702,47 @@ Two changes to how a technician makes a link.
   step-up standing in for ADR-0024's approval.
 * macOS is out of scope: there is no macOS EasyRMM agent.
 
+## Amended 2026-12-03 (decided in review): ending and starting faster
+
+Asked for by the owner on 2026-11-30 (see the plan's *Quick Assist, faster to
+end and faster to start*). Built on `feat/quickassist-fast`.
+
+* **An ended session leaves the Active list at once.** The runner now ends in
+  two messages. The first, with no report, says the session is ending and is
+  sent before any cleanup: the server marks the session ended, removes its
+  MeshCentral node and its EasyPatch token, and pushes the change to the
+  console. The session's key still works, since the runner has a report to
+  sign. The second message carries the signed cleanup report, sets the cleanup
+  result and revokes the key. A report that never comes is closed as
+  *unconfirmed* by the sweep after ten minutes, as before. The technician's
+  *End* also removes the node and token at once.
+* **Where it goes (decided in review).** An ended session moves to the
+  **Ended** list at once; its history stays there for the retention period.
+  Its cleanup shows as *Cleaning up on the computer* until the report comes.
+* **Push to the console.** There was no browser push channel (ADR-0059 is the
+  agent's). The console opens a WebSocket per organization,
+  `GET /api/v1/organizations/{id}/quickassist/stream` (the permission to view
+  Quick Assist is checked when it opens; the stream lasts 10 minutes and the
+  console opens another). A message carries no session data: it means "ask
+  again", and the console asks through the ordinary list. While the stream is
+  up the lists also ask every 20 seconds as a safety net (the hub is per server
+  process); while it is down, every 3 seconds as before.
+* **Step times.** The server records the time of each step of a start, and the
+  console shows them in the session's *Details*: enrolled (the user's Allow, which
+  the runner sends at once), accepted, runner told (the first status answer
+  that says *active*), the runner's own steps (download done, MeshAgent
+  started, node id found, sent as milliseconds after it was told, so two
+  clocks never meet), node id received, and node online in MeshCentral (seen by
+  the remote service). The first picture of the desktop is not known to the
+  server.
+* **The first wait removed.** The runner asks every second, not every 20,
+  while it waits for the technician (the existing signed poll; the agent
+  channel is not used for runners), and looks for MeshAgent's node id every
+  250 ms, not 2 seconds.
+* Not done: a MeshAgent disconnect shown on the row at once; downloading
+  MeshAgent before the accept; the other tunings and the second engine (the
+  plan's pieces B and C, which wait for measured numbers).
+
 ## Built so far (2026-11-26, second pass)
 
 *Amended 2026-11-26 (decided in review), while building QA1, QA2, QA3 (not run), QA4, QA5, the compile-checked part of QA6 and the Linux part of QA7:*
@@ -749,23 +793,35 @@ Two changes to how a technician makes a link.
   user's local data. **Not verified:** nothing was run on Windows or against
   MeshCentral; where MeshAgent keeps the node certificate, and whether
   `connect` works as a standard user, are the spike's questions still open.
-  The server does not yet cross-check the node's `Tag` (it needs MeshCentral).
+  *Built 2026-12-03:* the server cross-checks the node's `Tag` (the session's
+  id without dashes) against the session. When the runner names a node that
+  MeshCentral already lists with another Tag, or none, the report is refused
+  (`node_mismatch`) and audited (`quickassist.session.node_refused`). A node
+  MeshCentral lists only later is checked by the device sync, which unlinks it
+  and audits the same way. The node itself is never removed on a mismatch: it
+  may be another computer's. Tested against a fake MeshCentral node list; the
+  real MeshCentral's `agent.tag` field has not been read.
+  *Disconnect:* the sync tells the console's stream when a session's node
+  connects or disconnects (event state `mesh`), and the session carries
+  `meshDisconnected` (was online, is not now); the row shows "Remote tools
+  disconnected".
   The Windows folder's ACL uses the existing protect helper and is untested
   for the not-elevated folder.
-* **EasyPatch ad hoc (QA6), compile-checked only.** `EasyPatch.Agent run
-  --adhoc --data-dir D --registry-key K --lock L` uses its own data
-  directory, registry key and lock name, skips the Windows-service wiring,
-  needs an elevated process and exits 8 when a real install is there (its
-  service, data directory or registry key). It builds; there is no test for
-  it (the test project does not reference the Windows agent) and it has not
-  run on Windows. **Not built:** the runner starting it, the EasyPatch token
-  and the removal of its device at the end.
+* **EasyPatch ad hoc (QA6).** `EasyPatch.Agent run --adhoc --data-dir D
+  --registry-key K --lock L` uses its own data directory, registry key and
+  lock name, skips the Windows-service wiring, needs an elevated process and
+  exits 8 when a real install is there. The server gives an elevated session
+  of a linked organization one token (claimed once, `devscope` checked); the
+  runner starts the agent as a confined child with the token in its
+  environment, and on every way a session ends (end, decline, lost, sweep)
+  the server revokes the token and the endpoint the agent made. Proven with
+  Go integration tests against the engine's stand-in and runner tests with a
+  fake agent; the ad-hoc agent itself has not run on Windows.
 * **Not built yet:** the 9-character link code; the stale-link revoker; the
   settings for the bucket, caps and timings (constants in
   `server/internal/quickassist`); the idle limit; the maximum-length
   extension; the MeshCentral group per organization (the site's own group is
-  used, which is one per Quick Assist site); the shell fetcher for Linux; the
-  runner's EasyPatch child. The page cannot show the hash of the file the user
+  used, which is one per Quick Assist site); the shell fetcher for Linux. The page cannot show the hash of the file the user
   downloads (the trailer differs per download); the response carries the
   program's hash in `X-Program-Sha256`.
 

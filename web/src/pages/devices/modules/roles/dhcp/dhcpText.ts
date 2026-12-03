@@ -58,3 +58,13 @@ export function rangeProblem(
   if (clash) return `The exclusion ${clash.startRange} to ${clash.endRange} would fall outside the new range. Remove or change it first.`;
   return null;
 }
+
+/** A relationship's mode in words: the load share, or the reserve and which server is active. */
+export function failoverMode(f: { mode: string; loadBalancePercent: number | null; reservePercent: number | null; serverRole: string }): string {
+  if (f.mode === "LoadBalance") return f.loadBalancePercent === null ? "Load balance" : `Load balance (${f.loadBalancePercent}% here)`;
+  if (f.mode === "HotStandby") {
+    const role = f.serverRole ? `${f.serverRole.toLowerCase()}, ` : "";
+    return `Hot standby (${role}${f.reservePercent ?? "?"}% reserved)`;
+  }
+  return f.mode || "—";
+}

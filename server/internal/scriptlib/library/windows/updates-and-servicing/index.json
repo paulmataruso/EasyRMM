@@ -1,0 +1,95 @@
+[
+  {
+    "key": "win.updates.installed-updates",
+    "file": "installed-updates.ps1",
+    "name": "Installed updates",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the updates that were installed, removed or failed in the last days: date, KB number, result and title, from Windows Update's history and, for what the history does not have, from the list of hotfixes. Useful to see what changed on a computer before a problem began.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 3650",
+        "default": "90",
+        "description": "How far back to look."
+      }
+    ],
+    "notes": "Newest first, at most 200 rows. Microsoft Defender's definition updates and Store apps are counted, not listed. A hotfix has only the day of its installation, not the time. A failed installation is shown with its error code."
+  },
+  {
+    "key": "win.updates.last-update-check",
+    "file": "last-update-check.ps1",
+    "name": "Last update check",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Shows when a Windows update was last installed, with the newest updates from Windows Update's history and the list of hotfixes, and the Windows build. Useful to find computers that have stopped getting updates.",
+    "failsWhen": "no Windows update was installed within the limit, or none is known at all",
+    "arguments": [
+      {
+        "name": "MaxDays",
+        "value": "a number of days from 1 to 365",
+        "default": "45",
+        "description": "The longest time since the last installed update that is still fine."
+      }
+    ],
+    "notes": "Not counted, because they say nothing about patching: Microsoft Defender's definition and platform updates, the malicious software removal tool, drivers and Store apps. The script only reads; it does not search for updates or install any."
+  },
+  {
+    "key": "win.updates.failed-updates",
+    "file": "failed-updates.ps1",
+    "name": "Updates that failed",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Lists the updates whose installation failed in the last days: when, how often, the error code, and whether the update was installed afterwards. Useful to find computers on which an update keeps failing.",
+    "failsWhen": "an update failed to install in the period and has not been installed since, or the update history cannot be read",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "30",
+        "description": "How far back to look for failures."
+      }
+    ],
+    "notes": "A failed update counts as settled when the same update was installed later, when a newer one of the same series was (the next month's cumulative update, a newer definition update), or when the list of hotfixes has it. The error code is Windows Update's, in hexadecimal, with the underlying code in brackets when there is one. Store apps are left out."
+  },
+  {
+    "key": "win.updates.update-services-check",
+    "file": "update-services-check.ps1",
+    "name": "Windows Update services check",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Shows the state and start type of the services that updating Windows needs (Windows Update, Background Intelligent Transfer, Cryptographic Services, Windows Modules Installer, Update Orchestrator, Delivery Optimization), and how much the update download folder holds. Useful when updates do not install at all.",
+    "failsWhen": "one of these services is disabled, or one that every Windows has is missing",
+    "notes": "A stopped service is fine: most of these run only while there is work. The script changes nothing; it neither starts a service nor empties the download folder."
+  },
+  {
+    "key": "win.updates.update-settings",
+    "file": "update-settings.ps1",
+    "name": "Windows Update settings",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Shows what governs updates on this computer: where they come from (Windows Update or a WSUS server), what Group Policy and device management set, how automatic updating is set, deferrals and the version Windows is kept at, whether updates are paused, the active hours, when Windows last searched for and last installed an update, and the Delivery Optimization mode. Useful to see why a computer does not get an update that others get.",
+    "notes": "The script reads these settings and changes none of them: update policy is the patching engine's. Every policy value is also listed as it is stored, by name."
+  },
+  {
+    "key": "win.updates.pending-updates",
+    "file": "pending-updates.ps1",
+    "name": "Updates waiting to be installed",
+    "category": "Updates and servicing",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "read",
+    "summary": "Searches the computer's own update source (Windows Update, or the WSUS server that policy names) for software updates that are not installed yet, and lists KB number, severity, how much the download can come to, whether each is downloaded already and needs a restart, and the title. Useful to see what a computer is missing, straight from the source it uses.",
+    "notes": "It only searches: nothing is downloaded, installed or hidden, and no setting is changed. A search goes to the update source over the network and can take several minutes. When it cannot be done the run ends with exit code 1 and the reason. Drivers, and updates an administrator has hidden, are not searched for. The size is given as the least and the most the download can come to: a Windows update of today comes in many parts, of which a computer fetches only those it needs, so the most can be many gigabytes."
+  }
+]

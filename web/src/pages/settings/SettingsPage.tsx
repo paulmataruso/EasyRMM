@@ -8,6 +8,7 @@ import { AlertPoliciesSettings } from "./AlertPoliciesSettings";
 import { CertificatesTab } from "./CertificatesTab";
 import { GeneralTab } from "./GeneralTab";
 import { KeystoreTab } from "./KeystoreTab";
+import { JobKeyTab } from "./JobKeyTab";
 import { NamesPage } from "./NamesPage";
 import { AgentUpdatesTab } from "./AgentUpdatesTab";
 import { AuditForwardingTab } from "./AuditForwardingTab";
@@ -38,6 +39,7 @@ const SUBTITLES: Record<string, string> = {
     "The patching engine, the default patch policy and tags every organization starts from, and the engine's own settings, OS lifecycle dates, agent packages, alert rules, notifications and audit log. An organization's or a site's own patching settings are on its page.",
   certificates: "The certificates for this server's names: where they come from, when they renew, and what to do when one is failing.",
   names: "The name agents use for this server, moving every agent to another name it serves, and how far the move has come.",
+  "job-key": "The key the server signs every job and setting for agents with: its keys, and rotating it when it may have leaked or before a move.",
   keystore: "The service that holds the key protecting disk recovery keys: its state, its key versions and the alerts about it. An organization's own reads and switches are on its page.",
   deployment: "The host updater: which version runs, an upgrade under way, and asking it to upgrade or roll back.",
   general: "App-wide defaults, set by super administrators. For now: how long a new Quick Assist link lasts.",
@@ -99,6 +101,7 @@ export function SettingsPage() {
       {part.id === "patching" && <PatchingTab />}
       {part.id === "certificates" && <CertificatesTab />}
       {part.id === "keystore" && <KeystoreTab />}
+      {part.id === "job-key" && <JobKeyTab />}
       {part.id === "names" && <NamesPage />}
       {part.id === "deployment" && <DeploymentTab />}
       {part.id === "sso" && <SingleSignOnTab />}

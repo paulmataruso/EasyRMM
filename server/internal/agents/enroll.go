@@ -80,9 +80,11 @@ func (s *Service) refuse(ip netip.Addr) error {
 // request for approval; fresh is a request recorded now. again is a second
 // look after a wake-up, which does not count against the limits.
 func (s *Service) enrollOnce(ctx context.Context, ip netip.Addr, hash, key []byte, f facts, again bool) (out *agentproto.EnrollResponse, fresh bool, err error) {
+	var added uuid.UUID // the organization of a device this call created
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.enrollSite(ctx, tx, ip, hash, key, f)
+		added = uuid.Nil
+		out, added, err = s.enrollSite(ctx, tx, ip, hash, key, f)
 		if !errors.Is(err, errNoSiteToken) {
 			return err
 		}
@@ -99,6 +101,11 @@ func (s *Service) enrollOnce(ctx context.Context, ip netip.Addr, hash, key []byt
 		}
 		return nil, false, fmt.Errorf("agents: enrolling: %w", err)
 	}
+	if added != uuid.Nil {
+		if id, err := uuid.Parse(out.DeviceID); err == nil {
+			s.emit("device_added", added, id)
+		}
+	}
 	if out.Pending != nil {
 		return out, fresh, nil
 	}
@@ -110,7 +117,7 @@ var errNoSiteToken = errors.New("agents: not a site token")
 
 // enrollSite creates the device in the site of a site's deployment token.
 // It returns errNoSiteToken when the token is not one.
-func (s *Service) enrollSite(ctx context.Context, tx pgx.Tx, ip netip.Addr, hash, key []byte, f facts) (*agentproto.EnrollResponse, error) {
+func (s *Service) enrollSite(ctx context.Context, tx pgx.Tx, ip netip.Addr, hash, key []byte, f facts) (*agentproto.EnrollResponse, uuid.UUID, error) {
 	var (
 		id                     uuid.UUID
 		tokenID, orgID, siteID uuid.UUID
@@ -125,33 +132,33 @@ func (s *Service) enrollSite(ctx context.Context, tx pgx.Tx, ip netip.Addr, hash
 		FROM enrollment_tokens WHERE token_hash = $1 FOR UPDATE`, hash).
 		Scan(&tokenID, &orgID, &siteID, &groupID, &tokenName, &expires, &maxUses, &uses, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, errNoSiteToken
+		return nil, uuid.Nil, errNoSiteToken
 	}
 	if err != nil {
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 	if !s.enroll.Allow(auth.LimitKey(ip)) {
-		return nil, ErrRateLimited
+		return nil, uuid.Nil, ErrRateLimited
 	}
 	if st := tokenStatus(revoked, expires, maxUses, uses, s.now()); st != TokenActive {
 		s.log.Info("agent enrollment refused", "token_id", tokenID, "token_status", st, "ip", ip.String(), "hostname", f.hostname)
-		return nil, ErrTokenInvalid
+		return nil, uuid.Nil, ErrTokenInvalid
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO devices (organization_id, site_id, device_group_id, name, hostname, os_description, platform,
 			agent_public_key, agent_version, agent_arch, agent_last_seen_at, enrolled_at, enrollment_token_id)
 		VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, now(), now(), $10) RETURNING id`,
 		orgID, siteID, groupID, f.hostname, f.os, f.platform, key, f.version, f.arch, tokenID).Scan(&id)
 	if database.IsUniqueViolation(err) {
-		return nil, ErrKeyInUse
+		return nil, uuid.Nil, ErrKeyInUse
 	}
 	if err != nil {
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE enrollment_tokens SET uses = uses + 1, last_used_at = now() WHERE id = $1`, tokenID); err != nil {
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 	s.log.Info("agent enrolled", "device_id", id, "hostname", f.hostname, "site_id", siteID, "token_id", tokenID)
-	return &agentproto.EnrollResponse{DeviceID: id.String()}, s.audit.Write(ctx, tx, audit.Event{
+	err = s.audit.Write(ctx, tx, audit.Event{
 		Actor:  audit.Actor{Type: audit.ActorAgent, ID: id, Label: f.hostname, SourceIP: ip},
 		Action: "device.enroll", Outcome: audit.Success,
 		OrganizationID: orgID, SiteID: siteID, DeviceID: id, TargetType: "device", TargetID: id.String(),
@@ -160,6 +167,7 @@ func (s *Service) enrollSite(ctx context.Context, tx pgx.Tx, ip netip.Addr, hash
 			"token": tokenName, "tokenId": tokenID.String(),
 		},
 	})
+	return &agentproto.EnrollResponse{DeviceID: id.String()}, orgID, err
 }
 
 // enrolled is the answer to an enrolled device: its identity and whether

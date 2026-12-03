@@ -179,9 +179,16 @@ type Device struct {
 	// the EasyRMM agent, and its EasyPatch agent is linked to it: the EasyPatch
 	// agent can repair the EasyRMM agent (ADR-0069).
 	CanRepairEasyRMM bool `json:"canRepairEasyRmm"`
+	// CanInstallPatching: the caller holds patch.manage here, the device has
+	// the EasyRMM agent, and its EasyPatch agent is missing or not linked:
+	// Repair installs it (ADR-0096).
+	CanInstallPatching bool `json:"canInstallPatching"`
 	// patched: the device's organization is patched and its EasyPatch agent
 	// is linked.
 	patched bool
+	// PatchingAgent is the both-agents check: whether the device has its
+	// EasyPatch agent, linked to it (ADR-0096).
+	PatchingAgent PatchingAgent `json:"patchingAgent"`
 	// CanManageSoftware: the caller holds software.manage here and the
 	// device has the EasyRMM agent on Windows or Linux (ADR-0028).
 	CanManageSoftware bool `json:"canManageSoftware"`
@@ -309,6 +316,9 @@ type Query struct {
 	// Posture is "" or one of posture.Filter*: the devices whose security
 	// posture meets its policy, does not, or cannot be told (ADR-0082).
 	Posture string
+	// PatchingAgent is "" or PatchingMissing: the devices that should have a
+	// linked EasyPatch agent and do not (ADR-0096).
+	PatchingAgent string
 	// Settings is "" or SettingsNotApplied: the devices whose agent has not
 	// applied the settings issued for it (ADR-0058).
 	Settings string
@@ -343,7 +353,7 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
 	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
-	coalesce(d.agent_last_origin, '')`
+	coalesce(d.agent_last_origin, ''), pa.state, pa.reason`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -382,7 +392,8 @@ const from = ` FROM devices d
 				WHEN count(*) > 0 THEN 'unknown'
 			END AS label
 		FROM (SELECT i.state, count(*) AS n FROM device_hardware_items i WHERE i.device_id = d.id GROUP BY 1) x
-	) hh ON true`
+	) hh ON true
+	` + PatchingAgentJoin
 
 func scan(row pgx.Row) (*Device, error) {
 	var (
@@ -408,7 +419,7 @@ func scan(row pgx.Row) (*Device, error) {
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates, &hwLabel, &hwStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason)
 	if err != nil {
 		return nil, err
 	}
@@ -472,6 +483,7 @@ func (s *Service) decorate(c access.Caller, d *Device) {
 	d.CanReconnectRemote = s.remote && d.Agent != nil && c.Can(rbac.PermDeviceEdit, r)
 	d.CanRepairPatching = d.patched && d.Agent != nil && c.Can(rbac.PermDeviceEdit, r)
 	d.CanRepairEasyRMM = d.patched && d.Agent != nil && c.Can(rbac.PermPatchManage, r)
+	d.CanInstallPatching = d.PatchingAgent.Missing() && d.Agent != nil && c.Can(rbac.PermPatchManage, r)
 	d.CanManageSoftware = d.Agent != nil && (d.Platform == "windows" || d.Platform == "linux") && c.Can(rbac.PermSoftwareManage, r)
 	d.CanCheckHardening = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermScriptRun, r)
 	d.CanHarden = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermDeviceHarden, r)
@@ -528,6 +540,9 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	if !posture.ValidFilter(q.Posture) {
 		return nil, apperr.Invalid("posture", "Use meets, does_not_meet or cannot_tell.")
 	}
+	if q.PatchingAgent != "" && q.PatchingAgent != PatchingMissing {
+		return nil, apperr.Invalid("patchingAgent", "Use missing.")
+	}
 	if q.Settings != "" && q.Settings != SettingsNotApplied {
 		return nil, apperr.Invalid("settings", "Use not_applied.")
 	}
@@ -562,21 +577,23 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 				ELSE true END
 			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.device_id = d.id AND cr.state = ANY ($12::text[])))
 			  AND ($13 = '' OR EXISTS (SELECT 1 FROM agent_device_state ads WHERE ads.device_id = d.id AND ads.not_applied_heartbeats >= $14))
+			  AND ($15 = '' OR pa.state = ANY ($16::text[]))
 			  AND CASE $8
 				WHEN '' THEN true
 				WHEN 'not_reported' THEN ds.label IS NULL
 				WHEN 'unavailable' THEN coalesce(ds.states ? $8, false)
 				WHEN 'unsupported' THEN coalesce(ds.states ? $8, false)
 				ELSE ds.label IS NOT DISTINCT FROM $8 END
-			  AND CASE $15
+			  AND CASE $17
 				WHEN '' THEN true
 				WHEN 'not_reported' THEN hh.label IS NULL
-				WHEN 'unavailable' THEN coalesce(hh.states ? $15, false)
-				WHEN 'unsupported' THEN coalesce(hh.states ? $15, false)
-				ELSE hh.label IS NOT DISTINCT FROM $15 END
+				WHEN 'unavailable' THEN coalesce(hh.states ? $17, false)
+				WHEN 'unsupported' THEN coalesce(hh.states ? $17, false)
+				ELSE hh.label IS NOT DISTINCT FROM $17 END
 			ORDER BY lower(d.name), d.id LIMIT $5`,
 			nullUUID(q.OrganizationID), nullUUID(q.SiteID), strings.TrimSpace(q.Search), q.Status, limit, q.Hardening, attentionStates,
-			q.DiskHealth, nullUUID(q.GroupID), q.Ungrouped, q.Compliance, complianceFailingStates, q.Settings, agentsettings.NotAppliedAfter, q.HardwareHealth)
+			q.DiskHealth, nullUUID(q.GroupID), q.Ungrouped, q.Compliance, complianceFailingStates, q.Settings, agentsettings.NotAppliedAfter,
+			q.PatchingAgent, patchingMissingStates, q.HardwareHealth)
 		if err != nil {
 			return err
 		}

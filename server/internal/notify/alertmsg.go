@@ -189,16 +189,27 @@ func (d *Digest) subjectLine() string {
 	return "EasyRMM alerts: " + strings.Join(parts, ", ")
 }
 
-// letter renders a digest as an email, with a link to the console when its
-// address is known. Values are cleaned when the item is made and defanged
-// here.
-func (d *Digest) letter(consoleURL string) mailer.Letter {
-	var before []string
+// docSection is a titled list of sentences, the shape every format of a
+// digest is made from.
+type docSection struct {
+	Title string
+	Lines []string
+}
+
+// sections lists a digest's sentences, in the order they are shown. Values
+// are cleaned when the item is made and defanged here.
+func (d *Digest) sections() []docSection {
+	var out []docSection
+	add := func(title string, lines []string) {
+		if len(lines) > 0 {
+			out = append(out, docSection{Title: title, Lines: lines})
+		}
+	}
 	var lines []string
 	for _, o := range d.Down {
 		lines = append(lines, fmt.Sprintf("%s: all %d devices offline since %s.", Defang(o.Site), o.Devices, stamp(o.StartedAt)))
 	}
-	before = append(before, section("Sites offline", lines, EmailAlerts)...)
+	add("Sites offline", lines)
 	lines = nil
 	for _, o := range d.Up {
 		at := o.StartedAt
@@ -207,12 +218,12 @@ func (d *Digest) letter(consoleURL string) mailer.Letter {
 		}
 		lines = append(lines, fmt.Sprintf("%s is back online: %d of %d devices, at %s.", Defang(o.Site), o.Back, o.Devices, stamp(at)))
 	}
-	before = append(before, section("Sites back online", lines, EmailAlerts)...)
+	add("Sites back online", lines)
 	lines = nil
 	for _, a := range d.New {
 		lines = append(lines, alertLine(a, "opened", a.OpenedAt))
 	}
-	before = append(before, section("New alerts", lines, EmailAlerts)...)
+	add("New alerts", lines)
 	lines = nil
 	for _, a := range d.Resolved {
 		at := a.OpenedAt
@@ -221,17 +232,27 @@ func (d *Digest) letter(consoleURL string) mailer.Letter {
 		}
 		lines = append(lines, alertLine(a, "resolved", at))
 	}
-	before = append(before, section("Resolved alerts", lines, EmailAlerts)...)
+	add("Resolved alerts", lines)
 	lines = nil
 	for _, a := range d.Open {
 		lines = append(lines, alertLine(a, "open since", a.OpenedAt))
 	}
-	before = append(before, section("Still open", lines, EmailAlerts)...)
+	add("Still open", lines)
 	lines = nil
 	for _, n := range d.Notices {
 		lines = append(lines, Defang(n.Title)+".")
 	}
-	before = append(before, section("Notices", lines, EmailAlerts)...)
+	add("Notices", lines)
+	return out
+}
+
+// letter renders a digest as an email, with a link to the console when its
+// address is known.
+func (d *Digest) letter(consoleURL string) mailer.Letter {
+	var before []string
+	for _, sec := range d.sections() {
+		before = append(before, section(sec.Title, sec.Lines, EmailAlerts)...)
+	}
 	l := mailer.Letter{Subject: d.subjectLine(), Before: before}
 	if consoleURL != "" {
 		l.Link = &mailer.Link{Label: "Open the alerts", URL: strings.TrimRight(consoleURL, "/") + "/alerts"}

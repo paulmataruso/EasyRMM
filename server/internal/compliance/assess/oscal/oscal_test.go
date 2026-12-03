@@ -18,8 +18,9 @@ import (
 
 // NIST's published schemas, vendored unchanged and pinned (testdata/README.md).
 var pinned = map[string]string{
-	"testdata/oscal_ssp_schema.json":  "08d3faeb12f0fab7705dec15fb648c72400c7ab6ac0056222d49d21507e02a69",
-	"testdata/oscal_poam_schema.json": "906725163d767036c6189aec51252109b203214e121fc1acaff494b4d2dfbc04",
+	"testdata/oscal_ssp_schema.json":     "99b1bee2df5604a7d4f1faeab43148e0bd4c4a1f513cd0d2d0c7896aa216a1e7",
+	"testdata/oscal_poam_schema.json":    "f4fd94487408a9589954b5b92d88965c984d4f79b85365cc574b860898759437",
+	"testdata/oscal_catalog_schema.json": "ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2",
 }
 
 func validate(t *testing.T, schemaFile string, doc []byte) {
@@ -56,14 +57,17 @@ func validate(t *testing.T, schemaFile string, doc []byte) {
 	}
 }
 
-// anchors turns the schema's draft-07 plain-name identifiers ("$id": "#name") into 2019-09 anchors,
-// which the validator understands. It changes nothing else, and the vendored file stays as NIST wrote it.
+// anchors drops the schema's draft-07 fragment identifiers ("$id": "#/definitions/name"; they repeat the
+// JSON pointer every "$ref" already uses) and turns a plain-name one ("$id": "#name") into a 2019-09
+// anchor, which the validator understands. It changes nothing else, and the vendored file stays as NIST wrote it.
 func anchors(v any) {
 	switch x := v.(type) {
 	case map[string]any:
 		if id, ok := x["$id"].(string); ok && strings.HasPrefix(id, "#") {
 			delete(x, "$id")
-			x["$anchor"] = strings.TrimPrefix(id, "#")
+			if !strings.HasPrefix(id, "#/") {
+				x["$anchor"] = strings.TrimPrefix(id, "#")
+			}
 		}
 		for _, c := range x {
 			anchors(c)
@@ -104,7 +108,7 @@ func TestSSPValidatesAgainstNIST(t *testing.T) {
 	validate(t, "testdata/oscal_ssp_schema.json", b)
 	var m map[string]map[string]any
 	_ = json.Unmarshal(b, &m)
-	if m["system-security-plan"]["metadata"].(map[string]any)["oscal-version"] != "1.1.2" {
+	if m["system-security-plan"]["metadata"].(map[string]any)["oscal-version"] != "1.2.3" {
 		t.Error("the version is not the pinned one")
 	}
 	if strings.Contains(strings.ToLower(string(b)), "compliant") || strings.Contains(strings.ToLower(string(b)), "certified") {

@@ -20,7 +20,11 @@ const Version = 1
 
 // Versions of the builtin's input and result.
 const (
-	InputVersion  = 1
+	InputVersion = 1
+	// ManageVersion is the input version that adds the operations that change
+	// a channel (slices 4 and 6): configure, undo and clear. The server writes
+	// it only for those, and sends them only to an agent that lists it.
+	ManageVersion = 2
 	ResultVersion = 1
 )
 
@@ -31,7 +35,15 @@ const (
 	OpQuery    = "query"
 	OpEvent    = "event"
 	OpProvider = "provider"
+	// The operations of input version 2 (ADR-0068, Channel settings and
+	// Clearing a log).
+	OpConfigure = "configure"
+	OpUndo      = "undo"
+	OpClear     = "clear"
 )
+
+// IsManage reports whether an operation changes a channel.
+func IsManage(op string) bool { return op == OpConfigure || op == OpUndo || op == OpClear }
 
 // Limits (ADR-0068, Bounds and Filters).
 const (
@@ -52,6 +64,23 @@ const (
 	MaxValues          = 256
 	MaxChannelList     = 5000
 	MaxEventID         = 65535
+	// MinLogSize and MaxLogSize bound a channel's maximum size (1 MiB to
+	// 4 GiB); Windows rounds a size to 64 KiB.
+	MinLogSize  = 1 << 20
+	MaxLogSize  = 4 << 30
+	LogSizeStep = 64 << 10
+	// ManageSeconds is how long a settings change takes at most; ClearSeconds
+	// how long a clear (backup included) does.
+	ManageSeconds = 45
+	ClearSeconds  = 540
+	// BackupKeepDays is how long a clear's backup stays on the computer.
+	BackupKeepDays = 30
+	// BackupFolder is where a clear's backups go, under the event log folder
+	// (%windir%\System32\winevt\Logs).
+	BackupFolder = "EasyRMM-backups"
+	// FreeSpaceMargin is what a clear or a larger size must leave free beyond
+	// the log's own size (ADR-0068, Clearing a log).
+	FreeSpaceMargin = 1 << 30
 )
 
 // Cuts applied to a line over its budget (ADR-0068, Bounds): the message and

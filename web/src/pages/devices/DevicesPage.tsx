@@ -16,6 +16,7 @@ import { DiskHealthCell } from "./DeviceDisks";
 import { deviceDiskHealth, DISK_FILTERS } from "./diskHealthText";
 import { HardwareHealthCell } from "./DeviceHardwareHealth";
 import { HardeningCell } from "./hardeningParts";
+import { PatchingAgentCell, PatchingAgentSelect, patchingMissing } from "./patchingAgent";
 import { PostureCell } from "./PosturePanel";
 import { POSTURE_FILTERS } from "./postureText";
 import { FILTERS } from "./hardeningText";
@@ -44,8 +45,9 @@ export function DevicesPage() {
   const compliance = url.get("compliance");
   const posture = url.get("posture");
   const settings = url.get("settings");
+  const patchingAgent = url.get("patchingAgent");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings || patchingAgent);
 
   const params = {
     q: search || undefined,
@@ -59,6 +61,7 @@ export function DevicesPage() {
     compliance: compliance || undefined,
     posture: posture || undefined,
     settings: settings || undefined,
+    patchingAgent: patchingAgent || undefined,
   };
   const list = useList<Device>("/devices", params, { refetchInterval: 30_000, keepPrevious: true });
   // The server lists by name; sorting by disk health keeps that order among devices with the same label.
@@ -102,6 +105,8 @@ export function DevicesPage() {
   // Disk health comes from the EasyRMM agent (ADR-0065): its column shows when the list has a device with one, or when
   // it filters or sorts by it.
   // Security posture (ADR-0082) shows when the list has a device it covers, or when it filters by it.
+  // The both-agents column shows when a device lacks its patching agent, or when the list filters by it.
+  const showPatchingAgent = Boolean(patchingAgent) || list.items.some((d) => patchingMissing(d.patchingAgent));
   const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
   const showHardwareHealth = Boolean(hardwareHealth) || list.items.some((d) => d.hardwareHealth !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
@@ -123,6 +128,7 @@ export function DevicesPage() {
         <StatusSelect value={status} onChange={(v) => url.set({ status: v })} />
         <HardeningSelect value={hardening} onChange={(v) => url.set({ hardening: v })} />
         <SettingsSelect value={settings} onChange={(v) => url.set({ settings: v })} />
+        <PatchingAgentSelect value={patchingAgent} onChange={(v) => url.set({ patchingAgent: v })} />
         <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
         <HardwareHealthSelect value={hardwareHealth} onChange={(v) => url.set({ hardwareHealth: v })} />
@@ -191,6 +197,7 @@ export function DevicesPage() {
                       </th>
                     )}
                     {showHardwareHealth && <th className="hidden lg:table-cell">Hardware</th>}
+                    {showPatchingAgent && <th className="hidden lg:table-cell">Patching agent</th>}
                     {showPosture && <th className="hidden lg:table-cell">Security</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
                     {canMove && (
@@ -255,6 +262,11 @@ export function DevicesPage() {
                       {showHardwareHealth && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <HardwareHealthCell device={d} />
+                        </td>
+                      )}
+                      {showPatchingAgent && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <PatchingAgentCell device={d} />
                         </td>
                       )}
                       {showPosture && (

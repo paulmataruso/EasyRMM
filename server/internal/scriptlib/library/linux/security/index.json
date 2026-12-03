@@ -1,0 +1,36 @@
+[
+  {
+    "key": "linux.security.firewall-status",
+    "file": "firewall-status.sh",
+    "name": "Firewall status",
+    "category": "Security",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows which firewall is in use (firewalld, ufw, or nftables or iptables rules without a front end), whether it is on, what it does with connections no rule names, and what it lets in. On a computer without an active firewall it says so.",
+    "notes": "The script only reports: it never changes a rule or the firewall's state. Rules that Docker and other programs add for forwarded traffic are not part of the listing, which is about connections to the computer itself."
+  },
+  {
+    "key": "linux.security.ssh-settings-check",
+    "file": "ssh-settings-check.sh",
+    "name": "SSH server settings check",
+    "category": "Security",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "check",
+    "summary": "Shows the SSH server's settings as the server itself reports them: root sign-in, password and key sign-in, empty passwords, ports, who is allowed and how many tries a connection gets. It checks the two settings that most often let an attacker in.",
+    "failsWhen": "root may sign in with a password, empty passwords are allowed, or the server cannot read its own configuration",
+    "notes": "The settings for root are those that hold for root signing in from an outside address, so that Match blocks are taken into account. On a computer without an SSH server, or with one that is neither running nor set to start, the run does not fail."
+  },
+  {
+    "key": "linux.security.mandatory-access-control",
+    "file": "mandatory-access-control.sh",
+    "name": "SELinux and AppArmor status",
+    "category": "Security",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows whether SELinux or AppArmor confines programs on this computer. For SELinux: the mode now, the mode asked for at the next start and the policy. For AppArmor: how many profiles are enforced and how many are only watched, with the names of the latter.",
+    "notes": "The script only reports; it never changes a mode. A computer with neither is said so and the run does not fail."
+  }
+]

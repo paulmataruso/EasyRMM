@@ -77,9 +77,9 @@ func TestRestrictedFixtureFailsCommercial(t *testing.T) {
 	if code, out, _ := lint(t, "-dir", dir, "-update"); code != 0 {
 		t.Fatalf("update after removal: %d %s", code, out)
 	}
-	// What remains fails a commercial build only for the two packs that wait for review.
+	// What remains fails a commercial build only for the three packs that wait for review.
 	_, _, errs = lint(t, "-dir", dir, "-edition", "commercial")
-	if strings.Contains(errs, "fixture-restricted") || strings.Count(errs, "review is still needed") != 2 {
+	if strings.Contains(errs, "fixture-restricted") || strings.Count(errs, "review is still needed") != 3 {
 		t.Errorf("%s", errs)
 	}
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ScanSearch, ShieldCheck } from "lucide-react";
+import { ScanSearch, ShieldCheck, Undo2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { keyFor, useApi, useList } from "../../api/hooks";
 import type { Device, DeviceHardening, HardeningModule, HardeningPorts, HardeningState, JobRun } from "../../api/types";
@@ -9,6 +9,7 @@ import { Badge, Button, Card, cx, EmptyState, ErrorState, KeyValueList, Spinner 
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { RunStatusBadge } from "../scripts/parts";
 import { isOpen } from "../scripts/scriptText";
+import { HardeningChangeDialog, type LinuxChange } from "./HardeningChangeDialog";
 import { HardeningCheckDialog } from "./HardeningCheckDialog";
 import { HardeningStateBadge } from "./hardeningParts";
 import { containerName, distributionName, MODULES, moduleInfo, summarize, SUPPORT } from "./hardeningText";
@@ -21,8 +22,12 @@ const SHOWN_RUNS = 6;
  * read it, and the device's hardening runs. Viewing needs device.view; checking needs script.run (canCheckHardening).
  */
 export function HardeningPanel({ device }: { device: Device }) {
-  const { can } = useAuth();
+  const { can, canAt } = useAuth();
   const [checking, setChecking] = useState(false);
+  const [change, setChange] = useState<LinuxChange | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  // Applying and undoing need device.harden, and a device whose release EasyRMM has tested.
+  const canChange = device.agent !== null && canAt("device.harden", { organizationId: device.organizationId, siteId: device.siteId });
   const viewJobs = can("job.view");
   const runs = useList<JobRun>(viewJobs ? "/job-runs" : null, { deviceId: device.id, kind: "hardening" }, {
     refetchInterval: (data) => (data?.items.some((r) => isOpen(r.status)) ? 4_000 : 30_000),
@@ -41,6 +46,18 @@ export function HardeningPanel({ device }: { device: Device }) {
         Run check…
       </Button>
     );
+  const changeable = canChange && d.platform?.support === "full";
+  const selected = MODULES.filter((m) => chosen.has(m.id)).map((m) => m.id);
+  const changeButtons = changeable && selected.length > 0 && (
+    <>
+      <Button variant="danger" icon={<ShieldCheck className="size-4" aria-hidden />} onClick={() => setChange({ mode: "apply", modules: selected })}>
+        Apply…
+      </Button>
+      <Button icon={<Undo2 className="size-4" aria-hidden />} onClick={() => setChange({ mode: "undo", modules: selected })}>
+        Undo…
+      </Button>
+    </>
+  );
   const showRuns = viewJobs && (runs.isError || runs.items.length > 0);
   const side = d.platform !== null || showRuns;
 
@@ -51,9 +68,19 @@ export function HardeningPanel({ device }: { device: Device }) {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Overview modules={d.modules} checkedAt={d.checkedAt} />
-              {checkButton("secondary")}
+              <div className="flex flex-wrap items-center gap-2">
+                {changeButtons}
+                {checkButton("secondary")}
+              </div>
             </div>
-            <Modules hardening={d} checkedAt={d.checkedAt} viewJobs={viewJobs} />
+            {changeable && (
+              <p className="text-xs text-muted">
+                {selected.length > 0
+                  ? `${selected.length} module${selected.length === 1 ? "" : "s"} chosen.`
+                  : "Tick modules to apply or undo them."}
+              </p>
+            )}
+            <Modules hardening={d} checkedAt={d.checkedAt} viewJobs={viewJobs} canChange={changeable} chosen={chosen} onChosen={setChosen} />
           </>
         ) : (
           <Card>
@@ -73,6 +100,7 @@ export function HardeningPanel({ device }: { device: Device }) {
           {showRuns && <Checks runs={runs} deviceId={device.id} />}
         </div>
       )}
+      {canChange && <HardeningChangeDialog change={change} device={device} onClose={() => setChange(null)} />}
       {device.canCheckHardening && <HardeningCheckDialog open={checking} onClose={() => setChecking(false)} device={device} />}
     </div>
   );
@@ -109,14 +137,34 @@ function Overview({ modules, checkedAt }: { modules: HardeningModule[]; checkedA
   );
 }
 
-function Modules({ hardening: d, checkedAt, viewJobs }: { hardening: DeviceHardening; checkedAt: string; viewJobs: boolean }) {
+function Modules({ hardening: d, checkedAt, viewJobs, canChange, chosen, onChosen }: {
+  hardening: DeviceHardening;
+  checkedAt: string;
+  viewJobs: boolean;
+  canChange: boolean;
+  chosen: Set<string>;
+  onChosen: (next: Set<string>) => void;
+}) {
   const checked = new Set(d.modules.map((m) => m.module));
   const unchecked = MODULES.filter((m) => !checked.has(m.id));
   return (
     <Card title="Modules" padded={false}>
       <ul className="divide-y divide-line">
         {d.modules.map((m) => (
-          <ModuleItem key={m.module} module={m} earlier={Date.parse(m.checkedAt) < Date.parse(checkedAt)} viewJobs={viewJobs} />
+          <ModuleItem
+            key={m.module}
+            module={m}
+            earlier={Date.parse(m.checkedAt) < Date.parse(checkedAt)}
+            viewJobs={viewJobs}
+            canChange={canChange}
+            chosen={chosen.has(m.module)}
+            onChoose={(on) => {
+              const next = new Set(chosen);
+              if (on) next.add(m.module);
+              else next.delete(m.module);
+              onChosen(next);
+            }}
+          />
         ))}
       </ul>
       {unchecked.length > 0 && (
@@ -126,14 +174,28 @@ function Modules({ hardening: d, checkedAt, viewJobs }: { hardening: DeviceHarde
   );
 }
 
-function ModuleItem({ module: m, earlier, viewJobs }: { module: HardeningModule; earlier: boolean; viewJobs: boolean }) {
+function ModuleItem({ module: m, earlier, viewJobs, canChange, chosen, onChoose }: {
+  module: HardeningModule;
+  earlier: boolean;
+  viewJobs: boolean;
+  canChange: boolean;
+  chosen: boolean;
+  onChoose: (on: boolean) => void;
+}) {
   const info = moduleInfo(m.module);
   const missing = m.missing ?? [];
   const changes = m.changes ?? [];
+  // A report-only module has nothing to apply; a module EasyRMM has not tested on this release is not changed.
+  const choosable = canChange && !info.reportOnly && m.state !== "not_supported";
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <h3 className="text-sm font-medium">{info.name}</h3>
+        <div className="flex min-w-0 items-start gap-2">
+          {choosable && (
+            <input type="checkbox" aria-label={`Choose ${info.name}`} className="mt-1 size-4 accent-accent" checked={chosen} onChange={(e) => onChoose(e.target.checked)} />
+          )}
+          <h3 className="text-sm font-medium">{info.name}</h3>
+        </div>
         <HardeningStateBadge state={m.state} />
       </div>
       {m.reason && <p className="mt-1 text-sm break-words text-muted">{m.reason}</p>}
