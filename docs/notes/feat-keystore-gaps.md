@@ -32,8 +32,7 @@ Nothing new is cryptographic. No primitive, format, salt, AAD or KDF parameter c
    `BlobGen` over when it restores over a set-up keystore (two lines).
 4. `server/internal/keystored/state.go`: `stateFile.BlobGen` (`json:"blobGen,omitempty"`). The state file format number
    is still 1. An older build would ignore the field and look for generation 0 files: **downgrading after a change of
-   protection needs a restore from the recovery file.** Not handled; noted in the ADR is not needed since ops docs say
-   the recovery file still restores it.
+   protection needs a restore from the recovery file.** Not handled in code; the recovery file still restores it.
 5. `server/internal/keystored/server.go`: the new op is on the console list (refused when console setup is off, never
    on the admin socket) and `req.Current` is zeroed with the other secrets. `keystore/setup.go` clears
    `req.Current`, `req.Passphrase` after the call.
