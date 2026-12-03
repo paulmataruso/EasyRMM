@@ -252,11 +252,11 @@ func clip(s string, n int) string {
 }
 
 // evaluateDisks opens, updates and resolves disk health alerts at now,
-// returning how many it opened and resolved.
-func evaluateDisks(ctx context.Context, tx pgx.Tx, now time.Time) (opened, resolved int, err error) {
+// returning the alerts it opened and how many it resolved.
+func evaluateDisks(ctx context.Context, tx pgx.Tx, now time.Time) (opened []OpenedAlert, resolved int, err error) {
 	list, err := loadDiskFacts(ctx, tx, now)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	type row struct {
 		ids, devices           []uuid.UUID
@@ -286,26 +286,26 @@ func evaluateDisks(ctx context.Context, tx pgx.Tx, now time.Time) (opened, resol
 		}
 	}
 	if len(opens.ids) > 0 {
-		tag, err := tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, check_name, threshold, minutes, severity,
+		opened, err = insertOpened(ctx, tx, `INSERT INTO alerts (policy_id, device_id, name, kind, check_name, threshold, minutes, severity,
 				subject, subject_label, detail, value, last_value, opened_at)
 			SELECT p.id, x.device_id, p.name, p.kind, p.check_name, p.threshold, p.minutes, p.severity,
 				x.subject, x.label, x.detail, x.value, x.value, $7
 			FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::float8[])
 				AS x(policy_id, device_id, subject, label, detail, value)
 			JOIN alert_policies p ON p.id = x.policy_id
-			ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING`,
+			ON CONFLICT (policy_id, device_id, subject) WHERE status <> 'resolved' DO NOTHING
+			RETURNING id, device_id, (SELECT organization_id FROM devices WHERE id = device_id), kind, severity, name`,
 			opens.ids, opens.devices, opens.subjects, opens.labels, opens.text, opens.values, now)
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
-		opened = int(tag.RowsAffected())
 	}
 	if len(updates.ids) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE alerts a SET last_value = x.value, detail = x.detail
 			FROM unnest($1::uuid[], $2::float8[], $3::text[]) AS x(id, value, detail)
 			WHERE a.id = x.id AND a.status <> 'resolved' AND (a.last_value <> x.value OR a.detail <> x.detail)`,
 			updates.ids, updates.values, updates.text); err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 	}
 	if len(resolves.ids) > 0 {
@@ -315,7 +315,7 @@ func evaluateDisks(ctx context.Context, tx pgx.Tx, now time.Time) (opened, resol
 			WHERE a.id = x.id AND a.status <> 'resolved'`,
 			resolves.ids, resolves.values, resolves.text, now)
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 		resolved = int(tag.RowsAffected())
 	}
