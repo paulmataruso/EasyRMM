@@ -86,6 +86,23 @@ describe("Quick Assist", () => {
     expect(await screen.findByText(/Ended by the technician\. Cleaned up, verified\./)).toBeInTheDocument();
   });
 
+  it("shows the start's step times and the cleanup state in a session's details", async () => {
+    const user = userEvent.setup();
+    const ended = {
+      ...request, state: "ended" as const, endReason: "user", cleanup: "none" as const, endedAt: "2026-11-26T10:05:00Z", acceptedAt: "2026-11-26T10:00:10Z",
+      steps: { enrolled: "2026-11-26T10:00:00Z", accepted: "2026-11-26T10:00:10Z", runnerTold: "2026-11-26T10:00:11.5Z", nodeOnline: "2026-11-26T10:00:15Z" },
+    };
+    installFakeApi(routes([ended]));
+    renderApp("/quickassist?view=ended");
+    expect(await screen.findByText(/Ended by the user\. Cleaning up on the computer\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Technician accepted").closest("tr")).toHaveTextContent("10.0 s");
+    expect(within(dialog).getByText("Computer online for remote control").closest("tr")).toHaveTextContent("5.0 s");
+    expect(within(dialog).getByText("Remote-control program started").closest("tr")).toHaveTextContent("—");
+    expect(within(dialog).getByText(/The server cannot see it/)).toBeInTheDocument();
+  });
+
   it("offers Extend only near the end of a session, once", async () => {
     const user = userEvent.setup();
     const soon = new Date(Date.now() + 10 * 60 * 1000).toISOString();

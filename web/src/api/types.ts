@@ -4126,6 +4126,8 @@ export interface QuickAssistSession {
   /** The session was extended once; it cannot be again. */
   extended: boolean;
   lastActivityAt: string;
+  /** Times of the steps of the session's start (enrolled, accepted, runnerTold, downloadDone, ...). A missing step has not happened. */
+  steps?: Record<string, string>;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */
