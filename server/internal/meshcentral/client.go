@@ -124,6 +124,17 @@ func NewClient(o ClientOptions) (*Client, error) {
 	}, nil
 }
 
+// SetLoginKey makes the next connection sign with a replaced key. An open
+// session stays: MeshCentral ends it when it restarts with the new key.
+func (c *Client) SetLoginKey(key []byte) {
+	if len(key) != KeySize {
+		return
+	}
+	c.mu.Lock()
+	c.key = append([]byte(nil), key...)
+	c.mu.Unlock()
+}
+
 // Connected reports whether a control session is open.
 func (c *Client) Connected() bool {
 	c.mu.Lock()
@@ -170,7 +181,10 @@ func (c *Client) Run(ctx context.Context) {
 
 // session runs one connection until it fails.
 func (c *Client) session(ctx context.Context) error {
-	auth, err := controlAuth(c.key, c.user, c.now())
+	c.mu.Lock()
+	key := c.key
+	c.mu.Unlock()
+	auth, err := controlAuth(key, c.user, c.now())
 	if err != nil {
 		return err
 	}

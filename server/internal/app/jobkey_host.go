@@ -25,7 +25,7 @@ import (
 const JobKeyUsage = `usage: easyrmm-server job-key status
        easyrmm-server job-key rotate --reason planned|moving|compromised
        easyrmm-server job-key finish --backup-taken [--now]
-       easyrmm-server job-key forget <generation>
+       easyrmm-server job-key forget [--strand-devices] <generation>
        easyrmm-server job-key replace-lost
        easyrmm-server job-key recover <generation>`
 
@@ -48,6 +48,7 @@ func JobKey(ctx context.Context, cfg *config.Config, log *slog.Logger, args []st
 		reason      = fs.String("reason", "", "")
 		backupTaken = fs.Bool("backup-taken", false, "")
 		now         = fs.Bool("now", false, "")
+		strand      = fs.Bool("strand-devices", false, "")
 	)
 	if err := fs.Parse(rest); err != nil {
 		return ErrJobKeyUsage
@@ -136,7 +137,7 @@ func JobKey(ctx context.Context, cfg *config.Config, log *slog.Logger, args []st
 		_, err = fmt.Fprintf(out, "Cut over to generation %d. Devices moved: %d; not yet: %d (they follow when they come back).\n", f.Key.Generation, f.Moved, f.NotMoved)
 		return err
 	case "forget":
-		n, err := ring.Forget(ctx, gen, by)
+		n, err := ring.Forget(ctx, gen, by, *strand)
 		if err != nil {
 			return hostErr(err)
 		}

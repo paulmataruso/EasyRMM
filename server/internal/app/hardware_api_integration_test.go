@@ -226,6 +226,9 @@ func TestHardwareAPI(t *testing.T) {
 	wantStatus(t, admin.do("GET", device+"/disks/"+"00000000000000000000000000000000", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, admin.do("GET", "/api/v1/devices/00000000-0000-4000-8000-000000000000/disks", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, admin.do("GET", "/api/v1/devices/nope/disks", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, admin.do("GET", "/api/v1/devices/nope/disks/"+disks.Items[0].Key, nil), http.StatusNotFound, "not_found")
+	wantStatus(t, admin.do("GET", "/api/v1/devices/nope/hardware-health", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("GET", device+"/hardware-health", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, h.client().do("GET", device+"/disks", nil), http.StatusUnauthorized, "")
 
 	// Reports the agent API refuses.

@@ -95,6 +95,11 @@ type fakeDocker struct {
 	// the backup's back; a version above v1.0.0 that starts writes its own.
 	psql []string
 	vars []map[string]string
+	// guards is what the rollback guards' query answers ("job key|move|
+	// authority"); "1|0|0", a database in which nothing happened, when empty.
+	// guardsErr makes the query fail.
+	guards    string
+	guardsErr error
 	// mounts are volumes added to services' (service -> Compose's JSON).
 	mounts map[string][]map[string]any
 }
@@ -314,6 +319,16 @@ func (f *fakeDocker) exec(_ string, stdin []byte, args []string) ([]byte, error)
 		}
 		f.vars = append(f.vars, vars)
 		switch {
+		case strings.Contains(sql, "to_regclass"):
+			return []byte("1,1\n"), nil
+		case strings.Contains(sql, "tls.internal_ca.generation"):
+			if f.guardsErr != nil {
+				return nil, f.guardsErr
+			}
+			if f.guards == "" {
+				return []byte("1|0|0\n"), nil
+			}
+			return []byte(f.guards + "\n"), nil
 		case strings.Contains(sql, "encode(entry_hash"):
 			head, err := os.ReadFile(headFile(f.dataRoot))
 			if err != nil {

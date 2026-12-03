@@ -650,7 +650,7 @@ func (e *env) run(ctx context.Context) error {
 		JobKeys:      ks,
 		Instructions: il,
 		Record:       il.Record,
-		Authorities:  caFingerprints(cfg.CAFile),
+		Authorities:  func() []string { return caFingerprints(cfg.CAFile) },
 	}
 	// Signed settings (ADR-0058): what was applied is applied again before the
 	// first heartbeat, only if it was saved for this device.
@@ -749,6 +749,17 @@ func (e *env) run(ctx context.Context) error {
 	ep := &easypatch.Installer{DeviceID: cfg.DeviceID, Keys: ks.Keys, Record: il.Record, Dir: e.store.Dir(), Log: e.log,
 		Present: inventory.Collector{}.EasyPatch, Finished: r.RefreshInventory, Services: e.sd}
 	r.EasyPatch = ep
+	// The EasyPatch agent follows the server's certificate authority when it is
+	// replaced (ADR-0057): it is given the one the engine's address is served
+	// with, which this agent trusts, and the console counts them.
+	ep.AgentCAs = func() []byte {
+		if cfg.CAFile == "" {
+			return nil
+		}
+		b, _ := os.ReadFile(cfg.CAFile) //nolint:gosec // the agent's own CA file
+		return b
+	}
+	r.PatchAuthority = ep.Authority
 	// Repairs of the EasyPatch agent (ADR-0069).
 	r.Patch = ep
 	if up != nil {
@@ -785,6 +796,7 @@ func (e *env) run(ctx context.Context) error {
 	// After a change of this agent's own address, the EasyPatch agent that is
 	// still on the address it left follows (ADR-0061, slice 2).
 	go follower.FollowEasyPatch(ctx)
+	go ep.FollowAuthority(ctx)
 	var ch *channel.Channel
 	send := sendLogs(c)
 	if os.Getenv(channelEnv) != "off" {

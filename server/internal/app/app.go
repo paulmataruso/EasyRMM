@@ -49,6 +49,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/diskselftest"
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
+	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/adapi"
@@ -76,6 +77,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/inventoryapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobkeyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
@@ -136,6 +138,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsaddname"
+	"github.com/paulmataruso/easyrmm/server/internal/tlsauthority"
 	"github.com/paulmataruso/easyrmm/server/internal/tlscert"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsdns"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsmove"
@@ -269,6 +272,8 @@ type Deps struct {
 	Remote      *remote.Service
 	Gateway     *remote.Gateway
 	MeshSecrets *remote.Secrets
+	// RemoteKeys replaces MeshCentral's keys from the console (ADR-0057).
+	RemoteKeys *remote.Replacer
 	// RDPCreds keeps the RDP credentials people save per device (ADR-0079).
 	RDPCreds *rdpcreds.Service
 	// QuickAssist is ad-hoc support sessions (ADR-0080).
@@ -294,6 +299,9 @@ type Deps struct {
 	// TLSMove records which source each name is served from and moves names
 	// between sources (ADR-0055, slice 5b2); the edge routes by it.
 	TLSMove *tlsmove.Service
+	// TLSAuthority replaces EasyRMM's own certificate authority after a leak
+	// (ADR-0057); nil unless the server uses its own authority.
+	TLSAuthority *tlsauthority.Service
 	// TLSAdd adds a name pair to an IP install (ADR-0055, 5b3).
 	TLSAdd *tlsaddname.Service
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
@@ -377,6 +385,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 			return nil, err
 		}
 		mesh = remote.NewMeshAgents(d.Remote, files)
+		d.RemoteKeys = remote.NewReplacer(remote.RekeyOptions{
+			DB: db, Sealer: sealer, Audit: auditLog, Current: d.MeshSecrets, Connected: d.Mesh.Connected,
+			Write: func(s *remote.Secrets) error { return writeMeshConfig(cfg, s, log) },
+			Users: []remote.KeyUser{d.Mesh, d.Remote, files},
+		})
 	}
 	d.Devices = devices.New(db, cfg.Mesh.Enabled)
 	d.Devices.SetAudit(auditLog)
@@ -598,6 +611,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return nil, fmt.Errorf("reading the names' sources: %w", err)
 	}
 	d.added = newAddedOrigins(cfg, d.PKI)
+	if d.PKI != nil {
+		d.TLSAuthority = tlsauthority.New(tlsauthority.Deps{DB: db, Audit: auditLog, Sealer: sealer, Served: d.PKI, Trust: d.TLSTrust,
+			Hosts: func() []string { return originHosts(cfg) }, Restart: restartServer, Log: log})
+	}
 	d.TLSAdd = newTLSAdd(cfg, db, auditLog, d, log)
 	if err := d.TLSAdd.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the added name: %w", err)
@@ -931,6 +948,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
 	}
+	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).
+		WithEngine(enginecreds.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, d.Audit)).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
@@ -960,14 +979,14 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(pageTLS(cfg, d.TLS), string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
-	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
+	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit, d.Sessions).WithGuards(rollbackGuards(d)).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	serverID, _, _ := serverenv.ServerID(cfg.DataDir) // the record's key; a failure is logged by runEnvRecord
 	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).WithRemote(d.Remote != nil).
 		WithAgents(d.Agents).WithServerID(serverID).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
-	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
+	jobkeyapi.New(d.JobKeys, d.Sessions, d.DB).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
 	// Providers set up before there were names to move to keep working at the
 	// name their redirect URI was registered for (slice 6).
@@ -1215,6 +1234,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { deps.Mesh.Run(ctx) })
 		wg.Go(func() { deps.Remote.Run(ctx) })
 		wg.Go(func() { deps.Gateway.Run(ctx) })
+		wg.Go(func() { deps.RemoteKeys.Run(ctx) })
 		tasks = append(tasks, deps.Remote.CleanupGrants)
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
@@ -1440,5 +1460,27 @@ func channelKey(db *database.DB, ring *jobkeys.Ring) func(context.Context, uuid.
 			return nil
 		})
 		return k, err
+	}
+}
+
+// rollbackGuards reads the live values of ADR-0052's rollback guards: the job
+// key's floor, the newest name move's generation and the last switch to a new
+// certificate authority's.
+func rollbackGuards(d *Deps) func(context.Context) (updaterapi.Guards, error) {
+	return func(ctx context.Context) (updaterapi.Guards, error) {
+		var g updaterapi.Guards
+		floor := d.JobKeys.Floor().Generation
+		g.JobKey = &floor
+		err := d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			var move int64
+			if err := tx.QueryRow(ctx, `SELECT coalesce(max(generation), 0) FROM name_moves`).Scan(&move); err != nil {
+				return err
+			}
+			g.Move = &move
+			authority, err := pki.Generation(ctx, tx)
+			g.Authority = &authority
+			return err
+		})
+		return g, err
 	}
 }

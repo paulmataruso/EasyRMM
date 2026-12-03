@@ -190,8 +190,13 @@ type HeartbeatRequest struct {
 	// log of the instructions it accepted. All are covered by the device's
 	// signature, and sent only to servers of level 2 or higher (ADR-0009);
 	// InstructionLog only to one that lists FeatureInstructionLog.
-	JobKeys        []TrustedKey          `json:"jobKeys,omitempty"`
-	Authorities    []string              `json:"authorities,omitempty"`
+	JobKeys     []TrustedKey `json:"jobKeys,omitempty"`
+	Authorities []string     `json:"authorities,omitempty"`
+	// PatchAuthority is the SHA-256 fingerprint, in hex, of the certificate
+	// authority the EasyPatch agent holds for its connection to the engine,
+	// or "none" when it holds none; empty when the device has no EasyPatch
+	// agent. It is covered by the device's signature, like Authorities.
+	PatchAuthority string                `json:"patchAuthority,omitempty"`
 	KeyRefused     *KeyRefusal           `json:"keyRefused,omitempty"`
 	InstructionLog *InstructionLogReport `json:"instructionLog,omitempty"`
 	// Capabilities, Settings and HeartbeatSeconds are the agent's report for

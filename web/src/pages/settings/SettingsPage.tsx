@@ -43,7 +43,7 @@ const SUBTITLES: Record<string, string> = {
   names: "The name agents use for this server, moving every agent to another name it serves, and how far the move has come.",
   "job-key": "The key the server signs every job and setting for agents with: its keys, and rotating it when it may have leaked or before a move.",
   keystore: "The service that holds the key protecting disk recovery keys: its state, its key versions and the alerts about it. An organization's own reads and switches are on its page.",
-  deployment: "The host updater: which version runs, an upgrade under way, and asking it to upgrade or roll back.",
+  deployment: "The releases this server can upgrade to, with their notes, upgrading and rolling back from here, and how an upgrade is going.",
   general: "App-wide defaults, set by super administrators. For now: how long a new Quick Assist link lasts.",
   sso: "Identity providers people can sign in through with OpenID Connect, instead of their EasyRMM password.",
 };

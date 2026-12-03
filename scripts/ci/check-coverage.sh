@@ -120,7 +120,7 @@ floors=(
   "server/internal/httpapi/alertsapi       90"
   # Disk health: what agents read, judged by the server's rules (ADR-0065).
   "server/internal/hardware                90"
-  "server/internal/httpapi/hardwareapi     90"
+  "server/internal/httpapi/hardwareapi     95"
   # Audit forwarding: every tenant's records leave the server through it.
   "server/internal/auditfwd                88"
   "server/internal/httpapi/auditfwdapi     90"
@@ -246,6 +246,10 @@ floors=(
   # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
   "server/internal/jobkeys                 88"
   "server/internal/httpapi/tlstrustapi     75"
+  # The incident steps after a leak (ADR-0057, amended 2026-12-03): replacing EasyRMM's own authority and its API.
+  "server/internal/tlsauthority            80"
+  "server/internal/httpapi/incidentapi     60"
+  "server/internal/enginecreds             80"
   # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
   # tested against a real database with a recording DNS provider.
   "server/internal/tlsdns                 90"

@@ -466,8 +466,8 @@ func signedAt(ctx context.Context, fallback time.Time) time.Time {
 // acknowledged. Choosing the key is not an extra.
 func (s *Service) followKeys(ctx context.Context, tx pgx.Tx, d *Device, hostname, build string, ip netip.Addr, req agentproto.HeartbeatRequest) (key jobkeys.Key, ack uint64, taken bool, err error) {
 	o := jobkeys.Observation{Device: d.ID, Org: d.OrganizationID, Site: d.SiteID, Label: hostname, IP: ip,
-		Keys: req.JobKeys, Authorities: req.Authorities, SignedAt: signedAt(ctx, s.now()), Build: build}
-	if len(o.Keys) > 0 || o.Authorities != nil || req.KeyRefused != nil || req.InstructionLog != nil {
+		Keys: req.JobKeys, Authorities: req.Authorities, PatchAuthority: req.PatchAuthority, SignedAt: signedAt(ctx, s.now()), Build: build}
+	if len(o.Keys) > 0 || o.Authorities != nil || o.PatchAuthority != "" || req.KeyRefused != nil || req.InstructionLog != nil {
 		sp, err := tx.Begin(ctx)
 		if err != nil {
 			return jobkeys.Key{}, 0, false, err

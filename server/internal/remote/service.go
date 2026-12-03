@@ -72,6 +72,9 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 
+	// keyMu guards cfg.LoginKey, which a replacement of MeshCentral's keys changes.
+	keyMu sync.RWMutex
+
 	full    chan struct{}
 	devices chan struct{}
 
@@ -120,6 +123,13 @@ func New(db *database.DB, auditLog *audit.Logger, mesh Mesh, cfg Config, log *sl
 // SetMeshURL changes the public MeshCentral origin that session links and the
 // service's status name, when a move's step 2 moves MeshCentral (ADR-0061).
 func (s *Service) SetMeshURL(u *url.URL) { s.meshURL.Store(u) }
+
+// SetLoginKey makes the next session login token use a replaced key.
+func (s *Service) SetLoginKey(key []byte) {
+	s.keyMu.Lock()
+	s.cfg.LoginKey = append([]byte(nil), key...)
+	s.keyMu.Unlock()
+}
 
 // Changed requests a full reconciliation soon, after sites, organizations,
 // users or role assignments change. It never blocks.

@@ -185,6 +185,10 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /custom-field-values": ok({ items: [] }),
     // A device page asks what its agent trusts (ADR-0055); by default nothing has been asked.
     "GET /devices/:id/tls-trust": ok({ capable: false, widened: false, checks: [], unprotected: false, canTerminal: false, platform: "linux", siteId: "s1" }),
+    "GET /devices/:id/job-key": ok({ state: "current", needed: false, generation: 1, fingerprint: "1a2b", command: "", force: false, unknownKeys: [], reasons: [], platform: "linux", online: true, canTerminal: true, siteId: "s1" }),
+    "GET /settings/incident/remote-keys": fail(404, "not_found", "Not found."),
+    "GET /settings/incident/authority": fail(404, "not_found", "Not found."),
+    "GET /settings/incident/engine-credentials": fail(404, "not_found", "Not found."),
     "GET /auth/identities": ok({ items: [] }),
     // The audit log's banner asks whether the log is restricted (ADR-0062); by default it is not.
     "GET /audit/state": ok({ restricted: false }),

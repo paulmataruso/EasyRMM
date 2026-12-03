@@ -943,3 +943,14 @@ check. The plan (`installPatching`) says so before it asks and the outcome
 (`patching`) says what the step did. A missing agent is not "down", so it
 never changes the decision table above; an install already under way is
 refused as running.
+
+### Amended 2026-12-03 (decided in review): the three Logs-tab known issues
+
+Checked against the code: all three are built. Entries of every source come
+out in time order, newest first, with the record id as the tie-break (migration
+`00046`; `merged_order_integration_test.go`). A repair's diagnostics are
+records of the device's log (migration `00047`). MeshAgent writes no log of its
+connection, so the agent records what it observes as source `meshagent` and the
+server adds MeshCentral's connect and disconnect of the node as
+`origin=meshcentral` ([agent-logs.md](../../operations/agent-logs.md)); more
+cannot be shown, since MeshCentral keeps no per-node log beyond those events.

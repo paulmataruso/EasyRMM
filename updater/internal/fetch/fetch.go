@@ -66,6 +66,21 @@ func (c Channel) Versions(ctx context.Context) ([]release.Version, error) {
 	return vs, nil
 }
 
+// Noter is a source that has release notes.
+type Noter interface {
+	// Notes returns the notes of the versions it offers, by version.
+	Notes(ctx context.Context) (map[string]string, error)
+}
+
+// Notes returns the release notes of the published releases; edge builds
+// have none. A source without notes gives an empty map.
+func (c Channel) Notes(ctx context.Context) (map[string]string, error) {
+	if n, ok := c.Releases.(Noter); ok {
+		return n.Notes(ctx)
+	}
+	return map[string]string{}, nil
+}
+
 func (c Channel) source(v release.Version) Source {
 	if v.Kind() == release.KindEdge {
 		return c.Edge
