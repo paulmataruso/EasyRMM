@@ -131,7 +131,7 @@ floors=(
   "server/internal/httpapi/docsapi         90"
   # Reports: their CSV exports take tenants' data out of EasyRMM.
   "server/internal/reports                 90"
-  "server/internal/httpapi/reportsapi      49"
+  "server/internal/httpapi/reportsapi      90"
   # EasyPatch: it holds a token that installs software on every linked
   # endpoint, and decides which EasyRMM user may act on which endpoint.
   "server/internal/easypatch               89"
