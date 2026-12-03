@@ -79,6 +79,8 @@ func TestAssessmentObjectives(t *testing.T) {
 
 // The added framework packs (ADR-0078): NIST SP 800-53 Rev. 5 moderate, CSF 2.0 and the SOC 2
 // criteria. A control with no real mapping is a manual item, never a guess.
+var technicalSchemes = map[string]bool{"essential-eight-indicative": true, "cyber-essentials-indicative": true}
+
 func TestFrameworkPacks(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -90,6 +92,10 @@ func TestFrameworkPacks(t *testing.T) {
 		{"nist-800-53r5", 177, func(id string) bool { return len(id) >= 4 && id[2] == '-' }, compliance.ReviewNone, compliance.ClassPublicDomain},
 		{"nist-csf-2", 106, func(id string) bool { return len(id) == 8 && id[2] == '.' && id[5] == '-' }, compliance.ReviewNone, compliance.ClassPublicDomain},
 		{"soc2-tsc-indicative", 38, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"pci-dss-4-indicative", 63, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"iso-27001-2022-indicative", 93, func(id string) bool { return strings.HasPrefix(id, "A.") }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"essential-eight-indicative", 8, func(id string) bool { return strings.HasPrefix(id, "E8-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"cyber-essentials-indicative", 22, func(id string) bool { return strings.HasPrefix(id, "CE-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
 	}
 	for _, c := range cases {
 		f := pack(t, c.name)
@@ -127,7 +133,13 @@ func TestFrameworkPacks(t *testing.T) {
 				}
 			}
 		}
-		if len(mapped) == 0 || len(mapped) > c.reqs/2 {
+		// Most items of the management standards are for a person to attest; the technical schemes
+		// (Essential Eight, Cyber Essentials) are mostly about settings, so more of them map.
+		limit := c.reqs / 2
+		if technicalSchemes[c.name] {
+			limit = c.reqs
+		}
+		if len(mapped) == 0 || len(mapped) > limit {
 			t.Errorf("%s: %d of %d requirements mapped; most of these are for a person to attest", c.name, len(mapped), c.reqs)
 		}
 	}
@@ -191,5 +203,30 @@ func TestSOC2PackQuotesNothing(t *testing.T) {
 	}
 	if !found {
 		t.Error("no AICPA source")
+	}
+}
+
+// The later framework packs (PCI DSS and the ones after it): the standard's text is copyrighted, so a
+// pack holds numbers and short titles of our own, says it is indicative, and holds its source back for
+// review.
+func TestRestrictedStandardPacksQuoteNothing(t *testing.T) {
+	srcs, _ := content.ReadSources(content.FS)
+	srcReview := map[string]string{}
+	for _, s := range srcs {
+		srcReview[s.ID] = s.ReviewState
+	}
+	for _, name := range []string{"pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative"} {
+		f := pack(t, name)
+		for _, r := range f.Requirements {
+			if len(strings.Fields(r.TitleOwn)) > 12 || r.Flags["indicative"] != true {
+				t.Errorf("%s %s: %+v", name, r.ReqID, r)
+			}
+		}
+		if !strings.Contains(f.Framework.Title, "indicative mapping by EasyRMM, not an audit criterion") {
+			t.Errorf("%s title %q", name, f.Framework.Title)
+		}
+		if f.Pack.ReviewState != compliance.ReviewNeeded || srcReview[f.Pack.SourceID] != compliance.ReviewNeeded {
+			t.Errorf("%s: pack review %s, source review %q", name, f.Pack.ReviewState, srcReview[f.Pack.SourceID])
+		}
 	}
 }

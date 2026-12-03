@@ -1224,3 +1224,11 @@ authentication is a scheduling dependency (slice order), not a decision.
 * Appendices: [data model](../compliance/data-model.md),
   [examples](../compliance/examples.md),
   [licensing and legal](../compliance/licensing-and-legal.md).
+
+*Built (feat/compliance-frameworks, 2026-12-03):* four more indicative packs, written like `soc2-tsc-indicative`:
+`pci-dss-4-indicative` (63 requirements, numbers 1.1 to 12.10), `iso-27001-2022-indicative` (the 93 Annex A
+controls), `essential-eight-indicative` (the 8 strategies, maturity levels not scored) and
+`cyber-essentials-indicative` (5 themes, 22 items). Each holds numbers and EasyRMM's own short titles, no
+standard text; each is `review_state: needed` with its source recorded, so a commercial build refuses it
+until the review is cleared. Mappings reuse existing controls and are `related` only. Not built: network-device
+baselines (no control can read a device without an agent).

@@ -1,0 +1,1762 @@
+{
+ "pack": {
+  "key": "iso-27001-2022-indicative",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "ISO/IEC 27001:2022 Annex A: controls by number (indicative)",
+  "licence_class": "ORIGINAL",
+  "source_id": "iso-27001",
+  "review_state": "needed"
+ },
+ "framework": {
+  "key": "iso-27001-2022-indicative",
+  "version": "2022",
+  "title": "ISO/IEC 27001:2022, Annex A controls: indicative mapping by EasyRMM, not an audit criterion",
+  "publisher": "EasyRMM",
+  "source_id": "iso-27001",
+  "text_policy": "ids_and_own_titles"
+ },
+ "requirements": [
+  {
+   "req_id": "A.5.1",
+   "parent_id": null,
+   "title_own": "Security policies are written, approved and reviewed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.2",
+   "parent_id": null,
+   "title_own": "Security roles and duties are assigned",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.3",
+   "parent_id": null,
+   "title_own": "Conflicting duties are kept apart",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.4",
+   "parent_id": null,
+   "title_own": "Managers require staff to follow the rules",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.5",
+   "parent_id": null,
+   "title_own": "Contact with the authorities is kept up",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.6",
+   "parent_id": null,
+   "title_own": "Contact with security groups is kept up",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.7",
+   "parent_id": null,
+   "title_own": "Information about threats is gathered and used",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.8",
+   "parent_id": null,
+   "title_own": "Security is part of project work",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.9",
+   "parent_id": null,
+   "title_own": "Information and related assets are listed with owners",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.5.10",
+   "parent_id": null,
+   "title_own": "Rules for acceptable use of assets are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.11",
+   "parent_id": null,
+   "title_own": "Assets are handed back when people leave",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.12",
+   "parent_id": null,
+   "title_own": "Information is sorted by how sensitive it is",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.13",
+   "parent_id": null,
+   "title_own": "Information is labelled by its sensitivity",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.14",
+   "parent_id": null,
+   "title_own": "Rules for moving information are in place",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.15",
+   "parent_id": null,
+   "title_own": "Rules for access to information are set",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.16",
+   "parent_id": null,
+   "title_own": "Identities are managed through their life",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.17",
+   "parent_id": null,
+   "title_own": "Secret credentials are allocated and handled well",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.18",
+   "parent_id": null,
+   "title_own": "Access rights are given, reviewed and removed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.19",
+   "parent_id": null,
+   "title_own": "Security in supplier relationships is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.20",
+   "parent_id": null,
+   "title_own": "Supplier agreements state the security terms",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.21",
+   "parent_id": null,
+   "title_own": "Security of the technology supply chain is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.22",
+   "parent_id": null,
+   "title_own": "Supplier services are monitored and changes reviewed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.23",
+   "parent_id": null,
+   "title_own": "Use of cloud services is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.24",
+   "parent_id": null,
+   "title_own": "Incident handling is planned and prepared",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.25",
+   "parent_id": null,
+   "title_own": "Security events are assessed and classified",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.26",
+   "parent_id": null,
+   "title_own": "Incidents are answered by procedure",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.27",
+   "parent_id": null,
+   "title_own": "Lessons are taken from incidents",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.28",
+   "parent_id": null,
+   "title_own": "Evidence of events is collected and kept",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.29",
+   "parent_id": null,
+   "title_own": "Security is kept up during a disruption",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.30",
+   "parent_id": null,
+   "title_own": "Technology is ready for business continuity",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.31",
+   "parent_id": null,
+   "title_own": "Legal and contract duties are identified",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.32",
+   "parent_id": null,
+   "title_own": "Intellectual property rights are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.33",
+   "parent_id": null,
+   "title_own": "Records are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.34",
+   "parent_id": null,
+   "title_own": "Privacy and personal data are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.35",
+   "parent_id": null,
+   "title_own": "Security is reviewed by an independent party",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.36",
+   "parent_id": null,
+   "title_own": "Compliance with policies and standards is checked",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.5.37",
+   "parent_id": null,
+   "title_own": "Operating procedures are written down",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "organisational",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.1",
+   "parent_id": null,
+   "title_own": "People are checked before they are hired",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.2",
+   "parent_id": null,
+   "title_own": "Employment terms state security duties",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.3",
+   "parent_id": null,
+   "title_own": "Staff are made aware and trained",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.4",
+   "parent_id": null,
+   "title_own": "A disciplinary process exists",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.5",
+   "parent_id": null,
+   "title_own": "Duties that last after leaving are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.6",
+   "parent_id": null,
+   "title_own": "Confidentiality agreements are signed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.7",
+   "parent_id": null,
+   "title_own": "Remote work is secured",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.6.8",
+   "parent_id": null,
+   "title_own": "Staff can report security events",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "people",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.1",
+   "parent_id": null,
+   "title_own": "Physical boundaries protect sensitive areas",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.2",
+   "parent_id": null,
+   "title_own": "Physical entry is controlled",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.3",
+   "parent_id": null,
+   "title_own": "Offices and rooms are secured",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.4",
+   "parent_id": null,
+   "title_own": "Premises are watched for unauthorised access",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.5",
+   "parent_id": null,
+   "title_own": "Premises are protected from physical threats",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.6",
+   "parent_id": null,
+   "title_own": "Rules for work in secure areas are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.7",
+   "parent_id": null,
+   "title_own": "Desks and screens are kept clear",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.8",
+   "parent_id": null,
+   "title_own": "Equipment is sited and protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.9",
+   "parent_id": null,
+   "title_own": "Assets away from the premises are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.10",
+   "parent_id": null,
+   "title_own": "Storage media are managed through their life",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.11",
+   "parent_id": null,
+   "title_own": "Utilities protect equipment from failure",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.12",
+   "parent_id": null,
+   "title_own": "Cables are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.13",
+   "parent_id": null,
+   "title_own": "Equipment is maintained",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.7.14",
+   "parent_id": null,
+   "title_own": "Equipment is wiped before disposal or reuse",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "physical",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.1",
+   "parent_id": null,
+   "title_own": "User devices are protected",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.2",
+   "parent_id": null,
+   "title_own": "Privileged access rights are restricted",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.3",
+   "parent_id": null,
+   "title_own": "Access to information is restricted",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.4",
+   "parent_id": null,
+   "title_own": "Access to source code is restricted",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.5",
+   "parent_id": null,
+   "title_own": "Sign-in methods are secure",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.6",
+   "parent_id": null,
+   "title_own": "Capacity is watched and planned",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.7",
+   "parent_id": null,
+   "title_own": "Protection against malware is in place",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.8",
+   "parent_id": null,
+   "title_own": "Technical weaknesses are managed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.9",
+   "parent_id": null,
+   "title_own": "Configurations are set, recorded and reviewed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.10",
+   "parent_id": null,
+   "title_own": "Information is deleted when no longer needed",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.11",
+   "parent_id": null,
+   "title_own": "Sensitive data is masked where needed",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.12",
+   "parent_id": null,
+   "title_own": "Data leakage is prevented",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.13",
+   "parent_id": null,
+   "title_own": "Backups are kept and tested",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.14",
+   "parent_id": null,
+   "title_own": "Systems have enough redundancy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.15",
+   "parent_id": null,
+   "title_own": "Activity is logged and logs are protected",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.16",
+   "parent_id": null,
+   "title_own": "Systems are monitored for odd behaviour",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.17",
+   "parent_id": null,
+   "title_own": "System clocks are in step",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.18",
+   "parent_id": null,
+   "title_own": "Powerful utility programs are controlled",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.19",
+   "parent_id": null,
+   "title_own": "Software installation is controlled",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.20",
+   "parent_id": null,
+   "title_own": "Networks are secured and managed",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.21",
+   "parent_id": null,
+   "title_own": "Network services are secured",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.22",
+   "parent_id": null,
+   "title_own": "Networks are split into groups",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.23",
+   "parent_id": null,
+   "title_own": "Access to outside websites is filtered",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "A.8.24",
+   "parent_id": null,
+   "title_own": "Cryptography is used by rule",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.25",
+   "parent_id": null,
+   "title_own": "Software is developed under a secure lifecycle",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.26",
+   "parent_id": null,
+   "title_own": "Application security needs are stated",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.27",
+   "parent_id": null,
+   "title_own": "Systems follow secure design principles",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.28",
+   "parent_id": null,
+   "title_own": "Code is written securely",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.29",
+   "parent_id": null,
+   "title_own": "Security is tested in development and acceptance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.30",
+   "parent_id": null,
+   "title_own": "Outsourced development is supervised",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.31",
+   "parent_id": null,
+   "title_own": "Development, test and live are kept apart",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.32",
+   "parent_id": null,
+   "title_own": "Changes are made under change control",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.33",
+   "parent_id": null,
+   "title_own": "Test data is chosen and protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "A.8.34",
+   "parent_id": null,
+   "title_own": "Audit tests are planned to protect live systems",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "technological",
+    "indicative": true
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "A.5.15",
+   "control_ids": [
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "win.anonymous.everyone",
+    "win.anonymous.name-lookup",
+    "win.anonymous.pipes-shares",
+    "win.anonymous.remote-sam",
+    "win.anonymous.sam",
+    "win.anonymous.shares",
+    "win.uac.consent-admin",
+    "win.uac.on"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.5.16",
+   "control_ids": [
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.blank-passwords",
+    "win.accounts.guest",
+    "win.dc.stale-accounts"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.5.17",
+   "control_ids": [
+    "win.accounts.complexity",
+    "win.accounts.history",
+    "win.accounts.min-length",
+    "win.accounts.reversible",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
+    "win.laps.managed",
+    "win.ntlm.no-lm-hash",
+    "win.wdigest.logon-credential"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.5.18",
+   "control_ids": [
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.dc.stale-accounts",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.5.30",
+   "control_ids": [
+    "win.dc.backup",
+    "win.dc.replication"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.5.36",
+   "control_ids": [
+    "linux.integrity.aide-daily",
+    "linux.mac.enabled",
+    "win.audit.subcategories"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.6.7",
+   "control_ids": [
+    "linux.host-firewall.running",
+    "linux.luks.root-encrypted",
+    "win.bitlocker.protected",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.7.7",
+   "control_ids": [
+    "win.rdp.idle-limit",
+    "win.session.inactivity-lock",
+    "win.session.legal-caption",
+    "win.session.legal-text"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.7.10",
+   "control_ids": [
+    "linux.usb-storage.kept-from-loading",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.removable.deny-execute",
+    "win.removable.deny-write"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.1",
+   "control_ids": [
+    "linux.host-firewall.running",
+    "linux.luks.root-encrypted",
+    "win.bitlocker.min-pin",
+    "win.bitlocker.preboot-pin",
+    "win.bitlocker.protected",
+    "win.bitlocker.recovery-password",
+    "win.defender.realtime",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.removable.deny-execute",
+    "win.removable.deny-write",
+    "win.session.inactivity-lock"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.2",
+   "control_ids": [
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.3",
+   "control_ids": [
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "win.anonymous.everyone",
+    "win.anonymous.name-lookup",
+    "win.anonymous.pipes-shares",
+    "win.anonymous.remote-sam",
+    "win.anonymous.sam",
+    "win.anonymous.shares",
+    "win.rights.take-ownership",
+    "win.smb-signing.guest"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.5",
+   "control_ids": [
+    "linux.fail2ban.maxretry",
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.lockout-duration",
+    "win.accounts.lockout-reset",
+    "win.accounts.lockout-threshold",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.ntlm.level",
+    "win.rdp.nla",
+    "win.session.credential-feedback"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.7",
+   "control_ids": [
+    "win.asr.adobe-child",
+    "win.asr.email-executable",
+    "win.asr.lsass",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.prevalence",
+    "win.asr.psexec-wmi",
+    "win.asr.ransomware",
+    "win.asr.script-downloads",
+    "win.asr.usb-untrusted",
+    "win.asr.vulnerable-drivers",
+    "win.asr.wmi-persistence",
+    "win.defender.behavior",
+    "win.defender.cloud",
+    "win.defender.cloud-block-level",
+    "win.defender.last-scan",
+    "win.defender.network-protection",
+    "win.defender.pua",
+    "win.defender.realtime",
+    "win.defender.signature-age",
+    "win.defender.smartscreen",
+    "win.defender.smartscreen-level",
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.8",
+   "control_ids": [
+    "linux.auto-updates.enabled",
+    "win.defender.signature-age",
+    "win.powershell.v2",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.server-smb1"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.9",
+   "control_ids": [
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-excludes",
+    "linux.integrity.aide-installed",
+    "linux.kernel-modules.cramfs",
+    "linux.kernel-modules.dccp",
+    "linux.kernel-modules.freevxfs",
+    "linux.kernel-modules.hfs",
+    "linux.kernel-modules.hfsplus",
+    "linux.kernel-modules.jffs2",
+    "linux.kernel-modules.rds",
+    "linux.kernel-modules.sctp",
+    "linux.kernel-modules.tipc",
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "linux.services.finger",
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh",
+    "linux.services.talk",
+    "linux.services.telnet",
+    "linux.services.ypserv",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.audit.legacy-overridden",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.session.fips"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.12",
+   "control_ids": [
+    "linux.luks.root-encrypted",
+    "linux.usb-storage.kept-from-loading",
+    "win.bitlocker.protected",
+    "win.removable.deny-execute",
+    "win.removable.deny-write"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.13",
+   "control_ids": [
+    "win.dc.backup"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.15",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-pam",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.rules-ssh",
+    "linux.audit.rules-sudoers",
+    "linux.audit.rules-time",
+    "linux.audit.service",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "win.audit.command-lines",
+    "win.audit.legacy-overridden",
+    "win.audit.log-sizes",
+    "win.audit.subcategories",
+    "win.powershell.script-block-logging",
+    "win.rights.audit-generate",
+    "win.rights.security-log"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.16",
+   "control_ids": [
+    "linux.audit.service",
+    "linux.fail2ban.running",
+    "linux.fail2ban.sshd-jail",
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-excludes",
+    "linux.integrity.aide-installed",
+    "win.audit.subcategories",
+    "win.defender.behavior",
+    "win.defender.network-protection",
+    "win.defender.realtime"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.17",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running",
+    "win.dc.time-hierarchy",
+    "win.time.service-running",
+    "win.time.source-configured",
+    "win.time.synchronized"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.18",
+   "control_ids": [
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.mobile-code.script-host",
+    "win.powershell.v2",
+    "win.rights.debug",
+    "win.rights.load-driver"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.19",
+   "control_ids": [
+    "linux.integrity.aide-installed",
+    "win.app-control.enforced",
+    "win.printing.driver-admins",
+    "win.rights.load-driver",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.20",
+   "control_ids": [
+    "linux.firewall.ports-open",
+    "linux.firewall.rules-file",
+    "linux.firewall.table",
+    "linux.firewall.unit-enabled",
+    "linux.host-firewall.default-deny",
+    "linux.host-firewall.enabled",
+    "linux.host-firewall.running",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "win.firewall.domain-enabled",
+    "win.firewall.domain-inbound",
+    "win.firewall.domain-log-dropped",
+    "win.firewall.domain-log-size",
+    "win.firewall.private-enabled",
+    "win.firewall.private-inbound",
+    "win.firewall.private-log-dropped",
+    "win.firewall.private-log-size",
+    "win.firewall.public-enabled",
+    "win.firewall.public-inbound",
+    "win.firewall.public-log-dropped",
+    "win.firewall.public-log-size",
+    "win.name-resolution.llmnr",
+    "win.smb-signing.client-enabled",
+    "win.smb-signing.client-required",
+    "win.smb-signing.guest",
+    "win.smb-signing.server-enabled",
+    "win.smb-signing.server-required"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.21",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.smb-signing.client-enabled",
+    "win.smb-signing.client-required",
+    "win.smb-signing.guest",
+    "win.smb-signing.server-enabled",
+    "win.smb-signing.server-required",
+    "win.tls.ssl2-client",
+    "win.tls.ssl2-server",
+    "win.tls.ssl3-client",
+    "win.tls.ssl3-server",
+    "win.tls.tls10-client",
+    "win.tls.tls10-server",
+    "win.tls.tls11-client",
+    "win.tls.tls11-server",
+    "win.winrm.client-basic",
+    "win.winrm.client-digest",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-basic",
+    "win.winrm.service-runas",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.22",
+   "control_ids": [
+    "linux.firewall.ports-open",
+    "linux.host-firewall.default-deny",
+    "win.firewall.domain-inbound",
+    "win.firewall.private-inbound",
+    "win.firewall.public-inbound"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "A.8.24",
+   "control_ids": [
+    "linux.luks.root-encrypted",
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
+    "win.bitlocker.min-pin",
+    "win.bitlocker.preboot-pin",
+    "win.bitlocker.protected",
+    "win.bitlocker.recovery-password",
+    "win.dc.kdc-default-types",
+    "win.dc.kerberos-types",
+    "win.rdp.encryption",
+    "win.session.fips",
+    "win.tls.ssl2-client",
+    "win.tls.ssl2-server",
+    "win.tls.ssl3-client",
+    "win.tls.ssl3-server",
+    "win.tls.tls10-client",
+    "win.tls.tls10-server",
+    "win.tls.tls11-client",
+    "win.tls.tls11-server"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ORIGINAL",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "Annex A control numbers (A.5.1 to A.8.34) are referred to by number only. The short titles are EasyRMM's own words, not ISO's control names, purposes or guidance; nothing is quoted. The management system clauses 4 to 10 are not listed. Mappings were written by EasyRMM from each control's general purpose and the setting's vendor documentation. A control with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only: a setting bears on a control, it does not prove it, and only a certification body decides conformity. Held for review: ISO's terms on referring to its standard are unread.",
+   "sources": [
+    {
+     "source_id": "iso-27001",
+     "locator": "control numbers A.5.1 to A.8.34 (ISO/IEC 27001:2022, Annex A)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ORIGINAL"
+  }
+ }
+}

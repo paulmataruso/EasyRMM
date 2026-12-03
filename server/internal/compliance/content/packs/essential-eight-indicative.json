@@ -1,0 +1,224 @@
+{
+ "pack": {
+  "key": "essential-eight-indicative",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "Essential Eight: the eight strategies (indicative)",
+  "licence_class": "ORIGINAL",
+  "source_id": "essential-eight",
+  "review_state": "needed"
+ },
+ "framework": {
+  "key": "essential-eight-indicative",
+  "version": "2023",
+  "title": "Essential Eight mitigation strategies: indicative mapping by EasyRMM, not an audit criterion",
+  "publisher": "EasyRMM",
+  "source_id": "essential-eight",
+  "text_policy": "ids_and_own_titles"
+ },
+ "requirements": [
+  {
+   "req_id": "E8-1",
+   "parent_id": null,
+   "title_own": "Application control",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-2",
+   "parent_id": null,
+   "title_own": "Patching of applications",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "strategy": 2,
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "E8-3",
+   "parent_id": null,
+   "title_own": "Office macro settings",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-4",
+   "parent_id": null,
+   "title_own": "Hardening of user applications",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 4,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-5",
+   "parent_id": null,
+   "title_own": "Restriction of administrative privileges",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 5,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-6",
+   "parent_id": null,
+   "title_own": "Patching of operating systems",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 6,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-7",
+   "parent_id": null,
+   "title_own": "Multi-factor authentication",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "strategy": 7,
+    "indicative": true,
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "E8-8",
+   "parent_id": null,
+   "title_own": "Regular backups",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "strategy": 8,
+    "indicative": true
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "E8-1",
+   "control_ids": [
+    "win.app-control.enforced"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "E8-3",
+   "control_ids": [
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "E8-4",
+   "control_ids": [
+    "win.asr.adobe-child",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.script-downloads",
+    "win.defender.smartscreen",
+    "win.defender.smartscreen-level",
+    "win.powershell.v2"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "E8-5",
+   "control_ids": [
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.laps.managed",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "E8-6",
+   "control_ids": [
+    "linux.auto-updates.enabled"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  },
+  {
+   "req_id": "E8-8",
+   "control_ids": [
+    "win.dc.backup"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an assessment criterion. Settings on the computer that bear on this item; related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ORIGINAL",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "The eight strategies are named in EasyRMM's own short words. The maturity levels and their conditions are not listed and not scored: which level an organisation reaches is for an assessor to decide. Mappings were written by EasyRMM from each strategy's general purpose and the setting's vendor documentation. A strategy with no mapping is marked no_check_yet because a computer could be checked but no check exists. Every mapping is related only: a setting bears on a strategy, it does not prove it. Held for review: the licence terms of the Australian Signals Directorate's publication are unread.",
+   "sources": [
+    {
+     "source_id": "essential-eight",
+     "locator": "the eight mitigation strategies of the Essential Eight Maturity Model (Australian Signals Directorate, Australian Cyber Security Centre)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ORIGINAL"
+  }
+ }
+}
