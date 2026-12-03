@@ -2165,6 +2165,37 @@ function Remove-ErRegistryData {
     }
 }
 
+# The keys on a path that do not exist yet, deepest first: the ones a write
+# to that path creates. Recorded at apply, so undo can remove the ones that
+# end up empty and leave every key that was there before.
+function Get-ErMissingKeys {
+    param([string]$Path)
+    $sub = $Path -replace '^HKLM\\', ''
+    $missing = @()
+    while ($sub.Contains('\')) {
+        $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub)
+        if ($null -ne $k) { $k.Close(); break }
+        $missing += $sub
+        $sub = $sub.Substring(0, $sub.LastIndexOf('\'))
+    }
+    return , $missing
+}
+
+# Removes the keys apply created (deepest first) where nothing is left in
+# them: no value and no subkey. A key that holds anything stays.
+function Remove-ErEmptyKeys {
+    param($Keys)
+    foreach ($sub in @($Keys)) {
+        if (-not $sub) { continue }
+        $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub)
+        if ($null -eq $k) { continue }
+        $empty = ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0)
+        $k.Close()
+        if (-not $empty) { break }
+        [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKey($sub, $false)
+    }
+}
+
 # A value as the manifest keeps it.
 function ConvertTo-ErValueRecord {
     param($Read)
@@ -2458,7 +2489,7 @@ function Restore-ErStore {
     param($Rec, $Before)
     if (-not $Before.exists) {
         switch ([string]$Rec.store) {
-            'registry' { Remove-ErRegistryData $Rec.path $Rec.name; return }
+            'registry' { Remove-ErRegistryData $Rec.path $Rec.name; Remove-ErEmptyKeys $Rec.created; return }
             'rdp' { Remove-ErRegistryData $ErRdpKey $Rec.name; return }
             'firewall' { Clear-ErFirewallValue $Rec.profile $Rec.property; return }
             'asr' { Remove-ErAsrRule $Rec.rule; return }
@@ -2625,6 +2656,19 @@ function Add-ErSettingOutcome {
     }
 }
 
+# Test-ErKernelDebugger: whether boot debugging is on. Windows logs no audit
+# events for protected LSASS (3065, 3066) while a kernel debugger is attached
+# and enabled (ADR-0054, LSA protection). Where bcdedit cannot be read the
+# answer is no: the other checks still apply.
+function Test-ErKernelDebugger {
+    try {
+        $out = & (Join-Path $env:SystemRoot 'System32\bcdedit.exe') /enum '{current}' 2>$null
+        return [bool](@($out) | Where-Object { $_ -match '^\s*debug\s+Yes\s*$' })
+    } catch {
+        return $false
+    }
+}
+
 # Invoke-ErApply: one module. Reads it, writes each setting that is not in
 # place and that no other owner holds, reads each back, and reads the
 # module again for its state. The ids written are added to $Changed.
@@ -2640,6 +2684,9 @@ function Invoke-ErApply {
     $pre = Invoke-ErModule $Name $Only
     if (@($pre.settings).Count -eq 0) {
         return Set-ErOutcome $pre 'skipped' $(if ($pre.reason) { $pre.reason } else { 'Nothing to apply.' })
+    }
+    if ($Name -eq 'lsa-protection' -and -not (Test-ErOption 'lsa-unaudited') -and (Test-ErKernelDebugger)) {
+        return Set-ErOutcome $pre 'refused' 'A kernel debugger is enabled on this computer, so Windows cannot log the events that show what protection would block. Use the option lsa-unaudited to go on without them.'
     }
     $plans = @()
     $skipped = 0
@@ -2721,6 +2768,7 @@ function Invoke-ErApply {
             $r = @{}
             foreach ($k in $p.rec.Keys) { if ($k -ne 'specs') { $r[$k] = $p.rec[$k] } }
             $r.before = ConvertTo-ErValueRecord $p.cur
+            if ([string]$p.rec.store -eq 'registry') { $r.created = @(Get-ErMissingKeys ([string]$p.rec.path)) }
             $r.target = $p.target
             $r.vkind = $p.vkind
             $r.after = $null
@@ -2887,6 +2935,7 @@ function Invoke-ErUndo {
             }
         } elseif (Test-ErValueIs $cur $rec.before) {
             # Still, or again, as it was: nothing to put back.
+            if ([string]$rec.store -eq 'registry') { Remove-ErEmptyKeys $rec.created }
             Remove-ErRules $rec
             $e.settings.Remove($id)
             Add-ErSettingOutcome $mod $id 'unchanged' 'Already as it was before EasyRMM changed it.'
