@@ -36,7 +36,7 @@ const gapSQL = `SELECT d.id AS device_id, pa.reason
 // GapAlerts judges the alert at the service's clock: it notes since when each
 // device has lacked its agent, opens the alert for the ones past GapGrace, and
 // resolves it once the device has the agent, is not meant to have one, or is
-// outside what the server may act on. Like other automatic behaviour it
+// outside what the server may act on. Like other automatic behavior it
 // leaves organizations outside the development scope alone.
 func (s *Service) GapAlerts(ctx context.Context) error {
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {

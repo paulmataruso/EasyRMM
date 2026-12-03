@@ -48,11 +48,11 @@ func isTemplatePath(p string) bool { return templateRe.MatchString(p) }
 func (s *Service) ingestManifest(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 	raw, err := resultData(ev.Stdout)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a result that cannot be read is not ingested; the job still ends
 	}
 	m, err := strict[AdmxManifest](raw)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a result that cannot be read is not ingested; the job still ends
 	}
 	if m.Offset == 0 {
 		if _, err := tx.Exec(ctx, `DELETE FROM gpo_admx_manifest WHERE device_id = $1`, ev.DeviceID); err != nil {
@@ -89,11 +89,11 @@ func (s *Service) ingestManifest(ctx context.Context, tx pgx.Tx, ev ResultEvent)
 func (s *Service) ingestFetch(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 	raw, err := resultData(ev.Stdout)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a result that cannot be read is not ingested; the job still ends
 	}
 	f, err := strict[AdmxFetched](raw)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a result that cannot be read is not ingested; the job still ends
 	}
 	for _, part := range f.Files {
 		if !isTemplatePath(part.Path) {
@@ -272,25 +272,25 @@ func admxStatusIn(ctx context.Context, tx pgx.Tx, org, device uuid.UUID) (*AdmxS
 	return st, nil
 }
 
-// maxCached bounds the parsed catalogues the service keeps.
+// maxCached bounds the parsed catalogs the service keeps.
 const maxCached = 6
 
 type catCache struct {
 	mu sync.Mutex
-	m  map[string]*admx.Catalogue
+	m  map[string]*admx.Catalog
 }
 
-func (cc *catCache) get(key string) *admx.Catalogue {
+func (cc *catCache) get(key string) *admx.Catalog {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	return cc.m[key]
 }
 
-func (cc *catCache) put(key string, c *admx.Catalogue) {
+func (cc *catCache) put(key string, c *admx.Catalog) {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	if cc.m == nil {
-		cc.m = map[string]*admx.Catalogue{}
+		cc.m = map[string]*admx.Catalog{}
 	}
 	if len(cc.m) >= maxCached {
 		for k := range cc.m {
@@ -301,11 +301,11 @@ func (cc *catCache) put(key string, c *admx.Catalogue) {
 	cc.m[key] = c
 }
 
-// Catalogue returns the parsed catalogue of the controller's templates. It is built from the stored files when their hash is not
+// Catalog returns the parsed catalog of the controller's templates. It is built from the stored files when their hash is not
 // the one cached, so a template added to the central store shows up after the next sync with no release of ours.
-func (s *Service) Catalogue(ctx context.Context, c access.Caller, device uuid.UUID) (*admx.Catalogue, *AdmxStatus, error) {
+func (s *Service) Catalog(ctx context.Context, c access.Caller, device uuid.UUID) (*admx.Catalog, *AdmxStatus, error) {
 	var (
-		cat *admx.Catalogue
+		cat *admx.Catalog
 		st  *AdmxStatus
 	)
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -443,7 +443,7 @@ type TreeNode struct {
 }
 
 // Tree lists the categories, parents before children.
-func Tree(c *admx.Catalogue) []TreeNode {
+func Tree(c *admx.Catalog) []TreeNode {
 	var out []TreeNode
 	var walk func(id string, depth int) int
 	idx := map[string]int{}
@@ -483,7 +483,7 @@ type PolicyList struct {
 }
 
 // ListPolicies lists settings in a category, or matching a search, optionally with their state in a GPO's registry policy.
-func ListPolicies(c *admx.Catalogue, q, category, class string, set *PolSet, scope string, configuredOnly bool, offset, limit int) PolicyList {
+func ListPolicies(c *admx.Catalog, q, category, class string, set *PolSet, scope string, configuredOnly bool, offset, limit int) PolicyList {
 	var all []*admx.Policy
 	switch {
 	case strings.TrimSpace(q) != "":
@@ -500,9 +500,10 @@ func ListPolicies(c *admx.Catalogue, q, category, class string, set *PolSet, sco
 			return ""
 		}
 		sc := scope
-		if p.Class == "Machine" {
+		switch p.Class {
+		case "Machine":
 			sc = admx.ScopeComputer
-		} else if p.Class == "User" {
+		case "User":
 			sc = admx.ScopeUser
 		}
 		ents := set.Computer
@@ -574,8 +575,8 @@ func polFromZip(raw []byte) (computer, user []admx.PolEntry, err error) {
 // setting when the templates are loaded. It needs gpo.manage, as a backup's content does.
 func (s *Service) Diff(ctx context.Context, c access.Caller, device uuid.UUID, gpo string, backup, other *uuid.UUID) (*DiffResult, error) {
 	var res *DiffResult
-	var cat *admx.Catalogue
-	if k, _, err := s.Catalogue(ctx, c, device); err == nil {
+	var cat *admx.Catalog
+	if k, _, err := s.Catalog(ctx, c, device); err == nil {
 		cat = k
 	}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -638,9 +639,9 @@ type Plan struct {
 	Setting string    `json:"setting"`
 }
 
-// PlanChange turns a choice into operations, with the template rules of the catalogue. It changes nothing.
+// PlanChange turns a choice into operations, with the template rules of the catalog. It changes nothing.
 func (s *Service) PlanChange(ctx context.Context, c access.Caller, device uuid.UUID, in PlanRequest) (*Plan, error) {
-	cat, _, err := s.Catalogue(ctx, c, device)
+	cat, _, err := s.Catalog(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
@@ -679,7 +680,7 @@ type PolicyDetail struct {
 }
 
 // ExtraEntries lists the registry policy values of a GPO that no loaded template describes ("extra registry settings").
-func ExtraEntries(c *admx.Catalogue, entries []admx.PolEntry, limit int) []admx.PolEntry {
+func ExtraEntries(c *admx.Catalog, entries []admx.PolEntry, limit int) []admx.PolEntry {
 	var out []admx.PolEntry
 	for _, e := range entries {
 		if strings.HasPrefix(e.Value, "**") && !strings.HasPrefix(strings.ToLower(e.Value), "**del.") {

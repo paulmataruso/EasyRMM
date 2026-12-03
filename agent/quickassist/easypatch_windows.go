@@ -13,7 +13,7 @@ import (
 func existingEasyPatch() string {
 	if root := os.Getenv("ProgramData"); root != "" {
 		d := filepath.Join(root, "EasyPatch")
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
+		if st, err := os.Stat(d); err == nil && st.IsDir() { //nolint:gosec // a fixed child of ProgramData
 			return d
 		}
 	}

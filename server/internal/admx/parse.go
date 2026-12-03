@@ -1,6 +1,6 @@
 // Package admx reads Group Policy administrative templates (ADMX files and their ADML language files, as the
-// Group Policy Management Editor does) into a catalogue of settings, turns a choice for a setting into the registry
-// values that set it, reads a Registry.pol file to say what a GPO has configured, and searches the catalogue (ADR-0083,
+// Group Policy Management Editor does) into a catalog of settings, turns a choice for a setting into the registry
+// values that set it, reads a Registry.pol file to say what a GPO has configured, and searches the catalog (ADR-0083,
 // section 3). It reads files and writes none: EasyRMM only ever changes a GPO through Microsoft's cmdlets.
 package admx
 
@@ -91,8 +91,8 @@ type Category struct {
 	Children []string `json:"children,omitempty"`
 }
 
-// Catalogue is every setting of a set of templates in one language.
-type Catalogue struct {
+// Catalog is every setting of a set of templates in one language.
+type Catalog struct {
 	Lang       string               `json:"lang"`
 	Hash       string               `json:"hash"`
 	Categories map[string]*Category `json:"categories"`
@@ -106,10 +106,10 @@ type Catalogue struct {
 }
 
 // Policy returns the setting with the given identifier.
-func (c *Catalogue) Policy(id string) (*Policy, bool) { p, ok := c.byID[id]; return p, ok }
+func (c *Catalog) Policy(id string) (*Policy, bool) { p, ok := c.byID[id]; return p, ok }
 
 // In returns the settings directly in a category, in display order.
-func (c *Catalogue) In(cat string) []*Policy { return c.byCat[cat] }
+func (c *Catalog) In(cat string) []*Policy { return c.byCat[cat] }
 
 // XML shapes ------------------------------------------------------------------------------------------------------
 
@@ -355,14 +355,14 @@ type Source struct {
 	Lang string
 	ADMX map[string][]byte
 	ADML map[string][]byte
-	// Hash is carried into the catalogue; the caller computes it from the files' own hashes.
+	// Hash is carried into the catalog; the caller computes it from the files' own hashes.
 	Hash string
 }
 
 // Build reads a set of templates. A file that does not parse is listed in Problems and skipped; one bad third-party
 // template does not hide the rest.
-func Build(src Source) *Catalogue {
-	c := &Catalogue{
+func Build(src Source) *Catalog {
+	c := &Catalog{
 		Lang: src.Lang, Hash: src.Hash, Categories: map[string]*Category{}, byID: map[string]*Policy{},
 		support: map[string]string{}, byCat: map[string][]*Policy{},
 	}

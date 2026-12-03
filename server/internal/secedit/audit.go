@@ -124,7 +124,7 @@ func (a *AuditCSV) Set(guid string, value int) error {
 	}
 	sub, ok := subByGUID(guid)
 	if !ok {
-		return fmt.Errorf("Windows has no audit subcategory %s", guid)
+		return fmt.Errorf("no audit subcategory %s exists in Windows", guid)
 	}
 	if value < 0 || value > 3 {
 		return fmt.Errorf("an audit setting is 0 (none), 1 (success), 2 (failure) or 3 (both)")

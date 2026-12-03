@@ -207,7 +207,7 @@ func TestTemplateAndPolicyScriptsCallOnlyDocumentedWriters(t *testing.T) {
 	}
 }
 
-func fixtureCatalogue(t *testing.T) *admx.Catalogue {
+func fixtureCatalog(t *testing.T) *admx.Catalog {
 	t.Helper()
 	dir := filepath.Join("..", "..", "admx", "testdata", "PolicyDefinitions")
 	src := admx.Source{Lang: "en-US", ADMX: map[string][]byte{}, ADML: map[string][]byte{}, Hash: "x"}
@@ -236,7 +236,7 @@ func w16(s string) []byte {
 }
 
 func TestTreeListAndExtra(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	tree := Tree(c)
 	if len(tree) < 3 {
 		t.Fatalf("%+v", tree)
@@ -333,7 +333,7 @@ func TestPolFromZipAndGunzip(t *testing.T) {
 func TestCatCacheKeepsAFewCatalogues(t *testing.T) {
 	var cc catCache
 	for i := 0; i < maxCached+3; i++ {
-		cc.put(string(rune('a'+i)), &admx.Catalogue{})
+		cc.put(string(rune('a'+i)), &admx.Catalog{})
 	}
 	n := 0
 	for i := 0; i < maxCached+3; i++ {

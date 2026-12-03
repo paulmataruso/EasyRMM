@@ -165,9 +165,15 @@ func asUint(v any) (uint64, bool) {
 		}
 		return uint64(n), true
 	case int:
-		return uint64(n), n >= 0
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
 	case int64:
-		return uint64(n), n >= 0
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
 	case uint64:
 		return n, true
 	case string:

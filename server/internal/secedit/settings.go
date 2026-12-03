@@ -14,7 +14,7 @@ type Option struct {
 }
 
 // Setting is one typed setting of GptTmpl.inf the console edits: where it lives and what a value may be. Nothing outside this
-// catalogue is written by a typed edit; the rest of the file is kept as it is.
+// catalog is written by a typed edit; the rest of the file is kept as it is.
 type Setting struct {
 	ID    string `json:"id"`
 	Group string `json:"group"`
@@ -64,8 +64,8 @@ var (
 	ldapIntegrty = []Option{{0, "None"}, {1, "Negotiate signing"}, {2, "Require signing"}}
 )
 
-// catalogue is the typed settings, in the order the console lists them.
-var catalogue = []Setting{
+// catalog is the typed settings, in the order the console lists them.
+var catalog = []Setting{
 	n("MinimumPasswordAge", grpAccount, "Minimum password age", "How long a password must be kept before it can be changed. 0 allows an immediate change.", "days", 0, 998, "System Access", "MinimumPasswordAge"),
 	n("MaximumPasswordAge", grpAccount, "Maximum password age", "How long a password may be kept. -1 means it never expires.", "days", -1, 999, "System Access", "MaximumPasswordAge"),
 	n("MinimumPasswordLength", grpAccount, "Minimum password length", "0 allows a blank password.", "characters", 0, 128, "System Access", "MinimumPasswordLength"),
@@ -168,10 +168,10 @@ var WellKnown = []struct{ SID, Name string }{
 	{"S-1-5-6", "Service"}, {"S-1-5-4", "Interactive"}, {"S-1-5-2", "Network"}, {"S-1-5-9", "Enterprise Domain Controllers"},
 }
 
-// Catalogue returns the typed settings: the account, lockout and Kerberos policy, each user right, and the curated security options.
-func Catalogue() []Setting {
-	out := make([]Setting, 0, len(catalogue)+len(Privileges))
-	out = append(out, catalogue...)
+// Catalog returns the typed settings: the account, lockout and Kerberos policy, each user right, and the curated security options.
+func Catalog() []Setting {
+	out := make([]Setting, 0, len(catalog)+len(Privileges))
+	out = append(out, catalog...)
 	for _, p := range Privileges {
 		out = append(out, Setting{ID: p.Name, Group: grpRights, Label: p.Label, Kind: "principals", Section: "Privilege Rights", Key: p.Name})
 	}
@@ -180,7 +180,7 @@ func Catalogue() []Setting {
 
 // Lookup finds a typed setting by identifier.
 func Lookup(id string) (Setting, bool) {
-	for _, s := range Catalogue() {
+	for _, s := range Catalog() {
 		if s.ID == id {
 			return s, true
 		}

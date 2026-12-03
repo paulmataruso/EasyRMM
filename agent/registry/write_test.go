@@ -10,7 +10,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/registryrules"
 )
 
-// The fake registry's writes: the same behaviour the Windows backend has,
+// The fake registry's writes: the same behavior the Windows backend has,
 // in memory.
 
 func (k *fkey) Reopen(a Access) (Key, error) {

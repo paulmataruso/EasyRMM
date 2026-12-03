@@ -8,6 +8,7 @@ package logdetect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -50,7 +51,7 @@ func (w *Worker) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
-		if err := w.Once(ctx); err != nil && ctx.Err() == nil && err != logstore.ErrUnavailable {
+		if err := w.Once(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, logstore.ErrUnavailable) {
 			w.log.Warn("log detections: a pass failed", "error", err)
 		}
 		select {
@@ -114,7 +115,7 @@ func (w *Worker) open(ctx context.Context, d logstore.Detection) error {
 	return w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var name string
 		err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1`, d.Device).Scan(&name)
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // the computer is gone
 		}
 		if err != nil {

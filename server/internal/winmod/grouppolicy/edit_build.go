@@ -325,7 +325,7 @@ func editSecurity(set *fileSet, e SecurityEdit) error {
 	if b, ok := set.current(pathGptTmpl); ok {
 		var err error
 		if f, err = secedit.ParseINF(b); err != nil {
-			return fmt.Errorf("the GPO's GptTmpl.inf could not be read: %v", err)
+			return fmt.Errorf("the GPO's GptTmpl.inf could not be read: %w", err)
 		}
 	}
 	if len(e.Settings)+len(e.Groups)+len(e.Services)+len(e.Permissions) == 0 || len(e.Settings) > 200 || len(e.Groups) > 50 || len(e.Services) > 100 || len(e.Permissions) > 100 {
@@ -367,7 +367,7 @@ func editAudit(set *fileSet, edits []AuditEdit) error {
 	if b, ok := set.current(pathAudit); ok {
 		var err error
 		if a, err = secedit.ParseAudit(b); err != nil {
-			return fmt.Errorf("the GPO's audit.csv could not be read: %v", err)
+			return fmt.Errorf("the GPO's audit.csv could not be read: %w", err)
 		}
 	}
 	for _, e := range edits {
@@ -437,11 +437,11 @@ func editScripts(set *fileSet, edits []ScriptsEdit) error {
 			entries []secedit.ScriptEntry
 		}{{"scripts.ini", cmd}, {"psscripts.ini", ps}} {
 			path := scriptsPath(ed.Kind, ini.file)
-			f := secedit.NewINF()
+			var f *secedit.INF
 			if b, ok := set.current(path); ok {
 				var err error
 				if f, err = secedit.ParseINF(b); err != nil {
-					return fmt.Errorf("%s could not be read: %v", ini.file, err)
+					return fmt.Errorf("%s could not be read: %w", ini.file, err)
 				}
 			} else if len(ini.entries) == 0 {
 				continue
@@ -496,7 +496,7 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 				return err
 			}
 		} else if f, err = gpp.Parse(b); err != nil {
-			return fmt.Errorf("%s could not be read: %v", fe.File, err)
+			return fmt.Errorf("%s could not be read: %w", fe.File, err)
 		}
 		if len(fe.Ops) == 0 || len(fe.Ops) > 100 {
 			return fmt.Errorf("a file takes from 1 to 100 changes")
@@ -521,7 +521,7 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 				err = fmt.Errorf("a change is update, remove, duplicate, move or add")
 			}
 			if err != nil {
-				return fmt.Errorf("%s: %v", fe.File, err)
+				return fmt.Errorf("%s: %w", fe.File, err)
 			}
 		}
 		set.put(fe.File, f.Bytes())

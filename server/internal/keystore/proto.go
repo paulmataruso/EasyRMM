@@ -60,7 +60,7 @@ const (
 	// OpWebChangeProtection seals every KEK version again under another
 	// protection (tpm, passphrase or file) on a keystore that is open, with
 	// no restore. A passphrase keystore is given its current passphrase.
-	OpWebChangeProtection = "web_change_protection"
+	OpWebChangeProtection = "web_change_protection" //nolint:gosec // an operation name, not a credential
 	// OpWebConfirm makes a pending KEK version active on the operator's word
 	// that the recovery code and the bundle are saved, with no code typed:
 	// the keystore proved at setup that the code opens the bundle, and the

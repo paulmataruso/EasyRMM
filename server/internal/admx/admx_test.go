@@ -12,7 +12,7 @@ import (
 // tests. They use the same features as Microsoft's own templates (a shared base file with categories and supportedOn definitions,
 // `using` prefixes, enum items with number and text values, decimals with limits, text boxes, presentations, class Both) and
 // copy nothing from them.
-func fixtureCatalogue(t *testing.T) *Catalogue {
+func fixtureCatalog(t *testing.T) *Catalog {
 	t.Helper()
 	dir := filepath.Join("testdata", "PolicyDefinitions")
 	src := Source{Lang: "en-US", ADMX: map[string][]byte{}, ADML: map[string][]byte{}, Hash: "test"}
@@ -39,7 +39,7 @@ func fixtureCatalogue(t *testing.T) *Catalogue {
 }
 
 func TestBuildReadsTemplates(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	if len(c.Policies) < 7 {
 		t.Fatalf("only %d policies", len(c.Policies))
 	}
@@ -72,7 +72,7 @@ func TestBuildReadsTemplates(t *testing.T) {
 }
 
 func TestEnumPolicy(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	p, _ := c.Policy("Example.Policies.Media:AutoRunMode")
 	if p == nil {
 		for _, x := range c.Policies {
@@ -98,7 +98,7 @@ func TestEnumPolicy(t *testing.T) {
 }
 
 func TestPlanSimpleValue(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	var p *Policy
 	for _, x := range c.Policies {
 		if x.Name == "RememberChoices" {
@@ -128,7 +128,7 @@ func TestPlanSimpleValue(t *testing.T) {
 }
 
 func TestMachineSettingRefusesUserScope(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	if _, err := p.Plan(ScopeUser, Choice{State: "enabled"}); err == nil {
 		t.Fatal("a computer setting cannot be set for users")
@@ -136,7 +136,7 @@ func TestMachineSettingRefusesUserScope(t *testing.T) {
 }
 
 func TestDisabledWithoutValueWritesMarker(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT")
 	ops, err := p.Plan(ScopeComputer, Choice{State: "disabled"})
 	if err != nil {
@@ -153,7 +153,7 @@ func TestDisabledWithoutValueWritesMarker(t *testing.T) {
 }
 
 func TestElementsAndBounds(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT")
 	var id string
 	var num string
@@ -215,12 +215,12 @@ const listADML = `<?xml version="1.0" encoding="utf-8"?>
  <presentationTable><presentation id="Servers"><listBox refId="List">Servers:</listBox><checkBox refId="Flag" defaultChecked="true">Flag</checkBox></presentation></presentationTable>
 </resources></policyDefinitionResources>`
 
-func listCatalogue() *Catalogue {
+func listCatalog() *Catalog {
 	return Build(Source{Lang: "en-US", ADMX: map[string][]byte{"t.admx": []byte(listADMX)}, ADML: map[string][]byte{"t.adml": []byte(listADML)}})
 }
 
 func TestListsAndMultiText(t *testing.T) {
-	c := listCatalogue()
+	c := listCatalog()
 	p, _ := c.Policy("Test.Policies:Servers")
 	if p == nil || p.Display != "Server list" {
 		t.Fatalf("%+v", p)
@@ -360,7 +360,7 @@ func TestParsePolRefusesDamage(t *testing.T) {
 }
 
 func TestStateOf(t *testing.T) {
-	c := listCatalogue()
+	c := listCatalog()
 	p, _ := c.Policy("Test.Policies:Servers")
 	k := `Software\Policies\Test\Main`
 	entries := []PolEntry{
@@ -406,7 +406,7 @@ func TestStateOf(t *testing.T) {
 }
 
 func TestPlanThenStateAgree(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	ops, _ := p.Plan(ScopeComputer, Choice{State: "enabled"})
 	var entries []PolEntry
@@ -427,7 +427,7 @@ func TestPlanThenStateAgree(t *testing.T) {
 }
 
 func TestSearchAndLocate(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	hits := c.Search("example clock client", "Machine", 10)
 	if len(hits) == 0 || !strings.Contains(hits[0].Policy.Display, "Example Clock Client") {
 		t.Fatalf("%v", hits)
@@ -454,7 +454,7 @@ func TestSearchAndLocate(t *testing.T) {
 }
 
 func TestDiff(t *testing.T) {
-	c := fixtureCatalogue(t)
+	c := fixtureCatalog(t)
 	k := `Software\Policies\Example\Clock\Providers\Client`
 	a := []PolEntry{entry(k, "Enabled", RegDWord, dword(1)), entry(`Software\X`, "Gone", RegDWord, dword(1)), entry(`Software\X`, "Same", RegDWord, dword(1))}
 	b := []PolEntry{entry(k, "Enabled", RegDWord, dword(0)), entry(`Software\X`, "New", RegSZ, wstr("v")), entry(`Software\X`, "Same", RegDWord, dword(1))}

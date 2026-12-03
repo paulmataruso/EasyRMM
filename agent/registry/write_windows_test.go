@@ -5,6 +5,7 @@ package registry
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func rawOf(t *testing.T, base, name string) (uint32, []byte, bool) {
 	}
 	defer k.Close()
 	n, typ, err := k.GetValue(name, nil)
-	if err != nil && err != registry.ErrShortBuffer {
+	if err != nil && !errors.Is(err, registry.ErrShortBuffer) {
 		return 0, nil, false
 	}
 	buf := make([]byte, n)

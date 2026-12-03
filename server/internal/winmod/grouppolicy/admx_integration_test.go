@@ -76,7 +76,7 @@ func polGz(t *testing.T, entries []admx.PolEntry) string {
 	return base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
-// The whole transfer, with the real scripts' recorded outputs: list, fetch (one file in two parts), build the catalogue, show a setting's
+// The whole transfer, with the real scripts' recorded outputs: list, fetch (one file in two parts), build the catalog, show a setting's
 // state from a GPO's registry policy, plan a change, compare with a backup.
 func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	f := newFx(t)
@@ -101,8 +101,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	if st.Listed != 150 || st.Total != 448 || st.ListNext == nil || *st.ListNext != 150 || st.Ready || st.Next != nil || !st.LangFound || st.Source != "controller" {
 		t.Fatalf("after the first page: %+v", st)
 	}
-	if _, _, err := f.svc.Catalogue(f.ctx, f.tech, f.dev); code(err) != "templates_not_loaded" {
-		t.Errorf("a catalogue before the files are here: %v", err)
+	if _, _, err := f.svc.Catalog(f.ctx, f.tech, f.dev); code(err) != "templates_not_loaded" {
+		t.Errorf("a catalog before the files are here: %v", err)
 	}
 
 	// A new listing (offset 0 again) of the files the recorded fetches carry, plus the big one that needs two parts.
@@ -167,17 +167,17 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 		t.Errorf("a finished file left a partial: %d", n)
 	}
 
-	cat, _, err := f.svc.Catalogue(f.ctx, f.tech, f.dev)
+	cat, _, err := f.svc.Catalog(f.ctx, f.tech, f.dev)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, ok := cat.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	if !ok || p.Display != "Enable the Example Clock Client" || len(cat.Policies) < 100 {
-		t.Fatalf("catalogue: %v %d", ok, len(cat.Policies))
+		t.Fatalf("catalog: %v %d", ok, len(cat.Policies))
 	}
-	again, _, _ := f.svc.Catalogue(f.ctx, f.tech, f.dev)
+	again, _, _ := f.svc.Catalog(f.ctx, f.tech, f.dev)
 	if again != cat {
-		t.Error("the catalogue was rebuilt though the files did not change")
+		t.Error("the catalog was rebuilt though the files did not change")
 	}
 	tree, err := f.svc.AdmxTree(f.ctx, f.tech, f.dev)
 	if err != nil || len(tree) < 3 {

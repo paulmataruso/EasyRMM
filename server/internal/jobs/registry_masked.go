@@ -163,7 +163,7 @@ func expandMasked(ctx context.Context, tx pgx.Tx, input []byte) ([]byte, error) 
 	}
 	var in agentproto.RegistryInput
 	if json.Unmarshal(input, &in) != nil || !in.Unresolved() {
-		return input, nil
+		return input, nil //nolint:nilerr // input that does not parse is left as it is
 	}
 	var ids []uuid.UUID
 	parse := func(ref string) (uuid.UUID, error) {

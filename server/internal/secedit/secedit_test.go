@@ -162,7 +162,7 @@ func TestApplyRefusesBadValuesAndChangesNothing(t *testing.T) {
 
 func TestCatalogueIsConsistent(t *testing.T) {
 	seen := map[string]bool{}
-	for _, s := range Catalogue() {
+	for _, s := range Catalog() {
 		if seen[s.ID] {
 			t.Errorf("%s twice", s.ID)
 		}
@@ -303,7 +303,7 @@ func TestAuditCSV(t *testing.T) {
 		}
 	}
 	if len(AuditSubcategories) != 60 || len(NewAudit().Bytes()) == 0 || AuditLabel(0) != "No Auditing" || AuditLabel(2) != "Failure" {
-		t.Error("catalogue")
+		t.Error("catalog")
 	}
 	if _, err := ParseAudit([]byte{0xFF, 0xFD}); err == nil {
 		t.Error("bad file")

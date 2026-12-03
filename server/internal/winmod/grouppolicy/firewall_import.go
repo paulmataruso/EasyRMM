@@ -322,7 +322,7 @@ func checkFwString(f *fwString) error {
 func utf16z(s string) []byte {
 	var b []byte
 	for _, u := range utf16.Encode([]rune(s)) {
-		b = append(b, byte(u), byte(u>>8))
+		b = append(b, byte(u), byte(u>>8)) //nolint:gosec // the two bytes of a UTF-16 unit
 	}
 	return append(b, 0, 0)
 }

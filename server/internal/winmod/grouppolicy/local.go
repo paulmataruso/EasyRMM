@@ -67,10 +67,10 @@ type LocalApplied struct {
 
 const maxDelta = 64 << 10
 
-// allowedDeltaSections are the sections a change may carry besides the header: the ones the typed catalogue places a setting in.
+// allowedDeltaSections are the sections a change may carry besides the header: the ones the typed catalog places a setting in.
 var allowedDeltaSections = map[string]bool{"unicode": true, "version": true, "system access": true, "kerberos policy": true, "registry values": true, "privilege rights": true}
 
-// BuildLocalDelta makes the INF `secedit /configure` applies: only the settings to set, from the typed catalogue, each checked.
+// BuildLocalDelta makes the INF `secedit /configure` applies: only the settings to set, from the typed catalog, each checked.
 func BuildLocalDelta(ops []secedit.Op) ([]byte, error) {
 	if len(ops) == 0 || len(ops) > 100 {
 		return nil, bad("A change has from 1 to 100 settings.")
@@ -88,7 +88,7 @@ func BuildLocalDelta(ops []secedit.Op) ([]byte, error) {
 }
 
 // CheckLocalDelta says why an INF is not one a change may send: a section outside the catalogue's, a key it does not know, or a value the
-// catalogue refuses. It is the server's check of what the computer is asked to configure, however the request was made.
+// catalog refuses. It is the server's check of what the computer is asked to configure, however the request was made.
 func CheckLocalDelta(b []byte) error {
 	f, err := secedit.ParseINF(b)
 	if err != nil {
@@ -112,7 +112,7 @@ func CheckLocalDelta(b []byte) error {
 		}
 	}
 	found := 0
-	for _, s := range secedit.Catalogue() {
+	for _, s := range secedit.Catalog() {
 		v, ok := f.Value(s)
 		if !ok {
 			if _, present := f.Get(s.Section, s.Key); present {

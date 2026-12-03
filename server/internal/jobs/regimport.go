@@ -110,12 +110,13 @@ func regString(s string) (string, bool) {
 	s = s[1 : len(s)-1]
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' {
+		switch s[i] {
+		case '\\':
 			i++
 			if i >= len(s) || (s[i] != '\\' && s[i] != '"') {
 				return "", false
 			}
-		} else if s[i] == '"' {
+		case '"':
 			return "", false
 		}
 		b.WriteByte(s[i])

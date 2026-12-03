@@ -14,7 +14,7 @@ type Hit struct {
 // Search finds settings whose name, explanation, registry key or value name hold every word of the query. A match in the
 // name ranks first, then the registry path, then the explanation. class is "" (all), "Machine" or "User": a setting of class
 // Both is in each. The result is cut to limit.
-func (c *Catalogue) Search(q, class string, limit int) []Hit {
+func (c *Catalog) Search(q, class string, limit int) []Hit {
 	words := strings.Fields(strings.ToLower(q))
 	var out []Hit
 	for _, p := range c.Policies {
@@ -46,7 +46,7 @@ func (c *Catalogue) Search(q, class string, limit int) []Hit {
 }
 
 // Path is a category's full display path, from the root, for example "System > Windows Time Service".
-func (c *Catalogue) Path(cat string) string {
+func (c *Catalog) Path(cat string) string {
 	var parts []string
 	seen := map[string]bool{}
 	for id := cat; id != "" && !seen[id]; {
@@ -63,7 +63,7 @@ func (c *Catalogue) Path(cat string) string {
 
 // Locate finds the setting a registry value belongs to: the policy's own value, an element's value, or (for a list) any
 // value under the element's key. It returns nil when no template describes the value.
-func (c *Catalogue) Locate(key, valueName string) *Policy {
+func (c *Catalog) Locate(key, valueName string) *Policy {
 	if c.index == nil {
 		c.index = map[string]*Policy{}
 		for _, p := range c.Policies {
@@ -109,9 +109,9 @@ func describe(e PolEntry) string {
 	return e.Text()
 }
 
-// Diff lists what changed from a to b, sorted by key and value name. When a catalogue is given each change carries the
+// Diff lists what changed from a to b, sorted by key and value name. When a catalog is given each change carries the
 // name of the setting it belongs to.
-func Diff(a, b []PolEntry, c *Catalogue) []Change {
+func Diff(a, b []PolEntry, c *Catalog) []Change {
 	ia, ib := indexPol(a), indexPol(b)
 	var out []Change
 	name := func(e PolEntry) string {

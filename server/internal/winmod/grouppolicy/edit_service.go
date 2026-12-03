@@ -151,7 +151,7 @@ func BuildSecurityModel(br *BackupRead, files map[string][]byte) (*SecurityModel
 		}
 	}
 	m := &SecurityModel{Versions: br.Versions, HasFile: has, Groups: f.RestrictedGroups(), Services: f.Services(), Permissions: f.Permissions()}
-	for _, s := range secedit.Catalogue() {
+	for _, s := range secedit.Catalog() {
 		v, ok := f.Value(s)
 		m.Settings = append(m.Settings, SettingValue{Setting: s, Value: v, Present: ok})
 	}

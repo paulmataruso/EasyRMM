@@ -77,7 +77,7 @@ func Parse(b []byte) (*File, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+			return nil, fmt.Errorf("%w: %w", ErrFormat, err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:

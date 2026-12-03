@@ -1,6 +1,7 @@
 package diskselftest
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +49,7 @@ func runScript(t *testing.T, smartctl bool, smartctlExit int, args ...string) ru
 	cmd.Env = []string{"EASYRMM_ST_PATH=" + bin + ":/usr/bin:/bin", "EASYRMM_ST_DEVDIR=" + dev}
 	out, err := cmd.CombinedOutput()
 	code := 0
-	if ee, ok := err.(*exec.ExitError); ok {
+	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
 		code = ee.ExitCode()
 	} else if err != nil {
 		t.Fatal(err)

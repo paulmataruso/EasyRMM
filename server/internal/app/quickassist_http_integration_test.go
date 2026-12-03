@@ -277,23 +277,31 @@ func TestHTTPQuickAssistEngines(t *testing.T) {
 	// Before the accept there is no screen.
 	if _, resp, err := dial(admin, publicOrigin, "easyrmm-qa-direct.v1"); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
 		t.Fatalf("a screen before the accept: %v", err)
+	} else {
+		_ = resp.Body.Close()
 	}
 	admin.expect(http.StatusOK, "POST", "/api/v1/quickassist/sessions/"+sid+"/accept", map[string]string{"code": "424242"}, nil)
-	if _, _, err := dial(h.client(), publicOrigin, "easyrmm-qa-direct.v1"); err == nil {
+	if err := dialErr2(dial(h.client(), publicOrigin, "easyrmm-qa-direct.v1")); err == nil {
 		t.Fatal("the screen opened without a session")
 	}
-	if _, _, err := dial(admin, "https://evil.test", "easyrmm-qa-direct.v1"); err == nil {
+	if err := dialErr2(dial(admin, "https://evil.test", "easyrmm-qa-direct.v1")); err == nil {
 		t.Fatal("the screen opened for another origin")
 	}
 	// Without the subprotocol the connection is cut at once.
-	bare, _, err := dial(admin, publicOrigin)
+	bare, bareResp, err := dial(admin, publicOrigin)
+	if bareResp != nil {
+		_ = bareResp.Body.Close()
+	}
 	if err != nil {
 		t.Fatalf("dial without the subprotocol: %v", err)
 	}
 	if _, _, err := bare.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatalf("an end without the subprotocol was served: %v", err)
 	}
-	ws, _, err := dial(admin, publicOrigin, "easyrmm-qa-direct.v1")
+	ws, wsResp, err := dial(admin, publicOrigin, "easyrmm-qa-direct.v1")
+	if wsResp != nil {
+		_ = wsResp.Body.Close()
+	}
 	if err != nil {
 		t.Fatalf("the screen: %v", err)
 	}
@@ -317,5 +325,18 @@ func TestHTTPQuickAssistEngines(t *testing.T) {
 	wsURL = strings.Replace(h.srv.URL, "http", "ws", 1) + "/api/v1/quickassist/sessions/" + mid + "/direct"
 	if _, resp, err := dial(admin, publicOrigin, "easyrmm-qa-direct.v1"); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
 		t.Fatalf("a MeshAgent session's screen: %v", err)
+	} else {
+		_ = resp.Body.Close()
 	}
+}
+
+// dialErr2 gives back only the error of a dial, closing what it opened.
+func dialErr2(c *websocket.Conn, resp *http.Response, err error) error {
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if c != nil {
+		_ = c.CloseNow()
+	}
+	return err
 }

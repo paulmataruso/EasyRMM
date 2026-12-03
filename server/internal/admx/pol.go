@@ -213,7 +213,7 @@ func BuildPol(entries []PolEntry) []byte {
 		}
 		out = binary.LittleEndian.AppendUint16(out, 0)
 	}
-	ch := func(c rune) { out = binary.LittleEndian.AppendUint16(out, uint16(c)) }
+	ch := func(c rune) { out = binary.LittleEndian.AppendUint16(out, uint16(c)) } //nolint:gosec // a UTF-16 unit
 	for _, e := range entries {
 		ch('[')
 		w(e.Key)
@@ -222,7 +222,7 @@ func BuildPol(entries []PolEntry) []byte {
 		ch(';')
 		out = binary.LittleEndian.AppendUint32(out, e.Type)
 		ch(';')
-		out = binary.LittleEndian.AppendUint32(out, uint32(len(e.Data)))
+		out = binary.LittleEndian.AppendUint32(out, uint32(len(e.Data))) //nolint:gosec // a value is at most a few KB
 		ch(';')
 		out = append(out, e.Data...)
 		ch(']')

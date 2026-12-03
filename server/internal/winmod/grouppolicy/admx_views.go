@@ -25,7 +25,7 @@ func (s *Service) polFor(ctx context.Context, c access.Caller, device uuid.UUID,
 
 // AdmxTree is the category tree of the loaded templates.
 func (s *Service) AdmxTree(ctx context.Context, c access.Caller, device uuid.UUID) ([]TreeNode, error) {
-	cat, _, err := s.Catalogue(ctx, c, device)
+	cat, _, err := s.Catalog(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,7 @@ func (s *Service) AdmxTree(ctx context.Context, c access.Caller, device uuid.UUI
 
 // AdmxPolicies lists or searches the settings.
 func (s *Service) AdmxPolicies(ctx context.Context, c access.Caller, device uuid.UUID, q, category, class, gpo, scope string, configured bool, offset, limit int) (*PolicyList, error) {
-	cat, _, err := s.Catalogue(ctx, c, device)
+	cat, _, err := s.Catalog(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (s *Service) AdmxPolicies(ctx context.Context, c access.Caller, device uuid
 
 // AdmxPolicy returns one setting with its state in the GPO.
 func (s *Service) AdmxPolicy(ctx context.Context, c access.Caller, device uuid.UUID, id, gpo string) (*PolicyDetail, error) {
-	cat, _, err := s.Catalogue(ctx, c, device)
+	cat, _, err := s.Catalog(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ type ExtraRow struct {
 
 // AdmxExtra lists the registry policy values of a GPO that no template describes.
 func (s *Service) AdmxExtra(ctx context.Context, c access.Caller, device uuid.UUID, gpo, scope string) ([]ExtraRow, error) {
-	cat, _, err := s.Catalogue(ctx, c, device)
+	cat, _, err := s.Catalog(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
