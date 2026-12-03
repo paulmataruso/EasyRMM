@@ -37,10 +37,11 @@ func privateAddr(a netip.Addr) bool {
 	return a.IsPrivate() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast()
 }
 
-// guardAddress refuses, at setup, an organization's destination on a private
-// address unless approved (a host name is judged when it is dialled). The
-// platform's destinations may use private addresses: they are a super
-// administrator's own.
+// guardAddress refuses, at setup, an organization's destination on an address
+// netguard never connects to. A private address is stored but not dialled
+// until a super administrator approves it (the dialer refuses it, and says
+// so); the platform's destinations may use private addresses, which are a
+// super administrator's own.
 func (s *Service) guardAddress(o Owner, d Destination, approved bool) error {
 	if o.Platform() || approved {
 		return nil
@@ -48,9 +49,6 @@ func (s *Service) guardAddress(o Owner, d Destination, approved bool) error {
 	if a, err := netip.ParseAddr(d.Host); err == nil {
 		if why := netguard.Refused(a); why != "" {
 			return apperr.Invalid("host", "EasyRMM does not connect to "+a.String()+": "+why)
-		}
-		if privateAddr(a) {
-			return apperr.Invalid("host", "is a private address: a super administrator must approve it first")
 		}
 	}
 	return nil

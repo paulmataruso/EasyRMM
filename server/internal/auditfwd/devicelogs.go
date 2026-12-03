@@ -374,7 +374,7 @@ func (s *Service) recordFailure(ctx context.Context, tx pgx.Tx, r *row, d Destin
 		s.log.Warn("forwarding: cannot deliver to the destination", "error", msg, "destination", r.name, "collector", d.Address(), "transport", d.Transport)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE syslog_destinations SET last_error = $2, last_error_at = now(),
-			failing_since = coalesce(failing_since, now()) WHERE id = $1`, r.id, msg); err != nil {
+			failing_since = coalesce(failing_since, $3) WHERE id = $1`, r.id, msg, s.now()); err != nil {
 		return err
 	}
 	since := s.now()
