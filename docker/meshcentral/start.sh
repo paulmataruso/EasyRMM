@@ -42,6 +42,31 @@ if [ ! -f "$marker" ]; then
   touch "$marker"
 fi
 
+# MeshCentral stores every device in one append-only file and writes the whole
+# record again each time an agent reports its signed-in users. A Linux host's
+# agent reported a list that grew by one entry each time (24,000 entries, 0.7 MB
+# a write, 20 MB a minute), which fills the disk. This preload makes MeshCentral
+# ignore a list of more than 500 entries, which no real device has. It sits in
+# /tmp (a tmpfs) so the image stays read-only.
+guard=/tmp/easyrmm-guard.js
+cat > "$guard" <<'JS'
+'use strict';
+const Module = require('module');
+const load = Module._load;
+Module._load = function (request, parent, isMain) {
+  const m = load.apply(this, arguments);
+  if (m && typeof m.validateStrArray === 'function' && !m.easyrmmGuard) {
+    const check = m.validateStrArray;
+    m.validateStrArray = function (array) {
+      return !(Array.isArray(array) && array.length > 500) && check.apply(this, arguments);
+    };
+    m.easyrmmGuard = true;
+  }
+  return m;
+};
+JS
+export NODE_OPTIONS="${NODE_OPTIONS:-} --require $guard"
+
 # Run MeshCentral, and restart it when EasyRMM rewrites the configuration
 # (for example after the MeshCentral hostname changes).
 pid=
