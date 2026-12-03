@@ -7,7 +7,7 @@ import { ScriptPicker } from "../scripts/ScriptPicker";
 import {
   ACTION_KINDS,
   CONDITION_KINDS,
-  INERT_TRIGGERS,
+  DEVICE_TRIGGER_HINTS,
   NODE_LABEL,
   PLATFORMS,
   TRIGGER_KINDS,
@@ -136,11 +136,7 @@ function TriggerFields({ c, set, onConfig }: Fields) {
         />
       )}
       {kind === "manual" && <p className="text-xs text-muted">Started with Run now, optionally against one device.</p>}
-      {INERT_TRIGGERS.includes(kind) && (
-        <Alert tone="warn" title="Not firing yet">
-          Nothing in EasyRMM reports this event to automations yet. The workflow saves, but will not start until it does.
-        </Alert>
-      )}
+      {DEVICE_TRIGGER_HINTS[kind] && <p className="text-xs text-muted">{DEVICE_TRIGGER_HINTS[kind]}</p>}
     </>
   );
 }

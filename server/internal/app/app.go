@@ -457,6 +457,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		Scripts: jobScripts{d.Jobs}, Mail: automationMailer{d.Mail}, Alerts: alertQuieter{d.Monitoring},
 	}, log)
 	followAlerts(d.Monitoring, d.AutomationEngine)
+	followDevices(d.Agents, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)

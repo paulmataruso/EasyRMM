@@ -671,6 +671,9 @@ func (s *Service) Approve(ctx context.Context, c access.Caller, in ApproveInput)
 	}
 	out.Skipped = skipped(in.IDs, out.Decided)
 	s.waits.notify(keys...)
+	for _, id := range out.Devices {
+		s.emit("device_added", orgID, id)
+	}
 	s.log.Info("devices approved", "count", len(out.Decided), "site_id", siteID)
 	return out, nil
 }
