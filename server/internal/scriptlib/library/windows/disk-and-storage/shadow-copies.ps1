@@ -4,7 +4,10 @@ Shows each volume's shadow copies, the space they take and may take, the restore
 
 .DESCRIPTION
 EasyRMM built-in script win.disk.shadow-copies. Read-only.
-Exit code 0 always, unless Windows cannot be asked at all.
+Windows' management service is asked on a second thread, and the script waits for each answer only so long: when no
+answer comes (the service can hang on a disk that stopped responding), the run says so and fails within a few minutes
+instead of waiting for its whole timeout.
+Exit code 0: the shadow copies and restore points were listed. Exit code 1: Windows did not answer or could not be asked.
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -23,7 +26,7 @@ function Format-Size {
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Write-Pair {
@@ -31,10 +34,44 @@ function Write-Pair {
     Write-Output ('{0,-18} {1}' -f ($Name + ':'), $Value)
 }
 
+# A second place to run the questions in, so that a question that hangs does not hold the script.
+$askSeconds = 60
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+
+function Invoke-Ask {
+    # Runs one cmdlet on the second thread and waits no longer than $askSeconds. No answer in time ends the run (the
+    # question stays behind and ends with the script). A failed question is an empty answer, unless it is Required.
+    param([string]$Command, [hashtable]$Parameters, [switch]$Required)
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $askSeconds)) {
+        Write-Output ('Result: Windows did not answer in {0} seconds when asked for {1}, so the shadow copies could not be listed. A disk may have stopped responding.' -f $askSeconds, $Parameters.ClassName)
+        exit 1
+    }
+    try {
+        return @($shell.EndInvoke($pending))
+    } catch {
+        if ($Required) {
+            $inner = $_.Exception
+            while ($inner.InnerException) { $inner = $inner.InnerException }
+            Write-Output ('Result: Windows could not be asked for {0}: {1}' -f $Parameters.ClassName, (([string]$inner.Message) -split "\r?\n")[0].Trim())
+            exit 1
+        }
+        return @()
+    } finally {
+        $shell.Dispose()
+    }
+}
+
 # Shadow copies name their volume as \\?\Volume{...}\: this gives the drive letter, or the label where it has none.
 $volumeNames = @{}
 $volumeSizes = @{}
-foreach ($volume in @(Get-CimInstance -ClassName Win32_Volume -ErrorAction SilentlyContinue)) {
+foreach ($volume in @(Invoke-Ask 'Get-CimInstance' @{ ClassName = 'Win32_Volume' })) {
     $name = if ($volume.DriveLetter) { [string]$volume.DriveLetter } elseif ($volume.Label) { '({0})' -f $volume.Label } else { '(no letter)' }
     $volumeNames[[string]$volume.DeviceID] = $name
     $volumeSizes[[string]$volume.DeviceID] = [double]$volume.Capacity
@@ -46,7 +83,7 @@ function Get-VolumeName {
 }
 
 Write-Output '== Shadow copies =='
-$copies = @(Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction SilentlyContinue)
+$copies = @(Invoke-Ask 'Get-CimInstance' @{ ClassName = 'Win32_ShadowCopy' })
 if ($copies.Count -eq 0) {
     Write-Output 'None on any volume.'
 } else {
@@ -65,7 +102,7 @@ Write-Output ''
 
 Write-Output '== Space for shadow copies =='
 # One entry for each volume that has, or had, shadow copies: where they are kept and how much room they may take.
-$stores = @(Get-CimInstance -ClassName Win32_ShadowStorage -ErrorAction SilentlyContinue)
+$stores = @(Invoke-Ask 'Get-CimInstance' @{ ClassName = 'Win32_ShadowStorage' })
 [double]$usedTotal = 0
 if ($stores.Count -eq 0) {
     Write-Output 'No volume has space set aside for shadow copies.'
@@ -94,7 +131,7 @@ if ($stores.Count -eq 0) {
 Write-Output ''
 
 Write-Output '== System Protection and restore points =='
-$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$os = @(Invoke-Ask 'Get-CimInstance' @{ ClassName = 'Win32_OperatingSystem' } -Required)[0]
 $protection = ''
 $newest = $null
 $points = @()
@@ -121,7 +158,7 @@ if ($os.ProductType -ne 1) {
     }
     Write-Pair 'System Protection' $protection
 
-    try { $points = @(Get-CimInstance -Namespace 'root/default' -ClassName SystemRestore -ErrorAction Stop | Sort-Object -Property SequenceNumber -Descending) } catch { $points = @() }
+    $points = @(Invoke-Ask 'Get-CimInstance' @{ Namespace = 'root/default'; ClassName = 'SystemRestore' } | Sort-Object -Property SequenceNumber -Descending)
     Write-Pair 'Restore points' $points.Count
     if ($points.Count -gt 0) {
         $kinds = @{ 0 = 'Software installed'; 1 = 'Software removed'; 6 = 'Restore'; 7 = 'System checkpoint'; 10 = 'Driver installed'; 12 = 'Settings changed'; 13 = 'Cancelled'; 18 = 'Windows Update' }

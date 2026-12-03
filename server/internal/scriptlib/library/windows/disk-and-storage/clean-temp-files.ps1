@@ -230,6 +230,38 @@ if ($noRead -gt 0) {
 Write-Output ''
 
 Write-Output '== Delivery Optimization cache =='
+# The Delivery Optimization service is asked on a second thread and waited for no longer than this: a service that
+# does not answer must not hold the script until its run time is up.
+$cacheSeconds = 120
+$script:Asking = $null
+function Invoke-CacheCommand {
+    # Runs one Delivery Optimization command with its parameters; throws when it failed or did not answer in time.
+    param([string]$Command, [hashtable]$Parameters = @{})
+    if ($null -eq $script:Asking) {
+        $script:Asking = [runspacefactory]::CreateRunspace()
+        $script:Asking.Open()
+    }
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $cacheSeconds)) {
+        throw ('Windows did not answer in {0} seconds' -f $cacheSeconds)
+    }
+    try {
+        $shell.EndInvoke($pending)
+    } catch {
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        throw $inner.Message
+    } finally {
+        $shell.Dispose()
+    }
+}
+function Get-CacheSize {
+    [long](Invoke-CacheCommand 'Get-DeliveryOptimizationPerfSnap' @{ ErrorAction = 'Stop'; WarningAction = 'SilentlyContinue' }).CacheSizeBytes
+}
 # Downloads of Windows updates and Store apps that are kept to share with other computers. Windows fetches again
 # what it needs.
 $cacheNote = ''
@@ -238,7 +270,7 @@ $cacheFreed = 0
 if (-not (Get-Command -Name Delete-DeliveryOptimizationCache -ErrorAction SilentlyContinue)) {
     Write-Output 'This Windows has no command to empty it. It was left alone.'
 } else {
-    try { $cacheBefore = [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop -WarningAction SilentlyContinue).CacheSizeBytes } catch { $cacheBefore = $null }
+    try { $cacheBefore = Get-CacheSize } catch { $cacheBefore = $null }
     $held = if ($null -eq $cacheBefore) { 'Windows did not say how much it holds.' } else { 'It holds {0}.' -f (Format-Size $cacheBefore) }
     Write-Output $held
     if ($cacheBefore -eq 0) {
@@ -247,9 +279,9 @@ if (-not (Get-Command -Name Delete-DeliveryOptimizationCache -ErrorAction Silent
     } elseif ($PSCmdlet.ShouldProcess('the Delivery Optimization cache', 'empty')) {
         try {
             # The command reports to the screen in its own words; this script says what happened instead.
-            Delete-DeliveryOptimizationCache -Force -ErrorAction Stop -WarningAction SilentlyContinue 6>$null | Out-Null
+            $null = Invoke-CacheCommand 'Delete-DeliveryOptimizationCache' @{ Force = $true; ErrorAction = 'Stop'; WarningAction = 'SilentlyContinue' }
             $cacheAfter = $null
-            try { $cacheAfter = [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop -WarningAction SilentlyContinue).CacheSizeBytes } catch { $cacheAfter = $null }
+            try { $cacheAfter = Get-CacheSize } catch { $cacheAfter = $null }
             if ($null -ne $cacheBefore -and $null -ne $cacheAfter) { $cacheFreed = [math]::Max(0, $cacheBefore - $cacheAfter) }
             $now = if ($null -eq $cacheAfter) { '' } else { ' It now holds {0}.' -f (Format-Size $cacheAfter) }
             Write-Output ('It was emptied.{0}' -f $now)
