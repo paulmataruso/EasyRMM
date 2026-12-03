@@ -191,5 +191,6 @@ func encodeRect(img *Image, monitor int, r Rect, quality int) ([]byte, error) {
 	if err := jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, err
 	}
-	return qadirect.EncodeFrame(qadirect.Frame{Monitor: byte(monitor), X: uint16(r.X), Y: uint16(r.Y), W: uint16(r.W), H: uint16(r.H), Codec: qadirect.CodecJPEG, Data: buf.Bytes()}), nil
+	return qadirect.EncodeFrame(qadirect.Frame{Monitor: byte(monitor & 0xff), X: uint16(r.X), Y: uint16(r.Y), W: uint16(r.W), H: uint16(r.H), //nolint:gosec // within the 16384 a frame holds
+		Codec: qadirect.CodecJPEG, Data: buf.Bytes()}), nil
 }

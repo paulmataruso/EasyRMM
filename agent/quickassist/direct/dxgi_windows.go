@@ -251,7 +251,7 @@ func (d *dxgiCapturer) Grab(i int, img *Image) (bool, error) {
 	call(d.context, 47, uintptr(o.staging), uintptr(tex)) // CopyResource
 	var m mapped
 	if hr := call(d.context, 14, uintptr(o.staging), 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&m))); failed(hr) { // Map
-		return false, fmt.Errorf("Map: %#x", hr)
+		return false, fmt.Errorf("mapping the picture: %#x", hr)
 	}
 	defer call(d.context, 15, uintptr(o.staging), 0) // Unmap
 	src := unsafe.Slice((*byte)(m.data), int(m.rowPitch)*o.h)

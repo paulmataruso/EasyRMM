@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"unsafe"
+
+	"github.com/paulmataruso/easyrmm/internal/qadirect"
 )
 
 // SendInput takes the size of an INPUT structure, 40 bytes on 64-bit Windows
@@ -137,3 +139,5 @@ func cursorPos(t *testing.T) (int, int) {
 	}
 	return int(p.x), int(p.y)
 }
+
+func inputOf(typ, code string) qadirect.Input { return qadirect.Input{Type: typ, Code: code} }

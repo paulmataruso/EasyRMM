@@ -364,5 +364,3 @@ func TestViewerChangesTheQuality(t *testing.T) {
 		t.Fatalf("quality 90 gave %d bytes, quality 25 gave %d", high, low)
 	}
 }
-
-func inputOf(typ, code string) qadirect.Input { return qadirect.Input{Type: typ, Code: code} }

@@ -64,7 +64,7 @@ func Run(ctx context.Context, conn Conn, cap Capturer, inj Injector, o Options) 
 	// A runner starts paused: the first Refresh is the first viewer.
 	st := &state{}
 	st.paused.Store(true)
-	st.quality.Store(int32(clampQuality(o.Quality)))
+	st.quality.Store(int32(clampQuality(o.Quality))) //nolint:gosec // 20 to 90
 	readErr := make(chan error, 1)
 	go func() { readErr <- readLoop(ctx, conn, st, inj, mons) }()
 	every := o.Interval
@@ -168,7 +168,7 @@ func readLoop(ctx context.Context, conn Conn, st *state, inj Injector, mons []qa
 				continue
 			}
 			if v.Quality != 0 {
-				st.quality.Store(int32(clampQuality(v.Quality)))
+				st.quality.Store(int32(clampQuality(v.Quality))) //nolint:gosec // 20 to 90
 			}
 			if v.Pause {
 				st.paused.Store(true)

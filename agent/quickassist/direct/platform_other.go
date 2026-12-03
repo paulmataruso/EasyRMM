@@ -6,7 +6,7 @@ import "errors"
 
 // ErrUnsupported is the answer of a system the engine is not built for; the
 // session then uses MeshAgent and says so.
-var ErrUnsupported = errors.New("Direct is not built for this system yet")
+var ErrUnsupported = errors.New("the Direct engine is not built for this system yet")
 
 // NewCapturer is not available off Windows.
 func NewCapturer() (Capturer, error) { return nil, ErrUnsupported }

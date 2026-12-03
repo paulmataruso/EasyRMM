@@ -114,7 +114,8 @@ func (r *relay) attach(id uuid.UUID, p *peer, runner bool) (other *peer, hello [
 	}
 	r.mu.Unlock()
 	if old != nil {
-		old.close(websocket.StatusPolicyViolation, "another connection took this session's stream")
+		// Not waited for: the other end is closed by its own handler, and a close handshake can take seconds.
+		go old.close(websocket.StatusPolicyViolation, "another connection took this session's stream")
 	}
 	return other, hello
 }
@@ -167,7 +168,7 @@ func (r *relay) closeSession(id uuid.UUID, reason string) {
 	}
 	for _, p := range []*peer{pr.runner, pr.viewer} {
 		if p != nil {
-			p.close(websocket.StatusNormalClosure, reason)
+			go p.close(websocket.StatusNormalClosure, reason) // not waited for: closeSession runs inside the ending transaction
 		}
 	}
 }

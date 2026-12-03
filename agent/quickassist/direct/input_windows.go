@@ -93,10 +93,10 @@ func (s *sendInputInjector) Inject(in qadirect.Input, m qadirect.Monitor) error 
 		x := clamp(in.X, 0, m.W-1) + m.X - vx
 		y := clamp(in.Y, 0, m.H-1) + m.Y - vy
 		nx, ny := x*65535/(vw-1), y*65535/(vh-1)
-		switch {
-		case in.Type == qadirect.InputDown:
+		switch in.Type {
+		case qadirect.InputDown:
 			flags |= buttonFlag(in.Button, true)
-		case in.Type == qadirect.InputUp:
+		case qadirect.InputUp:
 			flags |= buttonFlag(in.Button, false)
 		}
 		return sendMouse(mouseInput{dx: int32(nx), dy: int32(ny), flags: flags})
@@ -160,7 +160,7 @@ func sendKey(ki keybdInput) error {
 func send(p unsafe.Pointer, size uintptr) error {
 	r, _, err := procSendInput.Call(1, uintptr(p), size)
 	if r != 1 {
-		if err == windows.ERROR_SUCCESS || err == nil {
+		if errors.Is(err, windows.ERROR_SUCCESS) || err == nil {
 			err = errors.New("the computer did not take the event")
 		}
 		return err

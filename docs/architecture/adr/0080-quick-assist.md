@@ -740,6 +740,14 @@ end and faster to start*). Built on `feat/quickassist-fast`.
   MeshAgent before the accept; the other tunings and the second engine (the
   plan's pieces B and C, which wait for measured numbers).
 
+## Amended 2026-12-03: remote engines (ADR-0095)
+
+MeshAgent is now one engine behind an interface, still the default and the
+fallback. A session records its engine (`quick_assist_sessions.engine`), the
+runner is told it by its status answer, and the second engine, Direct, is
+chosen per link, organization and platform. See ADR-0095 and
+`docs/operations/quick-assist-engines.md`.
+
 ## Built so far (2026-11-26, second pass)
 
 *Amended 2026-11-26 (decided in review), while building QA1, QA2, QA3 (not run), QA4, QA5, the compile-checked part of QA6 and the Linux part of QA7:*

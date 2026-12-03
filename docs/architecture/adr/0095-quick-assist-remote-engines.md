@@ -1,6 +1,6 @@
 # ADR-0095: Quick Assist remote engines, a second and quicker engine chosen in the web UI
 
-* Status: Accepted 2026-12-03. Owner answers recorded in "Owner decisions" below.
+* Status: Accepted 2026-12-03. Owner answers recorded in "Owner decisions" below. Slices 0 to 4 built on `feat/quickassist-direct` (Windows only); slices 5 to 7 not built.
 * Asked for by the owner (2026-11-30): "the time from the user click yes, till meshagent is ready, is longer than I want. We might need to research alternative remote access programs just for quick assist, we will keep meshagent, but I think we should offer a quicker alternative that can be selected in the webui."
 * Builds on: [ADR-0080](0080-quick-assist.md) (sessions, runner, consent, cleanup), [ADR-0071](0071-our-meshagent-alongside-others.md) (a MeshAgent that is ours alone), [ADR-0059](0059-the-agents-websocket-channel.md) (the push channel), [ADR-0026](0026-remote-desktop-and-rdp.md) / [ADR-0079] (gateway, permissions, step-up), [ADR-0007](0007-hash-chained-audit-log.md) (audit), [ADR-0020](0020-code-signing.md) (signing on hold).
 * Amends: ADR-0080 section "The MeshAgent for a session" (MeshAgent becomes one engine behind an interface, still the default).

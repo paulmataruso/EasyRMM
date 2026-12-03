@@ -59,10 +59,19 @@ func (f *relayFx) as(name string, c access.Caller) string {
 	return name
 }
 
-func (f *relayFx) dial(path string) (*websocket.Conn, *http.Response, error) {
+// dial returns the connection, or the HTTP status of the refusal.
+func (f *relayFx) dial(path string) (*websocket.Conn, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.srv.URL, "http")+path, &websocket.DialOptions{Subprotocols: []string{qadirect.Subprotocol}})
+	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.srv.URL, "http")+path, &websocket.DialOptions{Subprotocols: []string{qadirect.Subprotocol}})
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}
+	return ws, status, err
 }
 
 func (f *relayFx) mustDial(path string) *websocket.Conn {
@@ -184,20 +193,20 @@ func TestDirectRelayRefusesWhoHasNoRight(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE quick_assist_sessions SET engine = 'direct' WHERE id = $1`, res.SessionID)
-	if _, resp, err := f.dial("/runner/" + res.DeviceID); err == nil || resp == nil || resp.StatusCode != http.StatusConflict {
+	if _, status, err := f.dial("/runner/" + res.DeviceID); err == nil || status != http.StatusConflict {
 		t.Fatalf("a runner was served before the accept: %v", err)
 	}
-	if _, resp, err := f.dial("/viewer/" + res.SessionID + "/" + f.as("tech", tech)); err == nil || resp == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+	if _, status, err := f.dial("/viewer/" + res.SessionID + "/" + f.as("tech", tech)); err == nil || status == http.StatusSwitchingProtocols {
 		t.Fatalf("a viewer was served before the accept: %v", err)
 	}
-	if _, resp, err := f.dial("/runner/" + uuid.NewString()); err == nil || resp.StatusCode != http.StatusConflict {
+	if _, status, err := f.dial("/runner/" + uuid.NewString()); err == nil || status != http.StatusConflict {
 		t.Fatalf("an unknown device was served: %v", err)
 	}
 
 	dev, sid := f.directSession(tech)
 	_ = dev
 	for name, c := range map[string]access.Caller{"another technician": other, "another organization": stranger} {
-		if _, resp, err := f.dial("/viewer/" + sid.String() + "/" + f.as(name, c)); err == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+		if _, status, err := f.dial("/viewer/" + sid.String() + "/" + f.as(name, c)); err == nil || status == http.StatusSwitchingProtocols {
 			t.Errorf("%s was served the stream: %v", name, err)
 		}
 	}
@@ -207,10 +216,10 @@ func TestDirectRelayRefusesWhoHasNoRight(t *testing.T) {
 
 	// A MeshAgent session has no Direct stream.
 	sid2, dev2 := f.active(tech)
-	if _, resp, err := f.dial("/runner/" + dev2.String()); err == nil || resp.StatusCode != http.StatusConflict {
+	if _, status, err := f.dial("/runner/" + dev2.String()); err == nil || status != http.StatusConflict {
 		t.Fatalf("a MeshAgent session's runner was served: %v", err)
 	}
-	if _, resp, err := f.dial("/viewer/" + sid2.String() + "/tech"); err == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+	if _, status, err := f.dial("/viewer/" + sid2.String() + "/tech"); err == nil || status == http.StatusSwitchingProtocols {
 		t.Fatalf("a MeshAgent session's viewer was served: %v", err)
 	}
 }
@@ -345,10 +354,10 @@ func TestDirectRelayCarriesNothingAfterTheSessionEnds(t *testing.T) {
 	if c := readErr(runner); c != websocket.StatusNormalClosure {
 		t.Fatalf("runner closed with %v", c)
 	}
-	if _, resp, err := f.dial("/runner/" + dev.String()); err == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+	if _, status, err := f.dial("/runner/" + dev.String()); err == nil || status == http.StatusSwitchingProtocols {
 		t.Fatalf("a runner was served after the end: %v", err)
 	}
-	if _, resp, err := f.dial("/viewer/" + sid.String() + "/tech"); err == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+	if _, status, err := f.dial("/viewer/" + sid.String() + "/tech"); err == nil || status == http.StatusSwitchingProtocols {
 		t.Fatalf("a viewer was served after the end: %v", err)
 	}
 }
