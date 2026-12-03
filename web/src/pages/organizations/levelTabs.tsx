@@ -9,6 +9,7 @@ import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
 import { AlertPoliciesTab } from "./tabs/AlertPoliciesTab";
 import { AssetsTab } from "./tabs/AssetsTab";
 import { ContactsTab } from "./tabs/ContactsTab";
+import { FilesTab } from "./tabs/FilesTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
@@ -73,6 +74,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site", "group"],
     component: AssetsTab,
+  },
+  {
+    // Contracts, diagrams and photos kept with the customer (ADR-0066, slice 3).
+    id: "files",
+    label: "Files",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: FilesTab,
   },
   {
     id: "people",

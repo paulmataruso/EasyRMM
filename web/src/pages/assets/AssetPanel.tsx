@@ -10,6 +10,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
 import { formatDate } from "../../lib/format";
+import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { ageBadge, ASSET_KINDS, ASSET_STATUSES, kindLabel, osSupportBadge, statusLabel, warrantyBadge } from "./assetText";
 
 const DATE_FIELDS = new Set(["purchase_date", "warranty_expiry", "os_eol_date"]);
@@ -73,6 +74,7 @@ export function AssetPanel({ deviceId }: { deviceId: string }) {
   const age = ageBadge(a.ageStatus);
   const os = osSupportBadge(a.osSupport);
   return (
+    <>
     <Card
       title="Asset record"
       actions={
@@ -136,6 +138,8 @@ export function AssetPanel({ deviceId }: { deviceId: string }) {
         <p>Delete this asset record, with the values entered by hand? The device stays; the agent makes a new record when it next reports.</p>
       </ConfirmDialog>
     </Card>
+    <AttachmentsPanel subject="asset" id={a.id} canManage={a.canManage} title="Files for this asset" className="mt-4" />
+    </>
   );
 }
 

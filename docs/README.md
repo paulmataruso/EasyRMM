@@ -25,6 +25,8 @@ Everything about running, using and building EasyRMM. Start with the
 
 * [The customer record](operations/customer-record.md): contact
   information, addresses, business hours, contacts and places.
+* [Files kept with a customer](operations/customer-files.md): contracts,
+  diagrams and photos with an organization, site or asset; storage limits.
 * [Patching](operations/patching.md): status, scans, installs, restarts,
   holds, policies, reports, alerts and the engine's settings.
 * [Inventory and health](operations/inventory.md)

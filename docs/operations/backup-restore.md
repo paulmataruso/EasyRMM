@@ -47,7 +47,11 @@ largest shares are the measurements kept for charts, about 1 GiB for 1,000
 devices ([Inventory and health](inventory.md#retention-and-size)), and disk
 health history, about 0.6 GiB for 1,000 devices with two disks each
 ([Disk health](disk-health.md#history-and-retention)). The dump is
-compressed, so it is usually smaller than the database.
+compressed, so it is usually smaller than the database. Files kept with
+customers ([Files kept with a customer](customer-files.md#storage)) are in
+the database too, up to the server's limit, 20 GiB by default: watch their
+total beside the disk's free space, and remember that the updater needs room
+for a copy of it.
 
 ## Back up
 

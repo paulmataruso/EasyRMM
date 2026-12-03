@@ -38,7 +38,8 @@ token ends up. Every read is recorded in the audit log
 
 `doc.view` and `doc.manage` read and change the customer record: an
 organization's contact information and hours, sites' addresses and hours,
-contacts and places. They apply where the role is, and a site-scoped role
+contacts and places, and the files kept with them ([Files kept with a
+customer](../operations/customer-files.md)). They apply where the role is, and a site-scoped role
 sees its sites' contacts and places, not the organization's own contacts
 ([The customer record](../operations/customer-record.md#who-can-see-and-change-what),
 [ADR-0066](../architecture/adr/0066-customer-documentation-and-assets.md)).

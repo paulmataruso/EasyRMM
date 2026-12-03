@@ -46,13 +46,14 @@ const (
 
 // Service keeps contacts and places.
 type Service struct {
-	db    *database.DB
-	audit *audit.Logger
+	db     *database.DB
+	audit  *audit.Logger
+	attach attachState
 }
 
 // New builds the service.
 func New(db *database.DB, auditLog *audit.Logger) *Service {
-	return &Service{db: db, audit: auditLog}
+	return &Service{db: db, audit: auditLog, attach: newAttachState()}
 }
 
 // level is where a row belongs: the organization, or one of its sites.
@@ -182,7 +183,7 @@ func NormalizeWebsite(s string) (string, bool) {
 type Counts map[string]int
 
 // CountKinds are the kinds Counts counts.
-var CountKinds = []string{"contacts", "places"}
+var CountKinds = []string{"contacts", "places", "attachments"}
 
 // Total is the number of rows counted.
 func (c Counts) Total() int {
@@ -246,16 +247,18 @@ func CheckDeletion(what string, held, confirmed Counts) error {
 // SiteCounts counts what a site holds, in the caller's transaction, which
 // must see the whole site (a caller who may delete it does).
 func SiteCounts(ctx context.Context, tx pgx.Tx, siteID uuid.UUID) (Counts, error) {
-	var contacts, places int
+	var contacts, places, files int
 	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM contacts WHERE site_id = $1),
-		(SELECT count(*) FROM site_places WHERE site_id = $1)`, siteID).Scan(&contacts, &places)
-	return Counts{"contacts": contacts, "places": places}, err
+		(SELECT count(*) FROM site_places WHERE site_id = $1),
+		(SELECT count(*) FROM doc_attachments WHERE site_id = $1)`, siteID).Scan(&contacts, &places, &files)
+	return Counts{"contacts": contacts, "places": places, "attachments": files}, err
 }
 
 // OrganizationCounts counts what an organization holds at its own level,
 // outside its sites, in the caller's transaction.
 func OrganizationCounts(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (Counts, error) {
-	var contacts int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM contacts WHERE organization_id = $1 AND site_id IS NULL`, orgID).Scan(&contacts)
-	return Counts{"contacts": contacts, "places": 0}, err
+	var contacts, files int
+	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM contacts WHERE organization_id = $1 AND site_id IS NULL),
+		(SELECT count(*) FROM doc_attachments WHERE organization_id = $1 AND site_id IS NULL)`, orgID).Scan(&contacts, &files)
+	return Counts{"contacts": contacts, "places": 0, "attachments": files}, err
 }

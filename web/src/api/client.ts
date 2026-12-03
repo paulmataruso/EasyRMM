@@ -141,6 +141,8 @@ export interface RequestOptions {
   file?: Blob;
   /** A multipart form sent as the body; the browser writes its Content-Type and boundary. */
   form?: FormData;
+  /** Extra request headers (a file's name, for an upload). */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Do not notify the auth listener (sign-in screens and the session probe). */
   silentAuth?: boolean;
@@ -151,6 +153,7 @@ async function send(method: string, path: string, options: RequestOptions): Prom
   if (options.file !== undefined) headers["Content-Type"] = "application/octet-stream";
   else if (options.form === undefined && options.body !== undefined) headers["Content-Type"] = "application/json";
   if (UNSAFE_METHODS.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  Object.assign(headers, options.headers);
   const response = await fetch(apiUrl(path, options.params), {
     method,
     headers,
@@ -241,7 +244,8 @@ export const api = {
   patch: <T = void>(path: string, body?: unknown) => request<T>("PATCH", path, { body: body ?? {} }),
   del: <T = void>(path: string, params?: QueryParams) => request<T>("DELETE", path, { params }),
   /** POSTs a file as the request body. */
-  upload: <T = void>(path: string, file: Blob) => request<T>("POST", path, { file }),
+  upload: <T = void>(path: string, file: Blob, extra?: { params?: QueryParams; headers?: Record<string, string> }) =>
+    request<T>("POST", path, { file, ...extra }),
   /** POSTs a multipart form (a file with its fields). */
   postForm: <T = void>(path: string, form: FormData) => request<T>("POST", path, { form }),
 };

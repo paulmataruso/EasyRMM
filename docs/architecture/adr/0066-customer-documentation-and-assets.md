@@ -2,8 +2,9 @@
 
 * Status: Accepted (2026-11-21, after an independent review). Implemented:
   slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
-  (asset records and warranty). Not built: slices 3 to 7 (attachments and
-  diagrams, restricted pages, network documentation, custom fields and CSV
+  (asset records and warranty) and slice 3 (attachments and diagrams, on
+  assets, sites and organizations; see its note below). Not built: slices
+  4 to 7 (restricted pages, network documentation, custom fields and CSV
   import, credentials).
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
@@ -1103,6 +1104,18 @@ Slice 3. *Decided in review.*
 * **Every upload, download and deletion is audited** (the attachment's
   ID, its subject's, the type and size; the SHA-256 stays on the
   attachment's row, for the same reason as a revision's).
+
+**As built (slice 3).** Pages (slice 1's second and third pull requests) are
+not built, so an attachment belongs to an asset, a site or the organization;
+the page subject, the terms table's column and attachments in the export
+come with pages. The deployment's total is one row (`doc_storage_total`),
+changed in the upload's transaction under the same locks, and a trigger
+takes a file's size off both counts however it leaves the table (the
+purge, or its site or organization being deleted). The quota notices at 80%
+and 100% (ADR-0053) are not built. Previews answer `Content-Disposition:
+inline` with the picture's own type, `nosniff` and the sandboxing policy,
+so no browser question is left open. The daily maintenance purges the
+trash after 30 days.
 
 ### Storage
 Slices 1 and 3. *Decided in review.*

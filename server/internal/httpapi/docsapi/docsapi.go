@@ -30,6 +30,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/sites/{id}/places", a.createPlace)
 	r("PATCH /api/v1/places/{id}", a.updatePlace)
 	r("DELETE /api/v1/places/{id}", a.deletePlace)
+
+	a.registerAttachments(r)
 }
 
 func (a *API) listContacts(w http.ResponseWriter, r *http.Request) error {
