@@ -109,7 +109,6 @@ test("builds the customer tree: organization, site and device group", async () =
   await create.getByRole("button", { name: "Create organization" }).click();
   await expect(create.getByText(/already/i)).toBeVisible();
   await create.getByLabel(/^Name/).fill("Contoso Dental Group");
-  await create.getByLabel(/^Notes/).fill("Three clinics. Imaging PCs are vendor-managed.");
   await create.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: "Contoso Dental Group" })).toBeVisible();
 

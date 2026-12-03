@@ -28,7 +28,7 @@ func TestImportContacts(t *testing.T) {
 		"Hal HQ,hq,,555 0101,,no,\n"
 
 	// A dry run says what would happen and changes nothing.
-	res, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), true)
+	res, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), true, false)
 	if err != nil || !res.DryRun || res.Applied || res.Created != 3 || res.Rows != 3 || len(res.Errors) != 0 {
 		t.Fatalf("dry run = %+v %v", res, err)
 	}
@@ -39,7 +39,7 @@ func TestImportContacts(t *testing.T) {
 		t.Errorf("a dry run was recorded")
 	}
 	// The real run creates them in one transaction, with one record of counts.
-	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), false)
+	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), false, false)
 	if err != nil || !res.Applied || res.Created != 3 {
 		t.Fatalf("import = %+v %v", res, err)
 	}
@@ -71,12 +71,12 @@ func TestImportContacts(t *testing.T) {
 	if !strings.HasPrefix(out.String(), "id,site,name,job_title,email,") || !strings.Contains(out.String(), old.ID.String()) {
 		t.Fatalf("export = %q", out.String())
 	}
-	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, out.Bytes(), false)
+	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, out.Bytes(), false, false)
 	if err != nil || !res.Applied || res.Created != 0 || res.Updated != 0 || res.Unchanged != 4 {
 		t.Fatalf("re-import of an export = %+v %v", res, err)
 	}
 	upd := "id,job_title,priority\n" + old.ID.String() + ",Owner,\n"
-	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(upd), false)
+	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(upd), false, false)
 	if err != nil || res.Updated != 1 {
 		t.Fatalf("update = %+v %v", res, err)
 	}
@@ -95,13 +95,13 @@ func TestImportContacts(t *testing.T) {
 	if !strings.Contains(out.String(), "'=cmd") || !strings.Contains(out.String(), "'+1 555 0102") {
 		t.Errorf("formulas are not guarded: %q", out.String())
 	}
-	if res, _ = e.svc.ImportContacts(e.ctx, admin, e.acme, out.Bytes(), false); res == nil || res.Unchanged != 5 {
+	if res, _ = e.svc.ImportContacts(e.ctx, admin, e.acme, out.Bytes(), false, false); res == nil || res.Unchanged != 5 {
 		t.Errorf("guarded values did not come back as they were: %+v", res)
 	}
 
 	// Rows in error are listed; with any, nothing is changed.
 	bad := "name,site,email,priority,emergency\nGood Person,,good@example.com,,\n,,x@example.com,,\nBad Mail,,not-an-email,,\nElsewhere,Nowhere,,,\nOdd,,,boss,maybe\n"
-	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(bad), false)
+	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(bad), false, false)
 	if err != nil || res.Applied || len(res.Errors) != 4 || res.Created != 1 {
 		t.Fatalf("bad import: applied %v, created %d, %d errors, %v", res != nil && res.Applied, res.Created, len(res.Errors), err)
 	}
@@ -114,21 +114,21 @@ func TestImportContacts(t *testing.T) {
 	// Ids of another organization, moves and strangers are refused.
 	foreign := e.contact(other, e.globex, docs.ContactInput{Name: "Gx"})
 	for _, row := range []string{foreign.ID.String() + ",X", "not-an-id,X", "00000000-0000-4000-8000-000000000000,X"} {
-		res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("id,name\n"+row+"\n"), false)
+		res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("id,name\n"+row+"\n"), false, false)
 		if err != nil || res.Applied || len(res.Errors) != 1 || res.Errors[0].Column != "id" {
 			t.Errorf("%s: %+v %v", row, res, err)
 		}
 	}
-	res, _ = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("id,site\n"+old.ID.String()+",Branch\n"), true)
+	res, _ = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("id,site\n"+old.ID.String()+",Branch\n"), true, false)
 	if len(res.Errors) != 1 || res.Errors[0].Column != "site" {
 		t.Errorf("a move: %+v", res)
 	}
 
 	// Permission is the organization's.
-	if _, err := e.svc.ImportContacts(e.ctx, tech, e.acme, []byte(csv), true); !errors.Is(err, apperr.ErrForbidden) {
+	if _, err := e.svc.ImportContacts(e.ctx, tech, e.acme, []byte(csv), true, false); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("a site-scoped technician imported: %v", err)
 	}
-	if _, err := e.svc.ImportContacts(e.ctx, other, e.acme, []byte(csv), true); !errors.Is(err, apperr.ErrNotFound) {
+	if _, err := e.svc.ImportContacts(e.ctx, other, e.acme, []byte(csv), true, false); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("another organization imported: %v", err)
 	}
 	if err := e.svc.ExportContacts(e.ctx, other, e.acme, &out); !errors.Is(err, apperr.ErrNotFound) {
@@ -152,14 +152,14 @@ func TestImportFileProblems(t *testing.T) {
 		"too large":    "name\n" + strings.Repeat("A", docs.MaxImportBytes),
 		"header only?": "",
 	} {
-		_, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), true)
+		_, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(csv), true, false)
 		var ae *apperr.Error
 		if !errors.As(err, &ae) || ae.Kind != apperr.KindInvalid || ae.Fields["file"] == "" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A header with a byte order mark, and blank lines, are fine; 5,000 rows are.
-	res, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("\xef\xbb\xbfName\r\nA\r\n\r\nB\r\n"), true)
+	res, err := e.svc.ImportContacts(e.ctx, admin, e.acme, []byte("\xef\xbb\xbfName\r\nA\r\n\r\nB\r\n"), true, false)
 	if err != nil || res.Created != 2 {
 		t.Errorf("BOM = %+v %v", res, err)
 	}
@@ -169,7 +169,7 @@ func TestImportFileProblems(t *testing.T) {
 	for i := range 1001 {
 		fmt.Fprintf(&b, "Person %d,HQ\n", i)
 	}
-	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(b.String()), false)
+	res, err = e.svc.ImportContacts(e.ctx, admin, e.acme, []byte(b.String()), false, false)
 	if err != nil || res.Applied || res.Created != 1000 || len(res.Errors) != 1 || res.Errors[0].Row != 1001 {
 		t.Fatalf("1,001 contacts: applied %v, created %d, %d errors %v", res != nil && res.Applied, res.Created, len(res.Errors), err)
 	}
@@ -183,7 +183,7 @@ func TestImportFileProblems(t *testing.T) {
 		fmt.Fprintf(&b, "HQ,laptop,Laptop %d\n", i)
 	}
 	start := time.Now()
-	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(b.String()), false)
+	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(b.String()), false, false)
 	if err != nil || !res.Applied || res.Created != docs.MaxImportRows {
 		t.Fatalf("5,000 assets: %v", err)
 	}
@@ -200,14 +200,14 @@ func TestImportAssets(t *testing.T) {
 	csv := "site,kind,status,name,manufacturer,model,serial_number,purchase_date,notes\n" +
 		"HQ,laptop,in_use,Ann's laptop,Dell,Latitude,SN-1,2024-01-31,Bought online\n" +
 		"Branch,printer,,Front desk printer,HP,,SN-2,,\n"
-	res, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(csv), true)
+	res, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(csv), true, false)
 	if err != nil || res.Applied || res.Created != 2 {
 		t.Fatalf("dry run = %+v %v", res, err)
 	}
 	if n := e.count(`SELECT count(*) FROM assets`); n != 1 {
 		t.Fatalf("a dry run left %d assets", n)
 	}
-	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(csv), false)
+	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(csv), false, false)
 	if err != nil || !res.Applied || res.Created != 2 {
 		t.Fatalf("import = %+v %v", res, err)
 	}
@@ -231,14 +231,14 @@ func TestImportAssets(t *testing.T) {
 
 	// Updating by id writes manual values beside the agent's, never over them.
 	upd := fmt.Sprintf("id,model,serial_number,status\n%s,Optiplex,MAN-9,in_repair\n", existing)
-	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(upd), false)
+	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(upd), false, false)
 	if err != nil || res.Updated != 1 {
 		t.Fatalf("update = %+v %v", res, err)
 	}
 	if n := e.count(`SELECT count(*) FROM asset_field_values WHERE asset_id = '` + existing.String() + `' AND field = 'serial_number'`); n != 2 {
 		t.Errorf("%d serial values, want the agent's and a person's", n)
 	}
-	res, _ = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(upd), false)
+	res, _ = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(upd), false, false)
 	if res.Unchanged != 1 {
 		t.Errorf("the same update again = %+v", res)
 	}
@@ -251,14 +251,14 @@ func TestImportAssets(t *testing.T) {
 	if !strings.HasPrefix(out.String(), "id,site,kind,status,notes,name,") {
 		t.Fatalf("export = %q", out.String())
 	}
-	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, out.Bytes(), false)
+	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, out.Bytes(), false, false)
 	if err != nil || !res.Applied || res.Created != 0 {
 		t.Fatalf("re-import = %+v %v", res, err)
 	}
 
 	// Problems per row; nothing changes with any.
 	bad := "site,kind,serial_number,purchase_date\nHQ,laptop,SN-1,\nHQ,toaster,,\nHQ,laptop,,tomorrow\n,laptop,,\nMars,laptop,,\n"
-	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(bad), false)
+	res, err = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(bad), false, false)
 	if err != nil || res.Applied || len(res.Errors) != 5 {
 		t.Fatalf("bad = %+v %v", res, err)
 	}
@@ -274,16 +274,16 @@ func TestImportAssets(t *testing.T) {
 		fmt.Sprintf("id,site\n%s,Branch\n", existing),
 		"site,notes\nHQ," + strings.Repeat("n", 4001) + "\n",
 	} {
-		res, _ = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(in), true)
+		res, _ = e.svc.ImportAssets(e.ctx, admin, e.acme, []byte(in), true, false)
 		if len(res.Errors) != 1 {
 			t.Errorf("%q: %+v", in, res)
 		}
 	}
-	if _, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte("site,color\nHQ,red\n"), true); err == nil {
+	if _, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte("site,color\nHQ,red\n"), true, false); err == nil {
 		t.Error("an unknown column was accepted")
 	}
 	tech := e.caller(rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: e.acme})
-	if _, err := e.svc.ImportAssets(e.ctx, tech, e.acme, []byte(csv), true); !errors.Is(err, apperr.ErrForbidden) {
+	if _, err := e.svc.ImportAssets(e.ctx, tech, e.acme, []byte(csv), true, false); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("read-only import: %v", err)
 	}
 }

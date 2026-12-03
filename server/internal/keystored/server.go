@@ -138,7 +138,8 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 // the host's journal's, through the process log.
 func (s *Server) journal(req *keystore.Request, resp *keystore.Response) {
 	switch req.Op {
-	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpReadCredential, keystore.OpRewrapOrgKey, keystore.OpResealEscrow:
+	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpReadCredential, keystore.OpRewrapOrgKey, keystore.OpResealEscrow,
+		keystore.OpResealCredential, keystore.OpExportCredentials, keystore.OpImportCredentials:
 		return
 	}
 	res := "ok"
@@ -242,6 +243,44 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Enc: enc, Ciphertext: ct}
+	case keystore.OpResealCredential:
+		if admin || req.Context == nil || req.NewContext == nil {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not a valid request"}
+		}
+		o, n := req.Context, req.NewContext
+		enc, ct, err := s.KS.ResealCredential(ResealCredentialRequest{
+			RequestID: req.ID, Record: req.Record, OldWrapped: req.WrappedPrivate, NewWrapped: req.NewWrapped,
+			Old: escrowcrypto.Context{Org: o.Org, Device: o.Device, Volume: o.Volume, Protector: o.Protector, OrgKey: o.OrgKey},
+			New: escrowcrypto.Context{Org: n.Org, Device: n.Device, Volume: n.Volume, Protector: n.Protector, OrgKey: n.OrgKey},
+			Enc: req.Enc, Ciphertext: req.Ciphertext,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Enc: enc, Ciphertext: ct}
+	case keystore.OpExportCredentials:
+		if admin {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
+		}
+		recs, err := s.KS.ExportCredentials(ExportRequest{
+			RequestID: req.ID, Org: req.Org, Keys: req.Keys, Passphrase: req.Passphrase, Salt: req.Salt, Batch: req.Batch, Records: req.Records,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Records: recs}
+	case keystore.OpImportCredentials:
+		if admin {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
+		}
+		recs, err := s.KS.ImportCredentials(ImportRequest{
+			RequestID: req.ID, Org: req.Org, SourceOrg: req.Record, KeyID: req.KeyID, Wrapped: req.WrappedPrivate,
+			Passphrase: req.Passphrase, Salt: req.Salt, Records: req.Records,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Records: recs}
 	case keystore.OpLog:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}

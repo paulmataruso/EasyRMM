@@ -14,6 +14,7 @@ import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { AttachmentsPanel } from "./AttachmentsPanel";
+import { PageAssetLinks } from "./PageAssetLinks";
 import { Markdown } from "./Markdown";
 import { PageEditor } from "./PageEditor";
 import { PageHistory } from "./PageHistory";
@@ -318,6 +319,7 @@ function ViewPage({
         </p>
         {p.format === "markdown" ? <Markdown source={p.body ?? ""} /> : <pre className="whitespace-pre-wrap break-words text-sm">{p.body}</pre>}
       </Card>
+      {!p.deletedAt && !p.deviceId && <PageAssetLinks pageId={p.id} organizationId={p.organizationId} canManage={p.canManage} />}
       {!p.deletedAt && <AttachmentsPanel subject="page" id={p.id} canManage={p.canManage} title="Files on this page" />}
       {history && <PageHistory page={p} canRedact={canAdminister} onClose={() => setHistory(false)} />}
       {moving && <MoveDialog page={p} refresh={[...refresh, `/pages/${p.id}`]} onClose={() => setMoving(false)} />}

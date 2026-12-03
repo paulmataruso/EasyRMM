@@ -1,8 +1,14 @@
-package docs
+// Package secrettext finds lines of text that look like a secret (ADR-0066,
+// "Secrets in text"), for the places people write free text: pages, contacts'
+// notes, places and assets' notes.
+package secrettext
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 )
 
 // Secrets in text (ADR-0066, "Secrets in text"). A warning, never a
@@ -62,11 +68,11 @@ func secretLineSet(text string) []bool {
 	return out
 }
 
-// SecretLines returns the 1-based numbers of the lines of text that look
+// Lines returns the 1-based numbers of the lines of text that look
 // like a secret and are new or changed since old (a line that is in old,
 // word for word, was seen at an earlier save and is not raised again). A
 // new page passes an empty old.
-func SecretLines(old, text string) []int {
+func Lines(old, text string) []int {
 	seen := map[string]bool{}
 	if old != "" {
 		for _, l := range strings.Split(old, "\n") {
@@ -83,9 +89,9 @@ func SecretLines(old, text string) []int {
 	return out
 }
 
-// withoutSecretLines is text with every line that looks like a secret
+// Without is text with every line that looks like a secret
 // removed: what search terms are taken from.
-func withoutSecretLines(text string) string {
+func Without(text string) string {
 	lines := strings.Split(text, "\n")
 	set := secretLineSet(text)
 	keep := lines[:0:0]
@@ -95,4 +101,29 @@ func withoutSecretLines(text string) string {
 		}
 	}
 	return strings.Join(keep, "\n")
+}
+
+// Conflict is the answer to a save whose text has lines that look like a
+// secret and was not acknowledged: 409 secret_like_text with the lines'
+// numbers, never their text. what names where the text would be kept ("a
+// page", "a note").
+func Conflict(what string, lines []int) error {
+	return apperr.ConflictLines("secret_like_text",
+		"Some lines look like a password, a key or a token. Store secrets in a credential, not in "+what+".", lines)
+}
+
+// ImportProblem is the warning as a row's problem in a CSV import: the
+// numbers of the lines that look like a secret and are new or changed since
+// old, never their text. The person may import the rows anyway; then it is
+// nil.
+func ImportProblem(column, old, text string, acknowledge bool) error {
+	lines := Lines(old, text)
+	if len(lines) == 0 || acknowledge {
+		return nil
+	}
+	nums := make([]string, len(lines))
+	for i, n := range lines {
+		nums[i] = strconv.Itoa(n)
+	}
+	return apperr.Invalid(column, "Lines "+strings.Join(nums, ", ")+" look like a password, a key or a token. Remove them, or import with the box checked that allows it.")
 }

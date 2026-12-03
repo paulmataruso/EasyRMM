@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import type { DocPage, PageRevision } from "../../api/pageTypes";
 import { baseRoutes, installFakeApi, noContent, ok, sessionView } from "../../test/fakeApi";
 import { device, history, inventory, metrics, org } from "../../test/fixtures";
-import { renderApp } from "../../test/render";
+import { renderApp, renderWithProviders } from "../../test/render";
+import { AssetPages } from "./PageAssetLinks";
 
 const DOC = ["org.view", "org.manage", "site.view", "site.manage", "doc.view", "doc.manage", "doc.view_restricted"] as const;
 const NORTHWIND = org("o1", "Northwind Traders", { canManageDocumentation: true, canManage: true });
@@ -37,6 +38,8 @@ const routes = (permissions: readonly string[] = DOC, items: DocPage[] = [page("
   "GET /organizations/:id/contacts": ok({ items: [] }),
   "GET /pages": ok({ items: items.map(({ body: _body, ...rest }) => rest) }),
   "GET /pages/:id": (r: { params: Record<string, string> }) => ok(items.find((p) => p.id === r.params.id)),
+  "GET /pages/:id/links": ok({ assets: [] }),
+  "GET /organizations/:id/assets": ok({ items: [], total: 0 }),
   "GET /attachments": ok({ items: [] }),
   "GET /audit": ok({ items: [] }),
 });
@@ -238,5 +241,73 @@ describe("pages about a device", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(server.callsTo("POST /pages")).toHaveLength(1));
     expect(server.call("POST /pages").query.get("subject")).toBe("device:d1");
+  });
+});
+
+describe("assets a page is about", () => {
+  const ASSETS = [
+    { id: "a1", name: "Core switch", kind: "switch", siteId: "s1" },
+    { id: "a2", name: "Edge router", kind: "router", siteId: "s1" },
+    { id: "a3", name: "Plant PLC", kind: "other", siteId: "s1" },
+  ];
+
+  it("shows the linked assets and saves the changed set", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({
+      ...routes(),
+      "GET /pages/:id/links": ok({ assets: [ASSETS[0]] }),
+      "GET /organizations/:id/assets": ok({ items: ASSETS, total: 3 }),
+      "PUT /pages/:id/links": (r) => ok({ assets: ASSETS.filter((a) => (r.body as { assets: string[] }).assets.includes(a.id)) }),
+    });
+    renderApp("/organizations/o1?tab=documentation");
+    await user.click(await screen.findByRole("button", { name: /Network map/ }));
+    const linked = await screen.findByRole("list", { name: "Linked assets" });
+    expect(within(linked).getByText("Core switch")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    const dialog = await screen.findByRole("dialog", { name: "Assets this page is about" });
+    expect(within(dialog).getByRole("checkbox", { name: "Core switch" })).toBeChecked();
+    await user.type(within(dialog).getByLabelText("Find an asset"), "r");
+    expect(within(dialog).queryByRole("checkbox", { name: "Plant PLC" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Edge router" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Core switch" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save links" }));
+    expect(await screen.findByText("The links were saved.")).toBeInTheDocument();
+    expect(server.call("PUT /pages/:id/links").body).toEqual({ assets: ["a2"] });
+  });
+
+  it("offers no change to someone who may only read", async () => {
+    installFakeApi({
+      ...routes(["org.view", "site.view", "doc.view"], [page("p1", "Network map", { canManage: false, canRestrict: false, body: "x" })]),
+      "GET /organizations/:id": ok(org("o1", "Northwind Traders", { canManageDocumentation: false, canManage: false })),
+      "GET /pages/:id/links": ok({ assets: [ASSETS[1]] }),
+    });
+    const user = userEvent.setup();
+    renderApp("/organizations/o1?tab=documentation");
+    await user.click(await screen.findByRole("button", { name: /Network map/ }));
+    expect(within(await screen.findByRole("list", { name: "Linked assets" })).getByText("Edge router")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+  });
+
+  it("opens a page named in the address", async () => {
+    installFakeApi(routes());
+    renderApp("/organizations/o1?tab=documentation&page=p1");
+    expect(await screen.findByRole("heading", { name: "Map" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Assets this page is about" })).toBeInTheDocument();
+  });
+
+  it("lists on an asset the pages that link to it", async () => {
+    installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /assets/:id/pages": ok({ items: [page("p1", "Network map", { section: "Network" })] }),
+    });
+    renderWithProviders(<AssetPages assetId="a1" organizationId="o1" />);
+    const link = await screen.findByRole("link", { name: "Network map" });
+    expect(link).toHaveAttribute("href", "/organizations/o1?tab=documentation&page=p1");
+  });
+
+  it("shows nothing on an asset no page links to", async () => {
+    installFakeApi({ ...baseRoutes(sessionView()), "GET /assets/:id/pages": ok({ items: [] }) });
+    renderWithProviders(<AssetPages assetId="a1" organizationId="o1" />);
+    await waitFor(() => expect(screen.queryByText("Pages about this asset")).not.toBeInTheDocument());
   });
 });

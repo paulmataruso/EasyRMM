@@ -323,14 +323,6 @@ export function SiteDetailPage() {
                       </Link>,
                     ],
                     ["Time zone", s.timezone],
-                    [
-                      "Notes",
-                      s.notes ? (
-                        <span className="whitespace-pre-wrap">{s.notes}</span>
-                      ) : (
-                        <span className="text-muted">None</span>
-                      ),
-                    ],
                     ["Created", formatDateTime(s.createdAt)],
                     ["Updated", formatDateTime(s.updatedAt)],
                     ["Your access", s.canManage ? "Manage" : "View only"],

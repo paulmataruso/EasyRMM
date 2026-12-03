@@ -249,7 +249,8 @@ export interface Organization extends OrganizationDetails {
   name: string;
   /** IANA time zone; patching's monthly reports use it. */
   timezone: string;
-  notes: string;
+  /** The organization's own primary contact, for the list; null when it has none or without doc.view. */
+  primaryContact: { name: string; email: string; phone: string } | null;
   /** Whether the server starts repairs of the organization's devices by itself (ADR-0069); org.manage changes it. */
   autoRepair: boolean;
   siteCount: number;
@@ -267,7 +268,6 @@ export interface Organization extends OrganizationDetails {
 export interface OrganizationInput {
   name: string;
   timezone: string;
-  notes: string;
   /** Left out, it is not changed. */
   autoRepair?: boolean;
 }
@@ -294,7 +294,6 @@ export interface Site extends SiteDetails {
   organizationName: string;
   name: string;
   timezone: string;
-  notes: string;
   deviceGroupCount: number;
   createdAt: string;
   updatedAt: string;
@@ -310,7 +309,6 @@ export interface Site extends SiteDetails {
 export interface SiteInput {
   name: string;
   timezone: string;
-  notes: string;
 }
 
 export type ContactPriority = "primary" | "secondary" | "none";
@@ -346,6 +344,8 @@ export interface ContactInput {
   note: string;
   priority: ContactPriority;
   emergency: boolean;
+  /** Saves a note whose lines look like secrets, after the person saw which. */
+  acknowledgeSecrets?: boolean;
 }
 
 export type PlaceKind = "building" | "floor" | "room" | "rack" | "other";
@@ -368,6 +368,8 @@ export interface PlaceInput {
   parentId: string | null;
   kind: PlaceKind;
   name: string;
+  /** Saves a name that looks like a secret, after the person saw it. */
+  acknowledgeSecrets?: boolean;
 }
 
 export interface DeviceGroup {

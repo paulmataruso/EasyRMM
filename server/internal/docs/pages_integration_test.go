@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // explain returns the plan of a query run as the application role in the caller's scope.
@@ -163,7 +164,7 @@ func TestPageSecretWarning(t *testing.T) {
 	if _, err := e.svc.UpdatePage(e.ctx, tech, p.ID, docs.PagePatch{Body: &body, BaseVersion: &p.Version}); err != nil {
 		t.Fatalf("unchanged secret line raised again: %v", err)
 	}
-	if got := docs.SecretLines("", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nert_0123456789abcdef0123\nplain"); len(got) != 4 {
+	if got := secrettext.Lines("", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nert_0123456789abcdef0123\nplain"); len(got) != 4 {
 		t.Errorf("secret lines = %v", got)
 	}
 }

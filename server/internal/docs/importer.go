@@ -19,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/assets"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // Import from CSV (ADR-0066, slice 6): contacts and assets, by doc.manage at
@@ -164,7 +165,7 @@ func errorsOf(err error) (column, msg string) {
 // importRun runs apply for every row in one transaction, each in a
 // savepoint so that a row in error is listed and the rest still checked. It
 // commits only a real run without errors, and writes the audit record then.
-func (s *Service) importRun(ctx context.Context, c access.Caller, org uuid.UUID, t *csvTable, dryRun bool, action string,
+func (s *Service) importRun(ctx context.Context, c access.Caller, org uuid.UUID, t *csvTable, dryRun, acknowledgeSecrets bool, action string,
 	apply func(ctx context.Context, tx pgx.Tx, row []string) (string, error)) (*ImportResult, error) {
 	res := &ImportResult{DryRun: dryRun, Rows: len(t.rows), Errors: []ImportError{}}
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
@@ -202,7 +203,7 @@ func (s *Service) importRun(ctx context.Context, c access.Caller, org uuid.UUID,
 		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: action, Outcome: audit.Success, OrganizationID: org,
 			TargetType: "organization", TargetID: org.String(),
-			Details: map[string]any{"rows": res.Rows, "created": res.Created, "updated": res.Updated, "unchanged": res.Unchanged}})
+			Details: map[string]any{"rows": res.Rows, "created": res.Created, "updated": res.Updated, "unchanged": res.Unchanged, "acknowledgedSecrets": acknowledgeSecrets}})
 	})
 	switch {
 	case errors.Is(err, errRolledBack):
@@ -257,7 +258,7 @@ func parseYesNo(col, s string) (bool, bool, error) {
 // ImportContacts imports contacts from CSV. The columns are id, site (a
 // site's name; empty for the organization's own), name, job_title, email,
 // office_phone, mobile_phone, note, priority and emergency.
-func (s *Service) ImportContacts(ctx context.Context, c access.Caller, org uuid.UUID, data []byte, dryRun bool) (*ImportResult, error) {
+func (s *Service) ImportContacts(ctx context.Context, c access.Caller, org uuid.UUID, data []byte, dryRun, acknowledgeSecrets bool) (*ImportResult, error) {
 	if err := s.importAllowed(ctx, c, org); err != nil {
 		return nil, err
 	}
@@ -266,7 +267,7 @@ func (s *Service) ImportContacts(ctx context.Context, c access.Caller, org uuid.
 		return nil, err
 	}
 	var sites map[string]uuid.UUID
-	return s.importRun(ctx, c, org, t, dryRun, "contact.import", func(ctx context.Context, tx pgx.Tx, row []string) (string, error) {
+	return s.importRun(ctx, c, org, t, dryRun, acknowledgeSecrets, "contact.import", func(ctx context.Context, tx pgx.Tx, row []string) (string, error) {
 		if sites == nil {
 			var err error
 			if sites, err = s.siteNames(ctx, tx, org); err != nil {
@@ -293,9 +294,9 @@ func (s *Service) ImportContacts(ctx context.Context, c access.Caller, org uuid.
 			if err != nil {
 				return "", apperr.Invalid("id", "This is not an ID from an export.")
 			}
-			return s.updateImportedContact(ctx, tx, org, id, site, f, hasEmergency)
+			return s.updateImportedContact(ctx, tx, org, id, site, f, hasEmergency, acknowledgeSecrets)
 		}
-		return s.createImportedContact(ctx, tx, org, site, f)
+		return s.createImportedContact(ctx, tx, org, site, f, acknowledgeSecrets)
 	})
 }
 
@@ -306,9 +307,12 @@ func (s *Service) importAllowed(ctx context.Context, c access.Caller, org uuid.U
 	return c.Require(rbac.PermDocManage, rbac.Org(org))
 }
 
-func (s *Service) createImportedContact(ctx context.Context, tx pgx.Tx, org uuid.UUID, site *uuid.UUID, f contactFields) (string, error) {
+func (s *Service) createImportedContact(ctx context.Context, tx pgx.Tx, org uuid.UUID, site *uuid.UUID, f contactFields, acknowledgeSecrets bool) (string, error) {
 	f.clean()
 	if err := f.check(); err != nil {
+		return "", err
+	}
+	if err := secrettext.ImportProblem("note", "", f.note, acknowledgeSecrets); err != nil {
 		return "", err
 	}
 	if err := lockLevel(ctx, tx, org, site); err != nil {
@@ -334,7 +338,7 @@ func (s *Service) createImportedContact(ctx context.Context, tx pgx.Tx, org uuid
 	return assets.ImportCreated, nil
 }
 
-func (s *Service) updateImportedContact(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, site *uuid.UUID, in contactFields, hasEmergency bool) (string, error) {
+func (s *Service) updateImportedContact(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, site *uuid.UUID, in contactFields, hasEmergency, acknowledgeSecrets bool) (string, error) {
 	var curSite *uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT site_id FROM contacts WHERE id = $1 AND organization_id = $2`, id, org).Scan(&curSite)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -377,6 +381,9 @@ func (s *Service) updateImportedContact(ctx context.Context, tx pgx.Tx, org, id 
 	if len(f.changed(before)) == 0 {
 		return assets.ImportUnchanged, nil
 	}
+	if err := secrettext.ImportProblem("note", before.note, f.note, acknowledgeSecrets); err != nil {
+		return "", err
+	}
 	if f.priority == PriorityPrimary && before.priority != PriorityPrimary {
 		if _, err := demotePrimary(ctx, tx, org, curSite, id); err != nil {
 			return "", err
@@ -404,7 +411,7 @@ func assetColumnsCSV() []string {
 // warranty_expiry, warranty_status, os_eol_date). Values are a person's, kept
 // beside the agent's; a row never clears a field and never writes the
 // agent's.
-func (s *Service) ImportAssets(ctx context.Context, c access.Caller, org uuid.UUID, data []byte, dryRun bool) (*ImportResult, error) {
+func (s *Service) ImportAssets(ctx context.Context, c access.Caller, org uuid.UUID, data []byte, dryRun, acknowledgeSecrets bool) (*ImportResult, error) {
 	if err := s.importAllowed(ctx, c, org); err != nil {
 		return nil, err
 	}
@@ -414,14 +421,14 @@ func (s *Service) ImportAssets(ctx context.Context, c access.Caller, org uuid.UU
 		return nil, err
 	}
 	var sites map[string]uuid.UUID
-	return s.importRun(ctx, c, org, t, dryRun, "asset.import", func(ctx context.Context, tx pgx.Tx, row []string) (string, error) {
+	return s.importRun(ctx, c, org, t, dryRun, acknowledgeSecrets, "asset.import", func(ctx context.Context, tx pgx.Tx, row []string) (string, error) {
 		if sites == nil {
 			var err error
 			if sites, err = s.siteNames(ctx, tx, org); err != nil {
 				return "", err
 			}
 		}
-		r := assets.ImportRow{Kind: t.cell(row, "kind"), Status: t.cell(row, "status"), Notes: t.cell(row, "notes"), Fields: map[string]string{}}
+		r := assets.ImportRow{Kind: t.cell(row, "kind"), Status: t.cell(row, "status"), Notes: t.cell(row, "notes"), AcknowledgeSecrets: acknowledgeSecrets, Fields: map[string]string{}}
 		for _, f := range assets.ExportFields() {
 			r.Fields[f] = t.cell(row, f)
 		}

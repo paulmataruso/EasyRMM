@@ -8,6 +8,7 @@ import { ApiError, api, request } from "../../api/client";
 import type { DocPage, PageFormat, PageSubject } from "../../api/pageTypes";
 import { Dialog } from "../../components/Dialog";
 import { Alert, Button, Field, IconButton, InlineError, Segmented, SelectField, Textarea, TextField } from "../../components/ui";
+import { referencesHref } from "./SecretWarning";
 import { Markdown } from "./Markdown";
 
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -116,6 +117,8 @@ export function PageEditor({ page, subject, subjectId, onClose, onSaved }: { pag
   };
   const close = () => (changed ? setLeaving(true) : onClose());
   const lines = body.split("\n");
+  // Opened in a new tab, so that the unsaved text stays. A device's page has no tab of its own for it.
+  const refHref = page ? referencesHref(page.siteId ? "site" : "organization", page.siteId ?? page.organizationId) : subject === "device" ? undefined : referencesHref(subject, subjectId);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" aria-label={page ? "Edit page" : "New page"}>
@@ -190,7 +193,16 @@ export function PageEditor({ page, subject, subjectId, onClose, onSaved }: { pag
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-sm text-muted">Store it in the Credentials tab instead, then remove it from the page. Lines saved anyway are never searched.</p>
+        <p className="mt-2 text-sm text-muted">
+          Store it in a credential, or note where it is kept in a password manager reference, both on the Credentials tab. Then remove it from the page. Lines saved anyway are never searched.
+        </p>
+        {refHref && (
+          <p className="mt-2 text-sm">
+            <a href={refHref} target="_blank" rel="noopener noreferrer" className="text-accent underline">
+              Add a password manager reference instead
+            </a>
+          </p>
+        )}
       </Dialog>
 
       <Dialog

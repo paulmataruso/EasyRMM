@@ -105,7 +105,7 @@ minimum:
   therefore needs `org.manage` platform-wide (a Super Administrator).
   Otherwise an Organization Administrator could try names until one was
   "already taken" and learn another customer's name. Organization
-  Administrators still edit their organization's notes, sites and users.
+  Administrators still edit their organization's time zone, sites and users.
 * **Accounts are platform-wide**, so that one person can hold roles in
   several organizations. Inviting an email address that already has an
   account answers "An account with this email address already exists",

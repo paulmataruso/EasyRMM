@@ -72,7 +72,7 @@ A site's **Overview** shows **Address and hours**, with *Open now* or
 * **Hours of its own**, or the organization's, and after-hours
   instructions.
 
-A site's name, time zone and notes stay under the site's own **Edit**
+A site's name and time zone stay under the site's own **Edit**
 (`site.manage`). Before this release the address was part of it:
 `PUT /api/v1/sites/{id}` no longer takes `address`, and
 `PUT /api/v1/sites/{id}/details` does.

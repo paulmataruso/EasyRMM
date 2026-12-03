@@ -128,8 +128,12 @@ func (s *Service) reconcileEntries(ctx context.Context, entries []LogEntry, rep 
 	rep.Entries += len(entries)
 	byRID := map[string][]LogEntry{}
 	for _, e := range entries {
-		if (e.Op == OpReadEscrow || e.Op == OpReadCredential) && e.Plaintext {
+		if (e.Op == OpReadEscrow || e.Op == OpReadCredential || e.Op == OpExportCredentials) && e.Plaintext {
 			rep.Reads++
+			// An export is one audit record however many batches it took.
+			if e.Op == OpExportCredentials && len(byRID[e.RequestID]) > 0 {
+				continue
+			}
 			byRID[e.RequestID] = append(byRID[e.RequestID], e)
 		}
 	}
@@ -143,7 +147,7 @@ func (s *Service) reconcileEntries(ctx context.Context, entries []LogEntry, rep 
 	counts := map[string]int{}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT details->>'requestId', count(*) FROM audit_log
-			WHERE action = ANY($1) AND details->>'requestId' = ANY($2) GROUP BY 1`, []string{ActionRead, ActionCredentialReveal, ActionCredentialCopy}, rids)
+			WHERE action = ANY($1) AND details->>'requestId' = ANY($2) GROUP BY 1`, []string{ActionRead, ActionCredentialReveal, ActionCredentialCopy, ActionCredentialExport}, rids)
 		if err != nil {
 			return err
 		}
