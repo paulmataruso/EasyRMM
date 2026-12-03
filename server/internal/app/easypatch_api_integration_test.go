@@ -998,6 +998,14 @@ func TestEasyPatchAPI(t *testing.T) {
 	if len(packages.Items) == 0 || packages.Items[0].URL != "/downloads/agent/"+packages.Items[0].FileName {
 		t.Fatalf("packages: %+v", packages)
 	}
+	// The console's warning for platforms the engine has no package for (ADR-0098): none here.
+	var gaps struct {
+		Items []map[string]any `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/patching/package-gaps", nil, &gaps)
+	if gaps.Items == nil || len(gaps.Items) != 0 {
+		t.Fatalf("gaps: %+v", gaps)
+	}
 	ep.AddAudit(eptest.AuditInfo{Username: "jo", Org: &epOrg, Action: "policy.update"})
 	ep.AddAudit(eptest.AuditInfo{Action: "update.hold"})
 	var engineAudit struct {

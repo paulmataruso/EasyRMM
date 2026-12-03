@@ -904,3 +904,14 @@ organization, so the disposition test lists it as owned.
 time a device's posture word or score changes. It is keyed by `device_id`
 alone with no organization or site, so a move leaves the rows alone: they
 **follow the device**, like `posture_patching`.
+
+### Amended 2026-12-03 (decided in review): Repair installs a missing EasyPatch agent
+
+[ADR-0098](0098-both-agents-on-every-device.md) adds a step to the one Repair
+button. Where the EasyRMM agent runs and the device lacks a linked EasyPatch
+agent, Repair queues its install (the ADR-0031 path, needing `patch.manage`),
+or, where the agent is there but not linked, makes its link due for a new
+check. The plan (`installPatching`) says so before it asks and the outcome
+(`patching`) says what the step did. A missing agent is not "down", so it
+never changes the decision table above; an install already under way is
+refused as running.

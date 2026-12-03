@@ -36,6 +36,7 @@ import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
+import { PatchingAgentCard } from "./patchingAgent";
 import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
@@ -203,6 +204,7 @@ export function DeviceDetailPage() {
       <RemoteRepairCard device={d} />
       <PatchingRepairCard device={d} />
       <EasyRmmRepairCard device={d} />
+      <PatchingAgentCard device={d} />
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
       {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}

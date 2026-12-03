@@ -19,6 +19,20 @@ import (
 )
 
 // One Repair button (ADR-0069, "Amended 2026-11-26: one Repair button").
+// patchMissing says the EasyPatch agent is not there or not linked, which
+// Repair puts right; patchInstalling that its install is under way.
+func (f Facts) patchMissing() bool {
+	switch f.PatchState {
+	case devices.PatchingAbsent, devices.PatchingNotLinked, devices.PatchingInstallFailed:
+		return f.Enrolled && f.HasPatching
+	}
+	return false
+}
+
+func (f Facts) patchInstalling() bool {
+	return f.PatchState == devices.PatchingInstalling && f.Enrolled && f.HasPatching
+}
+
 // Decide is the decision table: from what is down and what runs it names the
 // repairs to start. The console's button and automatic repairs both read it,
 // and a repair it names is an ordinary repair (Request's checks, the signed
@@ -48,6 +62,9 @@ type Facts struct {
 	// PatchExpected: the device's organization is patched and its EasyPatch
 	// agent is linked; PatchUp: the engine heard from it within SilentAfter.
 	PatchExpected, PatchUp bool
+	// PatchState is the device's both-agents check (devices.PatchingAgent):
+	// whether it has its EasyPatch agent, linked.
+	PatchState string
 	// Leaving: the device is being removed.
 	Leaving bool
 	// HasKey: the server can sign instructions; HasPatching: it runs patching.
@@ -69,6 +86,10 @@ type Plan struct {
 	Down []string `json:"down"`
 	// Repairs are started now, together.
 	Repairs []Action `json:"repairs"`
+	// InstallPatching: the device lacks a linked EasyPatch agent, and Repair
+	// installs it, or checks its link again where the agent is there but not
+	// linked (a step of the repair, carried by the EasyRMM agent).
+	InstallPatching bool `json:"installPatching"`
 	// Later are down too but cannot be repaired until the EasyRMM agent is
 	// back: pressing Repair again, or the automatic repair, takes them then.
 	Later []string `json:"later"`
@@ -123,10 +144,13 @@ func Decide(f Facts) Plan {
 		return refuse(RefuseLeaving, "The device is being removed; nothing is repaired on it.")
 	case !f.Enrolled:
 		return refuse(RefuseNoAgent, "The device has no EasyRMM agent, so there is nothing to repair it with.")
-	case len(p.Down) == 0:
+	case len(p.Down) == 0 && !f.patchMissing() && !f.patchInstalling():
 		return refuse(RefuseNothingDown, "Everything that should run on this device is running.")
 	}
 	var todo []Action
+	if f.patchInstalling() && !f.Running[agentproto.TargetEasyPatchAgent] {
+		p.Running = append(p.Running, agentproto.TargetEasyPatchAgent)
+	}
 	if f.RMMUp {
 		// The EasyRMM agent runs: it repairs MeshAgent and the EasyPatch agent.
 		if !f.HasKey {
@@ -138,6 +162,7 @@ func Decide(f Facts) Plan {
 			}
 			todo = append(todo, Action{Target: t, CarriedBy: agentproto.TargetEasyRMMAgent})
 		}
+		p.InstallPatching = f.patchMissing()
 	} else if f.PatchExpected && f.PatchUp && f.HasPatching {
 		// The EasyRMM agent is down and the EasyPatch agent runs: it repairs
 		// the EasyRMM agent, which then repairs the rest.
@@ -157,7 +182,7 @@ func Decide(f Facts) Plan {
 		}
 		p.Repairs = append(p.Repairs, a)
 	}
-	if len(p.Repairs) == 0 {
+	if len(p.Repairs) == 0 && !p.InstallPatching {
 		if len(p.Running) > 0 {
 			return refuse(RefuseRunning, upper(list(p.Running))+" is already being repaired.")
 		}
@@ -179,7 +204,17 @@ func summary(p Plan, f Facts) string {
 			s = append(s, "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, put its program and service back, keeping its enrollment")
 		}
 	}
+	if p.InstallPatching {
+		if f.PatchState == devices.PatchingNotLinked {
+			s = append(s, "The EasyPatch agent is on the device but not linked to it: EasyRMM will check its link again (and enroll it if it is not enrolled)")
+		} else {
+			s = append(s, "The EasyPatch agent is missing: the EasyRMM agent will install it at its next check-in")
+		}
+	}
 	out := strings.Join(s, ". ") + "."
+	if !p.InstallPatching && f.patchMissing() {
+		out += " The EasyPatch agent is missing too; once the EasyRMM agent is back, press Repair again to install it."
+	}
 	if len(p.Later) > 0 {
 		out += " " + upper(list(p.Later)) + " is down too; once the EasyRMM agent is back, press Repair again for it."
 	}
@@ -223,6 +258,11 @@ func (s *Service) loadFacts(ctx context.Context, tx pgx.Tx, id uuid.UUID, f *Fac
 	f.PatchExpected = orgLinked && linked
 	f.PatchUp = seen != nil && now.Sub(*seen) < SilentAfter
 	f.HasKey, f.HasPatching = s.key != nil, s.patch != nil
+	pa, err := devices.PatchingAgentOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	f.PatchState = pa.State
 	f.Running = map[string]bool{}
 	rows, err := tx.Query(ctx, `SELECT target FROM agent_repairs WHERE device_id = $1 AND state = 'running'`, id)
 	if err != nil {
@@ -259,6 +299,18 @@ type Outcome struct {
 	ID      uuid.UUID `json:"id"`
 	Plan    Plan      `json:"plan"`
 	Repairs []*Repair `json:"repairs"`
+	// Patching is the step for a missing EasyPatch agent: nil when the
+	// plan had none.
+	Patching *PatchingStep `json:"patching,omitempty"`
+}
+
+// PatchingStep is how the Repair step for a missing EasyPatch agent went:
+// Action is "install" or "relink", OK that it started, Message what it did or
+// why it could not. The device's both-agents check follows it from there.
+type PatchingStep struct {
+	Action  string `json:"action"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
 }
 
 // RepairDevice is the one Repair button: it decides the plan, starts its
@@ -288,7 +340,22 @@ func (s *Service) RepairDevice(ctx context.Context, c access.Caller, deviceID uu
 			return nil, err
 		}
 	}
+	if p.InstallPatching {
+		if err := c.Require(rbac.PermPatchManage, r); err != nil {
+			return nil, err
+		}
+	}
 	out := &Outcome{ID: uuid.New(), Plan: p}
+	if p.InstallPatching {
+		action, ok, msg, err := s.patch.EnsureAgent(ctx, c, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		out.Patching = &PatchingStep{Action: action, OK: ok, Message: msg}
+		if !ok && len(p.Repairs) == 0 {
+			return nil, apperr.Conflict("patching_install_failed", msg)
+		}
+	}
 	for _, a := range p.Repairs {
 		rep, err := s.Request(ctx, c, d.ID, a.Target)
 		if err != nil {
@@ -310,7 +377,7 @@ func (s *Service) RepairDevice(ctx context.Context, c access.Caller, deviceID uu
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: c.Actor, Action: "device.repair_plan", Outcome: audit.Success,
 			OrganizationID: d.OrganizationID, SiteID: d.SiteID, DeviceID: d.ID, TargetType: "device", TargetID: d.ID.String(),
-			Details: map[string]any{"device": d.Name, "plan": out.ID.String(), "down": p.Down, "later": p.Later, "repairs": started},
+			Details: map[string]any{"device": d.Name, "plan": out.ID.String(), "down": p.Down, "later": p.Later, "repairs": started, "patching": out.Patching},
 		})
 	})
 	return out, err
