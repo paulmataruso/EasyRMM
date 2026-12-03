@@ -54,3 +54,45 @@ dsc outcome: undone
 dsc note: Restored; dsc may set it again.
 prefs outcome: partly_undone
 record-off policy key: partly_undone
+defender outcome: applied
+defender pua: 1
+defender undo: undone
+defender pua undone: 2
+weaker refused: True
+stronger written: True
+protection off refused: True
+asr outcome: applied
+asr changed: asr-lsass,asr-office-child
+asr office-child: 2
+asr lsass: 1
+asr undo: undone
+asr office-child undone: False
+asr lsass undone: 2
+asr reputation block: skipped
+asr reputation rule: False
+asr block without exclusions: skipped
+asr block rule: False
+firewall outcome: applied
+firewall changed: firewall-public-enabled,firewall-public-log-dropped
+firewall public enabled: True
+firewall log dropped: True
+firewall rules: r1-Public,r2-Public
+firewall undo: undone
+firewall public enabled undone: False
+firewall log dropped undone: False
+firewall cleared: Public|LogBlocked
+firewall rules left: 0
+firewall server profile: skipped
+feature pending: skipped
+feature still there: True
+feature outcome: applied
+feature restart: True
+feature removed: False
+feature undo: undone
+feature added back: True
+rdp outcome: applied
+rdp level: 3
+rdp undo: undone
+rdp level undone: 2
+mde outcome: partly_undone
+mde pua: 1

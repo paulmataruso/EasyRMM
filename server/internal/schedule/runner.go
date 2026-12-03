@@ -275,10 +275,15 @@ func (s *Service) prepare(ctx context.Context, t *Task) (c access.Caller, sc *jo
 	if t.StepKind != StepScript {
 		return c, nil, ""
 	}
+	// The task still names a script that is gone: nothing in the database
+	// ties a task to its script's row, so the task outlives it.
+	if t.ScriptMissing {
+		return c, nil, MissingScript
+	}
 	sc, err = s.scripts.GetScript(ctx, c, *t.ScriptID)
 	switch {
 	case errors.Is(err, apperr.ErrNotFound):
-		return c, nil, "The script no longer exists, or the owner can no longer read it."
+		return c, nil, "The owner can no longer read the script."
 	case err != nil:
 		return c, nil, fmt.Sprintf("The script could not be read: %v", err)
 	case sc.SHA256 != t.ScriptSHA256:

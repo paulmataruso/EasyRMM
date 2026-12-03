@@ -1,0 +1,71 @@
+[
+  {
+    "key": "linux.users.accounts",
+    "file": "user-accounts.sh",
+    "name": "User accounts",
+    "category": "Users and sessions",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the accounts that can sign in: root and the ordinary accounts with a sign-in shell, each with its user ID, groups, home, password state and age, expiry and last recorded sign-in. Any account other than root with user ID 0, and any account without a password, is marked.",
+    "notes": "Service accounts that have a sign-in shell are named in a line of their own. At most 200 accounts are listed. The script reads no password: the state and dates come from passwd -S and chage."
+  },
+  {
+    "key": "linux.users.signed-in",
+    "file": "who-is-signed-in.sh",
+    "name": "Who is signed in",
+    "category": "Users and sessions",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows the sessions that are open now (user, terminal, from which address, since when) and the last ten sign-ins. Useful before a restart, and to see who has been on a computer.",
+    "notes": "Open sessions come from systemd-logind, and from who only on a computer where systemd-logind does not run. Where neither lists anyone, open SSH sessions are still found among the SSH server's processes. The last sign-ins come from the last command; on a computer without it (Debian 13 and later, unless wtmpdb is installed) they are read from the journal instead."
+  },
+  {
+    "key": "linux.users.failed-sign-ins",
+    "file": "failed-sign-ins.sh",
+    "name": "Failed sign-ins",
+    "category": "Users and sessions",
+    "shell": "bash",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the failed SSH sign-ins of the last hours, grouped by user and source address, with how many there were and when the last one was, and the addresses with the most. Useful to see whether a server is being guessed at, and by whom.",
+    "arguments": [
+      {
+        "name": "Hours",
+        "value": "a number from 1 to 720",
+        "default": "24",
+        "description": "How many hours back to look."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 100",
+        "default": "20",
+        "description": "How many pairs of user and address to list, the ones with the most failures first."
+      }
+    ],
+    "notes": "The sign-ins are read from the journal, or from /var/log/auth.log or /var/log/secure on a computer without one. A refused password counts once for each try; a connection that named a user and ended without signing in counts once. On a computer without an SSH server the script says so."
+  },
+  {
+    "key": "linux.users.sudo-rights",
+    "file": "sudo-rights.sh",
+    "name": "Who may use sudo",
+    "category": "Users and sessions",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows who can administer the computer through sudo: the members of the administrative groups (sudo, wheel, admin and every group a rule names) and the rules of /etc/sudoers and the files it includes, with the rules that ask for no password marked. It also says whether sudo's own check of those files passes.",
+    "notes": "Rules that come from a directory service (SSSD, LDAP) are not listed; the script says when the computer is set up to use them. At most 200 rules are listed."
+  },
+  {
+    "key": "linux.users.ssh-authorized-keys",
+    "file": "ssh-authorized-keys.sh",
+    "name": "SSH authorized keys",
+    "category": "Users and sessions",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the SSH keys that may sign in to each account without a password: the key's type, size, fingerprint and comment, and the restrictions it carries (from which addresses, which command). Useful to find keys nobody remembers and to check who still has access.",
+    "notes": "Only public keys are read, in the files the SSH server itself looks in (AuthorizedKeysFile). A key file the server would ignore because others can write to it is pointed out. Keys that a program or a certificate authority supplies are not listed; the script says when the server uses one. At most 500 keys are listed."
+  }
+]

@@ -222,11 +222,16 @@ func Validate(f File, idx library.Index, sources map[string]compliance.Class, ed
 		bad("requirements and mappings without a framework")
 	}
 	objs := map[string]bool{}
+	hasObjs := map[string]bool{}
 	for _, o := range f.Objectives {
 		if _, ok := reqs[o.ReqID]; !ok {
 			bad("objective %s names unknown requirement %s", o.ObjID, o.ReqID)
 		}
+		if objs[o.ReqID+"\x00"+o.ObjID] {
+			bad("objective %s of %s listed twice", o.ObjID, o.ReqID)
+		}
 		objs[o.ReqID+"\x00"+o.ObjID] = true
+		hasObjs[o.ReqID] = true
 	}
 	mapped := map[string]bool{}
 	for _, m := range f.Rows() {
@@ -236,6 +241,10 @@ func Validate(f File, idx library.Index, sources map[string]compliance.Class, ed
 		}
 		if m.ObjID != nil && !objs[m.ReqID+"\x00"+*m.ObjID] {
 			bad("mapping names unknown objective %s of %s", *m.ObjID, m.ReqID)
+		}
+		// A requirement with objectives is decided by them: a scan result mapped to the whole requirement would never count.
+		if m.ObjID == nil && m.Relation == compliance.RelSatisfies && hasObjs[m.ReqID] {
+			bad("mapping %s to %s decides a requirement that has objectives; name the objective", m.ReqID, m.ControlID)
 		}
 		if _, ok := idx[m.ControlID]; !ok {
 			bad("mapping %s names unknown control %s", m.ReqID, m.ControlID)

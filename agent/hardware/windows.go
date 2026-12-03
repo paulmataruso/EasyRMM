@@ -19,7 +19,7 @@ import (
 // protocol-specific property on a handle opened with no access rights, and
 // ATA through IOCTL_ATA_PASS_THROUGH on one opened for reading and writing
 // (ADR-0065, "Reading on Windows"). No driver of EasyRMM's, no WMI.
-var system = platform{plan: planWindows, openNVMe: openNVMe, openATA: openATA}
+var system = platform{plan: planWindows, openNVMe: openNVMe, openATA: openATA, extras: extrasWindows}
 
 const (
 	// ioctlStorageQueryProperty is IOCTL_STORAGE_QUERY_PROPERTY: FILE_ANY_ACCESS

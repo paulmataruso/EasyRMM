@@ -1,6 +1,8 @@
 # ADR-0081: The keystore, and BitLocker and LUKS recovery keys
 
-* Status: Accepted (2026-11-26, decided in review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, decided in review). Implemented: the keystore
+  (TPM, passphrase or file KEK), escrow keys, BitLocker and LUKS recovery
+  keys, step-up gated reads.
 * Asked for by the owner (binding): "I think we should also create a highly
   secure keystore, to backup bitlocker keys for client devices as well";
   "yah it can hold LUKS to thats fine"; and that the keys stay on the

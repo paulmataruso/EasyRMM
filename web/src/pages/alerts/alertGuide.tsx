@@ -74,6 +74,26 @@ export function alertGuide(a: Kind): AlertGuide {
       };
     case "disk_health":
       return diskGuide(a);
+    case "battery":
+      return {
+        means: `A battery in this device has lost ${a.threshold ?? 0}% or more of the capacity it was made with, so it runs for much less time than it did new. The alert names the battery and says how much it still holds.`,
+        next: [
+          "The Hardware tab's Batteries card shows its design and full-charge capacity, wear and charge cycles.",
+          "Plan to replace the battery; a battery this worn can also swell or shut the device off without warning.",
+          "It resolves on its own when a report shows the wear 2 points under the policy's percentage, or when the battery is taken out. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "hardware_errors":
+      return {
+        means: `The hardware has reported ${a.threshold ?? 1} or more errors it could not correct: memory errors counted by the kernel since the computer started, or Windows hardware error events of the last 7 days. Memory, a processor or a PCIe device may be failing.`,
+        next: [
+          "The Hardware tab's Memory errors card lists the counts for each memory controller and DIMM, or the Windows events.",
+          "Run the memory test of the maker's diagnostics, reseat or swap the DIMM that the counts name, and check the System log for the WHEA-Logger events.",
+          "It resolves when the count falls under the policy's, which on Linux happens when the computer restarts. If the error comes back, replace the part.",
+        ],
+        tabs: [HARDWARE],
+      };
     case "remote_down":
       return {
         means: `The EasyRMM agent checks in from this device, but MeshAgent has not been connected to MeshCentral for ${span} or more, so no remote session can start. The alert's details say why: MeshAgent is not installed, not running, has settings for another server, or its node is in another site's MeshCentral group.`,

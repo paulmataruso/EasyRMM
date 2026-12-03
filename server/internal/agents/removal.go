@@ -133,11 +133,13 @@ func (s *Service) retirable(ctx context.Context, c access.Caller, id uuid.UUID) 
 // retire deletes a device on someone's behalf and remembers what may still
 // run on the computer: its EasyRMM agent when forced, and its MeshAgent.
 func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, forced bool) error {
+	var org uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		r, err := lockDevice(ctx, tx, id)
 		if err != nil {
 			return err
 		}
+		org = r.org
 		key := r.key
 		if !forced {
 			key = nil
@@ -164,7 +166,7 @@ func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, for
 	if err != nil {
 		return err
 	}
-	s.deleted(id)
+	s.deleted(org, id)
 	return nil
 }
 
@@ -216,7 +218,8 @@ func (r *doomed) remember(ctx context.Context, tx pgx.Tx, key []byte, mayRemain 
 
 // deleted has MeshCentral's devices refreshed soon, which removes the
 // nodes of removed devices, and tells whoever asked.
-func (s *Service) deleted(id uuid.UUID) {
+func (s *Service) deleted(org, id uuid.UUID) {
+	s.emit("device_removed", org, id)
 	if s.gone != nil {
 		s.gone(id)
 	}
@@ -319,6 +322,7 @@ func (s *Service) Removed(ctx context.Context, d *Device, ip netip.Addr, rep age
 		return s.retiredRemoved(ctx, d, actor, rep)
 	}
 	deleted := false
+	var org uuid.UUID
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		r, err := lockDevice(ctx, tx, d.ID)
 		if errors.Is(err, apperr.ErrNotFound) {
@@ -327,6 +331,7 @@ func (s *Service) Removed(ctx context.Context, d *Device, ip netip.Addr, rep age
 		if err != nil {
 			return err
 		}
+		org = r.org
 		ev := audit.Event{
 			Actor: actor, OrganizationID: r.org, SiteID: r.site, DeviceID: d.ID, TargetType: "device", TargetID: d.ID.String(),
 			Details: map[string]any{"device": r.name},
@@ -368,7 +373,7 @@ func (s *Service) Removed(ctx context.Context, d *Device, ip netip.Addr, rep age
 		return err
 	}
 	if deleted {
-		s.deleted(d.ID)
+		s.deleted(org, d.ID)
 	}
 	return nil
 }

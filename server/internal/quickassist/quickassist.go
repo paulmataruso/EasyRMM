@@ -92,6 +92,7 @@ const (
 	ActionLost          = "quickassist.session.lost"
 	ActionCleanup       = "quickassist.session.cleanup"
 	ActionExtend        = "quickassist.session.extend"
+	ActionNodeRefused   = "quickassist.session.node_refused"
 	// ActionLinkAutoRevoke is a permanent link the server revoked for want of use.
 	ActionLinkAutoRevoke = "quickassist.link.revoked"
 )
@@ -121,8 +122,10 @@ type Service struct {
 	// onThrottled, when set, hears of a link that went over its bucket, at
 	// most once per link per day.
 	removeNode  NodeRemover
+	nodeTags    NodeTags
 	patch       PatchIssuer
 	onThrottled func(ctx context.Context, org uuid.UUID, link string)
+	hub         eventHub
 }
 
 // OnThrottled sets what is told that a link went over its bucket (the

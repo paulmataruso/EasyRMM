@@ -1,9 +1,9 @@
 # ADR-0051: Hardening Linux computers
 
 * Status: Accepted (2026-11-21), revised twice after review the same day.
-  Check (H1), apply and undo (H2), and the console for check (H3: a
-  device's **Hardening** tab, and the column and filter in **Devices**)
-  are implemented; the console does not yet start apply or undo.
+  Check (H1), apply and undo (H2) are implemented and run through the API; the
+  console (H3) has the **Hardening** tab, the column and the filter, and
+  starts checks only: apply and undo from the console are not built.
 * Builds on: [ADR-0017](0017-scripts-and-jobs.md) (scripts and jobs) and
   [ADR-0028](0028-software-deployment.md) (a fixed script compiled into
   the server, its input as arguments).

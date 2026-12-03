@@ -46,13 +46,16 @@ func stripDashes(s string) string {
 	return string(out)
 }
 
+// nodeIDEvery is how often the runner looks for MeshAgent's node id.
+const nodeIDEvery = 250 * time.Millisecond
+
 // startMesh downloads our MeshAgent, checks the server's signature on it and
 // on its settings, gives the settings this session's name and tag, and
 // starts it as a confined child with "meshagent connect": nothing is
 // installed. It reports the node to the server once MeshAgent has made its
 // identity. A server without remote access answers an error, which is said
 // to the user and the session goes on without remote control.
-func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, dir string, res *client.QAEnrollResult) (*meshRun, error) {
+func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, dir string, res *client.QAEnrollResult, told time.Time) (*meshRun, error) {
 	key, err := agentproto.DecodeKey(res.JobKey)
 	if err != nil {
 		return nil, fmt.Errorf("the server's key: %w", err)
@@ -67,6 +70,8 @@ func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, d
 	name := serviceName(res.SessionID)
 	settings = meshagent.WithServiceName(settings, name)
 	settings = append(settings, []byte("\nTag="+stripDashes(res.SessionID)+"\n")...)
+	steps := client.QAMeshSteps{}
+	since := func() int64 { return max(1, time.Since(told).Milliseconds()) }
 	mdir := filepath.Join(dir, "mesh")
 	ctx, cancel := context.WithCancel(ctx)
 	m := meshagent.NewManager(mdir, meshagent.ModeAdHoc, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -76,23 +81,30 @@ func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, d
 		if err != nil {
 			return err
 		}
-		return sig.Verify(agentproto.Keys{key})
+		if err := sig.Verify(agentproto.Keys{key}); err != nil {
+			return err
+		}
+		steps.DownloadDoneMs = since()
+		return nil
 	}, settings)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
+	steps.MeshStartedMs = since()
 	mr := &meshRun{mgr: m, name: name, dir: mdir, cancel: cancel}
 	go func() {
-		// MeshAgent creates its identity within seconds of its first start.
-		for i := 0; i < 60; i++ {
+		// MeshAgent creates its identity within seconds of its first start;
+		// the file is looked for every 250 ms so no time is lost.
+		for i := 0; i < 480; i++ {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(2 * time.Second):
+			case <-time.After(nodeIDEvery):
 			}
 			if id, err := m.NodeID(ctx); err == nil && id != "" {
-				_ = c.QAMesh(ctx, id)
+				steps.NodeIDFoundMs = since()
+				_ = c.QAMesh(ctx, id, steps)
 				return
 			}
 		}

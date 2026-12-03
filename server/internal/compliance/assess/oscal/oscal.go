@@ -16,9 +16,9 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess/report"
 )
 
-// Version is the OSCAL version written, confirmed against NIST's release page (v1.1.2) on
-// 2026-11-26.
-const Version = "1.1.2"
+// Version is the OSCAL version written, confirmed against NIST's release page (v1.2.3, 2026-08-07) on
+// 2026-12-03.
+const Version = "1.2.3"
 
 // profileHref names the requirement set: NIST publishes an OSCAL catalog for SP 800-171
 // Revision 3 only, so Revision 2 is referred to by its publication, and each requirement is named

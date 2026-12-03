@@ -20,7 +20,7 @@ import (
 type QuickAssist interface {
 	Enroll(ctx context.Context, ip netip.Addr, req quickassist.EnrollRequest) (*quickassist.EnrollResult, error)
 	Status(ctx context.Context, device uuid.UUID) (*quickassist.RunnerState, error)
-	SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string) error
+	SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string, steps quickassist.MeshSteps) error
 	InstallConsent(ctx context.Context, device uuid.UUID, ip netip.Addr, accept bool) (*quickassist.Conversion, error)
 	Converted(ctx context.Context, device uuid.UUID, ip netip.Addr) error
 	RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr, reason string, rep *quickassist.Cleanup) error
@@ -128,11 +128,12 @@ func (a *API) qaConverted(w http.ResponseWriter, r *http.Request, d *agents.Devi
 func (a *API) qaMesh(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
 	var in struct {
 		NodeID string `json:"nodeId"`
+		quickassist.MeshSteps
 	}
 	if err := decode(r, body, &in); err != nil {
 		return err
 	}
-	if err := a.qa.SetMeshNode(r.Context(), d.ID, in.NodeID); err != nil {
+	if err := a.qa.SetMeshNode(r.Context(), d.ID, in.NodeID, in.MeshSteps); err != nil {
 		return mapQA(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

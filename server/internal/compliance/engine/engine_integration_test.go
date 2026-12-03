@@ -196,13 +196,19 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 		}
 	}
 	for q, want := range map[string]int{
-		`SELECT count(*) FROM compliance_controls`:                                            289,
-		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                      -1,
-		`SELECT count(*) FROM compliance_frameworks`:                                          13,
-		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`: 110,
-		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'cmmc-l1'`:        17,
-		`SELECT count(*) FROM compliance_profiles`:                                            6,
-		`SELECT count(*) FROM compliance_sources`:                                             11,
+		`SELECT count(*) FROM compliance_controls`:                                                            289,
+		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                                      -1,
+		`SELECT count(*) FROM compliance_frameworks`:                                                          13,
+		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`:                 110,
+		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'cmmc-l1'`:                        17,
+		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-53r5'`:                  177,
+		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-csf-2'`:                     106,
+		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'soc2-tsc-indicative'`:            38,
+		`SELECT count(*) FROM compliance_objectives WHERE framework_key = 'nist-800-171r2'`:                   297,
+		`SELECT count(*) FROM compliance_objectives WHERE framework_key = 'cmmc-l2'`:                          297,
+		`SELECT count(*) FROM compliance_packs WHERE key = 'soc2-tsc-indicative' AND review_state = 'needed'`: 1,
+		`SELECT count(*) FROM compliance_profiles`:                                                            6,
+		`SELECT count(*) FROM compliance_sources`:                                                             12,
 	} {
 		if got := f.n(q); want >= 0 && got != want {
 			t.Errorf("%s: %d, want %d", q, got, want)
@@ -260,7 +266,7 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 	if err := f.svc.LoadContent(f.ctx, m, compliance.EditionCommercial); err == nil || !strings.Contains(err.Error(), "not signed") {
 		t.Fatalf("an unsigned manifest in a commercial build: %v", err)
 	}
-	// Dev carries the restricted fixture; commercial refuses it, along with the two packs waiting for review.
+	// Dev carries the restricted fixture; commercial refuses it, along with the three packs waiting for review.
 	if err := f.svc.LoadContent(f.ctx, m, compliance.EditionDev); err != nil {
 		t.Fatal(err)
 	}
@@ -282,11 +288,11 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 			refused[s.Key] = s.Reason
 		}
 	}
-	if len(refused) != 3 || !strings.Contains(refused["fixture-restricted"], "RESTRICTED is not allowed in a commercial build") ||
-		!strings.Contains(refused["cis-xref"], "review is still needed") || !strings.Contains(refused["gdpr-indicative"], "review is still needed") {
+	if len(refused) != 4 || !strings.Contains(refused["fixture-restricted"], "RESTRICTED is not allowed in a commercial build") ||
+		!strings.Contains(refused["cis-xref"], "review is still needed") || !strings.Contains(refused["gdpr-indicative"], "review is still needed") || !strings.Contains(refused["soc2-tsc-indicative"], "review is still needed") {
 		t.Errorf("refused: %v", refused)
 	}
-	for _, key := range []string{"fixture-restricted", "cis-xref", "gdpr-indicative"} {
+	for _, key := range []string{"fixture-restricted", "cis-xref", "gdpr-indicative", "soc2-tsc-indicative"} {
 		if g.n(`SELECT count(*) FROM compliance_packs WHERE key = $1`, key) != 0 || g.n(`SELECT count(*) FROM compliance_frameworks WHERE key = $1`, key) != 0 {
 			t.Errorf("%s reached the database of a commercial build", key)
 		}
@@ -297,7 +303,7 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 		g.n(`SELECT count(*) FROM compliance_packs WHERE review_state = 'needed'`) != 0 {
 		t.Error("a commercial database holds restricted content")
 	}
-	if g.n(`SELECT count(*) FROM compliance_frameworks`) != 11 {
+	if g.n(`SELECT count(*) FROM compliance_frameworks`) != 10 {
 		t.Errorf("%d frameworks in the commercial database", g.n(`SELECT count(*) FROM compliance_frameworks`))
 	}
 }
@@ -574,6 +580,30 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 	// 3.5.7 needs complexity and length, both in place on both computers.
 	if by["3.5.7"].Status != rollup.Meets || by["3.5.7"].Label != compliance.StatusMet {
 		t.Errorf("3.5.7: %+v", by["3.5.7"])
+	}
+	// The shared score (ADR-0082) is over the same stored results: one failing control on one computer, so
+	// "does not meet", and a percent that is the weight in place over the weight that applies.
+	if fw.Score.Word != compliance.WordDoesNotMeet || fw.Score.Failing != 1 || fw.Score.Percent == nil || fw.Score.Applicable != fw.Score.Meeting+fw.Score.Failing+fw.Score.CannotTell ||
+		*fw.Score.Percent != fw.Score.Meeting*100/fw.Score.Applicable {
+		t.Errorf("score: %+v", fw.Score)
+	}
+	sum, err := f.svc.Summarize(f.ctx, admin, f.acme, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The summary's counts and its score are one reading of the same results.
+	if sum.Score.Meeting != sum.Meets || sum.Score.Failing != sum.DoesNotMeet || sum.Score.CannotTell != sum.CannotTell+sum.Stale || sum.Score.Word != compliance.WordDoesNotMeet {
+		t.Errorf("summary %+v, score %+v", sum, sum.Score)
+	}
+	one, err := f.svc.SummarizeDevice(f.ctx, admin, w1)
+	if err != nil || one.Devices != 1 || one.Score.Failing != 0 || one.Score.Meeting == 0 {
+		t.Errorf("one computer: %+v, %v", one, err)
+	}
+	if two, err := f.svc.SummarizeDevice(f.ctx, admin, w2); err != nil || two.Score.Failing != 1 || two.Devices != 1 {
+		t.Errorf("the other computer: %+v, %v", two, err)
+	}
+	if _, err := f.svc.SummarizeDevice(f.ctx, orgAdmin(f, "g@example.com", f.globex), w1); err == nil {
+		t.Error("another organization read a computer's summary")
 	}
 	// Narrow the scope to the computer that meets 3.5.8, in a new scan: the other is listed out of scope.
 	if _, err := f.svc.StartScan(f.ctx, admin, f.acme, engine.ScanInput{Profile: "nist-800-171-assessment", DeviceIDs: []uuid.UUID{w1}}); err != nil {
@@ -882,10 +912,22 @@ func TestSettings(t *testing.T) {
 		t.Error("a schedule with an unknown profile")
 	}
 	got, err := f.svc.PutSettings(f.ctx, admin, f.acme, engine.Settings{Enabled: true, FreshnessDays: 7})
-	if err != nil || !got.Enabled || got.FreshnessDays != 7 {
+	if err != nil || !got.Enabled || got.FreshnessDays != 7 || got.RetentionYears != 6 {
 		t.Errorf("%+v, %v", got, err)
 	}
-	if f.n(`SELECT count(*) FROM audit_log WHERE action = 'compliance.settings_update'`) != 1 {
+	// The retention period defaults to 6 years (ADR-0078), is kept when a save leaves it out, and is 1 to 50.
+	if got, err = f.svc.PutSettings(f.ctx, admin, f.acme, engine.Settings{Enabled: true, FreshnessDays: 7, RetentionYears: 3}); err != nil || got.RetentionYears != 3 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if got, err = f.svc.PutSettings(f.ctx, admin, f.acme, engine.Settings{Enabled: false, FreshnessDays: 9}); err != nil || got.RetentionYears != 3 || got.Enabled {
+		t.Errorf("a save without the period must keep it: %+v, %v", got, err)
+	}
+	for _, y := range []int{-1, 51} {
+		if _, err := f.svc.PutSettings(f.ctx, admin, f.acme, engine.Settings{FreshnessDays: 7, RetentionYears: y}); err == nil {
+			t.Errorf("%d years was accepted", y)
+		}
+	}
+	if f.n(`SELECT count(*) FROM audit_log WHERE action = 'compliance.settings_update'`) != 3 {
 		t.Error("not audited")
 	}
 }

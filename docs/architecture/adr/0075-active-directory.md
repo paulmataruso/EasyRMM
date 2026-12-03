@@ -1,6 +1,8 @@
 # ADR-0075: Managing Active Directory from the console
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  domain health, replication, privileged accounts, organizational units,
+  users, groups and computers; the Active Directory tab.
 * Asked for by the owner (2026-11-26): "Basic AD detection and logic. If we
   detect a server as being an active directory server, we should allow basic
   task like adding/removing/changie users/groups etc. Password resets,

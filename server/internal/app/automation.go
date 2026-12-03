@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
@@ -46,5 +47,14 @@ func followAlerts(mon *monitoring.Service, eng *automation.Engine) {
 		for _, a := range opened {
 			eng.Emit(automation.AlertEvent{AlertID: a.ID, Device: a.DeviceID, Org: a.OrganizationID, AlertKind: a.Kind, Severity: a.Severity, AlertTitle: a.Name})
 		}
+	})
+}
+
+// followDevices hands the device events the agents' service sees (added,
+// removed, back online) to the engine. The engine itself announces devices
+// going offline.
+func followDevices(ag *agents.Service, eng *automation.Engine) {
+	ag.OnDeviceEvent(func(kind string, org, device uuid.UUID) {
+		eng.Emit(automation.DeviceEvent{Type: kind, Device: device, Org: org})
 	})
 }

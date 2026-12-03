@@ -44,8 +44,8 @@ psql "$admin_url" -v ON_ERROR_STOP=1 -q -v owner_pw="$owner_pw" -v app_pw="$app_
 SET password_encryption = 'scram-sha-256';
 SELECT format('CREATE ROLE easyrmm_owner LOGIN') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'easyrmm_owner') \gexec
 SELECT format('CREATE ROLE easyrmm_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'easyrmm_app') \gexec
-ALTER ROLE easyrmm_owner PASSWORD :'owner_pw';
-ALTER ROLE easyrmm_app PASSWORD :'app_pw';
+ALTER ROLE easyrmm_owner LOGIN PASSWORD :'owner_pw';
+ALTER ROLE easyrmm_app LOGIN PASSWORD :'app_pw';
 DROP DATABASE IF EXISTS :"db" WITH (FORCE);
 CREATE DATABASE :"db" OWNER easyrmm_owner ENCODING 'UTF8' TEMPLATE template0;
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;

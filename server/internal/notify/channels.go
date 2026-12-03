@@ -279,8 +279,24 @@ func (s *Service) Create(ctx context.Context, c access.Caller, in ChannelInput) 
 				return Channel{}, err
 			}
 		}
+	case KindSlack, KindTeams:
+		raw := ""
+		if in.URL != nil {
+			raw = *in.URL
+		}
+		if in.TrustedAuthority != nil {
+			return Channel{}, apperr.Invalid("trustedAuthority", "Only a webhook has a certificate authority.")
+		}
+		d, err := s.checkChatURL(in.Kind, raw)
+		if err != nil {
+			return Channel{}, err
+		}
+		host, port = d.Host, d.Port
+		if sealedURL, err = s.sealer.Seal([]byte(strings.TrimSpace(raw)), urlAD(id)); err != nil {
+			return Channel{}, err
+		}
 	default:
-		return Channel{}, apperr.Invalid("kind", "A channel is an email or a webhook; Slack and Microsoft Teams come later.")
+		return Channel{}, apperr.Invalid("kind", "A channel is an email, a webhook, Slack or Microsoft Teams.")
 	}
 	enabled := in.Enabled == nil || *in.Enabled
 	// At platform scope, with the organization's creations serialized: the
@@ -358,10 +374,16 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, in 
 	var newURL, newHost string
 	var newPort int
 	if in.URL != nil {
-		if kind != KindWebhook {
-			return Channel{}, apperr.Invalid("url", "Only a webhook has a web address.")
+		if !usesURL(kind) {
+			return Channel{}, apperr.Invalid("url", "Only a webhook, Slack or Teams channel has a web address.")
 		}
-		d, err := s.checkURL(*in.URL)
+		var d addrpolicy.Destination
+		var err error
+		if isChat(kind) {
+			d, err = s.checkChatURL(kind, *in.URL)
+		} else {
+			d, err = s.checkURL(*in.URL)
+		}
 		if err != nil {
 			return Channel{}, err
 		}
@@ -733,6 +755,9 @@ func (s *Service) Reveal(ctx context.Context, c access.Caller, id uuid.UUID) (Se
 	if err != nil {
 		return Secrets{}, err
 	}
+	if isChat(kind) {
+		return Secrets{}, apperr.Conflict("never_shown", "A Slack or Teams address is never shown again. Paste a new one to replace it.")
+	}
 	if kind != KindWebhook {
 		return Secrets{}, apperr.Conflict("nothing_to_reveal", "Only a webhook has a secret to show.")
 	}
@@ -794,8 +819,8 @@ func (s *Service) RequestApproval(ctx context.Context, c access.Caller, id uuid.
 	if err != nil {
 		return Approval{}, err
 	}
-	if kind != KindWebhook || owner == uuid.Nil {
-		return Approval{}, apperr.Conflict("approval_not_needed", "Only an organization's webhook needs an approval for a private destination.")
+	if !usesURL(kind) || owner == uuid.Nil {
+		return Approval{}, apperr.Conflict("approval_not_needed", "Only an organization's webhook, Slack or Teams channel needs an approval for a private destination.")
 	}
 	a, err := s.ask(ctx, owner, id, c.Actor)
 	if err != nil {
@@ -880,8 +905,8 @@ func (s *Service) Approve(ctx context.Context, c access.Caller, id uuid.UUID, pr
 	if err := authorize(c, uuid.Nil); err != nil {
 		return Approval{}, err
 	}
-	if kind != KindWebhook || owner == uuid.Nil {
-		return Approval{}, apperr.Conflict("approval_not_needed", "Only an organization's webhook needs an approval.")
+	if !usesURL(kind) || owner == uuid.Nil {
+		return Approval{}, apperr.Conflict("approval_not_needed", "Only an organization's webhook, Slack or Teams channel needs an approval.")
 	}
 	ps, err := addrpolicy.ParsePrefixes(prefixes)
 	if err != nil || len(ps) == 0 || len(ps) > 10 {

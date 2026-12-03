@@ -268,7 +268,7 @@ func (f *fx) queue(ch Channel, charged uuid.UUID, subjects []string, queuedAt ti
 	id := f.id(`INSERT INTO notification_deliveries (owner, charged_org, channel_id, kind, event, subjects, about, message, queued_at, next_attempt_at)
 		VALUES ($1, $2, $3, 'event', 'notices.opened', $4, $5, $6, $7, $7) RETURNING id`, owner, charged, ch.ID, subjects, about, msg, queuedAt)
 	rs := ch.Recipients
-	if ch.Kind == KindWebhook {
+	if usesURL(ch.Kind) {
 		rs = []string{webhookRecipient}
 	}
 	for _, r := range rs {

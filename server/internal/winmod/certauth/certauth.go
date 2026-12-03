@@ -298,8 +298,11 @@ func Actions() []winmod.Action {
 	activity := sensitive(entry(tier0, "activity", "Read the certificate services audit events", 60, winmod.Typed[Activity]()))
 	activity.CountField = "events"
 
+	revocations := entry(tier0, "revocation_events", "Count the certificate revocations of the last two hours", 60, winmod.Typed[rolekit.EventWindow]())
+	revocations.Freshness, revocations.Schedule = 5*time.Minute, time.Hour
+
 	return []winmod.Action{
-		status, findings,
+		status, findings, revocations,
 		entry(tier0, "ca_certificate", "Read the CA certificate", 30, winmod.Typed[Certificates]()),
 		entry(tier0, "crl_status", "Read the revocation lists", 60, winmod.Typed[CRLStatus]()),
 		entry(tier0, "template_list", "List the templates this CA publishes", 60, winmod.Typed[Templates]()),

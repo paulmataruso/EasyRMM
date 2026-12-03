@@ -160,6 +160,9 @@ export function unreportedRoutes(): Record<string, FakeHandler | FakeReply> {
   };
 }
 
+/** A few of the categories a script can have, in the server's order (GET /script-categories). */
+export const SCRIPT_CATEGORIES = ["System information", "Disk and storage", "Network", "Security", "Printing"];
+
 /** Routes every signed-in page needs: setup done, the given session, sign-in options, and no alerts (the nav and device pages ask). */
 export function baseRoutes(session: SessionView | null): Record<string, FakeHandler | FakeReply> {
   return {
@@ -184,8 +187,14 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /api-keys": ok({ items: [] }),
     // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.
     "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),
+    // The package warning asks people who manage patching which platforms the engine has no agent package for (ADR-0096); by default none.
+    "GET /patching/package-gaps": ok({ items: [] }),
+    // A device's Hardware tab asks for memory, batteries, hardware errors and sensors (ADR-0065); by default none.
+    "GET /devices/:id/hardware-health": ok({ items: [] }),
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
+    // A device page lists the alerts suppressed on it.
+    "GET /alerts/suppressions": ok({ items: [] }),
     // The sidebar's section navigation (nav/SectionNav) and the dashboard's recent connections. Tests that care
     // replace these.
     "GET /organizations": ok({ items: [] }),
@@ -194,6 +203,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /sites/:id/device-groups": ok({ items: [] }),
     "GET /alerts/devices": ok({ items: [] }),
     "GET /scripts": ok({ items: [] }),
+    // The Scripts page's Category filter and the script form's Category field ask for the categories (ADR-0094).
+    "GET /script-categories": ok({ items: SCRIPT_CATEGORIES }),
     "GET /devices/recent-connections": ok({ items: [] }),
     // A device's security posture card (ADR-0082): a device posture does not cover shows none.
     "GET /devices/:id/posture": ok({ covered: false, phrase: "", posture: null }),

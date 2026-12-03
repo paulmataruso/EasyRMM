@@ -99,10 +99,22 @@ func TestHardwareAPI(t *testing.T) {
 		},
 		{Name: "sdb", Model: "Example USB 2TB", Serial: "U1", State: agentproto.FactUnavailable, Reason: agentproto.ReasonUSBBridge},
 	}}
+	// Before it, the console route lists no hardware beyond disks.
+	type itemView struct{ Kind, Key, State, Reason string }
+	var items struct{ Items []itemView }
+	admin.expect(http.StatusOK, "GET", device+"/hardware-health", nil, &items)
+	if items.Items == nil || len(items.Items) != 0 {
+		t.Errorf("before any report %+v", items.Items)
+	}
+	report.Batteries = &agentproto.BatteryReport{Section: agentproto.Section{State: agentproto.FactUnsupported, Reason: agentproto.ReasonNoBattery}}
 	body, _ := json.Marshal(report)
 	// The first report through the agent's own client.
 	if err := ac.Hardware(ctx, body); err != nil {
 		t.Fatal(err)
+	}
+	admin.expect(http.StatusOK, "GET", device+"/hardware-health", nil, &items)
+	if len(items.Items) != 1 || items.Items[0].Kind != "battery" || items.Items[0].State != "unsupported" || items.Items[0].Reason != agentproto.ReasonNoBattery {
+		t.Errorf("hardware health %+v", items.Items)
 	}
 
 	admin.expect(http.StatusOK, "GET", device+"/disks", nil, &disks)

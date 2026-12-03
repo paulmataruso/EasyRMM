@@ -1,0 +1,13 @@
+[
+  {"key": "win.updates.installed-updates", "file": "updates-and-servicing/installed-updates.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.updates.installed-updates", "file": "updates-and-servicing/installed-updates.ps1", "args": ["-Days", "1"], "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.updates.installed-updates", "file": "updates-and-servicing/installed-updates.ps1", "args": ["-Days", "3650"], "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.updates.last-update-check", "file": "updates-and-servicing/last-update-check.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "A test computer that takes its updates has installed one in the last 45 days."},
+  {"key": "win.updates.last-update-check", "file": "updates-and-servicing/last-update-check.ps1", "args": ["-MaxDays", "365"], "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.updates.last-update-check", "file": "updates-and-servicing/last-update-check.ps1", "args": ["-MaxDays", "1"], "expect": [0, 1], "timeoutSeconds": 300, "run": "always", "note": "1 unless an update was installed in the last day, which then is right too."},
+  {"key": "win.updates.failed-updates", "file": "updates-and-servicing/failed-updates.ps1", "expect": [0, 1], "timeoutSeconds": 300, "run": "always", "note": "0 on a computer whose updates install; 1 while an update that failed has not been installed, which is the computer's state and not a fault of the script."},
+  {"key": "win.updates.failed-updates", "file": "updates-and-servicing/failed-updates.ps1", "args": ["-Days", "365"], "expect": [0, 1], "timeoutSeconds": 300, "run": "always", "note": "As above, over a year."},
+  {"key": "win.updates.update-services-check", "file": "updates-and-servicing/update-services-check.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.updates.update-settings", "file": "updates-and-servicing/update-settings.ps1", "expect": [0], "timeoutSeconds": 180, "run": "always"},
+  {"key": "win.updates.pending-updates", "file": "updates-and-servicing/pending-updates.ps1", "expect": [0], "timeoutSeconds": 900, "run": "always", "note": "Needs the computer's update source to be reachable; the search can take minutes. It searches only."}
+]

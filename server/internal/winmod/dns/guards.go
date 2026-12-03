@@ -232,3 +232,73 @@ func guardZoneRemove(p map[string]any) error {
 	}
 	return nil
 }
+
+// ipList checks a comma-separated list of IP addresses: at most max of them,
+// each valid, none twice. An empty list is allowed only when empty is true.
+func ipList(param, text string, max int, empty bool) error {
+	var n int
+	seen := map[string]bool{}
+	for _, f := range strings.Split(text, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if !rolekit.IPv4(f) && !rolekit.IPv6(f) {
+			return rolekit.Invalid(param, "'"+f+"' is not an IP address.")
+		}
+		if seen[f] {
+			return rolekit.Invalid(param, "The address "+f+" is listed twice.")
+		}
+		seen[f] = true
+		n++
+	}
+	switch {
+	case n == 0 && !empty:
+		return rolekit.Invalid(param, "List at least one IP address.")
+	case n > max:
+		return rolekit.Invalid(param, "List at most "+strconv.Itoa(max)+" addresses.")
+	}
+	return nil
+}
+
+// guardForwarders: no list removes every forwarder.
+func guardForwarders(p map[string]any) error {
+	return ipList("forwarders", rolekit.Str(p, "forwarders"), 10, true)
+}
+
+// guardScavenging: turning scavenging on needs all three periods, which
+// decide when old records are deleted. Turning it off needs none.
+func guardScavenging(p map[string]any) error {
+	on, _ := p["enabled"].(bool)
+	if !on {
+		return nil
+	}
+	for _, n := range []string{"intervalHours", "refreshHours", "noRefreshHours"} {
+		if _, ok := rolekit.Int(p, n); !ok {
+			return rolekit.Invalid(n, "Give this period in hours to turn scavenging on.")
+		}
+	}
+	return nil
+}
+
+// guardTransfer: a listed transfer or notify needs servers, and a zone that
+// is not listed takes none.
+func guardTransfer(p map[string]any) error {
+	if err := checkZone(p); err != nil {
+		return err
+	}
+	listed := rolekit.Str(p, "transfer") == "listed" || rolekit.Str(p, "notify") == "listed"
+	return ipList("servers", rolekit.Str(p, "servers"), 10, !listed)
+}
+
+// guardZoneScope refuses the zones Active Directory needs; the script also
+// refuses a zone that is not stored in Active Directory.
+func guardZoneScope(p map[string]any) error {
+	if err := checkZone(p); err != nil {
+		return err
+	}
+	if ProtectedZone(rolekit.Str(p, "zone")) {
+		return rolekit.Refuse("protected_zone", msgZone)
+	}
+	return nil
+}

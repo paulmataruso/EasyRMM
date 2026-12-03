@@ -26,6 +26,9 @@ const KindFilterRegistry = "registry"
 const (
 	KindEventlogQuery  = "eventlog_query"
 	KindFilterEventlog = "eventlog"
+	// KindEventlogManage changes a channel's settings or clears it (slices 4
+	// and 6). It is read as the event viewer's, under the same filter.
+	KindEventlogManage = "eventlog_manage"
 )
 
 // Executors of a kind.
@@ -103,6 +106,14 @@ var Kinds = map[string]Kind{
 		WaitDefault: 2 * time.Minute, WaitMax: 2 * time.Minute,
 		Timeout: agentproto.QuickSeconds * time.Second, Quick: true,
 		AuditAction: "eventlog.query",
+	},
+	KindEventlogManage: {
+		Name: KindEventlogManage, Executor: ExecBuiltin, Builtin: agentproto.BuiltinEventlog, Platforms: []string{"windows"},
+		Requires: []string{agentproto.CapJobStructured}, BuiltinVersions: []int{eventrules.ManageVersion},
+		ReadPerm:    rbac.PermEventlogManage,
+		WaitDefault: 15 * time.Minute, WaitMax: 15 * time.Minute,
+		Timeout: agentproto.QuickSeconds * time.Second, Quick: true,
+		AuditAction: "eventlog.configure", ChangeLock: true,
 	},
 	KindRegistryChange: {
 		Name: KindRegistryChange, Executor: ExecBuiltin, Builtin: agentproto.BuiltinRegistry, Platforms: []string{"windows"},

@@ -1,8 +1,8 @@
 # ADR-0071: EasyRMM's MeshAgent beside other MeshAgents
 
-* Status: Accepted (2026-11-26). Audit done against MeshAgent's source;
-  the one code change is small; the real-Windows checks below are not yet
-  run.
+* Status: Accepted (2026-11-26). Implemented: the audit against MeshAgent's
+  source and its one code change (the force-stop matches by exact image path,
+  #122). The real-Windows checks below are not yet run.
 * Asked for by the owner (2026-11-26): "Our meshagent install on the client
   must be independent of all other meshagent installs. I have clients that
   have mesh agent for themselves, and then I would have ours in this

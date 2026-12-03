@@ -123,6 +123,46 @@ describe("an organization's Notifications tab", () => {
     expect(await dialog.findByText("The web address must start with https://.")).toBeInTheDocument();
   });
 
+  it("creates a Slack channel and a Teams channel with an address and no certificate authority", async () => {
+    for (const [kind, label, url] of [
+      ["slack", "Slack", "https://hooks.slack.com/services/T0/B0/x"],
+      ["teams", "Microsoft Teams", "https://prod-1.westus.logic.azure.com:443/workflows/a/triggers/manual/paths/invoke?sig=x"],
+    ] as const) {
+      const user = userEvent.setup();
+      const server = installFakeApi(routes(ORG_ADMIN, { "POST /notifications/channels": ok(HOOK) }));
+      const view = renderApp("/organizations/o1?tab=notifications");
+      const main = within(await screen.findByRole("main"));
+      await user.click(await main.findByRole("button", { name: /Add channel/ }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.selectOptions(dialog.getByLabelText("Kind"), kind);
+      expect(dialog.getByRole("option", { name: label })).toBeInTheDocument();
+      expect(dialog.queryByLabelText(/^Certificate authority/)).not.toBeInTheDocument();
+      await user.type(dialog.getByLabelText(/^Name/), "Ops");
+      await user.type(dialog.getByLabelText(/^Web address/), url);
+      await user.click(dialog.getByRole("button", { name: "Add channel" }));
+      expect(server.call("POST /notifications/channels").body).toEqual({ organizationId: "o1", kind, name: "Ops", url });
+      view.unmount();
+    }
+  });
+
+  it("edits a Slack channel: renames it and replaces its address, which is never shown", async () => {
+    const user = userEvent.setup();
+    const slack: NotificationChannel = { ...HOOK, id: "c9", kind: "slack", name: "Ops chat", host: "hooks.slack.com", port: 443, state: "sending", approval: undefined };
+    const server = installFakeApi(routes(ORG_ADMIN, { "GET /notifications/channels": ok({ channels: [slack] }), "PUT /notifications/channels/:id": ok(slack) }));
+    renderApp("/organizations/o1?tab=notifications");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("Slack")).toBeInTheDocument();
+    expect(main.queryByRole("button", { name: /Show secret/ })).not.toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Edit Ops chat" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText(/^New web address/)).toHaveValue("");
+    await user.clear(dialog.getByLabelText(/^Name/));
+    await user.type(dialog.getByLabelText(/^Name/), "On call");
+    await user.type(dialog.getByLabelText(/^New web address/), "https://hooks.slack.com/services/T1/B1/y");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(server.call("PUT /notifications/channels/:id").body).toEqual({ name: "On call", url: "https://hooks.slack.com/services/T1/B1/y" });
+  });
+
   it("tests a channel and shows the receiver's answer in EasyRMM's words", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(

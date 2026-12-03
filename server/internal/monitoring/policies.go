@@ -318,7 +318,7 @@ func (cd *condition) validate() error {
 	f.Check(cd.severity == SeverityWarning || cd.severity == SeverityCritical, "severity", "Choose warning or critical.")
 	switch {
 	case !validKind(cd.kind):
-		f.Add("kind", "Choose offline, processor, memory, disk, disk health, remote access down, EasyRMM agent silent or a Windows module's alert.")
+		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, remote access down, EasyRMM agent silent or a Windows module's alert.")
 	case isModuleKind(cd.kind):
 		k, _ := ModuleKindOf(cd.kind)
 		if err := cd.validateModule(k); err != nil {
@@ -326,6 +326,16 @@ func (cd *condition) validate() error {
 		}
 	case cd.kind == KindDiskHealth:
 		cd.validateDisk(f)
+	case cd.kind == KindBattery || cd.kind == KindHardwareErrors:
+		// Wear in percent, or a count of uncorrected errors; both are
+		// judged on each report, so minutes are the reading interval.
+		cd.checkName = nil
+		cd.minutes = DiskMinutes
+		if cd.kind == KindBattery {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 100, "threshold", "Use a percentage from 1 to 100.")
+		} else {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 1000, "threshold", "Use a count from 1 to 1,000.")
+		}
 	case cd.kind == KindOffline || cd.kind == KindRemoteDown || cd.kind == KindAgentSilent:
 		cd.checkName = nil
 		cd.threshold = nil

@@ -92,8 +92,6 @@ type Engine struct {
 	deps     Deps
 	handlers map[string]ActionHandler
 	now      func() time.Time
-	// sleep waits for a delay node; replaced in tests.
-	sleep func(ctx context.Context, d time.Duration) error
 
 	mu   sync.Mutex
 	base context.Context
@@ -102,7 +100,7 @@ type Engine struct {
 
 // NewEngine builds the engine.
 func NewEngine(db *database.DB, auditLog *audit.Logger, deps Deps, log *slog.Logger) *Engine {
-	e := &Engine{db: db, audit: auditLog, log: log, deps: deps, now: time.Now, base: context.Background(), sleep: sleepFor}
+	e := &Engine{db: db, audit: auditLog, log: log, deps: deps, now: time.Now, base: context.Background()}
 	e.handlers = map[string]ActionHandler{
 		ActRunScript:     e.runScript,
 		ActSendEmail:     e.sendEmail,
@@ -112,17 +110,6 @@ func NewEngine(db *database.DB, auditLog *audit.Logger, deps Deps, log *slog.Log
 		ActMoveGroup:     e.moveGroup,
 	}
 	return e
-}
-
-func sleepFor(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 func (e *Engine) baseCtx() context.Context {
@@ -280,9 +267,18 @@ func (e *Engine) begin(ctx context.Context, w *Workflow, ev Event) (uuid.UUID, e
 // follows all its edges. A failing node ends the execution, and the nodes
 // not reached are recorded as skipped.
 func (e *Engine) run(ctx context.Context, exec uuid.UUID, w *Workflow, ev Event) error {
+	return e.continueRun(ctx, exec, w, ev, nil)
+}
+
+// continueRun walks the graph from the trigger, or from where a delay
+// parked the run (resume). A run that parks again is left waiting.
+func (e *Engine) continueRun(ctx context.Context, exec uuid.UUID, w *Workflow, ev Event, resume *parked) error {
 	env := &Env{Workflow: w, Event: ev, Exec: exec, engine: e}
 	g := &w.Graph
-	failure := e.walk(ctx, env, g)
+	failure, waiting := e.walk(ctx, env, g, resume)
+	if waiting {
+		return nil
+	}
 	// Finishing is recorded even when ctx ended.
 	fin := context.WithoutCancel(ctx)
 	if err := e.skipRest(fin, exec, g); err != nil && failure == nil {
@@ -313,14 +309,36 @@ func (e *Engine) run(ctx context.Context, exec uuid.UUID, w *Workflow, ev Event)
 	return failure
 }
 
-func (e *Engine) walk(ctx context.Context, env *Env, g *WorkflowGraph) error {
-	trigger, ok := g.Trigger()
-	if !ok {
-		return errors.New("the workflow has no trigger")
-	}
-	queue := []string{trigger.ID}
+// parked is where a run waiting in a delay picks up again.
+type parked struct {
+	queue []string
+	seq   int
+	step  uuid.UUID // the delay's step, still waiting
+}
+
+// walk runs the graph from the trigger, or from resume. It returns the
+// failure that ended the run, or waiting when a delay parked it.
+func (e *Engine) walk(ctx context.Context, env *Env, g *WorkflowGraph, resume *parked) (failure error, waiting bool) {
+	queue := []string{}
 	seen := map[string]bool{}
 	seq := 0
+	if resume == nil {
+		trigger, ok := g.Trigger()
+		if !ok {
+			return errors.New("the workflow has no trigger"), false
+		}
+		queue = append(queue, trigger.ID)
+	} else {
+		queue, seq = resume.queue, resume.seq
+		done, err := e.reached(ctx, env.Exec)
+		if err != nil {
+			return err, false
+		}
+		seen = done
+		if err := e.finishStep(ctx, resume.step, nil, nil); err != nil {
+			return err, false
+		}
+	}
 	for len(queue) > 0 {
 		id := queue[0]
 		queue = queue[1:]
@@ -333,9 +351,9 @@ func (e *Engine) walk(ctx context.Context, env *Env, g *WorkflowGraph) error {
 			continue
 		}
 		seq++
-		label, err := e.step(ctx, env, n, seq)
+		label, wait, err := e.step(ctx, env, n, seq)
 		if err != nil {
-			return fmt.Errorf("%s %q: %w", n.Type, n.ID, err)
+			return fmt.Errorf("%s %q: %w", n.Type, n.ID, err), false
 		}
 		for _, edge := range g.out(id) {
 			if n.Type == NodeCondition && edge.Label != label {
@@ -343,24 +361,61 @@ func (e *Engine) walk(ctx context.Context, env *Env, g *WorkflowGraph) error {
 			}
 			queue = append(queue, edge.Target)
 		}
+		if wait != nil {
+			if err := e.park(ctx, env.Exec, *wait, queue, seq); err != nil {
+				return err, false
+			}
+			return nil, true
+		}
 	}
-	return nil
+	return nil, false
+}
+
+// reached lists the nodes of an execution that already have a step.
+func (e *Engine) reached(ctx context.Context, exec uuid.UUID) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := e.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT node_id FROM automation_execution_steps WHERE execution_id = $1`, exec)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			out[id] = true
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// park leaves a run waiting: when it is due, any server may take it up
+// (Resume), so a restart loses nothing.
+func (e *Engine) park(ctx context.Context, exec uuid.UUID, wait time.Duration, queue []string, seq int) error {
+	raw, _ := json.Marshal(queue)
+	return e.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE automation_executions SET state = 'waiting', resume_at = $2, resume_queue = $3, resume_seq = $4 WHERE id = $1`,
+			exec, e.now().Add(wait), raw, seq)
+		return err
+	})
 }
 
 // step runs one node and records it. The label it returns is a condition's
-// answer.
-func (e *Engine) step(ctx context.Context, env *Env, n Node, seq int) (string, error) {
+// answer; wait is set by a delay, whose step stays waiting.
+func (e *Engine) step(ctx context.Context, env *Env, n Node, seq int) (label string, wait *time.Duration, err error) {
 	cfg, err := n.config()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	input := map[string]any{"kind": cfg.Kind}
 	stepID, err := e.startStep(ctx, env.Exec, seq, n, input)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var out map[string]any
-	var label string
 	switch n.Type {
 	case NodeTrigger:
 		out = eventRecord(env.Event)
@@ -379,10 +434,10 @@ func (e *Engine) step(ctx context.Context, env *Env, n Node, seq int) (string, e
 		}
 		out, err = h(ctx, env, cfg)
 	case NodeDelay:
+		d := time.Duration(cfg.Minutes) * time.Minute
 		out = map[string]any{"minutes": cfg.Minutes}
-		err = e.sleep(ctx, time.Duration(cfg.Minutes)*time.Minute)
-		if err != nil {
-			err = errors.New("interrupted while waiting: the server is stopping")
+		if err = e.waitStep(ctx, stepID, out); err == nil {
+			return "", &d, nil
 		}
 	default:
 		err = fmt.Errorf("unknown node type %q", n.Type)
@@ -390,7 +445,15 @@ func (e *Engine) step(ctx context.Context, env *Env, n Node, seq int) (string, e
 	if ferr := e.finishStep(context.WithoutCancel(ctx), stepID, out, err); ferr != nil && err == nil {
 		err = ferr
 	}
-	return label, err
+	return label, nil, err
+}
+
+func (e *Engine) waitStep(ctx context.Context, id uuid.UUID, out map[string]any) error {
+	raw, _ := json.Marshal(out)
+	return e.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE automation_execution_steps SET state = 'waiting', output = $2 WHERE id = $1`, id, raw)
+		return err
+	})
 }
 
 func (e *Engine) startStep(ctx context.Context, exec uuid.UUID, seq int, n Node, input map[string]any) (uuid.UUID, error) {
@@ -413,7 +476,7 @@ func (e *Engine) finishStep(ctx context.Context, id uuid.UUID, out map[string]an
 		raw = nil
 	}
 	return e.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE automation_execution_steps SET state = $2, completed_at = $3, output = $4, error = nullif($5, '') WHERE id = $1`,
+		_, err := tx.Exec(ctx, `UPDATE automation_execution_steps SET state = $2, completed_at = $3, output = coalesce($4::jsonb, output), error = nullif($5, '') WHERE id = $1`,
 			id, state, e.now(), raw, msg)
 		return err
 	})
@@ -471,6 +534,8 @@ func (e *Engine) Run(ctx context.Context) {
 	if _, err := e.Sweep(ctx); err != nil {
 		e.log.Warn("automation: sweeping failed", "err", err)
 	}
+	e.resumeDue(ctx)
+	started := e.now()
 	minute := time.NewTicker(time.Minute)
 	hour := time.NewTicker(time.Hour)
 	defer minute.Stop()
@@ -481,6 +546,15 @@ func (e *Engine) Run(ctx context.Context) {
 			return
 		case t := <-minute.C:
 			e.fireSchedules(ctx, t)
+			e.resumeDue(ctx)
+			// Right after a start, devices look quiet because this server
+			// was not listening; judge them once the agents had time to
+			// check in.
+			if e.now().Sub(started) >= offlineSettle {
+				if _, err := e.AnnounceOffline(ctx); err != nil && ctx.Err() == nil {
+					e.log.Warn("automation: announcing offline devices failed", "err", err)
+				}
+			}
 		case <-hour.C:
 			if _, err := e.Sweep(ctx); err != nil {
 				e.log.Warn("automation: sweeping failed", "err", err)

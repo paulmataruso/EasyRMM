@@ -5,12 +5,12 @@ import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { NODE_LABEL, type RunState, type StepState, type Workflow, type WorkflowRun } from "./model";
 
-const RUN_TONE: Record<RunState, Tone> = { running: "info", completed: "ok", failed: "danger" };
-const STEP_TONE: Record<StepState, Tone> = { pending: "neutral", running: "info", completed: "ok", failed: "danger", skipped: "neutral" };
+const RUN_TONE: Record<RunState, Tone> = { running: "info", waiting: "info", completed: "ok", failed: "danger" };
+const STEP_TONE: Record<StepState, Tone> = { pending: "neutral", running: "info", waiting: "info", completed: "ok", failed: "danger", skipped: "neutral" };
 
-/** How long a run took, or "running". */
-export function duration(run: { startedAt: string; completedAt: string | null }): string {
-  if (!run.completedAt) return "running";
+/** How long a run took, or "running" (or "waiting" in a delay). */
+export function duration(run: { startedAt: string; completedAt: string | null; state?: string }): string {
+  if (!run.completedAt) return run.state === "waiting" ? "waiting" : "running";
   const ms = Date.parse(run.completedAt) - Date.parse(run.startedAt);
   if (!Number.isFinite(ms) || ms < 0) return "";
   if (ms < 1000) return "under a second";

@@ -74,6 +74,10 @@ func MostRestrictive(cs ...Class) Class {
 	return out
 }
 
+// DefaultRetentionYears is how long compliance records are kept when an organization has not chosen a period
+// (ADR-0078, section 11, Retention); it matches the column's default.
+const DefaultRetentionYears = 6
+
 // Review states, independent of the class.
 const (
 	ReviewNone    = "none"

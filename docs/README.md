@@ -30,6 +30,8 @@ Everything about running, using and building EasyRMM. Start with the
 * [Inventory and health](operations/inventory.md)
 * [Disk health](operations/disk-health.md): what each state and reason
   means, and what is read where.
+* [Hardware health beyond disks](operations/hardware-health.md): memory
+  modules, batteries, hardware errors, temperatures, fans and RAID.
 * [Alerts](operations/alerts.md)
 * [Scripts and jobs](operations/scripts-and-jobs.md)
 * [Installing, updating and removing software](operations/software.md)

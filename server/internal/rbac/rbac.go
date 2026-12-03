@@ -183,6 +183,11 @@ const (
 const (
 	PermEventlogView     Permission = "eventlog.view"
 	PermLogViewSensitive Permission = "log.view_sensitive"
+	// PermEventlogManage changes a channel's settings and clears it (every
+	// channel but Security), at a site; PermEventlogClearSecurity does so for the
+	// Security log, from organization-wide grants only (slices 4 and 6).
+	PermEventlogManage        Permission = "eventlog.manage"
+	PermEventlogClearSecurity Permission = "eventlog.clear_security"
 )
 
 // The disk-recovery-key permissions (ADR-0081, section 6). They are held only
@@ -214,7 +219,7 @@ var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
-	PermEventlogView, PermLogViewSensitive,
+	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
@@ -239,7 +244,7 @@ var globalOnly = map[Permission]bool{PermOrgCreate: true, PermSettingsManage: tr
 
 // orgWideOnly permissions never come from a site-scoped assignment: what they
 // protect is not a site's to share (ADR-0068, Permissions).
-var orgWideOnly = map[Permission]bool{PermLogViewSensitive: true}
+var orgWideOnly = map[Permission]bool{PermLogViewSensitive: true, PermEventlogClearSecurity: true}
 
 // Role identifies a built-in role.
 type Role string
@@ -332,13 +337,14 @@ var technicianPerms = union(viewPerms, []Permission{
 
 var siteAdminPerms = union(technicianPerms, []Permission{
 	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
+	PermEventlogManage,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 })
 
-var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermLogViewSensitive, PermBitLockerManage,
+var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
 	PermCAManage, PermADManage, PermADResetPassword, PermGPOEdit, PermGPOLink, PermGPOManage,
 	// Every compliance permission but compliance.admin, which is server-wide.
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
