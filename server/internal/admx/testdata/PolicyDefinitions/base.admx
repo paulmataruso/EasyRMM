@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test template written for EasyRMM. It is not a copy of any vendor file. -->
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="base" namespace="Example.Policies.Base" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_AllVersions" displayName="$(string.SUPPORTED_AllVersions)" />
+      <definition name="SUPPORTED_NewerOnly" displayName="$(string.SUPPORTED_NewerOnly)">
+        <or>
+          <reference ref="base:SUPPORTED_AllVersions" />
+        </or>
+      </definition>
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="System" displayName="$(string.System)" />
+    <category name="Components" displayName="$(string.Components)" explainText="$(string.Components_Help)" />
+  </categories>
+  <policies />
+</policyDefinitions>

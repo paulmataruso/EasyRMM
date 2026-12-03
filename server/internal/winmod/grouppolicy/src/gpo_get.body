@@ -5,7 +5,7 @@ try {
     $g = Get-GPO -Guid ([string]$p.id) @common
     $row = ConvertTo-GpoRow $g
     $xml = [xml](Get-GPOReport -Guid ([string]$p.id) -ReportType Xml @common)
-    $siteNames = @([System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest().Sites | ForEach-Object { [string]$_.Name })
+    $siteNames = @(Get-SiteNames $c)
     $rl = @()
     foreach ($n in $xml.GetElementsByTagName('LinksTo')) {
         $path = Get-XmlChild $n 'SOMPath'

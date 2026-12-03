@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test language file written for EasyRMM. -->
+<policyDefinitionResources revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Synthetic test templates</displayName>
+  <description>Written for the EasyRMM tests.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_AllVersions">All versions of the example system</string>
+      <string id="SUPPORTED_NewerOnly">At least the newer example system</string>
+      <string id="System">System</string>
+      <string id="Components">Components</string>
+      <string id="Components_Help">Parts of the example system.</string>
+    </stringTable>
+  </resources>
+</policyDefinitionResources>

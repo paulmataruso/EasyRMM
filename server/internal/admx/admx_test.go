@@ -8,9 +8,11 @@ import (
 	"testing"
 )
 
-// The fixtures in testdata/PolicyDefinitions are unmodified copies of three files (and their en-US language files) from a
-// Windows Server 2025 domain controller's %SystemRoot%\PolicyDefinitions, read over WinRM on 2026-12-03.
-func realCatalogue(t *testing.T) *Catalogue {
+// The fixtures in testdata/PolicyDefinitions are synthetic: three ADMX files and their en-US ADML files that we wrote for these
+// tests. They use the same features as Microsoft's own templates (a shared base file with categories and supportedOn definitions,
+// `using` prefixes, enum items with number and text values, decimals with limits, text boxes, presentations, class Both) and
+// copy nothing from them.
+func fixtureCatalogue(t *testing.T) *Catalogue {
 	t.Helper()
 	dir := filepath.Join("testdata", "PolicyDefinitions")
 	src := Source{Lang: "en-US", ADMX: map[string][]byte{}, ADML: map[string][]byte{}, Hash: "test"}
@@ -36,33 +38,33 @@ func realCatalogue(t *testing.T) *Catalogue {
 	return c
 }
 
-func TestBuildReadsRealTemplates(t *testing.T) {
-	c := realCatalogue(t)
-	if len(c.Policies) < 8 {
+func TestBuildReadsTemplates(t *testing.T) {
+	c := fixtureCatalogue(t)
+	if len(c.Policies) < 7 {
 		t.Fatalf("only %d policies", len(c.Policies))
 	}
-	p, ok := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_ENABLE_NTPCLIENT")
+	p, ok := c.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	if !ok {
-		t.Fatal("no NTP client policy")
+		t.Fatal("no clock client policy")
 	}
-	if p.Display != "Enable Windows NTP Client" || p.Class != "Machine" || p.ValueName != "Enabled" || p.EnabledValue == nil || p.EnabledValue.Num != 1 {
+	if p.Display != "Enable the Example Clock Client" || p.Class != "Machine" || p.ValueName != "Enabled" || p.EnabledValue == nil || p.EnabledValue.Num != 1 {
 		t.Fatalf("policy %+v", p)
 	}
-	if !strings.Contains(p.SupportedOn, "Windows") {
+	if !strings.Contains(p.SupportedOn, "newer example") {
 		t.Fatalf("supportedOn %q", p.SupportedOn)
 	}
-	if got := c.Path(p.Category); !strings.Contains(got, "System") || !strings.Contains(got, "Windows Time Service") {
+	if got := c.Path(p.Category); !strings.Contains(got, "System") || !strings.Contains(got, "Example Clock Service") {
 		t.Fatalf("path %q", got)
 	}
-	cfg, _ := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT")
+	cfg, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT")
 	var ntp *Element
 	for i := range cfg.Elements {
-		if cfg.Elements[i].ID == "W32TIME_NtpServer" {
+		if cfg.Elements[i].ID == "CLOCK_Server" {
 			ntp = &cfg.Elements[i]
 		}
 	}
-	if ntp == nil || ntp.Type != "text" || ntp.ValueName != "NtpServer" || ntp.Label == "" {
-		t.Fatalf("NtpServer element %+v", ntp)
+	if ntp == nil || ntp.Type != "text" || ntp.ValueName != "Server" || ntp.Label == "" {
+		t.Fatalf("Server element %+v", ntp)
 	}
 	if len(c.Roots) == 0 {
 		t.Fatal("no roots")
@@ -70,11 +72,11 @@ func TestBuildReadsRealTemplates(t *testing.T) {
 }
 
 func TestEnumPolicy(t *testing.T) {
-	c := realCatalogue(t)
-	p, _ := c.Policy("Microsoft.Policies.AutoPlay:NoAutorun")
+	c := fixtureCatalogue(t)
+	p, _ := c.Policy("Example.Policies.Media:AutoRunMode")
 	if p == nil {
 		for _, x := range c.Policies {
-			if x.Name == "NoAutorun" {
+			if x.Name == "AutoRunMode" {
 				p = x
 			}
 		}
@@ -86,7 +88,7 @@ func TestEnumPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Op{Op: "set", Key: `HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, ValueName: "NoAutorun", Type: "DWord", Value: "2"}
+	want := Op{Op: "set", Key: `HKLM\Software\Example\Media\Policies\Shell`, ValueName: "AutoRunMode", Type: "DWord", Value: "2"}
 	if len(ops) != 1 || ops[0] != want {
 		t.Fatalf("%+v", ops)
 	}
@@ -96,10 +98,10 @@ func TestEnumPolicy(t *testing.T) {
 }
 
 func TestPlanSimpleValue(t *testing.T) {
-	c := realCatalogue(t)
+	c := fixtureCatalogue(t)
 	var p *Policy
 	for _, x := range c.Policies {
-		if x.Name == "DontSetAutoplayCheckbox" {
+		if x.Name == "RememberChoices" {
 			p = x
 		}
 	}
@@ -115,7 +117,7 @@ func TestPlanSimpleValue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tc.want[0].Key, tc.want[0].ValueName = `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`, "DontSetAutoplayCheckbox"
+		tc.want[0].Key, tc.want[0].ValueName = `HKCU\Software\Example\Media\Policies\Shell`, "RememberChoices"
 		if len(ops) != 1 || ops[0] != tc.want[0] {
 			t.Fatalf("%s: %+v", tc.state, ops)
 		}
@@ -126,16 +128,16 @@ func TestPlanSimpleValue(t *testing.T) {
 }
 
 func TestMachineSettingRefusesUserScope(t *testing.T) {
-	c := realCatalogue(t)
-	p, _ := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_ENABLE_NTPCLIENT")
+	c := fixtureCatalogue(t)
+	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	if _, err := p.Plan(ScopeUser, Choice{State: "enabled"}); err == nil {
 		t.Fatal("a computer setting cannot be set for users")
 	}
 }
 
 func TestDisabledWithoutValueWritesMarker(t *testing.T) {
-	c := realCatalogue(t)
-	p, _ := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT")
+	c := fixtureCatalogue(t)
+	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT")
 	ops, err := p.Plan(ScopeComputer, Choice{State: "disabled"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +153,8 @@ func TestDisabledWithoutValueWritesMarker(t *testing.T) {
 }
 
 func TestElementsAndBounds(t *testing.T) {
-	c := realCatalogue(t)
-	p, _ := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT")
+	c := fixtureCatalogue(t)
+	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT")
 	var id string
 	var num string
 	for _, e := range p.Elements {
@@ -161,7 +163,7 @@ func TestElementsAndBounds(t *testing.T) {
 			break
 		}
 	}
-	ops, err := p.Plan(ScopeComputer, Choice{State: "enabled", Values: map[string]any{id: "3600", "W32TIME_NtpServer": "time.example.org,0x9"}})
+	ops, err := p.Plan(ScopeComputer, Choice{State: "enabled", Values: map[string]any{id: "3600", "CLOCK_Server": "time.example.org,0x9"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +174,7 @@ func TestElementsAndBounds(t *testing.T) {
 	if o := found[num]; o.Type != "DWord" || o.Value != "3600" {
 		t.Fatalf("number: %+v", o)
 	}
-	if o := found["NtpServer"]; o.Type != "String" || o.Value != "time.example.org,0x9" {
+	if o := found["Server"]; o.Type != "String" || o.Value != "time.example.org,0x9" {
 		t.Fatalf("text: %+v", o)
 	}
 	if _, err = p.Plan(ScopeComputer, Choice{State: "enabled", Values: map[string]any{id: "-4"}}); err == nil {
@@ -404,8 +406,8 @@ func TestStateOf(t *testing.T) {
 }
 
 func TestPlanThenStateAgree(t *testing.T) {
-	c := realCatalogue(t)
-	p, _ := c.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_ENABLE_NTPCLIENT")
+	c := fixtureCatalogue(t)
+	p, _ := c.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
 	ops, _ := p.Plan(ScopeComputer, Choice{State: "enabled"})
 	var entries []PolEntry
 	for _, o := range ops {
@@ -425,35 +427,35 @@ func TestPlanThenStateAgree(t *testing.T) {
 }
 
 func TestSearchAndLocate(t *testing.T) {
-	c := realCatalogue(t)
-	hits := c.Search("ntp client", "Machine", 10)
-	if len(hits) == 0 || !strings.Contains(hits[0].Policy.Display, "NTP Client") {
+	c := fixtureCatalogue(t)
+	hits := c.Search("example clock client", "Machine", 10)
+	if len(hits) == 0 || !strings.Contains(hits[0].Policy.Display, "Example Clock Client") {
 		t.Fatalf("%v", hits)
 	}
-	if h := c.Search("software\\policies\\microsoft\\w32time", "", 100); len(h) == 0 {
+	if h := c.Search("software\\policies\\example\\clock", "", 100); len(h) == 0 {
 		t.Fatal("search by registry path")
 	}
 	if h := c.Search("zzzznothing", "", 10); len(h) != 0 {
 		t.Fatal("no match expected")
 	}
-	if h := c.Search("autoplay", "Machine", 3); len(h) > 3 {
+	if h := c.Search("auto-run", "Machine", 3); len(h) > 3 {
 		t.Fatal("limit")
 	}
-	p := c.Locate(`Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`, "Enabled")
-	if p == nil || p.Name != "W32TIME_POLICY_ENABLE_NTPCLIENT" {
+	p := c.Locate(`Software\Policies\Example\Clock\Providers\Client`, "Enabled")
+	if p == nil || p.Name != "CLOCK_POLICY_ENABLE_CLIENT" {
 		t.Fatalf("%+v", p)
 	}
 	if c.Locate(`Software\Nothing`, "x") != nil {
 		t.Fatal("unknown value located")
 	}
-	if p := c.Locate(`Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`, "**del.Enabled"); p == nil {
+	if p := c.Locate(`Software\Policies\Example\Clock\Providers\Client`, "**del.Enabled"); p == nil {
 		t.Fatal("a delete marker belongs to its value's setting")
 	}
 }
 
 func TestDiff(t *testing.T) {
-	c := realCatalogue(t)
-	k := `Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`
+	c := fixtureCatalogue(t)
+	k := `Software\Policies\Example\Clock\Providers\Client`
 	a := []PolEntry{entry(k, "Enabled", RegDWord, dword(1)), entry(`Software\X`, "Gone", RegDWord, dword(1)), entry(`Software\X`, "Same", RegDWord, dword(1))}
 	b := []PolEntry{entry(k, "Enabled", RegDWord, dword(0)), entry(`Software\X`, "New", RegSZ, wstr("v")), entry(`Software\X`, "Same", RegDWord, dword(1))}
 	d := Diff(a, b, c)
@@ -464,7 +466,7 @@ func TestDiff(t *testing.T) {
 	for _, x := range d {
 		kinds[x.Kind] = x
 	}
-	if ch := kinds["changed"]; ch.Before != "1" || ch.After != "0" || ch.Setting != "Enable Windows NTP Client" {
+	if ch := kinds["changed"]; ch.Before != "1" || ch.After != "0" || ch.Setting != "Enable the Example Clock Client" {
 		t.Fatalf("%+v", ch)
 	}
 	if kinds["added"].ValueName != "New" || kinds["removed"].ValueName != "Gone" {

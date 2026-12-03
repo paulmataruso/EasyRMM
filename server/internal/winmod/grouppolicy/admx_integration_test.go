@@ -106,13 +106,13 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	}
 
 	// A new listing (offset 0 again) of the files the recorded fetches carry, plus the big one that needs two parts.
-	big := fetchedFile{Path: "inetres.admx", Size: 1718751, SHA256: ""}
+	big := fetchedFile{Path: "bigfile.admx", Size: 171753, SHA256: ""}
 	var env struct {
 		Data struct {
 			Files []fetchedFile `json:"files"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal([]byte(strings.TrimPrefix(sample(t, "admx_fetch_inetres_1.txt"), "EASYRMM-WINMOD-RESULT-V1 ")), &env)
+	_ = json.Unmarshal([]byte(strings.TrimPrefix(sample(t, "admx_fetch_big_1.txt"), "EASYRMM-WINMOD-RESULT-V1 ")), &env)
 	big.SHA256 = env.Data.Files[0].SHA256
 	run, _ = f.run(f.admin, f.dev, "admx_manifest", `{"lang":"en-US","offset":0,"pageSize":150}`, "")
 	f.finish(f.dev, run, manifestOutput(t, []string{"admx_fetch_six.txt"}, big))
@@ -129,7 +129,7 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 		flip = "1"
 	}
 	tampered = tampered[:at] + flip + tampered[at+1:]
-	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"AutoPlay.admx|W32Time.admx","offset":0}`, "")
+	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"media.admx|clock.admx","offset":0}`, "")
 	f.finish(f.dev, run, tampered)
 	if n := f.count(`SELECT count(*) FROM gpo_admx_files`); n != 5 {
 		t.Fatalf("the file whose hash does not match was kept, or another was not: %d files", n)
@@ -140,25 +140,25 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"`+st.Next.Paths[:strings.Index(st.Next.Paths, "|")]+`","offset":0}`, "")
 	f.finish(f.dev, run, sample(t, "admx_fetch_six.txt"))
 	st, _ = f.svc.AdmxStatus(f.ctx, f.tech, f.dev)
-	if st.Stored != 6 || st.Ready || st.Next == nil || st.Next.Paths != "inetres.admx" || st.Next.Offset != 0 {
+	if st.Stored != 6 || st.Ready || st.Next == nil || st.Next.Paths != "bigfile.admx" || st.Next.Offset != 0 {
 		t.Fatalf("after the six files: %+v", st)
 	}
 
 	// A second part with no first part held is ignored.
-	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"inetres.admx|AutoPlay.admx","offset":`+itoa(FetchBudget)+`}`, "")
-	f.finish(f.dev, run, sample(t, "admx_fetch_inetres_2.txt"))
+	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"bigfile.admx|media.admx","offset":`+itoa(FetchBudget)+`}`, "")
+	f.finish(f.dev, run, sample(t, "admx_fetch_big_2.txt"))
 	if n := f.count(`SELECT count(*) FROM gpo_admx_partial`); n != 0 {
 		t.Fatalf("a part out of order was held: %d", n)
 	}
 	// One file in two parts: the first part is held, the next call asks for the rest, and only the whole is stored.
-	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"inetres.admx|AutoPlay.admx","offset":0}`, "")
-	f.finish(f.dev, run, sample(t, "admx_fetch_inetres_1.txt"))
+	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"bigfile.admx|media.admx","offset":0}`, "")
+	f.finish(f.dev, run, sample(t, "admx_fetch_big_1.txt"))
 	st, _ = f.svc.AdmxStatus(f.ctx, f.tech, f.dev)
-	if st.Stored != 6 || st.Next == nil || st.Next.Paths != "inetres.admx" || st.Next.Offset != FetchBudget {
+	if st.Stored != 6 || st.Next == nil || st.Next.Paths != "bigfile.admx" || st.Next.Offset != FetchBudget {
 		t.Fatalf("after the first part: %+v", st)
 	}
-	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"inetres.admx|AutoPlay.admx","offset":`+itoa(FetchBudget)+`}`, "")
-	f.finish(f.dev, run, sample(t, "admx_fetch_inetres_2.txt"))
+	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"bigfile.admx|media.admx","offset":`+itoa(FetchBudget)+`}`, "")
+	f.finish(f.dev, run, sample(t, "admx_fetch_big_2.txt"))
 	st, _ = f.svc.AdmxStatus(f.ctx, f.tech, f.dev)
 	if !st.Ready || st.Stored != 7 || st.Hash == "" || st.Next != nil {
 		t.Fatalf("after the second part: %+v", st)
@@ -171,8 +171,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, ok := cat.Policy("Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_ENABLE_NTPCLIENT")
-	if !ok || p.Display != "Enable Windows NTP Client" || len(cat.Policies) < 100 {
+	p, ok := cat.Policy("Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT")
+	if !ok || p.Display != "Enable the Example Clock Client" || len(cat.Policies) < 100 {
 		t.Fatalf("catalogue: %v %d", ok, len(cat.Policies))
 	}
 	again, _, _ := f.svc.Catalogue(f.ctx, f.tech, f.dev)
@@ -185,8 +185,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	}
 
 	// Search by setting name.
-	hits, err := f.svc.AdmxPolicies(f.ctx, f.tech, f.dev, "ntp client", "", "Machine", "", "computer", false, 0, 10)
-	if err != nil || hits.Total == 0 || !strings.Contains(hits.Items[0].Display, "NTP Client") {
+	hits, err := f.svc.AdmxPolicies(f.ctx, f.tech, f.dev, "example clock client", "", "Machine", "", "computer", false, 0, 10)
+	if err != nil || hits.Total == 0 || !strings.Contains(hits.Items[0].Display, "Example Clock Client") {
 		t.Fatalf("search: %v %+v", err, hits)
 	}
 	if _, err := f.svc.AdmxPolicies(f.ctx, f.tech, f.dev, "", "", "", gpoID, "computer", true, 0, 10); code(err) != "not_read" {
@@ -196,8 +196,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	// The GPO's registry policy, as pol_read would report it (the pol is made by the tests' own writer).
 	f.known(f.dev, gpoID)
 	pol := []admx.PolEntry{
-		{Key: `Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
-		{Key: `Software\Policies\Microsoft\W32time\Parameters`, Value: "NtpServer", Type: admx.RegSZ, Data: utf16le("time.example.org,0x9")},
+		{Key: `Software\Policies\Example\Clock\Providers\Client`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
+		{Key: `Software\Policies\Example\Clock\Parameters`, Value: "Server", Type: admx.RegSZ, Data: utf16le("time.example.org,0x9")},
 		{Key: `Software\Contoso\Thing`, Value: "Mystery", Type: admx.RegDWord, Data: []byte{7, 0, 0, 0}},
 	}
 	run, err = f.run(f.tech, f.dev, "pol_read", `{"id":"`+gpoID+`"}`, "")
@@ -209,12 +209,12 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 			`"computer":{"present":true,"size":300,"sha256":"` + strings.Repeat("a", 64) + `","tooLarge":false,"gz":"` + polGz(t, entries) + `"},"user":{"present":false,"size":0,"sha256":"","tooLarge":false,"gz":""}},"error":null}` + "\n"
 	}
 	f.finish(f.dev, run, polOutput(pol))
-	d, err := f.svc.AdmxPolicy(f.ctx, f.tech, f.dev, "Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_ENABLE_NTPCLIENT", gpoID)
+	d, err := f.svc.AdmxPolicy(f.ctx, f.tech, f.dev, "Example.Policies.Clock:CLOCK_POLICY_ENABLE_CLIENT", gpoID)
 	if err != nil || d.Computer == nil || d.Computer.State != "enabled" || d.User != nil {
 		t.Fatalf("policy: %v %+v", err, d)
 	}
-	d, _ = f.svc.AdmxPolicy(f.ctx, f.tech, f.dev, "Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT", gpoID)
-	if d.Computer.Values["W32TIME_NtpServer"] != "time.example.org,0x9" {
+	d, _ = f.svc.AdmxPolicy(f.ctx, f.tech, f.dev, "Example.Policies.Clock:CLOCK_POLICY_CONFIGURE_CLIENT", gpoID)
+	if d.Computer.Values["CLOCK_Server"] != "time.example.org,0x9" {
 		t.Errorf("an element's value: %+v", d.Computer)
 	}
 	conf, err := f.svc.AdmxPolicies(f.ctx, f.tech, f.dev, "", "", "", gpoID, "computer", true, 0, 50)
@@ -228,7 +228,7 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 
 	// Plan, then the change itself goes through the gates.
 	plan, err := f.svc.PlanChange(f.ctx, f.tech, f.dev, PlanRequest{PolicyID: p.ID, Scope: "computer", Choice: admx.Choice{State: "disabled"}})
-	if err != nil || len(plan.Ops) != 1 || plan.Ops[0].Op != "set" || plan.Ops[0].Value != "0" || plan.Setting != "Enable Windows NTP Client" {
+	if err != nil || len(plan.Ops) != 1 || plan.Ops[0].Op != "set" || plan.Ops[0].Value != "0" || plan.Setting != "Enable the Example Clock Client" {
 		t.Fatalf("plan: %v %+v", err, plan)
 	}
 	if _, err := f.svc.PlanChange(f.ctx, f.tech, f.dev, PlanRequest{PolicyID: p.ID, Scope: "user", Choice: admx.Choice{State: "enabled"}}); err == nil {
@@ -237,7 +237,7 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	if _, err := f.svc.PlanChange(f.ctx, f.tech, f.dev, PlanRequest{PolicyID: "nope:nope", Scope: "computer", Choice: admx.Choice{State: "enabled"}}); err == nil {
 		t.Error("an unknown setting planned")
 	}
-	apply := `{"id":"` + gpoID + `","scope":"computer","ops":` + jsonString(plan.OpsText) + `,"setting":"Enable Windows NTP Client",` + why + `}`
+	apply := `{"id":"` + gpoID + `","scope":"computer","ops":` + jsonString(plan.OpsText) + `,"setting":"Enable the Example Clock Client",` + why + `}`
 	if _, err := f.run(f.tech, f.dev, "policy_apply", apply, ""); err == nil {
 		t.Error("a Technician changed a setting")
 	}
@@ -248,8 +248,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	zipRaw := zipBytes(2500)
 	sum := hexSum(zipRaw)
 	bid := uuid.NewString()
-	f.finish(f.dev, run, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"summary":"Changed the policy setting Enable Windows NTP Client in A.",`+
-		`"before":{"HKLM\\Software\\Policies\\Microsoft\\W32time\\TimeProviders\\NtpClient\\Enabled":"DWord: 1"},"after":{"HKLM\\Software\\Policies\\Microsoft\\W32time\\TimeProviders\\NtpClient\\Enabled":"DWord: 0"},`+
+	f.finish(f.dev, run, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"summary":"Changed the policy setting Enable the Example Clock Client in A.",`+
+		`"before":{"HKLM\\Software\\Policies\\Example\\Clock\\Providers\\Client\\Enabled":"DWord: 1"},"after":{"HKLM\\Software\\Policies\\Example\\Clock\\Providers\\Client\\Enabled":"DWord: 0"},`+
 		`"gpoId":"`+gpoID+`","gpoName":"A","backup":{"backupId":"`+bid+`","domain":"corp.example","gpoId":"`+gpoID+`","gpoName":"A","size":2500,"sha256":"`+sum+`",`+
 		`"computer":{"directory":3,"sysvol":3},"user":{"directory":0,"sysvol":0},"zip":"`+base64.StdEncoding.EncodeToString(zipRaw)+`"},`+
 		`"versionBefore":{"computer":{"directory":3,"sysvol":3},"user":{"directory":0,"sysvol":0}},"versionAfter":{"computer":{"directory":4,"sysvol":4},"user":{"directory":0,"sysvol":0}}},"error":null}`+"\n")
@@ -267,8 +267,8 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	zw := zip.NewWriter(&zb)
 	w, _ := zw.Create("{" + bid + "}/DomainSysvol/GPO/Machine/registry.pol")
 	_, _ = w.Write(admx.BuildPol([]admx.PolEntry{
-		{Key: `Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
-		{Key: `Software\Policies\Microsoft\W32time\Parameters`, Value: "NtpServer", Type: admx.RegSZ, Data: utf16le("old.example.org")},
+		{Key: `Software\Policies\Example\Clock\Providers\Client`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
+		{Key: `Software\Policies\Example\Clock\Parameters`, Value: "Server", Type: admx.RegSZ, Data: utf16le("old.example.org")},
 	}))
 	_ = zw.Close()
 	// A change drops the stored read of its GPO, so the console reads it again after one.
@@ -297,7 +297,7 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	for _, c := range diff.Computer {
 		kinds[c.ValueName] = c.Kind + ":" + c.Setting
 	}
-	if kinds["Enabled"] != "changed:Enable Windows NTP Client" || !strings.HasPrefix(kinds["Mystery"], "added") || !strings.HasPrefix(kinds["NtpServer"], "changed") {
+	if kinds["Enabled"] != "changed:Enable the Example Clock Client" || !strings.HasPrefix(kinds["Mystery"], "added") || !strings.HasPrefix(kinds["Server"], "changed") {
 		t.Errorf("diff kinds: %v", kinds)
 	}
 	if _, err := f.svc.Diff(f.ctx, f.tech, f.dev, gpoID, &backupID, nil); err == nil {
@@ -308,9 +308,9 @@ func TestTemplateTransferCatalogueAndState(t *testing.T) {
 	}
 
 	// A file that vanished from the controller leaves the listing.
-	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"AutoPlay.admx","offset":0}`, "")
-	f.finish(f.dev, run, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"source":"controller","done":1,"files":[{"path":"AutoPlay.admx","missing":true,"sha256":"","size":0,"total":0,"offset":0,"part":""}]},"error":null}`+"\n")
-	if n := f.count(`SELECT count(*) FROM gpo_admx_manifest WHERE path = 'AutoPlay.admx'`); n != 0 {
+	run, _ = f.run(f.admin, f.dev, "admx_fetch", `{"paths":"media.admx","offset":0}`, "")
+	f.finish(f.dev, run, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"source":"controller","done":1,"files":[{"path":"media.admx","missing":true,"sha256":"","size":0,"total":0,"offset":0,"part":""}]},"error":null}`+"\n")
+	if n := f.count(`SELECT count(*) FROM gpo_admx_manifest WHERE path = 'media.admx'`); n != 0 {
 		t.Errorf("a missing file stayed in the listing: %d", n)
 	}
 }

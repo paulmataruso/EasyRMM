@@ -28,8 +28,10 @@ func recorded(t *testing.T, name string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// The outputs in testdata/sample/admx_* were produced by running the real scripts, unchanged, in Windows PowerShell 5.1 on a Windows
-// Server 2025 domain controller (read-only: they list and read files in PolicyDefinitions).
+// admx_manifest_page0.txt was produced by running the real script, unchanged, in Windows PowerShell 5.1 on a Windows Server 2025
+// domain controller (read-only: it lists the files in PolicyDefinitions; it holds names, sizes and hashes only). The admx_fetch_*
+// outputs have the same shape, but their file contents are our own synthetic templates (server/internal/admx/testdata), not
+// Microsoft files; they were built by gzipping and base64-encoding those files the way scripts/admx_fetch.ps1 does.
 func TestRecordedTemplateOutputsDecode(t *testing.T) {
 	c := catalog(t)
 	man, _ := c.Lookup("group_policy.admx_manifest")
@@ -58,7 +60,7 @@ func TestRecordedTemplateOutputsDecode(t *testing.T) {
 func TestRecordedFetchReassemblesAFileInTwoParts(t *testing.T) {
 	var whole string
 	var want string
-	for i, name := range []string{"admx_fetch_inetres_1.txt", "admx_fetch_inetres_2.txt"} {
+	for i, name := range []string{"admx_fetch_big_1.txt", "admx_fetch_big_2.txt"} {
 		raw, err := resultData(recorded(t, name))
 		if err != nil {
 			t.Fatal(err)
@@ -68,7 +70,7 @@ func TestRecordedFetchReassemblesAFileInTwoParts(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := f.Files[0]
-		if p.Path != "inetres.admx" || p.Offset != len(whole) || len(p.Part) > FetchBudget {
+		if p.Path != "bigfile.admx" || p.Offset != len(whole) || len(p.Part) > FetchBudget {
 			t.Fatalf("part %d: path %s offset %d (have %d) len %d", i, p.Path, p.Offset, len(whole), len(p.Part))
 		}
 		whole += p.Part
@@ -76,7 +78,7 @@ func TestRecordedFetchReassemblesAFileInTwoParts(t *testing.T) {
 		if i == 0 && f.Done != 0 {
 			t.Errorf("a file that did not fit is not done: %d", f.Done)
 		}
-		if i == 1 && (f.Done != 2 || f.Files[1].Path != "AutoPlay.admx") {
+		if i == 1 && (f.Done != 2 || f.Files[1].Path != "media.admx") {
 			t.Errorf("the second call finishes inetres and adds the next file: %+v", f)
 		}
 	}
@@ -85,7 +87,7 @@ func TestRecordedFetchReassemblesAFileInTwoParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, err := gunzipLimited(gz, MaxTemplateBytes)
-	if err != nil || len(content) != 1718751 {
+	if err != nil || len(content) != 171753 {
 		t.Fatalf("%v %d", err, len(content))
 	}
 	if sum := sha256Of(content); sum != want {
@@ -253,12 +255,12 @@ func TestTreeListAndExtra(t *testing.T) {
 	if all.Total != len(c.Policies) || len(all.Items) != 5 {
 		t.Fatalf("%+v", all)
 	}
-	found := ListPolicies(c, "ntp client", "", "Machine", nil, "computer", false, 0, 10)
-	if found.Total == 0 || !strings.Contains(found.Items[0].Display, "NTP Client") {
+	found := ListPolicies(c, "example clock client", "", "Machine", nil, "computer", false, 0, 10)
+	if found.Total == 0 || !strings.Contains(found.Items[0].Display, "Example Clock Client") {
 		t.Fatalf("%+v", found)
 	}
 	set := &PolSet{Computer: []admx.PolEntry{
-		{Key: `Software\Policies\Microsoft\W32time\TimeProviders\NtpClient`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
+		{Key: `Software\Policies\Example\Clock\Providers\Client`, Value: "Enabled", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},
 		{Key: `Software\Contoso`, Value: "Mystery", Type: admx.RegSZ, Data: w16("x")},
 		{Key: `Software\Contoso`, Value: "**del.Other", Type: admx.RegSZ, Data: w16(" ")},
 		{Key: `Software\Contoso`, Value: "**SecureKey", Type: admx.RegDWord, Data: []byte{1, 0, 0, 0}},

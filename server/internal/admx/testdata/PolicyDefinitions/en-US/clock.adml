@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test language file written for EasyRMM. -->
+<policyDefinitionResources revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Synthetic test templates</displayName>
+  <description>Written for the EasyRMM tests.</description>
+  <resources>
+    <stringTable>
+      <string id="CLOCK_ROOT">Example Clock Service</string>
+      <string id="CLOCK_PROVIDERS">Clock Providers</string>
+      <string id="CLOCK_POLICY_CONFIG">Global Clock Settings</string>
+      <string id="CLOCK_CONFIG_EXPLAIN">Sets how the example clock service behaves.
+
+          If you enable this setting, the values below are written. If you disable it, the defaults apply.</string>
+      <string id="CLOCK_POLICY_CONFIGURE_CLIENT">Configure the Example Clock Client</string>
+      <string id="CLOCK_CONFIGURE_CLIENT_EXPLAIN">Chooses the time server, the way it is used and how often it is asked.</string>
+      <string id="CLOCK_POLICY_ENABLE_CLIENT">Enable the Example Clock Client</string>
+      <string id="CLOCK_ENABLE_CLIENT_EXPLAIN">Turns the example clock client on or off.</string>
+      <string id="CLOCK_Type_None">Do not synchronise</string>
+      <string id="CLOCK_Type_Ntp">Use the time server</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="CLOCK_POLICY_CONFIG">
+        <decimalTextBox refId="CLOCK_UpdateInterval" defaultValue="100" spinStep="1">Update interval:</decimalTextBox>
+        <decimalTextBox refId="CLOCK_AnnounceFlags" defaultValue="10">Announce flags:</decimalTextBox>
+        <decimalTextBox refId="CLOCK_Holdover" defaultValue="7800">Holdover (seconds):</decimalTextBox>
+        <decimalTextBox refId="CLOCK_RequireSecure" defaultValue="0">Require secure requests:</decimalTextBox>
+      </presentation>
+      <presentation id="CLOCK_POLICY_CONFIGURE_CLIENT">
+        <textBox refId="CLOCK_Server"><label>Time server:</label><defaultValue>time.example.org</defaultValue></textBox>
+        <dropdownList refId="CLOCK_Type" defaultItem="1">Type:</dropdownList>
+        <decimalTextBox refId="CLOCK_PollInterval" defaultValue="3600">Poll interval (seconds):</decimalTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

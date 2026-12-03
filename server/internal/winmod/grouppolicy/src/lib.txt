@@ -119,6 +119,25 @@ function Build-LinkTargetList([hashtable]$c, $ouRows, $siteNames, [string]$Confi
     }
     return $list.ToArray()
 }
+# The forest's configuration naming context and its site names, read from the named controller. Forest.Sites is not used: on a
+# network logon (WinRM with NTLM) it returns $null, because the .NET class binds without credentials, and the serverless
+# LDAP path fails with "An operations error occurred". Binding to the controller by name works.
+function Get-ConfigDn([hashtable]$c) {
+    $rootDse = New-Object System.DirectoryServices.DirectoryEntry((Join-Text (Join-Text 'LDAP://' ([string]$c.Server)) '/RootDSE'))
+    return [string]$rootDse.Properties['configurationNamingContext'][0]
+}
+function Get-SiteNames([hashtable]$c) {
+    $s = Get-DirSearcher (Join-Text 'CN=Sites,' (Get-ConfigDn $c)) $c
+    $s.Filter = '(objectCategory=site)'
+    $s.SearchScope = [System.DirectoryServices.SearchScope]::OneLevel
+    [void]$s.PropertiesToLoad.Add('name')
+    $names = New-Object System.Collections.Generic.List[string]
+    $found = $s.FindAll()
+    try {
+        foreach ($r in $found) { $names.Add([string]$r.Properties['name'][0]) }
+    } finally { $found.Dispose() }
+    return $names.ToArray()
+}
 function Get-LinkTargets([hashtable]$c) {
     $s = Get-DirSearcher ([string]$c.DomainDn) $c
     $s.Filter = '(objectCategory=organizationalUnit)'
@@ -131,9 +150,8 @@ function Get-LinkTargets([hashtable]$c) {
             $rows.Add(@{ dn = [string]$r.Properties['distinguishedname'][0]; name = [string]$r.Properties['name'][0] })
         }
     } finally { $found.Dispose() }
-    $rootDse = New-Object System.DirectoryServices.DirectoryEntry((Join-Text (Join-Text 'LDAP://' ([string]$c.Server)) '/RootDSE'))
-    $config = [string]$rootDse.Properties['configurationNamingContext'][0]
-    $sites = @([System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest().Sites | ForEach-Object { [string]$_.Name })
+    $config = Get-ConfigDn $c
+    $sites = @(Get-SiteNames $c)
     return (Build-LinkTargetList $c $rows.ToArray() $sites $config)
 }
 function Get-TargetLinks($t, [hashtable]$c) {
@@ -153,10 +171,23 @@ function Get-TargetLinks($t, [hashtable]$c) {
     }
     return @{ links = $links; blocked = ($inh.GpoInheritanceBlocked -eq $true) }
 }
+# The GPMC scope-of-management object of a domain, an OU or a site. IGPMDomain.GetSOM takes a domain or OU path only: for a site it
+# fails with "Value does not fall within the expected range" (seen on a Windows Server 2025 controller), so a site is read through
+# the sites container's GetSite, which takes the site's name.
+function Get-SomObject($gd, [string]$Dn, [hashtable]$c) {
+    if ((Get-TargetKind $Dn $c) -ne 'site') { return $gd.Domain.GetSOM($Dn) }
+    $m = [regex]::Match($Dn, '^CN=((?:\\.|[^,])+),CN=Sites,', 'IgnoreCase')
+    if (-not $m.Success) { Stop-With 'bad_request' 'That is not a site.' }
+    $name = [regex]::Replace($m.Groups[1].Value, '\\(.)', '$1')
+    $const = $gd.Gpm.GetConstants()
+    $forest = [System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest().Name
+    $sites = $gd.Gpm.GetSitesContainer([string]$forest, [string]$c.Domain, [string]$c.Server, $const.UseAnyDC)
+    return $sites.GetSite($name)
+}
 function Get-SiteLinks($t, [hashtable]$c) {
     $links = @()
     $gd = Get-GpmDomain $c
-    $som = $gd.Domain.GetSOM([string]$t.dn)
+    $som = Get-SomObject $gd ([string]$t.dn) $c
     $common = $c.Common
     foreach ($l in @($som.GetGPOLinks())) {
         $id = ([string]$l.GPOID).ToLowerInvariant()
@@ -173,7 +204,7 @@ function Get-SiteLinks($t, [hashtable]$c) {
 # Find an existing link on a site target via GPMC COM; returns the link object or $null.
 function Find-SiteLinkByGpo([string]$Dn, [string]$GpoId, [hashtable]$c) {
     $gd = Get-GpmDomain $c
-    $som = $gd.Domain.GetSOM($Dn)
+    $som = Get-SomObject $gd $Dn $c
     foreach ($l in @($som.GetGPOLinks())) {
         if (([string]$l.GPOID).ToLowerInvariant() -eq $GpoId) { return $l }
     }
