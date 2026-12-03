@@ -582,7 +582,8 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		r.OnJobsWaiting()
 	}
 	r.defendAnswered(resp.Defender)
-	if resp.RescanRoles && r.Roles != nil {
+	rescanned := resp.RescanRoles && r.Roles != nil
+	if rescanned {
 		r.Roles.Rescan()
 	}
 	if resp.ReadHardware && r.Hardware != nil {
@@ -626,6 +627,11 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		return next, nil
 	}
 	soon := time.Duration(0)
+	if rescanned {
+		// The report that asked for the rescan carried the old roles: the fresh read goes out in the next heartbeat, soon, not
+		// an interval later.
+		soon = r.ReportWithin
+	}
 	if r.Settings != nil {
 		// The document is handled after the answer's key hand-over, so one
 		// signed with a new key verifies. The next heartbeat comes soon after

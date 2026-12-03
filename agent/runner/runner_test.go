@@ -638,10 +638,15 @@ func TestBeatReportsRolesAndHonoursRescan(t *testing.T) {
 		t.Fatalf("roles = %+v, rescans = %d", got, rs.rescans)
 	}
 	s.rescan = true
-	if _, err := r.beat(context.Background()); err != nil {
+	wait, err := r.beat(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
 	if rs.rescans != 1 {
 		t.Errorf("rescans = %d, want 1", rs.rescans)
+	}
+	// The fresh read goes out soon, so the console shows a role at the first rescan, not the second.
+	if wait > r.ReportWithin {
+		t.Errorf("next heartbeat in %v, want within %v", wait, r.ReportWithin)
 	}
 }

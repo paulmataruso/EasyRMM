@@ -202,3 +202,19 @@ func TestConfirmationNamesTheScope(t *testing.T) {
 		t.Errorf("confirmation %q", got)
 	}
 }
+
+// Get-DhcpServerSetting.IsAuthorized says true on a server the AD list does not hold (seen on a real domain controller), so
+// status reads the list itself.
+func TestStatusReadsTheAuthorizedListInAD(t *testing.T) {
+	b, err := scripts.ReadFile("scripts/status.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "Get-DhcpServerInDC") {
+		t.Error("status does not read Get-DhcpServerInDC")
+	}
+	if strings.Contains(s, "$data.authorized = [bool](Get-Prop $s 'IsAuthorized')") {
+		t.Error("authorized still comes from IsAuthorized")
+	}
+}
