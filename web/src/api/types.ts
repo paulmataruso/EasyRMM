@@ -4713,7 +4713,7 @@ export interface RefreshResult {
 }
 
 // Notification channels, notices and the delivery log (ADR-0053, slice 3).
-export type NotificationKind = "email" | "webhook";
+export type NotificationKind = "email" | "webhook" | "slack" | "teams";
 export type NotificationState = "sending" | "failing" | "waiting_for_approval" | "off";
 
 export interface NotificationApproval {
