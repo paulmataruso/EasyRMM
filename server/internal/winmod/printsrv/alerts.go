@@ -9,12 +9,14 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/rolekit"
 )
 
-// ADR-0076 section 7's alert kinds. The PrintService event kinds wait for the
-// real-server confirmation of the events (slice P1).
+// ADR-0076 section 7's alert kinds. print_spooler_errors counts the
+// PrintService/Admin events 808 and 316 of the last two hours, read hourly by
+// service_events.
 const (
 	KindQueueStuck       = "print_queue_stuck"
 	KindPointAndPrint    = "print_point_and_print_weakened"
 	KindServiceStopped   = "print_service_stopped"
+	KindSpoolerErrors    = "print_spooler_errors"
 	stuckAfterMinutes    = 15
 	stuckKindDescription = "A print queue has held jobs that do not move for the grace period."
 )
@@ -70,6 +72,7 @@ func AlertKinds() monitoring.ModuleAlerts {
 					}
 					return st.ServiceState, nil
 				}),
+			rolekit.EventKind(modules.Print, KindSpoolerErrors, "Print spooler errors", "print.service_events", "print spooler error event(s)", "808", "316"),
 		},
 		Defaults: []monitoring.DefaultPolicy{
 			{Key: "queue_stuck", Name: "Print: queue stuck", Kind: KindQueueStuck, Threshold: intp(1), Minutes: 60, Severity: monitoring.SeverityWarning, Enabled: true,
@@ -77,6 +80,8 @@ func AlertKinds() monitoring.ModuleAlerts {
 			{Key: "point_and_print", Name: "Print: Point and Print weakened", Kind: KindPointAndPrint, Severity: monitoring.SeverityCritical, Enabled: true,
 				Description: "Driver installation no longer needs an administrator (a known attack route)."},
 			rolekit.ServiceStoppedDefault("service_stopped", "Print: service stopped", KindServiceStopped, 15, monitoring.SeverityWarning, false),
+			rolekit.EventDefault("spooler_errors", "Print: spooler errors", KindSpoolerErrors,
+				"The PrintService Admin log recorded a spooler plug-in or driver failure in the last two hours.", monitoring.SeverityWarning, true),
 		},
 	}
 }

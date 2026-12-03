@@ -19,14 +19,14 @@ func TestCAFilesPrintDefaultPolicies(t *testing.T) {
 	f.server("ca1", agentproto.RoleADCS, agentproto.RoleFileServer, agentproto.RolePrintServer)
 	f.evaluate()
 	f.evaluate()
-	for module, want := range map[string]int{"certificate_authority": 5, "file_shares": 1, "print": 3} {
+	for module, want := range map[string]int{"certificate_authority": 6, "file_shares": 3, "print": 4} {
 		if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = $2`, f.acme, module); n != want {
 			t.Errorf("%s: %d default policies, want %d", module, n, want)
 		}
 	}
 	// On: the four CA kinds ADR-0076 lists as on, and two print kinds. Off: findings, file service, print service.
-	if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module IN ('certificate_authority','file_shares','print') AND enabled`, f.acme); n != 6 {
-		t.Errorf("%d defaults start on, want 6", n)
+	if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module IN ('certificate_authority','file_shares','print') AND enabled`, f.acme); n != 7 {
+		t.Errorf("%d defaults start on, want 7", n)
 	}
 	if got := f.str(`SELECT severity || ' ' || threshold::text FROM alert_policies WHERE default_key = 'expiring_14'`); got != "critical 14" {
 		t.Errorf("expiring_14: %s", got)

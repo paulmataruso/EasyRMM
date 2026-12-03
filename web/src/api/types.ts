@@ -3879,6 +3879,11 @@ export interface DnsStatus {
   forwarders: string[];
   listenAddresses: string[];
   scavengingHours: number | null;
+  /** Null from an older agent script. */
+  useRootHint?: boolean | null;
+  scavengingOn?: boolean | null;
+  refreshHours?: number | null;
+  noRefreshHours?: number | null;
   /** Zones found transferring to any server, which gives anyone the whole zone. */
   transferAnyZones: string[];
 }
@@ -3894,6 +3899,15 @@ export interface DnsZone {
   shutdown: boolean;
   signed: boolean;
   agingEnabled: boolean;
+}
+
+/** dns.zone_get: the zone and its transfer settings (the cmdlet's names). */
+export interface DnsZoneDetail extends DnsZone {
+  secondaryServers: string[];
+  notifyServers: string[];
+  transfer: string;
+  notify: string;
+  zoneFile: string;
 }
 
 export interface DnsZoneList {
@@ -3945,6 +3959,23 @@ export interface DhcpScope {
   free: number;
   inUse: number;
   percentageInUse: number;
+}
+
+/** One failover relationship, read only (dhcp.failover_list). Percent and role depend on the mode. */
+export interface DhcpFailover {
+  name: string;
+  mode: string;
+  state: string;
+  primaryServer: string;
+  secondaryServer: string;
+  partnerServer: string;
+  serverRole: string;
+  loadBalancePercent: number | null;
+  reservePercent: number | null;
+  maxClientLeadMinutes: number | null;
+  autoStateTransition: boolean;
+  authenticated: boolean;
+  scopeIds: string[];
 }
 
 export interface DhcpScopeList {

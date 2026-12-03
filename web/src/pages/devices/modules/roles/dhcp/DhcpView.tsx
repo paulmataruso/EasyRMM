@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type {
   Device,
+  DhcpFailover,
   DhcpLease,
   DhcpLeaseList,
   DhcpOption,
@@ -20,6 +21,9 @@ import {
   ActivateDialog,
   CreateScopeDialog,
   DangerScopeDialog,
+  FailoverBreakDialog,
+  FailoverCreateDialog,
+  FailoverReplicateDialog,
   EditScopeDialog,
   OptionDialog,
   RangeDialog,
@@ -27,10 +31,12 @@ import {
   ReservationDialog,
   SimpleConfirm,
 } from "./DhcpDialogs";
-import { leaseText, rangeText } from "./dhcpText";
+import { failoverMode, leaseText, rangeText } from "./dhcpText";
 
 type Dialog =
   | { kind: "createScope" }
+  | { kind: "failoverCreate" }
+  | { kind: "failoverBreak" | "failoverReplicate"; name: string }
   | { kind: "editScope"; scope: DhcpScope }
   | { kind: "scopeRange"; scope: DhcpScope }
   | { kind: "activate"; scope: DhcpScope }
@@ -58,6 +64,7 @@ export function DhcpView({ device }: { device: Device }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<DhcpStatus>(device.id, "dhcp.status", {});
   const scopes = useWinmodRead<DhcpScopeList>(device.id, "dhcp.scope_list", {});
+  const failover = useWinmodRead<{ relationships: DhcpFailover[] }>(device.id, "dhcp.failover_list", {});
   const sel = scopeId ?? "";
   const on = (p: Panel) => scopeId !== null && panel === p;
   const reservations = useWinmodRead<{ reservations: DhcpReservation[] }>(device.id, "dhcp.reservation_list", { scopeId: sel }, on("reservations"));
@@ -121,6 +128,50 @@ export function DhcpView({ device }: { device: Device }) {
               <Mono className="mt-1 block break-all">{AUTHORIZE}</Mono>
             </Alert>
           )}
+        </Card>
+      )}
+      {failover.data?.data && (manage || failover.data.data.relationships.length > 0) && (
+        <Card
+          title="Failover"
+          padded={false}
+          actions={manage && <Button size="sm" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => open({ kind: "failoverCreate" })}>New relationship</Button>}
+        >
+          {failover.data.data.relationships.length === 0 ? (
+            <EmptyState compact title="No failover">This server shares its scopes with no partner.</EmptyState>
+          ) : (
+          <TableWrap className="rounded-none border-0">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th scope="col">Relationship</th>
+                  <th scope="col">Mode</th>
+                  <th scope="col">State</th>
+                  <th scope="col" className="hidden sm:table-cell">Partner</th>
+                  <th scope="col" className="hidden md:table-cell">Scopes</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {failover.data.data.relationships.map((f) => (
+                  <tr key={f.name}>
+                    <td className="font-medium">{f.name}</td>
+                    <td>{failoverMode(f)}</td>
+                    <td><Badge tone={f.state === "Normal" ? "ok" : "warn"}>{f.state || "—"}</Badge></td>
+                    <td className="hidden sm:table-cell">{f.partnerServer || "—"}</td>
+                    <td className="hidden md:table-cell">{f.scopeIds.length}</td>
+                    <td className="text-right whitespace-nowrap">
+                      {manage && <Button size="sm" variant="ghost" onClick={() => open({ kind: "failoverReplicate", name: f.name })}>Replicate</Button>}
+                      {manage && <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "failoverBreak", name: f.name })}>Break</Button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          )}
+          <p className="border-t border-line px-4 py-2 text-xs text-muted">
+            A scope in a relationship cannot be removed until the relationship is broken.
+          </p>
         </Card>
       )}
       {list && (
@@ -259,6 +310,9 @@ export function DhcpView({ device }: { device: Device }) {
         </Card>
       )}
       {dialog?.kind === "createScope" && <CreateScopeDialog change={change} onClose={close} />}
+      {dialog?.kind === "failoverCreate" && <FailoverCreateDialog scopes={list?.scopes ?? []} change={change} onClose={close} />}
+      {dialog?.kind === "failoverBreak" && <FailoverBreakDialog name={dialog.name} change={change} onClose={close} />}
+      {dialog?.kind === "failoverReplicate" && <FailoverReplicateDialog name={dialog.name} change={change} onClose={close} />}
       {dialog?.kind === "editScope" && <EditScopeDialog scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "scopeRange" && <ScopeRangeDialog deviceId={device.id} scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "activate" && <ActivateDialog scope={dialog.scope} change={change} onClose={close} />}
