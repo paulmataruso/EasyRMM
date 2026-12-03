@@ -64,13 +64,30 @@ Migration `93701` (`server_instances.server_id`).
 
 ## Not done
 
-* **Authentik** (slice 6): the names files, the blueprint's context values, the long-running `authentik-setup` with its liveness check, `names-status.json`. The repo does have the Authentik bundle test (`scripts/e2e/authentik.sh`, `make e2e-authentik`), but it needs the Authentik images (not on this machine), ports 80, 443 and 4443 free, and a Chromium run; the change is a rewrite of `authentik-setup` plus the blueprint and compose, which cannot be shipped unproven. Authentik's redirect URI for the new name still has to be added by hand there.
+* **Authentik, what is left of slice 6:** `names-status.json` (the setup service reports failures in its log and through its health check only), and the console showing Authentik's state next to the provider. A SAML or other OIDC provider's redirect URI is still the operator's to register (the page shows the exact URI).
 * **SAML**: the ADR does not mention it. A SAML provider's entity ID and ACS URL come from the primary name, so after step 1 the identity provider must be pointed at the new name by hand; **Test at** for SAML is not built.
 * From slice 4: the alert for a confirmation that does not verify, the primary pair read by install commands for EasyPatch, `NOTIFY` on `name_moves`, and the host command `names move --to-env` (left out on purpose: no host step for operators).
 * Step 5: the list of earlier install commands on the page; stopping renewal of the old name's certificate.
 * **The restore drill** (`scripts/drill/backup-restore.sh`): the ADR's case (restore by hand a backup from before the name was added, onto the same version; the agent falls back within the real hour) needs the compose stack built from the checkout (the drill images for the plain stack are not on this machine), a name added through a certificate authority inside the drill, and a wait of over an hour. Not written, since an unrun script is not evidence.
 * A trust instruction for a host other than the agent's origin (the ADR's "would not trust the target by what it trusts" check for old agents) is not built; an agent without the new transport rule fails the check at step 1 and shows under **Computers that could not move**.
 * Not run here: `make test-integration` as a whole, the Dex-backed SSO tests, `scripts/ci/check-coverage.sh` over the whole profile.
+
+## Continued again (2026-12-03): the fourth builder, Authentik
+
+No migration.
+
+* **Authentik follows the console's names (slice 6, ADR-0061 "Authentik").**
+  * The server (`app/authentiknames.go`, `EASYRMM_AUTHENTIK_NAMES_DIR`, set by the compose file when Authentik is chosen) writes `primary` and, from step 1 until step 5 (`namemoves.OpenFrom`), `old` into `<data root>/authentik-names/`, whole-file replaced, at start and within 5 seconds of a change. It also confirms each name for the deployment's provider (`sso.ConfirmDeployment`), since authentik-setup registers its redirect URI.
+  * `authentik-setup` (`docker/authentik/setup.py`) stays running (`restart: unless-stopped`, mounted read-only on the names directory). It reads each file with `O_NOFOLLOW`, a regular file of at most 512 bytes holding `https://host[:port]` only; a file that fails is not used and is logged. At start, when a file changes (polled every 2 seconds) and every 5 minutes it writes the names into the blueprint instance's context, compares what Authentik holds (redirect URIs as a set, enrollment redirect, launch URL, client secret) and applies the blueprint again only if they differ. Its health check is a liveness mark written after each round that finds Authentik in step. `.env`'s `EASYRMM_PUBLIC_URL` is no longer an input of the blueprint.
+  * The blueprint reads `public_url` and `old_url` with `!Context`: one redirect URI per name, the enrollment flow's redirect and the launch link are in entries of their own with `conditions: [!Context public_url]`. Differences from the ADR text, found by running it: Authentik refuses to create a provider without redirect URIs and a static redirect stage without a target, so each is made once with a placeholder (`state: created`; the URI is `https://easyrmm.invalid/...`) and every later apply leaves an existing object's values alone; and authentik-setup applies the blueprint itself (the importer, as before) rather than sending the worker's task, so the result is checked at once.
+  * `setup.sh` makes `authentik-names/` (owner 65532) in every mode; the drill's wait for Authentik now waits for `healthy`.
+* **The restore drill** is `scripts/drill/backup-restore.sh --new-name` (see below for how it ran).
+
+## Proven, and where (fourth builder)
+
+* `scripts/e2e/authentik.sh`, whole, on this machine with the real Authentik 2026.8.5 images, a browser (Playwright Chromium), the patching engine: 10 of 10 (the old nine, rewritten for the long-running service, and a new test 10: the `old` file makes Authentik accept both redirect URIs and removing it leaves one; a link, an over-long file, a path and a non-https primary are refused and Authentik keeps what it holds). Test 8 (`.env` changed, `docker compose up -d`, sign in at the new URL through Authentik) found that a sign-in started at the old name, because the provider was not confirmed at the new one; fixed by `ConfirmDeployment`.
+* The blueprint applied to a bare Authentik database with no context, the primary only, primary and old, primary only again, none: the objects were as expected each time.
+* Not run: a real move (step 1 to step 5) with Authentik: the test writes the `old` file as the server does. Unit tests for `writeName` and `OpenFrom`; no integration test for `ConfirmDeployment` (the SSO integration tests need Dex).
 
 ## CHANGELOG
 

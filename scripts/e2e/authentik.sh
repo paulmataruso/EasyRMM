@@ -226,7 +226,7 @@ case "\${1:-}" in
     exec \$sudo sed -i "s|^EASYRMM_AUTHENTIK_CLIENT_SECRET=.*|EASYRMM_AUTHENTIK_CLIENT_SECRET=\$secret|" .env ;;
   names)
     verb=\${2:-}
-    file="$work/data/authentik/names/\${3:-}"
+    file="$work/data/authentik-names/\${3:-}"
     case "\${3:-}" in primary | old) ;; *) echo "usage: ctl names write|link|remove primary|old [value]" >&2; exit 2 ;; esac
     case "\$verb" in
       write) \$sudo rm -f "\$file" && printf '%s\n' "\${4:-}" | \$sudo tee "\$file" > /dev/null && \$sudo chmod 0644 "\$file" ;;

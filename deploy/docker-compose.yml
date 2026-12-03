@@ -268,7 +268,7 @@ services:
       # The console's names for Authentik's authentik-setup (ADR-0061), the one
       # read-write path into Authentik's files; the server writes them only
       # when Authentik is part of the deployment.
-      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/names:/var/lib/easyrmm-authentik-names
+      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik-names:/var/lib/easyrmm-authentik-names
       # The updater's status (ADR-0052), root's: while its hold file exists
       # the server answers its health check and nothing else.
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/updater/status:/run/easyrmm-updater:ro
@@ -592,7 +592,7 @@ services:
 
   # Stays running (ADR-0061): EasyRMM's blueprint, applied again whenever
   # Authentik does not match the console's names (the files the server writes
-  # in authentik/names/, read-only here) and .env's client secret, then
+  # in authentik-names/, read-only here) and .env's client secret, then
   # checked (the worker applies it only when the file changes, and neither is
   # in the file), the settings blueprints cannot make, and the invitation
   # setup.sh decided, if one is pending (docker/authentik/setup.py). It
@@ -624,7 +624,7 @@ services:
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/secrets:/easyrmm/secrets:ro
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/invitations:/easyrmm/invitations
       # The console's names, written by the server; only read here.
-      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/names:/easyrmm/names:ro
+      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik-names:/easyrmm/names:ro
       - ../docker/authentik:/easyrmm/bin:ro
       - ../docker/authentik/blueprints:/blueprints/easyrmm:ro
     shm_size: 512m

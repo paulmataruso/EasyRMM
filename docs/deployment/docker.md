@@ -245,7 +245,7 @@ not work with TLS offload. Authentik listens on loopback only:
 **Changing `EASYRMM_PUBLIC_URL`.** Edit it in `.env`, then run
 `sudo docker compose up -d` (not `docker compose restart`, which keeps the
 old settings). The server then writes the new name in
-`/srv/easyrmm/authentik/names/primary`, and the `authentik-setup` service,
+`/srv/easyrmm/authentik-names/primary`, and the `authentik-setup` service,
 which keeps running, sees it within seconds: it finds that Authentik still
 uses the old URL for EasyRMM's redirect URI, for where an invitation's
 sign-up goes on to, and for the application's link, applies EasyRMM's
