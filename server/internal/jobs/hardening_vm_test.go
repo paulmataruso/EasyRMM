@@ -436,12 +436,17 @@ const aideBuilding = "An AIDE baseline (being built now)"
 // show as present.
 func (m *hardeningMachine) waitAIDE() {
 	m.t.Helper()
-	out := m.run(`n=0
-while systemctl is-active --quiet easyrmm-aide-init.service; do
+	// A oneshot unit is "activating" while it runs, and `is-active --quiet`
+	// exits non-zero for that: the wait would end at once, with the build
+	// still running, and the check after it would say "being built". The
+	// script's own unit_active counts activating as running too.
+	out := m.run(`building() { case $(systemctl is-active easyrmm-aide-init.service) in active|activating|reloading) return 0 ;; esac; return 1; }
+n=0
+while building; do
 	n=$((n + 1)); [ "$n" -le 480 ] || break
 	sleep 3
 done
-if systemctl is-active --quiet easyrmm-aide-init.service; then
+if building; then
 	echo RUNNING
 	exit 0
 fi
