@@ -12,7 +12,9 @@
   (2026-11-21, with the implementation). Requests from the
   console (feature 4b) are built, amended 2026-12-03 ("Requests from the
   console, as built"). The rollback guards ("Rollback guards") are built
-  (2026-12-03, "Rollback guards, as built"). Not built: the test on `main`
+  (2026-12-03, "Rollback guards, as built"), including the wait for other
+  servers and the advisory locks (2026-12-04, "Rollback guards, steps 2 and 3,
+  as built"). Not built: the test on `main`
   that upgrades from the
   previous edge build with the updater ([Testing](#testing)); until it
   is, that test verifies each published build as the updater does before
@@ -804,10 +806,8 @@ Built as the section above says, with these differences, decided in review:
 * **The live read.** Before anything is stopped, `rollback` writes `hold`
   and reads the three values in one `psql` call with `lock_timeout` 10 s; a
   refusal removes `hold` and changes nothing. The wait for other servers'
-  `server_instances` (step 2) and the advisory locks (step 3) are not built:
-  a server changing the ring after the read and before the stop is the same
-  small window the hold leaves, and a rollback with several hosts needs the
-  operator to stop the others (as above).
+  `server_instances` (step 2) and the advisory locks (step 3) are built, see
+  "Rollback guards, steps 2 and 3, as built" below.
 * **The console.** `GET /updater/status` carries the backup's record in
   `rollback.guards` and, from the server's own live values, `rollback.blocked`
   (the reasons). The page greys out Roll back and says why; a request is
@@ -816,6 +816,40 @@ Built as the section above says, with these differences, decided in review:
 * **`--strand-agents`** is on the host's `rollback` only. It lists the
   refusals, asks for the confirmation, and writes them into the rollback's
   audit record's reason.
+
+### Rollback guards, steps 2 and 3, as built (amended 2026-12-04)
+Built as "Rollback guards" says, with these points the ADR left open, decided
+in review:
+
+* **The count.** A server is not held when a `server_instances` row seen in
+  the last 120 seconds has `held` false, or when a database connection named
+  plain `easyrmm-server` is open. A row not seen for 120 seconds is a stopped
+  server and does not count. A database without `server_instances` is not
+  asked (the updater first checks the table exists), since there every server's
+  connections are plain.
+* **The wait.** The updater counts once a second for up to 30 seconds and goes
+  on at the first count of 0. It does not wait on its own server for longer
+  than the server takes to record the hold (about a second). A count still
+  above 0 is a refusal, "another server shares this database and is not held";
+  `--strand-agents` overrides it like every refusal, so an operator who has
+  stopped the other host's server by hand but whose rows are younger than two
+  minutes can go on.
+* **The locks.** One `psql` transaction sets `lock_timeout` 10 s, takes
+  `pg_advisory_xact_lock` on the job key ring's key (`"JOBKEYRG"`, 0x4a4f424b45595247)
+  and then on the name move's (`"namemv"`, 0x6e616d656d76), reads the three
+  values, and counts the servers not held again. The numbers are the server's
+  (`jobkeys.ringLock`, `namemoves.moveLock`); both modules test them against
+  the same decimal values, so changing one fails the other's test. The backup's
+  record at step 3 and the console's plan read without the locks: they must
+  not wait for a rotation, and they decide nothing by themselves.
+* **Not a second lock for upgrades.** Two updaters on one host exclude each
+  other by the updater's lock file (an upgrade, a rollback and a console
+  request all take it), and a server's migrations run under goose's own
+  advisory lock when it starts. The rollback adds no advisory lock for them:
+  it stops every service of this host before it restores, and `hold` keeps a
+  running server from changing the two values meanwhile. Two updaters on
+  different hosts sharing one database are outside the ADR (a guarded rollback
+  is single-host).
 
 ## Testing
 * **Verification** against real published artifacts: the latest release

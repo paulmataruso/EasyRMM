@@ -69,6 +69,10 @@ type Updater struct {
 	// lockPoll is how often a console request looks at a held lock; zero
 	// is the default (tests shorten it).
 	lockPoll time.Duration
+	// guardWait and guardPoll are how long a rollback waits for other servers
+	// to be held, and how often it looks; zero is the default (tests shorten
+	// them).
+	guardWait, guardPoll time.Duration
 }
 
 // DefaultBundleDir is where the updater unpacks new versions.
