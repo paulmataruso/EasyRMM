@@ -7,6 +7,7 @@ import { device, history, inventory, metrics } from "../../../../../test/fixture
 import { renderApp } from "../../../../../test/render";
 import { filterNodes } from "./SettingsTree";
 import { dnToPath, versionText } from "./gpoText";
+import { elementError, initialValues, scopeFor, wireValues, type AdmxStatus, type Policy } from "./admx";
 import { boxValue, multiItems, registryKeyError, registryNameError, registryValueError, wireValue } from "./registry";
 import type { Gpo, GpoBackup, GpoDetail, GpoPage, GpoReport, GpoRequest, GpoStatus, LinkTree, WmiFilters } from "./types";
 
@@ -71,6 +72,18 @@ const REQUEST: GpoRequest = {
   createdAt: "2026-11-26T09:30:00Z", expiresAt: "2026-11-27T09:30:00Z", decidedLabel: "", decidedReason: "", decidedAt: null, runId: null, canDecide: true,
 };
 
+const NOT_LOADED: AdmxStatus = { source: "", lang: "", languages: [], langFound: true, total: 0, listed: 0, stored: 0, listNext: null, next: null, ready: false, hash: "" };
+const LOADED: AdmxStatus = { ...NOT_LOADED, source: "controller", lang: "en-US", languages: ["en-US"], total: 6, listed: 6, stored: 6, ready: true, hash: "h".repeat(64) };
+const NTP: Policy = {
+  id: "Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT", name: "W32TIME_POLICY_CONFIGURE_NTPCLIENT", class: "Machine", display: "Configure Windows NTP Client",
+  explain: "This policy setting specifies a set of parameters.", category: "x:W32TIME_TIMEPROVIDERS", supportedOn: "At least Windows XP", key: "Software\\Policies\\Microsoft\\W32time\\Parameters",
+  elements: [
+    { id: "W32TIME_NtpServer", type: "text", label: "NtpServer", maxLength: 1023 },
+    { id: "W32TIME_Type", type: "enum", label: "Type", items: [{ display: "NoSync", value: { type: "String", str: "NoSync" } }, { display: "NTP", value: { type: "String", str: "NTP" } }] },
+    { id: "W32TIME_Poll", type: "decimal", label: "SpecialPollInterval", min: 1, max: 4294967295, default: 3600 },
+  ],
+};
+
 type Results = Record<string, unknown>;
 function routes(session: ReturnType<typeof sessionView>, results: Results, extra: Record<string, unknown> = {}) {
   return {
@@ -82,6 +95,7 @@ function routes(session: ReturnType<typeof sessionView>, results: Results, extra
     "GET /devices/:id/disks": ok({ items: [] }),
     "GET /devices/:id/defender": fail(404, "not_found", "none"),
     "GET /devices/:id/gpo/backups": ok([BACKUP]),
+    "GET /devices/:id/gpo/admx/status": ok(NOT_LOADED),
     "GET /organizations/:id/gpo/requests": ok([REQUEST]),
     "GET /organizations/:id/gpo/settings": ok({ approvalSensitive: true, approvalAll: false }),
     // A stored result is shown at once, and no run is started.
@@ -379,5 +393,154 @@ describe("the Group Policy view", () => {
     renderApp("/devices/d1?tab=overview");
     await screen.findByRole("heading", { name: "DC1" });
     expect(screen.queryByRole("tab", { name: "Roles" })).toBeNull();
+  });
+});
+
+describe("the administrative template helpers", () => {
+  it("starts a form from what the GPO has, else the template's default, else an empty value", () => {
+    expect(initialValues(NTP)).toEqual({ W32TIME_NtpServer: "", W32TIME_Type: 0, W32TIME_Poll: 3600 });
+    expect(initialValues(NTP, { W32TIME_NtpServer: "time.example.org" })).toMatchObject({ W32TIME_NtpServer: "time.example.org", W32TIME_Poll: 3600 });
+    expect(initialValues({ ...NTP, elements: [{ id: "l", type: "list" }, { id: "b", type: "boolean" }] })).toEqual({ l: [], b: false });
+  });
+  it("checks an element's value the way the server does", () => {
+    const num = NTP.elements![2]!;
+    expect(elementError(num, "3600")).toBe("");
+    expect(elementError(num, "0")).toMatch(/At least 1/);
+    expect(elementError(num, "-2")).toMatch(/whole number/);
+    expect(elementError(num, "4294967296")).toMatch(/At most/);
+    expect(elementError({ id: "t", type: "text", required: true }, "")).toMatch(/required/);
+    expect(elementError({ id: "t", type: "text", maxLength: 3 }, "abcd")).toMatch(/At most 3/);
+    expect(elementError({ id: "m", type: "multiText" }, ["a|b"])).toMatch(/cannot hold/);
+    expect(elementError({ id: "l", type: "list", explicitValue: true }, ["novalue"])).toMatch(/name/);
+    expect(elementError({ id: "l", type: "list", required: true }, [])).toMatch(/at least one/);
+  });
+  it("sends numbers as text, and picks the scope a setting is edited in", () => {
+    expect(wireValues(NTP, { W32TIME_NtpServer: "a", W32TIME_Type: 1, W32TIME_Poll: " 12 " })).toEqual({ W32TIME_NtpServer: "a", W32TIME_Type: 1, W32TIME_Poll: "12" });
+    expect(scopeFor({ class: "Machine" }, "user")).toBe("computer");
+    expect(scopeFor({ class: "User" }, "computer")).toBe("user");
+    expect(scopeFor({ class: "Both" }, "user")).toBe("user");
+  });
+});
+
+describe("the administrative templates", () => {
+  async function toTemplates() {
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Settings" }));
+    await screen.findByText("Administrative templates");
+  }
+  const runData = (data: (action: string) => unknown) => (req: { params: Record<string, string> }) =>
+    ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: true, data: data(req.params.id!) });
+  const MANIFEST = { source: "controller", lang: "en-US", langFound: true, languages: ["en-US"], total: 6, offset: 0, next: null, files: [] };
+
+  it("copies the controller's template files in pieces, driven from the console, until the server has them all", async () => {
+    let asked = 0;
+    const api = installFakeApi(
+      routes(admin, RESULTS, {
+        "GET /devices/:id/gpo/admx/status": () => {
+          asked++;
+          if (asked === 1) return ok(NOT_LOADED);
+          if (asked === 2) return ok({ ...NOT_LOADED, total: 6, listed: 6, stored: 2, next: { paths: "a.admx|b.admx", offset: 0 } });
+          if (asked === 3) return ok({ ...NOT_LOADED, total: 6, listed: 6, stored: 4, next: { paths: "c.admx", offset: 44000 } });
+          return ok(LOADED);
+        },
+        "GET /devices/:id/gpo/admx/tree": ok([]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 0, items: [] }),
+        "GET /winmod/runs/:id": runData((a) => (a === "group_policy.admx_manifest" ? MANIFEST : { source: "controller", done: 2, files: [] })),
+      }),
+    );
+    await toTemplates();
+    expect(screen.getByText("The templates are not loaded yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load the templates" }));
+    const fetches = () => api.callsTo("POST /devices/:id/winmod/:action").filter((c) => c.params.action === "group_policy.admx_fetch");
+    await waitFor(() => expect(fetches()).toHaveLength(2), { timeout: 8000 });
+    expect(winmod(api, "group_policy.admx_manifest")!.body).toEqual({ params: { lang: "en-US", offset: 0, pageSize: 150 } });
+    expect(fetches()[0]!.body).toEqual({ params: { paths: "a.admx|b.admx", offset: 0 } });
+    expect(fetches()[1]!.body).toEqual({ params: { paths: "c.admx", offset: 44000 } });
+  });
+
+  it("says why a copy stopped", async () => {
+    installFakeApi(routes(admin, RESULTS, { "GET /winmod/runs/:id": runData(() => ({ ...MANIFEST, lang: "de-DE", langFound: false, total: 0 })) }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("button", { name: "Load the templates" }));
+    expect(await screen.findByText(/no templates in the language en-US/)).toBeInTheDocument();
+  });
+
+  it("searches the settings, opens one, and sends the registry operations of the choice as one change", async () => {
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/admx/status": ok(LOADED),
+        "GET /devices/:id/gpo/admx/tree": ok([{ id: "x:ROOT", display: "System", parent: "", direct: 0, total: 1 }, { id: "x:W32TIME_TIMEPROVIDERS", display: "Windows Time Service", parent: "x:ROOT", direct: 1, total: 1 }]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 1, items: [{ id: NTP.id, display: NTP.display, class: "Machine", category: "System > Windows Time Service", state: "notConfigured" }] }),
+        "GET /devices/:id/gpo/admx/policy": ok({ policy: NTP, path: "System > Windows Time Service", computer: { state: "notConfigured" } }),
+        "POST /devices/:id/gpo/admx/plan": ok({
+          ops: [{ op: "set", key: "HKLM\\Software\\Policies\\Microsoft\\W32time\\Parameters", valueName: "NtpServer", type: "String", value: "time.example.org" }],
+          opsText: '[{"op":"set"}]', setting: NTP.display,
+        }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.type(await screen.findByLabelText("Find a setting"), "ntp");
+    await waitFor(() => expect(api.callsTo("GET /devices/:id/gpo/admx/policies").some((c) => c.query.get("q") === "ntp" && c.query.get("class") === "Machine")).toBe(true));
+    await userEvent.click(await screen.findByRole("button", { name: NTP.display }));
+    const editor = await screen.findByRole("dialog", { name: NTP.display });
+    expect(within(editor).getByText(/This policy setting specifies/)).toBeInTheDocument();
+    const review = within(editor).getByRole("button", { name: "Review and save…" });
+    expect(review).toBeDisabled();
+    await userEvent.click(within(editor).getByRole("radio", { name: "Enabled" }));
+    await userEvent.type(within(editor).getByLabelText("NtpServer"), "time.example.org");
+    await userEvent.click(review);
+    const dialog = await screen.findByRole("dialog", { name: /Enabled: Configure Windows NTP Client/ });
+    expect(within(dialog).getByText(/NtpServer/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Use our own time source");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.policy_apply")).toBeTruthy());
+    expect(winmod(api, "group_policy.policy_apply")!.body).toEqual({
+      params: { id: BASELINE.id, scope: "computer", ops: '[{"op":"set"}]', setting: NTP.display, expectComputerVersion: 3, expectUserVersion: 0, reason: "Use our own time source" },
+    });
+    expect(api.callsTo("POST /devices/:id/gpo/admx/plan")[0]!.body).toMatchObject({ policyId: NTP.id, scope: "computer", choice: { state: "enabled", values: { W32TIME_NtpServer: "time.example.org", W32TIME_Poll: "3600" } } });
+  });
+
+  it("models which GPOs would apply to containers, and says how many computers and users a GPO reaches", async () => {
+    const api = installFakeApi(
+      routes(admin, {
+        ...RESULTS,
+        "group_policy.gpo_affected": {
+          gpoId: BASELINE.id, computers: 42, users: 17, siteLinks: 0, everyone: true, applyTo: [], wmiFilter: "Laptops", cut: false,
+          links: [{ target: "OU=Workstations,DC=corp,DC=test", name: "Workstations", kind: "ou", enabled: true, enforced: false, computers: 42, users: 17 }],
+        },
+      }, {
+        "GET /winmod/runs/:id": (req: { params: Record<string, string> }) =>
+          ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "x", ok: true, data: { gpos: [{ scope: "computer", name: "Workstation baseline", link: "corp.test/Workstations", allowed: true, denied: false, enabled: true, valid: true }] } }),
+      }),
+    );
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Details" }));
+    const detail = await screen.findByRole("dialog", { name: "Workstation baseline" });
+    expect(await within(detail).findByText(/Up to/)).toHaveTextContent("42 computers and 17 users");
+    expect(within(detail).getByText(/only where the WMI filter Laptops is true/)).toBeInTheDocument();
+    await userEvent.click(within(detail).getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Modeling" }));
+    const go = await screen.findByRole("button", { name: "Find out what would apply" });
+    expect(go).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Computer's container"), "OU=Workstations,DC=corp,DC=test");
+    await userEvent.click(go);
+    expect(await screen.findByText("Would apply")).toBeInTheDocument();
+    expect(winmod(api, "group_policy.modeling")!.body).toEqual({ params: { computerSom: "OU=Workstations,DC=corp,DC=test" } });
+  });
+
+  it("offers no save to someone with gpo.view only", async () => {
+    installFakeApi(
+      routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/admx/status": ok(LOADED),
+        "GET /devices/:id/gpo/admx/tree": ok([]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 1, items: [{ id: NTP.id, display: NTP.display, class: "Machine", category: "System", state: "enabled" }] }),
+        "GET /devices/:id/gpo/admx/policy": ok({ policy: NTP, path: "System", computer: { state: "enabled", values: { W32TIME_NtpServer: "x" } } }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(await screen.findByRole("button", { name: NTP.display }));
+    const editor = await screen.findByRole("dialog", { name: NTP.display });
+    expect(within(editor).queryByRole("button", { name: "Review and save…" })).toBeNull();
+    expect(within(editor).getByText("Now: Enabled")).toBeInTheDocument();
   });
 });

@@ -71,6 +71,7 @@ type Service struct {
 	catalog *winmod.Catalog
 	runner  Runner
 	now     func() time.Time
+	cache   catCache
 }
 
 // New builds the service.
@@ -111,7 +112,7 @@ func decodeParams(raw json.RawMessage) (map[string]any, error) {
 
 // contentChange are the actions that change what a GPO is, not where it is linked.
 var contentChange = map[string]bool{"gpo_rename": true, "gpo_delete": true, "gpo_status": true, "sec_filter_add": true, "sec_filter_remove": true, "wmi_set": true, "gpo_restore": true,
-	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true}
+	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true}
 
 // linkedSensitive says, from what the console last read of the GPO on this controller, whether it is linked at the domain
 // root, to the Domain Controllers OU or to a site. A GPO the console has no readable record of counts as linked there:
@@ -284,6 +285,12 @@ func (s *Service) Hook(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 		return nil
 	}
 	short := strings.TrimPrefix(a.Name, "group_policy.")
+	switch short {
+	case "admx_manifest":
+		return s.ingestManifest(ctx, tx, ev)
+	case "admx_fetch":
+		return s.ingestFetch(ctx, tx, ev)
+	}
 	var (
 		actorID  *uuid.UUID
 		actorLbl string

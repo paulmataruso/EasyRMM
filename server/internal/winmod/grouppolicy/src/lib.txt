@@ -370,3 +370,26 @@ function Format-RegRow($row) {
 function Get-RegPath([string]$Key, [string]$Name) {
     return (Join-Text (Join-Text $Key '\') $Name)
 }
+# The administrative templates (ADR-0083 section 3): the domain's central store when there is one, else this controller's own
+# PolicyDefinitions folder. Files are only ever read.
+function Get-TemplateBase([hashtable]$c) {
+    $dom = [string]$c.Domain
+    $local = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
+    $central = Join-Path (Join-Path (Join-Path (Join-Path (Join-Text '\\' $dom) 'SYSVOL') $dom) 'Policies') 'PolicyDefinitions'
+    $has = $false
+    try { $has = (Test-Path -LiteralPath $central -PathType Container) } catch { $has = $false }
+    if ($has) { return @{ Base = $central; Source = 'central store' } }
+    return @{ Base = $local; Source = 'controller' }
+}
+function ConvertTo-GzipBase64([byte[]]$Bytes) {
+    $ms = New-Object System.IO.MemoryStream
+    $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress, $true)
+    $gz.Write($Bytes, 0, $Bytes.Length)
+    $gz.Dispose()
+    $text = [System.Convert]::ToBase64String($ms.ToArray())
+    $ms.Dispose()
+    return $text
+}
+function Test-TemplatePath([string]$Rel) {
+    return ($Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
+}

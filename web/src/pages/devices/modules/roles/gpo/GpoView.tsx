@@ -14,11 +14,13 @@ import { BackupsPanel } from "./BackupsPanel";
 import { BlockDialog, CreateGpoDialog } from "./GpoDialogs";
 import { GpoDetailDialog } from "./GpoDetail";
 import { KIND_LABEL, MODULE, STATUS_LABEL, versionText } from "./gpoText";
+import { ModelingPanel } from "./ModelingPanel";
 import { RegistryPanel } from "./RegistryPanel";
+import { TemplatesPanel } from "./TemplatesPanel";
 import { SettingsTree } from "./SettingsTree";
 import type { Gpo, GpoPage, GpoReport, GpoStatus, LinkTree, WmiFilters } from "./types";
 
-type Panel = "gpos" | "links" | "settings" | "wmi" | "backups" | "approvals";
+type Panel = "gpos" | "links" | "settings" | "modeling" | "wmi" | "backups" | "approvals";
 
 /**
  * The Group Policy view of a domain controller's Roles tab (ADR-0083, slice 1): the GPOs, the link tree, every setting of a
@@ -88,6 +90,7 @@ export function GpoView({ device }: { device: Device }) {
               { value: "gpos", label: "GPOs" },
               { value: "links", label: "Links" },
               { value: "settings", label: "Settings" },
+              { value: "modeling", label: "Modeling" },
               ...(perms.manage ? [{ value: "wmi" as const, label: "WMI filters" }] : []),
               { value: "backups", label: "Backups" },
               { value: "approvals", label: "Approvals" },
@@ -98,6 +101,7 @@ export function GpoView({ device }: { device: Device }) {
           )}
           {panel === "links" && <LinksPanel device={device} perms={perms} writable={writable} />}
           {panel === "settings" && <SettingsPanel device={device} gpo={settingsGpo} onPick={setSettingsGpo} writable={writable} canEdit={perms.manage} />}
+          {panel === "modeling" && <ModelingPanel device={device} />}
           {panel === "wmi" && <WmiPanel device={device} />}
           {panel === "backups" && <BackupsPanel device={device} perms={perms} writable={writable} />}
           {panel === "approvals" && <ApprovalsPanel device={device} perms={perms} />}
@@ -278,6 +282,7 @@ function SettingsPanel({ device, gpo, onPick, writable, canEdit }: { device: Dev
       <InlineError error={report.error} />
       {report.data?.failure && <Alert tone="warn">{failureText(report.data.failure)}</Alert>}
       {r ? <SettingsTree report={r} /> : !report.data?.failure && <SkeletonTable title="Settings" columns={2} rows={6} />}
+      <TemplatesPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
       <RegistryPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
     </div>
   );

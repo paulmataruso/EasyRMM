@@ -72,6 +72,8 @@ floors=(
   "server/internal/winmod/printsrv        88"
   # Group Policy (ADR-0083): catalog and guards, the report parser, backups, approvals; measured with the integration tests.
   "server/internal/winmod/grouppolicy     80"
+  # The administrative-template engine (ADR-0083 section 3): ADMX and ADML parsing, Registry.pol, the plan of a choice, search and diff.
+  "server/internal/admx                    82"
   # Snapshots of the Windows modules: reads, scheduled reads, retention (ADR-0073).
   "server/internal/modsnap                 75"
   # Windows hardening (ADR-0054): the ownership reader's package and the

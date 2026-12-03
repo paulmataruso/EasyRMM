@@ -1,0 +1,35 @@
+try {
+    $c = Get-Context
+    $t = Get-TemplateBase $c
+    $budget = 44000
+    $used = 0
+    $done = 0
+    $rows = @()
+    $first = $true
+    foreach ($rel in ([string]$p.paths).Split('|')) {
+        if (-not (Test-TemplatePath $rel)) { Stop-With 'invalid_path' 'A template path is not valid.' }
+        $full = Join-Path ([string]$t.Base) ($rel.Replace('/', '\'))
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            $rows += [ordered]@{ path = $rel; missing = $true; sha256 = ''; size = 0; total = 0; offset = 0; part = '' }
+            $done++
+            $first = $false
+            continue
+        }
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        $text = ConvertTo-GzipBase64 $bytes
+        $off = 0
+        if ($first -and (Test-Param 'offset')) { $off = [int]$p.offset }
+        if ($off -gt $text.Length) { Stop-With 'invalid_offset' 'The offset is past the end of the file.' }
+        $room = $budget - $used
+        if (-not $first -and ($text.Length - $off) -gt $room) { break }
+        $take = [Math]::Min($text.Length - $off, $room)
+        $rows += [ordered]@{ path = $rel; missing = $false; sha256 = (Get-HexHash $bytes); size = [int]$bytes.Length; total = [int]$text.Length; offset = [int]$off; part = $text.Substring($off, $take) }
+        $used += $take
+        $first = $false
+        if ((Get-Sum $off $take) -lt $text.Length) { break }
+        $done++
+    }
+    Write-Result $true ([ordered]@{ source = [string]$t.Source; done = [int]$done; files = @($rows) }) $null $null
+} catch {
+    Stop-ForError $_
+}

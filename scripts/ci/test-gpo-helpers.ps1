@@ -181,5 +181,22 @@ Check 'denied' (Get-Stop { Stop-ForError $denied }).code 'access_denied'
 $other = Get-ErrorRecord { throw (New-Object System.ArgumentException('Argument types do not match')) }
 Check 'other' (Get-Stop { Stop-ForError $other }).code 'command_failed'
 
+# --- Administrative templates: the path check, and the gzip text a file travels in (it must unzip to the same bytes)
+Check-True 'template path: admx' (Test-TemplatePath 'W32Time.admx')
+Check-True 'template path: adml in a language folder' (Test-TemplatePath 'en-US/W32Time.adml')
+Check-True 'template path: a space is allowed' (Test-TemplatePath 'Windows Defender.admx')
+Check 'template path: traversal' (Test-TemplatePath '../W32Time.admx') $false
+Check 'template path: two folders' (Test-TemplatePath 'a/b/c.adml') $false
+Check 'template path: other extension' (Test-TemplatePath 'W32Time.txt') $false
+Check 'template path: backslash' (Test-TemplatePath 'en-US\W32Time.adml') $false
+$sample = [System.Text.Encoding]::UTF8.GetBytes(('<policyDefinitions>' * 200))
+$gz = [System.Convert]::FromBase64String((ConvertTo-GzipBase64 $sample))
+$in = New-Object System.IO.MemoryStream(, $gz)
+$un = New-Object System.IO.Compression.GZipStream($in, [System.IO.Compression.CompressionMode]::Decompress)
+$out = New-Object System.IO.MemoryStream
+$un.CopyTo($out)
+Check 'gzip text round trip' (Get-HexHash $out.ToArray()) (Get-HexHash $sample)
+Check-True 'gzip makes it smaller' ($gz.Length -lt $sample.Length)
+
 if ($failed -gt 0) { Write-Host "$failed of $ran checks failed."; exit 1 }
 Write-Host "$ran helper checks passed."

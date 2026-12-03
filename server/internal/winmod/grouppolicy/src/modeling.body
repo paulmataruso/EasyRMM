@@ -1,0 +1,45 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $root = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $root -Force)
+    $file = Join-Path $root 'modeling.xml'
+    try {
+        # Group Policy Modeling through the GPMC object model: which GPOs would apply to a computer and a user placed in containers.
+        $gpm = New-Object -ComObject GPMgmt.GPM
+        $const = $gpm.GetConstants()
+        $rs = $gpm.GetRSOP($const.RSOPModePlanning, '', 0)
+        $rs.PlanningDomainController = [string]$c.Server
+        if (Test-Param 'computerSom') { $rs.PlanningComputerSOM = [string]$p.computerSom }
+        if (Test-Param 'userSom') { $rs.PlanningUserSOM = [string]$p.userSom }
+        $rs.CreateQueryResults()
+        [void]$rs.GenerateReportToFile($const.ReportXML, $file)
+        $xml = New-Object System.Xml.XmlDocument
+        $xml.XmlResolver = $null
+        $xml.Load($file)
+        $rows = @()
+        foreach ($part in @('ComputerResults', 'UserResults')) {
+            foreach ($n in $xml.DocumentElement.ChildNodes) {
+                if ($n.LocalName -ne $part) { continue }
+                foreach ($gn in $n.ChildNodes) {
+                    if ($gn.LocalName -ne 'GPO' -or $rows.Count -ge 200) { continue }
+                    $link = ''
+                    foreach ($k in $gn.ChildNodes) { if ($k.LocalName -eq 'Link') { $link = (Get-XmlChild $k 'SOMPath') } }
+                    $scope = 'computer'
+                    if ($part -eq 'UserResults') { $scope = 'user' }
+                    $rows += [ordered]@{
+                        scope = $scope
+                        name = (Get-XmlChild $gn 'Name'); link = $link
+                        allowed = ((Get-XmlChild $gn 'FilterAllowed') -ne 'false'); denied = ((Get-XmlChild $gn 'AccessDenied') -eq 'true')
+                        enabled = ((Get-XmlChild $gn 'Enabled') -ne 'false'); valid = ((Get-XmlChild $gn 'IsValid') -ne 'false')
+                    }
+                }
+            }
+        }
+        Write-Result $true ([ordered]@{ gpos = @($rows) }) $null $null
+    } finally {
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} catch {
+    Stop-ForError $_
+}

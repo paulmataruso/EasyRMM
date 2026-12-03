@@ -36,12 +36,33 @@ Open a GPO's **Settings**. Under the settings tree is **Registry policies and pr
 Types: String, ExpandString, DWord (0 to 4294967295), QWord, Binary (hexadecimal pairs, for example `0A1B`) and MultiString (one
 item per line).
 
-Not here yet: a list of settings by name from the Microsoft templates (ADMX), Security Settings, scripts, the firewall,
-Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
+## Administrative templates
+
+Open a GPO's **Settings**. **Administrative templates** shows every setting as the Group Policy Management Editor does.
+
+1. Press **Load the templates**. The console copies the controller's template files (the domain's central store if it has one,
+   else the controller's own PolicyDefinitions folder, in English) to the server in pieces, a few minutes the first time. Only
+   files that changed are copied after that. The controller's files are only read. Press **Load again** after you add a
+   template to the central store: it appears with no release of ours.
+2. Find a setting by its name, a word of its explanation or its registry path. Pick Computer or User, a category on the left, and
+   **Configured only** to see what this GPO sets.
+3. Click a setting. Choose Not configured, Enabled (with its options) or Disabled. **Review and save** shows the registry
+   changes, then asks for a reason and your second factor, as any change does.
+4. **Extra registry settings** lists the values in this GPO that no loaded template describes, and edits them by key.
+
+**Backups: Compare with now** lists what differs in registry policy between a backup and the GPO as it is now.
+
+A GPO's **Details** says how many computers and users it reaches (before security filtering and the WMI filter, which are named).
+**Modeling** lists which GPOs would apply to a computer and a user placed in containers you name. Resultant Set of Policy for a real
+computer is not here.
+
+Not here yet: Security Settings, scripts, the firewall, Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.
 
 ## What has been tested
 
-Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). None has run on a real
-domain controller yet. The first run on a test domain, in a test OU, is still to do.
+Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
+scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
+The scripts that change a GPO, and `pol_read`, `gpo_affected` and `modeling`, have not run on a domain controller yet. The first run
+on a test domain, in a test OU, is still to do.

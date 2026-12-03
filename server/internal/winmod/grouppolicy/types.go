@@ -188,6 +188,108 @@ type RegEntry struct {
 	State string `json:"state"`
 }
 
+// AdmxFile is one template file of the listing: its path under PolicyDefinitions ("x.admx" or "en-US/x.adml"), size and SHA-256.
+type AdmxFile struct {
+	Path   string `json:"path"`
+	Size   int    `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// AdmxManifest is one page of group_policy.admx_manifest.
+type AdmxManifest struct {
+	Source    string     `json:"source"` // "central store" or "controller"
+	Lang      string     `json:"lang"`
+	LangFound bool       `json:"langFound"`
+	Languages []string   `json:"languages"`
+	Total     int        `json:"total"`
+	Offset    int        `json:"offset"`
+	Next      *int       `json:"next"`
+	Files     []AdmxFile `json:"files"`
+}
+
+// AdmxPart is a file, or the next part of one, in a fetch: Part is the gzip of the file in base64 from Offset, Total the
+// length of the whole text. Missing says the file was not there any more. The stored form carries no Part.
+type AdmxPart struct {
+	Path    string `json:"path"`
+	Missing bool   `json:"missing"`
+	SHA256  string `json:"sha256"`
+	Size    int    `json:"size"`
+	Total   int    `json:"total"`
+	Offset  int    `json:"offset"`
+	Part    string `json:"part,omitempty"`
+}
+
+// AdmxFetched is group_policy.admx_fetch's result.
+type AdmxFetched struct {
+	Source string     `json:"source"`
+	Done   int        `json:"done"`
+	Files  []AdmxPart `json:"files"`
+}
+
+// PolFile is one Registry.pol of a GPO as pol_read returns it: gzip in base64, or only its size when it is too large to travel.
+type PolFile struct {
+	Present  bool   `json:"present"`
+	Size     int    `json:"size"`
+	SHA256   string `json:"sha256"`
+	TooLarge bool   `json:"tooLarge"`
+	GZ       string `json:"gz"`
+}
+
+// PolRead is group_policy.pol_read's result.
+type PolRead struct {
+	GPOID    string   `json:"gpoId"`
+	Versions Versions `json:"versions"`
+	Computer PolFile  `json:"computer"`
+	User     PolFile  `json:"user"`
+}
+
+// AffectedLink is one link of a GPO with the enabled computers and users under its container.
+type AffectedLink struct {
+	Target    string `json:"target"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Enabled   bool   `json:"enabled"`
+	Enforced  bool   `json:"enforced"`
+	Computers int    `json:"computers"`
+	Users     int    `json:"users"`
+}
+
+// ApplyTo is a principal that has Apply group policy on the GPO.
+type ApplyTo struct {
+	Name string `json:"name"`
+	SID  string `json:"sid"`
+}
+
+// Affected is group_policy.gpo_affected's result. Computers and Users count each enabled account once across the GPO's enabled
+// links; they are before security filtering and the WMI filter, which narrow them.
+type Affected struct {
+	GPOID     string         `json:"gpoId"`
+	Computers int            `json:"computers"`
+	Users     int            `json:"users"`
+	Links     []AffectedLink `json:"links"`
+	SiteLinks int            `json:"siteLinks"`
+	Everyone  bool           `json:"everyone"`
+	ApplyTo   []ApplyTo      `json:"applyTo"`
+	WMIFilter string         `json:"wmiFilter"`
+	Cut       bool           `json:"cut"`
+}
+
+// ModelGPO is one GPO in a modeled set.
+type ModelGPO struct {
+	Scope   string `json:"scope"` // computer or user
+	Name    string `json:"name"`
+	Link    string `json:"link"`
+	Allowed bool   `json:"allowed"`
+	Denied  bool   `json:"denied"`
+	Enabled bool   `json:"enabled"`
+	Valid   bool   `json:"valid"`
+}
+
+// Modeling is group_policy.modeling's result.
+type Modeling struct {
+	GPOs []ModelGPO `json:"gpos"`
+}
+
 // RegList is group_policy.reg_list's result: the policies under one key.
 type RegList struct {
 	Scope     string     `json:"scope"`

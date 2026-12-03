@@ -35,6 +35,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/gpo/backups", a.backups)
 	r("GET /api/v1/devices/{id}/gpo/backups/{backupId}/chunks/{index}", a.chunk)
 	r("GET /api/v1/devices/{id}/gpo/backups/{backupId}/download", a.download)
+	a.registerAdmx(r)
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) error {

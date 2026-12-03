@@ -375,6 +375,29 @@ function Format-RegRow($fn_row) {
 function Get-RegPath([string]$fn_Key, [string]$fn_Name) {
     return (Join-Text (Join-Text $fn_Key '\') $fn_Name)
 }
+# The administrative templates (ADR-0083 section 3): the domain's central store when there is one, else this controller's own
+# PolicyDefinitions folder. Files are only ever read.
+function Get-TemplateBase([hashtable]$fn_c) {
+    $fn_dom = [string]$fn_c.Domain
+    $fn_local = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
+    $fn_central = Join-Path (Join-Path (Join-Path (Join-Path (Join-Text '\\' $fn_dom) 'SYSVOL') $fn_dom) 'Policies') 'PolicyDefinitions'
+    $fn_has = $false
+    try { $fn_has = (Test-Path -LiteralPath $fn_central -PathType Container) } catch { $fn_has = $false }
+    if ($fn_has) { return @{ Base = $fn_central; Source = 'central store' } }
+    return @{ Base = $fn_local; Source = 'controller' }
+}
+function ConvertTo-GzipBase64([byte[]]$fn_Bytes) {
+    $fn_ms = New-Object System.IO.MemoryStream
+    $fn_gz = New-Object System.IO.Compression.GZipStream($fn_ms, [System.IO.Compression.CompressionMode]::Compress, $true)
+    $fn_gz.Write($fn_Bytes, 0, $fn_Bytes.Length)
+    $fn_gz.Dispose()
+    $fn_text = [System.Convert]::ToBase64String($fn_ms.ToArray())
+    $fn_ms.Dispose()
+    return $fn_text
+}
+function Test-TemplatePath([string]$fn_Rel) {
+    return ($fn_Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
+}
 
 try {
     Import-GroupPolicyModule

@@ -1,7 +1,9 @@
 # ADR-0083: Group Policy management and editing
 
-* Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 in part (2026-12-03): the registry editor (policies and
-  preferences by key); the ADMX engine, search, affected counts and modeling are not built. Slices 3 to 7 are not built.
+* Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
+  preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
+  `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
+  slice 2 amendments, part 2). Slices 3 to 7 are not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -659,3 +661,46 @@ Each is *Amended 2026-12-03 (decided in review)*.
    `Get-GPRegistryValue` returns for a missing key (the script reads "file not found" and "path not found" as empty and
    anything else as a failure), and whether `-Disable` takes a value name all wait for the first run on a test domain. The
    sample outputs in the tests are written by hand.
+
+## Slice 2 amendments, part 2 (ADMX engine built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+7. **The templates reach the server by a chunked, console-driven copy of the controller's folder.** A result is at most 64 KiB and a
+   job's parameters 16 KiB, and the controller's `PolicyDefinitions` is about 7 MB (224 ADMX files and 224 en-US ADML files on Windows
+   Server 2025, one of them 1.7 MB). `group_policy.admx_manifest` lists the files (path, size, SHA-256, 150 to a page, ADMX at the top
+   and one language's ADML), and `group_policy.admx_fetch` returns the next files gzip-compressed in base64, at most 44,000
+   characters a result; a file that does not fit comes in parts (`offset`). The whole of 7 MB is about 1.2 MB compressed (the real
+   output is in `testdata/sample/admx_fetch_*`). The console loops: list, then ask the server what it still needs
+   (`GET .../gpo/admx/status`) and fetch that, until the server holds every file. The server keeps a file once, by hash, per
+   organization (`gpo_admx_files`), so a refresh fetches only what changed. A file is stored only if it unzips to its stated hash, and
+   at most 4 MiB. The source is the domain's central store when the controller can read it, else its own folder. The files are only read.
+8. **`Registry.pol` is read from `Backup-GPO`, in `group_policy.pol_read`.** The script backs the GPO up into the agent's protected
+   staging folder (Microsoft's command, the same one the automatic backup uses), reads `Machine\registry.pol` and `User\registry.pol`
+   from the copy, deletes the folder, and returns each file gzip-compressed (at most 24,000 characters; a larger file is reported as
+   too large and the page shows no state). The server parses it (`server/internal/admx`, MS-GPREG). The state of every setting, the
+   list of configured settings, the extra registry settings and the diff come from it. A change to a GPO drops its stored read.
+9. **A setting is changed by one job, `group_policy.policy_apply`.** The server turns the console's choice (Not configured, Enabled with
+   element values, Disabled) into a list of registry operations from the template's rules (`enabledValue`, `disabledValue`, the
+   lists, each element type; Disabled writes the "delete" marker with `Set-GPRegistryValue -Disable`, a list is replaced by removing
+   its key first unless the template says `additive`), at most 200 of them, and the job runs them under one backup and one version
+   check, with the same gates as `reg_set`. The operations are validated by the server again before the job exists. The
+   operation list is shown to the person before they confirm.
+10. **The settings diff compares registry policy only,** a stored backup with the GPO as last read, or two backups (`GET
+    .../gpo/diff`), with each value named by its template. Other areas (security settings, scripts) come with their own slices.
+11. **Affected counts** (`group_policy.gpo_affected`): the enabled computers and users under each container the GPO is linked to, each
+    counted once, with who has Apply and the WMI filter named. They are the most the GPO can reach: security filtering by group and
+    the WMI filter narrow them and are shown, not applied. Computers in a site are not counted.
+12. **Modeling is built, Resultant Set of Policy for a real computer is not.** `group_policy.modeling` runs Group Policy Modeling through
+    the GPMC object model for a computer and a user placed in containers and lists which GPOs would apply. RSoP of a real computer
+    (`Get-GPResultantSetOfPolicy -Computer`) asks a computer the controller must reach by a name taken from a request, which the
+    module rule of ADR-0076 forbids a script (the AST check refuses `-Computer` from a parameter). It needs an ADR amendment that names
+    how the target is checked first.
+13. **Proven where.** The real `admx_manifest` and `admx_fetch` scripts ran, unchanged, in Windows PowerShell 5.1 on the owner's
+    domain controller `ad-certserver` (read-only: they list and read files in `C:\Windows\PolicyDefinitions`), including a file in two
+    parts; their outputs are the tests' samples. The engine parses the controller's real files (copies of three, as fixtures) and the
+    server tests run the whole transfer through PostgreSQL on those outputs. Not run on a domain controller: `pol_read`,
+    `policy_apply`, `gpo_affected` and `modeling` (the first needs `Backup-GPO`, the second changes a GPO; the others were tried and
+    the directory walk shared with slice 1 failed in the remote session, which is not the agent's SYSTEM context). Open facts for the
+    first run on a test domain: that `Set-GPRegistryValue -Disable` with no value name writes the "delete all values" marker, and
+    that `Remove-GPRegistryValue` of a key removes its values.
