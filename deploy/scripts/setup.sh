@@ -386,6 +386,15 @@ if [[ "$upgrade" == true ]]; then
     hostname=${url%%:*}
   fi
   [[ -n "$hostname" ]] || die ".env has no EASYRMM_PUBLIC_URL to take the host name from"
+  # A move to a new name (Settings > Names) leaves .env as it was: warn when it
+  # names another address than the running server answers on. This only warns.
+  running_url=$(docker compose exec -T server printenv EASYRMM_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  running_mesh=$(docker compose exec -T server printenv EASYRMM_MESH_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  if [[ -n "$running_url" && "$running_url" != "$(env_value EASYRMM_PUBLIC_URL)" ]] ||
+    [[ -n "$running_mesh" && "$running_mesh" != "$(env_value EASYRMM_MESH_PUBLIC_URL)" ]]; then
+    echo "Warning: .env names $(env_value EASYRMM_PUBLIC_URL) ${running_mesh:+and $(env_value EASYRMM_MESH_PUBLIC_URL) }but the running server was started with $running_url${running_mesh:+ and $running_mesh}." >&2
+    echo "  The new version does not move any computer because of this: Settings > Names offers the move, and agents stay on the names the server records." >&2
+  fi
   url=$(env_value EASYRMM_MESH_PUBLIC_URL)
   url=${url#https://}
   url=${url%%/*}
@@ -743,6 +752,9 @@ install -d -m 0700 -o 65532 -g 65532 "$data_root/server"
 install -d -m 0700 -o 70 -g 70 "$data_root/postgres"
 install -d -m 0750 -o root -g 65532 "$data_root/tls"
 install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral-config"
+# The console's names for Authentik (ADR-0061): the server writes them and
+# authentik-setup (uid 1000) reads them. Nothing in them is secret.
+install -d -m 0755 -o 65532 -g 65532 "$data_root/authentik-names"
 install -d -m 0755 "$data_root/meshcentral"
 for d in data files backups; do
   install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral/$d"

@@ -58,6 +58,17 @@
 # 8. With --test-restore (a plain run): the guide's test of a backup. Audit
 #    forwarding is stopped with `audit stop-forwarding` before the restored
 #    server starts, and the receiver gets nothing after it.
+#    after the backup back.
+# 9. With --new-name (ADR-0061, "A restore by hand"): the backup is taken
+#    before a name is added. Afterwards a name is added through a certificate
+#    authority inside the drill (Pebble, as scripts/proof/new-name/ does),
+#    the move's step 1 is taken and the agent follows it. The host is lost
+#    and the backup restored by hand onto the same version, which knows
+#    nothing of the name: the agent can no longer reach its server at the
+#    name, and after the agent's real hour of failed requests falls back to
+#    its previous address and reports it. The drill waits for that (about
+#    70 minutes), then runs the same checks as 6. Pebble's containers and
+#    the move's names are removed with the rest.
 #
 # Needs root (setup.sh sets the data directories' owners), Docker Compose,
 # curl, jq, openssl, and network access for the device container's
@@ -69,11 +80,13 @@ source "$(dirname "$0")/lib.sh"
 authentik=false
 in_place=false
 test_restore=false
+new_name=false
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --authentik) authentik=true ;;
     --in-place) in_place=true ;;
     --test-restore) test_restore=true ;;
+    --new-name) new_name=true ;;
     *)
       echo "unknown option $1" >&2
       exit 2
@@ -82,7 +95,8 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 [[ $in_place == false || $test_restore == false ]] || { echo "--in-place and --test-restore do not go together: a test of a backup takes nothing over" >&2; exit 2; }
-drill_workdir "${1:?usage: backup-restore.sh [--authentik] [--in-place | --test-restore] WORKDIR}"
+[[ $new_name == false || $authentik == false ]] || { echo "--new-name and --authentik are separate drills" >&2; exit 2; }
+drill_workdir "${1:?usage: backup-restore.sh [--authentik] [--in-place | --test-restore] [--new-name] WORKDIR}"
 [[ $authentik == false ]] || setup_args=(--with-authentik --authentik-hostname "$signin_host" --admin-email "$admin_email")
 device_image=${DRILL_DEVICE_IMAGE:-debian:13}
 device="$COMPOSE_PROJECT_NAME-device"
@@ -129,11 +143,13 @@ exec rsyslogd -n -f /var/log/drill/rsyslog.conf' >/dev/null
 }
 # received: every record the receiver holds, one JSON object per line.
 received() { jq -c . "$received_file"; }
+# fwd: the destination that carries the audit log (ADR-0060 made forwarding a list).
+fwd() { call 200 GET /api/v1/syslog-destinations | jq -c '[.items[] | select(.carriesAudit)][0]'; }
 # wait_forwarded: audit forwarding is on and has nothing left to send.
 wait_forwarded() {
   local s="" _
   for _ in $(seq 1 60); do
-    s=$(call 200 GET /api/v1/settings/audit-forwarding)
+    s=$(fwd)
     if [[ $(jq -r '.status.backlog' <<<"$s") == 0 && $(jq -r '.enabled' <<<"$s") == true ]]; then return 0; fi
     sleep 2
   done
@@ -152,19 +168,171 @@ wait_postgres() {
   done
   fail "PostgreSQL did not become healthy"
 }
+# ------------------------------------------------------------------ --new-name
+# A certificate authority inside the drill (Pebble, with its mock DNS, on host
+# networking and ports of its own), and the pieces to add a name through it
+# and take the move's step 1 (ADR-0061). The server gets the authority's
+# directory in .env and the names in its /etc/hosts; the agent too.
+nn_console=rmm.drill.test
+nn_mesh=mesh.rmm.drill.test
+nn_dir="$work/pebble"
+nn_acme=19410
+nn_mgmt=19411
+nn_dns=19412
+nn_chall=19413
+nn_pebble="$COMPOSE_PROJECT_NAME-pebble"
+nn_dnsname="$COMPOSE_PROJECT_NAME-challtest"
+wait_rounds=100
+device_args=()
+if [[ $new_name == true ]]; then
+  [[ $in_place == false ]] || { echo "--new-name does not combine with --in-place" >&2; exit 2; }
+  device_args=(--add-host "$nn_console:$addr" --add-host "$nn_mesh:$addr" -e SSL_CERT_FILE=/pebble/root.pem -v "$nn_dir:/pebble:ro")
+  # The agent's real hour of failed requests, then its check at the previous
+  # address: about 70 minutes, with room for a loaded machine.
+  wait_rounds=2000
+fi
+
+pebble_down() { docker rm -f "$nn_pebble" "$nn_dnsname" >/dev/null 2>&1 || true; }
+
+pebble_up() {
+  local p id _
+  for p in $nn_acme $nn_mgmt $nn_dns $nn_chall; do
+    ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null || fail "127.0.0.1:$p is in use; the --new-name drill needs it for Pebble"
+  done
+  mkdir -p "$nn_dir"
+  cat >"$nn_dir/config.json" <<EOF
+{"pebble":{"listenAddress":"127.0.0.1:$nn_acme","managementListenAddress":"127.0.0.1:$nn_mgmt",
+"certificate":"test/certs/localhost/cert.pem","privateKey":"test/certs/localhost/key.pem",
+"httpPort":80,"tlsPort":443,"ocspResponderURL":"","externalAccountBindingRequired":false,
+"domainBlocklist":["blocked-domain.example"],"retryAfter":{"authz":1,"order":1},
+"profiles":{"default":{"description":"drill","validityPeriod":86400}}}}
+EOF
+  docker run -d --name "$nn_dnsname" --network host ghcr.io/letsencrypt/pebble-challtestsrv:2.8.0 \
+    -http01 "" -https01 "" -tlsalpn01 "" -doh "" -dns01 "127.0.0.1:$nn_dns" -management "127.0.0.1:$nn_chall" \
+    -defaultIPv4 "$addr" -defaultIPv6 "" >/dev/null
+  docker run -d --name "$nn_pebble" --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 \
+    -v "$nn_dir":/cfg:ro ghcr.io/letsencrypt/pebble:2.8.0 -config /cfg/config.json -dnsserver "127.0.0.1:$nn_dns" >/dev/null
+  id=$(docker create ghcr.io/letsencrypt/pebble:2.8.0)
+  docker cp "$id:/test/certs/pebble.minica.pem" "$nn_dir/minica.pem"
+  docker rm "$id" >/dev/null
+  for _ in $(seq 1 30); do
+    curl -ksSf -o "$nn_dir/root.pem" "https://127.0.0.1:$nn_mgmt/roots/0" 2>/dev/null && return 0
+    sleep 1
+  done
+  fail "Pebble did not answer (docker logs $nn_pebble)"
+}
+
+# name_override DEPLOY: the server reaches Pebble's directory and resolves the
+# names, in a Compose override next to the shipped file.
+name_override() {
+  cat >"$1/docker-compose.override.yml" <<EOF
+services:
+  server:
+    extra_hosts:
+      - "$nn_console:$addr"
+      - "$nn_mesh:$addr"
+    volumes:
+      - $nn_dir/minica.pem:/etc/easyrmm/pebble-minica.pem:ro
+EOF
+  # EASYRMM_IP_ADDRESSES: an added name must point at an address of the
+  # server, and 127.0.0.2 is on no interface.
+  sed -i -e '/^EASYRMM_ACME_DIRECTORY=/d' -e '/^EASYRMM_ACME_CA_FILE=/d' -e "s|^EASYRMM_IP_ADDRESSES=.*|EASYRMM_IP_ADDRESSES=$addr|" "$1/.env"
+  printf 'EASYRMM_ACME_DIRECTORY=https://127.0.0.1:%s/dir\nEASYRMM_ACME_CA_FILE=/etc/easyrmm/pebble-minica.pem\n' "$nn_acme" >>"$1/.env"
+}
+
+# napi BASE CACERT JAR METHOD PATH [JSON]: a console API request over a name
+# or the address, with its own cookies; prints the body, fails unless 2xx.
+napi() {
+  local base=$1 ca=$2 jar=$3 method=$4 path=$5 body=${6-} out code
+  local args=(-sS --cacert "$ca" --resolve "$nn_console:443:$addr" -b "$jar" -c "$jar" -X "$method" -H "Origin: $base" -w '\n%{http_code}')
+  [[ ! -s "$jar.csrf" ]] || args+=(-H "X-CSRF-Token: $(cat "$jar.csrf")")
+  [[ -z "$body" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$body")
+  out=$(curl "${args[@]}" "$base$path")
+  code=${out##*$'\n'}
+  out=${out%$'\n'*}
+  [[ $code == 2?? ]] || fail "$method $base$path: HTTP $code: $out"
+  printf '%s' "$out"
+}
+
+# nlogin BASE CACERT JAR: password and authenticator over BASE.
+nlogin() {
+  local s
+  rm -f "$3" "$3.csrf"
+  s=$(napi "$1" "$2" "$3" POST /api/v1/auth/login "$(jq -nc --arg e "$admin_email" --arg p "$password" '{email:$e, password:$p}')")
+  jq -r .csrfToken <<<"$s" >"$3.csrf"
+  s=$(napi "$1" "$2" "$3" POST /api/v1/auth/mfa/verify "$(jq -nc --arg c "$(totp_fresh "$(cat "$state/totp-secret")")" '{code:$c}')")
+  jq -r .csrfToken <<<"$s" >"$3.csrf"
+}
+
+# nstepup BASE CACERT JAR: step-up authentication for the next sensitive call.
+nstepup() {
+  napi "$1" "$2" "$3" POST /api/v1/auth/step-up/totp "$(jq -nc --arg c "$(totp_fresh "$(cat "$state/totp-secret")")" '{code:$c}')" >/dev/null
+}
+
+# device_origin: the origin the agent last reached the server on, from the
+# database.
+device_origin() {
+  compose exec -T -u postgres postgres psql -p 15432 -At easyrmm \
+    -c "select agent_last_origin from devices where agent_uninstalled_at is null limit 1" | tr -d '\r'
+}
+
+# new_name_move: adds the name (both certificates from Pebble), has a browser
+# confirm it, and takes step 1; waits until the agent reaches the server there.
+new_name_move() {
+  local ip_jar="$state/ip-jar" name_jar="$state/name-jar" base="https://$nn_console" s _
+  # The current time step was used by the sign-in; the next is a fresh one.
+  echo $(($(date +%s) / 30)) >"$state/totp-step"
+  nlogin "$url" "$state/ca.pem" "$ip_jar"
+  nstepup "$url" "$state/ca.pem" "$ip_jar"
+  napi "$url" "$state/ca.pem" "$ip_jar" POST /api/v1/settings/certificates/added-name \
+    "$(jq -nc --arg c "$nn_console" --arg m "$nn_mesh" '{console:$c, mesh:$m}')" >/dev/null
+  for _ in $(seq 1 60); do
+    s=$(napi "$url" "$state/ca.pem" "$ip_jar" GET /api/v1/settings/certificates/added-name)
+    jq -e '.pair.held | length > 0 and ([.[]] | all)' <<<"$s" >/dev/null && break
+    sleep 3
+  done
+  jq -e '.pair.held | length > 0 and ([.[]] | all)' <<<"$s" >/dev/null || fail "the certificates for $nn_console were not ordered: $s"
+  ok "name $nn_console added: both certificates ordered from Pebble"
+  # A browser signs in at the name (routing, certificate, origin check) and confirms it.
+  # (Until the name is trusted it is served with the server's own authority's
+  # certificate, which is what this browser verifies against.)
+  nlogin "$base" "$state/ca.pem" "$name_jar"
+  napi "$base" "$state/ca.pem" "$name_jar" POST /api/v1/settings/certificates/added-name/browser-confirm '{}' >/dev/null
+  for _ in $(seq 1 80); do
+    s=$(napi "$url" "$state/ca.pem" "$ip_jar" GET /api/v1/settings/certificates/added-name)
+    [[ $(jq -r .pair.state <<<"$s") == trusted ]] && break
+    sleep 3
+  done
+  [[ $(jq -r .pair.state <<<"$s") == trusted ]] || fail "the name did not become trusted: $s"
+  # The certificate the agent will check: Pebble's, verified against its root.
+  openssl s_client -connect "$addr:443" -servername "$nn_console" -verify_hostname "$nn_console" -CAfile "$nn_dir/root.pem" \
+    -verify_return_error </dev/null 2>&1 | grep -q 'Verification: OK' ||
+    fail "the certificate served at $nn_console does not verify against Pebble's root"
+  ok "signed in at $base and confirmed it; the name is trusted and its certificate verifies against Pebble's root"
+  nstepup "$url" "$state/ca.pem" "$ip_jar"
+  napi "$url" "$state/ca.pem" "$ip_jar" POST /api/v1/settings/names/move \
+    "$(jq -nc --arg c "$base" --arg m "https://$nn_mesh" '{console:$c, mesh:$m}')" >/dev/null
+  for _ in $(seq 1 90); do
+    [[ $(device_origin) == "$base" ]] && break
+    sleep 2
+  done
+  [[ $(device_origin) == "$base" ]] || fail "the agent did not follow step 1 to $base (docker logs $device)"
+  ok "step 1 taken: the agent reaches the server at $base"
+}
 
 # wait_authentik: Authentik answers at its name through the edge, and
-# authentik-setup, which runs after every start, has finished.
+# authentik-setup, which keeps running, has found Authentik in step with the
+# console's names (healthy).
 wait_authentik() {
   local s _
   for _ in $(seq 1 300); do
-    s=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$(compose ps -a -q authentik-setup)" 2>/dev/null || true)
+    s=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$(compose ps -a -q authentik-setup)" 2>/dev/null || true)
     case $s in
-      "exited 0")
+      "running healthy")
         curl -fsS --cacert "$state/ca.pem" --resolve "$signin_host:443:$addr" -o /dev/null "$signin/-/health/ready/" 2>/dev/null &&
           return 0
         ;;
-      "exited "*) fail "authentik-setup failed ($s): docker compose logs authentik-setup" ;;
+      "exited "* | "restarting "* | *" unhealthy") fail "authentik-setup failed ($s): docker compose logs authentik-setup" ;;
     esac
     sleep 2
   done
@@ -237,6 +405,14 @@ tree_manifest() {
 step "Source host: setup.sh and the Compose stack on $addr"
 stack_up "$work/host-a"
 ok "certificate authority saved"
+if [[ $new_name == true ]]; then
+  trap pebble_down EXIT
+  pebble_up
+  name_override "$work/host-a/deploy"
+  compose up -d >>"$work/compose.log" 2>&1
+  wait_ready
+  ok "Pebble up (directory on 127.0.0.1:$nn_acme); the server reaches it and resolves $nn_console"
+fi
 
 if [[ $authentik == true ]]; then
   wait_authentik
@@ -264,7 +440,7 @@ token=$(call 201 POST "/api/v1/sites/$site/enrollment-tokens" '{"name":"Drill","
 # (the container has none). The container lives through the whole drill:
 # the same agent, with the same device key, must reach the restored server.
 cleanup_device
-docker run -d --name "$device" --hostname drill-device --network host \
+docker run -d --name "$device" --hostname drill-device --network host "${device_args[@]}" \
   -e EASYRMM_TOKEN="$token" -e PIN="sha256//$pin" -e SERVER="$url" "$device_image" sh -c '
 set -e
 apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
@@ -316,8 +492,8 @@ run_job before
 # Audit forwarding to the receiver, from the beginning, so that it holds the
 # whole log before the backup.
 start_syslog
-call 200 PUT /api/v1/settings/audit-forwarding "$(jq -nc --arg h "$addr" --argjson p "$syslog_port" \
-  '{enabled:true, transport:"tcp", host:$h, port:$p, facility:13, startFrom:"beginning"}')" >/dev/null
+call 201 POST /api/v1/syslog-destinations "$(jq -nc --arg h "$addr" --argjson p "$syslog_port" \
+  '{name:"Audit log", carriesAudit:true, enabled:true, transport:"tcp", host:$h, port:$p, facility:13, startFrom:"beginning"}')" >/dev/null
 wait_forwarded
 ok "audit forwarding on, over TCP to rsyslog at $addr:$syslog_port: $(received | wc -l) records received"
 
@@ -370,7 +546,7 @@ step "Backup with the guide's commands"
 # must name.
 wait_forwarded
 backup_head=$(newest_audit)
-backup_position=$(call 200 GET /api/v1/settings/audit-forwarding | jq -r .status.lastId)
+backup_position=$(fwd | jq -r .status.lastId)
 [[ "$backup_position" == "$backup_head" ]] || fail "forwarding stands at $backup_position, the head is $backup_head"
 # From docs/operations/backup-restore.md, "Back up", with this drill's
 # backup directory and data root.
@@ -412,6 +588,7 @@ from authentik.core.models import User
 User.objects.create(username="after-backup@drill.invalid", email="after-backup@drill.invalid", name="After the backup")
 ' >>"$work/compose.log" 2>&1 || fail "could not make a user in Authentik"
 fi
+[[ $new_name == false ]] || new_name_move
 
 # --------------------------------------------------------------- restore
 # restore DEPLOY: the guide's restore steps 1 to 5, in the deploy/ directory
@@ -460,7 +637,9 @@ restore() {
     compose run --rm --no-deps -T server audit stop-forwarding >>"$work/compose.log" 2>&1 || fail "audit stop-forwarding failed"
     ok "audit forwarding stopped before the restored server starts"
   fi
-  # 6. Everything else.
+  # 6. Everything else. (--new-name: the drill's own Pebble override, which
+  #    the guide's backup does not hold.)
+  [[ $new_name == false ]] || name_override "$1"
   compose up -d >>"$work/compose.log" 2>&1
   wait_ready
   ok "restored server ready"
@@ -523,7 +702,7 @@ check_forwarding() {
     sleep 15
     total=$(received | wc -l)
     [[ $total == "$lines_before_restore" ]] || fail "a test restore sent $((total - lines_before_restore)) records to the receiver"
-    [[ $(call 200 GET /api/v1/settings/audit-forwarding | jq -r .enabled) == false ]] || fail "forwarding is on after audit stop-forwarding"
+    [[ $(fwd | jq -r .enabled) == false ]] || fail "forwarding is on after audit stop-forwarding"
     [[ $(call 200 GET /api/v1/audit/verify | jq '.restores | length') -ge 1 ]] || fail "Verify integrity lists no restore"
     ok "the test restore sent nothing to the receiver ($total records, as before the restore); forwarding is off; Verify integrity lists the restore"
     return
@@ -641,7 +820,10 @@ same_server() {
 
   started_at=$(date -u +%s)
   seen=""
-  for _ in $(seq 1 100); do
+  if [[ $new_name == true ]]; then
+    ok "waiting for the agent's real hour of failed requests, then its fall-back to $url (up to $((wait_rounds * 3 / 60)) minutes)"
+  fi
+  for _ in $(seq 1 "$wait_rounds"); do
     d=$(device_json)
     last=$(jq -r '.lastSeenAt // empty' <<<"$d")
     if [[ -n "$last" && $(date -u -d "$last" +%s) -gt $started_at ]]; then
@@ -652,6 +834,12 @@ same_server() {
   done
   [[ -n "$seen" && $(jq -r .id <<<"$d") == "$dev" ]] || fail "the agent did not come back (docker logs $device)"
   ok "the same agent reconnected with its device key: device $dev, last seen $seen"
+  if [[ $new_name == true ]]; then
+    [[ $(device_origin) == "$url" ]] || fail "the agent reached the restored server on $(device_origin), not on $url"
+    [[ $(call 200 GET /api/v1/settings/names | jq -r .primary.console) == "$url" ]] ||
+      fail "the restored server's primary name is not $url"
+    ok "the agent fell back to $url, the address the restored server knows; the restored server has no move"
+  fi
   run_job "$job"
 
   if [[ "$remote_agent" == true ]]; then

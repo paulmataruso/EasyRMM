@@ -131,6 +131,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/schedule"
 	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
+	"github.com/paulmataruso/easyrmm/server/internal/serverenv"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
@@ -298,6 +299,15 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// added is the name pair TLSAdd holds, as origins, for the router, the
+	// session check and the framing policy.
+	added *addedOrigins
+	// meshFollow keeps MeshCentral's name in step with a move's step 2; nil
+	// without remote access.
+	meshFollow *meshFollower
+	// authentikNames writes the console's names for authentik-setup; nil
+	// without Authentik.
+	authentikNames *authentikNames
 }
 
 // Build constructs the services over an open database.
@@ -570,8 +580,14 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
-	if cfg.TLSMode == config.TLSAcme {
+	// The certificate service runs in acme mode for the names .env gives
+	// certificates to, and in internal mode only for a name pair the console
+	// adds (ADR-0055, 5b3): an IP install gets a DNS name this way.
+	if cfg.TLSMode == config.TLSAcme || cfg.TLSMode == config.TLSInternal {
 		set := tlsSettings(cfg)
+		if cfg.TLSMode == config.TLSInternal {
+			set.Names, set.MeshName = nil, "" // the authority issues for .env's names; only an added pair is ordered
+		}
 		set.DNSSolver = d.TLSDNS.SolverFor
 		d.TLS = tlscert.New(tlscert.Deps{DB: db, Sealer: sealer, Audit: auditLog, Alerts: tlsNotices{n: d.Notify}, Log: log}, set)
 	}
@@ -581,6 +597,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if err := d.TLSMove.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the names' sources: %w", err)
 	}
+	d.added = newAddedOrigins(cfg, d.PKI)
 	d.TLSAdd = newTLSAdd(cfg, db, auditLog, d, log)
 	if err := d.TLSAdd.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the added name: %w", err)
@@ -900,6 +917,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
+	// Sign-ins start at the primary name, and at another only once the provider
+	// has accepted that name's redirect URI (slice 6).
+	d.SSO.SetPrimary(moves.PrimaryName)
+	// Security keys follow the console's names too: new ones are registered at
+	// the primary, old ones keep working there (slice 7).
+	d.Auth.SetWebAuthnNames(func() auth.WebAuthnNames {
+		primary, origins, narrowed := moves.ConsoleNames()
+		return auth.WebAuthnNames{Primary: primary, Origins: origins, Narrowed: narrowed}
+	})
 	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).WithPrimary(moves.PrimaryName).Register(mux)
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
@@ -933,15 +959,22 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
-	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
+	tlsapi.New(pageTLS(cfg, d.TLS), string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
-	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
+	serverID, _, _ := serverenv.ServerID(cfg.DataDir) // the record's key; a failure is logged by runEnvRecord
+	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).WithRemote(d.Remote != nil).
+		WithAgents(d.Agents).WithServerID(serverID).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
 	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
-	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).Register(mux)
+	// Providers set up before there were names to move to keep working at the
+	// name their redirect URI was registered for (slice 6).
+	if err := d.SSO.SeedConfirmed(context.Background(), originString(cfg.PublicURL)); err != nil {
+		log.Warn("single sign-on: recording the name the providers are registered for failed", "error", err)
+	}
+	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).WithNames(ssoNames(moves, agentAddresses)).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
 	agentfilesapi.New(d.AgentFiles).Register(mux)
 	removalapi.New(d.Agents, d.Devices).Register(mux)
@@ -969,7 +1002,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		trusted = nil // nobody sits in front of us
 	}
 	app := httpapi.Chain(mux,
-		httpapi.SecurityHeaders(!cfg.DevInsecureCookie, strings.Join(frames, " ")),
+		httpapi.SecurityHeaders(!cfg.DevInsecureCookie, strings.Join(frames, " "), d.added.Meshes),
 		webui.Announce(webui.Build(files)),
 		d.Sessions.Load,
 		d.Sessions.CSRF,
@@ -982,9 +1015,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
-	// MeshAgents follow MeshCentral's address when it changes (ADR-0061).
+	// MeshAgents follow MeshCentral's address when it changes (ADR-0061); it
+	// is .env's until a move's step 2 (slice 5).
 	if cfg.Mesh.Enabled {
-		d.Agents.SetMeshServer(cfg.MeshPublicURL)
+		d.meshFollow = newMeshFollower(cfg, d, moves, log)
+		d.meshFollow.publish(d.meshFollow.url())
+	}
+	if cfg.Authentik.Enabled() && cfg.Authentik.NamesDir != "" {
+		d.authentikNames = newAuthentikNames(cfg.Authentik.NamesDir, moves, envPair, d.SSO.ConfirmDeployment, log)
+		d.authentikNames.Sync(context.Background())
 	}
 	// Agents carry no browser session: their routes skip the session and
 	// CSRF layers and authenticate every request themselves.
@@ -1008,7 +1047,18 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		extra[a.Hostname] = authentikProxy(a.Upstream, !cfg.DevInsecureCookie, log)
 	}
 	rt := newRouter(all)
+	rt.added = d.added.All
+	d.Sessions.WithExtraOrigins(d.added.Consoles)
 	hosts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Step 5: a name that was retired answers 421 with the way back for a
+		// computer. The well-known paths (ACME, related origins) are answered.
+		if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
+			if primary, gone := moves.RetiredFor(r.Host); gone {
+				httpapi.WriteError(w, r, &httpapi.Error{Status: http.StatusMisdirectedRequest, Code: "name_retired",
+					Message: "This name is no longer used. Use " + primary + ". On a computer, run: easyrmm-agent set-server " + primary})
+				return
+			}
+		}
 		m, ok := rt.match(r.Host)
 		if !ok {
 			if h, ok := extra.match(r.Host); ok {
@@ -1019,6 +1069,13 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 			return
 		}
 		r = httpapi.WithOrigin(r, m.origin)
+		if !m.mesh && !strings.HasPrefix(r.URL.Path, agentproto.PathPrefix) && (patchingAgents == nil || !easypatch.AgentPath(r.URL.Path)) {
+			// Step 4: an old console name sends browsers to the new one.
+			if to, ok := moves.RedirectFor(r.Host, r.URL.RequestURI()); ok {
+				http.Redirect(w, r, to, http.StatusPermanentRedirect) //nolint:gosec // G710: the primary console name this server records and the request's own path
+				return
+			}
+		}
 		switch {
 		case m.mesh:
 			// Remote access: agents, and browsers holding a session grant.
@@ -1133,17 +1190,27 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Go(func() { hold.Run(ctx) })
-	wg.Go(func() { runEnvRecord(ctx, cfg, db, log) })
+	wg.Go(func() { runEnvRecord(ctx, cfg, db, log, deps.JobKeys.ID(), deps.Notify) })
 	if deps.AgentChannel.Enabled() {
 		// A hold ends the agents' connections (restart), and so does stopping.
 		deps.AgentChannel.SetHeld(hold.Held)
 		wg.Go(func() { deps.AgentChannel.Run(ctx) })
 	}
+	if deps.authentikNames != nil {
+		wg.Go(func() { deps.authentikNames.Run(ctx) })
+	}
 	var tasks []func(context.Context) error
 	if deps.Remote != nil {
-		if err := writeMeshConfig(cfg, deps.MeshSecrets, log); err != nil {
+		meshCfg := cfg
+		if deps.meshFollow != nil {
+			meshCfg = deps.meshFollow.config()
+		}
+		if err := writeMeshConfig(meshCfg, deps.MeshSecrets, log); err != nil {
 			// Remote access stays unavailable; everything else works.
 			log.Error("remote access: writing the MeshCentral configuration failed", "error", err, "dir", cfg.Mesh.ConfigDir)
+		}
+		if deps.meshFollow != nil {
+			wg.Go(func() { deps.meshFollow.Run(ctx) })
 		}
 		wg.Go(func() { deps.Mesh.Run(ctx) })
 		wg.Go(func() { deps.Remote.Run(ctx) })
@@ -1213,6 +1280,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
 	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	if deps.meshFollow != nil {
+		e.meshHost = deps.meshFollow.host
+	}
 	wg.Go(func() { deps.TLSMove.Run(ctx, 0) })
 	wg.Go(func() { deps.TLSAdd.Run(ctx, 0) })
 	runErr := e.run(ctx)

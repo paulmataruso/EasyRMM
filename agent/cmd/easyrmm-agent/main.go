@@ -765,7 +765,13 @@ func (e *env) run(ctx context.Context) error {
 	r.Fallback = mover.Fallback
 	// The server's signed move instruction (ADR-0061, slice 4): the agent
 	// still makes the address check before it switches.
-	r.Move = &move.Follower{DeviceID: cfg.DeviceID, Keys: ks.Keys, Mover: mover, Record: il.Record, Log: e.log}
+	follower := &move.Follower{DeviceID: cfg.DeviceID, Keys: ks.Keys, Mover: mover, Record: il.Record, Log: e.log,
+		// The EasyPatch agent on the device moves with it (slice 2).
+		EasyPatch: &move.EasyPatchMover{
+			Status: inventory.Collector{}.EasyPatch, SetServer: easypatch.SetServer, Check: mover.Check, Report: mover.Report,
+			Server: func() string { return cfg.Server }, Busy: busyJobs{w, ep}.Busy, Finished: r.RefreshInventory, Log: e.log,
+		}}
+	r.Move = follower
 	r.Removal = &removal.Remover{
 		DeviceID: cfg.DeviceID, Keys: ks.Keys, Record: il.Record, Dir: e.store.Dir(), Log: e.log,
 		Launch: e.launchRemoval, Report: c.Removed,
@@ -776,6 +782,9 @@ func (e *env) run(ctx context.Context) error {
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// After a change of this agent's own address, the EasyPatch agent that is
+	// still on the address it left follows (ADR-0061, slice 2).
+	go follower.FollowEasyPatch(ctx)
 	var ch *channel.Channel
 	send := sendLogs(c)
 	if os.Getenv(channelEnv) != "off" {

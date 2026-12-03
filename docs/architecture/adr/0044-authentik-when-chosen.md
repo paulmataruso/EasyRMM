@@ -51,7 +51,10 @@ read-only with every capability dropped and `no-new-privileges`:
   are off. Their health checks allow 15 minutes for the first start, which
   migrates Authentik's database: the image's own 2 minutes were too short on
   a busy machine, and the worker was marked unhealthy before it was ready.
-* `authentik-setup` runs once after each start, when the worker is healthy
+* (Amended by [ADR-0061](0061-moving-to-a-new-name.md): `authentik-setup`
+  now keeps running, reads the console's names from files the server writes,
+  and applies the blueprint again when they change; the rest of this item is
+  as it was.) `authentik-setup` runs once after each start, when the worker is healthy
   (`docker/authentik/setup.py`, through `ak shell`). It waits for EasyRMM's
   blueprint, then compares what the blueprint makes of `.env` as it is now
   (the provider's redirect URI and client secret, the enrollment flow's

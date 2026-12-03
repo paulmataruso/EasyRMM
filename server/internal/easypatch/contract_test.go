@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -249,6 +250,21 @@ func (c *contract) enrollVia(base string, header http.Header, token, hostname st
 func (a *agent) post(route string, body, out any) {
 	t := a.c.t
 	t.Helper()
+	status, answer := a.send(route, body)
+	if status < 200 || status > 299 {
+		t.Fatalf("agent POST %s answered %d: %s", route, status, answer)
+	}
+	if out != nil {
+		if err := json.Unmarshal(answer, out); err != nil {
+			t.Fatalf("agent POST %s: %v: %s", route, err, answer)
+		}
+	}
+}
+
+// send is post without the check of the answer.
+func (a *agent) send(route string, body any) (int, []byte) {
+	t := a.c.t
+	t.Helper()
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -277,15 +293,7 @@ func (a *agent) post(route string, body, out any) {
 	header.Set("X-EasyPatch-Nonce", nonce)
 	header.Set("X-EasyPatch-Content-SHA256", contentHash)
 	header.Set("X-EasyPatch-Signature", base64.StdEncoding.EncodeToString(signature))
-	status, answer := call(a.c.ctx, t, a.c.http, a.base, http.MethodPost, route, json.RawMessage(data), header)
-	if status < 200 || status > 299 {
-		t.Fatalf("agent POST %s answered %d: %s", route, status, answer)
-	}
-	if out != nil {
-		if err := json.Unmarshal(answer, out); err != nil {
-			t.Fatalf("agent POST %s: %v: %s", route, err, answer)
-		}
-	}
+	return call(a.c.ctx, t, a.c.http, a.base, http.MethodPost, route, json.RawMessage(data), header)
 }
 
 // deliveredJob is a job a check-in hands the agent.
@@ -2279,6 +2287,63 @@ func TestContract(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Content-Security-Policy") != "default-src 'none'; frame-ancestors 'none'; sandbox" {
 			t.Errorf("download of a missing package: %d %v", resp.StatusCode, resp.Header)
 		}
+	})
+
+	run("an agent that follows a change of address", func(t *testing.T) {
+		// The EasyPatch agent's set-server (ADR-0061, slice 2) checks in at the
+		// new address with its own credential, takes no job from that answer,
+		// and writes the address only if the check-in worked. What the engine
+		// must do: accept the same credential at another name for itself,
+		// deliver a job again at the next check-in when the first answer did
+		// not take it, and refuse a credential it does not know.
+		admin := WithStatement(ctx, Statement{Subject: ServiceSubject, Name: "contract-move@example.test", Role: RoleAdmin, Organizations: []uuid.UUID{org.ID}})
+		token, err := engine.CreateEnrollmentToken(admin, org.ID, &site.ID, "EasyRMM move contract", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := c.enroll(token.Secret, "contract-move-"+suffix)
+		m.capabilities = []string{"restart", "set-server"}
+		m.rebootPending = true
+		m.checkIn()
+
+		u, err := url.Parse(c.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The same engine under another name its certificate covers.
+		other := "https://" + net.JoinHostPort("localhost", u.Port())
+		if SameServer(other, c.url) {
+			t.Fatalf("%s and %s should be two addresses", other, c.url)
+		}
+		probe := *m
+		probe.base = other
+
+		res, err := engine.BulkRestart(admin, []uuid.UUID{m.endpoint}, RestartOptions{Mode: "Countdown", Condition: "OnlyIfPending"}, "")
+		if err != nil || res.Succeeded != 1 || res.Results[0].JobID == nil {
+			t.Fatalf("restart %+v, %v", res, err)
+		}
+		id := *res.Results[0].JobID
+		delivered := func(in checkIn) bool {
+			return slices.ContainsFunc(in.Jobs, func(j deliveredJob) bool { return j.JobID == id })
+		}
+		if in := probe.checkIn(); !delivered(in) {
+			t.Fatalf("the check-in at the other address did not carry the job: %+v", in)
+		}
+		// The probe took nothing: the next check-in, at the first address,
+		// carries the job again.
+		if in := m.checkIn(); !delivered(in) {
+			t.Fatalf("the job was lost by a check-in that took nothing: %+v", in)
+		}
+
+		// A credential the engine does not know is refused at the new address,
+		// and the agent it belongs to is still active.
+		stranger := probe
+		stranger.credential = "c_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		if status, _ := stranger.send("/api/v1/agents/check-in", map[string]any{"agentVersion": "1.10.0", "activeJobIds": []uuid.UUID{}, "currentActivity": "Idle",
+			"agentArchitecture": "x64", "agentPackageFormat": "deb", "capabilities": []string{}}); status != http.StatusUnauthorized && status != http.StatusForbidden {
+			t.Errorf("an unknown credential answered %d", status)
+		}
+		m.checkIn()
 	})
 }
 

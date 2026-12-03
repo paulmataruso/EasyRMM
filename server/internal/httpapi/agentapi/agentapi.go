@@ -691,8 +691,14 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	if origin, err := agentproto.MoveTarget("https://" + r.Host); err == nil {
 		// Which address the agent used, for the console's view of a move
 		// (ADR-0061); never a reason to fail the heartbeat.
-		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin); err != nil {
+		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin, in.Caps); err != nil {
 			a.log.Warn("agent: recording the address failed", "error", err, "device_id", d.ID)
+		}
+	}
+	if m := in.MeshAgent; m != nil && m.Installed {
+		// Where its MeshAgent connects, for step 5 of a move (ADR-0061).
+		if err := a.svc.NoteMeshHost(r.Context(), d.ID, strings.ToLower(m.Host)); err != nil {
+			a.log.Warn("agent: recording MeshAgent's host failed", "error", err, "device_id", d.ID)
 		}
 	}
 	if a.moves != nil && out.Uninstall == nil {

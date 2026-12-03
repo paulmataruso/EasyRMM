@@ -41,11 +41,14 @@ const (
 	MoveFallback  = "fallback"
 	// MoveInstruction is a move the server told the agent to make.
 	MoveInstruction = "instruction"
+	// MoveFollow is the EasyPatch agent following EasyRMM's agent after the
+	// latter changed address (ADR-0061, slice 2).
+	MoveFollow = "follow"
 )
 
 // ValidMoveKind reports whether k is a way an agent changes address.
 func ValidMoveKind(k string) bool {
-	return k == MoveSetServer || k == MoveInstall || k == MoveFallback || k == MoveInstruction
+	return k == MoveSetServer || k == MoveInstall || k == MoveFallback || k == MoveInstruction || k == MoveFollow
 }
 
 // AddressRequest is what an agent sends to PathAddress, at the address it
@@ -66,8 +69,11 @@ type AddressAnswer struct {
 type MoveReport struct {
 	// Kind is MoveSetServer, MoveInstall or MoveFallback.
 	Kind string `json:"kind"`
-	From string `json:"from"`
-	To   string `json:"to"`
+	// Agent is MoveAgentEasyPatch when the report is about the EasyPatch
+	// agent on the device; empty for EasyRMM's own agent.
+	Agent string `json:"agent,omitempty"`
+	From  string `json:"from"`
+	To    string `json:"to"`
 	// Moved is true once the agent switched; Error says why it did not.
 	Moved bool   `json:"moved"`
 	Error string `json:"error,omitempty"`

@@ -135,8 +135,8 @@ func mapErr(err error) error {
 		return apperr.NotFound()
 	case errors.Is(err, tlsaddname.ErrExists):
 		return conflict("exists", "A name pair is added already. Remove it first.")
-	case errors.Is(err, tlsaddname.ErrNotIPInstall):
-		return conflict("not_ip_install", "This installation already has a DNS name; changing it is not supported here.")
+	case errors.Is(err, tlsaddname.ErrConfigured):
+		return conflict("configured", "This server already serves that name. Add a different one.")
 	case errors.Is(err, tlsaddname.ErrNotReachable):
 		return conflict("not_reachable", strings.TrimPrefix(err.Error(), "tlsaddname: ")+". Create the DNS records the page shows and check again.")
 	case errors.Is(err, tlsaddname.ErrUnavailable):

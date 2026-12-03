@@ -124,6 +124,8 @@ export interface AuthUser {
   totp: boolean;
   /** Registered security keys and passkeys. */
   securityKeys: number;
+  /** How many of them were made for an earlier console name (ADR-0061). */
+  keysFromOldName?: number;
   /** Offer a passkey after sign-in: the server supports them, the user has none and has not put the offer off. */
   passkeyPrompt?: boolean;
 }
@@ -153,6 +155,8 @@ export interface AuthOptions {
   mfaRequired: boolean;
   passwordMinLength: number;
   webauthn?: WebAuthnStatus;
+  /** Names that passkeys are registered under besides this one, after a move to a new name (ADR-0061). */
+  legacyPasskeys?: string[];
 }
 
 /** Whether security keys and passkeys can be used (ADR-0032), and at which address. */
@@ -169,6 +173,9 @@ export interface SecurityKey {
   lastUsedAt?: string;
   /** Copied between the person's devices by their platform or password manager. */
   synced: boolean;
+  /** The name's relying party ID it was registered under; after a move, the old name's (ADR-0061). */
+  rpId?: string;
+  lastUsedOrigin?: string;
 }
 
 export interface SecurityKeyAdded {
@@ -3790,6 +3797,17 @@ export interface SsoProvider {
   managed: boolean;
   createdAt: string;
   updatedAt: string;
+  /** The provider's state at each console name (ADR-0061); empty for a deployment with one name. */
+  names: SsoName[];
+}
+
+/** One console name's redirect URI at a provider, and whether a sign-in completed there. */
+export interface SsoName {
+  origin: string;
+  /** Exactly what to register at the provider. */
+  redirectUri: string;
+  confirmed: boolean;
+  confirmedAt?: string;
 }
 
 /** Creates or changes a provider; an empty clientSecret keeps the stored one. */

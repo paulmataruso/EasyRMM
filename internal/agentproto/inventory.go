@@ -94,6 +94,9 @@ type EasyPatchAgent struct {
 	KeyFingerprint string `json:"keyFingerprint"`
 	// Error says why the agent could not report, when it could not.
 	Error string `json:"error,omitempty"`
+	// Capabilities lists what its `status --json` says it can do, such as
+	// EasyPatchCapSetServer (ADR-0061); an agent from before it lists none.
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // SystemInfo is the machine as its firmware describes it.

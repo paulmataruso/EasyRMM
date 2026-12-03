@@ -49,7 +49,7 @@ func (s *Service) importAutocert(ctx context.Context) ([]string, error) {
 					}
 				}
 			}
-			for _, name := range s.set.Names {
+			for _, name := range s.names() {
 				if strings.ContainsAny(name, `/\`) {
 					continue
 				}

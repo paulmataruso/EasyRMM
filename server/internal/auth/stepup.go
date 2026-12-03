@@ -79,7 +79,7 @@ func (s *Service) StepUpStatus(ctx context.Context, sess *Session, user *User) (
 	if user.TOTP {
 		st.Methods = append(st.Methods, StepUpTOTP)
 	}
-	if user.SecurityKeys > 0 && s.wa != nil {
+	if user.SecurityKeys > 0 && s.webAuthn() != nil {
 		st.Methods = append(st.Methods, StepUpWebAuthn)
 	}
 	if sess.SSOProviderID != nil {
@@ -207,7 +207,8 @@ const ceremonyStepUp = "stepup"
 
 // BeginStepUpKey asks the browser for one of the user's keys.
 func (s *Service) BeginStepUpKey(ctx context.Context, sess *Session, meta RequestMeta) (*protocol.CredentialAssertion, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return nil, ErrWebAuthnUnavailable
 	}
 	if err := s.stepUpAllowed(sess, meta); err != nil {
@@ -220,7 +221,8 @@ func (s *Service) BeginStepUpKey(ctx context.Context, sess *Session, meta Reques
 	if len(u.creds) == 0 {
 		return nil, ErrNoSecondFactor
 	}
-	assertion, data, err := s.wa.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationPreferred))
+	rp, sub := forAssertion(u, wa.Config.RPID)
+	assertion, data, err := wa.BeginLogin(sub, webauthn.WithUserVerification(protocol.VerificationPreferred), webauthn.WithLoginRelyingPartyID(rp))
 	if err != nil {
 		return nil, fmt.Errorf("auth: starting key step-up: %w", err)
 	}
@@ -233,7 +235,8 @@ func (s *Service) BeginStepUpKey(ctx context.Context, sess *Session, meta Reques
 // FinishStepUpKey completes a step-up with a security key or passkey. A
 // refused key counts against the session.
 func (s *Service) FinishStepUpKey(ctx context.Context, sess *Session, user *User, body []byte, meta RequestMeta) error {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return ErrWebAuthnUnavailable
 	}
 	if err := s.stepUpAllowed(sess, meta); err != nil {
@@ -241,6 +244,7 @@ func (s *Service) FinishStepUpKey(ctx context.Context, sess *Session, user *User
 	}
 	var cred *webauthn.Credential
 	var u *waUser
+	var origin string
 	verify := func() error {
 		if len(body) > maxCeremonyBody {
 			return ErrKeyRejected
@@ -249,6 +253,7 @@ func (s *Service) FinishStepUpKey(ctx context.Context, sess *Session, user *User
 		if err != nil {
 			return err
 		}
+		origin = parsed.Response.CollectedClientData.Origin
 		data, err := s.takeCeremony(ctx, parsed.Response.CollectedClientData.Challenge, ceremonyStepUp, &sess.ID)
 		if err != nil {
 			return err
@@ -256,7 +261,7 @@ func (s *Service) FinishStepUpKey(ctx context.Context, sess *Session, user *User
 		if u, err = s.readWAUser(ctx, sess.UserID); err != nil {
 			return fmt.Errorf("loading keys: %w", err)
 		}
-		if cred, err = s.wa.ValidateLogin(u, *data, parsed); err != nil {
+		if cred, err = wa.ValidateLogin(u, *data, parsed); err != nil {
 			return err
 		}
 		if cred.Authenticator.CloneWarning {
@@ -269,7 +274,7 @@ func (s *Service) FinishStepUpKey(ctx context.Context, sess *Session, user *User
 		if failure != nil {
 			return s.stepUpFailed(ctx, tx, sess, user.Email, StepUpWebAuthn, "key_rejected", meta, map[string]any{"error": keyReason(failure)})
 		}
-		name, err := s.keyUsed(ctx, tx, u, cred)
+		name, err := s.keyUsed(ctx, tx, u, cred, origin)
 		if err != nil {
 			return err
 		}

@@ -55,11 +55,15 @@ func (s *Service) ConfirmAddress(ctx context.Context, p *SignedRequest, address 
 // addresses are taken as the agent sent them, cleaned and bounded; they
 // decide nothing.
 func (s *Service) Moved(ctx context.Context, d *Device, ip netip.Addr, rep agentproto.MoveReport) error {
-	if !agentproto.ValidMoveKind(rep.Kind) || len(rep.From) > 300 || len(rep.To) > 300 {
+	if !agentproto.ValidMoveKind(rep.Kind) || len(rep.From) > 300 || len(rep.To) > 300 ||
+		(rep.Agent != "" && rep.Agent != agentproto.MoveAgentEasyPatch) {
 		return ErrBadReport
 	}
 	rep.Error = clean(rep.Error, agentproto.MaxMoveError)
 	details := map[string]any{"kind": rep.Kind, "from": clean(rep.From, 300), "to": clean(rep.To, 300), "device": d.Hostname}
+	if rep.Agent != "" {
+		details["agent"] = rep.Agent
+	}
 	ev := audit.Event{
 		Actor:          audit.Actor{Type: audit.ActorAgent, ID: d.ID, Label: d.Hostname, SourceIP: ip},
 		OrganizationID: d.OrganizationID, SiteID: d.SiteID, DeviceID: d.ID, TargetType: "device", TargetID: d.ID.String(),

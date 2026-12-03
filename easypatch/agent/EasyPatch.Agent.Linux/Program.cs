@@ -19,6 +19,7 @@ try
         "run" => await RunAgentAsync(rest),
         "enroll" => await Cli.EnrollAsync(rest),
         "status" => Cli.Status(rest),
+        "set-server" => await Cli.SetServerAsync(rest),
         "scan" => await Cli.ScanAsync(rest),
         "unenroll" => await Cli.UnenrollAsync(rest),
         "version" or "--version" or "-v" => Cli.Version(),

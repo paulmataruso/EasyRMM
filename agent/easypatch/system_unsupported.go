@@ -11,6 +11,8 @@ import (
 
 func platform() System { return unsupported{} }
 
+func binaryPath() string { return "" }
+
 type unsupported struct{}
 
 var errUnsupported = errors.New("EasyRMM installs the EasyPatch agent on Windows and Linux only")

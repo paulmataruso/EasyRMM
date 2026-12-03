@@ -74,6 +74,11 @@ type SecurityKey struct {
 	// Synced keys (backup eligible) are copied between a person's devices by
 	// their password manager or platform.
 	Synced bool `json:"synced"`
+	// RPID is the relying party ID the key was registered under, and
+	// LastUsedOrigin the console name it last worked at (ADR-0061): after a
+	// move, the keys under the old ID are the ones to add again at the new name.
+	RPID           string `json:"rpId,omitempty"`
+	LastUsedOrigin string `json:"lastUsedOrigin,omitempty"`
 }
 
 // KeyAdded is the result of registering a key.
@@ -99,10 +104,22 @@ func (s *Service) configureWebAuthn() {
 		return
 	}
 	origin := u.Scheme + "://" + u.Host
-	wa, err := webauthn.New(&webauthn.Config{
+	wa, err := newWebAuthn(host, []string{origin})
+	if err != nil {
+		s.waStatus.Reason = "Security keys and passkeys could not be set up for " + host + "."
+		return
+	}
+	s.wa = wa
+	s.waStatus = WebAuthnStatus{Available: true, Origin: origin}
+}
+
+// newWebAuthn builds a relying party: its ID is host, and origins are where
+// the browser may use it.
+func newWebAuthn(host string, origins []string) (*webauthn.WebAuthn, error) {
+	return webauthn.New(&webauthn.Config{
 		RPID:                  host,
 		RPDisplayName:         "EasyRMM",
-		RPOrigins:             []string{origin},
+		RPOrigins:             origins,
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			RequireResidentKey: protocol.ResidentKeyNotRequired(),
@@ -114,16 +131,21 @@ func (s *Service) configureWebAuthn() {
 			Registration: webauthn.TimeoutConfig{Enforce: true, Timeout: ceremonyTTL, TimeoutUVD: ceremonyTTL},
 		},
 	})
-	if err != nil {
-		s.waStatus.Reason = "Security keys and passkeys could not be set up for " + host + "."
-		return
-	}
-	s.wa = wa
-	s.waStatus = WebAuthnStatus{Available: true, Origin: origin}
 }
 
-// WebAuthn reports whether security keys and passkeys can be used.
-func (s *Service) WebAuthn() WebAuthnStatus { return s.waStatus }
+// WebAuthn reports whether security keys and passkeys can be used, and at
+// which origin new keys are made.
+func (s *Service) WebAuthn() WebAuthnStatus {
+	wa := s.webAuthn()
+	if wa == nil {
+		return s.waStatus
+	}
+	st := WebAuthnStatus{Available: true, Origin: s.waStatus.Origin}
+	if s.waNames != nil {
+		st.Origin = s.waNames().Primary
+	}
+	return st
+}
 
 // waUser is a user as go-webauthn sees them. The user handle is the user's
 // id: random, and nothing personal.
@@ -135,6 +157,7 @@ type waUser struct {
 	creds   []webauthn.Credential
 	rows    []uuid.UUID // the row of each credential
 	names   []string
+	rps     []string // the relying party ID of each credential
 	hasTOTP bool
 }
 
@@ -161,7 +184,7 @@ func (s *Service) loadWAUser(ctx context.Context, q pgx.Tx, id uuid.UUID) (*waUs
 		return nil, err
 	}
 	u.hasTOTP = totp != nil
-	rows, err := q.Query(ctx, `SELECT id, name, credential FROM user_webauthn_credentials WHERE user_id = $1 ORDER BY created_at`, id)
+	rows, err := q.Query(ctx, `SELECT id, name, credential, coalesce(rp_id, '') FROM user_webauthn_credentials WHERE user_id = $1 ORDER BY created_at`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +193,8 @@ func (s *Service) loadWAUser(ctx context.Context, q pgx.Tx, id uuid.UUID) (*waUs
 		var row uuid.UUID
 		var name string
 		var raw []byte
-		if err := rows.Scan(&row, &name, &raw); err != nil {
+		var rp string
+		if err := rows.Scan(&row, &name, &raw, &rp); err != nil {
 			return nil, err
 		}
 		var c webauthn.Credential
@@ -180,6 +204,7 @@ func (s *Service) loadWAUser(ctx context.Context, q pgx.Tx, id uuid.UUID) (*waUs
 		u.creds = append(u.creds, c)
 		u.rows = append(u.rows, row)
 		u.names = append(u.names, name)
+		u.rps = append(u.rps, s.keyRP(rp))
 	}
 	return u, rows.Err()
 }
@@ -273,7 +298,8 @@ func canRegisterKey(sess *Session) bool {
 // key that outlives it; while setting up a second factor at sign-in the
 // password was just entered.
 func (s *Service) BeginKeyRegistration(ctx context.Context, sess *Session, password string, meta RequestMeta) (*protocol.CredentialCreation, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return nil, ErrWebAuthnUnavailable
 	}
 	if !canRegisterKey(sess) {
@@ -295,7 +321,7 @@ func (s *Service) BeginKeyRegistration(ctx context.Context, sess *Session, passw
 	for _, c := range u.creds {
 		exclude = append(exclude, c.Descriptor())
 	}
-	creation, data, err := s.wa.BeginRegistration(u, webauthn.WithExclusions(exclude))
+	creation, data, err := wa.BeginRegistration(u, webauthn.WithExclusions(exclude))
 	if err != nil {
 		return nil, fmt.Errorf("auth: starting key registration: %w", err)
 	}
@@ -329,7 +355,8 @@ func (s *Service) AnswerPasskeyPrompt(ctx context.Context, sess *Session, never 
 // A user's first second factor brings recovery codes, and finishes sign-in
 // when it was set up at sign-in.
 func (s *Service) FinishKeyRegistration(ctx context.Context, sess *Session, user *User, name string, body []byte, meta RequestMeta) (*KeyAdded, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return nil, ErrWebAuthnUnavailable
 	}
 	if !canRegisterKey(sess) {
@@ -354,7 +381,7 @@ func (s *Service) FinishKeyRegistration(ctx context.Context, sess *Session, user
 	if err != nil {
 		return nil, err
 	}
-	cred, err := s.wa.CreateCredential(u, *data, parsed)
+	cred, err := wa.CreateCredential(u, *data, parsed)
 	if err != nil {
 		return nil, s.keyFailure(ctx, sess.UserID, user.Email, "auth.webauthn_add", meta, err)
 	}
@@ -377,8 +404,8 @@ func (s *Service) FinishKeyRegistration(ctx context.Context, sess *Session, user
 		if keys >= MaxSecurityKeys {
 			return ErrTooManyKeys
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO user_webauthn_credentials (user_id, credential_id, name, credential, created_at)
-			VALUES ($1, $2, $3, $4, $5) RETURNING id`, sess.UserID, cred.ID, name, raw, out.Key.CreatedAt).Scan(&out.Key.ID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO user_webauthn_credentials (user_id, credential_id, name, credential, created_at, rp_id)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, sess.UserID, cred.ID, name, raw, out.Key.CreatedAt, data.GetRelyingPartyID(wa.Config.RPID)).Scan(&out.Key.ID); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
 				if pg.ConstraintName == "user_webauthn_credentials_user_id_name_key" {
@@ -443,7 +470,8 @@ func keyReason(err error) string {
 // BeginKeyMFA asks the browser for one of the user's keys, as the second
 // factor after their password.
 func (s *Service) BeginKeyMFA(ctx context.Context, sess *Session) (*protocol.CredentialAssertion, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return nil, ErrWebAuthnUnavailable
 	}
 	if sess.State != StateMFARequired {
@@ -457,7 +485,8 @@ func (s *Service) BeginKeyMFA(ctx context.Context, sess *Session) (*protocol.Cre
 		return nil, ErrWrongState
 	}
 	// The password was the first factor: presence is enough here.
-	assertion, data, err := s.wa.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationDiscouraged))
+	rp, sub := forAssertion(u, wa.Config.RPID)
+	assertion, data, err := wa.BeginLogin(sub, webauthn.WithUserVerification(protocol.VerificationDiscouraged), webauthn.WithLoginRelyingPartyID(rp))
 	if err != nil {
 		return nil, fmt.Errorf("auth: starting key sign-in: %w", err)
 	}
@@ -470,7 +499,8 @@ func (s *Service) BeginKeyMFA(ctx context.Context, sess *Session) (*protocol.Cre
 // FinishKeyMFA completes sign-in with a security key. A refused key counts
 // as a wrong code. It returns a new session token.
 func (s *Service) FinishKeyMFA(ctx context.Context, sess *Session, user *User, body []byte, meta RequestMeta) (string, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return "", ErrWebAuthnUnavailable
 	}
 	if sess.State != StateMFARequired {
@@ -481,6 +511,7 @@ func (s *Service) FinishKeyMFA(ctx context.Context, sess *Session, user *User, b
 	}
 	var cred *webauthn.Credential
 	var u *waUser
+	var origin string
 	verify := func() error {
 		if len(body) > maxCeremonyBody {
 			return ErrKeyRejected
@@ -489,6 +520,7 @@ func (s *Service) FinishKeyMFA(ctx context.Context, sess *Session, user *User, b
 		if err != nil {
 			return err
 		}
+		origin = parsed.Response.CollectedClientData.Origin
 		data, err := s.takeCeremony(ctx, parsed.Response.CollectedClientData.Challenge, ceremonyMFA, &sess.ID)
 		if err != nil {
 			return err
@@ -496,7 +528,7 @@ func (s *Service) FinishKeyMFA(ctx context.Context, sess *Session, user *User, b
 		if u, err = s.readWAUser(ctx, sess.UserID); err != nil {
 			return fmt.Errorf("loading keys: %w", err)
 		}
-		if cred, err = s.wa.ValidateLogin(u, *data, parsed); err != nil {
+		if cred, err = wa.ValidateLogin(u, *data, parsed); err != nil {
 			return err
 		}
 		if cred.Authenticator.CloneWarning {
@@ -517,7 +549,7 @@ func (s *Service) FinishKeyMFA(ctx context.Context, sess *Session, user *User, b
 			return s.audit.Write(ctx, tx, audit.Event{Actor: userActor(sess.UserID, user.Email, meta), Action: "auth.mfa_verify", Outcome: audit.Failure,
 				TargetType: "session", TargetID: sess.ID.String(), Details: map[string]any{"method": "webauthn", "failures": failures, "reason": keyReason(failure)}})
 		}
-		name, err := s.keyUsed(ctx, tx, u, cred)
+		name, err := s.keyUsed(ctx, tx, u, cred, origin)
 		if err != nil {
 			return err
 		}
@@ -544,7 +576,7 @@ var errCloned = errors.New("the key's signature counter did not increase; it may
 
 // keyUsed records a key's new counter, flags and last use, and returns its
 // name.
-func (s *Service) keyUsed(ctx context.Context, tx pgx.Tx, u *waUser, cred *webauthn.Credential) (string, error) {
+func (s *Service) keyUsed(ctx context.Context, tx pgx.Tx, u *waUser, cred *webauthn.Credential, origin string) (string, error) {
 	row, name, ok := u.row(cred.ID)
 	if !ok {
 		return "", ErrKeyRejected
@@ -553,21 +585,40 @@ func (s *Service) keyUsed(ctx context.Context, tx pgx.Tx, u *waUser, cred *webau
 	if err != nil {
 		return "", err
 	}
-	_, err = tx.Exec(ctx, `UPDATE user_webauthn_credentials SET credential = $2, last_used_at = $3 WHERE id = $1`, row, raw, s.now())
+	_, err = tx.Exec(ctx, `UPDATE user_webauthn_credentials SET credential = $2, last_used_at = $3, last_used_origin = nullif($4, '') WHERE id = $1`, row, raw, s.now(), origin)
 	return name, err
 }
 
 // BeginPasskeyLogin asks the browser for any passkey it holds for EasyRMM.
 // The person must be verified (PIN or biometric): with the passkey, that
 // is two factors, so no password is asked for.
-func (s *Service) BeginPasskeyLogin(ctx context.Context, meta RequestMeta) (*protocol.CredentialAssertion, error) {
-	if s.wa == nil {
+//
+// rpID is the relying party ID to ask for: "" is the primary name's. After a
+// move, a person whose passkeys are under the old name asks for them with that
+// name's ID ("Use a passkey from rmm.example.net"), which must be one that keys
+// are registered under.
+func (s *Service) BeginPasskeyLogin(ctx context.Context, meta RequestMeta, rpID string) (*protocol.CredentialAssertion, error) {
+	wa := s.webAuthn()
+	if wa == nil {
 		return nil, ErrWebAuthnUnavailable
 	}
 	if meta.IP.IsValid() && !s.ipLimit.Allow("passkey:"+LimitKey(meta.IP)) {
 		return nil, ErrRateLimited
 	}
-	assertion, data, err := s.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
+	rp := wa.Config.RPID
+	if rpID != "" && rpID != rp {
+		var known bool
+		if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_webauthn_credentials WHERE coalesce(rp_id, $2) = $1)`, rpID, s.keyRP("")).Scan(&known)
+		}); err != nil {
+			return nil, err
+		}
+		if !known {
+			return nil, ErrKeyRejected
+		}
+		rp = rpID
+	}
+	assertion, data, err := wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired), webauthn.WithLoginRelyingPartyID(rp))
 	if err != nil {
 		return nil, fmt.Errorf("auth: starting passkey sign-in: %w", err)
 	}
@@ -581,7 +632,8 @@ func (s *Service) BeginPasskeyLogin(ctx context.Context, meta RequestMeta) (*pro
 // session. Failures are audited and rate-limited; they do not lock the
 // account, since no password was tried.
 func (s *Service) FinishPasskeyLogin(ctx context.Context, body []byte, meta RequestMeta) (string, *Session, error) {
-	if s.wa == nil {
+	wa := s.webAuthn()
+	if wa == nil {
 		return "", nil, ErrWebAuthnUnavailable
 	}
 	if meta.IP.IsValid() && !s.ipLimit.Allow("passkey:"+LimitKey(meta.IP)) {
@@ -589,6 +641,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, body []byte, meta Requ
 	}
 	var u *waUser
 	var cred *webauthn.Credential
+	var origin string
 	verify := func() error {
 		if len(body) > maxCeremonyBody {
 			return ErrKeyRejected
@@ -597,6 +650,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, body []byte, meta Requ
 		if err != nil {
 			return err
 		}
+		origin = parsed.Response.CollectedClientData.Origin
 		data, err := s.takeCeremony(ctx, parsed.Response.CollectedClientData.Challenge, ceremonyPasskey, nil)
 		if err != nil {
 			return err
@@ -613,7 +667,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, body []byte, meta Requ
 			u = found
 			return found, nil
 		}
-		if _, cred, err = s.wa.ValidatePasskeyLogin(find, *data, parsed); err != nil {
+		if _, cred, err = wa.ValidatePasskeyLogin(find, *data, parsed); err != nil {
 			return err
 		}
 		if cred.Authenticator.CloneWarning {
@@ -637,7 +691,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, body []byte, meta Requ
 	var token string
 	var sess *Session
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		name, err := s.keyUsed(ctx, tx, u, cred)
+		name, err := s.keyUsed(ctx, tx, u, cred, origin)
 		if err != nil {
 			return err
 		}
@@ -668,7 +722,8 @@ func (s *Service) passkeyActor(id uuid.UUID, email string, meta RequestMeta) aud
 func (s *Service) SecurityKeys(ctx context.Context, userID uuid.UUID) ([]SecurityKey, error) {
 	out := []SecurityKey{}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, coalesce((credential->'flags'->>'backupEligible')::boolean, false)
+		rows, err := tx.Query(ctx, `SELECT id, name, created_at, last_used_at, coalesce((credential->'flags'->>'backupEligible')::boolean, false),
+				coalesce(rp_id, ''), coalesce(last_used_origin, '')
 			FROM user_webauthn_credentials WHERE user_id = $1 ORDER BY created_at, id`, userID)
 		if err != nil {
 			return err
@@ -676,9 +731,10 @@ func (s *Service) SecurityKeys(ctx context.Context, userID uuid.UUID) ([]Securit
 		defer rows.Close()
 		for rows.Next() {
 			var k SecurityKey
-			if err := rows.Scan(&k.ID, &k.Name, &k.CreatedAt, &k.LastUsedAt, &k.Synced); err != nil {
+			if err := rows.Scan(&k.ID, &k.Name, &k.CreatedAt, &k.LastUsedAt, &k.Synced, &k.RPID, &k.LastUsedOrigin); err != nil {
 				return err
 			}
+			k.RPID = s.keyRP(k.RPID)
 			out = append(out, k)
 		}
 		return rows.Err()

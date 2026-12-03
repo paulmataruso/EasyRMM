@@ -315,7 +315,9 @@ func (s *Service) movingFrom(ctx context.Context, tx pgx.Tx, d *Device, site uui
 func (s *Service) meshInfo(ctx context.Context, d *Device, f facts, available bool) agentproto.MeshAgentInfo {
 	info := agentproto.MeshAgentInfo{Available: available, SettingsSHA256: s.pendingSettings(ctx, d, f, available)}
 	if available {
-		info.Server = s.meshServer
+		if m := s.meshServer.Load(); m != nil {
+			info.Server = *m
+		}
 	}
 	return info
 }

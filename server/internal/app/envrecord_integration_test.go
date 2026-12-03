@@ -30,7 +30,7 @@ func TestAServerRecordsTheNamesItsEnvGivesIt(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { runEnvRecord(ctx, cfg, inst.DB, log); close(done) }()
+	go func() { runEnvRecord(ctx, cfg, inst.DB, log, "", nil); close(done) }()
 	id := ""
 	deadline := time.Now().Add(10 * time.Second)
 	for id == "" && time.Now().Before(deadline) {
@@ -87,7 +87,7 @@ func TestEnvRecorderToleratesADataDirectoryItCannotUse(t *testing.T) {
 	}
 	// runEnvRecord returns at once, as the server goes on without the record.
 	done := make(chan struct{})
-	go func() { runEnvRecord(context.Background(), cfg, inst.DB, log); close(done) }()
+	go func() { runEnvRecord(context.Background(), cfg, inst.DB, log, "", nil); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):

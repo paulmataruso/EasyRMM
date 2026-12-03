@@ -1,15 +1,16 @@
 # Authentik for EasyRMM (ADR-0044). The authentik services of
 # deploy/docker-compose.yml mount this blueprint. Authentik's worker applies
 # it at the first start and again whenever this file changes, but not when
-# only a value it reads from .env (!Env) does. At every start, authentik-setup
-# (docker/authentik/setup.py) compares what this makes of .env with what
-# Authentik holds, and applies it again if they differ. It stops if this
-# reads from outside the file anything it does not compare, so a new !Env
-# must be compared there too.
+# only a value it reads from .env (!Env) or from its instance's context does.
+# authentik-setup (docker/authentik/setup.py) stays running: it compares what
+# this makes of .env and of the console's names with what Authentik holds, and
+# applies it again if they differ. It stops if this reads from outside the
+# file anything it does not compare, so a new !Env must be compared there too.
 #
 # It makes:
 #   * the OpenID provider and application EasyRMM signs in with, with the
-#     client secret setup.sh generated and EasyRMM's one redirect URI;
+#     client secret setup.sh generated and a redirect URI for each name of
+#     the console (the primary's, and the old one's during a move);
 #   * a second factor (an authenticator app or a security key) required at
 #     every sign-in, and set up at the first one if missing;
 #   * sign-in without self-registration;
@@ -30,8 +31,11 @@ metadata:
     blueprints.goauthentik.io/description: |
       EasyRMM's OpenID provider and application, a required second factor, no self-registration,
       and the enrollment flow of EasyRMM's invitations. Managed by EasyRMM's deployment.
-context:
-  public_url: !Env EASYRMM_PUBLIC_URL
+# No context here: authentik-setup writes the console's names into this
+# blueprint instance's context, from the files the server keeps
+# (ADR-0061): public_url, the primary name, and old_url from the first step of
+# a move to a new name until the last. Until it has, the entries that read
+# them are skipped.
 entries:
   # What this builds on must be there first.
   - model: authentik_blueprints.metaapplyblueprint
@@ -204,14 +208,27 @@ entries:
         - !Find [authentik_stages_authenticator_webauthn.authenticatorwebauthnstage, [name, default-authenticator-webauthn-setup]]
   # Then on to EasyRMM's sign-in through this provider (its id is
   # sso.DeploymentProviderID), which completes without asking again.
+  # A static redirect needs a target to exist at all, so it is made with a
+  # placeholder, once (state: created leaves an existing one as it is), and
+  # the next entry gives it the console's name, once authentik-setup has
+  # written one.
   - model: authentik_stages_redirect.redirectstage
     id: enrollment-redirect
+    state: created
     identifiers:
       name: easyrmm-enrollment-redirect
     attrs:
       mode: static
-      target_static: !Format ["%s/api/v1/auth/sso/b2927669-72ce-48a1-a83d-8215013be7ab/start", !Context public_url]
+      target_static: /
       keep_context: false
+  - model: authentik_stages_redirect.redirectstage
+    identifiers:
+      name: easyrmm-enrollment-redirect
+    conditions: [!Context public_url]
+    attrs:
+      mode: static
+      keep_context: false
+      target_static: !Format ["%s/api/v1/auth/sso/b2927669-72ce-48a1-a83d-8215013be7ab/start", !Context public_url]
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf enrollment
@@ -249,36 +266,72 @@ entries:
   # --- EasyRMM -------------------------------------------------------------------
   # Its issuer is https://<sign-in name>/application/o/easyrmm/. EasyRMM
   # reads no groups: roles are granted in EasyRMM only (ADR-0044).
+  # A provider needs a redirect URI to exist at all, so it is made once with a
+  # placeholder (a name that never resolves; state: created leaves an existing
+  # provider as it is), and the next entry, which has everything else, is
+  # applied every time. The URIs themselves come last, from the console's
+  # names.
   - model: authentik_providers_oauth2.oauth2provider
     id: provider
+    state: created
     identifiers:
       name: EasyRMM
     attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-      client_type: confidential
-      client_id: easyrmm
-      client_secret: !Env EASYRMM_AUTHENTIK_CLIENT_SECRET
-      # The code flow only (2026.8 allows no grant type unless listed).
-      grant_types: [authorization_code]
+      <<: &provider_attrs
+        authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+        invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+        client_type: confidential
+        client_id: easyrmm
+        client_secret: !Env EASYRMM_AUTHENTIK_CLIENT_SECRET
+        # The code flow only (2026.8 allows no grant type unless listed).
+        grant_types: [authorization_code]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        sub_mode: hashed_user_id
+        issuer_mode: per_provider
+        include_claims_in_id_token: true
+        access_code_validity: minutes=1
       redirect_uris:
         - matching_mode: strict
-          url: !Format ["%s/api/v1/auth/sso/callback", !Context public_url]
+          url: https://easyrmm.invalid/api/v1/auth/sso/callback
           redirect_uri_type: authorization
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
-        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
-        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
-      sub_mode: hashed_user_id
-      issuer_mode: per_provider
-      include_claims_in_id_token: true
-      access_code_validity: minutes=1
+  - model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: EasyRMM
+    attrs:
+      <<: *provider_attrs
+  # One redirect URI per console name (ADR-0061): the primary's, and the
+  # old one's while a move is in progress. The whole list is chosen here,
+  # since !If as a list item would leave a null item.
+  - model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: EasyRMM
+    conditions: [!Context public_url]
+    attrs:
+      redirect_uris: !If
+        - !Context old_url
+        - - matching_mode: strict
+            url: !Format ["%s/api/v1/auth/sso/callback", !Context old_url]
+            redirect_uri_type: authorization
+          - matching_mode: strict
+            url: !Format ["%s/api/v1/auth/sso/callback", !Context public_url]
+            redirect_uri_type: authorization
+        - - matching_mode: strict
+            url: !Format ["%s/api/v1/auth/sso/callback", !Context public_url]
+            redirect_uri_type: authorization
   - model: authentik_core.application
     identifiers:
       slug: easyrmm
     attrs:
       name: EasyRMM
       provider: !KeyOf provider
-      meta_launch_url: !Context public_url
       policy_engine_mode: any
+  - model: authentik_core.application
+    identifiers:
+      slug: easyrmm
+    conditions: [!Context public_url]
+    attrs:
+      meta_launch_url: !Context public_url

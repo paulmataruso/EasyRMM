@@ -10,6 +10,47 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Move EasyRMM to a new name, from the console, all the way**
+  ([guide](docs/operations/moving-to-a-new-name.md),
+  [ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md); migrations
+  00160 to 00166). The EasyPatch agent has `set-server` (Linux, Windows and
+  macOS) and moves with the EasyRMM agent, checking in at the new address
+  first; a refused or unreachable address leaves it as it was.
+  - **Step 1 waits for computers that cannot follow.** The page lists them
+    with **Update these agents** and **Start anyway**; names added from the
+    console are served and get a Let's Encrypt certificate, on an IP install
+    and on a DNS install. Agents with a CA file reach a name through the
+    system's roots too, so an agent enrolled on an address follows a move to
+    a name. The page shows the `.env` lines to write and offers **Move to the
+    names in .env**; `setup.sh --upgrade` warns when `.env` differs from the
+    running server; release manifests can name a required upgrade stop.
+  - **Step 2** takes remote access (MeshCentral, its agents and session
+    links) to the new name within seconds on every server; the page lists
+    computers that could not move, with the agent's reason, and says before
+    the step that MeshCentral signs its Windows agents again with a new
+    certificate.
+  - **Step 3, single sign-on** has one redirect URI per name; a sign-in
+    starts only at a name the provider has accepted, and each name's exact
+    URI is shown. Authentik follows the console's names by itself, accepting
+    both redirect URIs while a move is open.
+  - **Step 4** sends browsers from the old console name to the new one with
+    a redirect, waiting for unconfirmed providers and for people whose only
+    second factor is an old key (**Redirect anyway**).
+  - **Passkeys keep working at the new name.** Old keys work through the
+    related origins rule, new keys are made under the new name, the sign-in
+    page offers **Use a passkey from** an earlier name, and the account page
+    and a reminder show keys that belong to an old name.
+  - **Step 5** retires the old name once the updater's rollback window has
+    passed and every computer seen in 30 days, remote access agents and
+    computers waiting for approval are off it (**Remove anyway**). The old
+    names then answer 421 `name_retired` with the command to move a computer
+    by hand.
+  - **Alerts and checks.** Platform notices open when two servers share a
+    server ID (a copied data directory), when no server has a record of its
+    names after an upgrade, and while the record cannot be written. The
+    restore drill has a `--new-name` run
+    ([drills](docs/development/drills.md)).
+
 - **Quick Assist: a second remote engine, Direct**
   ([guide](docs/operations/quick-assist-engines.md),
   [ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md);
@@ -350,6 +391,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A certificate for a name without DNS credentials could not be ordered or
+  renewed** (rc.10 and later): the DNS solver made DNS-01 the only
+  challenge. A name whose zone has no credentials is ordered over HTTP-01 or
+  TLS-ALPN-01 again.
+- The self-check of an added name asks the public URL's port, the port the
+  added names are served on, not 443.
 - The address policy's view of the computer (interfaces, routes, names) is
   refreshed every minute; it was read once at start.
 - Found on a real domain controller: a Group Policy object's sites are read correctly, the registry editor's key list answers for a key that does not exist, the Print Server role is detected from the installed role service (not from a running spooler), and a DHCP server's authorization is read from Active Directory.

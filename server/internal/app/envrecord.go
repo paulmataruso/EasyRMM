@@ -34,9 +34,12 @@ func envRecorder(cfg *config.Config, db *database.DB, log *slog.Logger) *servere
 // so that two spellings of one name are one pair.
 func recordedOrigin(u *url.URL) string { return strings.ToLower(originString(u)) }
 
-// runEnvRecord records the pair now and keeps it seen until ctx ends.
-func runEnvRecord(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.Logger) {
+// runEnvRecord records the pair now, keeps it seen and watches for a shared
+// server ID until ctx ends. instanceID is this process's row in
+// server_instances; notices receives what an operator must see.
+func runEnvRecord(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.Logger, instanceID string, notices serverenv.Notices) {
 	if r := envRecorder(cfg, db, log); r != nil {
+		r.InstanceID, r.Notices = instanceID, notices
 		r.Run(ctx)
 	}
 }

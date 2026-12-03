@@ -68,6 +68,8 @@ type Sessions struct {
 	cookieName string
 	secure     bool
 	origins    map[string]bool
+
+	extraOrigins func() []string
 }
 
 // NewSessions builds the session middleware. masterKey is the primary secret
@@ -228,7 +230,21 @@ func (s *Sessions) sameOrigin(r *http.Request) bool {
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
 		return site == "same-origin"
 	}
-	return s.origins[r.Header.Get("Origin")]
+	origin := r.Header.Get("Origin")
+	if s.origins[origin] {
+		return true
+	}
+	if s.extraOrigins != nil {
+		return slices.Contains(s.extraOrigins(), origin)
+	}
+	return false
+}
+
+// WithExtraOrigins adds console origins that change while the server runs
+// (a name the console added), read at each request.
+func (s *Sessions) WithExtraOrigins(f func() []string) *Sessions {
+	s.extraOrigins = f
+	return s
 }
 
 // RequireState rejects requests whose session is not in one of the states.

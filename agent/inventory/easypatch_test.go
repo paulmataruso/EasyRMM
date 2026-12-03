@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -58,11 +59,19 @@ func TestEasyPatch(t *testing.T) {
 	}
 	want := agentproto.EasyPatchAgent{Version: "1.9.0", Status: "Active", ServerURL: "https://patch.example.com",
 		EndpointID: "01a1e4c7-8cfe-7182-94a4-e9f2c019670e", KeyFingerprint: "1FBB-E2EA-533D-A960"}
-	if got := c.easyPatch(context.Background()); got == nil || *got != want {
+	if got := c.easyPatch(context.Background()); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	if strings.Join(ran, " ") != bin+" status --json" {
 		t.Errorf("ran %q", ran)
+	}
+
+	// A newer agent lists what it can do (ADR-0061).
+	c.Run = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(strings.Replace(status, `"jobs"`, `"capabilities": ["set-server", ""], "jobs"`, 1)), nil
+	}
+	if got := c.easyPatch(context.Background()); got == nil || !reflect.DeepEqual(got.Capabilities, []string{"set-server"}) {
+		t.Errorf("capabilities %+v", got)
 	}
 
 	// An agent that is not enrolled exits with an error and still says so.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -96,7 +97,7 @@ type Service struct {
 	dlog DefenderLog
 	// meshServer is MeshCentral's agent address, wss://name:port/agent.ashx,
 	// named in heartbeat answers (SetMeshServer, ADR-0061); "" names none.
-	meshServer string
+	meshServer atomic.Pointer[string]
 }
 
 // RoleStore keeps the roles an agent reported (modules.Service). It runs in
