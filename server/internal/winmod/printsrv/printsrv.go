@@ -228,6 +228,11 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "shared", Type: winmod.Bool},
 		winmod.Param{Name: "shareName", Type: winmod.Text, Max: 80, Pattern: sharePattern},
 		winmod.Param{Name: "published", Type: winmod.Bool})
+	defaults := entry(tier2, "printer_defaults_set", "Set a printer's default duplex, paper size and colour", 60, winmod.Typed[Count](), device(), printer(),
+		winmod.Param{Name: "duplexingMode", Type: winmod.Enum, Values: []string{"OneSided", "TwoSidedLongEdge", "TwoSidedShortEdge"}},
+		winmod.Param{Name: "paperSize", Type: winmod.Enum, Values: []string{"Letter", "Legal", "Executive", "A3", "A4", "A5"}},
+		winmod.Param{Name: "color", Type: winmod.Bool})
+	rename := entry(tier2, "printer_rename", "Rename a printer", 30, winmod.Typed[Count](), device(), printer(), nameParam("newName", true))
 	port := entry(tier2, "port_add", "Add a TCP/IP printer port", 30, winmod.Typed[Count](), device(), nameParam("name", true),
 		winmod.Param{Name: "address", Type: winmod.Text, Required: true, Max: 45},
 		winmod.Param{Name: "port", Type: winmod.Int, Required: true, Min: 1, Max: 65535})
@@ -246,7 +251,7 @@ func Actions() []winmod.Action {
 		entry(tier1, "job_restart", "Restart print jobs", 60, winmod.Typed[Count](), printer(), ids()),
 		entry(tier1, "printer_pause", "Pause a printer", 30, winmod.Typed[Count](), printer()),
 		entry(tier1, "printer_resume", "Resume a printer", 30, winmod.Typed[Count](), printer()),
-		set,
+		set, defaults, rename,
 		entry(tier2, "printer_add", "Add a printer (an installed driver, an existing port)", 60, winmod.Typed[Count](),
 			device(), nameParam("name", true), nameParam("driverName", true), nameParam("portName", true)),
 		port,

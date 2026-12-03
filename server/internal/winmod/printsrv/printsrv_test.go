@@ -27,7 +27,7 @@ func TestCatalogLint(t *testing.T) {
 		t.Errorf("%d actions for %d scripts", got, want)
 	}
 	tier3 := []string{"spooler_restart", "queue_clear", "printer_remove", "driver_add", "driver_remove"}
-	tier2 := []string{"printer_set", "printer_add", "port_add", "port_remove", "point_and_print_restrict"}
+	tier2 := []string{"printer_set", "printer_defaults_set", "printer_rename", "printer_add", "port_add", "port_remove", "point_and_print_restrict"}
 	tier1 := []string{"job_cancel", "job_pause", "job_resume", "job_restart", "printer_pause", "printer_resume"}
 	for _, a := range c.Actions() {
 		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {
@@ -104,15 +104,17 @@ func validate(t *testing.T, c *winmod.Catalog, action, params string) error {
 func TestParams(t *testing.T) {
 	c := catalog(t)
 	ok := map[string]string{
-		"job_cancel":   `{"printer":"HP LaserJet (Floor 2)","ids":"1,2,30"}`,
-		"port_add":     `{"device":"SRV","name":"IP_192.0.2.9","address":"192.0.2.9","port":9100}`,
-		"printer_add":  `{"device":"SRV","name":"Front desk","driverName":"Microsoft PS Class Driver","portName":"IP_192.0.2.9"}`,
-		"printer_set":  `{"device":"SRV","printer":"Front desk","shared":true,"shareName":"front"}`,
-		"queue_clear":  `{"device":"SRV","printer":"Front desk"}`,
-		"driver_add":   `{"device":"SRV","name":"Microsoft PS Class Driver"}`,
-		"port_remove":  `{"device":"SRV","name":"IP_192.0.2.9"}`,
-		"job_list":     `{"printer":"Front desk"}`,
-		"printer_list": ``,
+		"job_cancel":           `{"printer":"HP LaserJet (Floor 2)","ids":"1,2,30"}`,
+		"port_add":             `{"device":"SRV","name":"IP_192.0.2.9","address":"192.0.2.9","port":9100}`,
+		"printer_add":          `{"device":"SRV","name":"Front desk","driverName":"Microsoft PS Class Driver","portName":"IP_192.0.2.9"}`,
+		"printer_set":          `{"device":"SRV","printer":"Front desk","shared":true,"shareName":"front"}`,
+		"printer_defaults_set": `{"device":"SRV","printer":"Front desk","duplexingMode":"TwoSidedLongEdge","paperSize":"A4","color":false}`,
+		"printer_rename":       `{"device":"SRV","printer":"Front desk","newName":"Front desk 2"}`,
+		"queue_clear":          `{"device":"SRV","printer":"Front desk"}`,
+		"driver_add":           `{"device":"SRV","name":"Microsoft PS Class Driver"}`,
+		"port_remove":          `{"device":"SRV","name":"IP_192.0.2.9"}`,
+		"job_list":             `{"printer":"Front desk"}`,
+		"printer_list":         ``,
 	}
 	for a, p := range ok {
 		if err := validate(t, c, a, p); err != nil {
@@ -122,8 +124,10 @@ func TestParams(t *testing.T) {
 	bad := map[string][]string{
 		"job_cancel": {`{"printer":"x","ids":"1;2"}`, `{"printer":"x","ids":""}`, `{"printer":"x","ids":"` + strings.Repeat("1,", 51) + `1"}`,
 			`{"printer":"a\\b","ids":"1"}`, `{"printer":"a\"b","ids":"1"}`, `{"printer":"$(x)","ids":"1"}`, `{"printer":"a;b","ids":"1"}`},
-		"port_add":    {`{"device":"SRV","name":"p","address":"printer.example.com","port":9100}`, `{"device":"SRV","name":"p","address":"192.0.2.999","port":9100}`, `{"device":"SRV","name":"p","address":"192.0.2.9","port":0}`, `{"device":"SRV","name":"p","address":"192.0.2.9 ","port":9100}`},
-		"printer_set": {`{"device":"SRV","printer":"x","shareName":"a/b"}`, `{"device":"SRV","printer":"x","shareName":"a;b"}`},
+		"port_add":             {`{"device":"SRV","name":"p","address":"printer.example.com","port":9100}`, `{"device":"SRV","name":"p","address":"192.0.2.999","port":9100}`, `{"device":"SRV","name":"p","address":"192.0.2.9","port":0}`, `{"device":"SRV","name":"p","address":"192.0.2.9 ","port":9100}`},
+		"printer_defaults_set": {`{"device":"SRV","printer":"x","duplexingMode":"Sideways"}`, `{"device":"SRV","printer":"x","paperSize":"Tabloid; calc"}`},
+		"printer_rename":       {`{"device":"SRV","printer":"x","newName":"a\\b"}`, `{"device":"SRV","printer":"x","newName":"$(x)"}`, `{"device":"SRV","printer":"x"}`},
+		"printer_set":          {`{"device":"SRV","printer":"x","shareName":"a/b"}`, `{"device":"SRV","printer":"x","shareName":"a;b"}`},
 	}
 	for a, ps := range bad {
 		for _, p := range ps {
