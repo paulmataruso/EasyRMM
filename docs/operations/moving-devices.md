@@ -69,7 +69,7 @@ so the old organization keeps its history and the new one does not see it.
 | Table | On a move |
 |---|---|
 | `devices` | moves (organization, site, group) |
-| `agent_nonces`, `agent_updates`, `device_disk_health`, `device_disk_health_samples`, `device_hardening`, `device_hardening_checks`, `device_inventory`, `device_metric_samples`, `device_metrics`, `device_removals`, `device_software`, `enrollment_requests`, `retired_agent_nonces` | keyed by the device alone: the machine's own data, follows it |
+| `agent_nonces`, `agent_updates`, `device_disk_health`, `device_disk_health_samples`, `device_hardware_item_samples`, `device_hardware_items`, `device_hardware_read_requests`, `device_hardening`, `device_hardening_checks`, `device_inventory`, `device_metric_samples`, `device_metrics`, `device_removals`, `device_software`, `enrollment_requests`, `retired_agent_nonces` | keyed by the device alone: the machine's own data, follows it |
 | `remote_grants`, `alerts`, `agent_log_records`, `agent_log_days`, `agent_log_follow`, `agent_repairs` | removed with a move to another organization |
 | `agent_conditions` | keyed by the device alone: how long a target has been down, follows it |
 | `agent_log_verbose` | a device's row is removed with a move to another site; a group's belongs to the group |

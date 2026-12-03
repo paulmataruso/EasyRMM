@@ -336,7 +336,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 	want := map[string]disposition{
 		"devices": moves,
 		// follows
-		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows,
+		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows, "device_hardware_item_samples": follows, "device_hardware_read_requests": follows,
 		"device_hardening": follows, "posture_patching": follows, "posture_log_collection": follows, "posture_history": follows, "device_volume_reports": follows, "device_hardening_checks": follows, "hardening_guards": follows, "device_inventory": follows, "device_metric_samples": follows,
 		"device_metrics": follows, "device_removals": follows, "device_software": follows, "enrollment_requests": follows,
 		"retired_agent_nonces": follows,
