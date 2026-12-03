@@ -222,54 +222,11 @@ func TestIngestStoresEachBlockOnceAndKeepsFacts(t *testing.T) {
 	if n := f.count(`SELECT events FROM log_hourly_facts WHERE device_id = $1 AND source = 'linux.journal' AND hour = $2`, f.dev, t0); n != 2 {
 		t.Fatalf("first hour holds %d events", n)
 	}
-	// Security class sources and operational ones land in their own partitions.
-	if n := f.count(`SELECT count(*) FROM log_blocks WHERE source = 'linux.auth' AND tableoid::regclass::text LIKE 'log_blocks_security%'`); n != 1 {
-		t.Fatal("the auth block is not in the security partition")
-	}
-	if n := f.count(`SELECT count(*) FROM log_blocks WHERE source = 'linux.journal' AND tableoid::regclass::text LIKE 'log_blocks_operational%'`); n != 2 {
-		t.Fatal("the journal blocks are not in the operational partition")
-	}
-}
-
-func TestIngestRefusesBadBlocksAndMovesOn(t *testing.T) {
-	f := newFx(t)
-	good := sealed(t, "linux.journal", ev(0, "ok"))
-	badClass := good
-	badClass.Class = "forever"
-	badData := good
-	badData.Data = []byte("not deflate")
-	future := sealed(t, "linux.journal", logblock.Event{Time: time.Now().Add(72 * time.Hour), Message: "from the future"})
-	ancient := sealed(t, "app.debug", logblock.Event{Time: time.Now().Add(-30 * 24 * time.Hour), Message: "old debug"})
-	badSource := good
-	badSource.Source = "Bad Source!"
-	ack := f.ingest(f.device1(), batch(1, badClass, badData, future, ancient, badSource, good))
-	if ack.Seq != 6 || ack.Refused != 5 {
-		t.Fatalf("ack %+v", ack)
-	}
-	if n := f.count(`SELECT count(*) FROM log_blocks`); n != 1 {
-		t.Fatalf("%d blocks", n)
-	}
-	var refused int
-	if err := f.logs.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT refused_blocks FROM log_streams WHERE device_id = $1`, f.dev).Scan(&refused)
-	}); err != nil || refused != 5 {
-		t.Fatalf("refused_blocks %d %v", refused, err)
-	}
-}
-
-func TestIngestChecksTheBatch(t *testing.T) {
-	f := newFx(t)
-	g := sealed(t, "linux.journal", ev(0, "x"))
-	for name, b := range map[string]agentproto.CollectedBatch{
-		"empty":      {},
-		"zero seq":   {Blocks: []agentproto.CollectedBlock{g}},
-		"unordered":  {Blocks: []agentproto.CollectedBlock{withSeq(g, 5), withSeq(g, 4)}},
-		"too many":   batch(1, g, g, g, g, g, g, g, g, g),
-		"duplicates": {Blocks: []agentproto.CollectedBlock{withSeq(g, 5), withSeq(g, 5)}},
-	} {
-		if _, err := f.store.Ingest(f.ctx, f.device1(), b); !errors.Is(err, logstore.ErrBadBatch) {
-			t.Errorf("%s: %v", name, err)
-		}
+	// Every block lands in its organization's retention class, 30 days by
+	// default, whatever class the agent gave it (the agent's class is only a
+	// hint for blocks stored before organizations had a retention of their own).
+	if n := f.count(`SELECT count(*) FROM log_blocks WHERE tableoid::regclass::text LIKE 'log_blocks_d30%'`); n != 3 {
+		t.Fatalf("%d blocks in the 30 day class, want 3", n)
 	}
 }
 

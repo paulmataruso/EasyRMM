@@ -126,6 +126,9 @@ func (s *Store) Oldest(ctx context.Context) (txid, id int64, start time.Time, ok
 // the blocks it lost are gone.
 func (s *Store) EventsBetween(ctx context.Context, from, to time.Time, orgs []uuid.UUID) (int64, error) {
 	var n int64
+	if orgs == nil {
+		orgs = []uuid.UUID{}
+	}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT coalesce(sum(events), 0)::bigint FROM log_hourly_facts
 			WHERE hour >= date_trunc('hour', $1::timestamptz) AND hour < date_trunc('hour', $2::timestamptz)
