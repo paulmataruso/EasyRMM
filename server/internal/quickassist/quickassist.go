@@ -78,21 +78,22 @@ const (
 
 // Audit actions (ADR-0007, ADR-0080 Security).
 const (
-	ActionLinkCreate    = "quickassist.link.create"
-	ActionLinkRevoke    = "quickassist.link.revoke"
-	ActionLinkPause     = "quickassist.link.pause"
-	ActionLinkDownload  = "quickassist.link.download"
-	ActionLinkThrottled = "quickassist.link.throttled"
-	ActionLinkDenied    = "quickassist.link.denied"
-	ActionRequest       = "quickassist.session.request"
-	ActionAccept        = "quickassist.session.accept"
-	ActionDecline       = "quickassist.session.decline"
-	ActionTakeover      = "quickassist.session.takeover"
-	ActionEnd           = "quickassist.session.end"
-	ActionLost          = "quickassist.session.lost"
-	ActionCleanup       = "quickassist.session.cleanup"
-	ActionExtend        = "quickassist.session.extend"
-	ActionNodeRefused   = "quickassist.session.node_refused"
+	ActionLinkCreate     = "quickassist.link.create"
+	ActionLinkRevoke     = "quickassist.link.revoke"
+	ActionLinkPause      = "quickassist.link.pause"
+	ActionLinkDownload   = "quickassist.link.download"
+	ActionLinkThrottled  = "quickassist.link.throttled"
+	ActionLinkDenied     = "quickassist.link.denied"
+	ActionRequest        = "quickassist.session.request"
+	ActionAccept         = "quickassist.session.accept"
+	ActionDecline        = "quickassist.session.decline"
+	ActionTakeover       = "quickassist.session.takeover"
+	ActionEnd            = "quickassist.session.end"
+	ActionLost           = "quickassist.session.lost"
+	ActionCleanup        = "quickassist.session.cleanup"
+	ActionExtend         = "quickassist.session.extend"
+	ActionNodeRefused    = "quickassist.session.node_refused"
+	ActionEngineFallback = "quickassist.session.engine_fallback"
 	// ActionLinkAutoRevoke is a permanent link the server revoked for want of use.
 	ActionLinkAutoRevoke = "quickassist.link.revoked"
 )
@@ -126,6 +127,7 @@ type Service struct {
 	patch       PatchIssuer
 	onThrottled func(ctx context.Context, org uuid.UUID, link string)
 	hub         eventHub
+	relay       relay
 }
 
 // OnThrottled sets what is told that a link went over its bucket (the

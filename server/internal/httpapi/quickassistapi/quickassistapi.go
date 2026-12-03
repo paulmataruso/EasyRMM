@@ -61,6 +61,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/links/{id}/pause", a.pauseLink)
 	r("GET /api/v1/organizations/{id}/quickassist/sessions", a.listSessions)
 	r("GET /api/v1/organizations/{id}/quickassist/stream", a.stream)
+	r("GET /api/v1/quickassist/sessions/{id}/direct", a.direct)
 	r("POST /api/v1/quickassist/sessions/{id}/accept", a.accept)
 	r("POST /api/v1/quickassist/sessions/{id}/decline", a.decline)
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
@@ -528,4 +529,15 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+}
+
+// direct is the console's WebSocket for a Direct session's picture and input
+// (ADR-0095). The session, the permission and the holder rule are checked by
+// the service; the browser's same-origin rule by the upgrade.
+func (a *API) direct(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.svc.ViewerStream(w, r, httpapi.Caller(r), id)
 }

@@ -4130,6 +4130,10 @@ export interface QuickAssistSession {
   lastActivityAt: string;
   /** Times of the steps of the session's start (enrolled, accepted, runnerTold, downloadDone, ...). A missing step has not happened. */
   steps?: Record<string, string>;
+  /** The remote-control engine: "meshagent" or "direct" (ADR-0095). */
+  engine?: "meshagent" | "direct";
+  /** Why the engine is not the one that was chosen, when the runner fell back. */
+  engineNote?: string;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */

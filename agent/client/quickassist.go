@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/coder/websocket"
+
+	"github.com/paulmataruso/easyrmm/internal/qadirect"
 	"github.com/paulmataruso/easyrmm/internal/qaticket"
 )
 
@@ -47,6 +50,9 @@ type QAState struct {
 	// elevated session enrolls with; empty when none is offered.
 	EasyPatchToken  string `json:"easypatchToken"`
 	EasyPatchServer string `json:"easypatchServer"`
+	// Engine is the remote-control engine the server chose for the session
+	// ("meshagent" or "direct"); empty from an older server is MeshAgent.
+	Engine string `json:"engine"`
 }
 
 // QAOffer names what the user is asked to keep.
@@ -137,6 +143,30 @@ func (c *Client) QAEngine(ctx context.Context, steps QAEngineSteps) error {
 		return err
 	}
 	return resp.Body.Close()
+}
+
+// QAFallback tells the server the chosen engine cannot start on this computer
+// and MeshAgent is used instead, with the reason the technician reads.
+func (c *Client) QAFallback(ctx context.Context, reason string) error {
+	body, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, "POST", qaticket.PathFallback, body, true)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// QADirect opens the runner's end of the Direct engine's stream (ADR-0095).
+func (c *Client) QADirect(ctx context.Context) (*websocket.Conn, error) {
+	ws, _, err := c.dialSigned(ctx, qadirect.PathRunner, qadirect.Subprotocol)
+	if err != nil {
+		return nil, err
+	}
+	ws.SetReadLimit(qadirect.MaxSmall + 16)
+	return ws, nil
 }
 
 // QAInstall tells the server the user's answer to "keep the agent". On yes

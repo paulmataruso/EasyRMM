@@ -28,6 +28,7 @@ const (
 	// PathConverted the report that the permanent agent is in place.
 	PathMesh      = "/api/agent/v1/qa/mesh"
 	PathEngine    = "/api/agent/v1/qa/engine"
+	PathFallback  = "/api/agent/v1/qa/engine/fallback"
 	PathInstall   = "/api/agent/v1/qa/install"
 	PathConverted = "/api/agent/v1/qa/converted"
 )

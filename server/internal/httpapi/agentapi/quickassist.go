@@ -10,6 +10,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 
+	"github.com/paulmataruso/easyrmm/internal/qadirect"
 	"github.com/paulmataruso/easyrmm/internal/qaticket"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -22,6 +23,8 @@ type QuickAssist interface {
 	Status(ctx context.Context, device uuid.UUID) (*quickassist.RunnerState, error)
 	SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string, steps quickassist.MeshSteps) error
 	SetEngineSteps(ctx context.Context, device uuid.UUID, steps quickassist.EngineSteps) error
+	RunnerStream(w http.ResponseWriter, r *http.Request, device uuid.UUID) error
+	FallbackToMesh(ctx context.Context, device uuid.UUID, reason string) error
 	InstallConsent(ctx context.Context, device uuid.UUID, ip netip.Addr, accept bool) (*quickassist.Conversion, error)
 	Converted(ctx context.Context, device uuid.UUID, ip netip.Addr) error
 	RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr, reason string, rep *quickassist.Cleanup) error
@@ -42,6 +45,8 @@ func (a *API) registerQuickAssist(mux *http.ServeMux) {
 	mux.Handle("POST "+qaticket.PathEnd, httpapi.Handle(a.signed(a.qaEnd)))
 	mux.Handle("POST "+qaticket.PathMesh, httpapi.Handle(a.signed(a.qaMesh)))
 	mux.Handle("POST "+qaticket.PathEngine, httpapi.Handle(a.signed(a.qaEngine)))
+	mux.Handle("GET "+qadirect.PathRunner, httpapi.Handle(a.signedWith(1024, nil, a.qaDirect)))
+	mux.Handle("POST "+qaticket.PathFallback, httpapi.Handle(a.signed(a.qaFallback)))
 	mux.Handle("POST "+qaticket.PathInstall, httpapi.Handle(a.signed(a.qaInstall)))
 	mux.Handle("POST "+qaticket.PathConverted, httpapi.Handle(a.signed(a.qaConverted)))
 }
@@ -152,4 +157,24 @@ func (a *API) qaEngine(w http.ResponseWriter, r *http.Request, d *agents.Device,
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (a *API) qaFallback(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	if err := a.qa.FallbackToMesh(r.Context(), d.ID, in.Reason); err != nil {
+		return mapQA(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// qaDirect is the runner's end of the Direct engine's stream (ADR-0095): a
+// signed upgrade, served for the device's own session only.
+func (a *API) qaDirect(w http.ResponseWriter, r *http.Request, d *agents.Device, _ []byte) error {
+	return mapQA(a.qa.RunnerStream(w, r, d.ID))
 }

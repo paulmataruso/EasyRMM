@@ -232,14 +232,20 @@ this session. Nothing is installed, and everything is removed when it ends.
 	nctx, ncancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	_ = c.QAEnd(nctx, reason, nil)
 	ncancel()
-	left := sess.mesh.stop(context.WithoutCancel(ctx))
+	var engineChecks []client.QACheck
+	if sess.eng != nil {
+		_ = sess.eng.Stop(context.WithoutCancel(ctx))
+		engineChecks = sess.eng.Cleanup(context.WithoutCancel(ctx))
+	}
 	epLeft := sess.ep.stop(context.WithoutCancel(ctx))
 	cf.Close()
 	_, _ = fmt.Fprintf(o.Out, "\nEnding the session (%s) and removing everything this program made.\n", reason)
 	rep := cleanup(dir, lock, epChecks(sess.ep, epLeft)...)
-	for _, path := range left {
-		rep.Checks = append(rep.Checks, client.QACheck{Name: "registry_key_removed", OK: false, Detail: path})
-		rep.Result = "residue"
+	for _, ck := range engineChecks {
+		rep.Checks = append(rep.Checks, ck)
+		if !ck.OK {
+			rep.Result = "residue"
+		}
 	}
 	// The final report is sent even when the user pressed Ctrl+C.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -261,10 +267,10 @@ this session. Nothing is installed, and everything is removed when it ends.
 // returns the reason.
 // sessionState is what a running session holds besides its server calls.
 type sessionState struct {
-	cf   *confiner
-	dir  string
-	mesh *meshRun
-	ep   *epRun
+	cf  *confiner
+	dir string
+	eng Engine
+	ep  *epRun
 }
 
 func answerPrompt(window bool) string {
@@ -275,6 +281,7 @@ func answerPrompt(window bool) string {
 }
 
 func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, res *client.QAEnrollResult, sess *sessionState) string {
+	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res}
 	every := o.Poll
 	if every == 0 {
 		every = time.Duration(res.HeartbeatSeconds) * time.Second
@@ -291,6 +298,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	announced, asked, epDone := false, false, false
 	for {
 		st, err := c.QAStatus(ctx)
+		// The engine the server chose is made ready while the technician has
+		// not accepted yet, so nothing waits for it afterwards.
+		if err == nil && sess.eng == nil && !o.NoMesh && (st.State == "requested" || st.State == "active") {
+			sess.eng = prepareEngine(ctx, env, st.Engine)
+		}
 		// The EasyPatch token comes with the first answer after the
 		// technician accepted, or a later one when the engine was busy.
 		if err == nil && st.State == "active" && !epDone && st.EasyPatchToken != "" {
@@ -304,12 +316,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			announced = true
 			told := time.Now()
 			_, _ = fmt.Fprintln(o.Out, "The technician accepted. The session is active.")
-			if !o.NoMesh {
-				m, err := startMesh(ctx, c, o, sess.cf, sess.dir, res, told)
-				if err != nil {
+			if sess.eng != nil {
+				env.Told = told
+				if _, err := sess.eng.Start(ctx, env); err != nil {
 					_, _ = fmt.Fprintf(o.Out, "Remote control is not available for this session: %v\n", err)
 				}
-				sess.mesh = m
 			}
 		case err == nil && st.State == "active" && st.Offer != nil && !asked:
 			asked = true

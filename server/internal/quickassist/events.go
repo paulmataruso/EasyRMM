@@ -55,6 +55,8 @@ func (s *Service) Subscribe(org uuid.UUID) (<-chan Event, func()) {
 // notify tells the streams of org that a session changed. It never blocks. A
 // nil org is every organization (the sweep).
 func (s *Service) notify(org, session uuid.UUID, state string) {
+	// The Direct relay's open streams check the session again.
+	s.relay.pokeSession(session)
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
 	for ch, o := range s.hub.subs {
