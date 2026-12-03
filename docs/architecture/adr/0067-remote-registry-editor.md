@@ -1784,6 +1784,10 @@ not on main: `jobs.go` still takes `DeviceIDs` only).
   slow). No warning is given for a key outside HKLM. *Hardening*: the agent reads
   `%ProgramData%\EasyRMM\Hardening\manifest.json` (from Windows' known folder) and
   names the modules whose `settings` list the value (or a value under the key).
+  The reader takes 16 to 18 seconds on the Windows 11 test VM, so the console asks
+  for the prepare with `skipWarnings` first, opens the form, and asks for the
+  warnings in a second prepare while the form is open (they appear when they
+  arrive; a change can be saved without waiting for them).
   Neither stops the change; the dialog shows them (*set by Group Policy (policy …); it
   will set this back*, *the owner cannot be told*, *Windows hardening set this;
   changing it leaves hardening's undo for this value*).
