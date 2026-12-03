@@ -1076,8 +1076,11 @@ test("the one Repair button says what it would do, and refuses what it cannot or
     "The EasyRMM agent will restart the EasyPatch agent and, if that does not bring it back, put its program and service back, keeping its enrollment.",
   );
   await dialog.getByRole("button", { name: "Repair", exact: true }).click();
+  // The dialog stays open with each step; closing it leaves them on the page.
+  await expect(dialog.getByText("Repairing the patching agent")).toBeVisible();
+  await expect(dialog.getByText(/Restart the EasyPatch agent/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).last().click();
   await expect(page.getByText("Repairing the patching agent")).toBeVisible();
-  await expect(page.getByText(/Restart the EasyPatch agent/)).toBeVisible();
   // One at a time: the button waits while the repair runs.
   await expect(repair).toBeDisabled();
 });

@@ -38,6 +38,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UsersRound,
+  Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
 import { useApi, useDeviceAlertCounts, useList, useOrganizations, usePrefetch, useSites, useWaitingDevices } from "../api/hooks";
@@ -54,6 +55,7 @@ import { useDebounced } from "./useDebounced";
 import { DeleteGroupDialog, DeviceGroupDialog } from "../pages/organizations/GroupDialogs";
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
+import { canRepair, RepairDialog } from "../pages/devices/remoteRepair";
 import { MoveDialog } from "./MoveDialog";
 import { useRunScript } from "./runScript";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
@@ -241,6 +243,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const canGroups = can("site.manage");
   const [menu, setMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
   const runScript = useRunScript(menu?.node.device ?? null, menu?.anchor ?? null);
+  const [repairing, setRepairing] = useState<Device | null>(null);
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -535,6 +538,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
     if (d) {
       const run = runScript.item(d);
       if (run) items.push(run);
+      if (canRepair(d)) items.push({ key: "repair", label: "Repair", icon: <Wrench className="size-4" aria-hidden />, onSelect: () => setRepairing(d) });
       if (canMove) items.push({ key: "move", label: "Move to…", icon: <MoveRight className="size-4" aria-hidden />, onSelect: () => setPicker({ devices: [movable(d)] }) });
       if (canQuickConnect(d)) {
         items.push({ key: "connect", label: "Quick connect", icon: <ScreenShare className="size-4" aria-hidden />, onSelect: () => openConnect(node) });
@@ -942,6 +946,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         />
       )}
       {runScript.dialog}
+      {repairing && <RepairDialog device={repairing} onClose={() => setRepairing(null)} />}
       <MoveDialog devices={picker?.devices ?? []} open={picker !== null} organizationId={picker?.organizationId} onClose={() => setPicker(null)} />
       <ConfirmDialog
         open={confirming !== null}
