@@ -48,6 +48,9 @@ var (
 	ErrTooSoon    = errors.New("namemoves: remote access moved less than 10 minutes ago; wait before moving it again or back")
 	// Step 4 (slice 6).
 	ErrRedirected = errors.New("namemoves: browsers are sent to the new name already")
+	// Step 5 (slice 8).
+	ErrFinished = errors.New("namemoves: the old name was removed; the move is finished")
+	ErrNotYet   = errors.New("namemoves: remove the old name only after the browsers are redirected (step 4)")
 )
 
 // BlockedError is step 4 refused because something is not ready; Anyway
@@ -89,6 +92,9 @@ type Move struct {
 	// RedirectAt is when step 4 began sending browsers from the old console
 	// names to the new one (slice 6).
 	RedirectAt *time.Time `json:"redirectAt,omitempty"`
+	// RemovedAt is when step 5 retired the old names: they are no longer
+	// served, and the move is finished (slice 8).
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
 }
 
 // Deps is what the service needs.
@@ -146,7 +152,7 @@ func (s *Service) List(ctx context.Context) ([]Move, error) {
 
 func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	rows, err := tx.Query(ctx, `SELECT id, generation, from_console, coalesce(from_mesh, ''), to_console, coalesce(to_mesh, ''),
-		started_at, started_by, started_via, moved_back_at, remote_moved_at, redirect_at FROM name_moves ORDER BY started_at, id`)
+		started_at, started_by, started_via, moved_back_at, remote_moved_at, redirect_at, removed_at FROM name_moves ORDER BY started_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +161,7 @@ func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 	for rows.Next() {
 		var m Move
 		if err := rows.Scan(&m.ID, &m.Generation, &m.From.Console, &m.From.Mesh, &m.To.Console, &m.To.Mesh,
-			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack, &m.RemoteAt, &m.RedirectAt); err != nil {
+			&m.StartedAt, &m.StartedBy, &m.Via, &m.MovedBack, &m.RemoteAt, &m.RedirectAt, &m.RemovedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -388,6 +394,9 @@ func (s *Service) Back(ctx context.Context, actor audit.Actor) (Move, error) {
 			return ErrNothing
 		}
 		m = moves[idx]
+		if m.RemovedAt != nil {
+			return ErrFinished
+		}
 		if m.RemoteAt != nil && s.now().Sub(*m.RemoteAt) < MeshGap {
 			return ErrTooSoon
 		}
@@ -457,7 +466,7 @@ const MaxFailures = 100
 func (s *Service) Failures(ctx context.Context, since time.Time, primary string) ([]Failure, error) {
 	var out []Failure
 	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (a.device_id) a.device_id, d.hostname,
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (a.device_id) a.device_id, d.name,
 				coalesce(a.details->>'error', ''), a.occurred_at
 			FROM audit_log a JOIN devices d ON d.id = a.device_id
 			WHERE a.action = 'device.address_change_failed' AND a.occurred_at >= $1
@@ -513,6 +522,8 @@ func (s *Service) MoveRemote(ctx context.Context, actor audit.Actor) (Move, erro
 		}
 		m = moves[idx]
 		switch {
+		case m.RemovedAt != nil:
+			return ErrFinished
 		case m.To.Mesh == "":
 			return ErrNoMesh
 		case m.RemoteAt != nil:
@@ -665,6 +676,9 @@ func (s *Service) MoveRedirect(ctx context.Context, actor audit.Actor, anyway bo
 			return ErrNoMove
 		}
 		m = moves[idx]
+		if m.RemovedAt != nil {
+			return ErrFinished
+		}
 		if m.RedirectAt != nil {
 			return ErrRedirected
 		}

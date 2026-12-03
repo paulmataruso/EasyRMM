@@ -9,7 +9,7 @@ Authentik (`setup.sh --with-authentik`). All are needed to restore.
 | The patching engine's database | `easypatch`, in the same PostgreSQL | Patching: each device's update state and history, policies, holds, jobs, alerts, reports, and the EasyPatch agents' credentials. Without it, every EasyPatch agent has to be reinstalled and patch history is lost |
 | `/srv/easyrmm/easypatch/keys` | The engine's data-protection keys | They decrypt the engine's stored mail and webhook credentials. Without them, notification channels have to be set up again |
 | `deploy/.env` | Next to `docker-compose.yml` | **The encryption key** (`EASYRMM_SECRET_KEY`) and database passwords. The database's secrets are sealed with the key, among them authenticator-app secrets, MeshCentral's service account, the single sign-on and audit-forwarding credentials, the console's mail server password, the internal certificate authority agents trust and the job-signing key they pinned. Without it, authenticator apps stop working (recovery codes and security keys still do) and every agent has to be reinstalled. With Authentik, it also holds Authentik's settings and secrets: `COMPOSE_PROFILES=authentik`, `EASYRMM_AUTHENTIK_HOSTNAME`, `EASYRMM_AUTHENTIK_ADMIN_EMAIL`, `EASYRMM_AUTHENTIK_CLIENT_SECRET`, `AUTHENTIK_SECRET_KEY` and `AUTHENTIK_DB_PASSWORD` |
-| `/srv/easyrmm/server` | Data directory | autocert's old cache (`acme` mode, before ADR-0055; kept for a rollback, otherwise unused); the account and certificates are now in the database and its backup |
+| `/srv/easyrmm/server` | Data directory | `server-id`, the random ID this server keeps in every mode (the record of the names `.env` gives it, [ADR-0061](../architecture/adr/0061-moving-to-a-new-name.md)): restore it with the database, or the server makes a new one. In `acme` mode also autocert's old cache (before ADR-0055; kept for a rollback, otherwise unused); the account and certificates are now in the database and its backup |
 | `/srv/easyrmm/tls` (`EASYRMM_TLS_DIR`) | `manual` TLS only | Your certificate and key. Back them up wherever you manage certificates, or include the directory here |
 | `/srv/easyrmm/secrets` | With a Microsoft 365 application in `.env` only | **The application's client secret, or its certificate and private key** (`setup.sh --smtp-*`, [Mail](mail.md#microsoft-365)), which `.env` names by path and never holds. Without them the server does not start until they are given again (a new secret or certificate from Entra). Owned `root:65532`: the directory mode 750, the files 440. Protect the backup as you protect `.env` |
 | `/srv/easyrmm/meshcentral` | MeshCentral's data | **MeshCentral's server identity** (the keys its agents trust), its device records and the downloaded agent binaries. Without it, every remote-access agent has to be reinstalled |
@@ -127,6 +127,15 @@ and restored Authentik's database and directory with the steps above and
 passed. Runs in place the same day, with and without Authentik, set the
 running deployment aside, restored over it, then put it back, with the
 steps below, and passed ([Drills](../development/drills.md#runs)).
+
+## Restoring after a move to a new name
+
+A [move to a new name](moving-to-a-new-name.md) lives in the database. Restore a backup taken **after** the move's last step 1 or step 2, and restore `server-id` with `/srv/easyrmm/server`.
+
+* **Onto this version, from a backup older than the move.** Computers that moved fall back to the address they came from within an hour, once that address proves itself, and take their EasyPatch agent with them. MeshAgents follow MeshCentral's name again. Nothing is lost, but the move has to be done again.
+* **Onto a version from before the move feature.** That server answers neither `/address` nor `/move`, so a computer that moved cannot come back by any command. Run `easyrmm-agent uninstall` on it and enroll it again with the restored server's install command. Each comes back as a new device, with its history left on the old record and its EasyPatch agent enrolled again. The exception is a restored `.env` that already names its new address.
+* **A `.env` newer than the backup**, kept across the restore, starts no move. The console offers it, as it offers any `.env` that names another pair.
+* **After step 5** the old name is retired, so a computer that never moved needs `easyrmm-agent set-server` with the new address, run on the computer.
 
 ## Restore onto a new host
 

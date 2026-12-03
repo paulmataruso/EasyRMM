@@ -960,6 +960,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	}
 	rt := newRouter(all)
 	hosts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Step 5: a name that was retired answers 421 with the way back for a
+		// computer. The well-known paths (ACME, related origins) are answered.
+		if !strings.HasPrefix(r.URL.Path, "/.well-known/") {
+			if primary, gone := moves.RetiredFor(r.Host); gone {
+				httpapi.WriteError(w, r, &httpapi.Error{Status: http.StatusMisdirectedRequest, Code: "name_retired",
+					Message: "This name is no longer used. Use " + primary + ". On a computer, run: easyrmm-agent set-server " + primary})
+				return
+			}
+		}
 		m, ok := rt.match(r.Host)
 		if !ok {
 			if h, ok := extra.match(r.Host); ok {

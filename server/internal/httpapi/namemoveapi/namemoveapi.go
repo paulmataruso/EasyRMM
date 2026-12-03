@@ -71,6 +71,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST "+base+"/move-back", true, a.back)
 	r("POST "+base+"/remote", true, a.moveRemote)
 	r("POST "+base+"/redirect", true, a.redirect)
+	r("POST "+base+"/remove", true, a.removeOld)
 }
 
 type moveBody struct {
@@ -99,6 +100,10 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	removal, err := a.removalStatus(r.Context(), moves)
+	if err != nil {
+		return err
+	}
 	failures := []namemoves.Failure{}
 	if open := openMove(moves); open != nil {
 		if failures, err = a.svc.Failures(r.Context(), open.StartedAt, primary.Console); err != nil {
@@ -108,7 +113,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"primary": primary, "moves": moves, "generation": namemoves.Generation(moves),
 		"addresses": addresses, "devices": map[string]int{"moved": moved, "total": total},
-		"remote": remote, "failures": failures, "redirect": redirect,
+		"remote": remote, "failures": failures, "redirect": redirect, "removal": removal,
 	})
 	return nil
 }
@@ -206,6 +211,60 @@ func (a *API) redirectStatus(ctx context.Context, moves []namemoves.Move) (redir
 	return st, nil
 }
 
+// removalState is step 5: the old names are no longer served (slice 8).
+type removalState struct {
+	// State is "idle" (no move or step 4 not taken), "ready" or "done".
+	State     string     `json:"state"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	// Reasons and Devices are what step 5 waits for; Remove anyway overrides.
+	Reasons []string              `json:"reasons"`
+	Devices []namemoves.OldDevice `json:"devices"`
+	// Names are the names that stop being served.
+	Names []string `json:"names"`
+}
+
+func (a *API) removalStatus(ctx context.Context, moves []namemoves.Move) (removalState, error) {
+	st := removalState{State: "idle", Reasons: []string{}, Devices: []namemoves.OldDevice{}, Names: []string{}}
+	m := openMove(moves)
+	if m == nil {
+		return st, nil
+	}
+	console, mesh := namemoves.OldNames(moves, a.env)
+	st.Names = append(console, mesh...)
+	if st.Names == nil {
+		st.Names = []string{}
+	}
+	if m.RemovedAt != nil {
+		st.State, st.RemovedAt = "done", m.RemovedAt
+		return st, nil
+	}
+	if m.RedirectAt == nil {
+		return st, nil
+	}
+	st.State = "ready"
+	p, err := a.svc.PendingRemoval(ctx)
+	if err != nil {
+		return st, err
+	}
+	st.Reasons, st.Devices = p.Reasons, p.Devices
+	return st, nil
+}
+
+func (a *API) removeOld(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Anyway bool `json:"anyway"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	m, err := a.svc.RemoveOld(r.Context(), httpapi.Actor(r), in.Anyway)
+	if err != nil {
+		return mapErr(err)
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, m)
+	return nil
+}
+
 func (a *API) redirect(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Anyway bool `json:"anyway"`
@@ -271,9 +330,13 @@ func conflict(code, msg string) error {
 func mapErr(err error) error {
 	var blocked *namemoves.BlockedError
 	if errors.As(err, &blocked) {
-		return conflict("blocked", "Step 4 is waiting: "+strings.Join(blocked.Reasons, "; ")+".")
+		return conflict("blocked", "The step is waiting: "+strings.Join(blocked.Reasons, "; ")+".")
 	}
 	switch {
+	case errors.Is(err, namemoves.ErrFinished):
+		return conflict("finished", "The old name was removed. The move is finished.")
+	case errors.Is(err, namemoves.ErrNotYet):
+		return conflict("not_yet", "Send browsers to the new name first (step 4).")
 	case errors.Is(err, namemoves.ErrRedirected):
 		return conflict("redirected", "Browsers are sent to the new name already.")
 	case errors.Is(err, namemoves.ErrInvalid):

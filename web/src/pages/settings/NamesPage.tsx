@@ -46,6 +46,19 @@ export interface NamesStatus {
   remote: RemoteStep;
   failures: NameFailure[];
   redirect: RedirectStep;
+  removal: RemovalStep;
+}
+
+/** Step 5: the old names are no longer served. */
+export interface RemovalStep {
+  state: "idle" | "ready" | "done";
+  removedAt?: string;
+  /** What step 5 waits for; "Remove anyway" overrides it. */
+  reasons: string[];
+  /** Computers still on an old name. */
+  devices: { deviceId: string; name: string; agent: "easyrmm" | "easypatch"; seenAt: string }[];
+  /** The names that stop being served. */
+  names: string[];
 }
 
 /** Step 4: the old console name sends browsers to the new one. */
@@ -54,6 +67,18 @@ export interface RedirectStep {
   redirectAt?: string;
   /** What step 4 waits for; "Redirect anyway" overrides it. */
   blockers: string[];
+}
+
+/** What step 5 says on the page, in plain words. */
+export function removalSummary(r: RemovalStep): string {
+  switch (r.state) {
+    case "idle":
+      return "Send browsers to the new name first (step 4). The old name can be removed after that.";
+    case "ready":
+      return r.names.length > 0 ? `${r.names.join(", ")} will stop being served.` : "The old name will stop being served. IP addresses stay.";
+    case "done":
+      return "The old name is no longer served. The move is finished.";
+  }
 }
 
 /** What step 4 says on the page, in plain words. */
@@ -110,7 +135,7 @@ export function NamesPage() {
   const q = useApi<NamesStatus>("/settings/names", undefined, { refetchInterval: 10_000 });
   const [address, setAddress] = useState("");
   const [mesh, setMesh] = useState("");
-  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | "redirect" | null>(null);
+  const [confirm, setConfirm] = useState<"move" | "back" | "remote" | "redirect" | "remove" | null>(null);
   const refresh = ["/settings/names", "/audit", "/devices"];
   const start = useApiMutation((b: NamePair) => api.post("/settings/names/move", b), {
     invalidate: refresh,
@@ -140,6 +165,13 @@ export function NamesPage() {
     onSuccess: () => {
       setConfirm(null);
       toast.success("The old name now sends browsers to the new one.");
+    },
+  });
+  const removal = useApiMutation((anyway: boolean) => api.post("/settings/names/remove", { anyway }), {
+    invalidate: refresh,
+    onSuccess: () => {
+      setConfirm(null);
+      toast.success("The old name is no longer served. The move is finished.");
     },
   });
   if (q.isPending) return <Spinner />;
@@ -289,6 +321,46 @@ export function NamesPage() {
         </div>
       </Card>
 
+      <Card title="Step 5: Remove the old name">
+        <div className="flex max-w-xl flex-col gap-3 text-sm">
+          <p data-testid="removal-summary">{removalSummary(s.removal)}</p>
+          {s.removal.state === "ready" && (
+            <>
+              {s.removal.reasons.length > 0 && (
+                <Alert tone="warn">
+                  <p>Waiting for:</p>
+                  <ul className="list-disc pl-5" data-testid="removal-reasons">
+                    {s.removal.reasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              {s.removal.devices.length > 0 && (
+                <ul className="list-disc pl-5" data-testid="removal-devices">
+                  {s.removal.devices.map((d) => (
+                    <li key={`${d.deviceId}-${d.agent}`}>
+                      <strong>{d.name}</strong>: {d.agent === "easypatch" ? "the EasyPatch agent" : "the EasyRMM agent"} is on an old name
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-muted">
+                After this the old name answers with an error that says how to move a computer by hand, and Move back is gone. A computer that never moved
+                needs <code>easyrmm-agent set-server</code> with the new address. EasyPatch agents left on the old name could be given jobs by whoever holds the
+                old domain once it lapses.
+              </p>
+              <InlineError error={removal.error} />
+              <div>
+                <Button variant="danger" disabled={removal.isPending} onClick={() => setConfirm("remove")}>
+                  {s.removal.reasons.length > 0 ? "Remove anyway…" : "Remove the old name…"}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+
       <Card title="History">
         {s.moves.length === 0 ? (
           <p className="text-sm text-muted">No move yet.</p>
@@ -361,6 +433,17 @@ export function NamesPage() {
           Every browser that asks the old name for a page is sent to the same page on {s.primary.console}, where people sign in again. Move back undoes it. You
           will be asked to confirm it is you.
         </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "remove"}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => removal.mutate(s.removal.reasons.length > 0)}
+        title={s.removal.names.length > 0 ? `Stop serving ${s.removal.names.join(", ")}?` : "Remove the old name?"}
+        confirmLabel={s.removal.reasons.length > 0 ? "Remove anyway" : "Remove the old name"}
+        loading={removal.isPending}
+        error={removal.error}
+      >
+        <p>This cannot be undone from here. You will be asked to confirm it is you.</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm === "back" && open !== undefined}

@@ -49,6 +49,19 @@ Step 4 waits for people whose only second factor is such a key that has not yet 
 
 From step 4 every key is accepted only at the new name. The old name keeps answering `/.well-known/webauthn` while any key was made for it.
 
+## Step 5: remove the old name
+
+When browsers are redirected and every computer has moved, press **Remove the old name**. The old name then answers every request with an error that says to use the new name and gives the command to move a computer by hand (`easyrmm-agent set-server`). **Move back** is gone: the move is finished.
+
+The step waits for:
+
+* the updater's rollback window, which it reads from the updater's status, and an hour after it closes. A rollback restores the database from before the move;
+* every computer seen in the last 30 days: none may still have its EasyRMM agent or its EasyPatch agent on an old name. The page lists them. Once the old domain lapses, whoever holds it could give an EasyPatch agent left on it jobs.
+
+**Remove anyway** (it asks you to confirm it is you) takes the step over that list.
+
+IP addresses are never removed: they stay served while IP access is on, so a computer that never moved keeps its EasyRMM agent. Commands you handed out earlier (install scripts, Group Policy, Intune, packages) name the old address and stop working at this step. Replace them before it.
+
 ## Move back
 
 **Move back** sends agents to the name they left and returns remote access to its old name. Nothing done at other services has to be undone.

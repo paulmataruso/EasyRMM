@@ -27,6 +27,7 @@ const status = (over: Partial<NamesStatus> = {}): NamesStatus => ({
   addresses: [OLD, NEW],
   devices: { moved: 3, total: 4 },
   remote: { state: "ready", name: "https://mesh.rmm.example.test" },
+  removal: { state: "idle", reasons: [], devices: [], names: [] },
   redirect: { state: "ready", blockers: ["single sign-on through Entra has not completed a sign-in at rmm.example.test"] },
   failures: [{ deviceId: "d1", name: "front-desk", error: "the name does not resolve", at: "2026-12-03T10:05:00Z" }],
   ...over,
@@ -101,5 +102,53 @@ describe("Settings > Names > step 4", () => {
     await user.click(await main.findByRole("button", { name: /Redirect browsers/ }));
     await user.click(await screen.findByRole("button", { name: "Redirect browsers" }));
     expect(server.call("POST /settings/names/redirect").body).toEqual({ anyway: false });
+  });
+});
+
+describe("Settings > Names > step 5", () => {
+  const ready = (over: Partial<NamesStatus["removal"]> = {}) =>
+    status({
+      failures: [],
+      redirect: { state: "done", blockers: [], redirectAt: "2026-12-03T11:00:00Z" },
+      removal: { state: "ready", reasons: [], devices: [], names: [OLD], ...over },
+    });
+
+  it("removes the old name after a confirmation", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(ready(), { "POST /settings/names/remove": { status: 202, body: {} } }));
+    renderApp("/settings?tab=names");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByTestId("removal-summary")).toHaveTextContent(`${OLD} will stop being served.`);
+    await user.click(main.getByRole("button", { name: /Remove the old name/ }));
+    await user.click(await screen.findByRole("button", { name: "Remove the old name" }));
+    expect(server.call("POST /settings/names/remove").body).toEqual({ anyway: false });
+  });
+
+  it("lists what it waits for, and removes anyway", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(
+        ready({
+          reasons: ["1 agent seen in the last 30 days is still on an old name"],
+          devices: [{ deviceId: "d9", name: "front-desk", agent: "easypatch", seenAt: "2026-12-02T10:00:00Z" }],
+        }),
+        { "POST /settings/names/remove": { status: 202, body: {} } },
+      ),
+    );
+    renderApp("/settings?tab=names");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByTestId("removal-reasons")).toHaveTextContent("still on an old name");
+    expect(main.getByTestId("removal-devices")).toHaveTextContent("front-desk: the EasyPatch agent is on an old name");
+    await user.click(main.getByRole("button", { name: /Remove anyway/ }));
+    await user.click(await screen.findByRole("button", { name: "Remove anyway" }));
+    expect(server.call("POST /settings/names/remove").body).toEqual({ anyway: true });
+  });
+
+  it("shows the move finished", async () => {
+    installFakeApi(routes(ready({ state: "done", removedAt: "2026-12-03T12:00:00Z" })));
+    renderApp("/settings?tab=names");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByTestId("removal-summary")).toHaveTextContent("no longer served");
+    expect(main.queryByRole("button", { name: /Remove/ })).toBeNull();
   });
 });
