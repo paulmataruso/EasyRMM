@@ -134,7 +134,7 @@ floors=(
   "server/internal/httpapi/reportsapi      90"
   # EasyPatch: it holds a token that installs software on every linked
   # endpoint, and decides which EasyRMM user may act on which endpoint.
-  "server/internal/easypatch               89"
+  "server/internal/easypatch               90"
   # The hash list of everything installed (ADR-0070).
   "server/internal/agentfiles              85"
   "server/internal/httpapi/easypatchapi    95"
