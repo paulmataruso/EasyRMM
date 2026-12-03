@@ -17,6 +17,9 @@ type CatalogRequirement struct {
 	Text string
 	// Group is the family or category the requirement sits in, and GroupTitle its name ("" when the group has none).
 	Group, GroupTitle string
+	// Level is the level the requirement belongs to where the framework has them (CMMC: "1" or "2"); the profile
+	// carries it as a property.
+	Level string
 }
 
 // CatalogObjective is an assessment objective of a requirement (SP 800-171A).

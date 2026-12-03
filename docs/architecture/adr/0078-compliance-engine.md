@@ -916,8 +916,7 @@ audit event per state change; export hash recorded.
   the packs), so a requirement has one whole-requirement objective (`obj_id` `*`). The workspace,
   the roll-up and the tables already work per objective. A scan alone never makes a requirement that
   is not wholly technical met, even with one objective.
-* **Not built in C5.** The generated OSCAL catalogue and profile for Revision 2, and OSCAL
-  assessment-results; the SSP and POA&M export reference the Revision 2 publication
+* **Not built in C5** (the catalog, profile and assessment-results came with compliance-rest, below). The SSP and POA&M export reference the Revision 2 publication
   (`import-profile`) and name controls `sp800-171r2_<number>`. The retention purge action (the
   trigger allows only a purge that says so). Group scope entries are accepted by the API but the
   console edits computers only. Evidence data-key rotation, as stated above.
@@ -966,7 +965,7 @@ listed last.
   groups by family or category, controls with NIST's text where the framework carries it, and the
   objectives as parts. Control ids for 800-171 r2 are the `sp800-171r2_<number>` the SSP and POA&M
   already use. Frameworks that are EasyRMM's own indicative view or wait for review are refused. The
-  generated Revision 2 *profile* is not built; the SSP still refers to Revision 2 by its publication.
+  generated Revision 2 *profile* was not built here (see *compliance-rest, part 2* below); the SSP still refers to Revision 2 by its publication.
 * **Retention.** `compliance_org_settings.retention_years` (1 to 50, default 6, as in section 11) is
   set in the Compliance tab. Nothing is purged by itself. A person who holds `compliance.approve`
   sees what is older than the period, and removes it with a fresh step-up
@@ -982,9 +981,36 @@ listed last.
 * **Not built.** *Signing of packs.* This ADR says how a pack is verified (an ed25519 signature of
   `manifest.json` by the release key, checked at load; built and tested) but not who holds the key, how
   the release script signs, or what customer-supplied packs show beyond "unsigned"; code signing is on
-  hold by the owner's decision, so `manifest.sig` is still not written. The OSCAL profile of Revision 2.
-  OSCAL assessment-results. A catalog and profile for SOC 2 are out of scope: its criteria are
-  AICPA's.
+  hold by the owner's decision, so `manifest.sig` is still not written. A catalog and profile for SOC 2 are
+  out of scope: its criteria are AICPA's.
+
+*Built (compliance-rest, part 2, 2026-12-03):* the OSCAL profile, OSCAL assessment-results and the handling
+of the old whole-requirement determinations.
+
+* **OSCAL profile.** `GET .../compliance/frameworks/{key}/oscal-profile` (permission `compliance.export`,
+  audited with the SHA-256, the same frameworks as the catalog; the console offers it for `nist-800-171r2`,
+  `cmmc-l2` and `cmmc-l1`) writes a profile that imports the framework's own catalog file
+  (`<key>-<version>.catalog.oscal.json`, the name the catalog export uses) and includes every requirement
+  by id. NIST publishes an OSCAL catalog for 800-171 Revision 3 only, so the generated catalog is the
+  profile's source for Revision 2 and for CMMC. Where the pack marks level 1 (CMMC), a `modify` step adds a
+  `level` property of 1 or 2 to each control. Validated in tests against NIST's 1.2.3 profile schema.
+* **OSCAL assessment-results.** The export format `oscal-results` of an assessment writes one result with a
+  finding for each objective that has a determination: target type `objective-id` with the catalog's
+  objective id (`sp800-171r2_3.1.8_obj.b`), or `statement-id` for a requirement whose objectives are not
+  loaded; `met` is satisfied, `not_met` is not satisfied, `not_applicable` is satisfied with the reason
+  "other" and a remark. An objective with no determination has no finding (OSCAL has no "unknown"); the
+  remarks count them. `import-ap` is required by the schema and EasyRMM writes no assessment plan, so it
+  names a file that is not produced and says so. Validated against NIST's 1.2.3 assessment-results schema,
+  vendored unchanged like the other four.
+* **Old whole-requirement determinations.** A requirement that now has objectives and has a person's
+  determination (not a scan's) recorded under objective `*` is returned by the requirements list as
+  `needsObjectives` (with `wholeDetermination`) while any of its objectives has no row of its own, on a
+  draft only. `POST .../requirements/{req}/copy-whole-determination` (permission `compliance.edit`) copies
+  that determination to each objective without one, keeping source, method and attestation (so an
+  attestation's end date still applies), noting in each that it was copied, and writes
+  `compliance.objective.copy_whole` to the audit log. It never overwrites an objective's own determination.
+  The old `*` row stays, so nothing is lost. No migration.
+* **Still not built.** Signing of packs (above).
 
 ### Evidence storage
 

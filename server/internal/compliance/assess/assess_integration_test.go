@@ -671,7 +671,7 @@ func TestSSPAndExports(t *testing.T) {
 	if doc2.Sections[free-1].Body != "Our own words." || doc2.Sections[reqs].Body == "" {
 		t.Error("generating again overwrote a section a person wrote, or emptied a generated one")
 	}
-	for _, format := range []string{assess.FormatOSCALSSP, assess.FormatOSCALPOAM, assess.FormatRequirements, assess.FormatPOAMCSV, assess.FormatBundle, assess.FormatPDF} {
+	for _, format := range []string{assess.FormatOSCALSSP, assess.FormatOSCALPOAM, assess.FormatOSCALResults, assess.FormatRequirements, assess.FormatPOAMCSV, assess.FormatBundle, assess.FormatPDF} {
 		file, err := f.svc.Export(f.ctx, f.admin, f.acme, a.ID, format)
 		if err != nil {
 			t.Fatalf("%s: %v", format, err)

@@ -26,6 +26,16 @@ import (
 // our own indicative views and one a customer installed are not, since a catalog says it is the framework's
 // own text. It needs compliance.export in the organization, and the file's SHA-256 goes to the audit log.
 func (s *Service) ExportCatalog(ctx context.Context, c access.Caller, org uuid.UUID, key string) (*File, error) {
+	return s.exportFramework(ctx, c, org, key, "oscal-catalog", "catalog", oscal.Catalog)
+}
+
+// ExportProfile writes the OSCAL profile of a framework (the requirements that apply, chosen from the framework's
+// catalog, which is exported next to it). The same frameworks and the same permission as the catalog.
+func (s *Service) ExportProfile(ctx context.Context, c access.Caller, org uuid.UUID, key string) (*File, error) {
+	return s.exportFramework(ctx, c, org, key, "oscal-profile", "profile", oscal.Profile)
+}
+
+func (s *Service) exportFramework(ctx context.Context, c access.Caller, org uuid.UUID, key, format, ext string, write func(oscal.CatalogInput) ([]byte, error)) (*File, error) {
 	if err := need(c, rbac.PermComplianceExport, org); err != nil {
 		return nil, err
 	}
@@ -44,7 +54,7 @@ func (s *Service) ExportCatalog(ctx context.Context, c access.Caller, org uuid.U
 			return err
 		}
 		if origin != "builtin" || class != compliance.ClassPublicDomain || review == compliance.ReviewNeeded {
-			return apperr.Conflict("not_a_catalog", "Only the frameworks of public documents that EasyRMM ships can be exported as an OSCAL catalog.")
+			return apperr.Conflict("not_a_catalog", "Only the frameworks of public documents that EasyRMM ships can be exported as OSCAL.")
 		}
 		rows, err := tx.Query(ctx, `SELECT req_id, title_own, coalesce(text_full, ''), flags FROM compliance_requirements
 			WHERE framework_key = $1 AND framework_version = $2`, key, in.Version)
@@ -60,6 +70,12 @@ func (s *Service) ExportCatalog(ctx context.Context, c access.Caller, org uuid.U
 			}
 			var fl map[string]any
 			_ = json.Unmarshal(flags, &fl)
+			if l1, ok := fl["l1"].(bool); ok {
+				q.Level = "2"
+				if l1 {
+					q.Level = "1"
+				}
+			}
 			for _, k := range []string{"family", "series", "category"} {
 				if g, ok := fl[k].(string); ok && g != "" {
 					q.Group = g
@@ -90,14 +106,14 @@ func (s *Service) ExportCatalog(ctx context.Context, c access.Caller, org uuid.U
 		}
 		sort.SliceStable(in.Requirements, func(i, j int) bool { return natLess(in.Requirements[i].ID, in.Requirements[j].ID) })
 		in.Note = fmt.Sprintf("Written by EasyRMM from its %s content, version %s (%s). %s", in.Title, packVersion, in.Publisher, catalogNote(textPolicy))
-		body, err := oscal.Catalog(in)
+		body, err := write(in)
 		if err != nil {
 			return apperr.Conflict("empty_catalog", "The framework has no requirements to export.")
 		}
 		h := sha256.Sum256(body)
-		f = &File{Name: fmt.Sprintf("%s-%s.catalog.oscal.json", key, in.Version), ContentType: "application/json", Body: body, SHA256: hex.EncodeToString(h[:])}
+		f = &File{Name: fmt.Sprintf("%s-%s.%s.oscal.json", key, in.Version, ext), ContentType: "application/json", Body: body, SHA256: hex.EncodeToString(h[:])}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "compliance.export", OrganizationID: org, TargetType: "compliance_framework", TargetID: key,
-			Outcome: audit.Success, Details: map[string]any{"format": "oscal-catalog", "framework": key, "version": in.Version, "sha256": f.SHA256, "size": len(body)}})
+			Outcome: audit.Success, Details: map[string]any{"format": format, "framework": key, "version": in.Version, "sha256": f.SHA256, "size": len(body)}})
 	})
 	return f, err
 }

@@ -296,6 +296,7 @@ func (s *Service) buildReport(ctx context.Context, tx pgx.Tx, a *Assessment, wit
 const (
 	FormatOSCALSSP     = "oscal-ssp"
 	FormatOSCALPOAM    = "oscal-poam"
+	FormatOSCALResults = "oscal-results"
 	FormatRequirements = "requirements-csv"
 	FormatPOAMCSV      = "poam-csv"
 	FormatBundle       = "bundle"
@@ -338,6 +339,9 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org, id uuid.UUID
 			if errors.Is(err, oscal.ErrNoItems) {
 				return apperr.Conflict("no_poam_items", "There are no plan of action items to export yet.")
 			}
+		case FormatOSCALResults:
+			f = &File{Name: base + "-results.oscal.json", ContentType: "application/json"}
+			body, err = oscal.Results(rep)
 		case FormatRequirements:
 			f = &File{Name: base + "-requirements.csv", ContentType: "text/csv; charset=utf-8"}
 			body, err = export.Requirements(rep)
@@ -351,7 +355,7 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org, id uuid.UUID
 			f = &File{Name: base + ".pdf", ContentType: "application/pdf"}
 			body = export.PDF(rep)
 		default:
-			return apperr.Invalid("format", "Choose oscal-ssp, oscal-poam, requirements-csv, poam-csv, bundle or pdf.")
+			return apperr.Invalid("format", "Choose oscal-ssp, oscal-poam, oscal-results, requirements-csv, poam-csv, bundle or pdf.")
 		}
 		if err != nil {
 			return err
