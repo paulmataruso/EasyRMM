@@ -2006,14 +2006,29 @@ export type AlertKind =
   | "repair_failed"
   | "compliance_fix_failed"
   | "compliance_scan_stale"
-  | "log_cleared";
+  | "log_cleared"
+  | "log";
+/** The detections a policy of kind log names (ADR-0060, Detections): the fixed set the server ships. */
+export type LogDetection =
+  | "log_cleared"
+  | "audit_policy_changed"
+  | "malware_found"
+  | "protection_off"
+  | "tamper_blocked"
+  | "privileged_group"
+  | "failed_signins"
+  | "sudo_refused"
+  | "account_created"
+  | "account_locked"
+  | "service_installed";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
 export type DiskCheck =
   "failing" | "errors" | "pending" | "wear" | "temperature";
 export type AlertSeverity = "warning" | "critical";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
-/** subject_gone: a disk missing from the device's hardware reports for 14 days. */
+/** subject_gone: a disk missing from the device's hardware reports for 14 days; expired: a log alert with no match for
+ * 7 days. */
 export type AlertResolution =
   | "cleared"
   | "manual"
@@ -2021,7 +2036,8 @@ export type AlertResolution =
   | "policy_off"
   | "policy_changed"
   | "policy_deleted"
-  | "subject_gone";
+  | "subject_gone"
+  | "expired";
 
 /** A device a policy covers whose heartbeat interval makes the policy wait longer than its minutes (ADR-0058). */
 export interface SlowDevice {
@@ -2046,8 +2062,8 @@ export interface AlertPolicy {
   name: string;
   description: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log policy its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   /** Percent for processor, memory and disk; null for offline. For disk health the count, percentage or °C its check
    * takes: null for failing, and for a temperature check that uses each drive's own limit. */
   threshold: number | null;
@@ -2067,8 +2083,8 @@ export interface AlertPolicyInput {
   name: string;
   description: string;
   kind: AlertKind;
-  /** Disk health only. */
-  checkName?: DiskCheck | null;
+  /** Disk health and log policies only. */
+  checkName?: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
@@ -2102,8 +2118,8 @@ export interface AlertEntry {
   siteName: string;
   name: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log alert its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
