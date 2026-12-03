@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
-import { Alert, Badge, Button, EmptyState, InlineError, TableWrap, TextField } from "../../../../../components/ui";
+import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
 import { failureText } from "../../winmod";
 import { EditChangeDialog } from "./EditChangeDialog";
@@ -15,7 +15,8 @@ export interface PrefItem {
   uid: string; name: string; kind: string; action: string; disabled: boolean; props: Attr[]; filters: Filter[]; secret: boolean; collection: string;
 }
 interface PrefFile { file: string; side: string; group: string; items: PrefItem[] }
-interface PrefModel { versions: Versions; files: PrefFile[] }
+interface PrefKind { key: string; label: string; dir: string; file: string; items: { name: string; clsid: string }[]; userOnly?: boolean }
+interface PrefModel { versions: Versions; files: PrefFile[]; kinds?: PrefKind[] }
 
 const ACTION: Record<string, string> = { C: "Create", R: "Replace", U: "Update", D: "Delete" };
 /** The filter kinds the console offers (MS-GPPREF), with the attributes each starts from. */
@@ -131,11 +132,58 @@ function ItemDialog({ file, item, device, gpo, onClose }: { file: string; item: 
   );
 }
 
+/**
+ * A new preference item. The type, its file and its class identifiers come from Microsoft's table (MS-GPPREF), which the server holds; if the
+ * GPO has no file of the type yet the server makes it.
+ */
+function NewItemDialog({ kinds, device, gpo, onClose }: { kinds: PrefKind[]; device: Device; gpo: Gpo; onClose: () => void }) {
+  const [key, setKey] = useState(kinds[0]?.key ?? "");
+  const kind = kinds.find((k) => k.key === key) ?? kinds[0];
+  const [side, setSide] = useState("User");
+  const [inner, setInner] = useState("");
+  const [name, setName] = useState("");
+  const [props, setProps] = useState<Attr[]>([{ name: "action", value: "U" }]);
+  const [filters, setFilters] = useState<Filter[]>([]);
+  const [request, setRequest] = useState<EditRequest | null>(null);
+  if (!kind) return null;
+  const effectiveSide = kind.userOnly ? "User" : side;
+  const element = kind.items.some((i) => i.name === inner) ? inner : kind.items[0]!.name;
+  const err = attrError(props) ?? filterError(filters) ?? (name.trim() === "" ? "Give the item a name." : undefined);
+  const title = `Add ${name.trim() || "a preference item"}`;
+  if (request) return <EditChangeDialog device={device} gpo={gpo} request={request} title={title} onClose={onClose} />;
+  return (
+    <Dialog open onClose={onClose} title="Add a preference item" description={gpo.name} size="lg"
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={Boolean(err)} onClick={() => setRequest({
+        gpoId: gpo.id, area: "preferences",
+        preferences: [{ file: `${effectiveSide}/Preferences/${kind.dir}/${kind.file}`, create: kind.key, ops: [{ op: "add", kind: element, name: name.trim(), set: props, filters: clean(filters) }] }],
+      })}>Review and save…</Button></>}>
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <SelectField label="Type" value={kind.key} onChange={(e) => { setKey(e.target.value); setInner(""); }}>{kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</SelectField>
+          <SelectField label="Kind" value={element} onChange={(e) => setInner(e.target.value)} disabled={kind.items.length < 2}>{kind.items.map((i) => <option key={i.name}>{i.name}</option>)}</SelectField>
+          <SelectField label="Applies to" value={effectiveSide} onChange={(e) => setSide(e.target.value)} disabled={kind.userOnly}>
+            <option value="User">Users</option><option value="Machine">Computers</option>
+          </SelectField>
+        </div>
+        <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <section aria-label="Properties"><h4 className="mb-1 text-sm font-semibold">Properties</h4><AttrRows label="Property" attrs={props} onChange={setProps} /></section>
+        <section aria-label="Item-level targeting"><h4 className="mb-1 text-sm font-semibold">Item-level targeting</h4><FilterEditor filters={filters} onChange={setFilters} /></section>
+        {err && <p className="text-xs text-danger">{err}</p>}
+        <Alert tone="info">
+          The properties are the attributes Microsoft&apos;s specification names for the kind, such as action, path or letter for a drive map. No password can be written here.
+          {" "}A file the GPO does not have yet is made. Drive maps apply to users only.
+        </Alert>
+      </div>
+    </Dialog>
+  );
+}
+
 /** Group Policy Preferences (ADR-0083 section 4): the items of each preference file of a GPO and their item-level targeting. */
 export function PreferencesPanel({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
   const { read, model } = useEditModel<PrefModel>(device, gpo, "preferences");
   const m = model.data ?? null;
   const [edit, setEdit] = useState<{ file: string; item: PrefItem } | null>(null);
+  const [adding, setAdding] = useState(false);
   const [request, setRequest] = useState<{ r: EditRequest; title: string } | null>(null);
   const op = (file: string, o: Record<string, unknown>, title: string) =>
     setRequest({ title, r: { gpoId: gpo.id, area: "preferences", preferences: [{ file, ops: [o] }] } });
@@ -144,7 +192,8 @@ export function PreferencesPanel({ device, gpo, canEdit }: { device: Device; gpo
       <InlineError error={read.error ?? model.error} />
       {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
       {!m && !read.data?.failure && !model.error && <SkeletonTable columns={3} rows={4} />}
-      {m && m.files.length === 0 && <EmptyState compact title="No preferences in this GPO">The first preference of a kind is made in the Group Policy Management Console; then it is managed here.</EmptyState>}
+      {m && canEdit && (m.kinds?.length ?? 0) > 0 && <div className="flex justify-end"><Button size="sm" onClick={() => setAdding(true)}>Add an item…</Button></div>}
+      {m && m.files.length === 0 && <EmptyState compact title="No preferences in this GPO">Add the first item of a kind here.</EmptyState>}
       {m && m.files.map((f) => (
         <section key={f.file} aria-label={f.file}>
           <h4 className="mb-1 text-sm font-semibold">{f.group} <span className="text-xs font-normal text-muted">({f.side === "Machine" ? "computer" : "user"})</span></h4>
@@ -176,6 +225,7 @@ export function PreferencesPanel({ device, gpo, canEdit }: { device: Device; gpo
           )}
         </section>
       ))}
+      {adding && m && <NewItemDialog kinds={m.kinds ?? []} device={device} gpo={gpo} onClose={() => setAdding(false)} />}
       {edit && <ItemDialog device={device} gpo={gpo} file={edit.file} item={edit.item} onClose={() => setEdit(null)} />}
       {request && <EditChangeDialog device={device} gpo={gpo} request={request.r} title={request.title} onClose={() => setRequest(null)} />}
     </div>

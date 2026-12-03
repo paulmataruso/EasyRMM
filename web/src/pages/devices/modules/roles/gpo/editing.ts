@@ -101,7 +101,7 @@ export interface EditRequest {
   };
   audit?: { guid: string; value: number | null }[];
   scripts?: { kind: string; entries: { cmd: string; params: string; powershell: boolean; body?: string }[] }[];
-  preferences?: { file: string; ops: Record<string, unknown>[] }[];
+  preferences?: { file: string; create?: string; ops: Record<string, unknown>[] }[];
   firewall?: { name: string; remove?: boolean; fields: Record<string, string | boolean> }[];
 }
 

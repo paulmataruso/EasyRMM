@@ -117,12 +117,17 @@ type PrefOp struct {
 	Disabled *bool         `json:"disabled,omitempty"`
 	Filters  *[]gpp.Filter `json:"filters,omitempty"`
 	Delta    int           `json:"delta,omitempty"`
+	// Kind is the inner element of an "add" (Drive, SharedPrinter, ...): a new item, with the class identifiers of MS-GPPREF.
+	Kind string `json:"kind,omitempty"`
 }
 
 // PrefFileEdit is the changes to one preference file, named by its path under the GPO's tree.
 type PrefFileEdit struct {
-	File string   `json:"file"`
-	Ops  []PrefOp `json:"ops"`
+	File string `json:"file"`
+	// Create names the preference type (a key of gpp.Kinds) when the file is not in the GPO yet: the file is made, and the item of an
+	// "add" goes in it. The path must be the one MS-GPPREF names for the type.
+	Create string   `json:"create,omitempty"`
+	Ops    []PrefOp `json:"ops"`
 }
 
 // DiffLine is a line a plan adds or removes, in a file.
@@ -484,11 +489,13 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 		}
 		seen[fe.File] = true
 		b, ok := set.current(fe.File)
+		var f *gpp.File
+		var err error
 		if !ok {
-			return fmt.Errorf("%s is not in the GPO; the first item of a kind is made in the Group Policy Management Console, then EasyRMM manages the rest", fe.File)
-		}
-		f, err := gpp.Parse(b)
-		if err != nil {
+			if f, err = newPrefFile(fe); err != nil {
+				return err
+			}
+		} else if f, err = gpp.Parse(b); err != nil {
 			return fmt.Errorf("%s could not be read: %v", fe.File, err)
 		}
 		if len(fe.Ops) == 0 || len(fe.Ops) > 100 {
@@ -504,8 +511,14 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 				err = f.Duplicate(op.UID, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name)
 			case "move":
 				err = f.Move(op.UID, op.Delta)
+			case "add":
+				var fl []gpp.Filter
+				if op.Filters != nil {
+					fl = *op.Filters
+				}
+				err = f.Add(op.Kind, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name, op.Set, op.Disabled != nil && *op.Disabled, fl)
 			default:
-				err = fmt.Errorf("a change is update, remove, duplicate or move")
+				err = fmt.Errorf("a change is update, remove, duplicate, move or add")
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %v", fe.File, err)
@@ -514,4 +527,18 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 		set.put(fe.File, f.Bytes())
 	}
 	return nil
+}
+
+// newPrefFile starts a preference file that is not in the GPO: only for a type of MS-GPPREF's table, at the path the specification names
+// for it, and with the side the type allows.
+func newPrefFile(fe PrefFileEdit) (*gpp.File, error) {
+	k, ok := gpp.FindKind(fe.Create)
+	if !ok {
+		return nil, fmt.Errorf("%s is not in the GPO; name the preference type to make it", fe.File)
+	}
+	side := strings.SplitN(fe.File, "/", 2)[0]
+	if fe.File != k.Path(side) || (k.UserOnly && side != "User") {
+		return nil, fmt.Errorf("%s is not where %s are kept", fe.File, k.Label)
+	}
+	return gpp.NewFile(k), nil
 }

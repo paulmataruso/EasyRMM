@@ -719,6 +719,36 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.backup_edit")!.body).toMatchObject({ params: { area: "preferences", parts: 1 } });
   });
 
+  it("adds a preference item and makes the file when the GPO has none", async () => {
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, files: [],
+      kinds: [
+        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", userOnly: true, items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
+        { key: "Files", label: "Files", dir: "Files", file: "Files.xml", items: [{ name: "File", clsid: "{50BE44C8-567A-4ed1-B1D0-9234FE1F38AF}" }] },
+      ],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "preferences", diff: [{ file: "User/Preferences/Drives/Drives.xml", op: "+", text: "<Drive/>" }] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add an item…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a preference item" });
+    const go = within(dialog).getByRole("button", { name: "Review and save…" });
+    expect(go).toBeDisabled();
+    expect(within(dialog).getByLabelText("Applies to")).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "S:");
+    await userEvent.click(go);
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "preferences",
+      preferences: [{ file: "User/Preferences/Drives/Drives.xml", create: "Drives", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
+    });
+  });
+
   it("offers no security change to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {

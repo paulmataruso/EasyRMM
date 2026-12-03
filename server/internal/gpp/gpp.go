@@ -4,8 +4,8 @@
 // SYSVOL. Every item keeps the attributes and elements it has, including ones this package does not know.
 //
 // What it will not do: write a credential (an item that carries a cpassword or any password attribute is shown and refused: the editor
-// has no password field, and a stored cpassword is decryptable by any domain user, MS14-025), or invent the class identifier of an item
-// kind (a new item is a copy of an existing one, so its identifiers are Microsoft's, not ours).
+// has no password field, and a stored cpassword is decryptable by any domain user, MS14-025), or use a class identifier that is not in
+// Microsoft's table (kinds.go holds the table of MS-GPPREF; a new item or file takes its identifiers from it).
 package gpp
 
 import (

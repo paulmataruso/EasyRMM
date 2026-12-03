@@ -348,12 +348,14 @@ type PrefFile struct {
 type PrefModel struct {
 	Versions Versions   `json:"versions"`
 	Files    []PrefFile `json:"files"`
+	// Kinds are the preference types a new item can be made for, with the class identifiers and file paths of MS-GPPREF.
+	Kinds []gpp.Kind `json:"kinds"`
 }
 
 // BuildPrefModel reads the items of every preference file the controller returned. A file that cannot be read is skipped and named in
 // the model as having no items, so one damaged file does not hide the rest.
 func BuildPrefModel(br *BackupRead, files map[string][]byte) (*PrefModel, error) {
-	m := &PrefModel{Versions: br.Versions, Files: []PrefFile{}}
+	m := &PrefModel{Versions: br.Versions, Files: []PrefFile{}, Kinds: gpp.Kinds}
 	var paths []string
 	for p := range files {
 		if PrefPathRe.MatchString(p) {

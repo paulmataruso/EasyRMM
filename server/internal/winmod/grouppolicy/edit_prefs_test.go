@@ -73,8 +73,8 @@ func TestBuildPreferencesEdit(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// A file that is not in the GPO is not made up: an item kind needs Microsoft's class identifiers, so the first one is made in GPMC.
-	if _, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: prefPath, Ops: []PrefOp{{Op: "remove", UID: uid}}}}}, map[string][]byte{}); err == nil || !strings.Contains(fieldText(err), "Group Policy Management Console") {
+	// A file that is not in the GPO is made only when the change names a preference type (see edit_prefs_new_test.go).
+	if _, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: prefPath, Ops: []PrefOp{{Op: "remove", UID: uid}}}}}, map[string][]byte{}); err == nil || !strings.Contains(fieldText(err), "name the preference type") {
 		t.Errorf("a file that is not in the GPO: %v", err)
 	}
 	if _, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: prefPath, Ops: []PrefOp{{Op: "remove", UID: uid}}}}}, map[string][]byte{prefPath: []byte("<not xml")}); err == nil {
