@@ -344,3 +344,79 @@ export function TransferDialog({ zone, change, onClose }: { zone: DnsZoneDetail;
     </Dialog>
   );
 }
+
+/** Where an Active Directory zone is stored: this domain's controllers, the forest's, or all (legacy). Tier 3, confirmed by the zone name. */
+export function ScopeDialog({ zone, change, onClose }: { zone: DnsZone; change: Change; onClose: () => void }) {
+  const [scope, setScope] = useState((zone.replicationScope || "domain").toLowerCase());
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Replication scope"
+      confirmLabel="Change scope"
+      tone="danger"
+      confirmText={zone.name}
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dns.zone_set_scope", params: { zone: zone.name, scope }, confirm: confirmText("dns.zone_set_scope", zone.name) }, { onSuccess: onClose })}
+    >
+      <p className="mb-3 text-sm">Choose which domain controllers hold <strong>{zone.name}</strong>. A wider scope copies the zone to more servers; a narrower one removes it from the others. It needs a second factor.</p>
+      <SelectField label="Replicate to" value={scope} onChange={(e) => setScope(e.target.value)}>
+        <option value="domain">All DNS servers in this domain</option>
+        <option value="forest">All DNS servers in the forest</option>
+        <option value="legacy">All domain controllers in this domain (legacy)</option>
+      </SelectField>
+    </ConfirmDialog>
+  );
+}
+
+export function ReloadDialog({ zone, change, onClose }: { zone: DnsZone; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Reload zone"
+      confirmLabel="Reload"
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dns.zone_reload", params: { zone: zone.name } }, { onSuccess: onClose })}
+    >
+      Reload <strong>{zone.name}</strong> from where it is stored? The server reads it again; answers may pause for a moment.
+    </ConfirmDialog>
+  );
+}
+
+export function CacheDialog({ change, onClose }: { change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Clear the DNS cache"
+      confirmLabel="Clear cache"
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dns.cache_clear", params: {} }, { onSuccess: onClose })}
+    >
+      Remove every cached answer from this server? It asks other servers again, so the next lookups are slower.
+    </ConfirmDialog>
+  );
+}
+
+/** Tier 3: DNS stops answering while the service restarts. Confirmed by the computer's name. */
+export function RestartDialog({ deviceName, change, onClose }: { deviceName: string; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Restart the DNS Server service"
+      confirmLabel="Restart service"
+      tone="danger"
+      confirmText={deviceName}
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dns.service_restart", params: { device: deviceName }, confirm: confirmText("dns.service_restart", deviceName) }, { onSuccess: onClose })}
+    >
+      Name lookups on this computer fail while the service restarts. It needs a second factor.
+    </ConfirmDialog>
+  );
+}

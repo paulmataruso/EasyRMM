@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, EmptyState, InlineError, KeyValueList, Tabl
 import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
-import { CreateZoneDialog, ForwardersDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
+import { CacheDialog, CreateZoneDialog, ForwardersDialog, ReloadDialog, RestartDialog, ScopeDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
 import { isProtectedRecord, isProtectedZone, storage, ttlText } from "./dnsText";
 
 type Dialog =
@@ -18,6 +18,10 @@ type Dialog =
   | { kind: "removeZone"; zone: DnsZone }
   | { kind: "update"; zone: DnsZone }
   | { kind: "transfer"; zone: DnsZone }
+  | { kind: "scope"; zone: DnsZone }
+  | { kind: "reload"; zone: DnsZone }
+  | { kind: "cache" }
+  | { kind: "restart" }
   | { kind: "forwarders" }
   | { kind: "scavenging" };
 
@@ -73,6 +77,8 @@ export function DnsView({ device }: { device: Device }) {
               <>
                 <Button size="sm" onClick={() => open({ kind: "forwarders" })}>Forwarders</Button>
                 <Button size="sm" onClick={() => open({ kind: "scavenging" })}>Scavenging</Button>
+                <Button size="sm" onClick={() => open({ kind: "cache" })}>Clear cache</Button>
+                <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "restart" })}>Restart service</Button>
               </>
             )
           }
@@ -125,6 +131,8 @@ export function DnsView({ device }: { device: Device }) {
                         <Button size="sm" variant="ghost" onClick={() => { setZoneName(z.name); setOffset(0); }}>Records</Button>
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "update", zone: z })}>Updates</Button>}
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "transfer", zone: z })}>Transfers</Button>}
+                        {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "reload", zone: z })}>Reload</Button>}
+                        {manage && z.adIntegrated && z.type === "primary" && !isProtectedZone(z.name) && <Button size="sm" variant="ghost" onClick={() => open({ kind: "scope", zone: z })}>Scope</Button>}
                         {manage && !isProtectedZone(z.name) && <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "removeZone", zone: z })}>Remove</Button>}
                       </td>
                     </tr>
@@ -158,6 +166,10 @@ export function DnsView({ device }: { device: Device }) {
       {dialog?.kind === "removeZone" && <RemoveZoneDialog zone={dialog.zone} change={change} onClose={() => { if (zoneName === dialog.zone.name) setZoneName(null); close(); }} />}
       {dialog?.kind === "update" && <UpdateDialog zone={dialog.zone} change={change} onClose={close} />}
       {dialog?.kind === "transfer" && detail.data?.data && <TransferDialog zone={detail.data.data} change={change} onClose={close} />}
+      {dialog?.kind === "scope" && <ScopeDialog zone={dialog.zone} change={change} onClose={close} />}
+      {dialog?.kind === "reload" && <ReloadDialog zone={dialog.zone} change={change} onClose={close} />}
+      {dialog?.kind === "cache" && <CacheDialog change={change} onClose={close} />}
+      {dialog?.kind === "restart" && <RestartDialog deviceName={device.name} change={change} onClose={close} />}
       {dialog?.kind === "forwarders" && st && <ForwardersDialog status={st} change={change} onClose={close} />}
       {dialog?.kind === "scavenging" && st && <ScavengingDialog status={st} change={change} onClose={close} />}
     </ModuleTab>

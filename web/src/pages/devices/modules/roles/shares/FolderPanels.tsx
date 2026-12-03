@@ -5,7 +5,7 @@ import { formatSize } from "../../../../../lib/format";
 import { Alert, Badge, Button, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { useWinmodRead, type useWinmodChange } from "../../winmod";
 import { FormDialog } from "../kit";
-import type { NtfsAcl, NtfsEntry, NtfsPreview, Quotas, Share } from "./types";
+import type { NtfsAcl, NtfsEntry, NtfsPreview, QuotaTemplates, Quotas, Share } from "./types";
 
 const M = "file_shares";
 type Change = ReturnType<typeof useWinmodChange>;
@@ -165,13 +165,15 @@ function RemoveEntry({ device, share, entry, change, onClose }: { device: Device
 export function QuotaDialog({ device, share, change, manage, onClose }: Props) {
   const quotas = useWinmodRead<Quotas>(device.id, `${M}.quota_list`, {});
   const mine = quotas.data?.data?.quotas.find((q) => q.path.toLowerCase().replace(/\\$/, "") === share.path.toLowerCase().replace(/\\$/, "")) ?? null;
+  const templates = useWinmodRead<QuotaTemplates>(device.id, `${M}.quota_template_list`, {}, quotas.data?.data !== undefined);
+  const [tpl, setTpl] = useState("");
   const [size, setSize] = useState("");
   const [soft, setSoft] = useState(false);
   const [below, setBelow] = useState(false);
   const mb = Number(size);
-  const sizeOk = Number.isInteger(mb) && mb >= 1;
+  const sizeOk = tpl !== "" || (Number.isInteger(mb) && mb >= 1);
   const usageMB = mine ? Math.round(mine.usageBytes / 1048576) : 0;
-  const underUse = !soft && mine !== null && sizeOk && mb < usageMB;
+  const underUse = tpl === "" && !soft && mine !== null && sizeOk && mb < usageMB;
   const failure = quotas.data?.failure;
   const [removing, setRemoving] = useState(false);
   return (
@@ -184,7 +186,7 @@ export function QuotaDialog({ device, share, change, manage, onClose }: Props) {
         description={`${share.name}: ${share.path}`}
         label={mine ? "Change quota" : "Set quota"}
         valid={manage && !failure && sizeOk && (!underUse || below)}
-        build={() => ({ action: `${M}.quota_set`, confirmed: true, params: { path: share.path, sizeMB: mb, soft, ...(underUse ? { belowUsage: true } : {}) } })}
+        build={() => ({ action: `${M}.quota_set`, confirmed: true, params: tpl !== "" ? { path: share.path, template: tpl } : { path: share.path, sizeMB: mb, soft, ...(underUse ? { belowUsage: true } : {}) } })}
       >
         <InlineError error={quotas.error} />
         {failure && <Alert tone="warn">{failure.message}</Alert>}
@@ -195,10 +197,22 @@ export function QuotaDialog({ device, share, change, manage, onClose }: Props) {
             {manage && <Button size="sm" variant="danger-ghost" className="ml-2" onClick={() => setRemoving(true)}>Remove quota</Button>}
           </p>
         )}
-        <TextField label="Limit (MB)" value={size} onChange={(e) => setSize(e.target.value)} inputMode="numeric" error={size === "" || sizeOk ? undefined : "Use a whole number of megabytes."} required />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={soft} onChange={(e) => setSoft(e.target.checked)} /> Soft limit (report only, writes are not stopped)
-        </label>
+        {(templates.data?.data?.templates?.length ?? 0) > 0 && (
+          <SelectField label="Limit from" value={tpl} onChange={(e) => setTpl(e.target.value)}>
+            <option value="">A size I choose</option>
+            {templates.data?.data?.templates?.map((t) => (
+              <option key={t.name} value={t.name}>{t.name} ({formatSize(t.sizeBytes)}, {t.soft ? "soft" : "hard"})</option>
+            ))}
+          </SelectField>
+        )}
+        {tpl === "" && (
+          <>
+            <TextField label="Limit (MB)" value={size} onChange={(e) => setSize(e.target.value)} inputMode="numeric" error={size === "" || sizeOk ? undefined : "Use a whole number of megabytes."} required />
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={soft} onChange={(e) => setSoft(e.target.checked)} /> Soft limit (report only, writes are not stopped)
+            </label>
+          </>
+        )}
         {underUse && (
           <Alert tone="warn" title="Below what the folder holds">
             The folder already holds about {usageMB} MB. A hard limit lower than that stops writes at once.

@@ -21,6 +21,9 @@ import {
   ActivateDialog,
   CreateScopeDialog,
   DangerScopeDialog,
+  FailoverBreakDialog,
+  FailoverCreateDialog,
+  FailoverReplicateDialog,
   EditScopeDialog,
   OptionDialog,
   RangeDialog,
@@ -32,6 +35,8 @@ import { failoverMode, leaseText, rangeText } from "./dhcpText";
 
 type Dialog =
   | { kind: "createScope" }
+  | { kind: "failoverCreate" }
+  | { kind: "failoverBreak" | "failoverReplicate"; name: string }
   | { kind: "editScope"; scope: DhcpScope }
   | { kind: "scopeRange"; scope: DhcpScope }
   | { kind: "activate"; scope: DhcpScope }
@@ -125,8 +130,15 @@ export function DhcpView({ device }: { device: Device }) {
           )}
         </Card>
       )}
-      {failover.data?.data && failover.data.data.relationships.length > 0 && (
-        <Card title="Failover" padded={false}>
+      {failover.data?.data && (manage || failover.data.data.relationships.length > 0) && (
+        <Card
+          title="Failover"
+          padded={false}
+          actions={manage && <Button size="sm" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => open({ kind: "failoverCreate" })}>New relationship</Button>}
+        >
+          {failover.data.data.relationships.length === 0 ? (
+            <EmptyState compact title="No failover">This server shares its scopes with no partner.</EmptyState>
+          ) : (
           <TableWrap className="rounded-none border-0">
             <table className="table-base">
               <thead>
@@ -136,6 +148,7 @@ export function DhcpView({ device }: { device: Device }) {
                   <th scope="col">State</th>
                   <th scope="col" className="hidden sm:table-cell">Partner</th>
                   <th scope="col" className="hidden md:table-cell">Scopes</th>
+                  <th scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -146,13 +159,18 @@ export function DhcpView({ device }: { device: Device }) {
                     <td><Badge tone={f.state === "Normal" ? "ok" : "warn"}>{f.state || "—"}</Badge></td>
                     <td className="hidden sm:table-cell">{f.partnerServer || "—"}</td>
                     <td className="hidden md:table-cell">{f.scopeIds.length}</td>
+                    <td className="text-right whitespace-nowrap">
+                      {manage && <Button size="sm" variant="ghost" onClick={() => open({ kind: "failoverReplicate", name: f.name })}>Replicate</Button>}
+                      {manage && <Button size="sm" variant="danger-ghost" onClick={() => open({ kind: "failoverBreak", name: f.name })}>Break</Button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </TableWrap>
+          )}
           <p className="border-t border-line px-4 py-2 text-xs text-muted">
-            Scopes in a relationship cannot be removed here. Create or break a relationship in the DHCP console on the server.
+            A scope in a relationship cannot be removed until the relationship is broken.
           </p>
         </Card>
       )}
@@ -292,6 +310,9 @@ export function DhcpView({ device }: { device: Device }) {
         </Card>
       )}
       {dialog?.kind === "createScope" && <CreateScopeDialog change={change} onClose={close} />}
+      {dialog?.kind === "failoverCreate" && <FailoverCreateDialog scopes={list?.scopes ?? []} change={change} onClose={close} />}
+      {dialog?.kind === "failoverBreak" && <FailoverBreakDialog name={dialog.name} change={change} onClose={close} />}
+      {dialog?.kind === "failoverReplicate" && <FailoverReplicateDialog name={dialog.name} change={change} onClose={close} />}
       {dialog?.kind === "editScope" && <EditScopeDialog scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "scopeRange" && <ScopeRangeDialog deviceId={device.id} scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "activate" && <ActivateDialog scope={dialog.scope} change={change} onClose={close} />}

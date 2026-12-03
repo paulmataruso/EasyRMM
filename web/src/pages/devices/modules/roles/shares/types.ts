@@ -84,6 +84,15 @@ export interface Quota {
   disabled: boolean;
   template: string;
 }
+export interface QuotaTemplate {
+  name: string;
+  description: string;
+  sizeBytes: number;
+  soft: boolean;
+}
+export interface QuotaTemplates {
+  templates: QuotaTemplate[];
+}
 export interface Quotas {
   quotas: Quota[];
 }

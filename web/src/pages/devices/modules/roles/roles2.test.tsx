@@ -401,3 +401,26 @@ describe("printer defaults and rename", () => {
     expect(winmod(api, "print.printer_rename")!.body).toEqual({ params: { device: "FS1", printer: "Front desk", newName: "Reception" }, confirm: "print.printer_rename:FS1" });
   });
 });
+
+describe("quota templates", () => {
+  it("offers the templates and sends the chosen one without a size", async () => {
+    const admin = sessionView({ isSuperAdmin: false, permissions: [...base, "shares.view", "shares.manage"] });
+    const results: Results = {
+      "file_shares.status": SHARES_STATUS, "file_shares.share_list": SHARES,
+      "file_shares.quota_list": { quotas: [] },
+      "file_shares.quota_template_list": { templates: [{ name: "200 MB Limit", description: "", sizeBytes: 209715200, soft: false }] },
+    };
+    const api = installFakeApi(routes(admin, roles([role("file_shares", "File shares")]), results));
+    renderApp("/devices/d1?tab=roles");
+    await readNow();
+    const data = (await screen.findByText("Data", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(data).getByRole("button", { name: "Quota" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(await within(dialog).findByLabelText("Limit from"), "200 MB Limit");
+    expect(within(dialog).queryByLabelText(/Limit \(MB\)/)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText(/Type the computer/), "FS1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set quota" }));
+    await waitFor(() => expect(winmod(api, "file_shares.quota_set")).toBeDefined());
+    expect(winmod(api, "file_shares.quota_set")!.body).toEqual({ params: { device: "FS1", path: "D:\\Data", template: "200 MB Limit" }, confirm: "file_shares.quota_set:FS1" });
+  });
+});

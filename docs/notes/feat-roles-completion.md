@@ -14,8 +14,15 @@
 - Only in tests, never run: every change path (forwarders, scavenging, transfer, NTFS edits, quotas, printer defaults and rename). The DC's DHCP, FSRM and Print Server roles are not installed, so `failover_list`, the quota reads and the print scripts were not run on a real machine; the failover output shape is written from documentation.
 - The AST and command-parameter checks (`scripts/ci/check-winmod-ast.ps1`) need PowerShell and were not run here; CI runs them.
 
+## Second pass (built after the first report)
+- DNS: replication scope, cache clear, zone reload, service restart. DHCP: create, break and replicate failover. FSRM quota templates.
+- Alerts with default policies: `dns_zone_deleted`, `dns_forwarders_changed`, `share_changed`, `fsrm_quota_high`, `ca_certificate_revoked`, `print_spooler_errors`. They count events of the last two hours from an hourly read (see the ADR amendment); this is not ADR-0068's collector.
+- One NTFS edit at a time per computer (server-enforced, `OneAtATime`) and the old SDDL in the audit row (`AuditFromResult`).
+- ESC5 for the CA's computer account and enrollment object.
+- Proven on the DC (read only): the three event counts (`dns.audit_events`, `file_shares.share_events`, `certificate_authority.revocation_events`: all zero, logs enabled; fixtures); ESC5 found the CA's enrollment object and computer account by host name and judged them read-only for low-privilege groups (with explicit credentials, as above). The one-at-a-time rule and the audit row ran against PostgreSQL in `winmod_ntfs_integration_test.go`.
+- Only in tests: every change path, `failover_*`, `service_events` (no Print Server role on the DC), `quota_template_list`, FSRM reads.
+
 ## Not done
-- DNS: replication scope, cache clear, reload, service restart; DHCP: create, break, replicate failover and service restart; `dns_zone_deleted`, `dns_forwarders_changed`, `share_changed`, `fsrm_quota_high`, `ca_certificate_revoked` alerts; PrintService event alerts; the CA's CDP fetch.
-- NTFS: one edit at a time per device is not enforced; the old SDDL is in the run result, not the audit row; FSRM templates.
-- ESC5 does not check the CA's computer account.
-- The ADR's "last preview within 10 minutes" memory on the server: replaced by the script's own count at the time of the edit.
+- The ADR's "last preview within 10 minutes" memory on the server: replaced by the script's own count when the edit runs (accepted).
+- Alerts are not a live stream: they lag an event by up to an hour and close two hours after the last one.
+- The AST and command-parameter checks need PowerShell and run in CI, not here.
