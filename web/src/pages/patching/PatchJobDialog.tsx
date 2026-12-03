@@ -243,6 +243,7 @@ const ORIGIN_ACTIONS: Record<string, string> = {
   "patch.install": "Install",
   "patch.scan": "Scan",
   "patch.restart": "Restart",
+  "patch.force_restart": "Restart outside the policy",
   "patch.retry": "Retry",
   "patch.remove_update": "Update removal",
   "patch.agent_update": "EasyPatch agent update",

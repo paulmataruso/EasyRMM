@@ -10,7 +10,7 @@
   stands: devices linked by what their EasyPatch agent reports, verified
   against the engine, and patch views and actions behind EasyRMM's roles.
   Amended 2026-11-22 ("Patch all, restart after an install, Update all
-  now").
+  now") and 2026-12-03 ("Bulk tags, a forced restart, remove and hold").
 * Builds on: ADR-0010 (EasyPatch integration through a service API), ADR-0018
   (inventory).
 * Refines: `docs/integrations/easypatch.md` (since replaced by [the patching engine](../patching-engine.md)),
@@ -324,3 +324,52 @@ What follows was decided in review.
   only when the job lists more updates. How the job started is looked for
   in the audit trail within 15 minutes either side of the job's creation,
   not at any time since.
+
+## Bulk tags, a forced restart, remove and hold (amended 2026-12-03)
+
+Decided in review, from the roadmap's "Also after 1.0.0" patching items. All
+three act in EasyRMM and go through the actions that exist; the engine needs
+no change.
+
+### Tags on many devices at once
+* `POST /api/v1/devices/bulk-tag` gives and takes tags (by ID) on up to 500
+  devices. It repeats the single action for each device (`SetTags`), so the
+  permission (whoever may change tags: `patch.configure` everywhere), the
+  scope and the audit record are the single action's, one record per device.
+  A device keeps its other own tags; tags it has through its site or
+  organization are left alone. A device that fails is reported, the others
+  still change. The Devices page has **Tag N devices**.
+
+### A forced restart
+* **Why.** The policy's restarts (its restart schedule, a restart after an
+  install, the restart dialog with its modes) respect the rules the policy
+  sets. Sometimes a computer must come back now: a hung service, a driver
+  that loads only at boot. That needs its own, harder to hold, permission.
+* `POST /api/v1/patching/restart/force` restarts chosen devices now, whether
+  or not a restart is pending, whatever the policy's restart schedule says.
+  It needs `patch.force_restart` on each device (Organization Administrator
+  and above; a Technician does not hold it) and also `patch.manage`, which
+  the restart plan checks. It is not available to Patch all: devices are
+  chosen, at most 100, and servers are restarted only when ticked by name.
+* **Confirmation and reason.** The request must say `confirm: true` and give
+  a reason (500 characters at most); the console asks for both.
+* **The user is warned.** It is never "at once": the restart uses the
+  countdown mode (1 to 60 minutes, 5 by default), as the policy's restarts
+  do, so people signed in see the warning. The job is sent with the engine's
+  `force` flag, so that it is not dropped as a duplicate of a restart already
+  queued.
+* **Audit.** `patch.force_restart`, one record per device, with the job, the
+  reason, `outsidePolicy` and the same fields as `patch.restart`; it is not
+  also recorded as `patch.restart`.
+
+### Remove and hold an update in one step
+* Removing an update (on one device, on the devices of an organization or
+  site, or from the bulk bar on the updates page) can also **hold** it in the
+  organization: `hold: true` with the organization and a reason. The hold is
+  made first, so nothing installs the update again between the two steps; if
+  the hold is refused (it needs `patch.configure` in the organization), nothing
+  is removed. An update held there already stays held and the removal goes
+  on. Each step is audited as it is alone (`patch.hold`, then
+  `patch.remove_update` with `hold: true`).
+* Holding is different from `block`, which excludes the update on the
+  devices it is removed from; the two can be used together.

@@ -46,6 +46,7 @@ export function BulkUpdateDialog({ action, updateIds, scope, onClose, onDone }: 
   const toast = useToast();
   const [reason, setReason] = useState("");
   const [block, setBlock] = useState(false);
+  const [hold, setHold] = useState(false);
   const [failed, setFailed] = useState<PatchBulkOutcome["results"]>([]);
   const mutation = useApiMutation(
     (a: BulkUpdateAction) =>
@@ -53,7 +54,7 @@ export function BulkUpdateDialog({ action, updateIds, scope, onClose, onDone }: 
         action: a,
         updateIds,
         ...(scope.organizationId ? { organizationId: scope.organizationId } : {}),
-        ...(a === "remove" ? { all: true, block, ...(scope.siteId ? { siteId: scope.siteId } : {}) } : {}),
+        ...(a === "remove" ? { all: true, block, hold, ...(scope.siteId ? { siteId: scope.siteId } : {}) } : {}),
         ...(a !== "unhold" && reason.trim() ? { reason: reason.trim() } : {}),
       }),
     {
@@ -74,13 +75,14 @@ export function BulkUpdateDialog({ action, updateIds, scope, onClose, onDone }: 
     if (action) {
       setReason("");
       setBlock(false);
+      setHold(false);
       setFailed([]);
       reset();
     }
   }, [action, reset]);
   if (!action) return null;
   const c = COPY[action];
-  const needsReason = action === "hold" || (action === "remove" && block);
+  const needsReason = action === "hold" || (action === "remove" && (block || hold));
   return (
     <Dialog
       open
@@ -106,6 +108,21 @@ export function BulkUpdateDialog({ action, updateIds, scope, onClose, onDone }: 
           <label className="flex items-start gap-2.5">
             <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={block} onChange={(e) => setBlock(e.target.checked)} />
             <span>Also keep them from installing again on those devices (excluded there, with a reason)</span>
+          </label>
+        )}
+        {action === "remove" && (
+          <label className="flex items-start gap-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-accent"
+              checked={hold}
+              disabled={!scope.organizationId}
+              onChange={(e) => setHold(e.target.checked)}
+            />
+            <span>
+              Also hold them in the organization, first, so the policy does not install them again
+              {!scope.organizationId && <span className="block text-xs text-subtle">Choose an organization to hold them in.</span>}
+            </span>
           </label>
         )}
         {needsReason && (

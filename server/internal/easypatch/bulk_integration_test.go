@@ -172,3 +172,44 @@ func TestBulkTag(t *testing.T) {
 		t.Errorf("a technician assigns: %+v, %v", out, err)
 	}
 }
+
+// TestRemoveAndHold: removing an update with Hold holds it in the organization first, as one step; a hold that is
+// there already is kept; a hold the caller may not make stops the removal before it starts.
+func TestRemoveAndHold(t *testing.T) {
+	f := newFleetFixture(t)
+	ctx := f.ctx
+	uninstall := "/api/v1/updates/" + libc6.String() + "/uninstall"
+	in := FleetActionInput{DeviceIDs: []uuid.UUID{f.web}, Hold: true, OrganizationID: f.acme, Reason: "Breaks printing"}
+
+	// The organization is needed for a hold; nothing is removed without it.
+	_, err := f.svc.RemoveUpdateFromDevices(ctx, f.orgAdmin, libc6, FleetActionInput{DeviceIDs: []uuid.UUID{f.web}, Hold: true, Reason: "Breaks printing"})
+	wantField(t, err, "organizationId", "Choose the organization")
+	// A reason is needed for the hold.
+	_, err = f.svc.RemoveUpdateFromDevices(ctx, f.orgAdmin, libc6, FleetActionInput{DeviceIDs: []uuid.UUID{f.web}, Hold: true, OrganizationID: f.acme})
+	wantField(t, err, "reason", "Say why")
+	// A technician may remove, not hold: nothing is removed.
+	_, err = f.svc.RemoveUpdateFromDevices(ctx, f.tech, libc6, in)
+	wantErr(t, err, apperr.KindForbidden, "")
+	if n := len(f.engine.RequestsTo("POST", uninstall)); n != 0 {
+		t.Fatalf("a refused hold still removed: %d requests", n)
+	}
+
+	res, err := f.svc.RemoveUpdateFromDevices(ctx, f.orgAdmin, libc6, in)
+	if err != nil || res.Succeeded != 1 {
+		t.Fatalf("remove and hold: %+v, %v", res, err)
+	}
+	if a := f.audits("patch.hold"); len(a) != 1 || a[0].Details["reason"] != "Breaks printing" {
+		t.Fatalf("hold audit: %+v", a)
+	}
+	if a := f.audits("patch.remove_update"); len(a) != 1 || a[0].Details["hold"] != true {
+		t.Fatalf("removal audit: %+v", a)
+	}
+	if h := f.engine.Holds(); len(h) != 1 {
+		t.Fatalf("holds: %+v", h)
+	}
+	// Again: the hold stays, the removal goes ahead.
+	res, err = f.svc.RemoveUpdateFromDevices(ctx, f.orgAdmin, libc6, in)
+	if err != nil || res.Succeeded != 1 || len(f.engine.Holds()) != 1 {
+		t.Fatalf("remove and hold again: %+v, %v, %d holds", res, err, len(f.engine.Holds()))
+	}
+}

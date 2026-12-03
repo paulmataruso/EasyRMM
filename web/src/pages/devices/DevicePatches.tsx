@@ -4,6 +4,7 @@ import { useApi, useList } from "../../api/hooks";
 import { PATCH_AGENT_CAN, type Device, type DevicePatching, type PatchHistoryEntry, type PatchJob, type PatchPage, type PatchUpdate } from "../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, ErrorState, KeyValueList, Segmented, Spinner, TableWrap } from "../../components/ui";
 import { formatDate, formatDateTime, formatRelative, formatSize, plural } from "../../lib/format";
+import { useAuth } from "../../auth/AuthContext";
 import { useUrlState } from "../../lib/urlState";
 import {
   AgentInstallDialog,
@@ -13,6 +14,7 @@ import {
   useAllowPatching,
   useScan,
 } from "../patching/PatchDialogs";
+import { ForceRestartDialog } from "../patching/ForceRestartDialog";
 import { PatchJobDialog } from "../patching/PatchJobDialog";
 import {
   categoryLabel,
@@ -148,11 +150,13 @@ function removable(d: DevicePatching, device: Device, u: PatchUpdate): boolean {
 }
 
 function Linked({ patching: d, device }: { patching: DevicePatching; device: Device }) {
+  const { can } = useAuth();
   const url = useUrlState();
   const view = (["available", "installed", "history", "jobs", "policy"] as View[]).find((v) => v === url.get("patches")) ?? "available";
   const [installing, setInstalling] = useState<{ id: string; title: string }[] | "all" | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [restarting, setRestarting] = useState(false);
+  const [forcing, setForcing] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [excluding, setExcluding] = useState<PatchUpdate | null>(null);
   const [removing, setRemoving] = useState<PatchUpdate | null>(null);
@@ -192,6 +196,11 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
               {(e?.summary.rebootPending || agentCan(d, PATCH_AGENT_CAN.restart)) && (
                 <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
                   Restart…
+                </Button>
+              )}
+              {can("patch.force_restart") && agentCan(d, PATCH_AGENT_CAN.restart) && (
+                <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setForcing(true)}>
+                  Restart now…
                 </Button>
               )}
               <Button icon={<Radar className="size-4" aria-hidden />} loading={scan.isPending} onClick={() => scan.mutate([device.id])}>
@@ -255,6 +264,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
         preview
         onDone={toJobs}
       />
+      <ForceRestartDialog open={forcing} onClose={() => setForcing(false)} devices={target} onDone={toJobs} />
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={target} pendingOnly={Boolean(e?.summary.rebootPending)} onDone={toJobs} />
       <StopPatchingDialog open={stopping} onClose={() => setStopping(false)} devices={target} />
       <ExcludeDialog device={device} update={excluding} onClose={() => setExcluding(null)} />

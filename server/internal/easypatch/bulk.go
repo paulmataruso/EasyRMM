@@ -42,6 +42,7 @@ type BulkUpdatesInput struct {
 	All            bool        `json:"all"`
 	SiteID         uuid.UUID   `json:"siteId"`
 	Block          bool        `json:"block"`
+	Hold           bool        `json:"hold"`
 }
 
 // BulkChange is the outcome for one update or device.
@@ -102,7 +103,7 @@ func (s *Service) BulkUpdates(ctx context.Context, c access.Caller, in BulkUpdat
 			out.add(guid, err, note)
 		case BulkRemove:
 			res, err := s.RemoveUpdateFromDevices(ctx, c, guid, FleetActionInput{
-				DeviceIDs: in.DeviceIDs, All: in.All, OrganizationID: in.OrganizationID, SiteID: in.SiteID, Block: in.Block, Reason: in.Reason,
+				DeviceIDs: in.DeviceIDs, All: in.All, OrganizationID: in.OrganizationID, SiteID: in.SiteID, Block: in.Block, Hold: in.Hold, Reason: in.Reason,
 			})
 			note := ""
 			if err == nil {
