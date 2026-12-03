@@ -3,6 +3,7 @@ package audit
 import (
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 )
@@ -61,6 +62,16 @@ func (l *Logger) whileRestricted(e Event) error {
 		return ErrRestricted
 	}
 	slog.Warn("audit: not recorded, the audit log is restricted",
-		"action", e.Action, "outcome", string(e.Outcome), "actor", e.Actor.Label, "ip", e.Actor.SourceIP.String())
+		"action", oneLine(e.Action), "outcome", oneLine(string(e.Outcome)), "actor", oneLine(e.Actor.Label), "ip", e.Actor.SourceIP.String())
 	return nil
+}
+
+// oneLine keeps a value from the request on one log line.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
 }

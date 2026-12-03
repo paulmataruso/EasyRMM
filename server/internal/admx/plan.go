@@ -272,7 +272,7 @@ func (e Element) planEnabled(v any, set func(key, name string, v Value), add fun
 		if v == nil {
 			i, ok = 0, true
 		}
-		if !ok || int(i) >= len(e.Items) {
+		if !ok || i >= uint64(len(e.Items)) {
 			return fmt.Errorf("pick one of the %d choices", len(e.Items))
 		}
 		it := e.Items[i]
