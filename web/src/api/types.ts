@@ -489,6 +489,9 @@ export type Platform = "windows" | "linux" | "macos" | "other";
 /** A remote session: MeshAgent's desktop, Windows Remote Desktop (RDP), a terminal, or files. */
 export type RemoteKind = "desktop" | "rdp" | "terminal" | "files";
 
+/** What notification rules call a device: a server or a workstation. */
+export type DeviceKind = "server" | "workstation";
+
 export interface Device {
   id: string;
   organizationId: string;
@@ -535,6 +538,12 @@ export interface Device {
   canCheckHardening: boolean;
   /** The caller may apply and undo hardening here (device.harden), on Linux with the agent (ADR-0051). */
   canHarden: boolean;
+  /** The device's kind, server or workstation; "" when nothing says (ADR-0053). */
+  kind: DeviceKind | "";
+  /** Someone set the kind, so it wins over what the agent reports. */
+  kindSet: boolean;
+  /** The caller may set the kind (monitoring.manage here). */
+  canSetKind: boolean;
   /** The caller may remove the device (device.retire; ADR-0050). */
   canRemove: boolean;
   /** The removal under way, while the device waits for its agent to uninstall itself (ADR-0050). */

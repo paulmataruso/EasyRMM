@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, ExternalLink, MoveRight, Play } from "lucide-react";
+import { AppWindow, ExternalLink, MoveRight, Play, Server } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
@@ -36,6 +36,7 @@ import { InventoryHistoryPanel } from "./DeviceInventoryHistory";
 import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
+import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
 import { PatchingAgentCard } from "./patchingAgent";
 import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
@@ -97,6 +98,7 @@ export function DeviceDetailPage() {
   const complianceOn = useComplianceEnabled(device.data);
   const [running, setRunning] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [kindOpen, setKindOpen] = useState(false);
   const showHistory = can("audit.view");
 
   if (device.isPending) return <Spinner />;
@@ -165,7 +167,7 @@ export function DeviceDetailPage() {
           </>
         }
         title={d.name}
-        subtitle={d.osDescription || platformName(d.platform)}
+        subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
         actions={
           <>
             {kinds.map((k, i) =>
@@ -188,6 +190,11 @@ export function DeviceDetailPage() {
                 Move to…
               </Button>
             )}
+            {d.canSetKind && (
+              <Button icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)}>
+                Device kind…
+              </Button>
+            )}
             <RemoveDeviceButton device={d} />
           </>
         }
@@ -195,6 +202,7 @@ export function DeviceDetailPage() {
 
       <RemovalBanner device={d} />
       <MoveDialog devices={[d]} open={moving} onClose={() => setMoving(false)} />
+      <DeviceKindDialog device={d} open={kindOpen} onClose={() => setKindOpen(false)} />
 
       {kinds.length > 0 && reason && (
         <Alert tone="info" className="mb-5" title={reason}>

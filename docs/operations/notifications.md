@@ -111,6 +111,17 @@ is resolved, and the connection goes to the address that was checked.
 The platform's own destinations keep the older rule: loopback and private
 addresses are allowed; link-local and metadata addresses are refused.
 
+## Server or workstation
+
+A rule can be about servers only or workstations only. EasyRMM works out each
+device's kind: from what the agent reports, then from the operating system's
+description (Linux is a server, a Windows Server edition is a server, other
+Windows and macOS are workstations). To set it yourself, open the device and
+press **Device kind…**, or right-click the device in the tree and choose
+**Device kind…**. What you set wins, is written to the audit log, and shows on
+the device page; **Work it out** hands it back. It needs the `monitoring.manage`
+right at the device's site.
+
 ## Limits
 
 Per organization, changed by a super administrator: 20 channels, 20 tests an

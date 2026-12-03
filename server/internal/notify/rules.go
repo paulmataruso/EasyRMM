@@ -143,32 +143,6 @@ func (r *Rule) Matches(s Subject) bool {
 	return true
 }
 
-// DeviceKind is a device's kind: what someone set, else what the agent
-// reported, else what its operating system's description says; "" when none
-// of them does (ADR-0053).
-func DeviceKind(set, reported *string, osDescription, platform string) string {
-	for _, p := range []*string{set, reported} {
-		if p != nil && (*p == "server" || *p == "workstation") {
-			return *p
-		}
-	}
-	switch platform {
-	case "windows":
-		if strings.Contains(strings.ToLower(osDescription), "windows server") {
-			return "server"
-		}
-		return "workstation"
-	case "linux":
-		return "server"
-	case "macos":
-		return "workstation"
-	}
-	if strings.Contains(strings.ToLower(osDescription), "windows server") {
-		return "server"
-	}
-	return ""
-}
-
 var conditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
 
 func cleanValues(field string, f ValueFilter, allowed []string) (ValueFilter, error) {

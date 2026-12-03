@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 )
 
@@ -443,7 +444,7 @@ func (s *Service) incidentOpened(ctx context.Context, tx pgx.Tx, rules []Rule, a
 	if a.CheckName != nil {
 		check = *a.CheckName
 	}
-	kind := DeviceKind(set, reported, osDesc, platform)
+	kind := devices.Kind(set, reported, osDesc, platform)
 	// A held predecessor on the same policy, device, kind, check and subject
 	// carries on.
 	if a.PolicyID != nil {
