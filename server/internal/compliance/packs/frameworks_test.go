@@ -79,6 +79,8 @@ func TestAssessmentObjectives(t *testing.T) {
 
 // The added framework packs (ADR-0078): NIST SP 800-53 Rev. 5 moderate, CSF 2.0 and the SOC 2
 // criteria. A control with no real mapping is a manual item, never a guess.
+var technicalSchemes = map[string]bool{"essential-eight-indicative": true, "cyber-essentials-indicative": true}
+
 func TestFrameworkPacks(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -92,6 +94,7 @@ func TestFrameworkPacks(t *testing.T) {
 		{"soc2-tsc-indicative", 38, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
 		{"pci-dss-4-indicative", 63, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
 		{"iso-27001-2022-indicative", 93, func(id string) bool { return strings.HasPrefix(id, "A.") }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"essential-eight-indicative", 8, func(id string) bool { return strings.HasPrefix(id, "E8-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
 	}
 	for _, c := range cases {
 		f := pack(t, c.name)
@@ -129,7 +132,13 @@ func TestFrameworkPacks(t *testing.T) {
 				}
 			}
 		}
-		if len(mapped) == 0 || len(mapped) > c.reqs/2 {
+		// Most items of the management standards are for a person to attest; the technical schemes
+		// (Essential Eight, Cyber Essentials) are mostly about settings, so more of them map.
+		limit := c.reqs / 2
+		if technicalSchemes[c.name] {
+			limit = c.reqs
+		}
+		if len(mapped) == 0 || len(mapped) > limit {
 			t.Errorf("%s: %d of %d requirements mapped; most of these are for a person to attest", c.name, len(mapped), c.reqs)
 		}
 	}
@@ -205,7 +214,7 @@ func TestRestrictedStandardPacksQuoteNothing(t *testing.T) {
 	for _, s := range srcs {
 		srcReview[s.ID] = s.ReviewState
 	}
-	for _, name := range []string{"pci-dss-4-indicative", "iso-27001-2022-indicative"} {
+	for _, name := range []string{"pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative"} {
 		f := pack(t, name)
 		for _, r := range f.Requirements {
 			if len(strings.Fields(r.TitleOwn)) > 12 || r.Flags["indicative"] != true {

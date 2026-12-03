@@ -50,7 +50,7 @@ func TestEmbeddedContentIsCleanForDev(t *testing.T) {
 // Review that is still needed stops a commercial build, and says which file.
 func TestCommercialNeedsClearedReview(t *testing.T) {
 	errs := content.Check(content.FS, compliance.EditionCommercial)
-	held := []string{"cis-xref", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative"}
+	held := []string{"cis-xref", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative"}
 	for _, name := range held {
 		if !has(errs, "packs/"+name+".json: review is still needed") {
 			t.Errorf("%s is not held: %v", name, errs)

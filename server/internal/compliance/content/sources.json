@@ -181,6 +181,19 @@
    "retrieved_at": "2026-12-03",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "essential-eight",
+   "title": "Essential Eight Maturity Model",
+   "publisher": "Australian Signals Directorate (Australian Cyber Security Centre)",
+   "url": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only the eight strategy names, in EasyRMM's own short words, with no level conditions. The publication's licence terms (the Centre states a Creative Commons licence for much of its material, with exceptions) are not yet read, so the pack is held for review.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
   }
  ]
 }

@@ -52,6 +52,16 @@
    "sha256": "a89e207258bac7ec4fd026608f8bc11d966ed03533fc4867c74fcf61ee5c0bcc"
   },
   {
+   "path": "packs/essential-eight-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "essential-eight",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "1b43128138f128f0946329cf48d60aa0b1d6cdd1c33ac8c50be9dca8fee41b00"
+  },
+  {
    "path": "packs/gdpr-indicative.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -189,7 +199,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "337e5ebc5dccc1094d77318209d59b62a7b50b8dc7f72e0a857b959aea994bf7"
+   "sha256": "2b61b0d1f3ea1df291423a3735c2b6b5066c1ce99337d93879054a1b4212e7f9"
   }
  ]
 }
