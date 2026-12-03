@@ -990,10 +990,24 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("EASYRMM_DATABASE_MIGRATION_URL: %w", err)
 	}
+	// A restored database is checked before the migrations, so that none of
+	// their records is appended to one first (ADR-0062). A refusal is
+	// permanent: waiting would not change it.
+	var refused error
 	if err := waitFor(ctx, log, "database", func(ctx context.Context) error {
+		if err := checkRestored(ctx, migCfg, log); err != nil {
+			if errors.Is(err, audit.ErrRestoreUnfinished) || errors.Is(err, audit.ErrIdentityMissing) {
+				refused = err
+				return nil
+			}
+			return err
+		}
 		return database.MigrateWithConfig(ctx, migCfg, log)
 	}); err != nil {
 		return err
+	}
+	if refused != nil {
+		return refused
 	}
 	db, err := database.Open(ctx, cfg.DatabaseURL, database.PoolOptions{MaxConns: cfg.DatabaseMaxConns, Version: Version})
 	if err != nil {
@@ -1080,6 +1094,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		defer deps.TLS.Close()
 	}
 	wg.Go(func() { deps.AuditFwd.Run(ctx) })
+	wg.Go(func() { deps.Audit.RunLeadCheck(ctx, log) })
 	wg.Go(func() { deps.EasyPatch.Run(ctx) })
 	wg.Go(func() { deps.EasyPatch.RunAgentPoll(ctx) })
 	// The mail server in force: checked at start, after changes and daily,
