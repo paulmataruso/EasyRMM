@@ -312,7 +312,7 @@ describe("one tab, two modes", () => {
 
   it("switches between the computer's own logs and the collected ones", async () => {
     const user = userEvent.setup();
-    installFakeApi(routes(TECH, { "GET /devices/:id/collected-logs": ok(COLLECTED), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE) }));
+    installFakeApi(routes(TECH, { "GET /devices/:id/collected-logs": ok(COLLECTED), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE), "GET /devices/:id/collected-logs/trends": ok({ days: [] }) }));
     renderApp("/devices/d1?tab=eventlog");
     await screen.findByRole("checkbox", { name: "System" });
     expect(screen.queryByRole("tab", { name: "Collected logs" })).not.toBeInTheDocument();
@@ -327,7 +327,7 @@ describe("one tab, two modes", () => {
     const server = installFakeApi(
       routes(TECH, {
         "GET /devices/:id/collected-logs": ok(COLLECTED),
-        "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
+        "GET /devices/:id/collected-logs/timeline": ok(TIMELINE), "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
         "GET /job-runs/:id/eventlog": (req: { params: Record<string, string> }): Reply => ok(req.params.id === "r-channels" ? CHANNELS : req.params.id === "r-event" ? { ...PAGE, op: "event" } : PAGE),
       }),
     );
@@ -352,7 +352,7 @@ describe("one tab, two modes", () => {
     installFakeApi(
       routes(TECH, {
         "GET /devices/:id/collected-logs": ok(COLLECTED),
-        "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
+        "GET /devices/:id/collected-logs/timeline": ok(TIMELINE), "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
         "GET /job-runs/:id/eventlog": (req: { params: Record<string, string> }): Reply =>
           ok(req.params.id === "r-channels" ? CHANNELS : req.params.id === "r-event" ? { ...PAGE, op: "event", events: [], errors: [{ code: "not_found", message: "gone" }] } : PAGE),
       }),
@@ -363,7 +363,7 @@ describe("one tab, two modes", () => {
   });
 
   it("is only the collected logs where the computer cannot be read live", async () => {
-    installFakeApi(routes(LOGS_ONLY, { "GET /devices/:id/collected-logs": ok(COLLECTED), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE) }));
+    installFakeApi(routes(LOGS_ONLY, { "GET /devices/:id/collected-logs": ok(COLLECTED), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE), "GET /devices/:id/collected-logs/trends": ok({ days: [] }) }));
     renderApp("/devices/d1?tab=eventlog");
     expect(await screen.findByRole("list", { name: "Collected log events" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "On the computer" })).not.toBeInTheDocument();
@@ -371,7 +371,7 @@ describe("one tab, two modes", () => {
   });
 
   it("keeps the Collected logs tab on a Linux computer", async () => {
-    installFakeApi(routes(TECH, { "GET /devices/:id/collected-logs": ok({ ...COLLECTED, items: [] }), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE) }, TUX));
+    installFakeApi(routes(TECH, { "GET /devices/:id/collected-logs": ok({ ...COLLECTED, items: [] }), "GET /devices/:id/collected-logs/timeline": ok(TIMELINE), "GET /devices/:id/collected-logs/trends": ok({ days: [] }) }, TUX));
     renderApp("/devices/d2");
     expect(await screen.findByRole("tab", { name: "Collected logs" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Event logs" })).not.toBeInTheDocument();
