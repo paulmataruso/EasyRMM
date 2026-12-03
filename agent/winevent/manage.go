@@ -142,16 +142,7 @@ func (r *run) endChange(c eventrules.Change) error {
 // backupName is the file a clear saves the log to: the channel's name with
 // every character outside letters, digits, dot, dash and underscore replaced.
 func backupName(channel string, now time.Time) string {
-	var b strings.Builder
-	for _, c := range channel {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
-			b.WriteRune(c)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	return "EasyRMM-cleared-" + b.String() + "-" + now.UTC().Format("20060102T150405Z") + ".evtx"
+	return "EasyRMM-cleared-" + safeName(channel) + "-" + now.UTC().Format("20060102T150405Z") + ".evtx"
 }
 
 // pruneBackups deletes this tool's backups older than the keep time, and only
@@ -189,10 +180,16 @@ func (r *run) clearLog(in eventrules.Input) error {
 		return writeFailure(r.lw, ch, err)
 	}
 	rep := eventrules.Cleared{T: eventrules.LineCleared, Channel: ch}
+	var upload *eventrules.FileLine
 	finish := func(note string) error {
 		rep.Note = note
 		if err := r.lw.write(rep); err != nil {
 			return err
+		}
+		if upload != nil {
+			if err := r.lw.write(*upload); err != nil {
+				return err
+			}
 		}
 		return r.lw.write(eventrules.End{T: eventrules.LineEnd, Complete: true, StoppedBy: eventrules.StopEnd})
 	}
@@ -238,6 +235,15 @@ func (r *run) clearLog(in eventrules.Input) error {
 		return finish(fmt.Sprintf("The log was cleared but its backup was not found (%s). The events may be lost.", errText(herr)))
 	}
 	rep.Cleared = true
+	// A backup of at most 64 MiB packed is handed back for download; a larger
+	// one stays on the computer and the note says so.
+	if herr == nil {
+		line, ok, why := r.zipBackup(path, name)
+		if ok {
+			upload = &line
+		}
+		return finish(why)
+	}
 	return finish("")
 }
 

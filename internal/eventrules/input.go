@@ -103,6 +103,8 @@ type Input struct {
 	Provider string `json:"provider,omitempty"`
 	// Setting is what a configure or an undo sets (input version 2).
 	Setting *Setting `json:"setting,omitempty"`
+	// Format is what a file operation writes: FileEvtx or FileJSONL.
+	Format string `json:"format,omitempty"`
 	// Confirmed says the server saw the typed names that shrinking the
 	// Security log asks for.
 	Confirmed bool `json:"confirmed,omitempty"`
@@ -247,21 +249,24 @@ func (in Input) Check() error {
 	if IsManage(in.Op) {
 		return in.checkManage()
 	}
-	if in.V != InputVersion {
+	if IsRead2(in.Op) != (in.V == ManageVersion) {
 		return bad("version %d does not have operation %q", in.V, in.Op)
 	}
 	if in.Setting != nil || in.Confirmed {
 		return bad("a setting is for a change")
 	}
 	switch in.Op {
-	case OpChannels, OpQuery, OpEvent, OpProvider:
+	case OpChannels, OpQuery, OpEvent, OpProvider, OpSummary, OpArchives, OpExport, OpFile:
 	default:
 		return bad("operation %q is not known", in.Op)
 	}
 	hasFilters := len(in.Levels)+len(in.IDs)+len(in.ExcludeIDs)+len(in.Providers)+len(in.Tasks) > 0 ||
 		in.Keywords != "" || in.Time != nil || in.Text != "" || in.Cursor != nil
-	if in.Op != OpQuery && hasFilters {
+	if !Filters(in.Op) && hasFilters {
 		return bad("filters are for a query")
+	}
+	if in.Op == OpSummary && (in.Text != "" || in.Cursor != nil) {
+		return bad("a count takes no text and no cursor")
 	}
 	if in.Op != OpEvent && in.Record != 0 {
 		return bad("only an event read names a record")
@@ -273,6 +278,11 @@ func (in Input) Check() error {
 	case OpChannels:
 		if len(in.Channels) > 0 || in.Provider != "" {
 			return bad("a channel list names no channel")
+		}
+		return nil
+	case OpArchives:
+		if len(in.Channels) > 0 {
+			return bad("a list of archives names no channel")
 		}
 		return nil
 	case OpProvider:
@@ -287,9 +297,31 @@ func (in Input) Check() error {
 		if len(in.Channels) != 1 || in.Record < 1 {
 			return bad("an event read names one channel and a record")
 		}
-	case OpQuery:
+	case OpQuery, OpSummary, OpExport, OpFile:
 		if len(in.Channels) < 1 || len(in.Channels) > MaxChannelsQueried {
 			return bad("a query reads 1 to %d channels", MaxChannelsQueried)
+		}
+	}
+	if in.Op != OpFile && in.Format != "" {
+		return bad("only a file operation has a format")
+	}
+	if in.Op == OpFile {
+		switch in.Format {
+		case FileEvtx:
+			if len(in.Channels) != 1 || !in.Sensitive || in.Text != "" || in.Cursor != nil {
+				return bad("an .evtx export is of one log, with permission to see sensitive data, with no text and no cursor")
+			}
+		case FileJSONL:
+			if in.Cursor != nil {
+				return bad("a file of lines takes no cursor")
+			}
+		default:
+			return bad("a file is %s or %s", FileEvtx, FileJSONL)
+		}
+	}
+	if in.Op == OpSummary {
+		if _, err := SummaryBucket(in.Time, time.Now()); err != nil {
+			return bad("%s", err.Error())
 		}
 	}
 	for _, c := range in.Channels {
