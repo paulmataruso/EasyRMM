@@ -79,7 +79,7 @@ func TestQuickAssistAndEscrowCalls(t *testing.T) {
 	if err != nil || st.State != "active" || st.Offer == nil || st.Offer.Site != "Main" {
 		t.Fatalf("status: %+v, %v", st, err)
 	}
-	if err := c.QAMesh(ctx, "node//x"); err != nil || !strings.Contains(s.got[qaticket.PathMesh], "node//x") {
+	if err := c.QAMesh(ctx, "node//x", QAMeshSteps{NodeIDFoundMs: 5}); err != nil || !strings.Contains(s.got[qaticket.PathMesh], "node//x") {
 		t.Errorf("mesh: %v %s", err, s.got[qaticket.PathMesh])
 	}
 	tok, err := c.QAInstall(ctx, true)
@@ -117,7 +117,7 @@ func TestQuickAssistAndEscrowCalls(t *testing.T) {
 	if _, err := c.QAStatus(ctx); Code(err) != "nope" {
 		t.Errorf("status refused: %v", err)
 	}
-	if err := c.QAMesh(ctx, "n"); err == nil {
+	if err := c.QAMesh(ctx, "n", QAMeshSteps{}); err == nil {
 		t.Error("mesh refused: no error")
 	}
 	if _, err := c.QAInstall(ctx, false); Code(err) != "nope" {

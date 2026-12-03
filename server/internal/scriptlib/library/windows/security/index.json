@@ -1,0 +1,253 @@
+[
+  {
+    "key": "win.security.posture-check",
+    "file": "posture-check.ps1",
+    "name": "Security posture check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Shows the computer's basic security settings on one screen: antivirus, each firewall profile, BitLocker on the system volume, User Account Control, SMB 1, Remote Desktop, Secure Boot, the Guest account, automatic sign-in and the days since the last Windows update. The built-in Administrator, the local administrators, LSA protection and a pending restart are listed as information.",
+    "failsWhen": "a setting is a finding: no antivirus that is on and up to date, a firewall profile that is off, a system volume that BitLocker does not protect, User Account Control off or without a prompt for administrators, SMB 1 on, Remote Desktop without Network Level Authentication, Secure Boot off, the Guest account enabled, automatic sign-in on, or no Windows update for more than 45 days",
+    "notes": "A computer that cannot have BitLocker or Secure Boot, as many virtual machines cannot, fails the check: that the system volume is not protected is the finding. Microsoft Defender's definitions count as out of date after 7 days. Windows Server does not register other antivirus products, so there only Microsoft Defender can be seen. The stored password of an automatic sign-in is never read."
+  },
+  {
+    "key": "win.security.defender-check",
+    "file": "defender-check.ps1",
+    "name": "Microsoft Defender check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows the state of Microsoft Defender Antivirus: its service and running mode, real-time protection and the other protections, tamper protection, the age and version of its definitions, the engine and platform versions, and the last quick and full scan.",
+    "failsWhen": "Microsoft Defender is the antivirus and real-time protection is off or its definitions are older than the limit, or it does not run and no other antivirus is known to Windows",
+    "arguments": [
+      {
+        "name": "MaxSignatureAgeDays",
+        "value": "a number of days from 1 to 60",
+        "default": "3",
+        "description": "The age of the definitions, in days, that is still fine."
+      }
+    ],
+    "notes": "When Microsoft Defender is passive or off because another product is the antivirus, the run names that product and does not fail. Windows Server does not register other antivirus products, so there a stopped Defender fails the check even when another product protects the server."
+  },
+  {
+    "key": "win.security.defender-update-definitions",
+    "file": "defender-update-definitions.ps1",
+    "name": "Update Microsoft Defender's definitions",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "change",
+    "summary": "Makes Microsoft Defender fetch and install its newest definitions now, and shows the versions before and after. Useful when a check found the definitions old, or before a scan.",
+    "changes": "Microsoft Defender's definitions, and its engine when Microsoft ships a new one with them, are updated from the source the computer is set to use; nothing else is touched and no restart is needed",
+    "notes": "The run fails (exit code 1) when the update fails, for example without a connection to the update source. Where another product is the antivirus and Microsoft Defender is off, nothing is done and the run says so."
+  },
+  {
+    "key": "win.security.defender-scan",
+    "file": "defender-scan.ps1",
+    "name": "Start a Microsoft Defender scan",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 3600,
+    "effect": "change",
+    "summary": "Runs a quick Microsoft Defender scan, waits for it and says what it found. With -Full it starts a full scan in the background and returns at once, since a full scan takes hours.",
+    "changes": "Microsoft Defender scans the computer and deals with what it finds as it is set to, usually by quarantine; a full scan goes on after the script has ended and slows the computer while it runs; nothing else is touched and no restart is made",
+    "arguments": [
+      {
+        "name": "Full",
+        "switch": true,
+        "description": "Starts a full scan in the background instead of a quick scan that is waited for."
+      }
+    ],
+    "notes": "The run fails (exit code 1) when the scan cannot be started or does not finish, for example because another scan is running. A scan that finds something still ends with exit code 0: the Result line says what was found, and the script \"Microsoft Defender detections\" fails when a detection was not dealt with."
+  },
+  {
+    "key": "win.security.defender-detections-check",
+    "file": "defender-detections-check.ps1",
+    "name": "Microsoft Defender detections",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists what Microsoft Defender detected in the last days: the threat, its severity, when it was found, what became of it, the user and the first few places it was found in.",
+    "failsWhen": "a detection of the period was not dealt with (it is still open, or cleaning, quarantine or removal failed) or a threat is still active",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "30",
+        "description": "How far back to look."
+      }
+    ],
+    "notes": "Microsoft Defender keeps its history for a limited time, 30 days unless it is set otherwise, so a longer period may show no more. At most 100 detections are listed, the newest first."
+  },
+  {
+    "key": "win.security.defender-exclusions",
+    "file": "defender-exclusions.ps1",
+    "name": "Microsoft Defender exclusions",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists what Microsoft Defender is told not to scan: excluded paths, extensions, processes and addresses, the exclusions from attack surface reduction, and the programs allowed through controlled folder access. Useful to see whether an exclusion is wider than it should be.",
+    "notes": "The list is what is in force, from the computer's own settings and from policy. Where a policy hides the exclusions, the run says so. The exclusions Windows Server makes by itself for its roles are not listed."
+  },
+  {
+    "key": "win.security.antivirus-products",
+    "file": "antivirus-products.ps1",
+    "name": "Antivirus products",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the antivirus products registered with the Windows Security Center: each product, whether it is on, whether its definitions are up to date, since when, and its program. Useful to see which product protects the computer, and leftovers of one that was removed.",
+    "notes": "Windows Server has no Security Center: there the run says so and reports Microsoft Defender instead, and another product cannot be seen."
+  },
+  {
+    "key": "win.security.firewall-check",
+    "file": "firewall-check.ps1",
+    "name": "Windows Firewall check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows each Windows Firewall profile: on or off, what happens to inbound and outbound connections by default, whether the setting is local or comes from policy, and which profile every network connection uses now. Another firewall that registered with Windows is listed too.",
+    "failsWhen": "a profile is off or lets inbound connections in by default, and no other firewall that registered with Windows is on in its place",
+    "notes": "A profile that is off fails the check even when no connection uses it now: a laptop takes it on the next network of that kind."
+  },
+  {
+    "key": "win.security.firewall-inbound-rules",
+    "file": "firewall-inbound-rules.ps1",
+    "name": "Inbound firewall rules that allow",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the enabled Windows Firewall rules that let inbound connections in: name, profiles, program, protocol, local port and remote addresses. Without an argument it leaves out the rules of Windows' built-in groups, to show what programs and people added.",
+    "arguments": [
+      {
+        "name": "IncludeBuiltIn",
+        "switch": true,
+        "description": "Also lists the rules of Windows' built-in groups."
+      }
+    ],
+    "notes": "The rules are those in force, local and from policy. At most 200 are listed; long names, paths and lists are shortened."
+  },
+  {
+    "key": "win.security.bitlocker-check",
+    "file": "bitlocker-check.ps1",
+    "name": "BitLocker check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows the BitLocker state of every volume: whether it is encrypted and how far, whether protection is on, the encryption method and the kinds of key protectors it has, such as TPM, PIN or a recovery password. The state of the TPM is shown with it.",
+    "failsWhen": "BitLocker does not protect the system volume: it is not encrypted, protection is off or suspended, or BitLocker is not available on this computer",
+    "notes": "Only the kinds of key protectors are listed. A recovery password or key is never read: EasyRMM keeps those in its keystore. A computer that cannot have BitLocker, as many virtual machines cannot, fails the check."
+  },
+  {
+    "key": "win.security.failed-sign-ins",
+    "file": "failed-sign-ins.ps1",
+    "name": "Failed sign-ins",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the failed sign-ins of the last hours from the Security log, grouped by account, source address, workstation, kind of sign-in and reason, with how often and when, and the account lockouts of the same period. Useful to see whether somebody is guessing passwords, or which device keeps locking an account.",
+    "arguments": [
+      {
+        "name": "Hours",
+        "value": "a number of hours from 1 to 720",
+        "default": "24",
+        "description": "How far back to look."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 200",
+        "default": "20",
+        "description": "How many combinations to list, those with the most failures first."
+      }
+    ],
+    "notes": "At most the newest 10000 failures are read. The run says when failed sign-ins are not audited on the computer, since then none are recorded, and when the Security log is full and reaches back less far than was asked. On a domain controller, the failed sign-ins of domain accounts at other computers are other events (4771 and 4776) and are not listed."
+  },
+  {
+    "key": "win.security.uac-check",
+    "file": "uac-check.ps1",
+    "name": "User Account Control check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "check",
+    "summary": "Shows the User Account Control settings that matter: whether it is on, how administrators and standard users are prompted, whether the prompt uses the secure desktop, how the built-in Administrator is treated, and whether local administrators keep their rights over the network.",
+    "failsWhen": "User Account Control is off, or administrators are elevated without a prompt",
+    "notes": "A setting that is not set is shown with the default Windows uses for it. Only the two settings named above fail the check; the others are information."
+  },
+  {
+    "key": "win.security.smb1-check",
+    "file": "smb1-check.ps1",
+    "name": "SMB 1 check",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows whether the outdated SMB 1 file sharing protocol is enabled, as server and as client, whether SMB signing is required, and who uses SMB 1 right now. SMB 1 has no protection against tampering and known holes that worms such as WannaCry used.",
+    "failsWhen": "SMB 1 is enabled, as server or as client",
+    "notes": "The sessions and connections that use SMB 1 now show what has to move to a newer version before SMB 1 can be switched off."
+  },
+  {
+    "key": "win.security.remote-desktop-status",
+    "file": "remote-desktop-status.ps1",
+    "name": "Remote Desktop status",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Shows whether Remote Desktop is on and whether the setting is local or comes from policy, its port, Network Level Authentication and security layer, the firewall rules that let it in, the members of the Remote Desktop Users group, and who is signed in now.",
+    "notes": "The members of the Administrators group may connect as well, unless a policy takes that right away; they are not listed. A disconnected session is listed without saying whether it came over Remote Desktop, since Windows does not keep that."
+  },
+  {
+    "key": "win.security.certificates-expiring-check",
+    "file": "certificates-expiring-check.ps1",
+    "name": "Certificates that expire soon",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the computer's own certificates from the stores Personal, Web Hosting and Remote Desktop, the first to expire first: subject, issuer, valid until, days left, whether it has a private key, what it is for, and its thumbprint. Useful before a web site, a Remote Desktop gateway or a mail server stops working because its certificate ran out.",
+    "failsWhen": "a certificate has expired or expires within the given days",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 0 to 3650",
+        "default": "30",
+        "description": "A certificate that expires within this many days fails the check; with 0 only one that has expired does."
+      }
+    ],
+    "notes": "The self-signed certificate that Windows makes for Remote Desktop is listed but never fails the check, because Windows renews it by itself. Certificates of users and of services are not looked at. Of a private key the run only says whether there is one."
+  },
+  {
+    "key": "win.security.open-shares-check",
+    "file": "open-shares-check.ps1",
+    "name": "Shares open to everyone",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Lists the shared folders with whom their permissions let in beyond named accounts: Everyone, Anonymous and Guests, and everybody with an account (Authenticated Users, Users, Domain Users). Both the share's permissions and those of the folder behind it are read, since a file is reached only when both allow it.",
+    "failsWhen": "a share is open to everyone: its share permissions and the permissions of its folder both let in Everyone, Anonymous or Guests",
+    "notes": "The accounts are recognised by their identifiers, not by their names. Windows' administrative shares (C$, ADMIN$, IPC$) are left out. A share that lets Everyone in while its folder lets in named accounts only does not fail the check; one open to everybody with an account is reported as information. Only the permissions of the shared folder itself are read, not those of what is inside it."
+  },
+  {
+    "key": "win.security.unquoted-service-paths-check",
+    "file": "unquoted-service-paths-check.ps1",
+    "name": "Services with unquoted paths",
+    "category": "Security",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the services whose program path has a space and no quotes. Windows reads such a path word by word and starts the first program it finds, so whoever can put a file where it looks first has that file run with the service's rights: a known way to become administrator.",
+    "failsWhen": "a service that is not disabled has an unquoted program path with a space, outside the Windows folder",
+    "notes": "The cure is the path in quotes, in the value ImagePath of the service in the registry, or a newer version of the program that sets it right. A disabled service with such a path is listed but does not fail the check."
+  }
+]

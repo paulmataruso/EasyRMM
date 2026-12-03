@@ -3,11 +3,14 @@
 package agents
 
 import (
+	"context"
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
@@ -59,6 +62,68 @@ func TestHeartbeatStoresDefenderAndAuditsItsEvents(t *testing.T) {
 	}
 	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'device.defender_exclusion.refuse' AND device_id = $1 AND outcome = 'failure'`, d.ID); n != 1 {
 		t.Fatalf("refuse audit rows = %d", n)
+	}
+}
+
+// fakeDefenderLog is the Defender event store a test gives the service: it says whether the module is on, keeps the
+// batches it is given, and fails when told to.
+type fakeDefenderLog struct {
+	on      bool
+	failing error
+	got     []*agentproto.DefenderLogBatch
+}
+
+func (f *fakeDefenderLog) Enabled(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, uuid.UUID) bool {
+	return f.on
+}
+func (f *fakeDefenderLog) Ingest(_ context.Context, _ pgx.Tx, _, _, _ uuid.UUID, b *agentproto.DefenderLogBatch) (*agentproto.DefenderLogAck, error) {
+	if f.failing != nil {
+		return nil, f.failing
+	}
+	f.got = append(f.got, b)
+	return &agentproto.DefenderLogAck{}, nil
+}
+
+// TestHeartbeatStoresDefenderEventsOnlyWhereTheModuleIsOn: the answer says whether the agent is to read its log, the
+// events are acknowledged once stored, and a store that fails never fails the heartbeat (the agent sends them again).
+func TestHeartbeatStoresDefenderEventsOnlyWhereTheModuleIsOn(t *testing.T) {
+	f := newFixture(t)
+	d, _ := f.enroll(f.hq, "win")
+	batch := &agentproto.DefenderLogBatch{Epoch: "e1"}
+	beat := func() *agentproto.HeartbeatResponse {
+		t.Helper()
+		resp, err := f.beatDefender(d, agentproto.HeartbeatRequest{Defender: goodReport(), DefenderLog: batch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Defender == nil {
+			t.Fatalf("no policy answer: %+v", resp)
+		}
+		return resp
+	}
+
+	// No store at all: the agent is not asked for its log.
+	if resp := beat(); resp.Defender.Events || resp.Defender.EventsAck != nil {
+		t.Errorf("without a store: %+v", resp.Defender)
+	}
+	store := &fakeDefenderLog{}
+	f.svc.SetDefenderLog(store)
+	// The module is off for this device: nothing is stored or asked for.
+	if resp := beat(); resp.Defender.Events || resp.Defender.EventsAck != nil || len(store.got) != 0 {
+		t.Errorf("module off: %+v, %d batches", resp.Defender, len(store.got))
+	}
+	// On: stored, acknowledged, and the agent is asked for more.
+	store.on = true
+	if resp := beat(); !resp.Defender.Events || resp.Defender.EventsAck == nil || len(store.got) != 1 || store.got[0].Epoch != "e1" {
+		t.Errorf("module on: %+v, %d batches", resp.Defender, len(store.got))
+	}
+	// A store that fails: the heartbeat answers, the agent is still asked to read, and nothing is acknowledged.
+	store.failing = errors.New("database is busy")
+	if resp := beat(); !resp.Defender.Events || resp.Defender.EventsAck != nil {
+		t.Errorf("store failing: %+v", resp.Defender)
+	}
+	if n := f.count(`SELECT count(*) FROM devices WHERE id = $1 AND defender->>'state' = 'effective'`, d.ID); n != 1 {
+		t.Error("a failing event store took the device's exclusions report with it")
 	}
 }
 

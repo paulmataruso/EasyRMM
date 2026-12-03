@@ -1,12 +1,13 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { Trash2 } from "lucide-react";
 import { useList, useSites } from "../../api/hooks";
 import type { DeviceGroup, Script } from "../../api/types";
 import { Alert, Button, Field, Select, TextareaField, TextField } from "../../components/ui";
+import { ScriptPicker } from "../scripts/ScriptPicker";
 import {
   ACTION_KINDS,
   CONDITION_KINDS,
-  INERT_TRIGGERS,
+  DEVICE_TRIGGER_HINTS,
   NODE_LABEL,
   PLATFORMS,
   TRIGGER_KINDS,
@@ -135,11 +136,7 @@ function TriggerFields({ c, set, onConfig }: Fields) {
         />
       )}
       {kind === "manual" && <p className="text-xs text-muted">Started with Run now, optionally against one device.</p>}
-      {INERT_TRIGGERS.includes(kind) && (
-        <Alert tone="warn" title="Not firing yet">
-          Nothing in EasyRMM reports this event to automations yet. The workflow saves, but will not start until it does.
-        </Alert>
-      )}
+      {DEVICE_TRIGGER_HINTS[kind] && <p className="text-xs text-muted">{DEVICE_TRIGGER_HINTS[kind]}</p>}
     </>
   );
 }
@@ -191,7 +188,11 @@ function ConditionFields({ c, set, onConfig, organizationId }: Fields & { organi
 
 function ActionFields({ c, set, onConfig, organizationId }: Fields & { organizationId: string }) {
   const kind = str(c.kind);
-  const scripts = useList<Script>(kind === "run_script" ? "/scripts" : null, { organizationId }, { staleTime: 30_000 });
+  // The scripts a workflow of this organization can run: the shared ones (the built-in library among them) and the
+  // organization's own, with its sites'. The job is made for the device that started the workflow, and the server
+  // refuses a script that does not cover that device or is for another platform.
+  const library = useList<Script>(kind === "run_script" ? "/scripts" : null, undefined, { staleTime: 30_000 });
+  const scripts = useMemo(() => library.items.filter((s) => s.level === "shared" || s.organizationId === organizationId), [library.items, organizationId]);
   const id = useId();
   const args = Array.isArray(c.args) ? (c.args as string[]).join("\n") : "";
   const to = Array.isArray(c.to) ? (c.to as string[]).join(", ") : "";
@@ -200,16 +201,15 @@ function ActionFields({ c, set, onConfig, organizationId }: Fields & { organizat
       <KindSelect label="Do this" kinds={ACTION_KINDS} value={kind} onChange={(k) => onConfig({ kind: k })} />
       {kind === "run_script" && (
         <>
-          <Field label="Script" htmlFor={id} hint="Runs as a job on the device that started the workflow.">
-            <Select id={id} value={str(c.scriptId)} onChange={(e) => set({ scriptId: e.target.value })}>
-              <option value="">Choose a script</option>
-              {scripts.items.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <ScriptPicker
+            id={id}
+            scripts={scripts}
+            value={str(c.scriptId)}
+            onChange={(scriptId) => set({ scriptId })}
+            withPlatform
+            placeholder="Choose a script"
+            hint="Runs as a job on the device that started the workflow, where the script is for that device's platform."
+          />
           <TextareaField
             label="Arguments"
             hint="One per line."

@@ -13,6 +13,7 @@ import { sidebarWidth } from "../nav/width";
 import { ALERT_PARAM } from "../pages/alerts/alertLink";
 import { CertificateBanner } from "./CertificateBanner";
 import { KeyAtNewNameBanner } from "./KeyAtNewNameBanner";
+import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
 import { cx } from "./ui";
 
@@ -307,6 +308,7 @@ export function AppLayout() {
             <ThemeToggle />
           </header>
           <CertificateBanner />
+          <PackageGapBanner />
           <UpgradeBanner />
           <KeyAtNewNameBanner />
           <main id="main" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">

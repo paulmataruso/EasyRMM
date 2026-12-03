@@ -11,6 +11,8 @@ export interface ModuleInfo {
   recommended: boolean;
   /** For the others: what applying it can break. */
   risk?: string;
+  /** The module only reports: it has nothing to apply or undo. */
+  reportOnly?: boolean;
 }
 
 /** Every module, in the order the script runs them (jobs.HardeningModules on the server). */
@@ -90,6 +92,7 @@ export const MODULES: ModuleInfo[] = [
   },
   {
     id: "lockout",
+    reportOnly: true,
     name: "Account lockout",
     recommended: false,
     does: "Reports whether failed sign-ins are counted by pam_faillock and lock the account after 10 or fewer. Changes nothing.",
@@ -97,6 +100,7 @@ export const MODULES: ModuleInfo[] = [
   },
   {
     id: "luks",
+    reportOnly: true,
     name: "Disk encryption (LUKS)",
     recommended: false,
     does: "Reports whether the root filesystem is on a LUKS volume. Changes nothing.",
@@ -104,6 +108,7 @@ export const MODULES: ModuleInfo[] = [
   },
   {
     id: "host-firewall",
+    reportOnly: true,
     name: "Host firewall",
     recommended: false,
     does: "Reports whether ufw, firewalld or nftables runs, starts at boot and drops incoming traffic by default. Changes nothing.",
@@ -111,6 +116,7 @@ export const MODULES: ModuleInfo[] = [
   },
   {
     id: "selinux-apparmor",
+    reportOnly: true,
     name: "SELinux or AppArmor",
     recommended: false,
     does: "Reports whether SELinux is enforcing or AppArmor is on with profiles loaded. Changes nothing.",
@@ -118,6 +124,7 @@ export const MODULES: ModuleInfo[] = [
   },
   {
     id: "auto-updates",
+    reportOnly: true,
     name: "Automatic updates",
     recommended: false,
     does: "Reports whether unattended-upgrades or dnf-automatic is installed, scheduled and installing updates. Changes nothing.",

@@ -53,6 +53,8 @@ export type Permission =
   | "registry.edit"
   | "eventlog.view"
   | "log.view_sensitive"
+  | "eventlog.manage"
+  | "eventlog.clear_security"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -528,6 +530,10 @@ export interface Device {
   canRepairPatching: boolean;
   /** patch.manage here, the EasyRMM agent, and a linked EasyPatch agent: the EasyPatch agent can repair the EasyRMM agent (ADR-0069). */
   canRepairEasyRmm: boolean;
+  /** patch.manage here and the device lacks a linked EasyPatch agent: Repair installs it or checks its link (ADR-0096). */
+  canInstallPatching: boolean;
+  /** The both-agents check: whether the device has its EasyPatch agent, linked to it (ADR-0096). */
+  patchingAgent: PatchingAgentCheck;
   /** Whether remote access is connected and, when not, why; null without the EasyRMM agent (ADR-0069). */
   remote: RemoteStatus | null;
   /** The caller may install and remove software here (software.manage), on Windows or Linux with the agent (ADR-0028). */
@@ -644,12 +650,31 @@ export interface Repair {
   error: string;
 }
 
+export type PatchingAgentState = "linked" | "not_linked" | "installing" | "install_failed" | "missing" | "not_applicable";
+
+/** A device's both-agents check: the state of its EasyPatch agent, and in words what is missing or wrong. */
+export interface PatchingAgentCheck {
+  state: PatchingAgentState;
+  reason: string;
+}
+
+/** A platform and architecture that devices run and the patching engine has no agent package for (ADR-0096). */
+export interface PackageGap {
+  platform: string;
+  arch: string;
+  devices: number;
+  without: number;
+  message: string;
+}
+
 /** What pressing Repair does for a device now (ADR-0069, amended 2026-11-26). */
 export interface RepairPlan {
   down: RepairTarget[];
   repairs: { target: RepairTarget; carriedBy: RepairTarget }[];
   later: RepairTarget[] | null;
   running: RepairTarget[] | null;
+  /** Repair installs the EasyPatch agent, or checks its link again where it is there but not linked (ADR-0096). */
+  installPatching: boolean;
   summary: string;
   /** A code when nothing can be started: nothing_to_repair, no_running_agent, repair_running, ... */
   refusal?: string;
@@ -660,6 +685,8 @@ export interface RepairOutcome {
   id: string;
   plan: RepairPlan;
   repairs: Repair[];
+  /** How the step for a missing EasyPatch agent went; absent when the plan had none. */
+  patching?: { action: "install" | "relink"; ok: boolean; message: string };
 }
 
 /**
@@ -1235,6 +1262,10 @@ export interface Script {
   shell: Shell;
   /** A PowerShell 7 script that may run in Windows PowerShell 5.1 where no usable PowerShell 7 is found (ADR-0064). */
   pwshFallback: boolean;
+  /** A script that ships with EasyRMM (ADR-0094): run, starred and scheduled like any other, never changed or deleted. */
+  builtin: boolean;
+  /** The section it is listed under, one of GET /script-categories; "" for none. */
+  category: string;
   /** Only in the response for one script. */
   body?: string;
   sha256: string;
@@ -1258,6 +1289,8 @@ export interface ScriptInput {
   pwshFallback: boolean;
   body: string;
   timeoutSeconds: number;
+  /** One of GET /script-categories, or "" for none. */
+  category: string;
 }
 
 export type ScriptPatch = Partial<
@@ -1269,6 +1302,7 @@ export type ScriptPatch = Partial<
     | "pwshFallback"
     | "body"
     | "timeoutSeconds"
+    | "category"
   >
 >;
 
@@ -1800,6 +1834,25 @@ export interface DiskAlert {
   openedAt: string;
 }
 
+/** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid";
+
+/**
+ * One row of a device's hardware beyond its disks. state is a disk's: healthy, warning, failing, unknown, unsupported,
+ * unavailable, or reported for what is shown and not judged; reason says why a state is not a reading. facts hold
+ * numbers as {state, value | reason} and text as plain values; the card for each kind knows its names.
+ */
+export interface HardwareItem {
+  kind: HardwareKind;
+  key: string;
+  label: string;
+  state: FactState;
+  reason: string;
+  detail: string;
+  facts: Record<string, unknown>;
+  receivedAt: string;
+}
+
 /** A disk's panel (GET /devices/{id}/disks/{key}): the disk, its last 30 days newest first, and its open alerts (null
  * when the caller may not view alerts there). */
 export interface DiskHealthDetail extends DiskHealth {
@@ -1941,7 +1994,8 @@ export interface SoftwareDevice {
 // Monitoring and alerts (ADR-0019) ----------------------------------------------------------------
 
 /** What a policy watches: no check-in, processor, memory or the fullest disk at a percentage, or each disk's health
- * with one of its checks (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
+ * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors
+ * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
  * are alerts of no policy too (ADR-0078, ADR-0082). */
@@ -1951,6 +2005,8 @@ export type AlertKind =
   | "memory"
   | "disk"
   | "disk_health"
+  | "battery"
+  | "hardware_errors"
   | "remote_down"
   | "agent_silent"
   | "repair_failed"
@@ -2022,6 +2078,21 @@ export interface AlertPolicyInput {
   minutes: number;
   severity: AlertSeverity;
   enabled: boolean;
+}
+
+/** An alert kind someone suppressed on a device (GET /alerts/suppressions). */
+export interface AlertSuppression {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  kind: string;
+  subject: string;
+  subjectLabel?: string;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+  /** The caller may allow it again. */
+  canManage: boolean;
 }
 
 /** One policy's condition on one device. */
@@ -3890,6 +3961,11 @@ export interface DnsStatus {
   forwarders: string[];
   listenAddresses: string[];
   scavengingHours: number | null;
+  /** Null from an older agent script. */
+  useRootHint?: boolean | null;
+  scavengingOn?: boolean | null;
+  refreshHours?: number | null;
+  noRefreshHours?: number | null;
   /** Zones found transferring to any server, which gives anyone the whole zone. */
   transferAnyZones: string[];
 }
@@ -3905,6 +3981,15 @@ export interface DnsZone {
   shutdown: boolean;
   signed: boolean;
   agingEnabled: boolean;
+}
+
+/** dns.zone_get: the zone and its transfer settings (the cmdlet's names). */
+export interface DnsZoneDetail extends DnsZone {
+  secondaryServers: string[];
+  notifyServers: string[];
+  transfer: string;
+  notify: string;
+  zoneFile: string;
 }
 
 export interface DnsZoneList {
@@ -3956,6 +4041,23 @@ export interface DhcpScope {
   free: number;
   inUse: number;
   percentageInUse: number;
+}
+
+/** One failover relationship, read only (dhcp.failover_list). Percent and role depend on the mode. */
+export interface DhcpFailover {
+  name: string;
+  mode: string;
+  state: string;
+  primaryServer: string;
+  secondaryServer: string;
+  partnerServer: string;
+  serverRole: string;
+  loadBalancePercent: number | null;
+  reservePercent: number | null;
+  maxClientLeadMinutes: number | null;
+  autoStateTransition: boolean;
+  authenticated: boolean;
+  scopeIds: string[];
 }
 
 export interface DhcpScopeList {
@@ -4139,11 +4241,15 @@ export interface QuickAssistSession {
   cleanup: "none" | "verified" | "residue" | "unconfirmed";
   sourceIp: string;
   disconnected: boolean;
+  /** The session's MeshAgent was connected and is not now. */
+  meshDisconnected?: boolean;
   /** When the session reaches its maximum length. */
   expiresAt: string;
   /** The session was extended once; it cannot be again. */
   extended: boolean;
   lastActivityAt: string;
+  /** Times of the steps of the session's start (enrolled, accepted, runnerTold, downloadDone, ...). A missing step has not happened. */
+  steps?: Record<string, string>;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */
@@ -4337,6 +4443,29 @@ export interface ComplianceSettings {
   freshnessDays: number;
   scanSchedule: "weekly" | null;
   scanProfile: string | null;
+  /** How long records are kept before an administrator may purge them (ADR-0078, section 11); 6 by default. */
+  retentionYears: number;
+}
+
+/** The shared weighted score (ADR-0082): the weight of the controls in place over the weight of those that apply. */
+export interface ComplianceScore {
+  word: PostureWord;
+  percent: number | null;
+  passingWeight: number;
+  applicableWeight: number;
+  meeting: number;
+  failing: number;
+  cannotTell: number;
+  notApplicable: number;
+}
+
+/** What the retention purge would remove (preview), or removed (done). */
+export interface RetentionPreview {
+  years: number;
+  cutoff: string;
+  results: number;
+  evidence: number;
+  done: boolean;
 }
 
 export interface ComplianceProfile {
@@ -4356,6 +4485,8 @@ export interface CompliancePack {
   reviewState: string;
   enabled: boolean;
   framework?: string;
+  /** Packs of public documents that EasyRMM ships can be exported as an OSCAL catalog. */
+  licenceClass?: string;
 }
 
 /** Counts of an organization's or a site's latest stored results, in the console's words (section 9). */
@@ -4369,6 +4500,7 @@ export interface ComplianceSummary {
   failingDevices: number;
   lastScan: string | null;
   disclaimer: string;
+  score: ComplianceScore;
 }
 
 export type RequirementStatus = "checked_meets" | "checked_not_meets" | "not_assessed" | "not_applicable";
@@ -4398,6 +4530,7 @@ export interface FrameworkStatus {
   disclaimer: string;
   notes?: string[];
   titles: Record<string, string>;
+  score: ComplianceScore;
 }
 
 export type FixTier = "T1" | "T2" | "T3";
@@ -4689,7 +4822,7 @@ export interface RefreshResult {
 }
 
 // Notification channels, notices and the delivery log (ADR-0053, slice 3).
-export type NotificationKind = "email" | "webhook";
+export type NotificationKind = "email" | "webhook" | "slack" | "teams";
 export type NotificationState = "sending" | "failing" | "waiting_for_approval" | "off";
 
 export interface NotificationApproval {
@@ -5098,7 +5231,7 @@ export interface RegistryResult {
 
 // The event viewer (ADR-0068, slice 1).
 
-export type EventlogOp = "channels" | "query" | "event" | "provider";
+export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear";
 
 export interface EventlogIdRange {
   from: number;
@@ -5252,6 +5385,56 @@ export interface EventlogResult {
   events?: EventlogEvent[];
   end?: EventlogEnd;
   errors?: { code: string; channel?: string; message: string }[];
+  /** What a configure or undo reported, and what a clear reported (ADR-0068, slices 4 and 6). */
+  change?: EventlogChange;
+  cleared?: EventlogCleared;
+}
+
+export type EventlogMode = "overwrite" | "archive" | "keep";
+
+/** A channel's setting as a change read it. */
+export interface EventlogChannelState {
+  enabled: boolean;
+  /** Bytes. */
+  maxSize: number;
+  mode: EventlogMode | "";
+  type?: string;
+}
+
+export interface EventlogChange {
+  channel: string;
+  before: EventlogChannelState;
+  after: EventlogChannelState;
+  /** False when nothing was changed; `note` says why. */
+  applied: boolean;
+  crash?: { value: number; set: boolean };
+  note?: string;
+}
+
+export interface EventlogCleared {
+  channel: string;
+  countBefore: number;
+  sizeBefore: number;
+  backup?: string;
+  backupSize?: number;
+  backupSha256?: string;
+  cleared: boolean;
+  countAfter: number;
+  note?: string;
+}
+
+/** What the console asks for to change a log: its size, retention or on/off setting, an undo, or a clear. */
+export interface EventlogManageRequest {
+  op: "configure" | "undo" | "clear";
+  channel: string;
+  setting?: { maxSize?: number; mode?: EventlogMode; enabled?: boolean };
+  /** The configure an undo puts back. */
+  previousRunId?: string;
+  /** The person read the warnings. */
+  agreed: boolean;
+  /** Typed to confirm a clear, or a change of the Security log's size. */
+  typedDevice?: string;
+  typedChannel?: string;
 }
 
 /** One chain's verification on a device (ADR-0055, slice 5b1). */
@@ -5334,6 +5517,11 @@ export interface ScheduledTask {
   scriptSha256: string;
   /** The library's script is no longer the pinned one; runs fail until the task is saved with the new one. */
   scriptChanged: boolean;
+  /**
+   * The script is gone from the library: it was deleted, or it was a built-in script this version of EasyRMM no longer
+   * has. Runs fail until the task is given another script.
+   */
+  scriptMissing: boolean;
   scriptArgs: string[];
   targets: { deviceIds: string[] };
   timezone: string;
@@ -5876,4 +6064,46 @@ export interface LinuxFirewallRules {
   chains: { name: string; table: string; policy: string }[];
   appProfiles: string[];
   listedAt: string | null;
+}
+
+/** One key of the server's job-signing ring (ADR-0057). The seed is never sent. */
+export interface JobKey {
+  generation: number;
+  /** The key's public half, shortened the way agents print it. */
+  fingerprint: string;
+  reason: "initial" | "planned" | "moving" | "compromised" | "lost_replacement";
+  createdAt: string;
+  cutOverAt?: string;
+  compromisedAt?: string;
+  lostAt?: string;
+  seedDeletedAt?: string;
+  /** The server still holds the seed and can sign with it. */
+  held: boolean;
+}
+
+/** A running server of the deployment, as the ring sees it. */
+export interface JobKeyServer {
+  id: string;
+  version: string;
+  startedAt: string;
+  reloadedAt: string;
+  held: boolean;
+}
+
+/** GET /settings/job-key. */
+export interface JobKeyStatus {
+  /** The generation of the key every device is moved to first. */
+  floor: number;
+  keys: JobKey[];
+  servers: JobKeyServer[];
+  /** The planned or moving rotation under way, if any. */
+  rotation?: {
+    generation: number;
+    reason: "planned" | "moving";
+    startedAt: string;
+    mayFinishAt: string;
+    /** Enrolled devices whose report already has the new key, out of all enrolled devices. */
+    devicesReporting: number;
+    devicesTotal: number;
+  };
 }

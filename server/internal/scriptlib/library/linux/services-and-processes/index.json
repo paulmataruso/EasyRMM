@@ -1,0 +1,91 @@
+[
+  {
+    "key": "linux.services.failed-units-check",
+    "file": "failed-services-check.sh",
+    "name": "Failed services check",
+    "category": "Services and processes",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the systemd units (services, mounts, timers and the like) that are in the failed state, each with when and why it failed and its last three log lines.",
+    "failsWhen": "at least one systemd unit is in the failed state",
+    "notes": "On a computer that does not use systemd the script says so and the run does not fail. At most 30 failed units are listed."
+  },
+  {
+    "key": "linux.services.status",
+    "file": "service-status.sh",
+    "name": "Service status",
+    "category": "Services and processes",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows one service's state: whether it runs and since when, whether it starts with the computer, its main process, how often systemd had to restart it, the memory it uses and its last 15 log lines.",
+    "requires": "A computer that uses systemd.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name, such as ssh or nginx.service",
+        "required": true,
+        "description": "The unit to look at; without an ending such as .timer, a service is meant."
+      }
+    ],
+    "notes": "The run fails (exit code 1) when systemd knows no unit of that name; it then lists the services whose name holds the text. A service that is stopped or has failed is reported, not failed. The main process is shown by its program, without its arguments, since those can hold passwords."
+  },
+  {
+    "key": "linux.services.restart",
+    "file": "restart-service.sh",
+    "name": "Restart a service",
+    "category": "Services and processes",
+    "shell": "bash",
+    "timeoutSeconds": 600,
+    "effect": "change",
+    "summary": "Restarts one service and then confirms that it is running and stays up for a few seconds. When the service does not come up, its last log lines are shown.",
+    "changes": "the named service is stopped and started again, or started when it was not running; whoever uses the service is cut off for that moment, nothing else is touched and no restart of the computer is needed",
+    "dryRun": true,
+    "requires": "A computer that uses systemd.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the service's name, such as nginx or nginx.service",
+        "required": true,
+        "description": "The service to restart."
+      },
+      {
+        "name": "DryRun",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The script refuses to restart the EasyRMM agent itself (easyrmm-agent.service), since the agent runs the script and would stop it half-way. It restarts services only, not sockets, timers or mounts, and not a service that is masked."
+  },
+  {
+    "key": "linux.services.top-processes",
+    "file": "top-processes.sh",
+    "name": "Top processes",
+    "category": "Services and processes",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Lists the processes that use the most processor time right now, measured over two seconds, and those that hold the most memory, each with its user, its program and the service or session it belongs to. The load, the processors' use and the memory in use come first, a line each.",
+    "arguments": [
+      {
+        "name": "Top",
+        "value": "a number from 1 to 50",
+        "default": "15",
+        "description": "How many processes to list in each of the two lists."
+      }
+    ],
+    "notes": "A process is shown by its program, without its arguments, since a command line can hold passwords. The processor figure is the use while the script watched, not the average since the process started."
+  },
+  {
+    "key": "linux.services.timers-and-cron",
+    "file": "timers-and-cron-jobs.sh",
+    "name": "Timers and cron jobs",
+    "category": "Services and processes",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Lists everything the computer runs on a schedule: systemd timers with their next and last run and what they start, the jobs of /etc/crontab and /etc/cron.d, the scripts of the hourly, daily, weekly and monthly cron folders, and every user's own crontab.",
+    "notes": "Cron commands are shown as they are written, cut at 160 characters, so whatever someone typed into one shows in the output. At most 200 timers and 200 jobs of each kind are listed."
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {"key": "linux.software.installed-packages", "file": "software/installed-packages.sh", "expect": [0], "timeoutSeconds": 120, "run": "always"},
+  {"key": "linux.software.installed-packages", "file": "software/installed-packages.sh", "args": ["--name", "SSH"], "expect": [0], "timeoutSeconds": 120, "run": "always", "note": "The text is matched whatever its case: the containers have openssh-server."},
+  {"key": "linux.software.installed-packages", "file": "software/installed-packages.sh", "args": ["--name", "no-such-package-zz"], "expect": [0], "timeoutSeconds": 120, "run": "always", "note": "Nothing found is an answer, not a failure."},
+  {"key": "linux.software.installed-packages", "file": "software/installed-packages.sh", "args": ["--name", "bad name; id"], "expect": [2], "timeoutSeconds": 120, "run": "always", "stderrOk": true, "note": "Characters no package name has are refused on standard error."},
+  {"key": "linux.software.installed-packages", "file": "software/installed-packages.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 120, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.software.recently-changed", "file": "software/recently-changed-packages.sh", "expect": [0], "timeoutSeconds": 180, "run": "always", "note": "A test container's image was built recently, so its packages show as installed in the last 30 days."},
+  {"key": "linux.software.recently-changed", "file": "software/recently-changed-packages.sh", "args": ["--days", "1"], "expect": [0], "timeoutSeconds": 180, "run": "always"},
+  {"key": "linux.software.recently-changed", "file": "software/recently-changed-packages.sh", "args": ["--days", "366"], "expect": [2], "timeoutSeconds": 180, "run": "always", "stderrOk": true, "note": "A number outside the range is refused on standard error."},
+  {"key": "linux.software.recently-changed", "file": "software/recently-changed-packages.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 180, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.software.containers", "file": "software/containers.sh", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "A test container has neither Docker nor Podman, so only that path runs here; the listing was tested by hand against Docker and Podman."},
+  {"key": "linux.software.containers", "file": "software/containers.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 300, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."}
+]

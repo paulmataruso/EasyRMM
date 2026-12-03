@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/google/uuid"
 
@@ -19,3 +20,6 @@ func (s *Service) ResolveClaims(ctx context.Context, providerID uuid.UUID, subje
 	id, _, code, err := s.resolve(ctx, p, claims{Subject: subject, Email: email, EmailVerified: verified}, normalizeEmail(email), auth.RequestMeta{})
 	return id, code, err
 }
+
+// SetClient replaces the client that reaches identity providers, so a test can trust its own TLS server.
+func (s *Service) SetClient(c *http.Client) { s.client = c }

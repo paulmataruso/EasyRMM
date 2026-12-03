@@ -1285,6 +1285,8 @@ test("Confirm it is you asks for a second factor again, refuses a wrong code, an
 });
 
 test("a domain controller's Directory tab reads the domain, and a password reset reaches the agent sealed and is shown once", async () => {
+  // A lapsed step-up waits for the authenticator's next time step (never a code the server has seen), up to 30 s.
+  test.setTimeout(150_000);
   const page = admin;
   const facts = { hostname: "dt-reception-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
   await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "ad_ds", state: "present" }] } });
@@ -1370,9 +1372,13 @@ test("a domain controller's Directory tab reads the domain, and a password reset
   await page.getByRole("row", { name: /Ann Ordinary/ }).getByRole("button", { name: "Reset password" }).click();
   const dialog = page.getByRole("dialog", { name: /Reset the password of Ann Ordinary/ });
   await dialog.getByLabel(/Type ann to confirm/).fill("ann");
+  // The server's first answer says whether the step-up has lapsed, and the dialog opens from that answer: read it
+  // rather than guess whether the dialog is there yet (isVisible does not wait).
+  const asked = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/winmod/active_directory.user_reset_password"));
   await dialog.getByRole("button", { name: "Reset password" }).click();
-  const stepUp = page.getByRole("dialog", { name: "Confirm it is you" });
-  if (await stepUp.isVisible({ timeout: 3_000 }).catch(() => false)) {
+  if ((await asked).status() === 401) {
+    const stepUp = page.getByRole("dialog", { name: "Confirm it is you" });
+    await expect(stepUp).toBeVisible();
     await stepUp.getByLabel(/Code from your authenticator app/).fill(await nextCode(page, ADMIN.email));
     await stepUp.getByRole("button", { name: "Confirm" }).click();
   }

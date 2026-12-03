@@ -1,9 +1,8 @@
 # ADR-0093: Visual automation engine
 
 * Status: Accepted (2026-11-28). Implemented: workflows, the engine, the
-  API, the console builder, alert and schedule triggers. Not implemented:
-  device online, offline, added and removed events, which no service emits
-  yet (see Consequences).
+  API, the console builder, alert, schedule and device triggers, and delays
+  that survive a restart (amended 2026-12-03, see Execution and Consequences).
 * Asked for by the owner as feature 3 of the MSP batch (2026-11-21): a
   workflow builder that lets an MSP chain operations on events, with a
   drag-and-drop builder in the console.
@@ -60,8 +59,11 @@ condition or action.
 * **Delay**: waits 1 to 60 minutes, and a workflow's delays together may
   not exceed 120.
 
-Ticket creation, asked for with the actions, waits: EasyRMM has no ticket
-system to call.
+There is no "create ticket" action. It was asked for with the actions, but
+EasyRMM has no ticket system and no PSA connector to send one to, so the
+action is not offered anywhere (console, API or engine). Mail to a ticket
+desk's inbox, which most PSAs turn into a ticket, is `send_email`. A real
+ticket action can be added when a PSA connector exists.
 
 ### Validation
 
@@ -90,10 +92,21 @@ recorded as failed, the nodes not reached as skipped, and the execution as
 failed with the node's message. There is no retry and no parallelism; an
 automation that must be sure of a result checks for it in a later run.
 
-A delay holds the run's goroutine on a timer. Delays are bounded (above) so
-that an execution still `running` three hours after it began is known to
-belong to a server that stopped, and the sweep that runs at start and every
-hour fails it with "interrupted". Runs do not resume after a restart.
+A delay does not hold a goroutine or a timer. The run is parked: its
+execution becomes `waiting`, with the time to resume and the nodes still to
+visit (`resume_at`, `resume_queue`, `resume_seq`), and the delay's step is
+`waiting`. When the server starts, and then every minute, it resumes the
+runs whose time has passed: one `UPDATE ... FOR UPDATE SKIP LOCKED` takes
+them and marks them `running`, so when several servers start together each
+run continues on exactly one. The resumed run rebuilds its event from the
+stored record, finishes the delay's step and walks on from the saved nodes
+(nodes that already have a step are not visited again). A delay therefore
+ends up to a minute late, and a restart loses nothing. If the workflow was
+turned off or deleted while the run waited, the run ends as failed with
+that reason. Delays are still bounded (above) so that an execution still
+`running` three hours after it began is known to belong to a server that
+stopped, and the sweep that runs at start and every hour fails it with
+"interrupted"; waiting runs are not swept.
 
 The events:
 
@@ -103,8 +116,21 @@ The events:
   whose cron expression names that minute. A unique index on the workflow
   and the scheduled minute lets one server's execution win when several
   servers fire together.
-* `DeviceEvent` for the four device kinds: the type exists and the trigger
-  matches it; no emitter is wired yet.
+* `DeviceEvent`, for the four device kinds, each emitted once:
+  `device_added` when an agent enrolls (by site token) or an enrollment
+  request is approved; `device_removed` once a device was deleted by a
+  person or its agent's confirmed uninstall; `device_offline` by the engine
+  itself, each minute, for a device whose online time passed (three missed
+  check-ins) and was not announced for that time; `device_online` on the
+  first heartbeat after a device was announced offline. The announcement is
+  one `UPDATE` setting `devices.offline_announced_until` to the online time
+  it announced, so several servers announce a device once, a device that
+  was never announced offline never produces an online event, and devices
+  already quiet when this shipped are not announced. For five minutes after
+  the engine starts it announces nothing, because devices only look quiet
+  while the server was not listening. Quick Assist devices and devices
+  whose agent was uninstalled are not announced. Devices EasyRMM knows only
+  from MeshCentral raise no added or removed event.
 * `ManualEvent`: a person runs a workflow from the console, optionally
   against one device.
 
@@ -150,12 +176,11 @@ row-level security. Nothing else reads or edits tags yet.
   cannot build one, an organization administrator can start scripts on any
   device of the organization through it. Each run is in the audit log, and
   each script it starts is an ordinary job.
-* Device online/offline/added/removed triggers are accepted and saved but
-  never fire until the services that know of those changes call `Emit`. The
-  console says so.
-* A restart abandons runs that were waiting in a delay. This is deliberate:
-  durable timers would need a resume protocol, and one hour of delay is
-  enough for the cases asked for.
+* A `device_removed` run has no device left: its actions that need one fail
+  on that run. The console says so under the trigger.
+* An offline event is as late as the device's online window (three
+  check-ins) plus up to a minute, and a server restart delays it by five
+  minutes.
 * `GET /api/v1/automations/executions/{id}`, as first drafted, conflicts
   with `GET /api/v1/automations/{id}/executions` in Go's router, so an
   execution is read at `GET /api/v1/automation-executions/{id}`.

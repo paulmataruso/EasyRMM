@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted; implemented (checked 2026-12-03)
 
 ## Context
 

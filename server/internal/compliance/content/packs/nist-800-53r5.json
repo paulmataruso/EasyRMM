@@ -1,9 +1,9 @@
 {
  "pack": {
   "key": "nist-800-53r5",
-  "version": "2026.1",
+  "version": "2026.2",
   "kind": "framework",
-  "title": "NIST SP 800-53 Revision 5 (view)",
+  "title": "NIST SP 800-53 Revision 5, moderate baseline",
   "licence_class": "PUBLIC_DOMAIN",
   "source_id": "nist-800-53r5",
   "review_state": "none"
@@ -11,12 +11,24 @@
  "framework": {
   "key": "nist-800-53r5",
   "version": "r5",
-  "title": "NIST SP 800-53 Revision 5, the base controls EasyRMM's checks relate to",
+  "title": "NIST SP 800-53 Revision 5, the 177 base controls of the moderate baseline",
   "publisher": "NIST",
   "source_id": "nist-800-53r5",
   "text_policy": "ids_and_own_titles"
  },
  "requirements": [
+  {
+   "req_id": "AC-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
   {
    "req_id": "AC-2",
    "parent_id": null,
@@ -25,7 +37,20 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-3",
+   "parent_id": null,
+   "title_own": "Access Enforcement",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
    }
   },
   {
@@ -36,7 +61,20 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-5",
+   "parent_id": null,
+   "title_own": "Separation of Duties",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
    }
   },
   {
@@ -47,7 +85,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AC",
+    "baseline": "moderate"
    }
   },
   {
@@ -58,7 +97,56 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-8",
+   "parent_id": null,
+   "title_own": "System Use Notification",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-11",
+   "parent_id": null,
+   "title_own": "Device Lock",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-12",
+   "parent_id": null,
+   "title_own": "Session Termination",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-14",
+   "parent_id": null,
+   "title_own": "Permitted Actions Without Identification or Authentication",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
    }
   },
   {
@@ -69,7 +157,140 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-18",
+   "parent_id": null,
+   "title_own": "Wireless Access",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-19",
+   "parent_id": null,
+   "title_own": "Access Control for Mobile Devices",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-20",
+   "parent_id": null,
+   "title_own": "Use of External Systems",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-21",
+   "parent_id": null,
+   "title_own": "Information Sharing",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AC-22",
+   "parent_id": null,
+   "title_own": "Publicly Accessible Content",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AT-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AT",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AT-2",
+   "parent_id": null,
+   "title_own": "Literacy Training and Awareness",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AT",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AT-3",
+   "parent_id": null,
+   "title_own": "Role-based Training",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AT",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AT-4",
+   "parent_id": null,
+   "title_own": "Training Records",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AT",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-2",
+   "parent_id": null,
+   "title_own": "Event Logging",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
    }
   },
   {
@@ -80,7 +301,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AU",
+    "baseline": "moderate"
    }
   },
   {
@@ -91,7 +313,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AU",
+    "baseline": "moderate"
    }
   },
   {
@@ -99,10 +322,47 @@
    "parent_id": null,
    "title_own": "Response to Audit Logging Process Failures",
    "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-6",
+   "parent_id": null,
+   "title_own": "Audit Record Review, Analysis, and Reporting",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-7",
+   "parent_id": null,
+   "title_own": "Audit Record Reduction and Report Generation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-8",
+   "parent_id": null,
+   "title_own": "Time Stamps",
+   "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AU",
+    "baseline": "moderate"
    }
   },
   {
@@ -113,7 +373,20 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "AU-11",
+   "parent_id": null,
+   "title_own": "Audit Record Retention",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "AU",
+    "baseline": "moderate"
    }
   },
   {
@@ -124,7 +397,140 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "AU",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-2",
+   "parent_id": null,
+   "title_own": "Control Assessments",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-3",
+   "parent_id": null,
+   "title_own": "Information Exchange",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-5",
+   "parent_id": null,
+   "title_own": "Plan of Action and Milestones",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-6",
+   "parent_id": null,
+   "title_own": "Authorization",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-7",
+   "parent_id": null,
+   "title_own": "Continuous Monitoring",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CA-9",
+   "parent_id": null,
+   "title_own": "Internal System Connections",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-2",
+   "parent_id": null,
+   "title_own": "Baseline Configuration",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-3",
+   "parent_id": null,
+   "title_own": "Configuration Change Control",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-4",
+   "parent_id": null,
+   "title_own": "Impact Analyses",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
    }
   },
   {
@@ -135,7 +541,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "CM",
+    "baseline": "moderate"
    }
   },
   {
@@ -146,7 +553,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "CM",
+    "baseline": "moderate"
    }
   },
   {
@@ -157,7 +565,45 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-8",
+   "parent_id": null,
+   "title_own": "System Component Inventory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "CM-9",
+   "parent_id": null,
+   "title_own": "Configuration Management Plan",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-10",
+   "parent_id": null,
+   "title_own": "Software Usage Restrictions",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
    }
   },
   {
@@ -168,7 +614,176 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CM-12",
+   "parent_id": null,
+   "title_own": "Information Location",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CM",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-2",
+   "parent_id": null,
+   "title_own": "Contingency Plan",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-3",
+   "parent_id": null,
+   "title_own": "Contingency Training",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-4",
+   "parent_id": null,
+   "title_own": "Contingency Plan Testing",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-6",
+   "parent_id": null,
+   "title_own": "Alternate Storage Site",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-7",
+   "parent_id": null,
+   "title_own": "Alternate Processing Site",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-8",
+   "parent_id": null,
+   "title_own": "Telecommunications Services",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-9",
+   "parent_id": null,
+   "title_own": "System Backup",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "CP-10",
+   "parent_id": null,
+   "title_own": "System Recovery and Reconstitution",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "CP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-2",
+   "parent_id": null,
+   "title_own": "Identification and Authentication (Organizational Users)",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-3",
+   "parent_id": null,
+   "title_own": "Device Identification and Authentication",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-4",
+   "parent_id": null,
+   "title_own": "Identifier Management",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
    }
   },
   {
@@ -179,7 +794,32 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-6",
+   "parent_id": null,
+   "title_own": "Authentication Feedback",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-7",
+   "parent_id": null,
+   "title_own": "Cryptographic Module Authentication",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
    }
   },
   {
@@ -187,10 +827,11 @@
    "parent_id": null,
    "title_own": "Identification and Authentication (Non-organizational Users)",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "IA",
+    "baseline": "moderate"
    }
   },
   {
@@ -198,10 +839,143 @@
    "parent_id": null,
    "title_own": "Re-authentication",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IA-12",
+   "parent_id": null,
+   "title_own": "Identity Proofing",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-2",
+   "parent_id": null,
+   "title_own": "Incident Response Training",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-3",
+   "parent_id": null,
+   "title_own": "Incident Response Testing",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-4",
+   "parent_id": null,
+   "title_own": "Incident Handling",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-5",
+   "parent_id": null,
+   "title_own": "Incident Monitoring",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-6",
+   "parent_id": null,
+   "title_own": "Incident Reporting",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-7",
+   "parent_id": null,
+   "title_own": "Incident Response Assistance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "IR-8",
+   "parent_id": null,
+   "title_own": "Incident Response Plan",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "IR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MA-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MA-2",
+   "parent_id": null,
+   "title_own": "Controlled Maintenance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MA",
+    "baseline": "moderate"
    }
   },
   {
@@ -209,10 +983,11 @@
    "parent_id": null,
    "title_own": "Maintenance Tools",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "MA",
+    "baseline": "moderate"
    }
   },
   {
@@ -220,21 +995,720 @@
    "parent_id": null,
    "title_own": "Nonlocal Maintenance",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "MA",
+    "baseline": "moderate"
    }
   },
   {
-   "req_id": "SC-3",
+   "req_id": "MA-5",
    "parent_id": null,
-   "title_own": "Security Function Isolation",
+   "title_own": "Maintenance Personnel",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MA-6",
+   "parent_id": null,
+   "title_own": "Timely Maintenance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-2",
+   "parent_id": null,
+   "title_own": "Media Access",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-3",
+   "parent_id": null,
+   "title_own": "Media Marking",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-4",
+   "parent_id": null,
+   "title_own": "Media Storage",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-5",
+   "parent_id": null,
+   "title_own": "Media Transport",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-6",
+   "parent_id": null,
+   "title_own": "Media Sanitization",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "MP-7",
+   "parent_id": null,
+   "title_own": "Media Use",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "MP",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-2",
+   "parent_id": null,
+   "title_own": "Physical Access Authorizations",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-3",
+   "parent_id": null,
+   "title_own": "Physical Access Control",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-4",
+   "parent_id": null,
+   "title_own": "Access Control for Transmission",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-5",
+   "parent_id": null,
+   "title_own": "Access Control for Output Devices",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-6",
+   "parent_id": null,
+   "title_own": "Monitoring Physical Access",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-8",
+   "parent_id": null,
+   "title_own": "Visitor Access Records",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-9",
+   "parent_id": null,
+   "title_own": "Power Equipment and Cabling",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-10",
+   "parent_id": null,
+   "title_own": "Emergency Shutoff",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-11",
+   "parent_id": null,
+   "title_own": "Emergency Power",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-12",
+   "parent_id": null,
+   "title_own": "Emergency Lighting",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-13",
+   "parent_id": null,
+   "title_own": "Fire Protection",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-14",
+   "parent_id": null,
+   "title_own": "Environmental Controls",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-15",
+   "parent_id": null,
+   "title_own": "Water Damage Protection",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-16",
+   "parent_id": null,
+   "title_own": "Delivery and Removal",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PE-17",
+   "parent_id": null,
+   "title_own": "Alternate Work Site",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PE",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-2",
+   "parent_id": null,
+   "title_own": "System Security and Privacy Plans",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-4",
+   "parent_id": null,
+   "title_own": "Rules of Behavior",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-8",
+   "parent_id": null,
+   "title_own": "Security and Privacy Architectures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-10",
+   "parent_id": null,
+   "title_own": "Baseline Selection",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PL-11",
+   "parent_id": null,
+   "title_own": "Baseline Tailoring",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PL",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-2",
+   "parent_id": null,
+   "title_own": "Position Risk Designation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-3",
+   "parent_id": null,
+   "title_own": "Personnel Screening",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-4",
+   "parent_id": null,
+   "title_own": "Personnel Termination",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-5",
+   "parent_id": null,
+   "title_own": "Personnel Transfer",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-6",
+   "parent_id": null,
+   "title_own": "Access Agreements",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-7",
+   "parent_id": null,
+   "title_own": "External Personnel Security",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-8",
+   "parent_id": null,
+   "title_own": "Personnel Sanctions",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "PS-9",
+   "parent_id": null,
+   "title_own": "Position Descriptions",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "PS",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "RA-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "RA-2",
+   "parent_id": null,
+   "title_own": "Security Categorization",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "RA-3",
+   "parent_id": null,
+   "title_own": "Risk Assessment",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "RA-5",
+   "parent_id": null,
+   "title_own": "Vulnerability Monitoring and Scanning",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RA-7",
+   "parent_id": null,
+   "title_own": "Risk Response",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "RA-9",
+   "parent_id": null,
+   "title_own": "Criticality Analysis",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "RA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-2",
+   "parent_id": null,
+   "title_own": "Allocation of Resources",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-3",
+   "parent_id": null,
+   "title_own": "System Development Life Cycle",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-4",
+   "parent_id": null,
+   "title_own": "Acquisition Process",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-5",
+   "parent_id": null,
+   "title_own": "System Documentation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-8",
+   "parent_id": null,
+   "title_own": "Security and Privacy Engineering Principles",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-9",
+   "parent_id": null,
+   "title_own": "External System Services",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-10",
+   "parent_id": null,
+   "title_own": "Developer Configuration Management",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-11",
+   "parent_id": null,
+   "title_own": "Developer Testing and Evaluation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-15",
+   "parent_id": null,
+   "title_own": "Development Process, Standards, and Tools",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SA-22",
+   "parent_id": null,
+   "title_own": "Unsupported System Components",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SA",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-2",
+   "parent_id": null,
+   "title_own": "Separation of System and User Functionality",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -242,10 +1716,11 @@
    "parent_id": null,
    "title_own": "Information in Shared System Resources",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -253,10 +1728,11 @@
    "parent_id": null,
    "title_own": "Denial-of-service Protection",
    "text_full": null,
-   "class": "partly",
+   "class": "organisational",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -267,7 +1743,8 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -278,18 +1755,68 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
-   "req_id": "SC-11",
+   "req_id": "SC-10",
    "parent_id": null,
-   "title_own": "Trusted Path",
+   "title_own": "Network Disconnect",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-12",
+   "parent_id": null,
+   "title_own": "Cryptographic Key Establishment and Management",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-13",
+   "parent_id": null,
+   "title_own": "Cryptographic Protection",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-15",
+   "parent_id": null,
+   "title_own": "Collaborative Computing Devices and Applications",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-17",
+   "parent_id": null,
+   "title_own": "Public Key Infrastructure Certificates",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -300,7 +1827,56 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-20",
+   "parent_id": null,
+   "title_own": "Secure Name/Address Resolution Service (Authoritative Source)",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-21",
+   "parent_id": null,
+   "title_own": "Secure Name/Address Resolution Service (Recursive or Caching Resolver)",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-22",
+   "parent_id": null,
+   "title_own": "Architecture and Provisioning for Name/Address Resolution Service",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-23",
+   "parent_id": null,
+   "title_own": "Session Authenticity",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
    }
   },
   {
@@ -311,7 +1887,44 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SC-39",
+   "parent_id": null,
+   "title_own": "Process Isolation",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SC",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-2",
+   "parent_id": null,
+   "title_own": "Flaw Remediation",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
    }
   },
   {
@@ -322,7 +1935,68 @@
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-4",
+   "parent_id": null,
+   "title_own": "System Monitoring",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-5",
+   "parent_id": null,
+   "title_own": "Security Alerts, Advisories, and Directives",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-7",
+   "parent_id": null,
+   "title_own": "Software, Firmware, and Information Integrity",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-8",
+   "parent_id": null,
+   "title_own": "Spam Protection",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-10",
+   "parent_id": null,
+   "title_own": "Information Input Validation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
    }
   },
   {
@@ -330,10 +2004,143 @@
    "parent_id": null,
    "title_own": "Error Handling",
    "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-12",
+   "parent_id": null,
+   "title_own": "Information Management and Retention",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SI-16",
+   "parent_id": null,
+   "title_own": "Memory Protection",
+   "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "view": true
+    "family": "SI",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-1",
+   "parent_id": null,
+   "title_own": "Policy and Procedures",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-2",
+   "parent_id": null,
+   "title_own": "Supply Chain Risk Management Plan",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-3",
+   "parent_id": null,
+   "title_own": "Supply Chain Controls and Processes",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-5",
+   "parent_id": null,
+   "title_own": "Acquisition Strategies, Tools, and Methods",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-6",
+   "parent_id": null,
+   "title_own": "Supplier Assessments and Reviews",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-8",
+   "parent_id": null,
+   "title_own": "Notification Agreements",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-10",
+   "parent_id": null,
+   "title_own": "Inspection of Systems or Components",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-11",
+   "parent_id": null,
+   "title_own": "Component Authenticity",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
+   }
+  },
+  {
+   "req_id": "SR-12",
+   "parent_id": null,
+   "title_own": "Component Disposal",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "family": "SR",
+    "baseline": "moderate"
    }
   }
  ],
@@ -342,26 +2149,79 @@
   {
    "req_id": "AC-2",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.blank-passwords",
+    "win.accounts.guest",
+    "win.dc.password-never-expires",
+    "win.dc.stale-accounts"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Account hygiene settings); related only."
+  },
+  {
+   "req_id": "AC-3",
+   "control_ids": [
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.anonymous.everyone",
+    "win.anonymous.name-lookup",
+    "win.anonymous.pipes-shares",
+    "win.anonymous.remote-sam",
+    "win.anonymous.sam",
+    "win.anonymous.shares",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Privilege and elevation settings; Anonymous access settings; File permission settings); related only."
   },
   {
    "req_id": "AC-4",
    "control_ids": [
+    "linux.fail2ban.ban-action",
+    "linux.fail2ban.bantime",
+    "linux.fail2ban.bantime-increment",
+    "linux.fail2ban.enabled",
+    "linux.fail2ban.findtime",
+    "linux.fail2ban.installed",
+    "linux.fail2ban.maxretry",
+    "linux.fail2ban.running",
+    "linux.fail2ban.sshd-jail",
+    "linux.fail2ban.trusted-ranges",
     "linux.firewall.ports-open",
     "linux.firewall.rules-file",
     "linux.firewall.table",
@@ -383,54 +2243,132 @@
     "win.firewall.public-log-size"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Host firewall and intrusion-blocking settings); related only."
   },
   {
    "req_id": "AC-6",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Privilege and elevation settings); related only."
+  },
+  {
+   "req_id": "AC-7",
+   "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "win.accounts.lockout-duration",
+    "win.accounts.lockout-reset",
+    "win.accounts.lockout-threshold",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Account lockout settings); related only."
+  },
+  {
+   "req_id": "AC-8",
+   "control_ids": [
+    "win.session.legal-caption",
+    "win.session.legal-text"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Sign-in notice settings); related only."
+  },
+  {
+   "req_id": "AC-11",
+   "control_ids": [
+    "win.session.inactivity-lock"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Inactivity lock settings); related only."
+  },
+  {
+   "req_id": "AC-12",
+   "control_ids": [
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.max-sessions",
+    "win.rdp.disconnected-limit",
+    "win.rdp.idle-limit"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Idle and disconnected session limits); related only."
+  },
+  {
+   "req_id": "AC-14",
+   "control_ids": [
     "win.anonymous.everyone",
     "win.anonymous.name-lookup",
     "win.anonymous.pipes-shares",
     "win.anonymous.remote-sam",
     "win.anonymous.sam",
-    "win.anonymous.shares",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "win.anonymous.shares"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "AC-7",
-   "control_ids": [
-    "win.accounts.blank-passwords",
-    "win.accounts.complexity",
-    "win.accounts.guest",
-    "win.accounts.history",
-    "win.accounts.lockout-duration",
-    "win.accounts.lockout-reset",
-    "win.accounts.lockout-threshold",
-    "win.accounts.max-age",
-    "win.accounts.min-age",
-    "win.accounts.min-length",
-    "win.accounts.reversible"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Anonymous access settings); related only."
   },
   {
    "req_id": "AC-17",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla",
+    "win.rdp.password-saving",
+    "win.rdp.secure-rpc",
+    "win.winrm.client-basic",
+    "win.winrm.client-digest",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-basic",
+    "win.winrm.service-runas",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Remote access settings); related only."
+  },
+  {
+   "req_id": "AU-2",
    "control_ids": [
     "linux.audit.rules-accounts",
     "linux.audit.rules-kernel-modules",
@@ -445,13 +2383,10 @@
     "win.audit.legacy-overridden",
     "win.audit.log-sizes",
     "win.audit.subcategories",
-    "win.rdp.encryption",
-    "win.rdp.nla",
-    "win.rdp.password-saving",
-    "win.rdp.secure-rpc"
+    "win.powershell.script-block-logging"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Audit logging settings); related only."
   },
   {
    "req_id": "AU-3",
@@ -466,78 +2401,48 @@
     "linux.audit.rules-time",
     "linux.audit.service",
     "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
     "win.audit.subcategories"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Audit record content settings); related only."
   },
   {
    "req_id": "AU-4",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "win.audit.log-sizes"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Audit log size settings); related only."
   },
   {
-   "req_id": "AU-5",
+   "req_id": "AU-8",
    "control_ids": [
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size"
+    "linux.time.service-enabled",
+    "linux.time.service-running",
+    "win.dc.time-hierarchy",
+    "win.time.service-running",
+    "win.time.source-configured",
+    "win.time.synchronized"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Time synchronisation settings); related only."
   },
   {
    "req_id": "AU-9",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "win.rights.audit-generate",
+    "win.rights.security-log"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Audit log protection settings); related only."
+  },
+  {
+   "req_id": "AU-11",
+   "control_ids": [
+    "win.audit.log-sizes"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Audit log size settings); related only."
   },
   {
    "req_id": "AU-12",
@@ -551,130 +2456,126 @@
     "linux.audit.rules-sudoers",
     "linux.audit.rules-time",
     "linux.audit.service",
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
     "win.audit.command-lines",
     "win.audit.legacy-overridden",
     "win.audit.log-sizes",
     "win.audit.subcategories",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size"
+    "win.powershell.script-block-logging"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Audit logging settings); related only."
   },
   {
    "req_id": "CM-5",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Privilege and elevation settings); related only."
   },
   {
    "req_id": "CM-6",
    "control_ids": [
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
-    "win.accounts.blank-passwords",
-    "win.accounts.complexity",
-    "win.accounts.guest",
-    "win.accounts.history",
-    "win.accounts.lockout-duration",
-    "win.accounts.lockout-reset",
-    "win.accounts.lockout-threshold",
-    "win.accounts.max-age",
-    "win.accounts.min-age",
-    "win.accounts.min-length",
-    "win.accounts.reversible",
-    "win.anonymous.everyone",
-    "win.anonymous.name-lookup",
-    "win.anonymous.pipes-shares",
-    "win.anonymous.remote-sam",
-    "win.anonymous.sam",
-    "win.anonymous.shares",
-    "win.defender.behavior",
-    "win.defender.cloud",
-    "win.defender.cloud-block-level",
-    "win.defender.last-scan",
-    "win.defender.network-protection",
-    "win.defender.pua",
-    "win.defender.realtime",
-    "win.defender.signature-age",
-    "win.defender.smartscreen",
-    "win.defender.smartscreen-level",
-    "win.device-guard.credential-guard",
-    "win.device-guard.hvci",
-    "win.device-guard.vbs",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size",
-    "win.ntlm.audit-incoming",
-    "win.ntlm.client-session",
-    "win.ntlm.level",
-    "win.ntlm.no-lm-hash",
-    "win.ntlm.null-fallback",
-    "win.ntlm.server-session",
-    "win.smb-signing.client-enabled",
-    "win.smb-signing.client-required",
-    "win.smb-signing.guest",
-    "win.smb-signing.server-enabled",
-    "win.smb-signing.server-required"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "CM-7",
-   "control_ids": [
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "linux.selinux-apparmor.enforcing",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "win.app-control.enforced",
+    "win.asr.adobe-child",
+    "win.asr.email-executable",
+    "win.asr.lsass",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.prevalence",
+    "win.asr.psexec-wmi",
+    "win.asr.ransomware",
+    "win.asr.script-downloads",
+    "win.asr.usb-untrusted",
+    "win.asr.vulnerable-drivers",
+    "win.asr.wmi-persistence",
     "win.autoplay.all-drives",
     "win.autoplay.autorun",
     "win.autoplay.non-volume",
@@ -688,25 +2589,75 @@
     "win.defender.signature-age",
     "win.defender.smartscreen",
     "win.defender.smartscreen-level",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
     "win.features.fax-server",
     "win.features.ftp-server",
     "win.features.pnrp",
     "win.features.simple-tcp",
     "win.features.telnet",
     "win.features.tftp",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size",
-    "win.powershell.script-block-logging",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.office.internet-macros",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla",
+    "win.rdp.password-saving",
+    "win.rdp.secure-rpc",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.plaintext",
+    "win.smb.server-smb1",
+    "win.winrm.client-basic",
+    "win.winrm.client-digest",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-basic",
+    "win.winrm.service-runas",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Hardening configuration settings; Remote access settings; Malware protection settings); related only."
+  },
+  {
+   "req_id": "CM-7",
+   "control_ids": [
+    "linux.kernel-modules.cramfs",
+    "linux.kernel-modules.dccp",
+    "linux.kernel-modules.freevxfs",
+    "linux.kernel-modules.hfs",
+    "linux.kernel-modules.hfsplus",
+    "linux.kernel-modules.jffs2",
+    "linux.kernel-modules.rds",
+    "linux.kernel-modules.sctp",
+    "linux.kernel-modules.tipc",
+    "linux.services.finger",
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh",
+    "linux.services.talk",
+    "linux.services.telnet",
+    "linux.services.ypserv",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.mobile-code.script-host",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
     "win.powershell.v2",
     "win.printing.driver-admins",
     "win.printing.http-drivers",
@@ -715,31 +2666,78 @@
     "win.smb.client-smb1",
     "win.smb.feature",
     "win.smb.plaintext",
-    "win.smb.server-smb1",
-    "win.wdigest.logon-credential"
+    "win.smb.server-smb1"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Unneeded feature and service settings); related only."
   },
   {
    "req_id": "CM-11",
    "control_ids": [
-    "win.uac.builtin-admin",
-    "win.uac.consent-admin",
-    "win.uac.deny-user-elevation",
-    "win.uac.installer-detection",
-    "win.uac.installer-elevated",
-    "win.uac.on",
-    "win.uac.secure-uia",
-    "win.uac.token-filter",
-    "win.uac.virtualization"
+    "win.app-control.enforced",
+    "win.asr.adobe-child",
+    "win.asr.email-executable",
+    "win.asr.lsass",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.prevalence",
+    "win.asr.psexec-wmi",
+    "win.asr.ransomware",
+    "win.asr.script-downloads",
+    "win.asr.usb-untrusted",
+    "win.asr.vulnerable-drivers",
+    "win.asr.wmi-persistence",
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Software execution control settings); related only."
+  },
+  {
+   "req_id": "CP-9",
+   "control_ids": [
+    "win.dc.backup",
+    "win.dc.replication",
+    "win.dc.sysvol"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Directory backup and replication checks); related only."
+  },
+  {
+   "req_id": "IA-2",
+   "control_ids": [
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.blank-passwords",
+    "win.accounts.guest",
+    "win.dc.password-never-expires",
+    "win.dc.stale-accounts"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Account hygiene settings); related only."
+  },
+  {
+   "req_id": "IA-4",
+   "control_ids": [
+    "linux.ssh.permit-empty-passwords",
+    "win.accounts.blank-passwords",
+    "win.accounts.guest",
+    "win.dc.password-never-expires",
+    "win.dc.stale-accounts"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Account hygiene settings); related only."
   },
   {
    "req_id": "IA-5",
    "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
     "win.accounts.blank-passwords",
     "win.accounts.complexity",
     "win.accounts.guest",
@@ -751,164 +2749,108 @@
     "win.accounts.min-age",
     "win.accounts.min-length",
     "win.accounts.reversible",
+    "win.dc.kdc-default-types",
+    "win.dc.kerberos-types",
+    "win.dc.krbtgt-age",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
     "win.laps.managed",
+    "win.lsa-protection.running",
+    "win.lsa-protection.value",
     "win.ntlm.audit-incoming",
     "win.ntlm.client-session",
     "win.ntlm.level",
     "win.ntlm.no-lm-hash",
     "win.ntlm.null-fallback",
     "win.ntlm.server-session",
-    "win.smb.client-smb1",
-    "win.smb.feature",
-    "win.smb.plaintext",
-    "win.smb.server-smb1"
+    "win.wdigest.logon-credential"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Password, credential and lockout settings); related only."
   },
   {
-   "req_id": "IA-8",
+   "req_id": "IA-6",
+   "control_ids": [
+    "win.session.credential-feedback"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Sign-in feedback settings); related only."
+  },
+  {
+   "req_id": "IA-7",
+   "control_ids": [
+    "win.session.fips"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Approved-algorithm settings); related only."
+  },
+  {
+   "req_id": "MP-2",
+   "control_ids": [
+    "linux.usb-storage.kept-from-loading",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.removable.deny-execute",
+    "win.removable.deny-write"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Removable media settings); related only."
+  },
+  {
+   "req_id": "MP-4",
    "control_ids": [
     "linux.luks.root-encrypted",
-    "win.accounts.blank-passwords",
-    "win.accounts.complexity",
-    "win.accounts.guest",
-    "win.accounts.history",
-    "win.accounts.lockout-duration",
-    "win.accounts.lockout-reset",
-    "win.accounts.lockout-threshold",
-    "win.accounts.max-age",
-    "win.accounts.min-age",
-    "win.accounts.min-length",
-    "win.accounts.reversible",
     "win.bitlocker.min-pin",
     "win.bitlocker.preboot-pin",
     "win.bitlocker.protected",
     "win.bitlocker.recovery-password"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Disk encryption settings); related only."
   },
   {
-   "req_id": "IA-11",
+   "req_id": "MP-5",
    "control_ids": [
-    "win.rdp.encryption",
-    "win.rdp.nla",
-    "win.rdp.password-saving",
-    "win.rdp.secure-rpc",
-    "win.uac.builtin-admin",
-    "win.uac.consent-admin",
-    "win.uac.deny-user-elevation",
-    "win.uac.installer-detection",
-    "win.uac.installer-elevated",
-    "win.uac.on",
-    "win.uac.secure-uia",
-    "win.uac.token-filter",
-    "win.uac.virtualization",
-    "win.winrm.client-basic",
-    "win.winrm.client-digest",
-    "win.winrm.client-unencrypted",
-    "win.winrm.service-basic",
-    "win.winrm.service-runas",
-    "win.winrm.service-unencrypted"
+    "linux.luks.root-encrypted",
+    "win.bitlocker.min-pin",
+    "win.bitlocker.preboot-pin",
+    "win.bitlocker.protected",
+    "win.bitlocker.recovery-password"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Disk encryption settings); related only."
   },
   {
-   "req_id": "MA-3",
+   "req_id": "MP-7",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "linux.usb-storage.kept-from-loading",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.removable.deny-execute",
+    "win.removable.deny-write"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "MA-4",
-   "control_ids": [
-    "win.winrm.client-basic",
-    "win.winrm.client-digest",
-    "win.winrm.client-unencrypted",
-    "win.winrm.service-basic",
-    "win.winrm.service-runas",
-    "win.winrm.service-unencrypted"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "SC-3",
-   "control_ids": [
-    "win.uac.builtin-admin",
-    "win.uac.consent-admin",
-    "win.uac.deny-user-elevation",
-    "win.uac.installer-detection",
-    "win.uac.installer-elevated",
-    "win.uac.on",
-    "win.uac.secure-uia",
-    "win.uac.token-filter",
-    "win.uac.virtualization"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "SC-4",
-   "control_ids": [
-    "win.anonymous.everyone",
-    "win.anonymous.name-lookup",
-    "win.anonymous.pipes-shares",
-    "win.anonymous.remote-sam",
-    "win.anonymous.sam",
-    "win.anonymous.shares"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
-  },
-  {
-   "req_id": "SC-5",
-   "control_ids": [
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size",
-    "win.name-resolution.llmnr",
-    "win.name-resolution.netbios-release",
-    "win.name-resolution.node-type"
-   ],
-   "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Removable media settings); related only."
   },
   {
    "req_id": "SC-7",
    "control_ids": [
+    "linux.fail2ban.ban-action",
+    "linux.fail2ban.bantime",
+    "linux.fail2ban.bantime-increment",
+    "linux.fail2ban.enabled",
+    "linux.fail2ban.findtime",
+    "linux.fail2ban.installed",
+    "linux.fail2ban.maxretry",
+    "linux.fail2ban.running",
+    "linux.fail2ban.sshd-jail",
+    "linux.fail2ban.trusted-ranges",
     "linux.firewall.ports-open",
     "linux.firewall.rules-file",
     "linux.firewall.table",
@@ -930,10 +2872,83 @@
     "win.firewall.public-log-size"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Host firewall and intrusion-blocking settings); related only."
   },
   {
    "req_id": "SC-8",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
+    "win.rdp.encryption",
+    "win.smb-signing.client-enabled",
+    "win.smb-signing.client-required",
+    "win.smb-signing.guest",
+    "win.smb-signing.server-enabled",
+    "win.smb-signing.server-required",
+    "win.tls.ssl2-client",
+    "win.tls.ssl2-server",
+    "win.tls.ssl3-client",
+    "win.tls.ssl3-server",
+    "win.tls.tls10-client",
+    "win.tls.tls10-server",
+    "win.tls.tls11-client",
+    "win.tls.tls11-server"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Encryption-in-transit settings); related only."
+  },
+  {
+   "req_id": "SC-10",
+   "control_ids": [
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.max-sessions",
+    "win.rdp.disconnected-limit",
+    "win.rdp.idle-limit"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Idle and disconnected session limits); related only."
+  },
+  {
+   "req_id": "SC-13",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
+    "win.rdp.encryption",
+    "win.session.fips",
+    "win.smb-signing.client-enabled",
+    "win.smb-signing.client-required",
+    "win.smb-signing.guest",
+    "win.smb-signing.server-enabled",
+    "win.smb-signing.server-required",
+    "win.tls.ssl2-client",
+    "win.tls.ssl2-server",
+    "win.tls.ssl3-client",
+    "win.tls.ssl3-server",
+    "win.tls.tls10-client",
+    "win.tls.tls10-server",
+    "win.tls.tls11-client",
+    "win.tls.tls11-server"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Approved-algorithm settings; Encryption-in-transit settings); related only."
+  },
+  {
+   "req_id": "SC-18",
+   "control_ids": [
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Mobile code settings); related only."
+  },
+  {
+   "req_id": "SC-23",
    "control_ids": [
     "win.smb-signing.client-enabled",
     "win.smb-signing.client-required",
@@ -942,36 +2957,54 @@
     "win.smb-signing.server-required"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Session signing settings); related only."
   },
   {
-   "req_id": "SC-11",
+   "req_id": "SC-28",
    "control_ids": [
-    "win.rdp.encryption",
-    "win.rdp.nla",
-    "win.rdp.password-saving",
-    "win.rdp.secure-rpc",
-    "win.uac.builtin-admin",
-    "win.uac.consent-admin",
-    "win.uac.deny-user-elevation",
-    "win.uac.installer-detection",
-    "win.uac.installer-elevated",
-    "win.uac.on",
-    "win.uac.secure-uia",
-    "win.uac.token-filter",
-    "win.uac.virtualization",
-    "win.winrm.client-basic",
-    "win.winrm.client-digest",
-    "win.winrm.client-unencrypted",
-    "win.winrm.service-basic",
-    "win.winrm.service-runas",
-    "win.winrm.service-unencrypted"
+    "linux.luks.root-encrypted",
+    "win.bitlocker.min-pin",
+    "win.bitlocker.preboot-pin",
+    "win.bitlocker.protected",
+    "win.bitlocker.recovery-password"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Disk encryption settings); related only."
   },
   {
-   "req_id": "SC-18",
+   "req_id": "SC-39",
+   "control_ids": [
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Memory and process protection settings); related only."
+  },
+  {
+   "req_id": "SI-2",
+   "control_ids": [
+    "linux.auto-updates.enabled",
+    "win.defender.signature-age"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this control (Update settings); related only."
+  },
+  {
+   "req_id": "SI-3",
    "control_ids": [
     "win.asr.adobe-child",
     "win.asr.email-executable",
@@ -1001,65 +3034,90 @@
     "win.defender.smartscreen-level"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Malware protection settings); related only."
   },
   {
-   "req_id": "SC-28",
+   "req_id": "SI-4",
    "control_ids": [
-    "linux.luks.root-encrypted",
-    "win.bitlocker.min-pin",
-    "win.bitlocker.preboot-pin",
-    "win.bitlocker.protected",
-    "win.bitlocker.recovery-password"
+    "linux.fail2ban.ban-action",
+    "linux.fail2ban.bantime",
+    "linux.fail2ban.bantime-increment",
+    "linux.fail2ban.enabled",
+    "linux.fail2ban.findtime",
+    "linux.fail2ban.installed",
+    "linux.fail2ban.maxretry",
+    "linux.fail2ban.running",
+    "linux.fail2ban.sshd-jail",
+    "linux.fail2ban.trusted-ranges",
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-excludes",
+    "linux.integrity.aide-installed",
+    "win.app-control.enforced",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.firewall.domain-log-dropped",
+    "win.firewall.domain-log-size",
+    "win.firewall.private-log-dropped",
+    "win.firewall.private-log-size",
+    "win.firewall.public-log-dropped",
+    "win.firewall.public-log-size"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Firewall logging and intrusion-blocking settings; Software and file integrity settings); related only."
   },
   {
-   "req_id": "SI-3",
+   "req_id": "SI-7",
    "control_ids": [
-    "win.defender.behavior",
-    "win.defender.cloud",
-    "win.defender.cloud-block-level",
-    "win.defender.last-scan",
-    "win.defender.network-protection",
-    "win.defender.pua",
-    "win.defender.realtime",
-    "win.defender.signature-age",
-    "win.defender.smartscreen",
-    "win.defender.smartscreen-level"
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-excludes",
+    "linux.integrity.aide-installed",
+    "win.app-control.enforced",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Software and file integrity settings); related only."
   },
   {
-   "req_id": "SI-11",
+   "req_id": "SI-16",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs"
    ],
    "relation": "related",
-   "note": "Generated from NIST's mapping of the module's settings; related only."
+   "note": "Settings on the computer that bear on this control (Memory and process protection settings); related only."
   }
  ],
  "mapping_defaults": {
   "licence_class": "ORIGINAL",
   "provenance": {
    "author": "EasyRMM",
-   "authored_on": "2026-11-26",
-   "method": "mapping written by EasyRMM from the framework's public requirement and the setting's vendor documentation; related mappings are generated from the module tables in controls/related.json",
-   "sources": [],
+   "authored_on": "2026-12-03",
+   "method": "The control list is the base controls of NIST's moderate baseline (SP 800-53B, OSCAL profile of catalog 5.2.0); titles are NIST's. Mappings were written by EasyRMM from each control's public purpose and the setting's vendor documentation. A control with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only: a setting bears on a control, it does not prove it.",
+   "sources": [
+    {
+     "source_id": "nist-800-53r5",
+     "locator": "NIST_SP-800-53_rev5_MODERATE-baseline_profile.json, usnistgov/oscal-content commit f0de6d8d8c059d374f15e0ae07508d82e370fc1d, sha256 e3a0f11237cfaac24dfcf1586e07683f17423757fd84208deb33196b12e8f590"
+    }
+   ],
    "derived_from_content": false,
    "reviewer": "pending second-person review",
    "licence_class": "ORIGINAL"

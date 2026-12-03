@@ -24,6 +24,8 @@ const (
 	LineProvider = "provider"
 	LineError    = "error"
 	LineEnd      = "end"
+	LineChange   = "change"
+	LineCleared  = "cleared"
 )
 
 // States of a channel in a result (ADR-0068, States).
@@ -210,6 +212,8 @@ type Result struct {
 	Provider *ProviderLine
 	Events   []Event
 	Errors   []ErrorLine
+	Change   *Change
+	Cleared  *Cleared
 	End      *End
 }
 
@@ -281,6 +285,14 @@ func ParseLines(lines [][]byte) (*Result, error) {
 			var v ErrorLine
 			err = decodeStrict(l, &v)
 			res.Errors = append(res.Errors, v)
+		case LineChange:
+			var v Change
+			err = decodeStrict(l, &v)
+			res.Change = &v
+		case LineCleared:
+			var v Cleared
+			err = decodeStrict(l, &v)
+			res.Cleared = &v
 		case LineEnd:
 			var v End
 			err = decodeStrict(l, &v)
@@ -337,6 +349,16 @@ func (r *Result) Lines() ([]json.RawMessage, error) {
 	}
 	for _, v := range r.Errors {
 		if err := add(v); err != nil {
+			return nil, err
+		}
+	}
+	if r.Change != nil {
+		if err := add(*r.Change); err != nil {
+			return nil, err
+		}
+	}
+	if r.Cleared != nil {
+		if err := add(*r.Cleared); err != nil {
 			return nil, err
 		}
 	}
@@ -429,7 +451,19 @@ func CheckResult(in Input, res *Result, now time.Time) (Verdict, error) {
 	if b.V != ResultVersion || b.Op != in.Op {
 		return v, errors.New("it is for another operation or version")
 	}
+	if in.Op != OpConfigure && in.Op != OpUndo && res.Change != nil || in.Op != OpClear && res.Cleared != nil {
+		return v, errors.New("it holds a report this operation does not make")
+	}
 	switch in.Op {
+	case OpConfigure, OpUndo, OpClear:
+		if len(res.Events)+len(res.Pos)+len(res.Channels) > 0 || res.Provider != nil {
+			return v, errors.New("it holds lines a change does not")
+		}
+		if res.Change != nil && !EqualFold(res.Change.Channel, in.Channels[0]) ||
+			res.Cleared != nil && !EqualFold(res.Cleared.Channel, in.Channels[0]) {
+			return v, errors.New("it reports another channel")
+		}
+		return v, nil
 	case OpChannels:
 		if len(res.Events)+len(res.Pos) > 0 || res.Provider != nil {
 			return v, errors.New("it holds lines a channel list does not")
@@ -577,4 +611,44 @@ func FormatKeywords(v uint64) string { return hex16(v) }
 // ParseKeywords reads the hexadecimal form.
 func ParseKeywords(s string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimPrefix(strings.ToLower(s), "0x"), 16, 64)
+}
+
+// ChannelState is a channel's setting as a change read it.
+type ChannelState struct {
+	Enabled bool   `json:"enabled"`
+	MaxSize int64  `json:"maxSize"`
+	Mode    string `json:"mode"`
+	// Type is the channel's type (admin, operational, analytic, debug).
+	Type string `json:"type,omitempty"`
+}
+
+// Change is a configure's or an undo's report (input version 2): the channel's
+// settings as the agent read them, and as it left them. Applied is false when
+// the agent changed nothing, with Note saying why. Crash is CrashOnAuditFail as
+// read.
+type Change struct {
+	T       string       `json:"t"`
+	Channel string       `json:"channel"`
+	Before  ChannelState `json:"before"`
+	After   ChannelState `json:"after"`
+	Applied bool         `json:"applied"`
+	Crash   *Crash       `json:"crash,omitempty"`
+	Note    string       `json:"note,omitempty"`
+}
+
+// Cleared is a clear's report: the log's size and count before, the backup the
+// agent saved first and whether the log is now cleared. A clear that is not
+// Cleared left the log as it was; one that emptied it without a Backup says so
+// in Note, in red.
+type Cleared struct {
+	T            string `json:"t"`
+	Channel      string `json:"channel"`
+	CountBefore  int64  `json:"countBefore"`
+	SizeBefore   int64  `json:"sizeBefore"`
+	Backup       string `json:"backup,omitempty"`
+	BackupSize   int64  `json:"backupSize,omitempty"`
+	BackupSHA256 string `json:"backupSha256,omitempty"`
+	Cleared      bool   `json:"cleared"`
+	CountAfter   int64  `json:"countAfter"`
+	Note         string `json:"note,omitempty"`
 }

@@ -196,7 +196,7 @@ func i(n int) *int { return &n }
 
 func TestAlerts(t *testing.T) {
 	m := AlertKinds()
-	if len(m.Kinds) != 4 || len(m.Defaults) != 5 {
+	if len(m.Kinds) != 5 || len(m.Defaults) != 6 {
 		t.Fatalf("%d kinds, %d defaults", len(m.Kinds), len(m.Defaults))
 	}
 	if err := monitoring.RegisterModuleAlerts(m); err != nil {
@@ -271,6 +271,9 @@ $r.enrollRight = (Get-RightsIsEnroll 0x100 '0e10c968-78fb-11d2-90d4-00c04f79dc55
 $r.otherExtended = (Get-RightsIsEnroll 0x100 'a05b8cc2-17bc-4802-a710-e7c15ab866a2')
 $r.writeProp = (Get-RightsIsWrite 0x20); $r.readOnly = (Get-RightsIsWrite 0x1)
 $r.enrollAce = (Get-RightsIsWrite 0x130 '0e10c968-78fb-11d2-90d4-00c04f79dc55'); $r.autoenrollAce = (Get-RightsIsWrite 0x130 'a05b8cc2-17bc-4802-a710-e7c15ab866a2'); $r.otherPropWrite = (Get-RightsIsWrite 0x30 'bf967a68-0de6-11d0-a285-00aa006b3c6b')
+$r.pkiGenericAll = (Get-RightsIsPkiWrite 0x10000000 ''); $r.pkiWriteDacl = (Get-RightsIsPkiWrite 0x40000 ''); $r.pkiOwner = (Get-RightsIsPkiWrite 0x80000 '')
+$r.pkiAnyProperty = (Get-RightsIsPkiWrite 0x20 '00000000-0000-0000-0000-000000000000'); $r.pkiOneProperty = (Get-RightsIsPkiWrite 0x20 'bf967a68-0de6-11d0-a285-00aa006b3c6b')
+$r.pkiGenericRead = (Get-RightsIsPkiWrite 0x20094 '')
 ConvertTo-Json -InputObject $r -Compress
 `
 
@@ -310,6 +313,7 @@ func TestFindingsLogicInPowerShell(t *testing.T) {
 		"esc1": "ESC1", "esc1Approval": "", "esc1Admins": "", "noSubject": "", "esc2": "ESC2", "esc3": "ESC3", "esc4": "ESC4",
 		"risky": true, "notRisky": false, "esc6": "ESC6", "esc6off": "", "esc7": "ESC7", "esc7enroll": "", "esc7deny": "",
 		"restrictId": "RequestID=42", "restrictDisp": "Disposition=9,RequestID>=7", "restrictSerial": "SerialNumber=61AB", "reason": "6",
+		"pkiGenericAll": true, "pkiWriteDacl": true, "pkiOwner": true, "pkiAnyProperty": true, "pkiOneProperty": false, "pkiGenericRead": false,
 		"enrollRight": true, "otherExtended": false, "writeProp": true, "readOnly": false, "enrollAce": false, "autoenrollAce": false, "otherPropWrite": true,
 	}
 	for k, w := range want {

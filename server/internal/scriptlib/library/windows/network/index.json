@@ -1,0 +1,387 @@
+[
+  {
+    "key": "win.network.flush-dns-cache",
+    "file": "flush-dns-cache.ps1",
+    "name": "Flush the DNS cache",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Empties the computer's DNS cache, so that names are looked up again. Useful after a DNS record changed and the computer still goes to the old address.",
+    "changes": "the DNS client's cache is emptied; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ]
+  },
+  {
+    "key": "win.network.configuration",
+    "file": "configuration.ps1",
+    "name": "Network configuration",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows how every connected network adapter is set up: MAC address, speed, IPv4 and IPv6 addresses, default gateway, DNS servers, DHCP server and lease, DNS suffix and network profile. The adapters that are not connected are listed by name."
+  },
+  {
+    "key": "win.network.connectivity-check",
+    "file": "connectivity-check.ps1",
+    "name": "Internet connectivity check",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 240,
+    "effect": "check",
+    "summary": "Checks step by step, with times, that the computer reaches the internet: it has an address and a default gateway, the gateway answers a ping, each DNS server resolves the target's name, and TCP port 443 on the target connects. Shows which step is at fault when a user says the internet is down.",
+    "failsWhen": "none of the computer's DNS servers resolves the target's name, or TCP port 443 on the target does not connect",
+    "arguments": [
+      {
+        "name": "Target",
+        "value": "a host name or an IP address",
+        "default": "example.com",
+        "description": "The host that stands for the internet: it must answer on TCP port 443."
+      }
+    ],
+    "notes": "A gateway that does not answer a ping, or one DNS server of several that does not answer, is reported and does not fail the run. No web request is made: the connection is opened and closed."
+  },
+  {
+    "key": "win.network.public-ip",
+    "file": "public-ip.ps1",
+    "name": "Public IP address",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows the public IP address the computer reaches the internet from, by asking a web service that answers with the caller's address. Useful to see which site or internet line a computer is behind.",
+    "arguments": [
+      {
+        "name": "Service",
+        "value": "an https address",
+        "default": "https://api.ipify.org",
+        "description": "The web service to ask: it must answer with the caller's IP address as plain text and nothing else."
+      }
+    ],
+    "notes": "The script makes one web request, to the service named and to nothing else, and does not follow a redirect. The default service is run by a third party, which sees the computer's public address; name a service of your own to avoid that. The run fails (exit code 1) when the service does not answer with an IP address."
+  },
+  {
+    "key": "win.network.test-port",
+    "file": "test-port.ps1",
+    "name": "Test a TCP port",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Tests from this computer whether a TCP port on another computer accepts a connection. It resolves the name and tries each address, and shows per address whether the port is open, refused or unanswered, with the time. Useful to tell a firewall or a stopped service from a name that points the wrong way.",
+    "failsWhen": "the name does not resolve, or the port accepts a connection on none of its addresses",
+    "arguments": [
+      {
+        "name": "ComputerName",
+        "value": "a host name or an IP address",
+        "required": true,
+        "description": "The computer to connect to."
+      },
+      {
+        "name": "Port",
+        "value": "a port number from 1 to 65535",
+        "required": true,
+        "description": "The TCP port to test."
+      },
+      {
+        "name": "TimeoutSeconds",
+        "value": "a number from 1 to 30",
+        "default": "5",
+        "description": "How long to wait for each address to answer."
+      }
+    ],
+    "notes": "At most eight addresses of a name are tried. The connection is opened and closed; nothing is sent."
+  },
+  {
+    "key": "win.network.ping",
+    "file": "ping.ps1",
+    "name": "Ping a host",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "check",
+    "summary": "Pings a host from this computer, once a second, and shows each reply's time, then how many were lost and the shortest, average and longest time. Useful to see whether a host answers at all and how steady the line to it is.",
+    "failsWhen": "the name does not resolve, or no reply comes back at all",
+    "arguments": [
+      {
+        "name": "Target",
+        "value": "a host name or an IP address",
+        "required": true,
+        "description": "The host to ping."
+      },
+      {
+        "name": "Count",
+        "value": "a number from 1 to 100",
+        "default": "4",
+        "description": "How many pings to send."
+      }
+    ],
+    "notes": "A host that is up may still not answer: many firewalls drop pings. Each ping waits two seconds for its reply."
+  },
+  {
+    "key": "win.network.trace-route",
+    "file": "trace-route.ps1",
+    "name": "Trace the route to a host",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "read",
+    "summary": "Shows every router between this computer and a host, hop by hop, with its address and three answer times. Useful to see where on the way a connection stops or becomes slow.",
+    "arguments": [
+      {
+        "name": "Target",
+        "value": "a host name or an IP address",
+        "required": true,
+        "description": "The host to trace the route to."
+      },
+      {
+        "name": "MaxHops",
+        "value": "a number from 1 to 64",
+        "default": "30",
+        "description": "The most hops to follow."
+      }
+    ],
+    "notes": "The trace uses pings, as tracert does, and does not look up the routers' names. It stops early after eight hops in a row without an answer, which is what a host that drops pings looks like. The run fails (exit code 1) only when the name does not resolve."
+  },
+  {
+    "key": "win.network.dns-lookup",
+    "file": "dns-lookup.ps1",
+    "name": "DNS lookup",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Looks a name up in DNS from this computer and shows the records that come back, how long it took and which server gave the answer. Useful to see what a computer's own DNS servers say about a name, or to compare them with another server.",
+    "failsWhen": "the name does not exist, it has no record of the type asked for, or no server answers",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "a name or an IP address",
+        "required": true,
+        "description": "The name to look up. An IP address is looked up in reverse (type PTR) unless a type is given."
+      },
+      {
+        "name": "Type",
+        "value": "A, AAAA, CNAME, MX, TXT, NS, SRV, PTR or SOA",
+        "default": "A",
+        "description": "The type of record to ask for."
+      },
+      {
+        "name": "Server",
+        "value": "a DNS server's address or name",
+        "description": "The DNS server to ask. Without it the computer's own DNS servers are asked in their order, until one answers."
+      }
+    ],
+    "notes": "The servers are asked directly, as nslookup does, so the computer's DNS cache and hosts file play no part. A server that does not answer is skipped and named."
+  },
+  {
+    "key": "win.network.listening-ports",
+    "file": "listening-ports.ps1",
+    "name": "Listening ports",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists, by port number, the TCP ports the computer listens on and its open UDP ports, each with the addresses it is open on, the program that holds it and, for a service host, the services inside it. Useful to find what answers on a port, or what a computer exposes.",
+    "notes": "At most 150 rows are shown for TCP and for UDP. The firewall is not looked at: a port listed here may still be closed to other computers."
+  },
+  {
+    "key": "win.network.wifi-status",
+    "file": "wifi-status.ps1",
+    "name": "Wi-Fi status",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows each Wi-Fi adapter with its driver, state and link speed, the connection as Windows reports it (network name, signal, radio type, channel, security and rates) and the names of the saved networks. Useful when a laptop's wireless connection is slow or keeps dropping.",
+    "requires": "A Wi-Fi adapter; on a computer without one the script says so and ends well.",
+    "notes": "The connection details and the saved networks are shown as Windows prints them, in the computer's own language. Saved passwords are never read. Windows 11 version 24H2 and later can withhold the connection details while location services are off; the script then shows what Windows says instead."
+  },
+  {
+    "key": "win.network.shares-and-sessions",
+    "file": "shares-and-sessions.ps1",
+    "name": "Shared folders, sessions and open files",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists what the computer shares (name, kind, path and description, with the administrative shares marked), who is connected to it from other computers (computer, user, since when, idle time) and which files they have open. Useful before a file server is restarted, or to find who holds a file open.",
+    "notes": "At most 50 open files are listed, grouped by user. Share permissions are not shown."
+  },
+  {
+    "key": "win.network.mapped-drives",
+    "file": "mapped-drives.ps1",
+    "name": "Mapped drives of every user",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists, for every signed-in user, the network drives that are mapped to come back at sign-in: drive letter, path and the account the drive connects as. Useful to see where a user's drive letter points, or which computers still use an old file server.",
+    "notes": "Only users whose profile is loaded can be read: those signed in at the screen or disconnected. A drive that was mapped for one session only is not shown. No password is read: Windows keeps none with a mapped drive."
+  },
+  {
+    "key": "win.network.renew-dhcp-lease",
+    "file": "renew-dhcp-lease.ps1",
+    "name": "Renew the DHCP lease",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "change",
+    "summary": "Asks the DHCP server to renew the lease of every connected adapter that gets its IPv4 address from DHCP, and shows the lease before and after. Useful after a change on the DHCP server (DNS servers, gateway, options) that the computer should pick up now.",
+    "changes": "the DHCP lease of each connected adapter that uses DHCP is renewed, which also fetches the options the server hands out now; the address is never released first, nothing else is touched and no restart is needed",
+    "notes": "On a computer where no connected adapter uses DHCP the script says so and ends well. When the server does not answer, the run fails and the computer keeps its address until the lease ends. Only IPv4 leases are renewed."
+  },
+  {
+    "key": "win.network.reset-network-stack",
+    "file": "reset-network-stack.ps1",
+    "name": "Reset the network stack",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Resets the Winsock catalog and the IPv4 and IPv6 settings to the defaults of Windows, with netsh. This is the last resort for a computer whose network stack is damaged, for example after a removed VPN client or security product left it broken.",
+    "changes": "the Winsock catalog and the TCP/IP settings (IPv4 and IPv6) are reset to the defaults of Windows, which discards addresses, gateways and DNS servers that were set by hand and removes add-ons that other software put into Winsock; it takes effect after a restart, which the script does not do",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Force",
+        "switch": true,
+        "description": "Resets even though an adapter has an address or DNS servers that were set by hand, which the reset discards."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Without -Force the script refuses (exit code 1) when an adapter has an address or DNS servers set by hand, and lists them: a computer that needs them can be unreachable after the restart. Run it with -WhatIf first to see that list. Restart the computer afterwards; until then nothing changes."
+  },
+  {
+    "key": "win.network.set-dns-servers",
+    "file": "set-dns-servers.ps1",
+    "name": "Set the DNS servers",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Sets the DNS servers of the computer's network adapters to the addresses given, or puts them back to automatic so that they come from DHCP again. It shows the servers before and after. Useful when a DNS server was replaced, or to undo servers somebody set by hand.",
+    "changes": "the DNS servers of the adapter named, or of every connected adapter that has a default gateway, are set to the addresses given or put back to automatic; with -Servers only the address family given (IPv4 or IPv6) is changed; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Servers",
+        "value": "IP addresses separated by commas",
+        "description": "The DNS servers to set, in their order, for example 192.168.1.10,192.168.1.11. Either this or -Automatic is needed."
+      },
+      {
+        "name": "Automatic",
+        "switch": true,
+        "description": "Puts the DNS servers back to automatic, so that they come from DHCP."
+      },
+      {
+        "name": "InterfaceAlias",
+        "value": "the name of a network adapter",
+        "description": "The one adapter to change, by its name as Windows shows it, such as Ethernet. Without it every connected adapter that has a default gateway is changed."
+      },
+      {
+        "name": "Force",
+        "switch": true,
+        "description": "Makes the change even when the script expects it to leave the computer without name resolution."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "A computer whose DNS servers do not answer can drop out of management. So before it sets servers the script asks each one a question, and it refuses (exit code 1) when none answers; it also refuses -Automatic on an adapter that has a static address and DNS servers set by hand, since DHCP would give it none. -Force overrides both. Run it with -WhatIf first."
+  },
+  {
+    "key": "win.network.hosts-file",
+    "file": "hosts-file.ps1",
+    "name": "Hosts file entries",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Lists the entries of the hosts file that are in force, with their line numbers, and when the file was last changed. Useful when a computer reaches a name at the wrong address, or to see whether something redirected names in this file.",
+    "notes": "At most 200 entries are listed. Comments are left out; lines that are neither an entry nor a comment are shown apart, since Windows ignores them."
+  },
+  {
+    "key": "win.network.proxy-settings",
+    "file": "proxy-settings.ps1",
+    "name": "Proxy settings",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows every place a proxy can be set: the system (WinHTTP) proxy that Windows services use, whether proxy settings are per user or per machine, each signed-in user's settings (proxy server, exceptions, configuration script, automatic detection) and the proxy environment variables. Useful when a program or Windows itself cannot reach the internet and a browser can, or the other way round.",
+    "notes": "Only users whose profile is loaded can be read. A user name and password inside a proxy address are never shown. The system proxy is shown as Windows prints it, in the computer's own language."
+  },
+  {
+    "key": "win.network.set-remote-desktop",
+    "file": "set-remote-desktop.ps1",
+    "name": "Turn Remote Desktop on or off",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Turns Remote Desktop on or off: whether the computer accepts Remote Desktop connections, and the firewall rules that let them in. It shows the state before and after, and checks that the computer then listens on the Remote Desktop port, or no longer does.",
+    "changes": "the setting by which the computer accepts Remote Desktop connections is turned on or off, and the firewall's Remote Desktop rule group is enabled or disabled to match; when it is turned on, Network Level Authentication is made required if it was not, and it is never made weaker; no restart is needed",
+    "dryRun": true,
+    "requires": "A Windows edition that can host Remote Desktop: Pro, Enterprise, Education or Windows Server. On a Home edition the script says so and changes nothing.",
+    "arguments": [
+      {
+        "name": "State",
+        "value": "On or Off",
+        "required": true,
+        "description": "Whether the computer should accept Remote Desktop connections."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Who may sign in over Remote Desktop is not changed: administrators and the members of the Remote Desktop Users group. Where a group policy sets Remote Desktop the other way, the script changes nothing and fails, since the policy wins. People who are connected over Remote Desktop can lose their session when it is turned off."
+  },
+  {
+    "key": "win.network.tls-certificate-check",
+    "file": "tls-certificate-check.ps1",
+    "name": "TLS certificate of a server",
+    "category": "Network",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Connects from this computer to a server, completes a TLS handshake and shows the certificate the server presents: subject, the names it is for, issuer, validity, days left, thumbprint and the TLS version agreed. Useful to see why a program on this computer does not trust a server, or to catch a certificate before it runs out.",
+    "failsWhen": "no TLS connection can be made, or the certificate has expired, ends within MinDays, is not for the name, or does not chain to a root this computer trusts",
+    "arguments": [
+      {
+        "name": "ComputerName",
+        "value": "a host name or an IP address",
+        "required": true,
+        "description": "The server to connect to. The certificate must be for this name."
+      },
+      {
+        "name": "Port",
+        "value": "a port number from 1 to 65535",
+        "default": "443",
+        "description": "The TCP port the server speaks TLS on."
+      },
+      {
+        "name": "MinDays",
+        "value": "a number from 0 to 3650",
+        "default": "14",
+        "description": "The fewest days the certificate must still be valid for."
+      }
+    ],
+    "notes": "Trust is judged as this computer judges it: a certificate from a company's own authority is in order only where that authority is trusted. Revocation is not checked. The port must speak TLS from the first byte (HTTPS, LDAPS, IMAPS); services that start in plain text and then switch (STARTTLS, Remote Desktop) cannot be checked. Nothing is sent after the handshake."
+  }
+]

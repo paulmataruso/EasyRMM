@@ -25,6 +25,8 @@ const CONDITIONS = [
   { value: "memory", label: "Memory" },
   { value: "disk", label: "Disk" },
   { value: "disk_health", label: "Disk health" },
+  { value: "battery", label: "Battery wear" },
+  { value: "hardware_errors", label: "Hardware errors" },
   { value: "agent_removed", label: "Agent removed without a request" },
 ];
 const CHECKS = [

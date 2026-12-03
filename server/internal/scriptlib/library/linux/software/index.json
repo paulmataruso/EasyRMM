@@ -1,0 +1,51 @@
+[
+  {
+    "key": "linux.software.installed-packages",
+    "file": "installed-packages.sh",
+    "name": "Installed packages",
+    "category": "Software",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the installed packages with their version and architecture, from dpkg on Debian and Ubuntu and from rpm on the RHEL family, and how many there are. Snap and Flatpak packages are listed too where they are in use.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "part of a package name",
+        "description": "Lists only the packages whose name contains this text, whatever the case."
+      }
+    ],
+    "notes": "Without --name at most 500 packages are listed, by name, with a line that says how many more there are; with it, at most 2000."
+  },
+  {
+    "key": "linux.software.recently-changed",
+    "file": "recently-changed-packages.sh",
+    "name": "Packages installed, upgraded or removed recently",
+    "category": "Software",
+    "shell": "bash",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the packages that were installed, upgraded or removed in the last days, newest first, and the runs of apt or dnf that did it. Useful when something stopped working and the question is what changed.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number from 1 to 365",
+        "default": "30",
+        "description": "How many days back to look."
+      }
+    ],
+    "notes": "On Debian and Ubuntu the changes come from dpkg's log, including the files rotated out of it, and the runs from apt's history. On the RHEL family, installs and upgrades come from the rpm database (which cannot tell the two apart), removals from dnf's log and the runs from dnf history. At most 300 changes are listed."
+  },
+  {
+    "key": "linux.software.containers",
+    "file": "containers.sh",
+    "name": "Containers",
+    "category": "Software",
+    "shell": "bash",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the containers of Docker and Podman with their image, state, ports and since when, and marks those that keep restarting. It also lists the images and shows how much disk space images, containers and volumes take.",
+    "requires": "Docker or Podman; on a computer with neither the script says so.",
+    "notes": "A container counts as restarting in a loop when it is restarting right now, or when its restart policy has started it three times or more and the last start was under ten minutes ago. At most 200 containers and 30 images are listed. Podman containers that users run under their own account are not listed."
+  }
+]

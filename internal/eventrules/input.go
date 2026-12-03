@@ -101,6 +101,113 @@ type Input struct {
 	// "provider" operation describes.
 	Record   int64  `json:"record,omitempty"`
 	Provider string `json:"provider,omitempty"`
+	// Setting is what a configure or an undo sets (input version 2).
+	Setting *Setting `json:"setting,omitempty"`
+	// Confirmed says the server saw the typed names that shrinking the
+	// Security log asks for.
+	Confirmed bool `json:"confirmed,omitempty"`
+}
+
+// The retention modes of a channel, as Windows allows them (ADR-0068,
+// Channel settings): auto-backup only with retention.
+const (
+	ModeOverwrite = "overwrite" // overwrite as needed: retention off
+	ModeArchive   = "archive"   // archive when full: retention and auto-backup on
+	ModeKeep      = "keep"      // do not overwrite: retention on, auto-backup off
+)
+
+// ModeOf is the mode a retention and auto-backup pair makes, and false for the
+// pair Windows does not allow.
+func ModeOf(retention, autoBackup bool) (string, bool) {
+	switch {
+	case !retention && !autoBackup:
+		return ModeOverwrite, true
+	case retention && autoBackup:
+		return ModeArchive, true
+	case retention:
+		return ModeKeep, true
+	}
+	return ModeOverwrite, false
+}
+
+// Flags are the retention and auto-backup values of a mode.
+func Flags(mode string) (retention, autoBackup bool) {
+	switch mode {
+	case ModeArchive:
+		return true, true
+	case ModeKeep:
+		return true, false
+	}
+	return false, false
+}
+
+// Setting is a change to one channel: only what is set is changed.
+type Setting struct {
+	// MaxSize is the maximum size in bytes, a multiple of 64 KiB.
+	MaxSize *int64 `json:"maxSize,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+// Empty says nothing is set.
+func (s Setting) Empty() bool { return s.MaxSize == nil && s.Mode == "" && s.Enabled == nil }
+
+// Check applies the bounds of every field.
+func (s Setting) Check() error { return s.check(false) }
+
+// CheckFor is Check for the operation the setting is for: an undo is exact.
+func (s Setting) CheckFor(op string) error { return s.check(op == OpUndo) }
+
+// check applies the bounds of every field. An undo puts back exactly what the
+// computer had, so a size is not held to the step: Windows ships logs of
+// 1,052,672 bytes.
+func (s Setting) check(exact bool) error {
+	if s.Empty() {
+		return fmt.Errorf("%w: a setting changes at least one thing", ErrInput)
+	}
+	if s.MaxSize != nil && (*s.MaxSize < MinLogSize || *s.MaxSize > MaxLogSize || !exact && *s.MaxSize%LogSizeStep != 0) {
+		return fmt.Errorf("%w: a size is 1 MiB to 4 GiB, in steps of 64 KiB", ErrInput)
+	}
+	switch s.Mode {
+	case "", ModeOverwrite, ModeArchive, ModeKeep:
+	default:
+		return fmt.Errorf("%w: the retention mode is not known", ErrInput)
+	}
+	return nil
+}
+
+// RoundSize rounds a size up to Windows' step.
+func RoundSize(n int64) int64 { return (n + LogSizeStep - 1) / LogSizeStep * LogSizeStep }
+
+// checkManage checks the input of an operation that changes a channel: one
+// channel, a setting for configure and undo, nothing else.
+func (in Input) checkManage() error {
+	bad := func(format string, a ...any) error {
+		return fmt.Errorf("%w: %s", ErrInput, fmt.Sprintf(format, a...))
+	}
+	if in.V != ManageVersion {
+		return bad("a change needs input version %d", ManageVersion)
+	}
+	if len(in.Channels) != 1 {
+		return bad("a change names one channel")
+	}
+	if err := ValidChannel(in.Channels[0]); err != nil {
+		return err
+	}
+	if len(in.Levels)+len(in.IDs)+len(in.ExcludeIDs)+len(in.Providers)+len(in.Tasks) > 0 || in.Keywords != "" || in.Time != nil ||
+		in.Text != "" || in.Cursor != nil || in.Record != 0 || in.Provider != "" || in.Sensitive {
+		return bad("a change takes no filter")
+	}
+	if in.Op == OpClear {
+		if in.Setting != nil {
+			return bad("a clear takes no setting")
+		}
+		return nil
+	}
+	if in.Setting == nil {
+		return bad("a change takes a setting")
+	}
+	return in.Setting.check(in.Op == OpUndo)
 }
 
 // DecodeInput reads an input strictly: one JSON object, no unknown field,
@@ -134,8 +241,17 @@ func (in Input) Check() error {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrInput, fmt.Sprintf(format, a...))
 	}
-	if in.V != InputVersion {
+	if in.V != InputVersion && in.V != ManageVersion {
 		return bad("version %d is not known", in.V)
+	}
+	if IsManage(in.Op) {
+		return in.checkManage()
+	}
+	if in.V != InputVersion {
+		return bad("version %d does not have operation %q", in.V, in.Op)
+	}
+	if in.Setting != nil || in.Confirmed {
+		return bad("a setting is for a change")
 	}
 	switch in.Op {
 	case OpChannels, OpQuery, OpEvent, OpProvider:
@@ -275,7 +391,7 @@ func (in Input) Check() error {
 // Refusal says why the caller may not have what the input asks for, or "".
 // The Security log and its archives need sensitive data to be allowed.
 func (in Input) Refusal() string {
-	if in.Sensitive {
+	if in.Sensitive || IsManage(in.Op) {
 		return ""
 	}
 	for _, c := range in.Channels {

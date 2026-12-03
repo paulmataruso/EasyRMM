@@ -1,6 +1,8 @@
 # ADR-0062: The audit log across restores
 
-* Status: Proposed (2026-11-21). Not implemented.
+* Status: Proposed (2026-11-21). Not implemented (checked 2026-12-03: the
+  audit log records no restore; only the `incident restored` command of
+  ADR-0057 exists). Revised after an independent review the same day.
 * Revised 2026-11-21 after an independent review. The review covered:
   a restore into a running database, the head and boundary the operator
   gives, the clock's limit, the updater in PR #70, moves and

@@ -34,11 +34,116 @@ organizations and sites their roles cover. Technicians and above
 (`script.run`) can run them on the devices they support. See
 [RBAC](../security/rbac.md) for the full role table.
 
-A script has a name (unique within its level), an optional description, a
-shell, a body of up to 64 KiB and a default timeout (1 second to 4 hours).
-Windows line endings in the body are converted to Unix ones (the agent
-writes `cmd` scripts with Windows ones again). Adding, changing
-and deleting scripts is audited with the body's SHA-256.
+A script has a name (unique within its level among your own scripts), an
+optional description, an optional category, a shell, a body of up to 64 KiB
+and a default timeout (1 second to 4 hours). Windows line endings in the
+body are converted to Unix ones (the agent writes `cmd` scripts with Windows
+ones again). Adding, changing and deleting scripts is audited with the
+body's SHA-256.
+
+A description may have several paragraphs (leave a blank line between
+them); the script's page and the Run dialog show them as written. A
+paragraph whose first line ends in a colon is shown as a list of the lines
+after it, which suits a list of arguments.
+
+### The built-in library
+
+EasyRMM comes with a library of scripts for everyday administration:
+reports (the network configuration, the antivirus products on a computer),
+checks that fail when something is wrong (disk space, BitLocker) and changes
+(flush the DNS cache, clean up temporary files). Every one was written for
+EasyRMM and is held to the same rules
+([ADR-0094](../architecture/adr/0094-the-built-in-script-library.md)): none
+downloads or runs code from elsewhere, turns protection off or reads
+secrets.
+
+The built-in scripts are on the **Scripts** page with your own, each marked
+**Built-in**. They are shared: they can run on devices in every
+organization, for whoever may run scripts there. A built-in script is a
+script like any other shared one: star it, and run it from its page, from a
+device's page or from the tree's **Run script** menu. What is different:
+
+* **Nobody can change or delete one.** Its page has no **Edit** and no
+  **Delete**, whatever your role, and the API answers `409` with the code
+  `builtin_script`.
+* **Duplicate makes your own version.** **Duplicate**, on every script's
+  page and not only on a built-in one, opens the new-script form filled in
+  with the script's text, shell, timeout, description and category, under
+  the name *Copy of …*. Choose where the copy runs and add it. It is then a
+  script of yours: you can change it, and no upgrade touches it. Duplicate
+  is offered to those who may add scripts.
+* **Upgrading EasyRMM updates them.** Each time the server starts it brings
+  the built-in scripts in line with its version: new ones are added, changed
+  ones replaced, and ones the version no longer has are removed. There is
+  nothing to do by hand. One audit record, *Brought the built-in scripts up
+  to this version* (`script.builtin_sync`), says how many were added,
+  updated and removed, and names the updated and removed ones by their key
+  (`win.disk.space-check`; the key is in the first lines of each script).
+  A start that changes nothing writes no record.
+
+What an upgrade keeps and what it does not:
+
+| | After an upgrade |
+|---|---|
+| Your stars | Kept: a script that changed is still the same script. A star on a script that was removed goes with it. |
+| Jobs that ran a built-in script | Kept as they were, with the text they ran, like jobs of a script that was edited or deleted since. |
+| Your duplicates | Untouched. A fix to the built-in script does not reach a copy of it. |
+| A scheduled task that runs a built-in script the upgrade changed | Kept, and it keeps running. A task pins its script's SHA-256 so that a changed script does not run unread; for a built-in script the upgrade moves the pin to the new text itself, since that text was reviewed and released with EasyRMM and upgrading is your decision to take it. Only a task that was in step is moved: one that already said **Script changed** before the upgrade still says so. |
+| A scheduled task that runs a built-in script the upgrade removed | Kept, and its runs fail. The task says **Script no longer exists**, and each failed run says why; choose another script for it and save it. |
+
+The `script.builtin_sync` record also counts the scheduled tasks the upgrade
+moved to the new text and the ones it left without a script, and names them
+(`repinnedTasks`, `orphanedTasks`).
+
+A built-in script is offered wherever a script is chosen: in the Run dialog,
+in a scheduled task's form, and in an automation's **Run script** step. A
+task or an automation of an organization can use the shared scripts (the
+built-in ones and your own shared ones) and that organization's own; a task
+for one site can use that site's scripts too.
+
+### Choosing a script
+
+The Run dialog on a device's page, a scheduled task's form and an
+automation's **Run script** step choose a script the same way. The list is in
+groups: your favourites first, then one group for each category in the
+library's order, then the scripts without a category. Each built-in script
+says *Built-in*; where nothing fixes the device (a scheduled task, an
+automation) each script also says whether it is for Windows or Linux. From
+eight scripts on there is a field above the list: type part of a name, a
+category or a word of the description to narrow the list. Under the list the
+chosen script says where it runs and what it does, with its arguments.
+
+Two built-in scripts can have the same name: *Disk space check* exists for
+Windows and for Linux. The **Shell** column says which is which, and a
+device is only ever offered the one for its platform. A script of yours may
+have the name of a built-in one too.
+
+Each built-in script's description says, in this order: what it does;
+whether it only reads, is a check (and when the check fails, with exit code
+1) or changes the computer (and exactly what); what the computer needs,
+where not every computer qualifies; and its arguments with their defaults.
+In the Run dialog an argument's name and its value go on separate lines:
+`-Days` on one line and `30` on the next. A script that changes something
+hard to undo takes `-WhatIf` (`--dry-run` on Linux) and then only says what
+it would do.
+
+### Finding a script
+
+Beside the search, the Scripts page narrows the library by:
+
+* **Library**: all scripts, the shared library, or one organization's own;
+* **Source**: built-in scripts, or yours;
+* **Category**: *Disk and storage*, *Network*, *Security* and so on. Every
+  built-in script has one; you can give your own scripts one of the same
+  list when adding or editing them;
+* **Platform**: Windows or Linux, from the script's shell.
+
+The filters are part of the page's address, so a filtered view can be
+bookmarked or sent to a colleague. In the API, `GET /api/v1/scripts` gives
+each script `builtin` and `category` and takes `?source=builtin` or
+`?source=custom` and `?category=<name>`; `GET /api/v1/script-categories`
+lists the categories; `category` is accepted when adding and changing a
+script of your own (empty for none).
 
 ### Scripts that install updates
 

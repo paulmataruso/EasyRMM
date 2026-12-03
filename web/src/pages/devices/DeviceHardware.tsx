@@ -5,6 +5,7 @@ import { Badge, Card, EmptyState, KeyValueList, Mono, TableWrap } from "../../co
 import { formatDateTime, formatRelative, formatSize, plural } from "../../lib/format";
 import { installName, NOT_REPORTED } from "../scripts/scriptText";
 import { DisksCard } from "./DeviceDisks";
+import { HardwareHealthCards } from "./DeviceHardwareHealth";
 import { byFullness, percentOf } from "./DeviceHealth";
 import { RecoveryKeysCard } from "./DeviceRecoveryKeys";
 
@@ -54,6 +55,7 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       </div>
       {inv.os.id === "windows" && <PowerShellCard installs={inv.powerShell} />}
       <DisksCard device={device} disks={inv.disks} />
+      <HardwareHealthCards deviceId={device.id} />
       {inv.os.id === "windows" && <RecoveryKeysCard deviceId={device.id} deviceName={device.name} />}
       {inv.os.id !== "windows" && (
         <RecoveryKeysCard deviceId={device.id} hideWhenEmpty />

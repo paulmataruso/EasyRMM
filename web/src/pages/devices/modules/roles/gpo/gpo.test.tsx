@@ -7,6 +7,7 @@ import { device, history, inventory, metrics } from "../../../../../test/fixture
 import { renderApp } from "../../../../../test/render";
 import { filterNodes } from "./SettingsTree";
 import { dnToPath, versionText } from "./gpoText";
+import { boxValue, multiItems, registryKeyError, registryNameError, registryValueError, wireValue } from "./registry";
 import type { Gpo, GpoBackup, GpoDetail, GpoPage, GpoReport, GpoRequest, GpoStatus, LinkTree, WmiFilters } from "./types";
 
 // The Group Policy view of the Roles tab (ADR-0083, slice 1).
@@ -121,6 +122,36 @@ describe("the Group Policy helpers", () => {
   });
 });
 
+describe("the registry editor's checks", () => {
+  it("accepts a key under the hive that goes with the scope and refuses the rest", () => {
+    expect(registryKeyError("computer", "HKLM\\Software\\Policies\\Contoso")).toBe("");
+    expect(registryKeyError("user", "HKCU\\Software\\X")).toBe("");
+    expect(registryKeyError("computer", "HKCU\\Software\\X")).toMatch(/HKLM/);
+    expect(registryKeyError("computer", "HKLM\\Software\\\\X")).toMatch(/empty/);
+    expect(registryKeyError("computer", "HKLM\\Soft|ware")).toMatch(/cannot hold/);
+    expect(registryKeyError("computer", `HKLM${"\\a".repeat(17)}`)).toMatch(/16 levels/);
+    expect(registryNameError("")).toMatch(/name/);
+    expect(registryNameError("a\\b")).toMatch(/cannot hold/);
+    expect(registryNameError("Do not run")).toBe("");
+  });
+  it("checks a value against its type, as the server does", () => {
+    expect(registryValueError("DWord", "4294967295")).toBe("");
+    expect(registryValueError("DWord", "4294967296")).toMatch(/DWord/);
+    expect(registryValueError("DWord", "-1")).toMatch(/DWord/);
+    expect(registryValueError("QWord", "18446744073709551616")).toMatch(/QWord/);
+    expect(registryValueError("Binary", "0A1b")).toBe("");
+    expect(registryValueError("Binary", "0A1")).toMatch(/hexadecimal/);
+    expect(registryValueError("MultiString", "a\nb|c")).toMatch(/cannot hold/);
+    expect(registryValueError("String", "x".repeat(2001))).toMatch(/2000/);
+  });
+  it("sends a multi-string as its items joined by a bar, and shows it as lines", () => {
+    expect(multiItems("a\n\nb\r\nc")).toEqual(["a", "b", "c"]);
+    expect(wireValue("MultiString", "a\nb")).toBe("a|b");
+    expect(wireValue("String", "a\nb")).toBe("a\nb");
+    expect(boxValue("MultiString", "a|b")).toBe("a\nb");
+  });
+});
+
 describe("the Group Policy view", () => {
   it("shows the GPOs from the stored result with no read button, and the card of counts", async () => {
     installFakeApi(routes(admin, RESULTS));
@@ -219,6 +250,68 @@ describe("the Group Policy view", () => {
     await userEvent.type(screen.getByLabelText("Search the settings"), "viewer");
     expect(screen.queryByText("Turn off Windows Defender Antivirus")).toBeNull();
     expect(screen.getByText("Contoso Viewer 2.1")).toBeInTheDocument();
+  });
+
+  it("lists the registry policies under a key and changes one, with the versions it was read at", async () => {
+    const list = {
+      scope: "computer", key: "HKLM\\Software\\Policies\\Contoso", truncated: false,
+      entries: [{ key: "HKLM\\Software\\Policies\\Contoso", name: "Mode", type: "DWord", value: "1", state: "Set" }],
+    };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.reg_list": list }));
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Settings" }));
+    const key = await screen.findByLabelText("Show the values under this key");
+    await userEvent.clear(key);
+    await userEvent.type(key, "HKLM\\Software\\Policies\\Contoso");
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    const entry = (await screen.findByText("Mode", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(entry).getByRole("button", { name: "Change" }));
+    const dialog = await screen.findByRole("dialog", { name: /Change the registry policy Mode/ });
+    const go = within(dialog).getByRole("button", { name: "Save" });
+    await userEvent.clear(within(dialog).getByLabelText("Value"));
+    await userEvent.type(within(dialog).getByLabelText("Value"), "7");
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Switch the pilot to mode seven");
+    await userEvent.click(go);
+    await waitFor(() => expect(winmod(api, "group_policy.reg_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.reg_set")!.body).toEqual({
+      params: {
+        id: BASELINE.id, scope: "computer", key: "HKLM\\Software\\Policies\\Contoso", valueName: "Mode", type: "DWord", value: "7",
+        expectComputerVersion: 3, expectUserVersion: 0, reason: "Switch the pilot to mode seven",
+      },
+    });
+  });
+
+  it("refuses a value that does not suit its type before it asks, and sends a preference with its action", async () => {
+    const api = installFakeApi(routes(admin, RESULTS));
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Settings" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add a preference…" }));
+    const dialog = await screen.findByRole("dialog", { name: /Add a registry preference/ });
+    const keyBox = within(dialog).getByLabelText(/^Key/);
+    await userEvent.clear(keyBox);
+    await userEvent.type(keyBox, "HKLM\\Software\\Policies\\Contoso");
+    await userEvent.type(within(dialog).getByLabelText(/^Value name/), "Level");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Type"), "DWord");
+    await userEvent.type(within(dialog).getByLabelText("Value"), "banana");
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Set the default level once");
+    const go = within(dialog).getByRole("button", { name: "Save" });
+    expect(go).toBeDisabled();
+    expect(within(dialog).getByText(/A DWord is a whole number/)).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Value"));
+    await userEvent.type(within(dialog).getByLabelText("Value"), "3");
+    await userEvent.click(go);
+    await waitFor(() => expect(winmod(api, "group_policy.pref_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.pref_set")!.body).toMatchObject({
+      params: { scope: "computer", key: "HKLM\\Software\\Policies\\Contoso", valueName: "Level", type: "DWord", value: "3", action: "Update" },
+    });
+  });
+
+  it("offers no registry change to someone with gpo.view only", async () => {
+    installFakeApi(routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), RESULTS));
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Settings" }));
+    await screen.findByText("Registry policies and preferences");
+    expect(screen.queryByRole("button", { name: "Add a policy…" })).toBeNull();
   });
 
   it("lists the link tree and the WMI filters, and blocks inheritance through a dialog", async () => {

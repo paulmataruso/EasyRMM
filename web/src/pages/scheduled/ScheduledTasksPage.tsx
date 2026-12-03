@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { CalendarClock, Pause, Pencil, Play, Plus, History, XCircle } from "lucide-react";
 import { api, fieldError } from "../../api/client";
@@ -39,10 +39,16 @@ import {
 } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { ScriptPicker } from "../scripts/ScriptPicker";
+import { scriptUsableAt } from "../scripts/scriptText";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const STATE_TONE: Record<ScheduledTaskState, Tone> = { active: "ok", paused: "warn", canceled: "neutral", completed: "neutral" };
+
+/** Why a task whose script is gone does not run, and what to do (the server's run record says the same: schedule.MissingScript). */
+const SCRIPT_MISSING =
+  "The script this task ran no longer exists: it was deleted, or it was a built-in script that this version of EasyRMM no longer has. Its runs fail until you choose another script and save the task.";
 const RUN_TONE: Record<ScheduledRunState, Tone> = { pending: "info", running: "info", succeeded: "ok", failed: "danger", skipped: "neutral" };
 
 /** One line saying when a task runs, in the zone of its site or organization. */
@@ -98,7 +104,7 @@ export function ScheduledTasksPage() {
     <>
       <PageHeader
         title="Scheduled tasks"
-        subtitle="Run a library script on a schedule, in the time zone of the site or organization. The script is pinned by its SHA-256: if it changes, runs stop until you review and save the task again."
+        subtitle="Run a library script on a schedule, in the time zone of the site or organization. The script is pinned by its SHA-256: if it changes, runs stop until you review and save the task again. A built-in script that an upgrade of EasyRMM changes keeps running."
         actions={canSchedule ? newButton : undefined}
       />
       <Toolbar>
@@ -140,7 +146,7 @@ export function ScheduledTasksPage() {
                   <td>
                     <div className="font-medium text-fg">{t.name}</div>
                     <div className="text-xs text-muted">
-                      {t.stepKind === "script" && t.scriptId ? (
+                      {t.stepKind === "script" && t.scriptId && !t.scriptMissing ? (
                         <Link to={`/scripts/${t.scriptId}`} className="hover:text-fg">
                           {t.scriptName || "Script removed"}
                         </Link>
@@ -152,6 +158,11 @@ export function ScheduledTasksPage() {
                     {t.scriptChanged && t.state !== "canceled" && (
                       <Badge tone="danger" className="mt-1" title="The library script no longer matches the pinned SHA-256; runs fail until the task is saved again.">
                         Script changed
+                      </Badge>
+                    )}
+                    {t.scriptMissing && t.state !== "canceled" && t.state !== "completed" && (
+                      <Badge tone="danger" className="mt-1" title={SCRIPT_MISSING}>
+                        Script no longer exists
                       </Badge>
                     )}
                   </td>
@@ -318,7 +329,10 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
     { siteId: siteId || undefined, purpose: "tasks" },
   );
   const sites = useSites(organizationId || null);
-  const scripts = useList<Script>("/scripts", organizationId ? { organizationId, siteId: siteId || undefined } : undefined);
+  // The scripts the server accepts for a task here: the shared ones (the built-in library among them), the
+  // organization's own, and the site's own when the task is for one site.
+  const library = useList<Script>(organizationId ? "/scripts" : null);
+  const scripts = useMemo(() => library.items.filter((s) => scriptUsableAt(s, organizationId, siteId)), [library.items, organizationId, siteId]);
 
   const step: TaskStep | undefined =
     stepKind === "script"
@@ -438,17 +452,23 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
         </Field>
         {stepKind === "script" && (
           <>
-          <Field label="Script" htmlFor="st-script" required hint="Pinned by its SHA-256 when you save. Devices are picked at each run: every device here the script can run on.">
-            <Select id="st-script" value={scriptId} onChange={(e) => setScriptId(e.target.value)} required disabled={!organizationId && !task}>
-              <option value="">Choose…</option>
-              {task && task.scriptId && !scripts.items.some((s) => s.id === task.scriptId) && <option value={task.scriptId}>{task.scriptName}</option>}
-              {scripts.items.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <ScriptPicker
+            id="st-script"
+            scripts={scripts}
+            value={scriptId}
+            onChange={setScriptId}
+            required
+            disabled={!organizationId && !task}
+            error={fieldError(save.error, "scriptId")}
+            withPlatform
+            current={task?.scriptId ? { id: task.scriptId, name: task.scriptName || "The script that no longer exists" } : undefined}
+            hint="Pinned by its SHA-256 when you save; an upgrade of EasyRMM that changes a built-in script moves the pin with it. Devices are picked at each run: every device here the script can run on."
+          />
+          {task?.scriptMissing && scriptId === task.scriptId && (
+            <Alert tone="danger" title="The script no longer exists">
+              {SCRIPT_MISSING}
+            </Alert>
+          )}
           {task?.scriptChanged && (
             <Alert tone="warn" title="The script has changed since it was pinned">
               <label className="flex items-center gap-2 text-sm">
@@ -600,7 +620,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
         <p className="text-xs text-muted">
           Saving asks you to confirm a second factor. The task runs with your permissions, checked again at every run.
         </p>
-        <InlineError error={save.error} fields={["name", "schedule", "windowId", "staggerMinutes"]} />
+        <InlineError error={save.error} fields={["name", "schedule", "windowId", "staggerMinutes", "scriptId"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
             Close

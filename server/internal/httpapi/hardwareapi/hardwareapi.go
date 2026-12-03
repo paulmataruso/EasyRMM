@@ -25,6 +25,22 @@ func (a *API) Register(mux *http.ServeMux) {
 	}
 	r("GET /api/v1/devices/{id}/disks", a.disks)
 	r("GET /api/v1/devices/{id}/disks/{key}", a.disk)
+	r("GET /api/v1/devices/{id}/hardware-health", a.items)
+}
+
+// items lists a device's memory modules, batteries, hardware errors, sensors
+// and RAID arrays with their states.
+func (a *API) items(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.Items(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[hardware.ItemView]{Items: items})
+	return nil
 }
 
 func (a *API) disks(w http.ResponseWriter, r *http.Request) error {

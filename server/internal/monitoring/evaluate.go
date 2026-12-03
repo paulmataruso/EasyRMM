@@ -126,6 +126,12 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 		if err != nil {
 			return err
 		}
+		opened, resolved, err = evaluateHardware(ctx, tx, now)
+		r.Opened += opened
+		r.Resolved += resolved
+		if err != nil {
+			return err
+		}
 		opened, resolved, err = s.evaluateRemote(ctx, tx, now, floor)
 		r.Opened += opened
 		r.Resolved += resolved

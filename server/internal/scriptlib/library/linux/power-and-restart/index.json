@@ -1,0 +1,71 @@
+[
+  {
+    "key": "linux.power.restart",
+    "file": "restart-computer.sh",
+    "name": "Restart the computer",
+    "category": "Power and restart",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Schedules a restart of the computer after a delay, with a message that the system shows on the terminals of the users who are signed in. The output says at what time the computer restarts and who is signed in.",
+    "changes": "the computer restarts after the delay, which ends every session and stops every program; a restart or shutdown that was scheduled before is replaced",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DelayMinutes",
+        "value": "a number from 0 to 1440",
+        "default": "1",
+        "description": "How many minutes from now the computer restarts."
+      },
+      {
+        "name": "Message",
+        "value": "a line of plain text, at most 200 characters",
+        "description": "What the signed-in users are told; without it, a message that names the time."
+      },
+      {
+        "name": "DryRun",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Until the restart begins it can be called off with the script that cancels a pending restart. The system shows the message on the users' terminals at once when the restart is less than 15 minutes away, and otherwise as it comes near; users of a graphical desktop may not see it. With a delay of 0 the computer restarts at once, and the run's result may not reach the server any more; the default of one minute lets it."
+  },
+  {
+    "key": "linux.power.cancel-restart",
+    "file": "cancel-restart.sh",
+    "name": "Cancel a pending restart or shutdown",
+    "category": "Power and restart",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "change",
+    "summary": "Calls off a restart or shutdown that is scheduled and has not begun yet, and tells the users who are signed in. When nothing is scheduled it says so.",
+    "changes": "the scheduled restart or shutdown is cancelled; nothing else is touched",
+    "notes": "It cancels what was scheduled with the shutdown command or with the scripts of this section. A restart that has already begun cannot be stopped."
+  },
+  {
+    "key": "linux.power.restart-if-pending",
+    "file": "restart-if-pending.sh",
+    "name": "Restart if a restart is needed",
+    "category": "Power and restart",
+    "shell": "bash",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Restarts the computer after a delay, but only when installed updates wait for a restart. When no restart is needed it changes nothing. Useful after patching, to restart only the computers that need it.",
+    "changes": "when a restart is needed, the computer restarts after the delay, which ends every session and stops every program, and a restart or shutdown that was scheduled before is replaced; when none is needed, nothing is changed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DelayMinutes",
+        "value": "a number from 0 to 1440",
+        "default": "1",
+        "description": "How many minutes from now the computer restarts, when it needs to."
+      },
+      {
+        "name": "DryRun",
+        "switch": true,
+        "description": "Only says whether a restart is needed and what the script would do."
+      }
+    ],
+    "notes": "A restart is needed when the package manager says so (/var/run/reboot-required on Debian and Ubuntu, needs-restarting on the RHEL family) or when the running kernel is older than the newest installed one: the same signs as the pending restart check. Until the restart begins it can be called off with the script that cancels a pending restart."
+  }
+]

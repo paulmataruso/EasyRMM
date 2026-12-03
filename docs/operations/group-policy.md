@@ -1,0 +1,47 @@
+# Group Policy
+
+Group Policy is on the Roles tab of a domain controller that has the Group Policy Management tools (GPMC). Everything is done in
+the console. EasyRMM calls only Microsoft's own Group Policy commands on the controller. It never writes the SYSVOL share or a
+GPO's directory attributes itself. See ADR-0083.
+
+## Who can do what
+
+| Permission | Who | What |
+|---|---|---|
+| `gpo.view` | Technician and above | Read the GPOs, links, delegation and every setting. |
+| `gpo.manage` | Organization Administrator, Super Administrator | Create, copy, rename, delete, back up, restore, security filtering, WMI filter, and every change to a setting. |
+| `gpo.link` | Organization Administrator, Super Administrator | Link, unlink, order, enable, enforce, block inheritance. |
+| `gpo.edit` | Organization Administrator, Super Administrator | Approve a second person's change. |
+
+## Every change is safe the same way
+
+- A backup of the GPO is taken first and kept on the server. The Backups list restores it.
+- The console sends the version the GPO had when you read it. If someone else changed the GPO since, nothing is written
+  ("changed by someone else"). Reload and try again.
+- You give a reason (10 to 500 characters) and confirm with your second factor. The audit log keeps the reason, the
+  versions before and after, the backup and the before and after of the setting.
+- A change to a Default policy needs its name typed in full, and a second administrator. So does a change to a GPO that is
+  linked at the domain root, the Domain Controllers OU or a site. A GPO the console has not read counts as linked there.
+
+## Registry policies and preferences
+
+Open a GPO's **Settings**. Under the settings tree is **Registry policies and preferences**.
+
+1. Choose Computer (HKLM) or User (HKCU), type a key such as `HKLM\Software\Policies\Contoso`, and press **Show**. The
+   values under that key in this GPO are listed (up to 300).
+2. **Change** a value, or **Not configured** to take it out of the GPO.
+3. **Add a policy** sets a value that is enforced while the GPO applies. Tick "Disabled" to tell computers to delete the value.
+4. **Add a preference** sets a value once: Create, Replace, Update or Delete. The computer or user can change it afterwards.
+
+Types: String, ExpandString, DWord (0 to 4294967295), QWord, Binary (hexadecimal pairs, for example `0A1B`) and MultiString (one
+item per line).
+
+Not here yet: a list of settings by name from the Microsoft templates (ADMX), Security Settings, scripts, the firewall,
+Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
+Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
+read-only.
+
+## What has been tested
+
+Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). None has run on a real
+domain controller yet. The first run on a test domain, in a test OU, is still to do.

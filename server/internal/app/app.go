@@ -124,6 +124,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/reports"
 	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
 	"github.com/paulmataruso/easyrmm/server/internal/schedule"
+	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/serverenv"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
@@ -153,6 +154,11 @@ import (
 
 // Version is set at build time with -ldflags.
 var Version = "dev"
+
+// builtinScripts is the script library this build ships with (ADR-0094),
+// which Run writes to the scripts table. The package's tests start the
+// server with a library of their own.
+var builtinScripts = scriptlib.Scripts
 
 // NewLogger builds the process logger from configuration.
 func NewLogger(format, level string) *slog.Logger {
@@ -382,6 +388,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// A hardening change of tier 3 needs the session stepped up (ADR-0055).
 	d.Jobs.SetStepUp(sessions)
 	d.Schedule = schedule.New(db, auditLog, d.Jobs, authSvc, auth.DataScope, log)
+	// A scheduled task pins its script's text; when a start brings a built-in
+	// script up to this version, the tasks that were in step follow it
+	// (ADR-0094).
+	d.Jobs.FollowBuiltinScripts(d.Schedule)
 	if d.ComplianceFix, err = fix.New(db, d.Jobs, d.Compliance, auditLog, log); err != nil {
 		return nil, err
 	}
@@ -406,6 +416,21 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.QuickAssist.OnThrottled(quickAssistFlood(db, mailSvc, log))
 	if d.Mesh != nil {
 		d.QuickAssist.SetNodeRemover(d.Mesh.RemoveDevice)
+		d.QuickAssist.SetNodeTags(func(ctx context.Context, key string) (string, bool, error) {
+			nodes, err := d.Mesh.Nodes(ctx)
+			if err != nil {
+				return "", false, err
+			}
+			for _, n := range nodes {
+				if n.ID == key {
+					return n.Agent.Tag, true, nil
+				}
+			}
+			return "", false, nil
+		})
+		if d.Remote != nil {
+			d.Remote.OnQuickAssistMesh(d.QuickAssist.NotifyMesh)
+		}
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
@@ -454,6 +479,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		Scripts: jobScripts{d.Jobs}, Mail: automationMailer{d.Mail}, Alerts: alertQuieter{d.Monitoring},
 	}, log)
 	followAlerts(d.Monitoring, d.AutomationEngine)
+	followDevices(d.Agents, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)
@@ -1054,6 +1080,17 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	deps, err := Build(ctx, cfg, db, log)
 	if err != nil {
 		return err
+	}
+	// The script library this build ships with (ADR-0094) is in the scripts
+	// table before anything is served. Like a migration that fails, a
+	// library that cannot be written stops the start.
+	synced, err := deps.Jobs.SyncBuiltinScripts(ctx, builtinScripts())
+	if err != nil {
+		return err
+	}
+	if synced.Changed() {
+		log.Info("built-in scripts brought up to this version", "added", synced.Added, "updated", synced.Updated, "removed", synced.Removed,
+			"tasks_repinned", synced.Repinned, "tasks_without_script", synced.Orphaned)
 	}
 	if cfg.SMTP.Host != "" {
 		log.Info("e-mail: the mail server is EASYRMM_SMTP_HOST's, from .env, which wins over the console", "host", cfg.SMTP.Host)

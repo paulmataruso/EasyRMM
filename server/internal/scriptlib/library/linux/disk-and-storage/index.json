@@ -1,0 +1,98 @@
+[
+  {
+    "key": "linux.disk.space-check",
+    "file": "disk-space-check.sh",
+    "name": "Disk space check",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the size and free space of every mounted file system, leaving out temporary and image file systems.",
+    "failsWhen": "a file system has less free space than the threshold",
+    "arguments": [
+      {
+        "name": "ThresholdPercent",
+        "value": "a number from 1 to 99",
+        "default": "10",
+        "description": "The least free space, in percent of the file system, that is still fine."
+      }
+    ]
+  },
+  {
+    "key": "linux.disk.inode-check",
+    "file": "inode-check.sh",
+    "name": "Inode check",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists the number of inodes and how many are free on every mounted file system, leaving out temporary and image file systems. A file system without free inodes takes no new file even when space is free, which millions of small files cause.",
+    "failsWhen": "a file system has fewer free inodes than the threshold",
+    "arguments": [
+      {
+        "name": "ThresholdPercent",
+        "value": "a number from 1 to 99",
+        "default": "10",
+        "description": "The least free inodes, in percent of the file system's inodes, that is still fine."
+      }
+    ],
+    "notes": "File systems that do not count inodes, such as btrfs and FAT, are left out."
+  },
+  {
+    "key": "linux.disk.largest-folders",
+    "file": "largest-folders.sh",
+    "name": "Largest folders",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 1200,
+    "effect": "read",
+    "summary": "Lists the folders directly inside a folder by the disk space they take, largest first, with each one's share of the whole. Useful for finding what fills a disk: run it on the full file system's folder, then again on the largest folder it names.",
+    "arguments": [
+      {
+        "name": "Path",
+        "value": "a full path to a folder",
+        "default": "/",
+        "description": "The folder whose folders are measured."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 200",
+        "default": "20",
+        "description": "How many of the largest folders to list."
+      }
+    ],
+    "notes": "It stays on the folder's own file system: folders inside that are other file systems are named and not counted. Measuring reads every folder below, at the lowest priority, and is stopped after 15 minutes; on a very large file system, name a folder further down."
+  },
+  {
+    "key": "linux.disk.mounts-check",
+    "file": "mounts-check.sh",
+    "name": "Mounts check",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "check",
+    "summary": "Lists the mounted file systems, read-write or read-only, and compares them with /etc/fstab. Useful after a restart or a disk fault: a data disk or a network share that did not come back, or a file system that the kernel made read-only after an error.",
+    "failsWhen": "a file system that /etc/fstab says to mount is not mounted, or one is mounted read-only although /etc/fstab says read-write",
+    "notes": "Entries marked noauto and swap are not expected to be mounted. An entry that is mounted when first used (x-systemd.automount) counts as mounted while it waits."
+  },
+  {
+    "key": "linux.disk.clean-package-cache",
+    "file": "clean-package-cache.sh",
+    "name": "Clean the package cache",
+    "category": "Disk and storage",
+    "shell": "bash",
+    "timeoutSeconds": 600,
+    "effect": "change",
+    "summary": "Deletes the package files that apt, dnf or yum downloaded and kept after installing them, and says how much space that freed. Useful when the file system that holds /var is filling up.",
+    "changes": "the downloaded package files in the package manager's cache are deleted (apt-get clean, or dnf clean packages); no package is uninstalled, the lists of available packages stay, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "DryRun",
+        "switch": true,
+        "description": "Only says how many files it would delete and how much space that would free."
+      }
+    ],
+    "notes": "A package that is needed again is downloaded again. It fails while another package operation holds the package manager's lock."
+  }
+]

@@ -631,3 +631,71 @@ func TestWindowsApplyUndoFlowOnWindows(t *testing.T) {
 		t.Errorf("the flow printed\n%s\nwant\n%s", out, want)
 	}
 }
+
+// Apply, then undo, one setting of each kind the registry, the security
+// policy and SMB do not cover (ADR-0054, W2): the firewall's local store,
+// Defender's preferences, an attack surface reduction rule and Remote
+// Desktop's encryption level. Each is read before, written and read back,
+// and undone to exactly what it was: a value that was not configured is
+// not configured again. A setting this computer does not apply to, or
+// that an owner holds, is skipped, which is correct there.
+func TestWindowsHardeningApplyKindsAsSystem(t *testing.T) {
+	hardeningSystemTest(t)
+	hardening := filepath.Join(os.Getenv("ProgramData"), "EasyRMM", "Hardening")
+	t.Cleanup(func() { _ = os.RemoveAll(hardening) })
+	if err := os.RemoveAll(hardening); err != nil {
+		t.Fatal(err)
+	}
+	fwKey := `HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile\Logging`
+	cases := []struct {
+		module, id string
+		// local is the value in the store itself, read before and after.
+		local func() string
+	}{
+		{"firewall", "firewall-public-log-dropped", func() string { return regValue(t, fwKey, "LogDroppedPackets") }},
+		{"firewall", "firewall-public-log-size", func() string { return regValue(t, fwKey, "LogFileSize") }},
+		{"defender", "defender-pua", func() string { return powershellValue(t, "(Get-MpPreference).PUAProtection") }},
+		{"asr", "asr-office-child", func() string {
+			return powershellValue(t, "$p = Get-MpPreference; ($p.AttackSurfaceReductionRules_Ids -join ',') + '|' + ($p.AttackSurfaceReductionRules_Actions -join ',')")
+		}},
+		{"rdp", "rdp-encryption", func() string {
+			return regValue(t, `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp`, "MinEncryptionLevel")
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.id, func(t *testing.T) {
+			mods := []string{c.module}
+			hApply := Hardening{Platform: HardeningWindows, Mode: HardeningApply, Modules: mods}
+			hUndo := Hardening{Platform: HardeningWindows, Mode: HardeningUndo, Modules: mods}
+			was := c.local()
+			r := runHardening(t, hApply, "apply", "--settings", c.id)
+			m := r.Modules[0]
+			if m.Outcome == HardeningRefused {
+				t.Skipf("apply is refused on this computer, which is correct there: %s", m.OutcomeReason)
+			}
+			st := setting(r, c.module, c.id)
+			if st == nil {
+				t.Fatalf("no setting %s", c.id)
+			}
+			if st.Outcome != "applied" {
+				t.Skipf("%s was left: %s %s", c.id, st.Outcome, st.Note)
+			}
+			if st.State != "in_place" {
+				t.Errorf("after apply: %+v", st)
+			}
+			if c.local() == was {
+				t.Errorf("the store still holds %q after apply", was)
+			}
+			r = runHardening(t, hUndo, "undo", "--settings", c.id)
+			if o := r.Modules[0].Outcome; o != HardeningUndone {
+				t.Fatalf("undo: %s %s", o, r.Modules[0].OutcomeReason)
+			}
+			if got := c.local(); got != was {
+				t.Errorf("after undo the store holds %q, was %q", got, was)
+			}
+			if _, err := os.Stat(filepath.Join(hardening, "manifest.json")); err == nil {
+				t.Error("the record was not consumed by undo")
+			}
+		})
+	}
+}

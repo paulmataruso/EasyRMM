@@ -156,6 +156,7 @@ describe("scripts", () => {
       pwshFallback: false,
       body: "rm -rf /tmp/app-cache",
       timeoutSeconds: 7200,
+      category: "",
     });
     expect(await screen.findByText("Added Clear temp to the library.")).toBeInTheDocument();
   });
@@ -200,6 +201,7 @@ describe("scripts", () => {
       pwshFallback: false,
       body: "df -h /",
       timeoutSeconds: 300,
+      category: "",
     });
     unmount();
 

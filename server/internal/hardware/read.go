@@ -222,3 +222,43 @@ func (s *Service) Disk(ctx context.Context, c access.Caller, deviceID uuid.UUID,
 	}
 	return out, nil
 }
+
+// ItemView is one row of a device's hardware beyond its disks, as the
+// console shows it: a kind's own state (Key "") or a thing in it. State is
+// healthy, warning, failing, unknown, unsupported or unavailable, or
+// reported for what EasyRMM shows without judging; Reason says why a state
+// is not a reading.
+type ItemView struct {
+	Kind       string         `json:"kind"`
+	Key        string         `json:"key"`
+	Label      string         `json:"label"`
+	State      string         `json:"state"`
+	Reason     string         `json:"reason"`
+	Detail     string         `json:"detail"`
+	Facts      map[string]any `json:"facts"`
+	ReceivedAt time.Time      `json:"receivedAt"`
+}
+
+// Items lists a device's hardware beyond its disks for a caller who may view
+// the device: each kind's own row first, then its things by label. An empty
+// list means the device's agent has reported none, an older agent's report
+// among them.
+func (s *Service) Items(ctx context.Context, c access.Caller, deviceID uuid.UUID) ([]ItemView, error) {
+	if _, err := devices.Lookup(ctx, s.db, c, deviceID); err != nil {
+		return nil, err
+	}
+	out := []ItemView{}
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT kind, item_key, label, state, reason, detail, facts, received_at
+			FROM device_hardware_items WHERE device_id = $1 ORDER BY kind, item_key <> '', label, item_key`, deviceID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ItemView])
+		return err
+	})
+	if out == nil {
+		out = []ItemView{}
+	}
+	return out, err
+}

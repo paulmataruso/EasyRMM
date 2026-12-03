@@ -9,6 +9,7 @@ import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, FormDialog } from "../kit";
+import { FolderDialog, QuotaDialog } from "./FolderPanels";
 import type { OpenFileList, Share, ShareAccess, ShareList, SessionList, SharesStatus } from "./types";
 
 const M = "file_shares";
@@ -17,6 +18,8 @@ type Dialog =
   | { kind: "edit"; share: Share }
   | { kind: "remove"; share: Share }
   | { kind: "grant"; share: Share }
+  | { kind: "folder"; share: Share }
+  | { kind: "quota"; share: Share }
   | { kind: "revoke"; share: Share; account: string }
   | { kind: "block"; share: Share; account: string; blocked: boolean }
   | { kind: "closeSession"; id: string; user: string }
@@ -121,6 +124,8 @@ export function SharesView({ device }: { device: Device }) {
                       <td className="hidden break-all md:table-cell">{s.path}</td>
                       <td className="text-right whitespace-nowrap">
                         <Button size="sm" variant="ghost" onClick={() => setSelected(s.name)}>Permissions</Button>
+                        {!s.protected && <Button size="sm" variant="ghost" onClick={() => open({ kind: "folder", share: s })}>Folder</Button>}
+                        {!s.protected && <Button size="sm" variant="ghost" onClick={() => open({ kind: "quota", share: s })}>Quota</Button>}
                         {s.protected ? (
                           <Badge icon={<Lock className="size-3" aria-hidden />} title="Windows needs this share; the console does not change it">Protected</Badge>
                         ) : (
@@ -214,7 +219,7 @@ export function SharesView({ device }: { device: Device }) {
           </Card>
         </>
       )}
-      <SharesDialogs dialog={dialog} device={device} change={change} close={close} />
+      <SharesDialogs dialog={dialog} device={device} change={change} close={close} manage={manage} />
     </ModuleTab>
   );
 }
@@ -308,7 +313,7 @@ export function PermissionsDialog({ share, name, read, manage, onGrant, onBlock,
   );
 }
 
-function SharesDialogs({ dialog, device, change, close }: { dialog: Dialog | null; device: Device; change: ReturnType<typeof useWinmodChange>; close: () => void }) {
+function SharesDialogs({ dialog, device, change, close, manage }: { dialog: Dialog | null; device: Device; change: ReturnType<typeof useWinmodChange>; close: () => void; manage: boolean }) {
   if (!dialog) return null;
   const common = { device, change, onClose: close };
   switch (dialog.kind) {
@@ -316,6 +321,10 @@ function SharesDialogs({ dialog, device, change, close }: { dialog: Dialog | nul
       return <CreateShare {...common} />;
     case "edit":
       return <EditShare share={dialog.share} {...common} />;
+    case "folder":
+      return <FolderDialog share={dialog.share} manage={manage} {...common} />;
+    case "quota":
+      return <QuotaDialog share={dialog.share} manage={manage} {...common} />;
     case "grant":
       return <Grant share={dialog.share} {...common} />;
     case "remove":

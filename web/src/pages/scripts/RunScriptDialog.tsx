@@ -9,7 +9,8 @@ import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextareaField } from "../../components/ui";
 import { plural } from "../../lib/format";
-import { SelfPatchingWarning, TimeoutField } from "./parts";
+import { ScriptDescription, SelfPatchingWarning, TimeoutField } from "./parts";
+import { ScriptPicker } from "./ScriptPicker";
 import {
   cannotRunReason,
   formatSeconds,
@@ -18,7 +19,6 @@ import {
   PLATFORM_NAMES,
   pwshWarning,
   scriptCovers,
-  SHELL_NAMES,
   SHELL_PLATFORM,
   utf8Length,
   WAIT_OPTIONS,
@@ -139,27 +139,20 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
             </Link>
           </EmptyState>
         ) : (
-          <SelectField
-            label="Script"
-            required
+          <ScriptPicker
+            scripts={runnable}
             value={scriptId}
+            required
             error={err("scriptId")}
-            onChange={(e) => {
+            onChange={(id) => {
               edited("scriptId");
-              setScriptId(e.target.value);
-              setTimeoutSeconds(runnable.find((s) => s.id === e.target.value)?.timeoutSeconds ?? 0);
+              setScriptId(id);
+              setTimeoutSeconds(runnable.find((s) => s.id === id)?.timeoutSeconds ?? 0);
             }}
-            hint={script ? scriptSummary(script) : undefined}
-          >
-            <option value="">Choose…</option>
-            {runnable.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </SelectField>
+          />
         ))}
-      {fixedScript && fixedScript.description && <p className="text-sm text-muted">{fixedScript.description}</p>}
+      {/* What it does and the arguments it takes, as written: the arguments are typed just below. The picker says it of the script chosen in it. */}
+      {fixedScript && <ScriptDescription text={fixedScript.description} className="text-muted" />}
       {script && <SelfPatchingWarning key={script.id} shell={script.shell} body={script.body} scriptId={script.id} />}
 
       {fixedScript && !device && <ScriptDevicePicker
@@ -237,10 +230,6 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
 function DeviceWarning({ script, device }: { script: Script; device: Device }) {
   const text = pwshWarning(script, [device]);
   return text ? <p className="text-xs text-warn">{text}</p> : null;
-}
-
-function scriptSummary(s: Script): string {
-  return [s.description, `${SHELL_NAMES[s.shell]}, stops after ${formatSeconds(s.timeoutSeconds)}.`].filter(Boolean).join(" ");
 }
 
 /** The devices a script can run on, to choose from. */

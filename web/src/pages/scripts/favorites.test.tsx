@@ -17,7 +17,7 @@ function library() {
       ...baseRoutes(SESSION),
       "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
       "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
-      "GET /scripts": () => ok({ items: scripts }),
+      "GET /scripts": (r: FakeRequest) => ok({ items: r.query.get("favorite") === "true" ? scripts.filter((x) => x.favorite) : scripts }),
       "GET /scripts/:id": (r: FakeRequest) => ok({ ...scripts.find((s) => s.id === r.params.id), body: "df -h\n" }),
       "GET /jobs": ok({ items: [] }),
       "PUT /scripts/:id/favorite": (r: FakeRequest) => {
@@ -80,5 +80,33 @@ describe("favourite scripts", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Not found.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add Disk usage to your favourites" })).toBeInTheDocument();
+  });
+
+  it("lists only the starred scripts when Favourites only is ticked, and keeps that in the address", async () => {
+    const user = userEvent.setup();
+    const lib = library();
+    lib.scripts[1]!.favorite = true;
+    const server = installFakeApi(lib.routes);
+    renderApp("/scripts");
+    await screen.findByText("Disk usage");
+
+    await user.click(screen.getByLabelText("Favourites only"));
+    await waitFor(() => expect(screen.queryByText("Disk usage")).not.toBeInTheDocument());
+    expect(screen.getByText("Restart print spooler")).toBeInTheDocument();
+    expect(server.callsTo("GET /scripts").at(-1)?.query.get("favorite")).toBe("true");
+    expect(screen.getByTestId("location")).toHaveTextContent("/scripts?favorite=true");
+
+    await user.click(screen.getByLabelText("Favourites only"));
+    expect(await screen.findByText("Disk usage")).toBeInTheDocument();
+    expect(server.callsTo("GET /scripts").at(-1)?.query.has("favorite")).toBe(false);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/scripts$/);
+  });
+
+  it("opens with the filter on from a link, and says so when no script is starred", async () => {
+    const lib = library();
+    installFakeApi(lib.routes);
+    renderApp("/scripts?favorite=true");
+    expect(await screen.findByText("No scripts match these filters")).toBeInTheDocument();
+    expect(screen.getByLabelText("Favourites only")).toBeChecked();
   });
 });
