@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { QuickAssistSession } from "../../api/types";
-import { SUBPROTOCOL, TYPE_FRAME, TYPE_HELLO, TYPE_CONTROL, TYPE_INPUT, TYPE_VIEWER } from "../../lib/qadirect";
+import { SUBPROTOCOL, TYPE_CLIP, TYPE_CLIPSET, TYPE_CONTROL, TYPE_CURSOR, TYPE_FILE, TYPE_FILEACK, TYPE_FRAME, TYPE_HELLO, TYPE_INPUT, TYPE_VIEWER } from "../../lib/qadirect";
 import { DirectViewer } from "./DirectViewer";
 import { engineText } from "./QuickAssistPage";
 
@@ -53,7 +53,7 @@ describe("Direct viewer", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Connecting");
     act(() => ws.onopen?.());
     expect(screen.getByRole("status")).toHaveTextContent("Waiting for the computer");
-    expect(sentTypes(ws)[0]).toEqual({ type: TYPE_VIEWER, body: '{"quality":60}' });
+    expect(sentTypes(ws)[0]).toEqual({ type: TYPE_VIEWER, body: '{"quality":60,"monitor":0}' });
   });
 
   it("draws the pictures where they belong, and says when it is live", async () => {
@@ -98,6 +98,141 @@ describe("Direct viewer", () => {
       { t: "kd", code: "KeyA" },
       { t: "ku", code: "KeyA" },
     ]);
+  });
+
+  const hello = (extra: object = {}) =>
+    json(TYPE_HELLO, { v: 1, input: true, clipboard: true, files: true, monitors: [{ id: 0, x: 0, y: 0, w: 800, h: 600, primary: true, scale: 150 }], ...extra });
+  const open = (extra: object = {}) => {
+    render(<DirectViewer session={session} onClose={() => {}} />);
+    const ws = FakeSocket.all[0]!;
+    act(() => ws.onopen?.());
+    act(() => ws.onmessage?.({ data: hello(extra) } as MessageEvent));
+    return ws;
+  };
+  const canvasOf = () => screen.getByLabelText(/The computer's screen/) as HTMLCanvasElement;
+
+  it("follows the pointer's shape and says the user paused", () => {
+    const ws = open();
+    expect(canvasOf().style.cursor).toBe("default");
+    act(() => ws.onmessage?.({ data: json(TYPE_CONTROL, { secure: false, paused: false, clipboard: true, files: true }) } as MessageEvent));
+    act(() => ws.onmessage?.({ data: json(TYPE_CURSOR, { shape: "text" }) } as MessageEvent));
+    expect(canvasOf().style.cursor).toBe("text");
+    act(() => ws.onmessage?.({ data: json(TYPE_CONTROL, { secure: false, paused: true, clipboard: true, files: true }) } as MessageEvent));
+    expect(canvasOf().style.cursor).toBe("not-allowed");
+    expect(screen.getByRole("alert")).toHaveTextContent(/The user paused the session/);
+    expect(screen.getByRole("button", { name: "Send a file" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy from the computer" })).toBeDisabled();
+  });
+
+  it("chooses a screen, says its scaling and sends the choice", () => {
+    const ws = open({
+      monitors: [
+        { id: 0, x: 0, y: 0, w: 800, h: 600, primary: true, scale: 150 },
+        { id: 1, x: 800, y: 0, w: 1024, h: 768, primary: false },
+      ],
+    });
+    expect(screen.getByRole("option", { name: "Main screen (800x600, 150% scaling)" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Screen"), { target: { value: "1" } });
+    expect(sentTypes(ws).at(-1)).toEqual({ type: TYPE_VIEWER, body: '{"monitor":1,"refresh":true}' });
+    // The picture of the other screen is now the one drawn.
+    const frame1 = new Uint8Array([2, 1, 0, 0, 0, 0, 0, 4, 0, 4, 0, 0xff, 0xd8]).buffer;
+    act(() => ws.onmessage?.({ data: frame1 } as MessageEvent));
+    return waitFor(() => expect(draw).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows the picture at its full size when asked, with the browser's own scaling taken out", () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    open();
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "full" } });
+    expect(canvasOf().style.width).toBe("400px");
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "fit" } });
+    expect(canvasOf().style.width).toBe("");
+  });
+
+  it("copies the computer's clipboard on request, and never shows what it did not ask for", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText, readText: vi.fn() } });
+    const ws = open();
+    act(() => ws.onmessage?.({ data: new Uint8Array([TYPE_CLIP, ...enc.encode("unasked")]).buffer } as MessageEvent));
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Copy from the computer" }));
+    expect(sentTypes(ws).at(-1)).toEqual({ type: TYPE_VIEWER, body: '{"clipGet":true}' });
+    act(() => ws.onmessage?.({ data: new Uint8Array([TYPE_CLIP, ...enc.encode("secret text")]).buffer } as MessageEvent));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("secret text"));
+    await waitFor(() => expect(screen.getByText(/Copied 11 characters/)).toBeInTheDocument());
+    expect(screen.getByLabelText("Text from the computer's clipboard")).toHaveValue("secret text");
+  });
+
+  it("sends the technician's clipboard, within the size limit", async () => {
+    const readText = vi.fn().mockResolvedValue("hello é");
+    vi.stubGlobal("navigator", { clipboard: { readText, writeText: vi.fn() } });
+    const ws = open();
+    fireEvent.click(screen.getByRole("button", { name: "Paste to the computer" }));
+    await waitFor(() => expect(sentTypes(ws).at(-1)?.type).toBe(TYPE_CLIPSET));
+    expect(sentTypes(ws).at(-1)?.body).toBe("hello é");
+    readText.mockResolvedValue("x".repeat(256 * 1024 + 1));
+    fireEvent.click(screen.getByRole("button", { name: "Paste to the computer" }));
+    await waitFor(() => expect(screen.getByText(/larger than 256 KB/)).toBeInTheDocument());
+    readText.mockRejectedValue(new Error("denied"));
+    fireEvent.click(screen.getByRole("button", { name: "Paste to the computer" }));
+    await waitFor(() => expect(screen.getByText(/did not let this page read/)).toBeInTheDocument());
+  });
+
+  it("turns the clipboard and files off when the user did", () => {
+    const ws = open();
+    act(() => ws.onmessage?.({ data: json(TYPE_CONTROL, { secure: false, paused: false, clipboard: false, files: false }) } as MessageEvent));
+    expect(screen.getByRole("button", { name: "Send a file" })).toBeDisabled();
+    expect(screen.getByText("The user has switched the clipboard off.")).toBeInTheDocument();
+    expect(screen.getByText("The user has switched files off.")).toBeInTheDocument();
+  });
+
+  it("says when a computer has no clipboard or files", () => {
+    open({ clipboard: false, files: false });
+    expect(screen.getByText("Clipboard is not available on this computer.")).toBeInTheDocument();
+    expect(screen.getByText("Files are not available on this computer.")).toBeInTheDocument();
+  });
+
+  it("sends a file in chunks, and shows the computer's answer", async () => {
+    const ws = open();
+    const file = new File([new Uint8Array(70 * 1024)], "report.pdf");
+    fireEvent.change(screen.getByLabelText("Choose files to send"), { target: { files: [file] } });
+    await waitFor(() => expect(sentTypes(ws).filter((m) => m.type === TYPE_FILE)).toHaveLength(4)); // begin, two chunks, end
+    const ops = ws.sent.filter((m) => m[0] === TYPE_FILE).map((m) => m[1]);
+    expect(ops).toEqual([1, 2, 2, 3]);
+    expect(new DataView(ws.sent.filter((m) => m[0] === TYPE_FILE)[1]!.buffer).getUint32(2)).toBe(1);
+    expect(ws.sent.filter((m) => m[0] === TYPE_FILE)[1]!.length).toBe(6 + 64 * 1024);
+    await waitFor(() => expect(screen.getByText(/Sent. Waiting for the computer/)).toBeInTheDocument());
+    act(() => ws.onmessage?.({ data: json(TYPE_FILEACK, { id: 1, state: "saved", path: "C:\\x\\report.pdf" }) } as MessageEvent));
+    expect(screen.getByText(/Saved on the computer/)).toBeInTheDocument();
+  });
+
+  it("does not send a name with a path or a file over the limit, and shows a refusal", async () => {
+    const ws = open();
+    fireEvent.change(screen.getByLabelText("Choose files to send"), { target: { files: [new File(["x"], "..x:y")] } });
+    await waitFor(() => expect(screen.getByText(/character that is not allowed/)).toBeInTheDocument());
+    const big = new File(["x"], "big.bin");
+    Object.defineProperty(big, "size", { value: 101 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Choose files to send"), { target: { files: [big] } });
+    await waitFor(() => expect(screen.getByText(/larger than 100 MB/)).toBeInTheDocument());
+    expect(ws.sent.filter((m) => m[0] === TYPE_FILE)).toHaveLength(0);
+    // The user switches files off while a file is going: the runner refuses it and the viewer stops.
+    fireEvent.change(screen.getByLabelText("Choose files to send"), { target: { files: [new File([new Uint8Array(200 * 1024)], "a.bin")] } });
+    await waitFor(() => expect(ws.sent.some((m) => m[0] === TYPE_FILE && m[1] === 1)).toBe(true));
+    act(() => ws.onmessage?.({ data: json(TYPE_FILEACK, { id: 3, state: "refused", detail: "The user stopped files." }) } as MessageEvent));
+    expect(screen.getByText(/The user stopped files/)).toBeInTheDocument();
+  });
+
+  it("offers MeshAgent and asks the computer to switch", () => {
+    const ws = open({ engines: ["meshagent"] });
+    fireEvent.click(screen.getByRole("button", { name: "Try MeshAgent" }));
+    expect(sentTypes(ws).at(-1)).toEqual({ type: TYPE_VIEWER, body: '{"switch":"meshagent"}' });
+    expect(screen.getByText("Switching to MeshAgent…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try MeshAgent" })).not.toBeInTheDocument();
+  });
+
+  it("offers no switch when the computer names no other engine", () => {
+    open();
+    expect(screen.queryByRole("button", { name: "Try MeshAgent" })).not.toBeInTheDocument();
   });
 
   it("says why the connection ended and reconnects on request", async () => {
