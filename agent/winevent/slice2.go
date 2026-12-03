@@ -319,7 +319,7 @@ func zipTree(dest, dir string) error {
 		if err != nil {
 			return err
 		}
-		w, err := zw.Create(filepath.ToSlash(rel))
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: filepath.ToSlash(rel), Method: zip.Deflate, Modified: info.ModTime()})
 		if err != nil {
 			return err
 		}
@@ -372,7 +372,7 @@ func zipOne(dest, src, nameInZip string) error {
 		return err
 	}
 	zw := zip.NewWriter(out)
-	w, err := zw.Create(nameInZip)
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: nameInZip, Method: zip.Deflate, Modified: time.Now()})
 	if err == nil {
 		var in *os.File
 		if in, err = os.Open(src); err == nil { //nolint:gosec // the backup this run made
