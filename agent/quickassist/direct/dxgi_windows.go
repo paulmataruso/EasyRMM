@@ -47,7 +47,14 @@ var (
 // com is a COM object: a pointer to a pointer to its method table.
 type com unsafe.Pointer
 
-// call invokes method idx of the object and returns the HRESULT.
+// call invokes method idx of the object and returns the HRESULT. The directive
+// matters: the arguments are often the addresses of the caller's variables
+// (uintptr(unsafe.Pointer(&out))), and without it the variable may stay on a
+// stack that the runtime moves before the system call runs, so the callee
+// writes into memory that is no longer the variable. With it, such a variable
+// lives on the heap until the call returns.
+//
+//go:uintptrescapes
 func call(o com, idx int, args ...uintptr) uint32 {
 	vtbl := *(*unsafe.Pointer)(o)
 	fn := *(*uintptr)(unsafe.Add(vtbl, idx*int(unsafe.Sizeof(uintptr(0)))))

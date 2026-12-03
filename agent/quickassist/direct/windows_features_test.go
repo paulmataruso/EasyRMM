@@ -127,3 +127,40 @@ func TestOverlayShowsAndHides(t *testing.T) {
 	}
 	ov.Hide()
 }
+
+// The COM calls pass addresses of local variables as numbers; those variables
+// must not sit on a goroutine stack that grows (and moves) while the call is
+// made. Fresh goroutines have small stacks that grow at once, which is when a
+// mistake shows: the call writes where the variable no longer is, and the
+// session crashes. Many openings and grabs in fresh goroutines must all work.
+func TestDXGIWorksInFreshGoroutines(t *testing.T) {
+	if d, err := newDXGI(); err != nil {
+		t.Skipf("desktop duplication is not available here (GDI is used): %v", err)
+	} else {
+		_ = d.Close()
+	}
+	// One at a time: the system allows only a few duplications of a screen at once.
+	for range 40 {
+		errs := make(chan error, 1)
+		go func() {
+			d, err := newDXGI()
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer func() { _ = d.Close() }()
+			m, _ := d.Monitors()
+			img := NewImage(m[0].W, m[0].H)
+			for range 5 {
+				if _, err := d.Grab(0, img); err != nil {
+					errs <- err
+					return
+				}
+			}
+			errs <- nil
+		}()
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
