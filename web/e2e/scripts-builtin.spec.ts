@@ -156,7 +156,7 @@ test("a built-in script is put on a schedule from the console", async () => {
   const platform = ["powershell", "pwsh", "cmd"].includes(script.shell) ? "Windows" : "Linux";
 
   await page.goto("/scheduled");
-  await page.getByRole("button", { name: "New scheduled task" }).click();
+  await page.getByRole("button", { name: "New scheduled task" }).first().click();
   const dialog = page.getByRole("dialog", { name: "New scheduled task" });
   await dialog.getByLabel(/^Name/).fill("A built-in script, nightly");
   await dialog.getByLabel(/^Organization/).selectOption({ label: "Contoso Dental Group" });
