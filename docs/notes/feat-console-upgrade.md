@@ -39,10 +39,21 @@ greyed out, with the reason) when agents moved to a job key, name or certificate
   for the page and refuses a request with 409 `updater_rollback_strands_agents`. A third value, the certificate authority, was added to the
   ADR: the settings row `tls.internal_ca.generation`, set by the switch (no migration).
 
+## Built (third pass, 2026-12-04, branch feat/upgrade-guards)
+Changelog: **A rollback now waits for other servers and takes the database's locks.** After it holds the server it waits up to 30 seconds for
+every other server sharing the database (seen in the last two minutes) to report that it is held, and refuses while one (or a server from before
+the job key ring) is not. It then reads the guards' values inside the job key ring's and the name move's advisory locks. ADR-0052 "Rollback
+guards, steps 2 and 3, as built".
+* The integration test caught a real bug: a `CASE WHEN to_regclass(..)` still plans the missing table; the updater now checks the table first.
+* Tests that fail without the change: unit `TestRollbackWaitsForOtherServersToBeHeld`, `TestRollbackCountsServersAgainInsideTheLocks`,
+  `TestTheLockedReadTakesTheRingLockThenTheMoveLock`; integration `TestServersNotHeldSQL`, `TestReadGuardsLockedSQL` (a held ring or move lock
+  times the read out; unlocked reads do not wait); the lock numbers are pinned in both modules.
+* Coverage: `updater/internal/host` 86.3% (floor 80), with the integration tests.
+
 ## Not done
 * A real upgrade from the console on a real host with the path unit under systemd.
-* Of the rollback guards: the wait for other servers' `server_instances` and the advisory locks (ADR-0052 steps 2 and 3); see the ADR's "Rollback
-  guards, as built". The guards' SQL ran against the real schema (integration test), but no rollback was run on a real host.
+* No rollback was run on a real host, nor with two servers sharing one database; the SQL ran against the real schema (integration tests).
+* No advisory lock between two upgrades: the updater's lock file covers one host, goose locks migrations (see the ADR); two hosts are outside it.
 
 ## Job key drill (scripts/drill/job-key.sh), run 2026-12-03 on this branch (base fix/known-issues 3a9de317): FAILED at "Forgetting the compromised keys"
 * Passed: setup, step-up refusal, planned rotation, the incident rotation, the newest key cannot be forgotten, keys 1 and 2 forgotten.
