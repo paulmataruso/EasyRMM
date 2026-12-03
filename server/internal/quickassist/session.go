@@ -163,9 +163,9 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	var orgID uuid.UUID
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
-		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, o.name
+		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name
 			FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.id = $1 FOR UPDATE OF l`, linkID).
-			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.orgName)
+			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.Engine, &l.orgName)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTicket
 		}
@@ -213,9 +213,13 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, elevated, consent_at, requested_at, source_ip, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)`,
-			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength())); err != nil {
+		engine, note, err := s.resolveEngine(ctx, tx, l.Engine, l.OrganizationID, f.Platform)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, elevated, consent_at, requested_at, source_ip, expires_at, engine, engine_note)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)`,
+			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength()), engine, note); err != nil {
 			return err
 		}
 		// The runner is given the newest key, and that is the key it is

@@ -21,6 +21,7 @@ export type Permission =
   | "quickassist.link.permanent"
   | "quickassist.session"
   | "quickassist.session.takeover"
+  | "quickassist.engine.select"
   | "quickassist.install"
   | "notification.manage"
   | "device.terminal"
@@ -4090,6 +4091,8 @@ export interface QuickAssistLink {
   downloadCount: number;
   /** A permanent link nobody has used for 90 days; it is revoked at 180. */
   stale: boolean;
+  /** The remote engine the link asks for; null uses the organization's or the platform's default (ADR-0095). */
+  engine?: "meshagent" | "direct" | null;
 }
 
 export interface NewQuickAssistLink {

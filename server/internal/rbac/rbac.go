@@ -139,6 +139,8 @@ const (
 	PermQASession       Permission = "quickassist.session"
 	PermQATakeover      Permission = "quickassist.session.takeover"
 	PermQAInstall       Permission = "quickassist.install"
+	// PermQAEngine sets an organization's default remote engine (ADR-0095).
+	PermQAEngine Permission = "quickassist.engine.select"
 )
 
 // ADR-0074's two added Defender permissions: PermDefenderViewSensitive reads
@@ -226,7 +228,7 @@ var AllPermissions = []Permission{
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermComplianceView, PermComplianceScan, PermComplianceFix, PermComplianceFixHigh, PermComplianceFixApprove,
 	PermComplianceEdit, PermComplianceAttest, PermComplianceApprove, PermComplianceExport, PermComplianceAdmin,
-	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall,
+	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall, PermQAEngine,
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
@@ -343,7 +345,7 @@ var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserMa
 	// Every compliance permission but compliance.admin, which is server-wide.
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
 	PermComplianceExport,
-	PermQALinkPermanent, PermQATakeover, PermQAInstall,
+	PermQALinkPermanent, PermQATakeover, PermQAInstall, PermQAEngine,
 	PermNotificationManage, PermAutomationManage})
 
 // Roles is the catalog of built-in roles.

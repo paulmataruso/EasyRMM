@@ -10,6 +10,7 @@ import { Button, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, S
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { DirectViewer } from "./DirectViewer";
+import { LinkEngineSelect, OrgEngineCard } from "./engines";
 import { CLEANUP_TEXT, SessionDetail } from "./SessionDetail";
 import { useSessionStream } from "./useSessionStream";
 
@@ -318,6 +319,9 @@ function Links({ org }: { org: string }) {
   const links = q.data?.links ?? [];
   return (
     <>
+      <div className="mb-3">
+        <OrgEngineCard org={org} />
+      </div>
       {mode.data?.mode === "own_test" && (
         <p className="mb-3 rounded-md bg-hover px-3 py-2 text-sm text-muted">
           Until the program is signed, only one-time test links can be made, and only the person who made a link can accept a session from it.
@@ -389,7 +393,8 @@ function Links({ org }: { org: string }) {
 function NewLinkButtons({ org, onMade }: { org: string; onMade: (m: NewQuickAssistLink) => void }) {
   const { can } = useAuth();
   const mode = useApi<{ mode: "own_test" | "open" }>("/quickassist/settings");
-  const make = useApiMutation((kind: "one_time" | "permanent") => api.post<NewQuickAssistLink>(`/organizations/${org}/quickassist/links`, { kind }), {
+  const [engine, setEngine] = useState("");
+  const make = useApiMutation((kind: "one_time" | "permanent") => api.post<NewQuickAssistLink>(`/organizations/${org}/quickassist/links`, { kind, ...(engine ? { engine } : {}) }), {
     invalidate: ["/quickassist", "/organizations"],
     onSuccess: onMade,
   });
@@ -400,6 +405,7 @@ function NewLinkButtons({ org, onMade }: { org: string; onMade: (m: NewQuickAssi
   if (!can("quickassist.link.create")) return null;
   return (
     <>
+      <LinkEngineSelect value={engine} onChange={setEngine} />
       <Button onClick={() => make.mutate("one_time")} disabled={make.isPending}>
         <Plus className="size-4" aria-hidden /> New link
       </Button>

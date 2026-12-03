@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
 import type { QuickAssistLimits } from "../../api/types";
+import { PlatformEnginesCard } from "../quickassist/engines";
 import { Button, Card, ErrorState, InlineError, Spinner, TextField } from "../../components/ui";
 
 /** The bounds of a one-time Quick Assist link's life (ADR-0080): 1 minute to 7 days. */
@@ -25,7 +26,7 @@ export const LIMIT_FIELDS: { key: keyof QuickAssistLimits; label: string; min: n
  * administrators change it.
  */
 export function GeneralTab() {
-  const q = useApi<{ mode: string; defaultLifeMinutes?: number } & Partial<QuickAssistLimits>>("/quickassist/settings");
+  const q = useApi<{ mode: string; defaultLifeMinutes?: number; engineDefaults?: { windows: string; linux: string } } & Partial<QuickAssistLimits>>("/quickassist/settings");
   const toast = useToast();
   const [minutes, setMinutes] = useState("");
   useEffect(() => {
@@ -63,6 +64,7 @@ export function GeneralTab() {
       </form>
     </Card>
     <LimitsCard current={q.data} />
+    <PlatformEnginesCard defaults={q.data.engineDefaults} />
     </div>
   );
 }

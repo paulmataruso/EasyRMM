@@ -94,6 +94,7 @@ const (
 	ActionExtend         = "quickassist.session.extend"
 	ActionNodeRefused    = "quickassist.session.node_refused"
 	ActionEngineFallback = "quickassist.session.engine_fallback"
+	ActionEngineSelect   = "quickassist.engine.select"
 	// ActionLinkAutoRevoke is a permanent link the server revoked for want of use.
 	ActionLinkAutoRevoke = "quickassist.link.revoked"
 )
@@ -302,14 +303,16 @@ type Link struct {
 	DownloadCount  int        `json:"downloadCount"`
 	// Stale is a permanent link nobody has used for a long while; it is revoked if that goes on.
 	Stale bool `json:"stale"`
+	// Engine is the remote engine this link asks for; nil uses the organization's or the platform's default (ADR-0095).
+	Engine *string `json:"engine"`
 }
 
-const linkCols = `id, organization_id, site_id, kind, name, note, state, paused, test, expires_at, created_by, created_at, used_at, last_used_at, download_count, stale`
+const linkCols = `id, organization_id, site_id, kind, name, note, state, paused, test, expires_at, created_by, created_at, used_at, last_used_at, download_count, stale, engine`
 
 func scanLink(row pgx.Row, now time.Time) (*Link, error) {
 	var l Link
 	if err := row.Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.Note, &l.State, &l.Paused, &l.Test,
-		&l.ExpiresAt, &l.CreatedBy, &l.CreatedAt, &l.UsedAt, &l.LastUsedAt, &l.DownloadCount, &l.Stale); err != nil {
+		&l.ExpiresAt, &l.CreatedBy, &l.CreatedAt, &l.UsedAt, &l.LastUsedAt, &l.DownloadCount, &l.Stale, &l.Engine); err != nil {
 		return nil, err
 	}
 	if l.State == LinkActive && l.ExpiresAt != nil && !now.Before(*l.ExpiresAt) {
@@ -326,6 +329,8 @@ type CreateInput struct {
 	Name, Note     string
 	// Life is a one-time link's lifetime; zero is 24 hours.
 	Life time.Duration
+	// Engine is the remote engine the link asks for: "" inherits (ADR-0095).
+	Engine string
 }
 
 // NewLink is a created link and its token, shown once.
@@ -344,6 +349,9 @@ func (s *Service) CreateLink(ctx context.Context, c access.Caller, in CreateInpu
 	}
 	if len(in.Name) > maxName || len(in.Note) > maxNote {
 		return nil, apperr.Invalid("name", "The name or note is too long.")
+	}
+	if in.Engine != "" && !validEngine(in.Engine) {
+		return nil, apperr.Invalid("engine", "Use meshagent or direct, or leave it empty for the default.")
 	}
 	perm := rbac.PermQALinkCreate
 	if in.Kind == KindPermanent {
@@ -432,18 +440,25 @@ func (s *Service) CreateLink(ctx context.Context, c access.Caller, in CreateInpu
 				in.Name = in.Name[:maxName]
 			}
 		}
-		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING `+linkCols,
-			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now())
+		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at, engine)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11) RETURNING `+linkCols,
+			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now(), nilIfEmpty(in.Engine))
 		if out, err = scanLink(row, s.now()); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, s.linkEvent(c.Actor, out, ActionLinkCreate, audit.Success, nil))
+		return s.audit.Write(ctx, tx, s.linkEvent(c.Actor, out, ActionLinkCreate, audit.Success, map[string]any{"engine": in.Engine}))
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &NewLink{Link: out, Token: tok, Path: "/qa/" + tok}, nil
+}
+
+func nilIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func (s *Service) linkEvent(actor audit.Actor, l *Link, action string, o audit.Outcome, extra map[string]any) audit.Event {
