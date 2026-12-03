@@ -14,6 +14,9 @@ const (
 	StateDirName    = "easyrmm-collect"
 	SpoolDir        = "/var/lib/" + StateDirName
 	AuditSocketName = "audit.sock"
+	// AuthSocketName is where the agent passes the authentication log's files
+	// (linux.file), on computers whose journal keeps nothing.
+	AuthSocketName = "auth.sock"
 )
 
 // Unit is the systemd unit of the collector: an unnamed user of its own, no
@@ -32,7 +35,7 @@ func Unit(exe, agentUnit string) string {
 	w("")
 	w("[Service]")
 	w("Type=simple")
-	w("ExecStart=%s collect --spool %s --audit-socket %s/%s", exe, SpoolDir, SpoolDir, AuditSocketName)
+	w("ExecStart=%s collect --spool %s --audit-socket %s/%s --auth-socket %s/%s", exe, SpoolDir, SpoolDir, AuditSocketName, SpoolDir, AuthSocketName)
 	w("Restart=on-failure")
 	w("RestartSec=15")
 	w("DynamicUser=yes")

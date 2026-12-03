@@ -43,7 +43,7 @@ Everything about running, using and building EasyRMM. Start with the
 * [Antivirus and EasyRMM](operations/antivirus.md): the Microsoft Defender
   exclusions the Windows agent adds, what the device page shows, and the hash
   list for allow-listing.
-* [Forwarding the audit log](operations/audit-forwarding.md)
+* [Forwarding the audit log](operations/audit-forwarding.md) and, with it, device logs to syslog destinations ([log collection](operations/log-collection.md))
 * [Mail](operations/mail.md): the mail server in the console or `.env`,
   the test message, and the limits.
 

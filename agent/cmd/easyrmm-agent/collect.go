@@ -29,6 +29,7 @@ func (e *env) collect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("collect", flag.ContinueOnError)
 	spool := fs.String("spool", "", "the directory blocks are written to")
 	audit := fs.String("audit-socket", "", "the agent's socket that passes auditd's log (Linux)")
+	auth := fs.String("auth-socket", "", "the agent's socket that passes the authentication log's files (Linux)")
 	every := fs.Duration("every", 30*time.Second, "how often the sources are read")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -37,7 +38,7 @@ func (e *env) collect(ctx context.Context, args []string) error {
 		return errors.New("collect takes no arguments")
 	}
 	log := slog.New(slog.NewTextHandler(e.stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	return logcollect.Run(ctx, logcollect.Options{Spool: *spool, AuditSocket: *audit, Every: *every, Log: log})
+	return logcollect.Run(ctx, logcollect.Options{Spool: *spool, AuditSocket: *audit, AuthSocket: *auth, Every: *every, Log: log})
 }
 
 // collectUnit writes and starts, or stops and removes, the collector's unit.
@@ -168,6 +169,13 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 							e.log.Warn("the audit log is not passed to the collector", "error", err)
 						}
 					})
+					done.Go(func() {
+						sock := filepath.Join(dir, logcollect.AuthSocketName)
+						err := logcollect.ServeAudit(cctx, sock, func() ([]*os.File, error) { return logcollect.AuthFiles(logcollect.JournalKeepsNothing()) })
+						if err != nil && cctx.Err() == nil {
+							e.log.Warn("the authentication log's files are not passed to the collector", "error", err)
+						}
+					})
 				}
 			}
 		case stepStop:
@@ -188,11 +196,25 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 				e.log.Info("log collection is off: the collector is removed and what it held is deleted")
 			}
 		}
+		e.writeSources(dir, sa)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Minute):
 		}
+	}
+}
+
+// writeSources hands the organization's source settings (logs.sources) to the
+// collector through its spool, which it reads before every pass. It writes
+// nothing while the spool does not exist.
+func (e *env) writeSources(dir string, sa *settings.Agent) {
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return
+	}
+	raw, _ := sa.Raw(settings.LogsSourcesKey)
+	if _, err := logcollect.WritePolicy(dir, raw); err != nil {
+		e.log.Warn("the log source settings could not be handed to the collector", "error", err)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -68,6 +69,12 @@ type Key struct {
 	// never less (a change that would narrow a key is a new key). Ordered by
 	// version.
 	Schemas []Schema
+	// JSON marks a key whose value is a document, not a whole number (the
+	// log sources, ADR-0060). It has no default and no bounds: with nothing
+	// set, the key is left out of the agent's document and the agent's
+	// built-in behaviour applies. A higher scope's value is replaced whole
+	// by a lower one's.
+	JSON bool
 }
 
 // Schema is one version of a key's value schema (ADR-0058, "Unknown and
@@ -149,9 +156,30 @@ var catalog = []Key{{
 	onOffKey(LogsCommandLinesKey, "Command lines in process events",
 		"1 records the command line of every process in Windows' Security log (event 4688), for its administrators and Event Log Readers. "+
 			"Used only where Configure logging is on. 0 leaves the value as it was.", 1),
+	{
+		Name: LogsSourcesKey, Title: "Log sources",
+		Line: "Which logs the collector keeps: built-in sources on or off, event codes added or dropped, a lowest level, priority sources, " +
+			"and up to ten sources of your own (a Windows channel, or a systemd unit or syslog identifier). Nothing set keeps the defaults.",
+		JSON:  true,
+		SetAt: []Scope{ScopePlatform, ScopeOrganization}, EnforceAt: []Scope{ScopePlatform},
+		Permission: func(s Scope) rbac.Permission {
+			if s == ScopePlatform {
+				return rbac.PermSettingsManage
+			}
+			return rbac.PermOrgManage
+		},
+		Schemas: []Schema{{Version: 1, Check: func(raw json.RawMessage) error {
+			_, err := agentproto.ParseLogSources(raw)
+			return err
+		}}},
+	},
 	onOffKey(LogsDomainControllersKey, "Configure logging on domain controllers",
 		"1 lets Configure logging set audit policy on domain controllers, where the domain's policy normally owns it. Their logs are collected either way.", 0),
 }
+
+// LogsSourcesKey tunes what the collector keeps (ADR-0060, "What is
+// collected"): its value is a document, agentproto.LogSources.
+const LogsSourcesKey = agentproto.LogsSourcesKey
 
 // The logging keys (ADR-0060, slice 4). Each is an on/off switch, 1 or 0.
 const (
@@ -223,6 +251,19 @@ func (k Key) Lowest(l Limits) int {
 // and returns it in its canonical form. A value that is not an integer, or
 // is out of bounds, is refused with the reason.
 func (k Key) Check(raw json.RawMessage, l Limits) (json.RawMessage, error) {
+	if k.JSON {
+		if len(k.Schemas) == 0 {
+			return nil, fmt.Errorf("This setting has no schema.")
+		}
+		if err := k.Schemas[len(k.Schemas)-1].Check(raw); err != nil {
+			return nil, err
+		}
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, raw); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(buf.Bytes()), nil
+	}
 	n, err := parseInt(raw)
 	if err != nil {
 		return nil, err

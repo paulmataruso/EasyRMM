@@ -18,6 +18,8 @@ type fake struct {
 	audit  map[string]string // guid -> "Success and Failure" ...
 	sizes  map[string]int64
 	policy map[string]bool
+	acl    map[string]string // channel -> access list (SDDL)
+	str    map[string]string // "key|name" -> REG_SZ value
 	failOn string
 	// Linux
 	loaded     string // what auditctl -l prints
@@ -79,15 +81,23 @@ func loadedFrom(body string) string {
 func (f *fake) regCmd(args []string) (string, error) {
 	switch args[0] {
 	case "query":
+		if v, ok := f.str[args[1]+"|"+args[3]]; ok {
+			return fmt.Sprintf("\n%s\n    %s    REG_SZ    %s\n", args[1], args[3], v), nil
+		}
 		v, ok := f.reg[args[1]+"|"+args[3]]
 		if !ok {
 			return "", errors.New("not found")
 		}
 		return fmt.Sprintf("\n%s\n    %s    REG_DWORD    0x%s\n", args[1], args[3], hexOf(v)), nil
 	case "add":
+		if args[5] == "REG_SZ" {
+			f.str[args[1]+"|"+args[3]] = args[7]
+			return "", nil
+		}
 		f.reg[args[1]+"|"+args[3]] = args[7]
 	case "delete":
 		delete(f.reg, args[1]+"|"+args[3])
+		delete(f.str, args[1]+"|"+args[3])
 	}
 	return "", nil
 }
@@ -112,8 +122,12 @@ func (f *fake) auditCmd(args []string) (string, error) {
 func (f *fake) wevt(args []string) (string, error) {
 	ch := args[1]
 	sz, ok := f.sizes[ch]
-	if !ok {
+	if _, has := f.acl[ch]; !ok && !has {
 		return "", errors.New("no such log")
+	}
+	if args[0] == "sl" && strings.HasPrefix(args[2], "/ca:") {
+		f.acl[ch] = strings.TrimPrefix(args[2], "/ca:")
+		return "", nil
 	}
 	if args[0] == "sl" {
 		var n int64
@@ -121,7 +135,14 @@ func (f *fake) wevt(args []string) (string, error) {
 		f.sizes[ch] = n
 		return "", nil
 	}
-	return fmt.Sprintf("name: %s\nretention: false\nmaxSize: %d\n", ch, sz), nil
+	ca := ""
+	if sd, ok := f.str[classicKey+"|CustomSD"]; ok && ch == classicPowerShell {
+		f.acl[ch] = sd // the classic log's list is its CustomSD
+	}
+	if a := f.acl[ch]; a != "" {
+		ca = "channelAccess: " + a + "\n"
+	}
+	return fmt.Sprintf("name: %s\n%sretention: false\nmaxSize: %d\n", ch, ca, sz), nil
 }
 
 func newWin(t *testing.T, f *fake, set Settings) *Windows {
@@ -134,7 +155,7 @@ func newWin(t *testing.T, f *fake, set Settings) *Windows {
 func newFake() *fake {
 	return &fake{reg: map[string]string{}, audit: map[string]string{}, sizes: map[string]int64{
 		"Security": 20 << 20, "System": 20 << 20, "Application": 100 << 20, "Microsoft-Windows-PowerShell/Operational": 1 << 20,
-	}, policy: map[string]bool{}}
+	}, policy: map[string]bool{}, acl: map[string]string{}, str: map[string]string{}}
 }
 
 func status(r Report, id string) string {
@@ -487,21 +508,41 @@ func TestLinuxInstallsAndRemovesAuditdLast(t *testing.T) {
 	f := newFake()
 	f.pkgInstall = true
 	l, root := newLinux(t, f)
-	l.Look = func(n string) bool { return n == "apt-get" || n == "dpkg" || (n == "auditctl" && installed(f)) }
+	l.Look = func(n string) bool {
+		return n == "apt-get" || n == "dpkg" || n == "dpkg-query" || (n == "auditctl" && installed(f))
+	}
 	l.Run = func(ctx context.Context, name string, args ...string) (string, error) {
 		if name == "env" && strings.Contains(strings.Join(args, " "), "install") {
 			f.reg["pkg|"] = "1"
 		}
+		if name == "dpkg-query" && strings.Contains(args[1], "Status-Abbrev") {
+			out := "ii  libc6\n"
+			if installed(f) {
+				out += "ii  auditd\nii  libaudit1\n"
+			}
+			return out, nil
+		}
+		if name == "dpkg-query" {
+			return "1:3.0.9", nil
+		}
 		if name == "apt-get" && args[0] == "-s" {
-			return "Remv auditd [1:3.0]\n", nil
+			return "Remv auditd [1:3.0]\nRemv libaudit1 [1:3.0]\n", nil
 		}
 		return f.run(ctx, name, args...)
 	}
 	if status(l.Apply(context.Background()), "auditd") != StatusSet {
 		t.Fatal("auditd was not installed")
 	}
-	if _, err := os.Stat(filepath.Join(root, AuditdMarker)); err != nil {
+	marker, err := os.ReadFile(filepath.Join(root, AuditdMarker))
+	if err != nil {
 		t.Fatal("no marker")
+	}
+	// In hardening's form: comment lines, then NAME/VERSION/TIME tokens.
+	if !strings.HasPrefix(string(marker), "# ") || !strings.Contains(string(marker), "\nauditd/1:3.0.9/") || !strings.Contains(string(marker), " libaudit1/1:3.0.9/") {
+		t.Errorf("the marker is not in hardening's form:\n%s", marker)
+	}
+	if names, ok := l.markerPackages(); !ok || strings.Join(names, " ") != "auditd libaudit1" {
+		t.Errorf("markerPackages: %v %v", names, ok)
 	}
 	undo := l.Undo(context.Background())
 	if status(undo, "auditd") != StatusRemoved {
@@ -525,7 +566,7 @@ func TestLinuxInstallsAndRemovesAuditdLast(t *testing.T) {
 	if status(l2.Undo(context.Background()), "auditd") != StatusLeft {
 		t.Error("auditd was removed while hardening's rules remain")
 	}
-	if !otherRemovals("Remv auditd\nRemv libfoo\n") || otherRemovals("Inst x\nRemv auditd [1]\n") {
+	if !otherRemovals("Remv auditd\nRemv libfoo\n", []string{"auditd"}) || otherRemovals("Inst x\nRemv auditd [1]\nRemv auditd-plugins [1]\n", []string{"auditd", "auditd-plugins"}) {
 		t.Error("otherRemovals")
 	}
 }

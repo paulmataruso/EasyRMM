@@ -4,6 +4,7 @@ import { api, ApiError, errorMessage } from "../../api/client";
 import type { CollectedLogEvent, CollectedLogPage, CollectedLogTimeline, Device } from "../../api/types";
 import { Alert, Button, Card, cx, EmptyState, Input, Select, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+import { PurgeCollectedLogs } from "./PurgeCollectedLogs";
 import { COLLECTED_SPANS, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
 import { LogEventRow } from "./LogEventRow";
 
@@ -111,7 +112,10 @@ export function CollectedLogsPanel({ device, onOpenOnComputer }: {
   const filtered = source !== "" || q !== "";
   return (
     <Card title="Collected logs" padded={false}>
-      <p className="px-3 pt-1 pb-2 text-sm text-muted">What the collector read from this computer's own logs, kept by the server.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-2">
+        <p className="text-sm text-muted">What the collector read from this computer's own logs, kept by the server.</p>
+        <PurgeCollectedLogs device={device} onDone={() => restart(span)} />
+      </div>
       <form className="flex flex-wrap items-end gap-2 border-b border-line p-3" onSubmit={search} role="search">
         <Select aria-label="Time range" value={span} onChange={(e) => restart(e.target.value)}>
           {COLLECTED_SPANS.map((s) => (

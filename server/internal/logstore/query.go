@@ -230,7 +230,7 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			cond = " AND source = ANY ($5)"
 		}
 		rows, err := tx.Query(ctx, `SELECT source, codec, start_time, end_time, compressed_data FROM log_blocks
-			WHERE device_id = $1 AND end_time >= $2 AND start_time <= $3 AND start_time >= $4`+cond+`
+			WHERE retention_class <> 'forward' AND device_id = $1 AND end_time >= $2 AND start_time <= $3 AND start_time >= $4`+cond+`
 			ORDER BY end_time DESC LIMIT `+fmt.Sprint(MaxBlocks+1), args...)
 		if err != nil {
 			return err

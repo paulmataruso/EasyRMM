@@ -34,7 +34,7 @@ type logConfigurer interface {
 func (e *env) newLogConfigurer(set logconfig.Settings) logConfigurer {
 	store := logconfig.NewStore(e.paths.State())
 	if runtime.GOOS == "windows" {
-		return &logconfig.Windows{Store: store, Settings: set}
+		return &logconfig.Windows{Store: store, Settings: set, Owners: logconfig.PowerShellOwnerReader(logconfig.SystemRunner, windowsPowerShell())}
 	}
 	return &logconfig.Linux{Store: store, JobsUID: jobsUID}
 }

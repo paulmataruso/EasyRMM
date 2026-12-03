@@ -11,9 +11,11 @@ import (
 	"time"
 )
 
-// TestAuditForwardingAPI configures audit forwarding through the console API
-// and sends a test message to a collector (ADR-0023).
-func TestAuditForwardingAPI(t *testing.T) {
+// TestSyslogDestinationsAPI manages the list of syslog destinations through
+// the console API, sends a test message to a collector (ADR-0023, ADR-0060),
+// and has an organization keep a destination of its own, which a private
+// address needs a super administrator's approval for.
+func TestSyslogDestinationsAPI(t *testing.T) {
 	h := newHarness(t, false)
 	admin, _ := setUp(t, h)
 
@@ -22,38 +24,48 @@ func TestAuditForwardingAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	got := make(chan string, 1)
+	got := make(chan string, 4)
 	go func() {
-		c, err := ln.Accept()
-		if err != nil {
-			return
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+				line, _ := bufio.NewReader(c).ReadString('}')
+				got <- line
+			}()
 		}
-		defer func() { _ = c.Close() }()
-		_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
-		line, _ := bufio.NewReader(c).ReadString('}')
-		got <- line
 	}()
 	port := ln.Addr().(*net.TCPAddr).Port
 
-	type settings struct {
-		Configured   bool   `json:"configured"`
+	type dest struct {
+		ID           string `json:"id"`
+		Name         string `json:"name"`
 		Enabled      bool   `json:"enabled"`
 		Transport    string `json:"transport"`
 		Host         string `json:"host"`
 		Port         int    `json:"port"`
-		Facility     int    `json:"facility"`
-		ClientKeySet bool   `json:"clientKeySet"`
+		CarriesAudit bool   `json:"carriesAudit"`
+		CarriesLogs  bool   `json:"carriesLogs"`
+		LogFacility  int    `json:"logFacility"`
+		LogSensitive bool   `json:"logSensitive"`
+		Approved     bool   `json:"privateApproved"`
 		Hostname     string `json:"hostname"`
 		UpdatedBy    string `json:"updatedBy"`
 		Status       struct {
 			Backlog int64 `json:"backlog"`
-			Stored  int64 `json:"stored"`
 		} `json:"status"`
 	}
-	var s settings
-	admin.expect(http.StatusOK, "GET", "/api/v1/settings/audit-forwarding", nil, &s)
-	if s.Configured || s.Transport != "tls" || s.Port != 6514 || s.Hostname != "rmm.test" || s.Status.Stored == 0 {
-		t.Fatalf("defaults %+v", s)
+	type list struct {
+		Items []dest `json:"items"`
+	}
+	var l list
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations", nil, &l)
+	if len(l.Items) != 0 {
+		t.Fatalf("a new installation's list %+v", l)
 	}
 
 	// A test message to an unsaved destination.
@@ -61,8 +73,9 @@ func TestAuditForwardingAPI(t *testing.T) {
 		OK      bool   `json:"ok"`
 		Message string `json:"message"`
 	}
-	in := map[string]any{"enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": port, "facility": 13, "startFrom": "now"}
-	admin.expect(http.StatusOK, "POST", "/api/v1/settings/audit-forwarding/test", in, &res)
+	in := map[string]any{"name": "SIEM", "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": port, "facility": 13,
+		"carriesAudit": true, "carriesLogs": true, "startFrom": "now"}
+	admin.expect(http.StatusOK, "POST", "/api/v1/syslog-destinations/test", in, &res)
 	if !res.OK {
 		t.Fatalf("test: %+v", res)
 	}
@@ -74,38 +87,87 @@ func TestAuditForwardingAPI(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the collector received no test message")
 	}
-	wantStatus(t, admin.do("POST", "/api/v1/settings/audit-forwarding/test", map[string]any{"transport": "tcp", "host": "127.0.0.1"}), http.StatusUnprocessableEntity, "validation_failed")
-	wantStatus(t, admin.do("POST", "/api/v1/settings/audit-forwarding/test", map[string]any{"bogus": 1}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations/test", map[string]any{"transport": "tcp", "host": "127.0.0.1"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations/test", map[string]any{"bogus": 1}), http.StatusUnprocessableEntity, "validation_failed")
 
-	// Saving.
-	wantStatus(t, admin.do("PUT", "/api/v1/settings/audit-forwarding", map[string]any{"transport": "carrier pigeon"}), http.StatusUnprocessableEntity, "validation_failed")
-	wantStatus(t, admin.do("PUT", "/api/v1/settings/audit-forwarding", []int{1}), http.StatusBadRequest, "")
-	admin.expect(http.StatusOK, "PUT", "/api/v1/settings/audit-forwarding", in, &s)
-	if !s.Configured || !s.Enabled || s.Transport != "tcp" || s.Port != port || s.UpdatedBy != "admin@msp.example" || s.Status.Backlog != 1 {
-		t.Fatalf("saved %+v", s)
+	// Creating, changing, deleting.
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations", map[string]any{"name": "x", "transport": "carrier pigeon"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations", []int{1}), http.StatusBadRequest, "")
+	// UDP carries the audit log only.
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations", map[string]any{"name": "u", "transport": "udp", "host": "siem", "port": 514, "carriesLogs": true}), http.StatusUnprocessableEntity, "validation_failed")
+	var d dest
+	admin.expect(http.StatusCreated, "POST", "/api/v1/syslog-destinations", in, &d)
+	if d.ID == "" || !d.Enabled || d.Transport != "tcp" || d.Port != port || !d.CarriesAudit || !d.CarriesLogs || d.LogFacility != 16 || !d.LogSensitive ||
+		d.UpdatedBy != "admin@msp.example" || d.Status.Backlog != 1 {
+		t.Fatalf("created %+v", d)
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations", in), http.StatusConflict, "name_in_use")
+	in["name"] = "SIEM 2"
+	in["logSensitive"] = false
+	admin.expect(http.StatusOK, "PUT", "/api/v1/syslog-destinations/"+d.ID, in, &d)
+	if d.Name != "SIEM 2" || d.LogSensitive {
+		t.Fatalf("changed %+v", d)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations", nil, &l)
+	if len(l.Items) != 1 || l.Items[0].ID != d.ID {
+		t.Fatalf("list %+v", l)
 	}
 
-	// Both are in the audit log.
+	// Everything is in the audit log.
 	var entries struct {
 		Items []struct {
-			Action   string `json:"action"`
-			TargetID string `json:"targetId"`
-			Outcome  string `json:"outcome"`
+			Action string `json:"action"`
 		} `json:"items"`
 	}
-	admin.expect(http.StatusOK, "GET", "/api/v1/audit?action=audit_forwarding", nil, &entries)
-	if len(entries.Items) != 2 || entries.Items[0].Action != "audit_forwarding.update" || entries.Items[1].Action != "audit_forwarding.test" ||
-		entries.Items[0].TargetID != ln.Addr().String() {
+	admin.expect(http.StatusOK, "GET", "/api/v1/audit?action=syslog_destination", nil, &entries)
+	if len(entries.Items) != 3 {
 		t.Fatalf("audit %+v", entries.Items)
 	}
 
-	// Only platform-wide settings managers: forwarding carries every
-	// organization's records.
-	invite(t, h, admin, "olive@acme.example", []map[string]any{{"role": "org_admin", "organizationId": orgID(t, admin, "Acme")}})
+	// An organization's administrator keeps destinations of its own, for its
+	// device logs only; the platform's are not theirs.
+	acme := orgID(t, admin, "Acme")
+	invite(t, h, admin, "olive@acme.example", []map[string]any{{"role": "org_admin", "organizationId": acme}})
 	org := h.client()
 	org.signIn("olive@acme.example", "a long and unusual passphrase", "")
-	wantStatus(t, org.do("GET", "/api/v1/settings/audit-forwarding", nil), http.StatusForbidden, "forbidden")
-	wantStatus(t, org.do("PUT", "/api/v1/settings/audit-forwarding", in), http.StatusForbidden, "forbidden")
-	wantStatus(t, org.do("POST", "/api/v1/settings/audit-forwarding/test", in), http.StatusForbidden, "forbidden")
-	wantStatus(t, h.client().do("GET", "/api/v1/settings/audit-forwarding", nil), http.StatusUnauthorized, "")
+	wantStatus(t, org.do("GET", "/api/v1/syslog-destinations", nil), http.StatusForbidden, "forbidden")
+	wantStatus(t, org.do("POST", "/api/v1/syslog-destinations/test", in), http.StatusForbidden, "forbidden")
+	wantStatus(t, org.do("GET", "/api/v1/syslog-destinations/"+d.ID, nil), http.StatusForbidden, "forbidden")
+	base := "/api/v1/organizations/" + acme + "/syslog-destinations"
+	var od dest
+	own := map[string]any{"name": "Acme SIEM", "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": port, "carriesAudit": true}
+	org.expect(http.StatusCreated, "POST", base, own, &od)
+	if od.CarriesAudit || !od.CarriesLogs {
+		t.Fatalf("an organization's destination carries the audit log: %+v", od)
+	}
+	// Its own destination is its own: the platform's is not found there.
+	wantStatus(t, org.do("GET", base+"/"+d.ID, nil), http.StatusNotFound, "")
+	// A private address is not dialled until a super administrator approves it.
+	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "127.0.0.1", "port": port, "name": "Acme SIEM"}, &res)
+	if res.OK || !strings.Contains(res.Message, "private address") {
+		t.Fatalf("a private address before approval: %+v", res)
+	}
+	wantStatus(t, org.do("POST", "/api/v1/syslog-destinations/"+od.ID+"/approve-private", map[string]any{"approved": true}), http.StatusForbidden, "forbidden")
+	var waiting list
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations/organization-owned", nil, &waiting)
+	if len(waiting.Items) != 1 || waiting.Items[0].Approved {
+		t.Fatalf("waiting for approval %+v", waiting)
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/syslog-destinations/"+od.ID+"/approve-private", map[string]any{"approved": true}, &od)
+	if !od.Approved {
+		t.Fatalf("approved %+v", od)
+	}
+	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "127.0.0.1", "port": port, "name": "Acme SIEM"}, &res)
+	if !res.OK {
+		t.Fatalf("after approval: %+v", res)
+	}
+	// Moving it somewhere else takes the approval away.
+	own["port"] = port + 1
+	org.expect(http.StatusOK, "PUT", base+"/"+od.ID, own, &od)
+	if od.Approved {
+		t.Fatalf("an approval outlived the address: %+v", od)
+	}
+	org.expect(http.StatusNoContent, "DELETE", base+"/"+od.ID, nil, nil)
+	admin.expect(http.StatusNoContent, "DELETE", "/api/v1/syslog-destinations/"+d.ID, nil, nil)
+	wantStatus(t, h.client().do("GET", "/api/v1/syslog-destinations", nil), http.StatusUnauthorized, "")
 }

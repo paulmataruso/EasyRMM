@@ -19,6 +19,19 @@ Nothing happens on a computer until the server sends a value.
 
 Turning `logs.configure` off puts back what was changed.
 
+Every switch is set in the web UI, on the **Agent settings** pages (Settings
+for the platform, and an organization's, a site's or a device's own page): a
+switch shows as On or Off with a checkbox. `setup.sh` is not the only way to
+set any of them.
+
+**New installs.** `setup.sh` turns on both `logs.configure` and `logs.collect`
+unless it is given `--no-configure-logging` or `--no-collect-logs`. It writes
+the choice to `.env` as `EASYRMM_LOGS_INITIAL` (`collect`, `configure`, both
+with a comma, or `none`). The server applies it once, when the platform's two
+switches were never set; from then on the console owns them, and a changed
+`.env` value does nothing. **Upgrades** have no initial value: nothing is
+configured or collected until a super administrator turns the switches on.
+
 ## What Configure logging changes
 
 It only raises values and records each change in `logging.json` in the agent's
@@ -55,21 +68,49 @@ changed by someone else since, it is left and reported.
 
 ## Who owns a setting
 
-Owners win. A value that Group Policy (or any policy) holds is never written:
-the console log shows it as *managed elsewhere*. Where the agent cannot tell
-whether a domain's policy owns audit policy (a computer joined to a domain), the
-audit table is *check only*: compared, never written. Group Policy's resultant
-set is not read yet, so on domain members audit policy is not set by Configure
-logging; set it with a Group Policy, or turn on collection only.
+Owners win. Before it writes, Configure logging asks the one ownership reader
+that hardening also uses (ADR-0054) who holds each audit subcategory and each
+registry value it would set, and for each log's access list. The answer is one
+of three:
+
+* **An owner** (Group Policy, with the policy's name; Tamper Protection; another
+  security product): the value is never written; the agent log shows it as
+  *managed elsewhere* and who holds it.
+* **None**: it may be set, and the value before is recorded for undo. This holds
+  on a domain member too: audit policy no owner holds is set.
+* **Cannot tell**, with a reason (for example a Group Policy with its record
+  turned off, or an MDM): the value is *check only*, compared and never written.
+
+Where the reader cannot run (it needs an administrator and Full Language Mode),
+a domain member's audit policy is check only, as before the reader.
+
+## Who can read the logs on the computer
+
+Configure logging gives the collector's account (`NT SERVICE\easyrmm-collect`,
+whose SID is the same on every computer) read access to each channel it
+collects, by adding it to the channel's access list (`wevtutil sl /ca:`), with no
+group change anywhere, domain controllers included. The list before is recorded
+for undo. Where Group Policy's "Configure log access" holds a channel's list,
+it is never changed: the channel is collected only if the list already grants
+the collector's SID, and otherwise the console says to add that SID to the
+policy. The two PowerShell Operational logs and the classic Windows PowerShell
+log also lose every other reader's read right but SYSTEM, Administrators, Event
+Log Readers and the collector's: script blocks hold whatever secrets scripts do.
+Write rights are not changed.
 
 ## Undo
 
 Turning `logs.configure` off, or `easyrmm-agent uninstall`, puts back every
 recorded value that still has what was set. The persistent journal stays,
 since removing it would delete the logs kept since: remove it with
-`rm -r /var/log/journal` and `systemctl restart systemd-journald`. auditd is
-removed only if EasyRMM installed it, no other EasyRMM rules file remains, the
-package's own files are unchanged and removing it removes nothing else.
+`rm -r /var/log/journal` and `systemctl restart systemd-journald`.
+
+auditd is shared with Linux hardening. Whichever feature installs it writes
+`/var/lib/easyrmm/auditd-installed` in the same form (the packages it added, as
+`name/version/time`), and whichever removes the last of the two features' rules
+files removes those packages and the file, if no other rules file is left in
+`/etc/audit/rules.d/` but the package's own and unchanged ones, and removing the
+packages removes nothing else. An auditd that was there before is never removed.
 
 ## Where to see what it did
 
@@ -100,3 +141,76 @@ every ten minutes.
 
 Command lines and script text are stored as sensitive fields and need the
 `log.view_sensitive` permission to be seen.
+
+## Tuning what is collected, and sources of your own
+
+The agent setting `logs.sources` (a document, on the Agent settings pages at the
+platform and an organization) changes the defaults above: a built-in source on or
+off, event codes added (`include`) or dropped (`exclude`), a lowest level that
+adds events of that level or worse, and up to ten sources of your own, each a
+Windows channel, or a systemd unit or syslog identifier on Linux, with its own
+codes, level and extra field names that count as sensitive (a custom source can
+mark more fields sensitive, never fewer; its rendered message is then left out).
+Nothing set keeps the defaults. The server and the agent check the document with
+the same rules; the agent hands it to the collector through the spool.
+
+`linux.file` reads `/var/log/auth.log` or `/var/log/secure` only on a computer
+whose journal keeps nothing (journald stopped, or `Storage=none`): elsewhere the
+journal holds the same messages and reading both would store each twice. The
+agent opens the files and passes them to the collector, which cannot read them.
+
+## Syslog destinations
+
+Settings, then **Syslog destinations**, is one list of places to send logs to
+(a syslog server or SIEM). Each has a name, the transport (TLS, TCP, UDP, RELP,
+RELP with TLS; UDP carries the audit log only), the address, an optional CA and
+client certificate (the key is stored encrypted), and what it carries: the
+**audit log**, **device logs**, or both. For device logs it can be limited to
+some organizations and some sources, takes a facility (local0 by default), and
+says whether command lines and scripts go (yes by default: a SIEM needs them).
+The old audit forwarding setting is the first destination of the list, with its
+position.
+
+* The audit log goes in order, as it did, with the hash chain, from a position
+  kept for each destination; audit retention waits for every destination that
+  carries it.
+* Device logs are read from the log store in the order they were stored, up to
+  an exact horizon (the oldest store transaction still running), so no block can
+  appear behind a position. A destination without a position starts at the
+  horizon and says from when. If the store is reset or restored, or went back,
+  the position is reset to the horizon and the gap is shown and audited
+  (`logs.position_reset`); if the store dropped blocks the destination had not
+  received (it was down past retention), the events missed are counted from the
+  store's hourly facts, shown, and audited (`logs.gap`).
+* Each message is RFC 5424: the host name of the computer, `easyrmm`, the source
+  as message ID, and the event as JSON with its organization, site and device
+  (ids and names), source, code, level, time, fields and, if allowed, sensitive
+  fields. A destination that fails for 15 minutes raises a console alert and the
+  audit events `logs.forwarding_failing` and `logs.forwarding_recovered`.
+* Destinations belong to super administrators. An organization's administrators
+  keep destinations of their own on the organization's **Logs** tab: they carry
+  that organization's device logs only, never the audit log. One on a private,
+  loopback or unspecified address is stored but not dialled until a super
+  administrator approves it (Settings, Syslog destinations, Organizations' own
+  destinations); moving it to another address takes the approval away.
+  Link-local and cloud metadata addresses are never dialled.
+
+## Retention, mode and limits
+
+Settings, then **Log settings**, sets for the platform and for each organization
+(the platform's value is inherited until an organization has its own):
+
+* **Keep logs for** 7, 14, 30 (the default), 60, 90, 180 or 365 days, counted
+  from receipt. A longer time applies to logs received from then on.
+* **Mode**: kept and forwarded, or **forward only**. Forward-only blocks go into a
+  class that searches and the console never read; they are kept until forwarded
+  and at most seven days, and no hourly counts are kept for them.
+* **Most per device a day** (256 MiB compressed by default) and **most per
+  organization a day** (none by default): what is sent past a limit is dropped
+  and counted.
+
+The page also shows what each organization has stored. An organization's
+administrators can see how their logs are kept on the organization's Logs tab,
+and purge one device's collected logs (`DELETE /api/v1/devices/{id}/logs/purge`,
+audited as `logs.purged` with the counts); the device's stream position stays, so
+a block the agent still holds is not stored again.

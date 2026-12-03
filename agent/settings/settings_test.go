@@ -84,7 +84,7 @@ func (f *fixture) held() (int64, map[string]string) {
 
 func TestCapabilities(t *testing.T) {
 	c := newFixture(t).a.Capabilities()
-	if !c.Takes(agentproto.CapSettings) || c.Settings[HeartbeatKey] != 1 || c.Settings[LogsConfigureKey] != 1 || len(c.Settings) != 5 {
+	if !c.Takes(agentproto.CapSettings) || c.Settings[HeartbeatKey] != 1 || c.Settings[LogsConfigureKey] != 1 || len(c.Settings) != 6 {
 		t.Errorf("capabilities: %+v", c)
 	}
 	if c.Check() != nil {

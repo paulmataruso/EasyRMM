@@ -319,7 +319,7 @@ func effectiveFor(ctx context.Context, tx pgx.Tx, log *slog.Logger, d DeviceRef,
 			return nil, err
 		}
 		eff := k.Resolve(rows, l)
-		if schema.Check(eff.Value) != nil {
+		if eff.Value == nil || schema.Check(eff.Value) != nil {
 			continue
 		}
 		out[name] = eff.Value

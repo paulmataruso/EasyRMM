@@ -241,6 +241,7 @@ services:
       EASYRMM_IP_ACCESS: ${EASYRMM_IP_ACCESS:-true}
       EASYRMM_IP_ADDRESSES: ${EASYRMM_IP_ADDRESSES:-}
       EASYRMM_IP_MESH_PORT: ${EASYRMM_IP_MESH_PORT:-4443}
+      EASYRMM_LOGS_INITIAL: ${EASYRMM_LOGS_INITIAL:-}
       # EasyPatch on this server behind the edge was retired (ADR-0046):
       # passed only so that the server refuses an .env that still names it.
       EASYRMM_EASYPATCH_HOSTNAME: ${EASYRMM_EASYPATCH_HOSTNAME:-}
