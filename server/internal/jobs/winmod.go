@@ -243,6 +243,11 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			if a.SubjectIsDeviceName && !strings.EqualFold(strings.TrimSpace(chk.Subject), strings.TrimSpace(t.name)) {
 				return nil, apperr.Invalid("confirm", "The name typed is not the computer's name.")
 			}
+			if a.OneAtATime != "" {
+				if err := s.checkOneAtATime(ctx, tx, t.id, a); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if a.NeedsStepUp() {
 			return ts, s.stepUp.VerifyStepUp(ctx)
@@ -357,8 +362,12 @@ func (s *Service) recordWinmod(ctx context.Context, tx pgx.Tx, device, run uuid.
 	}
 	hadSecret := len(m.Secrets) > 0
 	const generic = "The action did not finish; its output is not kept because the request held a secret."
+	var kept map[string]any
 	audited := func(ok bool, count int, code string) error {
 		d := map[string]any{"module": m.Module, "action": m.Action, "version": m.Version, "ok": ok, "count": count}
+		for k, v := range kept {
+			d[k] = v
+		}
 		if code != "" {
 			d["error"] = code
 		}
@@ -421,6 +430,9 @@ func (s *Service) recordWinmod(ctx context.Context, tx pgx.Tx, device, run uuid.
 		if err := h(ctx, tx, WinmodResultEvent{Action: a, RunID: run, JobID: jobID, DeviceID: device, OrgID: org, SiteID: site, Stdout: stdout, Result: res, Params: params}); err != nil {
 			return true, err
 		}
+	}
+	if res.OK {
+		kept = auditedFields(a, res.Data)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE job_runs SET `+scrubOutput+` WHERE id = $1`, run); err != nil {
 		return true, err
@@ -526,4 +538,57 @@ func (s *Service) ReadWinmodResult(ctx context.Context, c access.Caller, run uui
 		return nil, err
 	}
 	return out, nil
+}
+
+// maxAuditField is the longest value copied from a result into its audit row.
+const maxAuditField = 4000
+
+// auditedFields takes the fields an action asks to keep in the audit row from
+// its result's data: text and numbers only, cut to maxAuditField characters.
+func auditedFields(a winmod.Action, data []byte) map[string]any {
+	if len(a.AuditFromResult) == 0 || len(data) == 0 {
+		return nil
+	}
+	var all map[string]any
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil
+	}
+	out := map[string]any{}
+	for _, name := range a.AuditFromResult {
+		switch v := all[name].(type) {
+		case string:
+			out[name] = truncateRunes(v, maxAuditField)
+		case float64:
+			out[name] = v
+		}
+	}
+	return out
+}
+
+// checkOneAtATime refuses a second action of an action's OneAtATime group while
+// one is queued (and not expired) or running on the computer. The lock is held
+// to the end of the transaction, so two requests at once cannot both pass.
+func (s *Service) checkOneAtATime(ctx context.Context, tx pgx.Tx, device uuid.UUID, a winmod.Action) error {
+	var names []string
+	if s.catalog != nil {
+		for _, x := range s.catalog.Actions() {
+			if x.OneAtATime == a.OneAtATime {
+				names = append(names, x.Name)
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, device.String()+"|"+a.OneAtATime); err != nil {
+		return err
+	}
+	var busy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_runs r JOIN jobs j ON j.id = r.job_id
+		WHERE r.device_id = $1 AND j.kind = $2 AND j.winmod->>'action' = ANY($3)
+		  AND (r.status IN ('sent', 'running') OR (r.status = 'queued' AND r.expires_at > now())))`,
+		device, KindWinmod, names).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return apperr.Conflict("busy", "Another change of this kind is still running on this computer. Wait for it to finish; a large folder can take hours.")
+	}
+	return nil
 }
