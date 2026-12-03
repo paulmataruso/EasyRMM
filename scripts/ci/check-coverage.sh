@@ -102,7 +102,7 @@ floors=(
   "server/internal/posture                 83"
   "server/internal/compliance/alerts       65"
   "server/cmd/packlint                     85"
-  "server/internal/inventory               84"
+  "server/internal/inventory               85"
   "server/internal/monitoring              85"
   # The one notification sender and its address policy (ADR-0053).
   "server/internal/notify                  78"
@@ -111,7 +111,7 @@ floors=(
   # Scheduled tasks (feature 11): the scheduler, windows, pacing and the actions.
   "server/internal/schedule                80"
   "server/internal/httpapi/inventoryapi    90"
-  "server/internal/httpapi/alertsapi       79"
+  "server/internal/httpapi/alertsapi       90"
   # Disk health: what agents read, judged by the server's rules (ADR-0065).
   "server/internal/hardware                90"
   "server/internal/httpapi/hardwareapi     90"
@@ -227,7 +227,7 @@ floors=(
   "internal/escrowcrypto                   90"
   "server/internal/keystored               75"
   "server/internal/keystore                78"
-  "server/internal/httpapi/keystoreapi     72"
+  "server/internal/httpapi/keystoreapi     85"
   "agent/escrow                            85"
   # Agent trust (ADR-0055, slice 5b1): the instruction's verification and
   # widening on the agent, and the server's questions, answers and console view.
