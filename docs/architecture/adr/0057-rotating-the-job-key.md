@@ -6,9 +6,15 @@
   `/api/v1/settings/job-key/*`) are implemented, and the `incident restored`
   host command of slice 4. Slice 3's console page, Settings > Job key (the
   ring, and starting, finishing and forgetting a rotation, replacing a lost
-  key and recovering one), is implemented (2026-12-03). Not built: the
-  devices' states, and the host commands of slice 4 other than `incident
-  restored`. Slice 4's drill (`scripts/drill/job-key.sh`) and its guide
+  key and recovering one), is implemented (2026-12-03), with the devices'
+  states and the re-pin helper (2026-12-03, "Amended 2026-12-03"), which also
+  builds, in the console, the replacement of MeshCentral's keys and of
+  EasyRMM's own authority (until the old one is finished or rolled back; not
+  yet its removal from the agents' trust), and decides that the patching
+  engine's credentials stay host steps. Not built: the removal of the old
+  authority from the agents, the EasyPatch agent's part of the authority
+  replacement, and a console way to replace the patching engine's credentials.
+  Slice 4's drill (`scripts/drill/job-key.sh`) and its guide
   ([job-key-incident.md](../../operations/job-key-incident.md)), for the job
   key alone and done in the console, are implemented (2026-12-03).
 * Revised (2026-11-21) after an independent review: what a leaked backup
@@ -1495,6 +1501,124 @@ proved it wrong. Each is a decision, not the owner's.
   upgrade and rollback test across the move (the updater is merged, but
   `updater/machinetest` needs virtual machines), and Windows (the agent builds
   and lints for Windows and its unit tests are portable; none ran on Windows).
+
+### Amended 2026-12-03 (decided in review): the incident steps are built in the console
+
+The rule that every operator task is done in the console replaces this ADR's
+host commands for the steps below (`incident replace-authority`,
+`incident replace-remote-keys`, the patching engine's host steps). None of
+those host commands was ever built, so nothing is removed. Each step has its
+own audit records, needs step-up (ADR-0055), and is safe to repeat and to roll
+back, as far as the next paragraphs say. The routes are under
+`/api/v1/settings/incident/*`, for super administrators.
+
+**The devices' states** (`GET /api/v1/settings/job-key` has the counts,
+`GET /api/v1/settings/job-key/devices?state=` the devices). Each enrolled
+device has exactly one, read from its last report against the ring. The
+target key is the newest key during a rotation and the floor otherwise.
+*Not reporting*: no report. *Needs re-pinning*: it trusts no key the server
+holds. *Trusts an unknown key*: it also trusts a key the ring never held.
+*On an older key*: it does not trust the target. *Moving*: it trusts the
+target and an older key. *Current*: the target alone. Each state counts how
+many of its devices are offline (not seen for 5 minutes). *Cannot follow*
+(an agent whose update failed) is not a state of its own: such a device shows
+as *On an older key* or *Not reporting*, and its page shows the failed
+update; building it needs the update history joined to the report, which is
+left for a later slice.
+
+**The re-pin helper** (`GET /api/v1/devices/{id}/job-key`, under
+`device.view`). For *Needs re-pinning* and *Trusts an unknown key* the device's
+page shows the reasons, the command that gives the agent the floor key
+(`easyrmm-agent trust-key <generation>:<key>`, with `--force` when the device
+trusts a key the server never held, since `trust-key` drops what is not
+listed), for the device's platform, and **Open terminal** when MeshAgent is
+connected. The key is public; the page changes nothing. This is the one place
+the guide keeps a command to run on a computer, because a device that trusts
+no key the server can sign with refuses every instruction, so the server has
+no channel to it.
+
+**MeshCentral's keys** (`/settings/incident/remote-keys`). The login key and
+the session key are made again by the running server, without a restart:
+1. *Replace* makes both, seals the old pair as `meshcentral.secrets.previous`
+   and stores the new pair, in one transaction under a lock, and is refused
+   while a previous pair exists, so a retry never loses the pair a rollback
+   needs. It then writes MeshCentral's `config.json` (its container restarts
+   itself when the file changes, `docker/meshcentral/start.sh`) and gives the
+   running control client, file downloader and session service the new login
+   key. If the file cannot be written, the new keys stay saved, the answer
+   says so, and *Apply* (safe to repeat) writes it. Other servers sharing the
+   database follow within 30 seconds.
+2. *Finish* deletes the previous pair; it is refused until the control
+   connection to MeshCentral is open, which proves MeshCentral accepts the
+   new keys. *Roll back* puts the previous pair back, the same way.
+Audit: `remote.keys_replace`, `remote.keys_finish`, `remote.keys_rollback`
+(never the keys). MeshCentral's identity (its certificate and agent
+credentials in `/srv/easyrmm/meshcentral`) is replaced only when that
+directory leaked, which is a rebuild of the host and MeshAgent installed
+again everywhere (backup-restore.md), not a console step.
+
+**The certificate authority** (`/settings/incident/authority`), `internal` mode
+only, in the two phases above, built on ADR-0055's trust instruction, which
+already lets a signed instruction make an agent add an authority's
+certificate to its trust once the agent has verified, on the computer, a
+chain that the authority issued (`AddCerts` with a target chain). So the
+bundle of both authorities reaches every EasyRMM agent through the job
+channel, with no terminal, Group Policy or Intune.
+1. *Begin* makes the new authority and a new server key and keeps them as
+   `tls.internal_ca.pending`, serving nothing new. It asks every enrolled agent seen in
+   the last 30 days (and inside the dev scope) to verify a certificate of the
+   new authority for each address the server answers on and to add the new
+   authority. *Ask again* repeats it, for agents enrolled or back online since.
+   Each agent reports the authorities in its `ca.pem` in its heartbeat; the
+   console counts the agents that trust the old one only, both, and the new
+   one only. An agent that reports nothing counts as on the old one alone.
+2. *Switch* is refused while any agent seen in the last 30 days trusts the
+   old authority alone (or reports nothing), naming how many, unless the
+   operator chooses *Switch anyway*, which is recorded with the count. It moves
+   the pending authority to `tls.internal_ca`, keeps the old one as
+   `tls.internal_ca.retired` and drops the stored server certificate. A
+   server loads the authority at start, and the edge, the install commands'
+   pins and MeshCentral's certificate follow from it, so the switch **makes the
+   server stop as `docker stop` does, two seconds after answering**; the
+   deployment's restart policy (`unless-stopped`) starts it again with the new
+   authority. A deployment without such a policy is restarted by hand, which
+   the page says while the restart is pending.
+3. *Finish* deletes the retired authority's key, and is refused until the
+   server serves the new authority. *Roll back* before the switch drops the
+   pending authority; after it, serves the retired authority again (and
+   restarts the server). After *Finish* nothing can be rolled back.
+Audit: `tls.authority_begin`, `tls.authority_switch` (both fingerprints and the
+stranded count), `tls.authority_rollback`, `tls.authority_finish`.
+Not built, and why: **removing the old authority from the agents'
+trust** (phase 2's last step). The trust instruction only adds certificates;
+an instruction that also removes one needs an agent change (a removal that the
+agent applies only when the target chain verifies without it) and a new
+column, so agents keep trusting the old authority until they are installed
+again. What protects them meanwhile is the job key, as with ACME and manual
+certificates (above). **EasyPatch agents** installed with the internal
+authority are not counted (their check-in has no field for it) and are not
+given the new bundle; after the switch each is repaired from its device page
+(the one Repair button installs the current authority).
+
+**The patching engine's credentials.** Decided: the two host steps of "The
+patching engine's part" stay host steps, and the guide says why. The statements
+key (`EASYRMM_PATCHING_KEY`) lives in `.env` and is read by two containers at
+start, and the engine's key ring is a directory of the engine's own container;
+the server container has neither `.env` nor the engine's volume, and a
+console-driven change would need the host updater (ADR-0052) taught a new
+request kind (rewrite `.env`, recreate both containers, restore on failure) or
+the engine taught a second accepted key and a signed way to receive a new one.
+Either is its own slice with its own tests on the host and in the engine, and
+is not built. The engine's notification credentials are replaced in the
+patching settings, in the console, once the key ring is new. Nothing in the
+console can tell the operator that the statements key is the one that leaked,
+so the guide asks them.
+
+**API and audit table.** `GET /api/v1/settings/job-key/devices`,
+`GET /api/v1/devices/{id}/job-key`, and the routes above replace the host
+commands of "API and host commands" for these steps; the audit table gains
+`remote.keys_finish`, `remote.keys_rollback`, `tls.authority_rollback` and
+`tls.authority_finish`.
 
 ## Consequences
 * The job key can be rotated with no downtime, and with nothing to do for
