@@ -117,7 +117,7 @@ func (x *x11Clipboard) serve(e xproto.SelectionRequestEvent) {
 	xproto.SendEvent(x.c, false, e.Requestor, 0, string(n.Bytes()))
 }
 
-func u32of(n int) uint32 { return uint32(max(0, min(n, 1<<31))) } //nolint:gosec // clamped
+func u32of(n int) uint32 { return uint32(max(int64(0), min(int64(n), 1<<31))) } //nolint:gosec // clamped
 
 // Text reads the clipboard as text.
 func (x *x11Clipboard) Text() (string, error) {
