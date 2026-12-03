@@ -91,7 +91,7 @@ func (a *API) admxExtra(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q := r.URL.Query()
-	if _, err := uuid.Parse(q.Get("gpoId")); err != nil {
+	if _, err := uuid.Parse(q.Get("gpoId")); err != nil && q.Get("gpoId") != grouppolicy.LocalGPO {
 		return apperr.Invalid("gpoId", "This is not a GPO identifier.")
 	}
 	v, err := a.svc.AdmxExtra(r.Context(), httpapi.Caller(r), id, q.Get("gpoId"), q.Get("scope"))

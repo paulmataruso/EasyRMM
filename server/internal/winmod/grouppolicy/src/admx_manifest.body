@@ -1,5 +1,7 @@
 try {
-    $c = Get-Context
+    # On a domain controller the domain's central store is looked at first; a computer outside a domain has only its own folder.
+    $c = $null
+    try { $c = Get-Context } catch { $c = $null }
     $t = Get-TemplateBase $c
     $lang = [string]$p.lang
     $langDir = Join-Path ([string]$t.Base) $lang

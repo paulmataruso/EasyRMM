@@ -31,6 +31,10 @@
 - Group Policy settings view: every area outside the editable ones says whether it is read-only for good (Software Installation, wired and
   wireless network, IP security, Public Key, Network List Manager, Remote Installation, Internet Explorer Maintenance) or has a supported way
   that is not built (QoS, Name Resolution Policy, AppLocker, Folder Redirection). The report's extension carries a new `note`.
+- Local policy editor: a "Local policy" tab on a Windows computer's page that is not a domain controller shows the computer's own Security
+  Settings (read with `secedit /export`) and changes them with `secedit /configure` from an INF of only the settings to set, on a computer not
+  joined to a domain; below it, the computer's own administrative templates with the state of its local policy files (read only). New actions
+  `local_status`, `local_pol_read`, `local_secedit_read`, `local_secedit_apply`; the template pages work on any Windows computer.
 - Group Policy: "Compare with now" on a backup lists what differs in registry policy (named by template); a GPO's Details says how many
   computers and users it reaches; a Modeling tab lists which GPOs would apply to a computer and user placed in containers.
 - New actions `group_policy.reg_list`, `reg_set`, `reg_remove`, `pref_set`, `pref_remove`, `admx_manifest`, `admx_fetch`, `pol_read`,
@@ -49,7 +53,8 @@
   Narrowing recorded in ADR amendment 23: no new item kind and no new file (the class identifiers are not invented).
 - ADR-0083 slice 6 (the long tail): classification only (`LongTail`); the test-domain check was not run and nothing left read-only (ADR
   amendments 27 to 29).
-- ADR-0083 slice 7: see below.
+- ADR-0083 slice 7 (local policy editor): Security Settings through secedit and a read-only view of the computer's templates and policy files;
+  local registry-based policy is not changed (COM layout unverified, amendment 30); the export is not kept as a backup (amendment 32).
 
 ## Changed for everyone
 - `src/lib.txt` of the module grew, so every Group Policy script has a new SHA-256 in `pins.go` (the library is part of every script).
@@ -101,5 +106,15 @@
 - Proven: the classification table on names, and that the console shows the note. Not proven: any area's behaviour on import or by a command;
   the real reports of the owner's domain list only Registry and Security.
 
+## Slice 7: proven and not proven
+- Proven on a real controller (read-only): `local_status` and `local_pol_read` ran unchanged under Windows PowerShell 5.1; the recorded
+  `Registry.pol` of that computer (354 bytes, Edge policy keys) parses with the slice 2 reader. Proven by tests: the delta INF and its
+  check (sections, keys, values, hostile input), the job's check, the plan against an export, the gate (Technician, hash, domain-joined,
+  Read-Only, another organization), the audit row, the web flow (change through a plan, read-only on a joined computer).
+- Not proven: `local_secedit_read` and `local_secedit_apply` on a computer (they write a temporary export); that a delta INF sets only
+  what it names.
+
 ## Not done
-- Slice 7 (below, updated as it is built).
+- Changing local registry-based policy (needs the `IGroupPolicyObject` interface verified, or another documented route).
+- The first run on a test domain for every change script (slices 2 to 5), and the long-tail check of slice 6.
+- Not run on a real domain: `pol_read`, `policy_apply`, `gpo_affected`, `modeling`, `backup_read`, `backup_edit`, the firewall scripts.

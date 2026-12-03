@@ -396,6 +396,55 @@ describe("the Group Policy view", () => {
   });
 });
 
+describe("the local policy editor", () => {
+  const LOCAL_SEC = {
+    domainJoined: false, wellKnown: [{ sid: "S-1-5-32-544", name: "Administrators" }],
+    settings: [
+      { id: "MinimumPasswordLength", group: "Account policy", label: "Minimum password length", kind: "int", unit: "characters", min: 0, max: 128, value: 0, present: true },
+      { id: "SeBackupPrivilege", group: "User rights", label: "Back up files and directories", kind: "principals", value: ["*S-1-5-32-544"], present: true },
+    ],
+  };
+  const localRoutes = (status: object, extra: Record<string, unknown> = {}) =>
+    ({
+      ...routes(admin, { "group_policy.local_status": status, "group_policy.local_secedit_read": { domainJoined: false } }, {
+        "GET /devices/:id/roles": ok({ known: true, reportedAt: "2026-11-26T10:00:00Z", roles: [] }),
+        "GET /devices/:id/gpo/local/security": ok(LOCAL_SEC),
+        ...extra,
+      }),
+    }) as Parameters<typeof installFakeApi>[0];
+  const STATUS = { computer: "PC1", domainJoined: false, domain: "WORKGROUP", domainRole: 0, productType: 1, machinePolicyFile: true, userPolicyFile: false, secedit: true };
+
+  it("shows a computer's own security settings and changes one through a plan and secedit", async () => {
+    const api = installFakeApi(localRoutes(STATUS, {
+      "POST /devices/:id/gpo/local/security/plan": ok({ inf: "H4sIAAAA", infSha256: "b".repeat(64), diff: [{ file: "System Access", op: "-", text: "MinimumPasswordLength = 0" }, { file: "System Access", op: "+", text: "MinimumPasswordLength = 12" }] }),
+    }));
+    renderApp("/devices/d1?tab=localpolicy");
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(screen.getByText("PC1")).toBeInTheDocument();
+    expect(within(row).getByText("0 characters")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Minimum password length" });
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "12");
+    await userEvent.click(within(editor).getByRole("button", { name: "Review and apply…" }));
+    expect(api.callsTo("POST /devices/:id/gpo/local/security/plan")[0]!.body).toEqual({ settings: [{ id: "MinimumPasswordLength", value: 12 }] });
+    const dialog = await screen.findByRole("dialog", { name: "Minimum password length" });
+    expect(within(dialog).getByText("+ MinimumPasswordLength = 12")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Raise the minimum length");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(winmod(api, "group_policy.local_secedit_apply")).toBeTruthy());
+    expect(winmod(api, "group_policy.local_secedit_apply")!.body).toEqual({ params: { inf: "H4sIAAAA", infSha256: "b".repeat(64), reason: "Raise the minimum length" } });
+  });
+
+  it("is a read-only view on a computer joined to a domain, and says why", async () => {
+    installFakeApi(localRoutes({ ...STATUS, domainJoined: true, domain: "corp.test" }, {}));
+    renderApp("/devices/d1?tab=localpolicy");
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByText(/whose Group Policy overrides its local policy/)).toBeInTheDocument();
+  });
+});
+
 describe("the administrative template helpers", () => {
   it("starts a form from what the GPO has, else the template's default, else an empty value", () => {
     expect(initialValues(NTP)).toEqual({ W32TIME_NtpServer: "", W32TIME_Type: 0, W32TIME_Poll: 3600 });

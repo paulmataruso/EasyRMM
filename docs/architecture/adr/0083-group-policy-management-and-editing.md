@@ -3,7 +3,7 @@
 * Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
-  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slice 6 built as far as no domain allows (2026-12-03): every other area is classified, read-only or not built, with the console saying which. Slice 7 is not built.
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slice 6 built as far as no domain allows (2026-12-03): every other area is classified, read-only or not built, with the console saying which. Slice 7 built in part (2026-12-03): the local policy editor for Security Settings, and a read-only view of a computer's own templates and registry policy files; changing local registry-based policy is not built (amendment 30).
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -810,3 +810,36 @@ Each is *Amended 2026-12-03 (decided in review)*.
     verify a cmdlet's parameters or an import's behaviour against a domain, and an area moves out of read-only only after the check.
 29. **What a real domain shows.** The owner's controller (read-only) has eight GPOs whose reports list only the `Registry` and `Security`
     extensions, both of which the console edits. The classification is therefore unexercised by a real report; its test runs on names.
+
+## Slice 7 amendments (the local policy editor, 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+30. **Local Security Settings are built; local registry-based policy is read, not changed.** Section 6 names `IGroupPolicyObject` and its
+    COM members (`OpenLocalMachineGPO`, `GetRegistryKey`, `Save`) for registry-based local policy. That interface's member order and
+    the extension identifiers `Save` takes are not on a page the writer could verify, and a wrong vtable layout in a COM call is not a
+    failure that a test finds. So the console shows a computer's own administrative templates (from its own `%SystemRoot%\PolicyDefinitions`,
+    through the same copy and engine as slice 2) with the state of its local `Registry.pol` files (`local_pol_read`, a read of the two
+    files), and says why it does not change them. Security Settings use Microsoft's `secedit`, as section 6 says: `secedit /export /areas
+    SECURITYPOLICY` to read, and `secedit /configure /db <new> /cfg <inf> /areas SECURITYPOLICY` to change.
+31. **A change is an INF of only the settings to set.** The server builds it with the typed engine of slice 3 (`secedit.Apply` on a new
+    file: the catalogue's account, lockout and Kerberos policy, user rights and security options), plans it against the computer's
+    last export (the diff shows only keys that differ), and sends it as one parameter (gzip in base64, at most 12,000 characters) with
+    its SHA-256. The job's check decodes it again and refuses any section, key or value the catalogue does not allow, so a request made
+    by hand is held to the same rules. The script refuses a computer joined to a domain, exports before and after, and reports
+    `verified` (every line set reads back). A setting cannot be "left Not configured": the local database has no such state, so only a
+    value can be set.
+32. **The backup of a local change is its record, not an export.** Section 6 asks that each configure be preceded by an export kept as the
+    backup. The export is made and read, but a full export is not kept: it would sit in `gpo_backups`, whose rows are zips of a GPO that a
+    restore expects. The audit row keeps the settings that were set (and `verified`); setting them back is another change. This narrows
+    section 6 and is recorded here.
+33. **Off-domain only by default, no approval.** The tab "Local policy" is on every Windows computer's page that is not a domain
+    controller (and the viewer holds `gpo.view`); a change is offered only when the computer is not joined to a domain, and the script
+    refuses otherwise. It needs `gpo.manage`, a reason and a step-up, and has no second-person step (a single computer is the blast radius).
+    The template and local-policy reads need no role (`anyWindowsFor`), only a Windows computer the module is on for.
+34. **Proven where.** `local_status` and `local_pol_read` ran, unchanged, in Windows PowerShell 5.1 on the owner's domain controller
+    (read-only); their outputs are the tests' samples, and the second is a real `Registry.pol` that the reader of slice 2 parses (it holds
+    the Edge policy keys). `local_secedit_read` and `local_secedit_apply` write (a temporary export on the computer) and were not run.
+    The server flow (read, model, plan, the check at job creation, the audit row, a domain-joined computer, Read-Only, another
+    organization, a computer with no role) runs against PostgreSQL. Open facts for the first run: that `secedit /configure` with a
+    delta INF sets only what the INF names, and that the exported INF's layout reads back with the keys the catalogue names.

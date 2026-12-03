@@ -205,7 +205,7 @@ type AdmxStatus struct {
 func (s *Service) AdmxStatus(ctx context.Context, c access.Caller, device uuid.UUID) (*AdmxStatus, error) {
 	var out *AdmxStatus
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		org, _, err := s.deviceFor(ctx, tx, c, device, rbac.PermGPOView)
+		org, _, err := s.anyWindowsFor(ctx, tx, c, device, rbac.PermGPOView)
 		if err != nil {
 			return err
 		}
@@ -309,7 +309,7 @@ func (s *Service) Catalogue(ctx context.Context, c access.Caller, device uuid.UU
 		st  *AdmxStatus
 	)
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		org, _, err := s.deviceFor(ctx, tx, c, device, rbac.PermGPOView)
+		org, _, err := s.anyWindowsFor(ctx, tx, c, device, rbac.PermGPOView)
 		if err != nil {
 			return err
 		}
@@ -378,10 +378,21 @@ func parsePolFile(f PolFile) ([]admx.PolEntry, error) {
 	return admx.ParsePol(b)
 }
 
+// LocalGPO is the name the template pages use for "the computer's own policy" where they take a GPO's identifier.
+const LocalGPO = "local"
+
 // PolOf reads the entries of the GPO's last pol_read result (the console reads the GPO before it edits it).
 func (s *Service) PolOf(ctx context.Context, c access.Caller, device uuid.UUID, gpo string) (*PolSet, error) {
 	var set *PolSet
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		if gpo == LocalGPO {
+			if _, _, err := s.anyWindowsFor(ctx, tx, c, device, rbac.PermGPOView); err != nil {
+				return err
+			}
+			var err error
+			set, err = polInLocal(ctx, tx, device)
+			return err
+		}
 		if _, _, err := s.deviceFor(ctx, tx, c, device, rbac.PermGPOView); err != nil {
 			return err
 		}

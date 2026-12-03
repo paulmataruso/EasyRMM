@@ -29,7 +29,7 @@ function depthOf(nodes: TreeNode[]): Map<string, number> {
  * this GPO. Third-party templates in the central store appear after the next load, with no release of ours. Settings no template
  * describes are listed apart, and edited by their registry key.
  */
-export function TemplatesPanel({ device, gpo, writable, canEdit }: { device: Device; gpo: Gpo; writable: boolean; canEdit: boolean }) {
+export function TemplatesPanel({ device, gpo, writable, canEdit, local = false }: { device: Device; gpo: Gpo; writable: boolean; canEdit: boolean; local?: boolean }) {
   const client = useQueryClient();
   const status = useApi<AdmxStatus>(`/devices/${device.id}/gpo/admx/status`);
   const [lang] = useState("en-US");
@@ -60,7 +60,7 @@ export function TemplatesPanel({ device, gpo, writable, canEdit }: { device: Dev
   const pct = progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
   return (
     <Card
-      title="Administrative templates"
+      title={local ? "Administrative templates of this computer" : "Administrative templates"}
       actions={
         <Button size="sm" onClick={() => void load()} disabled={loading}>
           {st?.ready ? "Load again" : "Load the templates"}
@@ -85,15 +85,16 @@ export function TemplatesPanel({ device, gpo, writable, canEdit }: { device: Dev
             pieces; it takes a few minutes the first time and only what changed after that. The controller&apos;s files are only read.
           </EmptyState>
         ) : st.ready ? (
-          <Browser device={device} gpo={gpo} st={st} writable={writable} canEdit={canEdit} />
+          <Browser device={device} gpo={gpo} st={st} writable={writable} canEdit={canEdit} local={local} />
         ) : null}
       </div>
     </Card>
   );
 }
 
-function Browser({ device, gpo, st, writable, canEdit }: { device: Device; gpo: Gpo; st: AdmxStatus; writable: boolean; canEdit: boolean }) {
-  const pol = useWinmodRead<PolRead>(device.id, `${MODULE}.pol_read`, { id: gpo.id });
+function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device; gpo: Gpo; st: AdmxStatus; writable: boolean; canEdit: boolean; local: boolean }) {
+  // A computer's own policy is read from its local policy files; a GPO's from a backup of it.
+  const pol = useWinmodRead<PolRead>(device.id, local ? `${MODULE}.local_pol_read` : `${MODULE}.pol_read`, local ? {} : { id: gpo.id });
   const at = pol.data?.finishedAt ?? "";
   const tree = useApi<TreeNode[]>(`/devices/${device.id}/gpo/admx/tree`, { h: st.hash });
   const [q, setQ] = useState("");
@@ -133,20 +134,21 @@ function Browser({ device, gpo, st, writable, canEdit }: { device: Device; gpo: 
       </div>
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[18rem_1fr]">
         <nav aria-label="Template categories" className="max-h-96 overflow-auto rounded border border-line p-1 text-sm">
-          <button type="button" className={`block w-full rounded px-2 py-1 text-left hover:bg-surface-2 ${category === "" ? "font-semibold" : ""}`} onClick={() => { setCategory(""); setOffset(0); }}>
+          <Button variant="ghost" size="sm" className={`w-full justify-start ${category === "" ? "font-semibold" : ""}`} onClick={() => { setCategory(""); setOffset(0); }}>
             All settings
-          </button>
+          </Button>
           {nodes.filter((n) => n.total > 0).map((n) => (
-            <button
+            <Button
               key={n.id}
-              type="button"
+              variant="ghost"
+              size="sm"
               style={{ paddingLeft: `${0.5 + (depth.get(n.id) ?? 0) * 0.75}rem` }}
-              className={`block w-full truncate rounded py-1 pr-2 text-left hover:bg-surface-2 ${category === n.id ? "bg-accent-soft font-semibold" : ""}`}
+              className={`w-full justify-start truncate ${category === n.id ? "bg-accent-soft font-semibold" : ""}`}
               title={n.display}
               onClick={() => { setCategory(n.id); setOffset(0); }}
             >
-              {n.display} <span className="text-xs text-muted">{n.total}</span>
-            </button>
+              {n.display} <span className="text-xs font-normal text-muted">{n.total}</span>
+            </Button>
           ))}
         </nav>
         <div className="min-w-0">
@@ -162,7 +164,7 @@ function Browser({ device, gpo, st, writable, canEdit }: { device: Device; gpo: 
                 <tbody>
                   {page.items.map((p) => (
                     <tr key={p.id}>
-                      <td><button type="button" className="text-left font-medium text-accent hover:underline" onClick={() => setOpen(p.id)}>{p.display}</button></td>
+                      <td><Button variant="ghost" size="sm" className="h-auto whitespace-normal py-1 text-left font-medium text-accent" onClick={() => setOpen(p.id)}>{p.display}</Button></td>
                       <td>{p.state ? <Badge tone={p.state === "notConfigured" ? "neutral" : p.state === "enabled" ? "ok" : "warn"}>{STATE_LABEL[p.state]}</Badge> : "—"}</td>
                       <td className="hidden break-words text-xs text-muted md:table-cell">{p.category}</td>
                     </tr>
@@ -183,12 +185,12 @@ function Browser({ device, gpo, st, writable, canEdit }: { device: Device; gpo: 
         </div>
       </div>
       <div>
-        <Button size="sm" variant="ghost" onClick={() => setExtraOpen(!extraOpen)} disabled={!havePol}>
+        <Button size="sm" variant="ghost" onClick={() => setExtraOpen(!extraOpen)} disabled={!havePol || local} hidden={local}>
           {extraOpen ? "Hide" : "Show"} extra registry settings (no template describes them)
         </Button>
         {extraOpen && havePol && <ExtraSettings device={device} gpo={gpo} scope={scope} at={at} can={canEdit && writable} />}
       </div>
-      {!canEdit && <p className="text-xs text-muted">Changes need the Group Policy edit permission.</p>}
+      {local ? <p className="text-xs text-muted">The computer's own registry-based policy is shown, not changed: the one documented way to change it is a COM interface whose layout is not verified here.</p> : !canEdit && <p className="text-xs text-muted">Changes need the Group Policy edit permission.</p>}
       {open && <PolicyEditor device={device} gpo={gpo} policyId={open} defaultScope={scope} canEdit={canEdit && writable} onClose={() => setOpen(null)} />}
     </div>
   );

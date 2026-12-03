@@ -1,0 +1,30 @@
+# The local policy editor (ADR-0083 section 6): a computer's own policy, read from its own files and changed with Microsoft's secedit.
+function Get-LocalPolicyFile([string]$Side) {
+    return (Join-Path (Join-Path (Join-Path (Join-Path ([System.Environment]::GetFolderPath('Windows')) 'System32') 'GroupPolicy') $Side) 'Registry.pol')
+}
+function Read-LocalPol([string]$Side) {
+    $file = Get-LocalPolicyFile $Side
+    $row = [ordered]@{ present = $false; size = 0; sha256 = ''; tooLarge = $false; gz = '' }
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        $bytes = [System.IO.File]::ReadAllBytes($file)
+        $text = ConvertTo-GzipBase64 $bytes
+        $row.present = $true
+        $row.size = [int]$bytes.Length
+        $row.sha256 = (Get-HexHash $bytes)
+        if ($text.Length -gt 24000) { $row.tooLarge = $true } else { $row.gz = $text }
+    }
+    return $row
+}
+function Test-DomainJoined {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    return ($cs.PartOfDomain -eq $true)
+}
+# secedit /export of the security policy to a fresh file; the bytes of the file are returned. The exit code is checked.
+function Export-LocalSecurity([string]$Dir, [string]$Name) {
+    $cfg = Join-Path $Dir $Name
+    secedit.exe /export /cfg $cfg /areas SECURITYPOLICY /quiet | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cfg -PathType Leaf)) {
+        Stop-With 'secedit_failed' 'secedit could not export the local security policy.'
+    }
+    return [System.IO.File]::ReadAllBytes($cfg)
+}

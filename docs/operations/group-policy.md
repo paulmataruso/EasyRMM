@@ -96,7 +96,22 @@ Installation, wired and wireless network policies, IP security policies, Public 
 is safe to change in the other areas. Others have a supported way that EasyRMM does not build yet (Policy-based QoS, the Name Resolution
 Policy Table, AppLocker, Folder Redirection). Each says which under its name. Use the Group Policy Management Console for them.
 
-Not here yet: the local policy editor. Use the Group Policy Management Console for those.
+## Local policy (a computer outside a domain)
+
+Every Windows computer's page that is not a domain controller has a **Local policy** tab (for someone with the Group Policy view
+permission). It shows the computer's own Security Settings and, below them, its own administrative templates with the state of its local
+policy files.
+
+- **Security settings**: the same typed settings as for a GPO (password and lockout policy, user rights, security options). **Change** one,
+  **Review and apply** to see the lines that change, give a reason and your second factor. The change is made with Microsoft's
+  `secedit` and read back. It changes the computer's local security database; it shows in the local security policy tool but is not a
+  Group Policy object. Only a computer that is **not joined to a domain** can be changed (a domain's GPO would override it); on a joined
+  computer the tab is a read-only view and says so. The local policies for Administrators, for non-Administrators and for one user are
+  not offered.
+- **Administrative templates of this computer**: the computer's own template files are copied (press **Load the templates**), and each
+  setting shows whether the computer's local policy files set it. They are not changed here.
+
+There is no second-person approval for a local change. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.
 
@@ -104,5 +119,5 @@ read-only.
 
 Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
 scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
-The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall scripts, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
+The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall scripts, `local_secedit_read`, `local_secedit_apply`, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
 on a test domain, in a test OU, is still to do.

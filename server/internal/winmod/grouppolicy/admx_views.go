@@ -13,7 +13,7 @@ import (
 
 // polFor reads a GPO's registry policy for a page that shows state; no GPO, or none read yet, is no state (nil), never an error.
 func (s *Service) polFor(ctx context.Context, c access.Caller, device uuid.UUID, gpo string) *PolSet {
-	if _, err := uuid.Parse(gpo); err != nil {
+	if _, err := uuid.Parse(gpo); err != nil && gpo != LocalGPO {
 		return nil
 	}
 	set, err := s.PolOf(ctx, c, device, strings.ToLower(gpo))

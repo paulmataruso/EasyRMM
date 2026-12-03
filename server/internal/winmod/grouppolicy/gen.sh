@@ -22,6 +22,8 @@ for body in src/*.body; do
   name=$(basename "$body" .body)
   { cat src/head.txt
     prefix < src/lib.txt
+    # The local policy editor's helpers (they name the computer's own policy files) are part of its scripts only.
+    case "$name" in local_*) prefix < src/lib_local.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"
 done
 {

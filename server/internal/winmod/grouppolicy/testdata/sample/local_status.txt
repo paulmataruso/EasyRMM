@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"computer":"AD-CERTSERVER","domainJoined":true,"domain":"dhitechnical.com","domainRole":4,"productType":2,"machinePolicyFile":true,"userPolicyFile":false,"secedit":true},"error":null}

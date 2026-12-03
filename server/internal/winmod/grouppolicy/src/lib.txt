@@ -382,7 +382,8 @@ function Get-RegPath([string]$Key, [string]$Name) {
 }
 # The administrative templates (ADR-0083 section 3): the domain's central store when there is one, else this controller's own
 # PolicyDefinitions folder. Files are only ever read.
-function Get-TemplateBase([hashtable]$c) {
+function Get-TemplateBase($c) {
+    if ($null -eq $c) { return @{ Base = (Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'); Source = 'controller' } }
     $dom = [string]$c.Domain
     $local = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
     $central = Join-Path (Join-Path (Join-Path (Join-Path (Join-Text '\\' $dom) 'SYSVOL') $dom) 'Policies') 'PolicyDefinitions'

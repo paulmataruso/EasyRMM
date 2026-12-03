@@ -1,0 +1,14 @@
+try {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $machine = Get-LocalPolicyFile 'Machine'
+    $user = Get-LocalPolicyFile 'User'
+    $tool = Join-Path (Join-Path ([System.Environment]::GetFolderPath('Windows')) 'System32') 'secedit.exe'
+    Write-Result $true ([ordered]@{
+        computer = [string]$cs.Name; domainJoined = ($cs.PartOfDomain -eq $true); domain = [string]$cs.Domain; domainRole = [int]$cs.DomainRole
+        productType = [int]$os.ProductType; machinePolicyFile = (Test-Path -LiteralPath $machine -PathType Leaf); userPolicyFile = (Test-Path -LiteralPath $user -PathType Leaf)
+        secedit = (Test-Path -LiteralPath $tool -PathType Leaf)
+    }) $null $null
+} catch {
+    Stop-ForError $_
+}
