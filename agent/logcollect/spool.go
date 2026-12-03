@@ -43,6 +43,10 @@ type Spool struct {
 	MaxBytes int64
 	// Now is replaced by tests.
 	Now func() time.Time
+	// Priority says whether a source's blocks are priority blocks: when the
+	// spool is over its size they are dropped last. Nil means the built-in
+	// priority sources (DefaultPriority).
+	Priority func(source string) bool
 
 	mu sync.Mutex
 }
@@ -89,13 +93,41 @@ func (s *Spool) Put(b *logblock.Sealed) (seq int64, dropped int, err error) {
 	if err := writeAtomic(filepath.Join(s.Dir, lastSeqFile), []byte(strconv.FormatInt(seq, 10))); err != nil {
 		return 0, 0, err
 	}
-	if err := writeAtomic(filepath.Join(s.Dir, name(seq)), data); err != nil {
+	if err := writeAtomic(filepath.Join(s.Dir, name(seq, s.priority(b.Source))), data); err != nil {
 		return 0, 0, err
 	}
 	return seq, s.trim(), nil
 }
 
-func name(seq int64) string { return fmt.Sprintf("%020d%s", seq, blockExt) }
+// priorityMark ends a priority block's file name, before the extension: the
+// spool tells what to drop first without opening a block.
+const priorityMark = "p"
+
+func name(seq int64, priority bool) string {
+	if priority {
+		return fmt.Sprintf("%020d%s%s", seq, priorityMark, blockExt)
+	}
+	return fmt.Sprintf("%020d%s", seq, blockExt)
+}
+
+func (s *Spool) priority(source string) bool {
+	if s.Priority != nil {
+		return s.Priority(source)
+	}
+	return DefaultPriority(source)
+}
+
+// DefaultPriority is whether a built-in source is a priority source
+// (ADR-0060, What is collected): the ones detections and the audit trail rest
+// on. An organization's tuning (agentproto.LogSourceTuning.Priority) decides
+// for itself.
+func DefaultPriority(source string) bool {
+	switch source {
+	case "windows.security", "windows.defender", "windows.sysmon", "linux.auth", "linux.audit", "linux.av":
+		return true
+	}
+	return false
+}
 
 func (s *Spool) readLast() int64 {
 	b, err := os.ReadFile(filepath.Join(s.Dir, lastSeqFile))
@@ -107,9 +139,10 @@ func (s *Spool) readLast() int64 {
 }
 
 type entry struct {
-	seq  int64
-	path string
-	size int64
+	seq      int64
+	path     string
+	size     int64
+	priority bool
 }
 
 func (s *Spool) entries() ([]entry, error) {
@@ -123,7 +156,9 @@ func (s *Spool) entries() ([]entry, error) {
 		if de.IsDir() || !strings.HasSuffix(n, blockExt) {
 			continue
 		}
-		seq, err := strconv.ParseInt(strings.TrimSuffix(n, blockExt), 10, 64)
+		num := strings.TrimSuffix(n, blockExt)
+		prio := strings.HasSuffix(num, priorityMark)
+		seq, err := strconv.ParseInt(strings.TrimSuffix(num, priorityMark), 10, 64)
 		if err != nil {
 			continue
 		}
@@ -131,14 +166,15 @@ func (s *Spool) entries() ([]entry, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, entry{seq, filepath.Join(s.Dir, n), info.Size()})
+		out = append(out, entry{seq, filepath.Join(s.Dir, n), info.Size(), prio})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].seq < out[j].seq })
 	return out, nil
 }
 
-// trim drops the oldest blocks while the spool is over its size, keeping the
-// newest one, and returns how many it dropped.
+// trim drops blocks while the spool is over its size, keeping the newest one,
+// and returns how many it dropped: the oldest of the other blocks first, and
+// priority blocks, oldest first, only when nothing else is left.
 func (s *Spool) trim() int {
 	es, err := s.entries()
 	if err != nil {
@@ -149,12 +185,17 @@ func (s *Spool) trim() int {
 		total += e.size
 	}
 	dropped := 0
-	for len(es) > 1 && total > s.max() {
-		if os.Remove(es[0].path) == nil {
-			total -= es[0].size
-			dropped++
+	for _, wantPriority := range []bool{false, true} {
+		// The newest block stays whatever it is.
+		for i := 0; i < len(es)-1 && total > s.max(); i++ {
+			if es[i].priority != wantPriority {
+				continue
+			}
+			if os.Remove(es[i].path) == nil {
+				total -= es[i].size
+				dropped++
+			}
 		}
-		es = es[1:]
 	}
 	return dropped
 }

@@ -74,6 +74,17 @@ func WritePolicy(spoolDir string, raw json.RawMessage) (bool, error) {
 	return true, os.Rename(tmp, path)
 }
 
+// Priority says whether a source is a priority source under the policy: the
+// organization's tuning decides where it says, else the built-in default. A
+// priority source's blocks are sealed first and dropped last when the spool is
+// full.
+func (p *Policy) Priority(source string) bool {
+	if t, ok := p.tuning(source); ok && t.Priority != nil {
+		return *t.Priority
+	}
+	return DefaultPriority(source)
+}
+
 func (p *Policy) tuning(source string) (agentproto.LogSourceTuning, bool) {
 	if p == nil {
 		return agentproto.LogSourceTuning{}, false

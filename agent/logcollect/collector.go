@@ -3,6 +3,7 @@ package logcollect
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
@@ -73,6 +74,7 @@ func (c *Collector) Pass(ctx context.Context) int {
 	} else {
 		c.policy = p
 	}
+	c.Spool.Priority = c.policy.Priority
 	cursors := c.Spool.LoadCursors()
 	written := 0
 	for _, r := range append(append([]Reader{}, c.Readers...), c.policy.Readers()...) {
@@ -120,6 +122,8 @@ func (c *Collector) seal(evs []logblock.Event) (int, error) {
 		}
 		by[e.Source] = append(by[e.Source], e)
 	}
+	// Priority sources are sealed first, so that they also go first.
+	sort.SliceStable(order, func(i, j int) bool { return c.policy.Priority(order[i]) && !c.policy.Priority(order[j]) })
 	n := 0
 	for _, src := range order {
 		b, err := logblock.Seal(src, logblock.ClassFor(src), by[src])

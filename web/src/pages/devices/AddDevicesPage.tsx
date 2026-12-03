@@ -241,8 +241,9 @@ export function AddDevices({ scope }: { scope?: InstallScope }) {
                   className="self-start"
                 />
               )}
+              {approver && <LoggingTokenAdvice mode={mode} onUse={() => url.set({ mode: "approval", days: "1" })} />}
               {mode === "approval" ? (
-                <ApprovalTokenForm onCreated={(t) => setCreated({ kind: "approval", value: t })} />
+                <ApprovalTokenForm initialDays={Number(url.get("days")) === 1 ? 1 : 7} onCreated={(t) => setCreated({ kind: "approval", value: t })} />
               ) : (
                 <TokenForm scope={scope} initialSiteId={scope?.siteId ?? url.get("siteId")} onCreated={(t) => setCreated({ kind: "site", value: t })} />
               )}
@@ -304,9 +305,32 @@ export function AddDevices({ scope }: { scope?: InstallScope }) {
   );
 }
 
-function ApprovalTokenForm({ onCreated }: { onCreated: (t: NewApprovalToken) => void }) {
+/**
+ * What configuring logging leaves on a Windows computer (ADR-0060, Privacy): command lines and script blocks hold whatever
+ * secrets they carry, and an install command's token is one of them. A token that waits for approval and lapses in a day
+ * enrolls nothing unseen if it is read later from a log, so the card proposes one.
+ */
+function LoggingTokenAdvice({ mode, onUse }: { mode: Mode; onUse: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-3 text-sm text-muted" role="note" aria-label="Logging on Windows computers">
+      <p>
+        Windows computers that collect logs also keep command lines and scripts in their own logs, and an install command&apos;s token can be
+        in one. A token that waits for approval and expires after one day enrolls nothing you have not seen, even if it is read there later.
+      </p>
+      {mode === "site" && (
+        <div>
+          <Button type="button" onClick={onUse}>
+            Use a one-day approval token
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ApprovalTokenForm({ initialDays = 7, onCreated }: { initialDays?: number; onCreated: (t: NewApprovalToken) => void }) {
   const [name, setName] = useState("");
-  const [days, setDays] = useState(7);
+  const [days, setDays] = useState(initialDays);
   const [limit, setLimit] = useState("");
   const create = useApiMutation((input: ApprovalTokenInput) => api.post<NewApprovalToken>("/approval-tokens", input), {
     invalidate: ["/approval-tokens", "/audit"],

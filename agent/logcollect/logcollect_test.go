@@ -171,7 +171,7 @@ func TestSpoolDropsOldestOverItsSize(t *testing.T) {
 
 func TestSpoolRemovesDamagedFiles(t *testing.T) {
 	sp := newSpool(t)
-	if err := os.WriteFile(filepath.Join(sp.Dir, name(5)), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sp.Dir, name(5, false)), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err := sp.Pending(5)
@@ -468,5 +468,76 @@ func TestInstallAndRemoveUnit(t *testing.T) {
 	}
 	if len(calls) != 4 {
 		t.Fatalf("calls %v", calls)
+	}
+}
+
+func TestSpoolDropsPriorityBlocksLast(t *testing.T) {
+	sp := newSpool(t)
+	sealedOf := func(source string) *logblock.Sealed {
+		b, err := logblock.Seal(source, logblock.ClassOperational, events(50, source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	sec, other := sealedOf("windows.security"), sealedOf("custom.noise")
+	// The priority block is the oldest; the others come after it.
+	first, _, _ := sp.Put(sec)
+	for range 3 {
+		_, _, _ = sp.Put(other)
+	}
+	_, size := sp.Size()
+	sp.MaxBytes = size // one block too many once the next is added
+	_, dropped, err := sp.Put(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, _ := sp.Pending(10)
+	var got []int64
+	for _, b := range blocks {
+		got = append(got, b.Seq)
+	}
+	// The oldest of the others went, not the older priority block.
+	if dropped < 1 || len(got) == 0 || got[0] != first {
+		t.Fatalf("dropped %d, kept %v (priority block %d)", dropped, got, first)
+	}
+	// With only priority blocks left, the oldest of them goes.
+	sp2 := newSpool(t)
+	a, _, _ := sp2.Put(sec)
+	sp2.MaxBytes = 1
+	b2, d, _ := sp2.Put(sec)
+	left, _ := sp2.Pending(10)
+	if d != 1 || len(left) != 1 || left[0].Seq != b2 || left[0].Seq == a {
+		t.Fatalf("dropped %d, kept %+v", d, left)
+	}
+}
+
+func TestPriorityFollowsTheOrganizationsTuning(t *testing.T) {
+	yes, no := true, false
+	p := NewPolicy(agentproto.LogSources{Sources: map[string]agentproto.LogSourceTuning{
+		"windows.security": {Priority: &no}, "windows.system": {Priority: &yes},
+	}})
+	if p.Priority("windows.security") || !p.Priority("windows.system") || !p.Priority("linux.audit") || p.Priority("windows.application") {
+		t.Fatal("the tuning decides where it speaks, the built-in set elsewhere")
+	}
+	var none *Policy
+	if !none.Priority("windows.defender") || none.Priority("linux.system") {
+		t.Fatal("no policy is the built-in set")
+	}
+}
+
+func TestPrioritySourcesAreSealedFirst(t *testing.T) {
+	yes := true
+	sp := newSpool(t)
+	c := &Collector{Spool: sp, policy: NewPolicy(agentproto.LogSources{Custom: []agentproto.CustomLogSource{
+		{Name: "custom.a", Channel: "A"}, {Name: "custom.b", Channel: "B", LogSourceTuning: agentproto.LogSourceTuning{Priority: &yes}},
+	}})}
+	evs := append(events(3, "custom.a"), events(3, "custom.b")...)
+	if _, err := c.seal(evs); err != nil {
+		t.Fatal(err)
+	}
+	blocks, _ := sp.Pending(10)
+	if len(blocks) != 2 || blocks[0].Source != "custom.b" {
+		t.Fatalf("%+v", blocks)
 	}
 }
