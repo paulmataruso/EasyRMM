@@ -22,7 +22,7 @@ import (
 // NVME_IOCTL_ADMIN_CMD, and ATA through the disk's block device with SG_IO
 // and ATA PASS-THROUGH (16), which libata, or a host bus adapter in
 // pass-through mode, translates (ADR-0065, "Reading on Linux").
-var system = platform{plan: planLinux, openNVMe: openNVMe, openATA: openSG}
+var system = platform{plan: planLinux, openNVMe: openNVMe, openATA: openSG, extras: extrasLinux}
 
 // Hardware RAID controllers' drivers: their disks are the controller's
 // logical volumes, whose drives only the controller's own tools reach.

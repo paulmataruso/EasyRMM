@@ -106,6 +106,18 @@ const (
 	// Neither the drive's verdict nor its attributes against their
 	// thresholds could be read (unknown).
 	ReasonNoVerdict = "no_verdict"
+	// There is no battery (unsupported).
+	ReasonNoBattery = "no_battery"
+	// The kernel has no memory error counters: no ECC memory, or no EDAC
+	// driver for it (unavailable).
+	ReasonNoEDAC = "no_edac"
+	// The reading needs a kernel driver EasyRMM does not install
+	// (unavailable).
+	ReasonNoDriver = "no_driver"
+	// The system exposes no sensors of this kind (unavailable).
+	ReasonNoSensors = "no_sensors"
+	// SMBIOS could not be read (unavailable).
+	ReasonNoSMBIOS = "no_smbios"
 	// Set by the server: a healthy disk not read for over 2 hours
 	// (unknown).
 	ReasonStale = "stale"
@@ -125,6 +137,7 @@ var reasons = map[string]bool{
 	ReasonAsleep: true, ReasonTimeout: true, ReasonTimedOutRecently: true, ReasonIOError: true,
 	ReasonAccessDenied: true, ReasonBadChecksum: true, ReasonBadAnswer: true, ReasonAgentError: true, ReasonOtherDisk: true,
 	ReasonNotKept: true, ReasonNotValid: true, ReasonNotExposed: true, ReasonNoVerdict: true,
+	ReasonNoBattery: true, ReasonNoEDAC: true, ReasonNoDriver: true, ReasonNoSensors: true, ReasonNoSMBIOS: true,
 	ReasonStale: true, ReasonMissing: true, ReasonInvalidReport: true,
 }
 
@@ -154,9 +167,218 @@ func Read(v int64) Fact { return Fact{State: FactRead, Value: &v} }
 func NotRead(state, reason string) Fact { return Fact{State: state, Reason: reason} }
 
 // HardwareReport is what the agent read from the device's hardware at one
-// reading. Later slices add batteries, sensors and errors beside the disks.
+// reading: the disks (slice 1), then the rest of what ADR-0065's slices 2 to
+// 5 and the software RAID part of slice 8 name. A section the agent did not
+// read at all (an older agent, a platform with nothing to read) is nil; a
+// section it tried carries its state, so that a virtual machine says
+// unsupported and a missing driver says unavailable, never healthy.
 type HardwareReport struct {
 	Disks []DiskHealth `json:"disks"`
+	// Memory: the memory modules and the ECC setting, from SMBIOS (slice 2).
+	Memory *MemoryInfo `json:"memory,omitempty"`
+	// Board: the motherboard, from SMBIOS (slice 2).
+	Board *BoardInfo `json:"board,omitempty"`
+	// Batteries: capacity, wear and cycles (slice 3).
+	Batteries *BatteryReport `json:"batteries,omitempty"`
+	// Errors: memory error counters and Windows hardware error events
+	// (slice 4).
+	Errors *ErrorReport `json:"errors,omitempty"`
+	// Sensors: temperatures, fans and throttle counters (slice 5).
+	Sensors *SensorReport `json:"sensors,omitempty"`
+	// RAID: Linux software RAID arrays (slice 8, the part that needs no
+	// controller tool).
+	RAID *RAIDReport `json:"raid,omitempty"`
+}
+
+// Limits on the lists of the sections above, which the server holds to as
+// well.
+const (
+	MaxModules   = 64
+	MaxBatteries = 8
+	MaxCounters  = 128
+	MaxSensors   = 96
+	MaxArrays    = 32
+)
+
+// Section says whether one kind of hardware was read as a whole. State is
+// FactRead when it was; otherwise Reason says why not.
+type Section struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	// Detail is a short detail for people, at most MaxHardwareDetail
+	// characters.
+	Detail string `json:"detail,omitempty"`
+}
+
+// MemoryInfo is what SMBIOS says of the memory: its modules, the ECC setting
+// of the memory array and its slots. None of it is judged.
+type MemoryInfo struct {
+	Section
+	// ECC is the memory array's error correction in words ("none",
+	// "single-bit ECC"), empty when SMBIOS does not say.
+	ECC string `json:"ecc,omitempty"`
+	// Slots is the number of memory slots, with EmptySlots of them empty.
+	Slots      int            `json:"slots,omitempty"`
+	EmptySlots int            `json:"emptySlots,omitempty"`
+	Modules    []MemoryModule `json:"modules,omitempty"`
+}
+
+// MemoryModule is one populated memory slot, from SMBIOS type 17.
+type MemoryModule struct {
+	Slot string `json:"slot"`
+	// SizeMB is the module's size; 0 when SMBIOS does not say.
+	SizeMB int64 `json:"sizeMb"`
+	// SpeedMTs and ConfiguredSpeedMTs are in megatransfers a second; 0 when
+	// SMBIOS does not say.
+	SpeedMTs           int    `json:"speedMts,omitempty"`
+	ConfiguredSpeedMTs int    `json:"configuredSpeedMts,omitempty"`
+	Type               string `json:"type,omitempty"`
+	FormFactor         string `json:"formFactor,omitempty"`
+	Manufacturer       string `json:"manufacturer,omitempty"`
+	PartNumber         string `json:"partNumber,omitempty"`
+}
+
+// BoardInfo is the motherboard, from SMBIOS type 2.
+type BoardInfo struct {
+	Section
+	Manufacturer string `json:"manufacturer,omitempty"`
+	Product      string `json:"product,omitempty"`
+	Version      string `json:"version,omitempty"`
+}
+
+// Battery charging states (Battery.Status).
+const (
+	BatteryCharging    = "charging"
+	BatteryDischarging = "discharging"
+	BatteryFull        = "full"
+	BatteryIdle        = "idle"
+	BatteryUnknown     = "unknown"
+)
+
+// Capacity units of a battery (Battery.Unit).
+const (
+	UnitMWh = "mWh"
+	UnitMAh = "mAh"
+)
+
+// BatteryReport is the device's batteries. State is unsupported
+// (ReasonNoBattery) on a machine with none, and for a virtual machine.
+type BatteryReport struct {
+	Section
+	// ACOnline says whether mains power is connected, nil when not known.
+	ACOnline  *bool     `json:"acOnline,omitempty"`
+	Batteries []Battery `json:"batteries,omitempty"`
+}
+
+// Battery is one battery. Capacities are in Unit; wear is made from them by
+// the server.
+type Battery struct {
+	// Name is the system's: BAT0, or battery0 on Windows.
+	Name         string `json:"name"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Chemistry    string `json:"chemistry,omitempty"`
+	Unit         string `json:"unit,omitempty"`
+	// DesignCapacity and FullCapacity: what the battery was made to hold
+	// and what it holds fully charged now.
+	DesignCapacity Fact `json:"designCapacity"`
+	FullCapacity   Fact `json:"fullCapacity"`
+	// Cycles is the charge cycle count; unsupported where the system does
+	// not count (Windows reports 0 for that).
+	Cycles Fact `json:"cycles"`
+	// ChargePercent is the present charge, 0 to 100.
+	ChargePercent Fact   `json:"chargePercent"`
+	Status        string `json:"status,omitempty"`
+}
+
+// ErrorReport is the hardware error counters: the memory controllers'
+// (Linux EDAC) and Windows' WHEA events.
+type ErrorReport struct {
+	// Memory says whether memory error counters were read; its counters
+	// are in Counters.
+	Memory   Section        `json:"memory"`
+	Counters []ErrorCounter `json:"counters,omitempty"`
+	// WHEA is Windows' hardware error events; nil on other systems.
+	WHEA *WHEAReport `json:"whea,omitempty"`
+}
+
+// ErrorCounter is one memory controller's or DIMM's error counts since the
+// computer started.
+type ErrorCounter struct {
+	// Source is the kernel's name (mc0, mc0/dimm1); Label is the DIMM's
+	// own label where it has one.
+	Source string `json:"source"`
+	Label  string `json:"label,omitempty"`
+	// Corrected and Uncorrected are error counts.
+	Corrected   Fact `json:"corrected"`
+	Uncorrected Fact `json:"uncorrected"`
+}
+
+// WHEAReport counts the Windows Hardware Error Architecture events of the
+// System log in the last WindowHours. Corrected ones are events of level
+// Warning or Information, uncorrected ones of level Error or Critical.
+type WHEAReport struct {
+	Section
+	WindowHours int  `json:"windowHours,omitempty"`
+	Corrected   Fact `json:"corrected"`
+	Uncorrected Fact `json:"uncorrected"`
+	// LatestAt and LatestID are the newest event's time and event ID.
+	LatestAt *time.Time `json:"latestAt,omitempty"`
+	LatestID int        `json:"latestId,omitempty"`
+}
+
+// Sensor kinds (Sensor.Kind).
+const (
+	SensorTemperature = "temperature"
+	SensorFan         = "fan"
+	// SensorThrottle counts the times the processor slowed down for heat.
+	SensorThrottle = "throttle"
+)
+
+// SensorReport is the temperatures, fans and throttle counters the system
+// exposes. Where it exposes none, State and Reason say why.
+type SensorReport struct {
+	Section
+	Sensors []Sensor `json:"sensors,omitempty"`
+}
+
+// Sensor is one reading: °C for a temperature, RPM for a fan, a count for a
+// throttle counter.
+type Sensor struct {
+	Kind string `json:"kind"`
+	// Chip is the device that has it (coretemp, nct6775); Name is its own
+	// name or label.
+	Chip  string `json:"chip,omitempty"`
+	Name  string `json:"name"`
+	Value Fact   `json:"value"`
+	// High and Critical are a temperature's own limits in °C.
+	High     Fact `json:"high,omitzero"`
+	Critical Fact `json:"critical,omitzero"`
+	// Fault: the chip says the sensor or fan is faulty.
+	Fault bool `json:"fault,omitempty"`
+}
+
+// RAIDReport is the software RAID arrays of the computer (Linux md). A
+// hardware controller's arrays show only as ReasonRAIDController on its
+// disks.
+type RAIDReport struct {
+	Section
+	Arrays []RAIDArray `json:"arrays,omitempty"`
+}
+
+// RAIDArray is one md array. Degraded is how many members are missing.
+type RAIDArray struct {
+	Name     string `json:"name"`
+	Level    string `json:"level,omitempty"`
+	Devices  int    `json:"devices"`
+	Degraded int    `json:"degraded"`
+	// Active is false for an inactive array.
+	Active bool `json:"active"`
+	// Action is what the array is doing: idle, resync, recover, check,
+	// repair, reshape; empty when unknown.
+	Action string `json:"action,omitempty"`
+	// Progress is the percentage done of Action, -1 when none.
+	Progress int `json:"progress"`
 }
 
 // Disk protocols.
