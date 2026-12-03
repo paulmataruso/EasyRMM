@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"github.com/paulmataruso/easyrmm/internal/winpolicy"
 	"regexp"
 	"strconv"
 	"strings"
@@ -114,6 +115,12 @@ type Windows struct {
 	// LocalAuditPolicy says whether the local Group Policy object has an
 	// advanced audit policy (audit.csv).
 	LocalAuditPolicy func() bool
+	// Owners is ADR-0054's ownership reader. With it, a value is written only
+	// when the reader says no owner holds it; an owner's value is left and
+	// named, and one it cannot tell is only checked. Without it (or when it
+	// cannot run) a domain member's audit policy and policy values are check
+	// only.
+	Owners OwnerReader
 }
 
 func (w *Windows) run(ctx context.Context, name string, args ...string) (string, error) {
@@ -225,13 +232,14 @@ func (w *Windows) Apply(ctx context.Context) Report {
 	rec := w.Store.Load()
 	dc := w.domainController(ctx)
 	joined := w.domainJoined(ctx)
+	owners := w.askOwners(ctx, &rep, dc)
 	switch {
 	case dc && !w.Settings.DomainControllers:
 		rep.add("audit.policy", StatusSkipped, "this is a domain controller: its audit policy is the domain's (turn on Configure logging on domain controllers to change it)")
 	case w.LocalAuditPolicy != nil && w.LocalAuditPolicy():
 		rep.add("audit.policy", StatusManaged, "set by Group Policy (the local policy has an advanced audit policy)")
 	default:
-		w.audit(ctx, &rep, &rec, dc, joined && !dc)
+		w.audit(ctx, &rep, &rec, dc, joined && !dc, owners)
 	}
 	for _, v := range RegValues {
 		if v.Option == "commandlines" && !w.Settings.CommandLines {
@@ -242,7 +250,7 @@ func (w *Windows) Apply(ctx context.Context) Report {
 			rep.add(v.ID, StatusSkipped, "command lines in process events are off for this organization")
 			continue
 		}
-		w.reg(ctx, &rep, &rec, v)
+		w.reg(ctx, &rep, &rec, v, owners.registry(v))
 	}
 	w.sizes(ctx, &rep, &rec)
 	if err := w.Store.Save(rec); err != nil {
@@ -251,7 +259,7 @@ func (w *Windows) Apply(ctx context.Context) Report {
 	return rep
 }
 
-func (w *Windows) audit(ctx context.Context, rep *Report, rec *Record, dc, checkOnly bool) {
+func (w *Windows) audit(ctx context.Context, rep *Report, rec *Record, dc, checkOnly bool, owners ownerSet) {
 	for _, sc := range AuditTable {
 		id := "audit." + sc.Name
 		if sc.DC && !dc {
@@ -268,7 +276,17 @@ func (w *Windows) audit(ctx context.Context, rep *Report, rec *Record, dc, check
 			continue
 		}
 		newS, newF := s || sc.Success, f || sc.Failure
-		if checkOnly {
+		if a, ok := owners.audit(sc.GUID); ok {
+			// The reader's answer replaces the domain-member guess.
+			switch a.Result {
+			case winpolicy.ResultOwner:
+				rep.add(id, StatusManaged, "is "+describe(s, f)+"; held by "+a.text())
+				continue
+			case winpolicy.ResultCannotTell:
+				rep.add(id, StatusCheck, "is "+describe(s, f)+", the table says "+describe(newS, newF)+"; "+a.text())
+				continue
+			}
+		} else if checkOnly {
 			rep.add(id, StatusCheck, "is "+describe(s, f)+", the table says "+describe(newS, newF)+"; a domain's Group Policy may own it and this computer cannot tell")
 			continue
 		}
@@ -281,14 +299,20 @@ func (w *Windows) audit(ctx context.Context, rep *Report, rec *Record, dc, check
 	}
 }
 
-func (w *Windows) reg(ctx context.Context, rep *Report, rec *Record, v RegValue) {
+func (w *Windows) reg(ctx context.Context, rep *Report, rec *Record, v RegValue, owner *OwnerAnswer) {
 	cur, ok := w.regGet(ctx, v.Key, v.Name)
 	ours := rec.find(v.ID)
 	switch {
 	case ok && cur >= v.Value:
 		rep.add(v.ID, StatusInPlace, "is "+strconv.Itoa(cur))
 		return
-	case ok && v.Policy && ours == nil:
+	case owner != nil && owner.Result == winpolicy.ResultOwner && ours == nil:
+		rep.add(v.ID, StatusManaged, "held by "+owner.text()+"; left as it is")
+		return
+	case owner != nil && owner.Result == winpolicy.ResultCannotTell && ours == nil:
+		rep.add(v.ID, StatusCheck, "is "+valueText(cur, ok)+", the table says "+strconv.Itoa(v.Value)+"; "+owner.text())
+		return
+	case owner == nil && ok && v.Policy && ours == nil:
 		rep.add(v.ID, StatusManaged, "set to "+strconv.Itoa(cur)+" by a policy; left as it is")
 		return
 	}
@@ -467,4 +491,62 @@ func (w *Windows) undoReg(ctx context.Context, rep *Report, rec *Record, c Chang
 	}
 	rec.drop(c.ID)
 	rep.add(c.ID, StatusRemoved, "put back")
+}
+
+func valueText(cur int, ok bool) string {
+	if !ok {
+		return "not set"
+	}
+	return strconv.Itoa(cur)
+}
+
+// ownerSet holds the reader's answers for this run; the zero value has none.
+type ownerSet struct {
+	reg map[string]OwnerAnswer
+	aud map[string]OwnerAnswer
+}
+
+func (o ownerSet) registry(v RegValue) *OwnerAnswer {
+	if a, ok := o.reg[v.ID]; ok {
+		return &a
+	}
+	return nil
+}
+
+func (o ownerSet) audit(guid string) (OwnerAnswer, bool) {
+	a, ok := o.aud[guidAsked(guid)]
+	return a, ok
+}
+
+// askOwners asks the reader once for every value this run may write. When it
+// cannot answer, the run goes on without it and says why.
+func (w *Windows) askOwners(ctx context.Context, rep *Report, dc bool) ownerSet {
+	if w.Owners == nil {
+		return ownerSet{}
+	}
+	var req OwnerRequest
+	var ids []string
+	for _, sc := range AuditTable {
+		if sc.DC && !dc {
+			continue
+		}
+		req.Audit = append(req.Audit, guidAsked(sc.GUID))
+	}
+	for _, v := range RegValues {
+		req.Registry = append(req.Registry, OwnerRegistry{Path: v.Key, Name: v.Name})
+		ids = append(ids, v.ID)
+	}
+	ans, err := w.Owners(ctx, req)
+	if err != nil {
+		rep.add("owners", StatusCheck, "who owns each value could not be read ("+err.Error()+"); values a domain or policy may hold are only checked")
+		return ownerSet{}
+	}
+	o := ownerSet{reg: map[string]OwnerAnswer{}, aud: map[string]OwnerAnswer{}}
+	for i, a := range ans.Registry {
+		o.reg[ids[i]] = a
+	}
+	for i, a := range ans.Audit {
+		o.aud[req.Audit[i]] = a
+	}
+	return o
 }
