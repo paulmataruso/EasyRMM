@@ -36,16 +36,21 @@
 # the ports it uses.
 set -Eeuo pipefail
 export DRILL_PROJECT=${DRILL_PROJECT:-easyrmm}
+# Agents connect by a DNS name: the certificate authority's replacement teaches
+# them the new one with trust instructions, which are for DNS names only.
+export DRILL_NAME=${DRILL_NAME:-rmm.drill.test}
 # shellcheck source=scripts/drill/lib.sh
 source "$(dirname "$0")/lib.sh"
 
 drill_workdir "${1:?usage: job-key.sh WORKDIR}"
+# A name would otherwise get a certificate from Let's Encrypt.
+setup_args=(--tls-mode internal)
 device_image=${DRILL_DEVICE_IMAGE:-debian:13}
 device="$COMPOSE_PROJECT_NAME-device"
 cleanup_device() { docker rm -f "$device" >/dev/null 2>&1 || true; }
 
 # ---------------------------------------------------------------- source
-step "Host: setup.sh and the Compose stack on $addr"
+step "Host: setup.sh and the Compose stack on $addr, as $host_name"
 stack_up "$work/host"
 ok "certificate authority saved"
 
@@ -57,7 +62,7 @@ site=$(call 201 POST "/api/v1/organizations/$org/sites" '{"name":"Drill site","t
 token=$(call 201 POST "/api/v1/sites/$site/enrollment-tokens" '{"name":"Drill","expiresInDays":1}' | jq -r .secret)
 
 cleanup_device
-docker run -d --name "$device" --hostname drill-device --network host \
+docker run -d --name "$device" --hostname drill-device --network host --add-host "$host_name:$addr" \
   -e EASYRMM_TOKEN="$token" -e PIN="sha256//$pin" -e SERVER="$url" "$device_image" sh -c '
 set -e
 apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
@@ -224,7 +229,7 @@ engine_path=/api/v1/settings/incident/engine-credentials
 # quiet_get PATH: the body, or nothing while the server restarts.
 quiet_get() {
   local out code
-  out=$(curl -sS --cacert "$state/ca.pem" -b "$state/cookies" -w '\n%{http_code}' "$url$1" 2>/dev/null) || return 1
+  out=$(curl -sS --cacert "$state/ca.pem" -b "$state/cookies" -w '\n%{http_code}' "${resolve[@]}" "$url$1" 2>/dev/null) || return 1
   code=${out##*$'\n'}
   [[ "$code" == 200 ]] || return 1
   printf '%s' "${out%$'\n'*}"
@@ -346,9 +351,9 @@ call 200 POST "$authority_path/switch" '{}' >/dev/null
 # The server stops by itself two seconds later and Docker starts it again.
 sleep 5
 wait_ready
-pin=$(openssl s_client -connect "$addr:443" </dev/null 2>/dev/null | openssl x509 -pubkey -noout |
+pin=$(openssl s_client -connect "$addr:443" -servername "$host_name" </dev/null 2>/dev/null | openssl x509 -pubkey -noout |
   openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
-curl -fsS --insecure --pinnedpubkey "sha256//$pin" -o "$state/ca.pem" "$url/api/agent/v1/ca.pem"
+curl -fsS "${resolve[@]}" --insecure --pinnedpubkey "sha256//$pin" -o "$state/ca.pem" "$url/api/agent/v1/ca.pem"
 [[ $(fp_of <"$state/ca.pem") == "$new_ca" ]] || fail "the server does not serve the new authority"
 ok "the server restarted and serves the new authority"
 run_job switched 300
@@ -393,11 +398,12 @@ ok "audit chain intact: $(jq -r .checked <<<"$verify") records"
 trail=$(call 200 GET '/api/v1/audit?action=job_key&limit=100' | jq -r '[.items[].action] | sort | join(" ")')
 [[ "$trail" == "job_key.forget job_key.forget job_key.rotate job_key.rotate" ]] || fail "the audit log holds: $trail"
 ok "the audit log holds each change: $trail"
-trail=$(call 200 GET '/api/v1/audit?action=patching.engine_credentials&limit=100' | jq -r '[.items[].action] | sort | join(" ")')
+# An action filter matches whole dotted names, so these ask for the family and pick the actions.
+trail=$(call 200 GET '/api/v1/audit?action=patching&limit=100' | jq -r '[.items[].action | select(startswith("patching.engine_credentials"))] | sort | join(" ")')
 [[ "$trail" == "patching.engine_credentials_finish patching.engine_credentials_replace patching.engine_credentials_replace patching.engine_credentials_rollback" ]] ||
   fail "the audit log holds for the engine's credentials: $trail"
 ok "the engine's credentials: $trail"
-trail=$(call 200 GET '/api/v1/audit?action=tls.authority&limit=100' | jq -r '[.items[].action] | sort | join(" ")')
+trail=$(call 200 GET '/api/v1/audit?action=tls&limit=100' | jq -r '[.items[].action | select(startswith("tls.authority"))] | sort | join(" ")')
 [[ "$trail" == "tls.authority_begin tls.authority_finish tls.authority_remove tls.authority_switch" ]] || fail "the audit log holds for the authority: $trail"
 ok "the authority: $trail"
 cleanup_device

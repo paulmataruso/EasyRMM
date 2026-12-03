@@ -100,6 +100,10 @@ drill checks MeshCentral's identity in every case.
 sudo scripts/drill/job-key.sh /tmp/easyrmm-drill-job-key
 ```
 
+(Agents connect by the DNS name `rmm.drill.test`, `DRILL_NAME`, which the drill
+resolves itself: the certificate authority's replacement teaches agents with
+trust instructions, which are for DNS names only.)
+
 It follows [When the job key may have leaked](../operations/job-key-incident.md)
 on a disposable deployment, through the console's API as the console uses
 it, with a real agent in a Debian container that enrolls and runs a job.
