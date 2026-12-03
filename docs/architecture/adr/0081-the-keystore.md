@@ -1151,6 +1151,12 @@ Amended 2026-12-03 (ADR-0066 slice 7, rotation and export of credentials):
   record however many batches it took. `import_credentials` opens the records of
   such a file with the passphrase and seals each secret to the organization's
   credential key; only the non-secret fields and the new seal come back.
+* **Approval.** Where the organization has the two-person rule on, an export
+  needs a request (`credential_export_requests`, `00172`) that a person who may
+  approve recovery-key reads, not the requester, approved with a step-up; the
+  approval is the requester's, good for an hour, and spent by the export in the
+  transaction that writes its audit record. A request is good for a day.
+  Records: `credential.export_request`, `.export_approve`, `.export_deny`.
 * **Messages stay within 64 KiB**, so the server splits a batch by size; each
   batch makes the keystore derive the key again, and the passphrase is held by
   the server only for the request.

@@ -190,7 +190,7 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 			return err
 		}
 		arows, err := tx.Query(ctx, `SELECT `+attachmentColumns+attachmentFrom+` WHERE a.organization_id = $1 AND a.deleted_at IS NULL
-			AND a.asset_id IS NULL ORDER BY a.uploaded_at, a.id LIMIT 20000`, org)
+			ORDER BY a.uploaded_at, a.id LIMIT 20000`, org)
 		if err != nil {
 			return err
 		}
@@ -316,8 +316,11 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 	for _, a := range files {
 		sub := dir(a.SiteID) + "/files"
 		mf := manifestFile{ID: a.ID, Subject: a.Subject, SiteID: a.SiteID, Name: a.Name, ContentType: a.ContentType, Size: a.Size}
-		if a.PageID != nil {
+		switch {
+		case a.PageID != nil:
 			mf.SubjectID = a.PageID
+		case a.AssetID != nil:
+			mf.SubjectID = a.AssetID
 		}
 		st, err := s.openForExport(ctx, c, a.ID)
 		if err != nil {

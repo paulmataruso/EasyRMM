@@ -313,7 +313,7 @@ All notable changes to this project are documented here. The format follows
   package warning now says whether the `.deb` or the `.rpm` is missing.
 - **Customer documentation: pages, files, network records, custom fields
   and credentials**
-  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159 and 00169 to 00171).
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159 and 00169 to 00172).
   - **Documentation pages**
     ([guide](docs/operations/documentation-pages.md)). Pages in Markdown or
     plain text at an organization, a site and a device, on a new
@@ -370,6 +370,13 @@ All notable changes to this project are documented here. The format follows
     written, and it also restores into another organization. Each is
     recorded, and the export counts against the keystore's own limits. See the
     **Key and export** card on the Credentials tab.
+  - **A second person approves a credential export** where the
+    organization's two-person rule is on: another recovery-key approver, with a
+    step-up, approves or denies the request, and an approval is spent once
+    within an hour.
+  - **Deleting an organization or a site** counts its credentials and
+    references in the confirmation it asks for, and **asset files** are in the
+    documentation export's ZIP beside their site's files.
   - **Password manager references.** Where a secret is kept, never the secret
     (1Password, Bitwarden, Dashlane, Devolutions, Keeper, KeePass, LastPass,
     Passbolt or another), at an organization or a site, linked to assets,

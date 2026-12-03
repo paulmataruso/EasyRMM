@@ -77,6 +77,14 @@ A site's name and time zone stay under the site's own **Edit**
 `PUT /api/v1/sites/{id}` no longer takes `address`, and
 `PUT /api/v1/sites/{id}/details` does.
 
+## Deleting an organization or a site
+
+A site or an organization that holds documentation is not deleted until you
+confirm what goes with it: contacts, places, pages, files, VLANs, subnets,
+addresses, **credentials and password manager references** (with their sealed
+secrets). The console shows the counts and sends them back with the second try;
+if they changed meanwhile you are asked again.
+
 ## Contacts
 
 A contact is a record of one of the customer's staff, not an EasyRMM

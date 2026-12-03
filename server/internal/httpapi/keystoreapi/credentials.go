@@ -171,6 +171,10 @@ func (a *API) registerCredentialKeys(r func(string, httpapi.HandlerFunc)) {
 	r("POST /api/v1/organizations/{id}/credentials/rotate-key", a.rotateCredentialKey)
 	r("POST /api/v1/organizations/{id}/credentials/export", a.exportCredentials)
 	r("POST /api/v1/organizations/{id}/credentials/import", a.importCredentials)
+	r("GET /api/v1/organizations/{id}/credentials/export-requests", a.exportRequests)
+	r("POST /api/v1/organizations/{id}/credentials/export-requests", a.requestExport)
+	r("POST /api/v1/credential-export-requests/{id}/approve", a.decideExport(true))
+	r("POST /api/v1/credential-export-requests/{id}/deny", a.decideExport(false))
 }
 
 func (a *API) rotateCredentialKey(w http.ResponseWriter, r *http.Request) error {
@@ -187,6 +191,8 @@ func (a *API) rotateCredentialKey(w http.ResponseWriter, r *http.Request) error 
 
 type exportBody struct {
 	Passphrase string `json:"passphrase"`
+	// RequestID is the approved request an export under the two-person rule spends.
+	RequestID uuid.UUID `json:"requestId"`
 }
 
 // exportCredentials answers the encrypted file as a download.
@@ -199,7 +205,7 @@ func (a *API) exportCredentials(w http.ResponseWriter, r *http.Request) error {
 	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
 		return err
 	}
-	file, err := a.svc.ExportCredentials(r.Context(), httpapi.Caller(r), id, b.Passphrase)
+	file, err := a.svc.ExportCredentials(r.Context(), httpapi.Caller(r), id, b.Passphrase, b.RequestID)
 	if err != nil {
 		return err
 	}
@@ -248,4 +254,55 @@ func (a *API) importCredentials(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, res)
 	return nil
+}
+
+func (a *API) exportRequests(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	needs, err := a.svc.ExportNeedsApproval(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.CredentialExportRequests(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"needsApproval": needs, "items": items})
+	return nil
+}
+
+func (a *API) requestExport(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	x, err := a.svc.RequestCredentialExport(r.Context(), httpapi.Caller(r), id, b.Reason)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusCreated, x)
+	return nil
+}
+
+func (a *API) decideExport(approve bool) httpapi.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpapi.PathID(r)
+		if err != nil {
+			return err
+		}
+		x, err := a.svc.DecideCredentialExport(r.Context(), httpapi.Caller(r), id, approve)
+		if err != nil {
+			return err
+		}
+		httpapi.WriteJSON(w, http.StatusOK, x)
+		return nil
+	}
 }

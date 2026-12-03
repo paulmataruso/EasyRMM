@@ -258,7 +258,7 @@ func checkPassphrase(p string) error {
 // organization's manage right and a step-up, is recorded before it starts and
 // again if it fails, and is counted against the keystore's own limits. The
 // file is the only way a customer's credentials leave, never as CSV.
-func (s *Service) ExportCredentials(ctx context.Context, c access.Caller, org uuid.UUID, passphrase string) (*ExportFile, error) {
+func (s *Service) ExportCredentials(ctx context.Context, c access.Caller, org uuid.UUID, passphrase string, request uuid.UUID) (*ExportFile, error) {
 	if err := c.Require(rbac.PermOrgManage, rbac.Org(org)); err != nil {
 		return nil, err
 	}
@@ -270,6 +270,13 @@ func (s *Service) ExportCredentials(ctx context.Context, c access.Caller, org uu
 	}
 	if err := checkPassphrase(passphrase); err != nil {
 		return nil, err
+	}
+	needs, err := s.twoPerson(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	if needs && request == uuid.Nil {
+		return nil, apperr.Conflict("approval_required", "A second administrator has to approve this export first. Ask for approval.")
 	}
 	if s.ks == nil {
 		return nil, apperr.Unavailable("keystore_unavailable", "The keystore cannot be reached.")
@@ -347,6 +354,11 @@ func (s *Service) ExportCredentials(ctx context.Context, c access.Caller, org uu
 	}
 	rid := uuid.NewString()
 	if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if needs {
+			if err := s.useExportApproval(ctx, tx, c, org, request); err != nil {
+				return err
+			}
+		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: ActionCredentialExport, Outcome: audit.Success, OrganizationID: org,
 			TargetType: "organization", TargetID: org.String(), Details: map[string]any{"requestId": rid, "count": len(recs)}})
 	}); err != nil {
