@@ -4,7 +4,7 @@
 JSON schemas, unchanged, from https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/ (a U.S.
 government work, public domain; v1.2.3 was released 2026-08-07). The tests pin their SHA-256 and fail if one
 changes. To move to another OSCAL version, amend ADR-0078, change `Version` in `oscal.go`, vendor the new
-schemas and update the checksums in `oscal_test.go` and `catalog_test.go`.
+schemas and update the checksums in `oscal_test.go`.
 
 | File | SHA-256 |
 |---|---|

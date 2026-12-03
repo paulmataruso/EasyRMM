@@ -1,12 +1,13 @@
 import { Link } from "react-router";
 import { useApi, useList } from "../../api/hooks";
-import type { ComplianceSettings, Device, DeviceComplianceResult } from "../../api/types";
+import type { ComplianceSettings, ComplianceSummary, Device, DeviceComplianceResult } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert, Badge, Card, EmptyState, ErrorState, Spinner, TableWrap } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
 import { ComplianceScan } from "./ComplianceScan";
 import { FixQueue } from "./FixQueue";
 import { FrameworkResults } from "./FrameworkResults";
+import { ScoreLine } from "./ScoreLine";
 import { RESULT_WORDS } from "./complianceText";
 
 /** Whether the device page shows its Compliance tab: the module is on for the organization and the viewer may see its results (ADR-0072: hidden, never greyed). */
@@ -25,6 +26,7 @@ export function useComplianceEnabled(d: Device | undefined): boolean {
 export function DeviceCompliance({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const results = useList<DeviceComplianceResult>(`/devices/${device.id}/compliance`, undefined, { refetchInterval: 30_000 });
+  const summary = useApi<ComplianceSummary>(`/devices/${device.id}/compliance/summary`, undefined, { refetchInterval: 30_000 });
   const org = device.organizationId;
   const canScan = canAt("compliance.scan", { organizationId: org, siteId: device.siteId });
   const byWord = (w: string) => results.items.filter((r) => r.word === w);
@@ -50,7 +52,8 @@ export function DeviceCompliance({ device }: { device: Device }) {
           </EmptyState>
         ) : (
           <>
-            <p className="px-4 pt-3 text-sm text-muted">
+            <div className="px-4 pt-3">{summary.data && <ScoreLine score={summary.data.score} scope="this computer" />}</div>
+            <p className="px-4 pt-2 text-sm text-muted">
               {byWord("meets").length} meet, {byWord("does not meet").length} do not meet, {byWord("cannot tell").length} cannot be told. Last read {formatRelative(latest)}.
             </p>
             <TableWrap className="rounded-none border-0">

@@ -576,7 +576,7 @@ Files:
 * `server/internal/compliance/content/` : `manifest.json`, `controls/*.json`
   (the ~140 existing Windows settings expressed as controls, generated from
   `windows-settings.json`; the Linux settings), `packs/nist-800-171r2.json`,
-  `cmmc-l1.json`, `cmmc-l2.json`, `nist-800-53r5.json` (a view),
+  `cmmc-l1.json`, `cmmc-l2.json`, `nist-800-53r5.json` (the moderate baseline),
   `nist-csf-2.json`, `hipaa-security.json`, `stig-*.json`, `gdpr-indicative.json`,
   `soc2-tsc-indicative.json`, `cis-xref.json` (numbers only).
 * `server/cmd/packlint/` : the build check (section 10), and `make` and CI
@@ -622,7 +622,7 @@ the per-organization results screens; the permissions are added to the web's typ
 * **Content:** 234 controls (128 Windows, 106 Linux) generated from the scripts' own settings lists by `go run ./server/cmd/genlibrary` (the test
   fails if the files are out of date), each with its check, apply and undo reference and its risk tier (Windows from W2's tiers, Linux by module);
   13 framework packs and the profiles. NIST 800-171 r2 is built here with full text of the 110 requirements. The `satisfies_objective` mappings are
-  few (20 requirements) and hand-written; everything else is `related`. Objectives (SP 800-171A) are modelled and loaded but none ship yet, so
+  few (20 requirements) and hand-written; everything else is `related`. Objectives (SP 800-171A) are modelled and loaded but none shipped in C1 (they ship with "compliance-rest", under C5), so
   the mappings are to whole requirements; control references (`compliance_control_refs`) ship empty.
 * **Weights are not verified.** The DoD weights in the 800-171 and CMMC Level 2 packs were written from memory of the methodology and total 311, not
   313. The pack says `weights_verified: false`, the test accepts the total only while that is false, and C5 must not compute a SPRS range from them
@@ -912,7 +912,7 @@ audit event per state change; export hash recorded.
   separate daemon; evidence must work on every deployment, and this section's text (wrap with the
   Sealer; "if the keystore lands, wrapping moves to it") is followed as written. Moving the wrapping
   to the keystore's `service` purpose later changes `dataKey` only.
-* **Objectives.** `compliance_objectives` holds none yet (the generated 171A objectives are not in
+* **Objectives.** `compliance_objectives` held none in C5 (the 171A objectives shipped later, "compliance-rest", below; they were not in
   the packs), so a requirement has one whole-requirement objective (`obj_id` `*`). The workspace,
   the roll-up and the tables already work per objective. A scan alone never makes a requirement that
   is not wholly technical met, even with one objective.
@@ -927,11 +927,64 @@ audit event per state change; export hash recorded.
   `compliance_document_sections.section_id`. The freeze is a set of triggers (an approved or
   archived assessment and everything under it cannot change; only approved to archived is allowed),
   and evidence and attestations are immutable by trigger.
-* **OSCAL validation.** NIST's OSCAL 1.1.2 SSP and POA&M JSON schemas are vendored unchanged under
+* **OSCAL validation.** NIST's OSCAL 1.1.2 (now 1.2.3, below) SSP and POA&M JSON schemas are vendored unchanged under
   `assess/oscal/testdata` at pinned SHA-256s; a Go test validates exports against them (the validator
   needs the draft-07 plain-name ids turned into anchors, done in the test, not in the file). A POA&M
   with no items cannot be valid OSCAL (the schema needs one), so that export is refused and the ZIP
   leaves the file out.
+
+*Built (compliance-rest, 2026-12-03):* the packs, the 800-171A objectives, the OSCAL catalog, the
+retention purge and the shared score that the sections above left open. What is still not built is
+listed last.
+
+* **Framework packs.** `nist-800-53r5` carries the 177 base controls of NIST's moderate baseline
+  (SP 800-53B; the list is read from NIST's OSCAL profile of catalog 5.2.0, whose commit and SHA-256
+  the pack records), with NIST's titles. `nist-csf-2` carries the 106 subcategories of CSF 2.0 with
+  EasyRMM's own short titles. `soc2-tsc-indicative` carries 38 criteria of the security (CC1 to CC9),
+  availability (A1) and confidentiality (C1) series by number with EasyRMM's own short wording, and
+  nothing of AICPA's text; it is `review_state: needed`, so `packlint -edition commercial` fails it
+  like GDPR and the CIS cross-reference until it is cleared, and the console does not offer a framework
+  whose review is pending. In all three a mapping is `related` only and means that settings on the
+  computer bear on the item. A requirement with no real mapping is `organisational`, or `technical` with
+  `no_check_yet` where a computer could be checked but no check exists (hardware and software
+  inventory, vulnerability scanning). No mapping is made to give an item a score.
+* **Objectives.** The 297 assessment objectives of SP 800-171A (June 2018; NIST withdrew it in 2024
+  for 171A Revision 3, which assesses 171 Revision 3; Revision 2 and CMMC still use these) are in the
+  `nist-800-171r2` and `cmmc-l2` packs, read from NIST's PDF by `scripts/compliance/extract-171a.py`
+  at a pinned SHA-256. 87 requirements have a lettered list; the other 23 have one unlettered
+  objective and keep the whole-requirement objective. A control now decides the objective it directly
+  shows (for example 3.1.8[b], the lockout policy is implemented) and nothing else of the requirement;
+  mappings that are evidence for an objective but do not show it by themselves are `evidence_for`.
+  `packlint` refuses a scan-decided mapping to a requirement that has objectives but names none,
+  because the roll-up would ignore it. **Upgrade note:** a draft assessment that already recorded a
+  determination for the whole of one of those 87 requirements (objective `*`) has that determination
+  ignored: the requirement now needs a determination per objective.
+* **OSCAL** is pinned at **1.2.3** (the release of 2026-08-07; it was 1.1.2). The SSP, the POA&M and
+  the new catalog validate in tests against NIST's 1.2.3 schemas, vendored unchanged. The catalog
+  export (`GET .../compliance/frameworks/{key}/oscal-catalog`, permission `compliance.export`,
+  audited with the file's SHA-256) writes any framework of public-domain content that EasyRMM ships:
+  groups by family or category, controls with NIST's text where the framework carries it, and the
+  objectives as parts. Control ids for 800-171 r2 are the `sp800-171r2_<number>` the SSP and POA&M
+  already use. Frameworks that are EasyRMM's own indicative view or wait for review are refused. The
+  generated Revision 2 *profile* is not built; the SSP still refers to Revision 2 by its publication.
+* **Retention.** `compliance_org_settings.retention_years` (1 to 50, default 6, as in section 11) is
+  set in the Compliance tab. Nothing is purged by itself. A person who holds `compliance.approve`
+  sees what is older than the period, and removes it with a fresh step-up
+  (`POST .../compliance/retention/purge`). It removes old result history that is not the latest result
+  of its control on its computer, and evidence that is superseded or expired, collected before the
+  cutoff, and tied to no assessment created inside the period (and not what a kept item was
+  superseded by). Assessments, attestations and audit rows are never purged by it. The purge is the
+  only transaction that sets `easyrmm.compliance_purge`, and it writes `compliance.retention_purge`
+  with its counts. The CMMC rule's own retention period is still unverified (owner decision 2).
+* **The shared score.** The org, site and computer summaries and a framework's roll-up carry the
+  ADR-0082 score (`rollup.ScoreOf`, one function) over the stored results, with every control
+  weighing 1, and the console shows it in the same badge and words as the Devices page.
+* **Not built.** *Signing of packs.* This ADR says how a pack is verified (an ed25519 signature of
+  `manifest.json` by the release key, checked at load; built and tested) but not who holds the key, how
+  the release script signs, or what customer-supplied packs show beyond "unsigned"; code signing is on
+  hold by the owner's decision, so `manifest.sig` is still not written. The OSCAL profile of Revision 2.
+  OSCAL assessment-results. A catalog and profile for SOC 2 are out of scope: its criteria are
+  AICPA's.
 
 ### Evidence storage
 
@@ -979,7 +1032,7 @@ because it may hold CUI.
   (`compliance_org_settings.retention_years`), decides when a superseded
   or expired item may be purged by an administrator action that is itself
   audited. **Pending owner confirmation** (owner decision 2); the CMMC
-  rule's own period was not verified.
+  rule's own period was not verified. *Built 2026-12-03, see C5, "compliance-rest".*
 
 ### 12. The CMMC workspace (C5 in outline)
 
@@ -1027,9 +1080,9 @@ The data model is in the appendix. The rules the code follows:
     assessment-results and POA&M file, is validated in CI against NIST's
     **OSCAL JSON schema** for the pinned version, with the schema file
     vendored at a pinned checksum (public domain).
-  * **Pinned version:** OSCAL **1.1.2** (`oscalVersion` constant in
-    `oscal/`; C5 confirms it against NIST's release page before use and
-    changes it only by an ADR amendment).
+  * **Pinned version:** OSCAL **1.2.3** (`oscal.Version`; it was 1.1.2
+    until 2026-12-03, when it was moved to the current release by this
+    amendment; it changes only by an ADR amendment).
 * **Evidence may hold CUI.** Per organization access control only, no
   cross-organization aggregates without `compliance.view` at the root. The
   appendix lists the external-service-provider question as a risk for
