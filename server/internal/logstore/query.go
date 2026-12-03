@@ -105,10 +105,15 @@ type Timeline struct {
 type Service struct {
 	store *Store
 	main  *database.DB
+	fleet fleetState
 }
 
-// NewService reads store for callers checked against the main database.
-func NewService(store *Store, main *database.DB) *Service { return &Service{store: store, main: main} }
+// NewService reads store for callers checked against the main database. Its
+// searches of many devices share one pool of workers, and are audited when
+// WithAudit gives it where.
+func NewService(store *Store, main *database.DB) *Service {
+	return &Service{store: store, main: main, fleet: newFleetState(DefaultPool())}
+}
 
 // Available says whether logs can be read; it is false for a service built
 // over no store.
