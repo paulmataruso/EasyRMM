@@ -17,6 +17,7 @@ import { cannotRunReason, isOpen } from "../scripts/scriptText";
 import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceAlertsCard } from "../alerts/DeviceAlertsCard";
+import { DeviceSuppressionsCard } from "../alerts/DeviceSuppressionsCard";
 import { SoftwarePanel } from "./DeviceSoftware";
 import { DeviceSoftwarePolicies } from "../software/DeviceSoftwarePolicies";
 import { PatchesPanel } from "./DevicePatches";
@@ -382,6 +383,7 @@ export function DeviceDetailPage() {
         {side && (
           <div className="flex min-w-0 flex-col gap-5">
             {showAlerts && <DeviceAlertsCard deviceId={d.id} />}
+            {showAlerts && <DeviceSuppressionsCard deviceId={d.id} />}
             {hasAgent && <HealthCard query={inventory} online={d.online} windows={d.platform === "windows"} onShowAll={() => showTab("hardware")} />}
             {showRuns && <ScriptRuns deviceId={d.id} />}
             {showHistory && <SessionHistory deviceId={d.id} />}

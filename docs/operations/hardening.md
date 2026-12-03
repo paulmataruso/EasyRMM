@@ -9,9 +9,8 @@ by module, what is in place, what is missing, and what applying the module
 would change. The design is in
 [ADR-0051](../architecture/adr/0051-hardening-linux-computers.md).
 
-Applying and undoing modules work through the API (ADR-0051's second
-part; see [Applying and undoing](#applying-and-undoing)). The console starts
-checks only, for now.
+Applying and undoing modules are done on the same tab, as on a Windows
+computer's (ADR-0051's second part; see [Applying and undoing](#applying-and-undoing)).
 
 ## Who can do what
 
@@ -21,7 +20,7 @@ checks only, for now.
 | Run a check | `script.run`: Technicians and above, as for any script |
 | Open the job a finding came from | `job.view` as well |
 | Read the run's raw output | `job.view_sensitive` as well: Technicians and above ([Who sees output and arguments](scripts-and-jobs.md#who-sees-output-and-arguments)) |
-| Apply or undo modules (through the API, for now) | `device.harden`: Site Administrators and above |
+| Apply or undo modules | `device.harden`: Site Administrators and above |
 
 See [Roles and permissions](../security/rbac.md).
 
@@ -117,8 +116,13 @@ opens the list of devices to look at; the API takes the same parameter on
 
 ## Applying and undoing
 
-The console starts checks only, for now. Apply and undo run through the
-API: `POST /api/v1/jobs/hardening` with `"mode": "apply"` or `"undo"`, the
+On the device's **Hardening** tab, tick the modules to change (a module that
+only reports, or that EasyRMM has not tested on the computer, has no box), then
+choose **Apply…** or **Undo…**. The dialog lists each module with what it does
+and, for Apply, what it can break and its options (the table below), and asks
+you to tick that you have read it. A computer on a release marked *Check only*
+or *Not supported* has no boxes. The same is open to scripts through the API:
+`POST /api/v1/jobs/hardening` with `"mode": "apply"` or `"undo"`, the
 devices, the modules and `waitHours`, as for a check, and `device.harden` on
 every device. Each is a job like a check's, recorded in the audit log as
 *Hardening job* with its mode, modules and options. It ends by checking the

@@ -1,6 +1,8 @@
 # ADR-0057: Rotating the job key
 
-* Status: Proposed (2026-11-21). Slice 1 ("Agents that can follow, the
+* Status: Proposed (2026-11-21). The console page for the ring and for
+  starting, finishing and forgetting a rotation, replacing a lost key and
+  recovering one is Settings > Job key (2026-12-03). Slice 1 ("Agents that can follow, the
   ring, and the tripwires") is implemented (2026-11-27); slices 2 to 4 are
   not. The first release with slice 1 has no way to rotate: the ring holds
   the one key it was born with. See "Amended 2026-11-27" under Slices.

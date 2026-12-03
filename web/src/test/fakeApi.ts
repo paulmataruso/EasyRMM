@@ -186,6 +186,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
+    // A device page lists the alerts suppressed on it.
+    "GET /alerts/suppressions": ok({ items: [] }),
     // The sidebar's section navigation (nav/SectionNav) and the dashboard's recent connections. Tests that care
     // replace these.
     "GET /organizations": ok({ items: [] }),
