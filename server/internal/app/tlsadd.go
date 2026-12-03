@@ -19,6 +19,7 @@ import (
 func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *Deps, log *slog.Logger) *tlsaddname.Service {
 	dep := tlsaddname.Deps{
 		DB: db, Audit: auditLog, Moves: d.TLSMove, Trust: d.TLSTrust, Log: log,
+		Port: publicPort(cfg),
 		IPInstall: func() bool {
 			if cfg.PublicURL == nil {
 				return false
@@ -65,4 +66,13 @@ func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *D
 		}
 	}
 	return tlsaddname.New(dep)
+}
+
+// publicPort is the HTTPS port of the public URL, "" for the default: the
+// port the added names are served on.
+func publicPort(cfg *config.Config) string {
+	if cfg.PublicURL == nil {
+		return ""
+	}
+	return cfg.PublicURL.Port()
 }

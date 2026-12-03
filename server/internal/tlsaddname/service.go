@@ -110,6 +110,9 @@ type Deps struct {
 	// Fetch asks the name for the reachability token (default: HTTPS to the
 	// name, whose certificate is not what is being proven).
 	Fetch func(ctx context.Context, name string) (string, error)
+	// Port is the HTTPS port the server is configured to serve on ("" is 443),
+	// the one the default Fetch asks and the added names are served on.
+	Port string
 	// OnTrust is called, with the pair, whenever it becomes trusted or stops
 	// being: the origins, MeshCentral's config and WebAuthn follow it.
 	OnTrust func(console, mesh string, trusted bool)
@@ -149,7 +152,7 @@ func New(d Deps) *Service {
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
 	if d.Fetch == nil {
-		d.Fetch = fetchHTTPS
+		d.Fetch = func(ctx context.Context, name string) (string, error) { return fetchHTTPS(ctx, name, d.Port) }
 	}
 	return &Service{deps: d, token: hex.EncodeToString(b)}
 }
@@ -166,14 +169,14 @@ func (s *Service) ServeReach(w http.ResponseWriter, _ *http.Request) {
 // Token is what ServeReach answers, for tests.
 func (s *Service) Token() string { return s.token }
 
-func fetchHTTPS(ctx context.Context, name string) (string, error) {
+func fetchHTTPS(ctx context.Context, name, port string) (string, error) {
 	c := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		// What is proven is that the name reaches this server, by the token;
 		// the name's certificate may not be served yet.
 		TLSClientConfig:   &tls.Config{ServerName: name, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, //nolint:gosec // see above
 		DisableKeepAlives: true,
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+ReachPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+hostPort(name, port)+ReachPath, nil)
 	if err != nil {
 		return "", err
 	}
@@ -187,6 +190,14 @@ func fetchHTTPS(ctx context.Context, name string) (string, error) {
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 256))
 	return strings.TrimSpace(string(b)), err
+}
+
+// hostPort is the name with the port, when it is not the default.
+func hostPort(name, port string) string {
+	if port == "" || port == "443" {
+		return name
+	}
+	return net.JoinHostPort(name, port)
 }
 
 func normName(n string) (string, error) {
