@@ -2021,7 +2021,8 @@ remote PowerShell's slice 1, and before notifications.
   note that the owner may set the value again), one change at a time on the
   server, the guard and its confirm job, tiers, agreement, audit,
   `devscope.Allowed`, and the daily check. Decisions:
-  * **Kept check-only, because each needs the machine test this slice
+  * **Kept check-only (built since: see the amendment of 2026-12-03 below,
+    which leaves only what needs the harvest), because each needs the machine test this slice
     promises before it is written, and cannot be undone safely without
     one:** the firewall (two-step, tier 3, and an undo that must put back
     "not configured", which W2 has still to settle for the local store),
@@ -2075,6 +2076,67 @@ remote PowerShell's slice 1, and before notifications.
     pending waits for `features`.
   * Nothing here has run on a real Windows; the runner job
     `TestWindowsHardeningApplyUndoAsSystem` is written and not yet run.
+
+  **Amended 2026-12-03 (decided in review): apply and undo for the kinds
+  W2 left check-only.** The firewall's logging, profile state and default
+  inbound action; Defender's preferences and SmartScreen; attack surface
+  reduction rules; Windows features; and four custom settings (UAC's
+  `EnableLUA` with `uac-enable`, Remote Desktop's NLA and encryption level,
+  and the Print Spooler with `spooler-off`) are now written and undone with
+  the same manifest, intent and done marks, read-back, undo-leaves-what-
+  changed-since and owner rules as the registry kinds. What is written, and
+  how it changes what this ADR says above:
+  * **Defender and attack surface reduction use the cmdlets the Defender
+    module uses** (ADR-0074): `Set-MpPreference` for a preference,
+    `Add-MpPreference` and `Remove-MpPreference` for one rule at a time,
+    never a list. This replaces "policy registry values" for what the
+    script writes (the check still reads policy values and local settings
+    both, and reports the owner of each). Policy values outrank local ones;
+    they are left to Group Policy and the other owners, which is what
+    *managed elsewhere* already means. Before each write the value is read
+    from `Get-MpPreference`; after it, read again, and Defender's running
+    mode and Tamper Protection must be as they were, or what the module
+    wrote is put back.
+  * **Only toward stronger.** A preference is written only if the new value
+    is stronger than the one it holds (a `Disable*` switch from true to
+    false; PUA protection and network protection to Enabled; cloud
+    protection and its level upward); otherwise the setting is left. A rule
+    in audit is never set back from block. An undo restores the recorded
+    before-state, which may be weaker; that is what undo is for. Real-time
+    protection is never touched on a server without its option.
+  * **A rule blocks only when the agents are excluded.** As the Defender
+    module requires, a rule is turned on to block only when EasyRMM's own
+    folders that are on the computer are in Defender's attack surface
+    reduction exclusions. The two reputation rules stay in audit, and
+    `asr-block` for them is refused, until per-rule exclusions exist (not
+    built). A rule needs real-time protection on.
+  * **The firewall's local store is read from the registry**, exactly as it
+    holds it, and written with `Set-NetFirewallProfile -PolicyStore
+    PersistentStore`, the cmdlet the firewall module uses (ADR-0089). A
+    value that was not configured is put back with `NotConfigured`, which
+    the local store accepts and which removes the value; this settles the
+    open question above. A profile turned on, or set to block, first gets
+    allow rules by protocol and port for what listens outside loopback, plus
+    ICMP echo, in the rule group *EasyRMM hardening*; the rules are listed in
+    the record, removed by undo, and an existing rule of that name is never
+    touched. A server profile that is off still waits for the two-step
+    module (the harvest is not built), and is left.
+  * **Features** are disabled without `-Remove` and added back by undo. They
+    are refused while Windows waits for a restart; undo is not. A change
+    Windows says needs a restart sets *restart needed*.
+  * **Custom settings that need the harvest stay report-only**: LSA
+    protection, and the settings other modules own or that EasyRMM never
+    changes (the audit policy, user rights, the time service, application
+    control, Office, BitLocker, Device Guard, LAPS, the domain controller's
+    checks). They say so in their outcome.
+  * **Two defects of the first W2 code, found on the first real run, are
+    fixed**: the owner list was an array holding an empty array, which made
+    every apply refuse as check only; and the manifest was replaced with a
+    null backup name, which Windows PowerShell 5.1 refuses.
+  * Proven on the Windows 11 test VM with a copy of the script that treats
+    the VM's build (26300) as supported: one setting of each kind applied
+    and undone, the VM as before. Tests: the PowerShell flow harness on
+    5.1 (and 7 in CI) and `TestWindowsHardeningApplyKindsAsSystem`.
 
 * **W3, the console.** Linux hardening's H3 (a device's **Hardening** tab,
   the fleet column and filter, apply and undo from **Jobs**) with Windows'

@@ -314,6 +314,28 @@ Windows' own readers (`secedit /export`, `auditpol /backup`,
 `gpresult /x`) into a folder under `%SystemRoot%\Temp` that only SYSTEM
 and Administrators can open, and removes it.
 
+### What apply and undo change on Windows
+
+Apply writes only what is not in place and that no other owner holds, and
+undo puts each value back as it was, or leaves it if it changed since.
+Besides registry values, the security policy and SMB, apply writes:
+
+| Kind | How | Undo |
+|---|---|---|
+| Firewall (logging, state, default inbound action) | `Set-NetFirewallProfile` on the local store; a profile turned on first gets allow rules for what listens (group *EasyRMM hardening*) | The value goes back, or back to *not configured*; the rules are removed |
+| Defender preferences, SmartScreen | `Set-MpPreference`; a registry policy value for SmartScreen | The old value goes back |
+| Attack surface reduction | One rule at a time with `Add-MpPreference`; block only once EasyRMM's agent folders are excluded | The rule is removed, or set to the mode it had |
+| Windows features | Disabled, files kept | Enabled again, even while a restart waits |
+| Remote Desktop (NLA, encryption level), UAC on, Print Spooler | Remote Desktop's provider, the registry, the service | The old value or state goes back |
+
+A protection is never weakened: Defender and attack surface reduction
+values are only made stronger, and a setting is left if writing it would
+not do that. If Defender's running mode or Tamper Protection changes with a
+write, the write is put back. A feature is not removed while Windows waits
+for a restart. The result says *restart needed* where a change needs one.
+LSA protection and the settings of the report-only modules are still only
+reported. Removing a feature takes about a minute.
+
 ### What a check reports
 
 `GET /api/v1/devices/{id}/hardening` returns, besides each module's state:
