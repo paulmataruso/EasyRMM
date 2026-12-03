@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { History } from "lucide-react";
 import { api, ApiError, errorMessage } from "../../api/client";
 import type { CollectedLogEvent, CollectedLogPage, CollectedLogTimeline, Device } from "../../api/types";
-import { Alert, Badge, Button, Card, cx, EmptyState, Input, Select, Spinner, type Tone } from "../../components/ui";
+import { Alert, Button, Card, cx, EmptyState, Input, Select, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
-import { COLLECTED_SPANS, collectedChannel, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
+import { COLLECTED_SPANS, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
+import { LogEventRow } from "./LogEventRow";
 
 const PAGE = 200;
-
-const LEVEL_TONE: Record<CollectedLogEvent["level"], Tone> = { debug: "neutral", info: "info", warn: "warn", error: "danger" };
 
 interface Range {
   since: string;
@@ -165,7 +164,7 @@ export function CollectedLogsPanel({ device, onOpenOnComputer }: {
       {rows.length > 0 && (
         <ul className="divide-y divide-line" aria-label="Collected log events">
           {rows.map((e, i) => (
-            <EventRow key={`${e.time}-${e.source}-${i}`} event={e} onOpenOnComputer={onOpenOnComputer} />
+            <LogEventRow key={`${e.time}-${e.source}-${i}`} event={e} onOpenOnComputer={onOpenOnComputer} />
           ))}
         </ul>
       )}
@@ -219,54 +218,6 @@ function Timeline({ bars, focus, onFocus }: { bars: TimelineBar[]; focus: Range 
         })}
       </div>
     </div>
-  );
-}
-
-function EventRow({ event: e, onOpenOnComputer }: { event: CollectedLogEvent; onOpenOnComputer?: (e: { log: string; record: number; time: string }) => void }) {
-  const [open, setOpen] = useState(false);
-  const log = collectedChannel(e.source);
-  const record = Number(e.fields?.record);
-  const fields = Object.entries(e.fields ?? {});
-  const sensitive = Object.entries(e.sensitive ?? {});
-  const details = fields.length + sensitive.length > 0;
-  return (
-    <li className="px-3 py-2 text-sm">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <time className="font-mono text-xs text-subtle" dateTime={e.time}>
-          {new Date(e.time).toLocaleString()}
-        </time>
-        <Badge tone={LEVEL_TONE[e.level]}>{e.level}</Badge>
-        <span className="text-xs text-subtle">{collectedSourceName(e.source)}</span>
-        {e.id && <span className="font-mono text-xs text-subtle">{e.id}</span>}
-        <span className="min-w-0 flex-1 break-words text-fg">{e.message}</span>
-        {details && (
-          <button type="button" className="text-xs text-accent hover:underline" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? "Hide details" : "Details"}
-          </button>
-        )}
-        {onOpenOnComputer && log && Number.isInteger(record) && record > 0 && (
-          <button type="button" className="text-xs text-accent hover:underline" onClick={() => onOpenOnComputer({ log, record, time: e.time })}>
-            Open on the computer
-          </button>
-        )}
-      </div>
-      {open && (
-        <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-md bg-surface-2 p-2 font-mono text-xs">
-          {fields.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-subtle">{k}</dt>
-              <dd className="break-all">{v}</dd>
-            </div>
-          ))}
-          {sensitive.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-subtle">{k}</dt>
-              <dd className="break-all">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </li>
   );
 }
 

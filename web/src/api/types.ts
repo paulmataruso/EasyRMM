@@ -5656,6 +5656,8 @@ export interface CollectedLogEvent {
   fields?: Record<string, string>;
   /** Command lines and script text: sent only to holders of log.view_sensitive. */
   sensitive?: Record<string, string>;
+  /** Why EasyRMM itself made the change this event records: such an event opens no alert (ADR-0060, Detections). */
+  cause?: string;
 }
 
 /** A read of a device's collected events, newest first. */
@@ -5683,6 +5685,60 @@ export interface CollectedLogTimeline {
   since: string;
   until: string;
   buckets: CollectedLogBucket[];
+}
+
+/** An event found by a search of many devices, with where it came from (ADR-0060, Searching and viewing). */
+export interface FleetLogEvent extends CollectedLogEvent {
+  deviceId: string;
+  deviceName: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string;
+  siteName: string;
+}
+
+/** What a search of many devices asks for: every field but the range is optional. */
+export interface LogSearchQuery {
+  since: string;
+  until: string;
+  organizations?: string[];
+  sites?: string[];
+  devices?: string[];
+  sources?: string[];
+  codes?: string[];
+  levels?: Array<CollectedLogEvent["level"]>;
+  user?: string;
+  address?: string;
+  process?: string;
+  hash?: string;
+  service?: string;
+  /** Text in any field the caller may see. */
+  q?: string;
+}
+
+export type LogSearchStatus = "running" | "done" | "failed" | "canceled";
+
+/** A search of many devices: while it runs its progress, and its kept results (for an hour) a page at a time. */
+export interface LogSearch {
+  id: string;
+  status: LogSearchStatus;
+  query: LogSearchQuery;
+  startedAt: string;
+  finishedAt?: string;
+  blocksDone: number;
+  blocksTotal: number;
+  /** How far back the search got. */
+  reached?: string;
+  /** How many events are kept. */
+  total: number;
+  /** The range held more matching events than are kept: narrow the search. */
+  more: boolean;
+  /** The search stopped before covering the range. */
+  truncated: boolean;
+  items: FleetLogEvent[];
+  offset: number;
+  error?: string;
+  expiresAt?: string;
 }
 
 // Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.

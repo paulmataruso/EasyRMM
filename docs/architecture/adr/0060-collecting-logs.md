@@ -5,8 +5,10 @@
   (Windows jobs inside their job object), the measuring script (1), the log
   store and Linux sign-ins (2) and the Windows Security collector with the
   **Collected Logs** tab (3), configuring logging with the two switches (4).
-  Not built: slices 5 to 10 (the other sources, forwarding, organizations'
-  retention, detections, the Logs page, organizations' own destinations).
+  Slices 8 (detections) and 9 (the Logs page) are built in part: see their
+  amendments under Detections, Searching and viewing and Slices.
+  Not built: slices 6, 7 and 10 (forwarding, organizations' retention,
+  organizations' own destinations).
   Slice 4 is built in part: see its amendment under Slices.
 * Builds on: [ADR-0002](0002-postgresql-rls-tenant-isolation.md)
   (row-level security), [ADR-0009](0009-agent-protocol.md) (the agent
@@ -1233,6 +1235,25 @@ deleted by hand leaves logging configured, which is harmless.
   status.
 
 ### Searching and viewing
+*Amended 2026-12-03 (slice 9 as built)*: the **Logs** section searches the whole
+fleet (`POST /api/v1/logs/searches`), narrowed by organization, site, device,
+source, codes, level, the five field filters, text and time. Facts and the
+caller's row-level security choose the blocks (a site list of where the caller
+holds `log.view`; sensitive fields are removed per site where `log.view_sensitive`
+is not held, and text search ignores them there); blocks are opened newest
+first, 32 at a time, through one `Pool` (half the processors, 512 MiB, served in
+turn) shared by every search and export. A request waits 10 seconds; a longer
+search goes on in the background with its progress, and its results (the newest
+2,000 matches) are kept for an hour, for their owner only, **in the server's
+memory** (a restart forgets them). Two searches at once for each person.
+Export re-runs the search for up to 100,000 events (CSV with formula
+neutralisation, or JSON lines) and counts as one of the two. Each search and
+export is audited per organization whose events it returned (`log.search`,
+`log.export`: the filters and the count, not the text searched). The summary
+line comes from templates for the Windows event IDs the console knows. Not
+built: a search load test on the owner's host, fairness between organizations
+beyond first come first served, and the cause shown on events of the Logs page
+(the computer's own tab shows it).
 * **Logs** (a section of the console) and a device's **Logs** tab: filters
   for organization, site, device, source, codes, level, user, address,
   process, file hash, service or task name, time (the last 24 hours by
@@ -1461,6 +1482,49 @@ step of its own, not the full evaluator: ingest records each such event in
 (subject `event:<id>:<time>`, one alert per clear) and marks the row handled.
 The store also counts each event ID by day (`log_daily_ids`, a year) for
 trends. The other detections of this table still wait for the evaluator.*
+
+*Amended 2026-12-03 (slice 8 as built)*: there is one detection path. The
+worker above is the evaluator (`logdetect`), and `log_detections` is the one
+table of matches. Where it differs from the plan below:
+
+* **Matching happens as events arrive, not by walking blocks.** The log store
+  tests each event of a stored block against the fixed set (`logdetections`,
+  the one place that knows an event's shape for a detection) in the same
+  transaction that stores the block, and records a row for each match: one
+  per event for a detection that alerts for each (a log cleared), otherwise
+  one per device, detection, code and minute with a count, so a storm of
+  failed sign-ins is a few rows a minute. This needs no position or horizon
+  (those belong to forwarding, slice 6, which is not built); `handled_at`
+  marks what the evaluator has seen. Counted detections still count by the
+  events' own times, over the rows, so a late upload counts where it happened.
+* **A `log` policy names its detection in `check_name`**, on the policy and on
+  its alerts, as a disk health policy names its check (migration `94802`
+  relaxes that column's checks and adds `alerts.last_match_at` and the
+  resolution `expired`). Counted detections (failed sign-ins) take a
+  threshold and minutes; the others keep minutes at 1. The shared defaults
+  are the table's, on or off as it says.
+* **An alert counts further matches** into `value`/`last_value` and expires
+  after 7 days without one; a log cleared opens an alert for each clear (its
+  subject is the clear's own, as before) and still names who cleared the log.
+  The alerts journal makes the opening visible to ADR-0053's rules, whose
+  checks filter now holds a detection for the condition `log`.
+* **EasyRMM's own changes** are recognised for two of the three cases: a
+  change *Configure logging* made (the agent sends each change with its time,
+  in the collected-logs request, no values) and a hardening `apply` or `undo`
+  of `defender` or `audit` that ran on the computer around the event
+  (within 3 minutes). A match so explained is marked with its cause, opens
+  no alert, and the Logs show the cause ("Made by EasyRMM"). **Group Policy
+  applying audit policy is not recognised**: the GroupPolicy Operational log
+  is not collected, so those 4719 events alert like any other.
+* **Not built here**: the rollback marking of alerts (the evaluator's
+  position is a flag on each row, kept in the log store, with the alerts in the
+  main database; restoring only one of them can count a match twice, never
+  open a log-cleared alert twice), the advisory lock (one server runs one
+  evaluator), and the events `logs.forwarding_failing`, `logs.forwarding_recovered`
+  and `logs.quota_reached`, which belong to the slices that build forwarding
+  and quotas. `logs.ingest_stopped` is a platform notice raised while the store
+  does not answer and resolved when it does (that resolution is
+  `logs.ingest_resumed`).
 * **Built in, not a rule language.** A rule language (Sigma, say) is a
   later ADR. Detections are alert policies (ADR-0019) of a new kind, `log`,
   naming one detection (`kind` gains `log`). A migration adds the
@@ -2012,9 +2076,16 @@ Each merges and is verified on its own, after F1 and F2.
    notifications and EasyRMM's events. *Verified*: integration, and in the
    bundle test a burst of failed sign-ins reaching ADR-0053's webhook
    receiver.
+   *Built 2026-12-03* (see Detections): `logdetections`, the evaluator
+   `logdetect`, the `log` policies and their console parts, the rule filter.
+   *Verified*: integration (log store, evaluator, policies), unit and console
+   tests. Not yet: the bundle test's webhook burst, Group Policy's own
+   changes, the forwarding and quota events.
 9. **The Logs page**: fleet search, background searches, the shared
    worker pool, export. *Verified*: console tests, and search times on the
    owner's host.
+   *Built 2026-12-03* (see Searching and viewing): integration, unit and
+   console tests. Not yet: search times on the owner's host.
 10. **Organizations' own destinations**, under ADR-0053's organization
     policy. *Verified*: the bundle test's namespace receiver.
 
