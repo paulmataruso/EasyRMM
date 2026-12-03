@@ -15,6 +15,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/internal/logblock"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore/logstoretest"
@@ -346,5 +347,112 @@ func TestANoticeWhileTheLogStoreIsDown(t *testing.T) {
 	f.w.watchStore(f.ctx)
 	if len(n.resolved) != 1 || n.resolved[0] != NoticeIngestStopped {
 		t.Fatalf("%+v", n)
+	}
+}
+
+// groupPolicyAudit records a Group Policy change EasyRMM made, as the audit log does.
+func (f *fx) groupPolicyAudit(at time.Time, summary string) {
+	f.t.Helper()
+	err := f.main.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return audit.New(f.main, func() time.Time { return at }).Write(f.ctx, tx, audit.Event{Actor: audit.SystemActor("winmod"),
+			Action: "winmod.group_policy.gpo_edit.change", Outcome: audit.Success, OrganizationID: f.org, Details: map[string]any{"summary": summary}})
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestAGroupPolicyChangeEasyRMMMadeExplainsTheAuditPolicyItSets(t *testing.T) {
+	f := newFx(t)
+	// EasyRMM changed audit settings in a Group Policy object; computers apply
+	// it within the refresh interval, so 4719 an hour later is Group Policy's.
+	f.groupPolicyAudit(t0, "Set Audit Logon to Success and Failure")
+	f.ingest("windows.security", win(t0.Add(time.Hour), "4719", nil))
+	f.once()
+	if got := f.alerts(); len(got) != 0 {
+		t.Fatalf("Group Policy applying audit policy opened %+v", got)
+	}
+	res, err := f.store.Read(f.ctx, database.System, f.dev, logstore.Query{Since: t0, Until: t0.Add(2 * time.Hour)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || res.Items[0].Cause != "EasyRMM changed a Group Policy object that sets audit policy" {
+		t.Fatalf("%+v", res.Items)
+	}
+	// After the window, or with no audit setting in the change, the event alerts.
+	f.ingest("windows.security", win(t0.Add(5*time.Hour), "4719", nil))
+	f.groupPolicyAudit(t0.Add(6*time.Hour), "Set the screen saver timeout")
+	f.ingest("windows.security", win(t0.Add(6*time.Hour+time.Minute), "4719", nil))
+	f.once()
+	if got := f.alerts(); len(got) != 1 || got[0].check != "audit_policy_changed" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestOnlyOneServerEvaluatesAtATime(t *testing.T) {
+	f := newFx(t)
+	second := New(f.store, f.main, logstoretest.Quiet)
+	t.Cleanup(second.Close)
+	t.Cleanup(f.w.Close)
+	f.ingest("windows.security", clearEvent(t0, "dadmin"))
+	f.once() // the first takes the lead
+	f.ingest("windows.security", clearEvent(t0.Add(time.Hour), "eve"))
+	if err := second.Once(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.alerts(); len(got) != 1 {
+		t.Fatalf("a second evaluator ran while the first led: %+v", got)
+	}
+	f.w.Close() // the first stops; the second leads from its next pass
+	if err := second.Once(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.alerts(); len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func (f *fx) replayed() (n int) {
+	f.t.Helper()
+	if err := f.main.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT count(*) FROM alerts WHERE kind = 'log' AND replayed`).Scan(&n)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+func TestAlertsLostInARollbackAreOpenedAgainMarked(t *testing.T) {
+	f := newFx(t)
+	t.Cleanup(f.w.Close)
+	f.ingest("windows.security", clearEvent(t0, "dadmin"))
+	f.once()
+	if len(f.alerts()) != 1 || f.replayed() != 0 {
+		t.Fatalf("%+v", f.alerts())
+	}
+	// The main database is restored from a backup made before the alert: the
+	// alert is gone and the evaluator's position is the backup's.
+	f.exec(`DELETE FROM alerts WHERE kind = 'log'`)
+	f.exec(`UPDATE log_evaluator SET position = 0`)
+	// A clear received after the rollback is not a replay.
+	f.ingest("windows.security", clearEvent(t0.Add(time.Hour), "eve"))
+	f.once()
+	got := f.alerts()
+	if len(got) != 2 || f.replayed() != 1 {
+		t.Fatalf("the lost alert and the new one: %d alerts, %d replayed", len(got), f.replayed())
+	}
+	// A pass after that finds nothing to replay.
+	f.once()
+	if len(f.alerts()) != 2 || f.replayed() != 1 {
+		t.Fatalf("%+v", f.alerts())
+	}
+	// A restored log store is behind the position: the position follows it.
+	f.exec(`UPDATE log_evaluator SET position = 1000000`)
+	f.once()
+	var pos int64
+	if err := f.main.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT position FROM log_evaluator`).Scan(&pos)
+	}); err != nil || pos >= 1000000 {
+		t.Fatalf("position %d, %v", pos, err)
 	}
 }

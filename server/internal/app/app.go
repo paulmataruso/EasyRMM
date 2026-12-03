@@ -593,6 +593,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.LogSettings = logsettings.New(db, auditLog)
 	if d.LogStore != nil {
 		d.LogStore.SetPolicies(d.LogSettings)
+		d.LogStore.SetQuotaReporter(quotaReports{db: d.DB, audit: d.Audit, n: d.Notify, log: log})
 	}
 	d.AuditFwd.SetLogs(d.LogStore)
 	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})

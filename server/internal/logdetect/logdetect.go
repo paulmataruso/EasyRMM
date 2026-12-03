@@ -55,6 +55,15 @@ const Expiry = 7 * 24 * time.Hour
 // a run it made, for the event to be that change's.
 const ownSlack = 3 * time.Minute
 
+// lockEvaluator is the advisory lock key, held in the log store, that lets one
+// server run the evaluator at a time.
+const lockEvaluator int64 = 6107215593023
+
+// groupPolicyWindow is how long after EasyRMM changed a Group Policy object
+// that sets audit policy the computers may apply it: the refresh interval of
+// a member computer is 90 minutes with up to 30 minutes of random offset.
+const groupPolicyWindow = 3 * time.Hour
+
 // NoticeIngestStopped is the platform notice that the log store is not
 // answering: collected logs wait on the computers (ADR-0060). It resolves when
 // the store is back.
@@ -75,6 +84,8 @@ type Worker struct {
 	now     func() time.Time
 	// down says the store's absence was already noticed.
 	down bool
+	// lead is the lock of the one server that evaluates.
+	lead *database.Leader
 }
 
 // New builds a worker. A nil store makes Run and Once do nothing.
@@ -82,7 +93,18 @@ func New(store *logstore.Store, db *database.DB, log *slog.Logger) *Worker {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Worker{store: store, db: db, log: log, now: time.Now}
+	w := &Worker{store: store, db: db, log: log, now: time.Now}
+	if store != nil {
+		w.lead = store.Leader(lockEvaluator)
+	}
+	return w
+}
+
+// Close gives up the lock of the evaluator, if this server holds it.
+func (w *Worker) Close() {
+	if w != nil && w.lead != nil {
+		w.lead.Close()
+	}
 }
 
 // SetNotices sets where the log store's notices go. Without it none is raised.
@@ -93,6 +115,7 @@ func (w *Worker) Run(ctx context.Context) {
 	if w == nil || w.store == nil {
 		return
 	}
+	defer w.Close()
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
@@ -114,6 +137,13 @@ func (w *Worker) Once(ctx context.Context) error {
 		return nil
 	}
 	w.watchStore(ctx)
+	// One server evaluates at a time; the others do nothing until it stops.
+	if ok, err := w.lead.Lead(ctx); err != nil || !ok {
+		return err
+	}
+	if err := w.checkRollback(ctx); err != nil {
+		return err
+	}
 	if err := w.expire(ctx); err != nil {
 		return err
 	}
@@ -140,6 +170,73 @@ func (w *Worker) Once(ctx context.Context) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// checkRollback compares the evaluator's position, kept in the main database
+// with the alerts, with what the log store says it handled. A store that
+// handled more than the position was handled by an evaluator whose alerts were
+// since lost (the main database was restored from an older backup): those
+// matches are evaluated again, and the alerts they open are marked replayed so
+// that nobody is told again about events received before the rollback. A store
+// that is another one (a new identity) starts the position over. A store
+// restored from an older backup is behind the position: the position follows
+// it, and what it brings back unhandled is evaluated again, which can count a
+// match twice into an alert that exists and never opens a log-cleared alert
+// twice (those are told apart by their events).
+func (w *Worker) checkRollback(ctx context.Context) error {
+	ident, err := w.store.Identity(ctx)
+	if err != nil {
+		return err
+	}
+	handled, err := w.store.HandledHigh(ctx)
+	if err != nil {
+		return err
+	}
+	maxID, err := w.store.MaxDetection(ctx)
+	if err != nil {
+		return err
+	}
+	var replay bool
+	var pos int64
+	err = w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var have string
+		err := tx.QueryRow(ctx, `SELECT store_identity, position FROM log_evaluator WHERE singleton FOR UPDATE`).Scan(&have, &pos)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows), err == nil && have != ident:
+			// First pass, or another store: what it handled is not in doubt.
+			_, err = tx.Exec(ctx, `INSERT INTO log_evaluator (singleton, store_identity, position) VALUES (true, $1, $2)
+				ON CONFLICT (singleton) DO UPDATE SET store_identity = $1, position = $2, updated_at = now()`, ident, handled)
+			return err
+		case err != nil:
+			return err
+		}
+		switch {
+		case handled > pos:
+			replay = true
+		case pos > maxID:
+			_, err = tx.Exec(ctx, `UPDATE log_evaluator SET position = $1, updated_at = now()`, maxID)
+			return err
+		}
+		return nil
+	})
+	if err != nil || !replay {
+		return err
+	}
+	n, err := w.store.ReplayAbove(ctx, pos)
+	if err == nil && n > 0 {
+		w.log.Warn("log detections: the main database is behind the log store; evaluating the matches again", "matches", n, "position", pos)
+	}
+	return err
+}
+
+// advance records, with the alerts that were opened, that the matches up to
+// their highest were handled.
+func advance(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE log_evaluator SET position = greatest(position, $1), updated_at = now()`, slices.Max(ids))
+	return err
 }
 
 // watchStore raises a notice while the log store does not answer and resolves
@@ -213,6 +310,9 @@ func (w *Worker) device(ctx context.Context, dev uuid.UUID, dets []logstore.Dete
 		ids = append(ids, d.ID)
 	}
 	if gone || !devscope.Allowed(org) {
+		if err := w.db.InTx(ctx, database.System, func(tx pgx.Tx) error { return advance(ctx, tx, ids) }); err != nil {
+			return err
+		}
 		return w.store.MarkHandled(ctx, ids)
 	}
 
@@ -231,26 +331,43 @@ func (w *Worker) device(ctx context.Context, dev uuid.UUID, dets []logstore.Dete
 		causes[cause] = append(causes[cause], d.ID)
 	}
 	for _, cause := range slices.Sorted(maps.Keys(causes)) {
-		if err := w.store.Explain(ctx, causes[cause], cause); err != nil {
+		if err := w.db.InTx(ctx, database.System, func(tx pgx.Tx) error { return advance(ctx, tx, causes[cause]) }); err != nil {
 			return err
 		}
-	}
-	if len(rest) > 0 {
-		err = w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-			for _, p := range policies {
-				if err := w.apply(ctx, tx, dev, name, p, rest); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
+		if err := w.store.Explain(ctx, causes[cause], cause); err != nil {
 			return err
 		}
 	}
 	handled := make([]int64, 0, len(rest))
 	for _, d := range rest {
 		handled = append(handled, d.ID)
+	}
+	if len(rest) > 0 {
+		// Matches handled again after a rollback open alerts marked replayed.
+		var fresh, replayed []logstore.Detection
+		for _, d := range rest {
+			if d.Replay {
+				replayed = append(replayed, d)
+			} else {
+				fresh = append(fresh, d)
+			}
+		}
+		err = w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			for _, group := range [][]logstore.Detection{fresh, replayed} {
+				if len(group) == 0 {
+					continue
+				}
+				for _, p := range policies {
+					if err := w.apply(ctx, tx, dev, name, p, group); err != nil {
+						return err
+					}
+				}
+			}
+			return advance(ctx, tx, handled)
+		})
+		if err != nil {
+			return err
+		}
 	}
 	return w.store.MarkHandled(ctx, handled)
 }
@@ -264,6 +381,10 @@ func (w *Worker) explain(ctx context.Context, dev uuid.UUID, d logstore.Detectio
 			own, err := w.store.OwnChange(ctx, dev, agentproto.ChangeAuditPolicy, d.OccurredAt, ownSlack)
 			if err != nil || own {
 				return "Configure logging changed the audit policy", err
+			}
+			gp, err := w.groupPolicyChange(ctx, dev, d.OccurredAt)
+			if err != nil || gp {
+				return "EasyRMM changed a Group Policy object that sets audit policy", err
 			}
 			return "", nil
 		}
@@ -302,6 +423,24 @@ func (w *Worker) hardeningRun(ctx context.Context, dev uuid.UUID, module string,
 	return found, err
 }
 
+// groupPolicyChange says whether EasyRMM changed a Group Policy object that
+// sets audit policy in the device's organization shortly before at: the
+// computer applied it when its Group Policy was next processed (ADR-0083). A
+// Group Policy object changed outside EasyRMM is not known to it, and a change
+// to settings other than audit policy does not explain a 4719.
+func (w *Worker) groupPolicyChange(ctx context.Context, dev uuid.UUID, at time.Time) (bool, error) {
+	var found bool
+	err := w.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM audit_log a JOIN devices d ON d.organization_id = a.organization_id
+			WHERE d.id = $1 AND a.action LIKE 'winmod.group_policy.%.change' AND a.outcome = 'success'
+			  AND a.occurred_at BETWEEN $2 AND $3
+			  AND (a.details->>'summary' ILIKE '%audit%' OR a.details->>'diff' ILIKE '%audit%'))`,
+			dev, at.Add(-groupPolicyWindow).UTC(), at.Add(ownSlack).UTC()).Scan(&found)
+	})
+	return found, err
+}
+
 // apply turns a device's unexplained matches into the alerts of one policy.
 func (w *Worker) apply(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device string, p policy, dets []logstore.Detection) error {
 	def, ok := logdetections.ByKey(p.detection)
@@ -317,9 +456,10 @@ func (w *Worker) apply(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device str
 	if len(mine) == 0 {
 		return nil
 	}
+	replay := mine[0].Replay
 	if def.Mode == logdetections.PerEvent {
 		for _, d := range mine {
-			if err := w.openEach(ctx, tx, dev, device, p, d); err != nil {
+			if err := w.openEach(ctx, tx, dev, device, p, d, replay); err != nil {
 				return err
 			}
 		}
@@ -345,7 +485,7 @@ func (w *Worker) apply(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device str
 			alert, have+float64(total), latest.UTC(), matchDetail(def, device, int(have)+total, latest))
 		return err
 	case def.Mode == logdetections.Sticky:
-		return w.insert(ctx, tx, dev, p, "", "", float64(total), latest, matchDetail(def, device, total, latest))
+		return w.insert(ctx, tx, dev, p, "", "", float64(total), latest, matchDetail(def, device, total, latest), replay)
 	}
 	// Counted: the most matches in any window of the policy's minutes, by the
 	// events' own times, among what was received up to this round's last.
@@ -371,7 +511,7 @@ func (w *Worker) apply(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device str
 		return nil
 	}
 	return w.insert(ctx, tx, dev, p, "", "", float64(all),
-		latest, fmt.Sprintf("%s on %s: %d within %d minutes, %d in all; the latest at %s.", def.What, device, best, p.minutes, all, stamp(latest)))
+		latest, fmt.Sprintf("%s on %s: %d within %d minutes, %d in all; the latest at %s.", def.What, device, best, p.minutes, all, stamp(latest)), replay)
 }
 
 func earlier(a, b time.Time) time.Time {
@@ -414,20 +554,20 @@ func Detail(device string, d logstore.Detection) string {
 }
 
 // openEach opens the alert for one log clear, unless the device already has it.
-func (w *Worker) openEach(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device string, p policy, d logstore.Detection) error {
+func (w *Worker) openEach(ctx context.Context, tx pgx.Tx, dev uuid.UUID, device string, p policy, d logstore.Detection, replay bool) error {
 	sub := subject(d)
 	var have bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM alerts WHERE policy_id = $1 AND device_id = $2 AND subject = $3)`, p.id, dev, sub).Scan(&have); err != nil || have {
 		return err
 	}
-	return w.insert(ctx, tx, dev, p, sub, d.Log, 1, d.OccurredAt, Detail(device, d))
+	return w.insert(ctx, tx, dev, p, sub, d.Log, 1, d.OccurredAt, Detail(device, d), replay)
 }
 
 // insert opens an alert of a log policy.
-func (w *Worker) insert(ctx context.Context, tx pgx.Tx, dev uuid.UUID, p policy, subject, label string, value float64, latest time.Time, detail string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, check_name, threshold, minutes, severity, subject, subject_label, detail, value, last_value, opened_at, last_match_at)
-		VALUES ($1, $2, $3, 'log', $4, $5, $6, $7, $8, left($9, 300), left($10, 500), $11, $11, $12, $13)`,
-		p.id, dev, p.name, p.detection, p.threshold, p.minutes, p.severity, subject, label, detail, value, w.now().UTC(), latest.UTC())
+func (w *Worker) insert(ctx context.Context, tx pgx.Tx, dev uuid.UUID, p policy, subject, label string, value float64, latest time.Time, detail string, replayed bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, check_name, threshold, minutes, severity, subject, subject_label, detail, value, last_value, opened_at, last_match_at, replayed)
+		VALUES ($1, $2, $3, 'log', $4, $5, $6, $7, $8, left($9, 300), left($10, 500), $11, $11, $12, $13, $14)`,
+		p.id, dev, p.name, p.detection, p.threshold, p.minutes, p.severity, subject, label, detail, value, w.now().UTC(), latest.UTC(), replayed)
 	return err
 }
 

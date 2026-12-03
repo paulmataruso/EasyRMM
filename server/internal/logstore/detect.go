@@ -33,6 +33,9 @@ type Detection struct {
 	// the first.
 	Count      int
 	OccurredAt time.Time
+	// Replay says the evaluator handled this match before, and the alerts it
+	// opened were lost in a rollback: its alerts are marked replayed.
+	Replay bool
 }
 
 // actorOf names who cleared the log from the event: DOMAIN\name, or the name
@@ -192,7 +195,7 @@ func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, 
 	}
 	var out []Detection
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, device_id, organization_id, site_id, kind, source, event_id, log_name, actor, count, occurred_at
+		rows, err := tx.Query(ctx, `SELECT id, device_id, organization_id, site_id, kind, source, event_id, log_name, actor, count, occurred_at, replay
 			FROM log_detections WHERE handled_at IS NULL ORDER BY id LIMIT $1`, limit)
 		if err != nil {
 			return err
@@ -200,7 +203,7 @@ func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, 
 		defer rows.Close()
 		for rows.Next() {
 			var x Detection
-			if err := rows.Scan(&x.ID, &x.Device, &x.Org, &x.Site, &x.Kind, &x.Source, &x.EventID, &x.Log, &x.Actor, &x.Count, &x.OccurredAt); err != nil {
+			if err := rows.Scan(&x.ID, &x.Device, &x.Org, &x.Site, &x.Kind, &x.Source, &x.EventID, &x.Log, &x.Actor, &x.Count, &x.OccurredAt, &x.Replay); err != nil {
 				return err
 			}
 			out = append(out, x)
@@ -209,6 +212,51 @@ func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, 
 	})
 	return out, err
 }
+
+// HandledHigh is the highest ID of a detection the evaluator has handled, or 0.
+func (s *Store) HandledHigh(ctx context.Context) (int64, error) {
+	if !s.Ready() {
+		return 0, ErrUnavailable
+	}
+	var high int64
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM log_detections WHERE handled_at IS NOT NULL`).Scan(&high)
+	})
+	return high, err
+}
+
+// MaxDetection is the highest ID of any detection, or 0: the store's own
+// position, which a store restored from a backup has behind the evaluator's.
+func (s *Store) MaxDetection(ctx context.Context) (int64, error) {
+	if !s.Ready() {
+		return 0, ErrUnavailable
+	}
+	var high int64
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM log_detections`).Scan(&high)
+	})
+	return high, err
+}
+
+// ReplayAbove has every detection handled above id evaluated again, marked as
+// a replay, and says how many.
+func (s *Store) ReplayAbove(ctx context.Context, id int64) (int64, error) {
+	if !s.Ready() {
+		return 0, ErrUnavailable
+	}
+	var n int64
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE log_detections SET handled_at = NULL, explained = '', replay = true
+			WHERE id > $1 AND handled_at IS NOT NULL`, id)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n, err
+}
+
+// Leader is the advisory lock that lets one server run the evaluator at a
+// time, held in the store.
+func (s *Store) Leader(key int64) *database.Leader { return s.db.Leader(key) }
 
 // MarkHandled marks detections handled once their alerts are open.
 func (s *Store) MarkHandled(ctx context.Context, ids []int64) error {

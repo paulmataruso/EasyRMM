@@ -255,3 +255,36 @@ func TestFleetSearchStopsWithItsContext(t *testing.T) {
 		t.Fatalf("a search of a canceled request went on: %v", err)
 	}
 }
+
+func TestFleetSearchNamesTheCauseOfWhatEasyRMMChanged(t *testing.T) {
+	f := newFleetFx(t)
+	super := f.user("super-cause@example.com", rbac.Assignment{Role: rbac.RoleSuperAdmin})
+	// Two audit policy changes; the evaluator explained the first.
+	f.ingest(f.device1(), batch(3, sealed(t, "windows.security",
+		logblock.Event{Time: t0.Add(10 * time.Minute), Level: "info", ID: "4719", Message: "Audit policy changed by EasyRMM"},
+		logblock.Event{Time: t0.Add(40 * time.Minute), Level: "info", ID: "4719", Message: "Audit policy changed by someone"})))
+	pending, err := f.store.PendingDetections(f.ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first []int64
+	for _, d := range pending {
+		if d.Kind == "audit_policy_changed" && d.OccurredAt.Equal(t0.Add(10*time.Minute)) {
+			first = append(first, d.ID)
+		}
+	}
+	if len(first) != 1 {
+		t.Fatalf("%+v", pending)
+	}
+	if err := f.store.Explain(f.ctx, first, "Configure logging changed the audit policy"); err != nil {
+		t.Fatal(err)
+	}
+	got := f.search(super, logstore.FleetQuery{Codes: []string{"4719"}})
+	if len(got.Items) != 2 {
+		t.Fatalf("%s", messages(got))
+	}
+	// Newest first: the one nobody explained has no cause.
+	if got.Items[0].Cause != "" || got.Items[1].Cause != "Configure logging changed the audit policy" {
+		t.Fatalf("causes %q and %q", got.Items[0].Cause, got.Items[1].Cause)
+	}
+}

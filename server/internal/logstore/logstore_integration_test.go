@@ -172,8 +172,17 @@ func TestIngestStoresEachBlockOnceAndKeepsFacts(t *testing.T) {
 
 func withSeq(b agentproto.CollectedBlock, s int64) agentproto.CollectedBlock { b.Seq = s; return b }
 
+// quotaHeard records the limits a store reports.
+type quotaHeard struct{ scopes []string }
+
+func (q *quotaHeard) QuotaReached(_ context.Context, _ uuid.UUID, scope string) {
+	q.scopes = append(q.scopes, scope)
+}
+
 func TestIngestDeviceDailyQuota(t *testing.T) {
 	f := newFx(t)
+	heard := &quotaHeard{}
+	f.store.SetQuotaReporter(heard)
 	// Rewrite history instead of sending 256 MiB: one stored block counts
 	// for a day's quota after its size is set by the owner.
 	f.ingest(f.device1(), batch(1, sealed(t, "linux.journal", ev(0, "first"))))
@@ -188,6 +197,9 @@ func TestIngestDeviceDailyQuota(t *testing.T) {
 	ack := f.ingest(f.device1(), batch(2, sealed(t, "linux.journal", ev(time.Minute, "over"))))
 	if ack.Seq != 2 || ack.Refused != 1 {
 		t.Fatalf("ack %+v", ack)
+	}
+	if len(heard.scopes) != 1 || heard.scopes[0] != "device" {
+		t.Fatalf("the limit was reported as %v", heard.scopes)
 	}
 	// Another device is unaffected.
 	other := logstore.Device{ID: f.device(f.acme, f.hq, "pc2"), Organization: f.acme, Site: f.hq}

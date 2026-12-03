@@ -71,6 +71,19 @@ describe("the Logs page", () => {
     expect(screen.getByRole("link", { name: /JSON lines/ })).toHaveAttribute("href", expect.stringContaining("format=jsonl"));
   });
 
+  it("says on an event that EasyRMM made the change itself, as the computer's tab does", async () => {
+    const user = userEvent.setup();
+    const own = found("Audit policy changed", {
+      id: "4719", cause: "EasyRMM changed a Group Policy object that sets audit policy",
+    });
+    installFakeApi(routes(TECH, { "POST /logs/searches": ok(search({ items: [own, found("Audit policy changed", { id: "4719" })], total: 2 })) }));
+    renderApp("/logs");
+    await user.click(await screen.findByRole("button", { name: "Search" }));
+    const list = await screen.findByRole("list", { name: "Found events" });
+    expect(within(list).getAllByText(/Made by EasyRMM/)).toHaveLength(1);
+    expect(within(list).getByText("Made by EasyRMM: EasyRMM changed a Group Policy object that sets audit policy")).toBeInTheDocument();
+  });
+
   it("narrows the search by the tree's scope", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(TECH, { "POST /logs/searches": ok(search({ items: [], total: 0 })) }));

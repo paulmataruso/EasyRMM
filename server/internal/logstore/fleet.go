@@ -280,7 +280,7 @@ func (s *Store) Fleet(ctx context.Context, scope database.Scope, pool *Pool, q F
 			return rows.Err()
 		})
 		if err != nil {
-			return finish(res, hits, q.Limit), fmt.Errorf("logstore: reading blocks: %w", s.unavailable(ctx, err))
+			return s.finish(ctx, scope, res, hits, q.Limit), fmt.Errorf("logstore: reading blocks: %w", s.unavailable(ctx, err))
 		}
 		if len(page) == 0 {
 			break
@@ -317,7 +317,7 @@ func (s *Store) Fleet(ctx context.Context, scope database.Scope, pool *Pool, q F
 			progress(res.Blocks, total)
 		}
 		if err := ctx.Err(); err != nil {
-			return finish(res, hits, q.Limit), err
+			return s.finish(ctx, scope, res, hits, q.Limit), err
 		}
 		// Enough: the blocks still to come end no later than this one, so they
 		// hold nothing newer than the limit's event.
@@ -330,11 +330,13 @@ func (s *Store) Fleet(ctx context.Context, scope database.Scope, pool *Pool, q F
 			}
 		}
 	}
-	return finish(res, hits, q.Limit), nil
+	return s.finish(ctx, scope, res, hits, q.Limit), nil
 }
 
-// finish sorts what was found, newest first, and keeps the limit's worth.
-func finish(res *FleetResult, hits []FleetEvent, limit int) *FleetResult {
+// finish sorts what was found, newest first, keeps the limit's worth and names
+// the cause of the events EasyRMM itself made (a failure to read causes leaves
+// them unnamed: the search still answers).
+func (s *Store) finish(ctx context.Context, scope database.Scope, res *FleetResult, hits []FleetEvent, limit int) *FleetResult {
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Time.After(hits[j].Time) })
 	if len(hits) > limit {
 		res.More = true
@@ -342,6 +344,51 @@ func finish(res *FleetResult, hits []FleetEvent, limit int) *FleetResult {
 	}
 	if hits != nil {
 		res.Items = hits
+		s.attachCauses(ctx, scope, hits)
 	}
 	return res
+}
+
+// attachCauses sets Cause on the events an explained detection stands for.
+func (s *Store) attachCauses(ctx context.Context, scope database.Scope, hits []FleetEvent) {
+	seen := map[uuid.UUID]bool{}
+	var devices []uuid.UUID
+	since, until := hits[0].Time, hits[0].Time
+	for _, h := range hits {
+		if !seen[h.Device] {
+			seen[h.Device] = true
+			devices = append(devices, h.Device)
+		}
+		since, until = earliest(since, h.Time), latest(until, h.Time)
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var why map[causeKey]string
+	err := s.db.ReadTx(cctx, scope, func(tx pgx.Tx) error {
+		var err error
+		why, err = causes(cctx, tx, devices, since.Add(-time.Minute), until)
+		return err
+	})
+	if err != nil {
+		s.log.Warn("log search: reading the causes of events failed", "error", err)
+		return
+	}
+	for i := range hits {
+		h := &hits[i]
+		h.Cause = why[causeKey{h.Device, h.Source, h.ID, h.Time.UTC().Truncate(time.Minute).Unix()}]
+	}
+}
+
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }

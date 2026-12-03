@@ -307,7 +307,8 @@ type alertRow struct {
 	AcknowledgedByName string     `json:"acknowledged_by_label"`
 	ResolvedAt         *time.Time `json:"resolved_at"`
 	Resolution         *string    `json:"resolution"`
-	Reason             string     `json:"reason"` // a deletion's reason, in the journal's new_row
+	Replayed           bool       `json:"replayed"` // opened again after a rollback (ADR-0060): nobody is told twice
+	Reason             string     `json:"reason"`   // a deletion's reason, in the journal's new_row
 }
 
 // incident is a row of alert_incidents.
@@ -477,6 +478,11 @@ func (s *Service) incidentOpened(ctx context.Context, tx pgx.Tx, rules []Rule, a
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO alert_incident_alerts (alert_id, incident_id) VALUES ($1, $1)`, a.ID); err != nil {
 		return err
+	}
+	if a.Replayed {
+		// An alert a rollback discarded and the evaluator opened again: its
+		// incident is kept, and the people who were told once are not told again.
+		return nil
 	}
 	subj := Subject{Source: SourceAlerts, Org: org, Site: site, Group: group, Kind: kind, Severity: a.Severity, Condition: a.Kind, Check: check}
 	return matchRules(ctx, tx, rules, subj, "incident", a.ID, a.OpenedAt)
