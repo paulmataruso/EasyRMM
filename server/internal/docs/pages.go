@@ -417,7 +417,7 @@ func (s *Service) CreatePage(ctx context.Context, c access.Caller, kind string, 
 	}
 	var pid uuid.UUID
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		if err := s.checkQuota(ctx, tx, w.org, int64(len(in.Body))); err != nil {
+		if err := s.checkPageQuota(ctx, tx, w.org, int64(len(in.Body))); err != nil {
 			return err
 		}
 		p := Page{OrganizationID: w.org, SiteID: w.site, DeviceID: w.device, Restricted: in.Restricted}
@@ -606,7 +606,7 @@ func (s *Service) applyPatch(ctx context.Context, tx pgx.Tx, c access.Caller, cu
 			need = max(0, need-int64(len(*cur.Body)))
 		}
 		if need > 0 {
-			if err := s.checkQuota(ctx, tx, cur.OrganizationID, need); err != nil {
+			if err := s.checkPageQuota(ctx, tx, cur.OrganizationID, need); err != nil {
 				return nil, false, 0, err
 			}
 		}

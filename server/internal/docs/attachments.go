@@ -286,10 +286,26 @@ func (s *Service) Upload(ctx context.Context, c access.Caller, t *Target, rawNam
 	return s.GetAttachment(ctx, c, id)
 }
 
+// PageQuotaPercent is how far past its quota an organization's pages may go:
+// a body is at most 256 KiB, so saves go on until 110% and are then refused,
+// where an upload is refused at 100% (ADR-0066, quotas).
+const PageQuotaPercent = 110
+
 // checkQuota locks the organization's usage and the deployment's total, in
 // that order, and refuses an upload of size bytes that would pass either
 // limit.
 func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, org uuid.UUID, size int64) error {
+	return s.checkQuotaFor(ctx, tx, org, size, false)
+}
+
+// checkPageQuota is checkQuota for a page's save: allowed on to 110% of the
+// organization's quota, and not refused by the deployment's limit, which
+// holds back attachments only.
+func (s *Service) checkPageQuota(ctx context.Context, tx pgx.Tx, org uuid.UUID, size int64) error {
+	return s.checkQuotaFor(ctx, tx, org, size, true)
+}
+
+func (s *Service) checkQuotaFor(ctx context.Context, tx pgx.Tx, org uuid.UUID, size int64, page bool) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO doc_storage_usage (organization_id) VALUES ($1) ON CONFLICT DO NOTHING`, org); err != nil {
 		return err
 	}
@@ -304,8 +320,15 @@ func (s *Service) checkQuota(ctx context.Context, tx pgx.Tx, org uuid.UUID, size
 	if err != nil {
 		return err
 	}
-	if total+size > limit {
+	if !page && total+size > limit {
 		return apperr.Conflict("storage_full", "This server's documentation storage is full. Ask a Super Administrator to raise the limit or free space.")
+	}
+	if page {
+		// quota * 110 / 100 without overflow on a very large quota.
+		if over := quota/100*PageQuotaPercent + quota%100*PageQuotaPercent/100; used+size > over {
+			return apperr.Conflict("quota_exceeded", "This organization's documentation storage is over its limit, so pages cannot be saved. Empty the trash, redact old versions, delete files, or ask a Super Administrator to raise the quota.")
+		}
+		return nil
 	}
 	if used+size > quota {
 		return apperr.Conflict("quota_exceeded", "This organization's documentation storage is full. Delete files, empty the trash, or ask a Super Administrator to raise the quota.")

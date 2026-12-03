@@ -97,4 +97,8 @@ are in it only for someone who may read them. The export is recorded
 * 60 saves a minute for a person.
 * Versions count against the organization's storage quota, and a notice goes
   to its administrators at 80% and 100% (see
-  [Files kept with a customer](customer-files.md#storage)).
+  [Files kept with a customer](customer-files.md#storage)). New files are
+  refused at 100% of the quota, but pages can still be saved up to 110%, since
+  a page holds at most 256 KiB. Past 110% a save is refused until you empty the
+  trash, redact old versions, delete files or a Super Administrator raises the
+  quota. The server's overall limit stops files, never pages.

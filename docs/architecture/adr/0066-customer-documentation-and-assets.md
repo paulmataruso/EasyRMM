@@ -609,8 +609,10 @@ the page without a revision. The coalescing and redaction functions are
 the page's policies still apply inside them, since the table is forced.
 Revisions count against the quota through a trigger on the revisions table, so
 the total follows every path (a page that goes with its site gives its space
-back). The quota refuses a save that would pass it, as it does an upload, so
-pages are not allowed on to 110%. The export holds pages, the files at the
+back). Saves of pages are allowed on to 110% of the quota, as decided above,
+and refused with `409 quota_exceeded` past it; an upload is refused at 100%,
+and the deployment's limit holds back files only, never a page. Trashing,
+emptying the trash and redaction are never refused. The export holds pages, the files at the
 organization, its sites and its pages, and a manifest of pages, contacts,
 places, VLANs, subnets and addresses; assets are exported as CSV
 (*Custom fields and import*). The editor and the history diff are as decided;
