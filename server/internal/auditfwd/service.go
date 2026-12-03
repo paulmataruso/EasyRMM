@@ -8,9 +8,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -370,6 +372,48 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, in Input) (Sett
 	return s.Get(ctx)
 }
 
+// StopForwarding turns forwarding off with nothing left to deliver, for a
+// test restore (ADR-0062): `easyrmm-server audit stop-forwarding`, run before
+// the server starts. Unlike the console's off, it does not deliver its own
+// record first. It records the change as audit_forwarding.update by the
+// system actor, and reports false when forwarding is not set up. conn must be
+// the database's owner.
+//
+// A restored database takes no record until its restore is recorded, so this
+// makes the start-time check first, as the server does (audit.CheckStart):
+// the restore record comes before this one. Nothing is forwarded either way,
+// since the server is not running.
+func StopForwarding(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	if _, err := audit.CheckStart(ctx, conn, slog.Default()); err != nil {
+		return false, err
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(lockForward)); err != nil {
+		return false, err
+	}
+	var host string
+	var port int
+	err = tx.QueryRow(ctx, `UPDATE audit_forwarding SET enabled = false, drain_until = 0, updated_at = now() RETURNING host, port`).Scan(&host, &port)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := audit.New(nil, nil).Write(ctx, tx, audit.Event{
+		Actor: audit.SystemActor("audit stop-forwarding"), Action: "audit_forwarding.update", TargetType: "audit_forwarding",
+		TargetID: net.JoinHostPort(host, strconv.Itoa(port)), Outcome: audit.Success,
+		Details: map[string]any{"enabled": false, "stoppedBy": "audit stop-forwarding"},
+	}); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
 // TestResult is the outcome of a test message.
 type TestResult struct {
 	OK      bool   `json:"ok"`
@@ -467,6 +511,11 @@ func (s *Service) Run(ctx context.Context) {
 // Forward sends one batch of records and returns how many it sent. Only one
 // server forwards at a time; the others find nothing to do.
 func (s *Service) Forward(ctx context.Context) (int, error) {
+	// Held while the audit log is restricted: the database may be a restore
+	// that must not send to the production collector (ADR-0062).
+	if s.audit.Restricted() != "" {
+		return 0, nil
+	}
 	var sent int
 	var failed error
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {

@@ -94,7 +94,7 @@ func TestAuditTamperingIsDetected(t *testing.T) {
 	if _, err := conn.Exec(ctx, `ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_update`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, `UPDATE audit_log SET outcome = 'failure' WHERE id = (SELECT min(id) + 1 FROM audit_log)`); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE audit_log SET outcome = 'failure' WHERE id = (SELECT id FROM audit_log ORDER BY id OFFSET 1 LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
 	res, err := log.Verify(ctx, 0, 100)
@@ -118,7 +118,7 @@ func TestAuditDeletionInsideChainIsDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `DELETE FROM audit_log WHERE id = (SELECT min(id) + 1 FROM audit_log)`); err != nil {
+	if _, err := conn.Exec(ctx, `DELETE FROM audit_log WHERE id = (SELECT id FROM audit_log ORDER BY id OFFSET 1 LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
 	res, _ := log.Verify(ctx, 0, 100)

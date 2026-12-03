@@ -1,5 +1,7 @@
 # ADR-0052: Upgrading EasyRMM with an updater on the host
 
+* Amended by [ADR-0062](0062-the-audit-log-across-restores.md): the rollback's sequence move includes the clock, and `updater.rolled_back` carries the fields `audit_log.restored` shares.
+
 * Status: Accepted (2026-11-21, revised after review). Implemented:
   publishing, that is edge builds of `main`, manifest schema 2 and the
   manifests' Sigstore bundles ([details](../edge-manifest.md)); the

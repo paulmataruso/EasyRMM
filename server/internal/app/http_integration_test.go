@@ -87,6 +87,7 @@ func newHarnessWith(t *testing.T, withMail bool, adjust func(*config.Config)) *h
 		RequireMFA: true, SessionIdle: 2 * time.Hour, SessionMaxAge: 12 * time.Hour,
 		PasswordResetTTL: 30 * time.Minute, ArgonMaxParallel: 4, AuditRetention: 365 * 24 * time.Hour,
 	}
+	cfg.DatabaseMigrationURL = inst.SuperDSN
 	// Every deployment runs the patching engine with EasyRMM.
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)

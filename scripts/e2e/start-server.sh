@@ -109,6 +109,27 @@ if [ "${EASYRMM_E2E_KEYSTORE:-}" = 1 ]; then
 	keystore_socket=$sock_dir/keystore.sock
 fi
 
+secret_key=$(openssl rand -base64 32)
+
+# What the server's own commands need (`easyrmm-server audit restored`, for a
+# test that runs one against this database): the run's secrets, so the file is
+# private and goes with the run.
+(
+  umask 077
+  cat >"$run_dir/command.env" <<ENV
+EASYRMM_PUBLIC_URL=$public_url
+EASYRMM_TLS_MODE=offload
+EASYRMM_TRUSTED_PROXIES=127.0.0.1/32
+EASYRMM_DATA_DIR=$run_dir/data
+EASYRMM_DATABASE_URL=postgres://easyrmm_app:$app_pw@$hostport/$db?sslmode=disable
+EASYRMM_DATABASE_MIGRATION_URL=postgres://easyrmm_owner:$owner_pw@$hostport/$db?sslmode=disable
+EASYRMM_SECRET_KEY=$secret_key
+EASYRMM_PATCHING_KEY=$patching_key
+EASYRMM_PATCHING_URL=http://127.0.0.1:$((port + 13))
+EASYRMM_LOG_LEVEL=warn
+ENV
+)
+
 EASYRMM_PUBLIC_URL=$public_url \
 EASYRMM_TLS_MODE=offload \
 EASYRMM_TRUSTED_PROXIES=127.0.0.1/32 \
@@ -121,7 +142,7 @@ EASYRMM_MESH_INTERNAL_URL=http://127.0.0.1:$((port + 12)) \
 EASYRMM_AGENT_DIR=$root/bin/agents \
 EASYRMM_DATABASE_URL="postgres://easyrmm_app:$app_pw@$hostport/$db?sslmode=disable" \
 EASYRMM_DATABASE_MIGRATION_URL="postgres://easyrmm_owner:$owner_pw@$hostport/$db?sslmode=disable" \
-EASYRMM_SECRET_KEY=$(openssl rand -base64 32) \
+EASYRMM_SECRET_KEY=$secret_key \
 EASYRMM_PATCHING_KEY=$patching_key \
 EASYRMM_PATCHING_URL=http://127.0.0.1:$((port + 13)) \
 EASYRMM_LOG_LEVEL=warn \

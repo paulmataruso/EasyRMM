@@ -3,7 +3,7 @@
 # disposable deployment and checks that the restored server is the same
 # server to its users and agents.
 #
-#   sudo scripts/drill/backup-restore.sh [--authentik] [--in-place] WORKDIR
+#   sudo scripts/drill/backup-restore.sh [--authentik] [--in-place | --test-restore] WORKDIR
 #
 # 1. A source host: this checkout, deploy/scripts/setup.sh and the Compose
 #    stack, on DRILL_ADDR (127.0.0.2 by default) so it does not collide with
@@ -15,7 +15,12 @@
 #    and runs a job. With --authentik, the administrator is made in
 #    Authentik instead, from setup.sh's invitation, with a password and an
 #    authenticator app, and signs in to EasyRMM through it.
-# 3. The backup, with the guide's commands.
+#    Audit forwarding is on, over TCP, to a real syslog receiver (rsyslog,
+#    in a container with host networking on the drill's address, set up as
+#    in the forwarding guide's example), which writes each record's JSON to
+#    a file.
+# 3. The backup, with the guide's commands. The changes made after it are
+#    forwarded before the host is lost.
 # 4. The host is lost: the stack, its data root and its checkout go.
 # 5. A new host: a fresh checkout, then the guide's restore steps.
 #    With --in-place, 4 and 5 are instead the guide's "Restore in place",
@@ -29,7 +34,14 @@
 #    - with --authentik, the same key signing EasyRMM's ID tokens, read
 #      from Authentik and from the keys it publishes, and akadmin's password
 #      file still opening akadmin;
-#    - the audit chain;
+#    - the audit chain, and what the receiver holds across the restore
+#      (ADR-0062): no id with two entry hashes; one audit_log.restored
+#      (detected by the new cluster) that resumes after the record before
+#      it in the restored log and carries the backup's forwarding position;
+#      every record the receiver holds in its range was received before
+#      the restore and is not in the restored log; the copies match the
+#      originals; Verify integrity lists the restore; and the first new ID
+#      is above every ID the lost host wrote;
 #    - the same agent, never re-enrolled, reconnecting and running a new
 #      job signed by the restored key;
 #    - MeshCentral's identity;
@@ -39,7 +51,13 @@
 #    when the deployment stopped, entry by entry and file by file. Then the
 #    guide's way back: the restored deployment set aside, the set-aside one
 #    put back and started, and the checks of 6 again, with the changes made
-#    after the backup back.
+#    after the backup back. In place, the guide's steps also save the head
+#    with `audit head` and record the restore with `audit restored
+#    --discarded`, before each start; the way back records the restored
+#    deployment's head the same way, as `operator`.
+# 8. With --test-restore (a plain run): the guide's test of a backup. Audit
+#    forwarding is stopped with `audit stop-forwarding` before the restored
+#    server starts, and the receiver gets nothing after it.
 #
 # Needs root (setup.sh sets the data directories' owners), Docker Compose,
 # curl, jq, openssl, and network access for the device container's
@@ -50,10 +68,12 @@ source "$(dirname "$0")/lib.sh"
 
 authentik=false
 in_place=false
+test_restore=false
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --authentik) authentik=true ;;
     --in-place) in_place=true ;;
+    --test-restore) test_restore=true ;;
     *)
       echo "unknown option $1" >&2
       exit 2
@@ -61,7 +81,8 @@ while [[ ${1:-} == --* ]]; do
   esac
   shift
 done
-drill_workdir "${1:?usage: backup-restore.sh [--authentik] [--in-place] WORKDIR}"
+[[ $in_place == false || $test_restore == false ]] || { echo "--in-place and --test-restore do not go together: a test of a backup takes nothing over" >&2; exit 2; }
+drill_workdir "${1:?usage: backup-restore.sh [--authentik] [--in-place | --test-restore] WORKDIR}"
 [[ $authentik == false ]] || setup_args=(--with-authentik --authentik-hostname "$signin_host" --admin-email "$admin_email")
 device_image=${DRILL_DEVICE_IMAGE:-debian:13}
 device="$COMPOSE_PROJECT_NAME-device"
@@ -73,6 +94,64 @@ mkdir -p "$keys"
 mkdir -p "$backups"
 chmod 700 "$backups"
 cleanup_device() { docker rm -f "$device" >/dev/null 2>&1 || true; }
+
+# The syslog receiver: rsyslog in a container with host networking, listening
+# on the drill's address, writing each EasyRMM record's JSON to a line of
+# $work/syslog/audit.jsonl (the forwarding guide's example, over TCP).
+syslog="$COMPOSE_PROJECT_NAME-syslog"
+syslog_port=${DRILL_SYSLOG_PORT:-15514}
+received_file="$work/syslog/audit.jsonl"
+cleanup_syslog() { docker rm -f "$syslog" >/dev/null 2>&1 || true; }
+start_syslog() {
+  mkdir -p "$work/syslog"
+  cat >"$work/syslog/rsyslog.conf" <<CONF
+global(maxMessageSize="64k" workDirectory="/var/log/drill")
+module(load="imtcp")
+input(type="imtcp" address="$addr" port="$syslog_port" ruleset="easyrmm")
+template(name="easyrmm-json" type="string" string="%msg%\n")
+ruleset(name="easyrmm") {
+  if \$app-name == "easyrmm" then {
+    action(type="omfile" file="/var/log/drill/audit.jsonl" template="easyrmm-json")
+  }
+}
+CONF
+  cleanup_syslog
+  docker run -d --name "$syslog" --network host -v "$work/syslog:/var/log/drill" "$device_image" sh -c '
+set -e
+apt-get update -qq && apt-get install -y -qq rsyslog >/dev/null
+exec rsyslogd -n -f /var/log/drill/rsyslog.conf' >/dev/null
+  local _
+  for _ in $(seq 1 90); do
+    if (exec 3<>"/dev/tcp/$addr/$syslog_port") 2>/dev/null; then return 0; fi
+    sleep 2
+  done
+  fail "the syslog receiver did not start (docker logs $syslog)"
+}
+# received: every record the receiver holds, one JSON object per line.
+received() { jq -c . "$received_file"; }
+# wait_forwarded: audit forwarding is on and has nothing left to send.
+wait_forwarded() {
+  local s="" _
+  for _ in $(seq 1 60); do
+    s=$(call 200 GET /api/v1/settings/audit-forwarding)
+    if [[ $(jq -r '.status.backlog' <<<"$s") == 0 && $(jq -r '.enabled' <<<"$s") == true ]]; then return 0; fi
+    sleep 2
+  done
+  fail "audit forwarding did not catch up: $s"
+}
+# newest_audit [BEFORE]: the ID of the newest audit record (before BEFORE).
+newest_audit() { call 200 GET "/api/v1/audit?limit=1${1:+&before=$1}" | jq -r '.items[0].id'; }
+# audit_head: `audit head` of the stopped deployment: <id>:<hash>.
+audit_head() { compose run --rm --no-deps -T server audit head 2>>"$work/compose.log"; }
+# wait_postgres: the deployment's PostgreSQL is healthy.
+wait_postgres() {
+  local _
+  for _ in $(seq 1 60); do
+    [[ $(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q postgres)") == healthy ]] && return 0
+    sleep 2
+  done
+  fail "PostgreSQL did not become healthy"
+}
 
 # wait_authentik: Authentik answers at its name through the edge, and
 # authentik-setup, which runs after every start, has finished.
@@ -234,6 +313,14 @@ run_job() {
 }
 run_job before
 
+# Audit forwarding to the receiver, from the beginning, so that it holds the
+# whole log before the backup.
+start_syslog
+call 200 PUT /api/v1/settings/audit-forwarding "$(jq -nc --arg h "$addr" --argjson p "$syslog_port" \
+  '{enabled:true, transport:"tcp", host:$h, port:$p, facility:13, startFrom:"beginning"}')" >/dev/null
+wait_forwarded
+ok "audit forwarding on, over TCP to rsyslog at $addr:$syslog_port: $(received | wc -l) records received"
+
 remote_agent=$(device_json | jq -r .remoteAgent)
 before_audit=$(call 200 GET /api/v1/audit/verify)
 [[ $(jq -r '.firstBadId // empty' <<<"$before_audit") == "" ]] || fail "audit chain broken before the backup: $before_audit"
@@ -279,6 +366,12 @@ fi
 
 # ---------------------------------------------------------------- backup
 step "Backup with the guide's commands"
+# The head at the backup, and where forwarding stood: what the restore's record
+# must name.
+wait_forwarded
+backup_head=$(newest_audit)
+backup_position=$(call 200 GET /api/v1/settings/audit-forwarding | jq -r .status.lastId)
+[[ "$backup_position" == "$backup_head" ]] || fail "forwarding stands at $backup_position, the head is $backup_head"
 # From docs/operations/backup-restore.md, "Back up", with this drill's
 # backup directory and data root.
 cd "$work/host-a/deploy"
@@ -305,8 +398,14 @@ else
   [[ ! -e "$backups/authentik-db-$ts.dump" && ! -e "$backups/authentik-$ts.tgz" ]] || fail "a backup without Authentik has Authentik's files"
 fi
 
-# Changes after the backup: they must not survive the restore.
+# Changes after the backup: they must not survive the restore. They are
+# forwarded before the host is lost, so the receiver holds records the
+# restored log does not.
 call 201 POST "/api/v1/organizations/$org/sites" '{"name":"After the backup","timezone":"UTC"}' >/dev/null
+wait_forwarded
+lost_head=$(newest_audit)
+[[ $lost_head -gt $backup_head ]] || fail "nothing was written after the backup: head $lost_head, backup head $backup_head"
+ok "after the backup the log moved from record $backup_head to $lost_head, and the receiver has them"
 if [[ $authentik == true ]]; then
   compose exec -T authentik-worker /bin/sh /easyrmm/bin/start.sh shell -c '
 from authentik.core.models import User
@@ -337,22 +436,31 @@ restore() {
   [[ "$out" != *itoken=* ]] || fail "setup.sh issued another invitation on the restored host"
   # 3. PostgreSQL alone; its first start creates the roles and database.
   compose up -d postgres >>"$work/compose.log" 2>&1
-  for _ in $(seq 1 60); do
-    [[ $(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q postgres)") == healthy ]] && break
-    sleep 2
-  done
-  # 4. The dump, as the superuser.
+  wait_postgres
+  # 4. The dump, as the superuser, in one transaction.
   compose exec -T -u postgres postgres pg_restore -p 15432 \
-    --dbname=easyrmm --exit-on-error <"$backups/db-$ts.dump" || fail "pg_restore failed"
+    --dbname=easyrmm --exit-on-error --single-transaction <"$backups/db-$ts.dump" || fail "pg_restore failed"
   compose run --rm easypatch-db-init >>"$work/compose.log" 2>&1 || fail "easypatch-db-init failed"
   compose exec -T -u postgres postgres pg_restore -p 15432 \
-    --dbname=easypatch --exit-on-error <"$backups/easypatch-db-$ts.dump" || fail "pg_restore of the engine's database failed"
+    --dbname=easypatch --exit-on-error --single-transaction <"$backups/easypatch-db-$ts.dump" || fail "pg_restore of the engine's database failed"
   if [[ -f "$backups/authentik-db-$ts.dump" ]]; then
     compose run --rm authentik-db-init >>"$work/compose.log" 2>&1 || fail "authentik-db-init failed"
     compose exec -T -u postgres postgres pg_restore -p 15432 \
-      --dbname=authentik --exit-on-error <"$backups/authentik-db-$ts.dump" || fail "pg_restore of Authentik's database failed"
+      --dbname=authentik --exit-on-error --single-transaction <"$backups/authentik-db-$ts.dump" || fail "pg_restore of Authentik's database failed"
   fi
-  # 5. Everything else.
+  # 5. The audit log: in place, the restore is recorded with the head saved
+  #    before the deployment stopped; a test of a backup stops forwarding.
+  if [[ $in_place == true ]]; then
+    compose run --rm --no-deps -T server audit restored --discarded "$saved_head" >>"$work/compose.log" 2>&1 ||
+      fail "audit restored failed (docker compose logs)"
+    ok "restore recorded with audit restored --discarded $saved_head"
+  fi
+  if [[ $test_restore == true ]]; then
+    lines_before_restore=$(received | wc -l)
+    compose run --rm --no-deps -T server audit stop-forwarding >>"$work/compose.log" 2>&1 || fail "audit stop-forwarding failed"
+    ok "audit forwarding stopped before the restored server starts"
+  fi
+  # 6. Everything else.
   compose up -d >>"$work/compose.log" 2>&1
   wait_ready
   ok "restored server ready"
@@ -367,7 +475,12 @@ if [[ $in_place == true ]]; then
   step "In place: the guide's steps over the running deployment"
   aside_audit=$(call 200 GET /api/v1/audit/verify | jq -r .checked)
   # From docs/operations/backup-restore.md, "Restore in place".
-  # 1. Stop the deployment, never with -v.
+  # 1. Stop the server, save the audit head (the discarded database's last
+  #    record), then stop the deployment, never with -v.
+  compose stop server >>"$work/compose.log" 2>&1
+  saved_head=$(audit_head)
+  [[ $saved_head == "$lost_head":* ]] || fail "audit head printed $saved_head; the newest record is $lost_head"
+  ok "server stopped; audit head saved: $saved_head"
   compose down >>"$work/compose.log" 2>&1
   [[ -z $(compose ps -a -q) ]] || fail "docker compose down left containers: $(compose ps -a)"
   [[ -n $(find "$data/postgres" -name PG_VERSION -print -quit) ]] || fail "no PostgreSQL data in $data/postgres"
@@ -395,6 +508,73 @@ else
 fi
 
 # --------------------------------------------------------------- checks
+# check_forwarding WHEN: what the syslog receiver holds after the restore
+# (WHEN=restore) or the way back (WHEN=rollback), after a new change
+# (ADR-0062).
+check_forwarding() {
+  local when=$1 restores=1 detected=cluster restored rid resumes position discarded total lost_all lost_before copies ids have
+  if [[ $when == rollback ]]; then
+    restores=2
+    detected=operator
+  fi
+  call 201 POST "/api/v1/organizations/$org/sites" "$(jq -nc --arg n "After the $when" '{name:$n, timezone:"UTC"}')" >/dev/null
+  if [[ $when == restore && $test_restore == true ]]; then
+    # A test of a backup: forwarding was stopped before the start.
+    sleep 15
+    total=$(received | wc -l)
+    [[ $total == "$lines_before_restore" ]] || fail "a test restore sent $((total - lines_before_restore)) records to the receiver"
+    [[ $(call 200 GET /api/v1/settings/audit-forwarding | jq -r .enabled) == false ]] || fail "forwarding is on after audit stop-forwarding"
+    [[ $(call 200 GET /api/v1/audit/verify | jq '.restores | length') -ge 1 ]] || fail "Verify integrity lists no restore"
+    ok "the test restore sent nothing to the receiver ($total records, as before the restore); forwarding is off; Verify integrity lists the restore"
+    return
+  fi
+  wait_forwarded
+  # No id with two entry hashes: the alarm a collector's rule raises.
+  ids=$(received | jq -rs '[group_by(.id)[] | select((map(.entryHash) | unique | length) > 1) | .[0].id] | join(",")')
+  [[ -z "$ids" ]] || fail "ids with two entry hashes at the receiver: $ids"
+  copies=$(received | jq -s '[group_by(.id)[] | select(length > 1)] | length')
+  [[ $(received | jq -s '[.[] | select(.action == "audit_log.restored")] | length') == "$restores" ]] ||
+    fail "the receiver holds other than $restores audit_log.restored records"
+  restored=$(received | jq -c 'select(.action == "audit_log.restored")' | tail -n 1)
+  rid=$(jq -r .id <<<"$restored")
+  [[ $(jq -r .details.detectedBy <<<"$restored") == "$detected" ]] || fail "the restore was detected by $(jq -r .details.detectedBy <<<"$restored"), want $detected: $restored"
+  resumes=$(jq -r .details.resumesAfter.id <<<"$restored")
+  [[ $resumes == "$(newest_audit "$rid")" ]] || fail "the restore resumes after $resumes, not after the record before it in the log"
+  [[ $(newest_audit) -gt $rid ]] || fail "the new change's record is not above the restore record $rid"
+  # The restore names the head it resumes after, the discarded head when given,
+  # and is above every ID the discarded deployment wrote.
+  if [[ $when == restore ]]; then
+    [[ $resumes == "$backup_head" ]] || fail "the restore resumes after $resumes, not the backup's head $backup_head"
+    position=$(jq -r '.details.forwarding[0].restoredPosition' <<<"$restored")
+    [[ $position == "$backup_position" ]] || fail "the restore carries forwarding position $position, the backup's was $backup_position"
+    [[ $rid -gt $lost_head ]] || fail "the restore record $rid is not above the lost host's head $lost_head"
+    if [[ $in_place == true ]]; then
+      discarded=$(jq -r '"\(.details.discarded.lastId):\(.details.discarded.entryHash)"' <<<"$restored")
+      [[ $discarded == "$saved_head" ]] || fail "the restore names discarded head $discarded, saved with audit head: $saved_head"
+    fi
+    # Every record the receiver holds in the restore's range was received
+    # before the restore, and none is in the restored log.
+    read -r lost_all lost_before < <(received | jq -rs --argjson a "$resumes" --argjson r "$rid" '
+      to_entries as $e
+      | ($e | map(select(.value.id == $r)) | first | .key) as $at
+      | [$e[] | select(.value.id > $a and .value.id < $r)] as $in
+      | "\($in | length) \($in | map(select(.key < $at)) | length)"')
+    [[ $lost_all -ge 1 && $lost_all == "$lost_before" ]] || fail "the receiver's records in the restore's range: $lost_all, $lost_before of them before the restore record"
+    ids=$(received | jq -s --argjson a "$resumes" --argjson r "$rid" '[.[] | select(.id > $a and .id < $r) | .id]')
+    have=$(call 200 GET "/api/v1/audit?limit=500" | jq '[.items[].id]')
+    [[ $(jq -n --argjson l "$ids" --argjson h "$have" '$l - ($l - $h) | length') == 0 ]] || fail "records in the restore's range are in the restored log"
+    ok "the receiver holds $lost_all records the restored log does not, all received before the restore record $rid"
+  else
+    [[ $resumes == "$lost_head" ]] || fail "the way back resumes after $resumes, not after the set-aside head $lost_head"
+    discarded=$(jq -r '"\(.details.discarded.lastId):\(.details.discarded.entryHash)"' <<<"$restored")
+    [[ $discarded == "$restored_head" ]] || fail "the way back names discarded head $discarded, saved with audit head: $restored_head"
+    [[ $rid -gt ${restored_head%%:*} ]] || fail "the way back's record $rid is not above the restored deployment's head ${restored_head%%:*}"
+  fi
+  [[ $(call 200 GET /api/v1/audit/verify | jq --argjson r "$rid" '.restores | map(.id) | index($r) != null') == true ]] ||
+    fail "Verify integrity does not list the restore $rid"
+  ok "receiver: one audit_log.restored per restore ($restores), detected by $detected, resuming after record $resumes; no id has two entry hashes ($copies copies, all matching); Verify integrity lists it"
+}
+
 # same_server WHEN: the deployment started from the backup (WHEN=restore),
 # or the set-aside one put back (WHEN=rollback), is the same server to its
 # users and agents. What changed after the backup is gone after the restore
@@ -424,6 +604,7 @@ same_server() {
   [[ $(jq -r '.firstBadId // empty' <<<"$after_audit") == "" ]] || fail "audit chain broken after the $when: $after_audit"
   [[ $(jq -r .checked <<<"$after_audit") -ge $audit_min ]] || fail "audit records lost: $after_audit, wanted at least $audit_min"
   ok "audit chain intact: $(jq -r .checked <<<"$after_audit") records"
+  check_forwarding "$when"
 
   after_sites=$(call 200 GET "/api/v1/organizations/$org/sites" | jq '[.items[] | select(.name == "After the backup")] | length')
   if [[ $back == true ]]; then
@@ -508,11 +689,21 @@ if [[ $in_place == true ]]; then
   step "The guide's way back: the set-aside deployment put back"
   # From "Restore in place", step 4.
   cd "$work/host-a/deploy"
+  # The restored deployment's server is stopped and its head read first, then
+  # the set-aside deployment's PostgreSQL started alone to record the way back.
+  compose stop server >>"$work/compose.log" 2>&1
+  restored_head=$(audit_head)
+  [[ $restored_head =~ ^[0-9]+:[0-9a-f]{64}$ ]] || fail "audit head of the restored deployment printed $restored_head"
   compose down >>"$work/compose.log" 2>&1
   mv "$data" "$data.failed-restore-$aside"
   mv .env ".env.failed-restore-$aside"
   mv "$data.before-restore-$aside" "$data"
   mv ".env.before-restore-$aside" .env
+  compose up -d postgres >>"$work/compose.log" 2>&1
+  wait_postgres
+  compose run --rm --no-deps -T server audit restored --discarded "$restored_head" >>"$work/compose.log" 2>&1 ||
+    fail "audit restored on the way back failed"
+  ok "the way back recorded with audit restored --discarded $restored_head"
   compose up -d >>"$work/compose.log" 2>&1
   wait_ready
   ok "the set-aside deployment started again; the restored one set aside as ${data##*/}.failed-restore-$aside"
@@ -528,6 +719,7 @@ fi
 # --------------------------------------------------------------- cleanup
 step "Clean up"
 cleanup_device
+cleanup_syslog
 compose down >>"$work/compose.log" 2>&1
 rm -rf "$data"
 [[ $in_place == false ]] || rm -rf "$data.failed-restore-$aside"
