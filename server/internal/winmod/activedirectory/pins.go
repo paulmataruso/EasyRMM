@@ -23,7 +23,7 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"user_list":           "6caba4cdc3cf74e88f99a8f054eab05df000c5b16f6d900c735f40c666c6dc3f",
 	"user_move":           "b134fc26568b35b951ed61e1108ad4b5f5e8bb124090baf966444ce8ac589c05",
 	"user_reset":          "dcb6208b55d1383d01a3f493f4203b6b34a239548a0446e8757e813d1c889bc3",
-	"user_set":            "51aa5735bed8abd7c0a9f35dbbb4d8a1789947b21f0b4dd7034f98678774a1ce",
+	"user_set":            "179fee20696590de1fa2ac93797dbe8086376ff54f41820be064b74f9d92af7b",
 	"user_unlock":         "0bef3550128de0596a19540ce9c1af9dde8004c0be6fc46cc18419d4b8e0bf66",
 }
 

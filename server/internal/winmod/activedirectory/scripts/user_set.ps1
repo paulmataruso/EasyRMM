@@ -219,7 +219,7 @@ try {
         @('givenName', 'GivenName', 'givenName'), @('surname', 'Surname', 'sn'), @('displayName', 'DisplayName', 'displayName'),
         @('description', 'Description', 'description'), @('mail', 'EmailAddress', 'mail'), @('telephone', 'OfficePhone', 'telephoneNumber'),
         @('title', 'Title', 'title'), @('department', 'Department', 'department'), @('company', 'Company', 'company'),
-        @('office', 'Office', 'physicalDeliveryOfficeName')
+        @('office', 'Office', 'physicalDeliveryOfficeName'), @('upn', 'UserPrincipalName', 'userPrincipalName')
     )
     $args2 = @{}
     $clear = @()
@@ -230,9 +230,16 @@ try {
         if ($value.Length -eq 0) { $clear += [string]$row[2] } else { $args2[[string]$row[1]] = $value }
         $changed += [string]$row[0]
     }
+    $hasExpiry = (Test-Param 'accountExpires') -or ((Test-Param 'noExpiry') -and $p.noExpiry -eq $true)
+    if ((Test-Param 'accountExpires') -and ((Test-Param 'noExpiry') -and $p.noExpiry -eq $true)) { Stop-With 'nothing_to_change' 'Give an expiry date or noExpiry, not both.' }
+    if ($hasExpiry) { $changed += 'accountExpires' }
     if ($changed.Count -eq 0) { Stop-With 'nothing_to_change' 'No attribute was given.' }
     if ($clear.Count -gt 0) { $args2['Clear'] = $clear }
-    Set-ADUser -Identity $u @args2 @common
+    if ($args2.Count -gt 0 -or $clear.Count -gt 0) { Set-ADUser -Identity $u @args2 @common }
+    if ($hasExpiry) {
+        if ((Test-Param 'noExpiry') -and $p.noExpiry -eq $true) { Clear-ADAccountExpiration -Identity $u @common }
+        else { Set-ADAccountExpiration -Identity $u -DateTime ([datetime]::ParseExact([string]$p.accountExpires, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)) @common }
+    }
     Write-Result $true ([ordered]@{ changed = @($changed) }) $null $null
 } catch {
     Stop-ForError $_

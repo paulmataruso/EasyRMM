@@ -38,6 +38,9 @@ const (
 
 // sam is a sAMAccountName for a new user: letters, digits and . _ - only,
 // at most 20 characters (ADR-0075).
+// datePattern is a calendar date, year-month-day; noExpiry removes the account's expiry.
+var datePattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`)
+
 var samPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,20}$`)
 
 // A service account is changed only with a second confirmation, typed as
@@ -163,7 +166,9 @@ func Actions() []winmod.Action {
 	// Directory changes: Organization Administrators.
 	set := write("user_set", "Change a user's attributes", 60, rbac.PermADManage, withCredential(pID, serviceConfirm(rbac.PermADManage),
 		attr("givenName"), attr("surname"), attr("displayName"), attr("description"), attr("mail"), attr("telephone"),
-		attr("title"), attr("department"), attr("company"), attr("office")))
+		attr("title"), attr("department"), attr("company"), attr("office"), attr("upn"),
+		winmod.Param{Name: "accountExpires", Type: winmod.Name, Pattern: datePattern, Max: 10},
+		winmod.Param{Name: "noExpiry", Type: winmod.Bool}))
 	set.Decode, set.Confirm, set.Subject = winmod.Typed[Changed](), true, "id"
 
 	move := write("user_move", "Move a user to another organizational unit", 60, rbac.PermADManage, withCredential(pID, serviceConfirm(rbac.PermADManage),
