@@ -198,7 +198,7 @@ func startVMSession(t *testing.T, engine string) *vmSession {
 		t.Fatal(err)
 	}
 	scp(filepath.Join(dir, "ca.pem"), vmDirSlash+"/ca.pem")
-	cmd := "cd /d " + vmDir + "\r\nqa.exe quick-assist --elevated --ca-file " + vmDir + "\\ca.pem --server " + pub + " --base-dir " + vmDir + "\\qabase --poll 500ms > out2.txt 2>&1\r\n"
+	cmd := "cd /d " + vmDir + "\r\nqa.exe quick-assist --elevated --ca-file " + vmDir + "\\ca.pem --server " + pub + " --base-dir " + vmDir + "\\qabase > out2.txt 2>&1\r\n"
 	if err := os.WriteFile(filepath.Join(dir, "run-qa.cmd"), []byte(cmd), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -670,14 +670,27 @@ func TestDirectOnTheVM(t *testing.T) {
 	if err := s.f.svc.End(s.f.ctx, s.tech, s.sid); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(6 * time.Second)
+	cleaned := s.waitCleanup(60 * time.Second)
 	out := s.ssh(`type ` + vmDir + `\out2.txt`)
 	t.Logf("runner output:\n%s", out)
-	if n := s.f.count(`SELECT count(*) FROM quick_assist_sessions WHERE id = $1 AND cleanup = 'verified'`, s.sid); n != 1 {
+	if !cleaned {
 		t.Errorf("cleanup not verified")
 	}
 	s.ssh(`cmd /c rmdir /s /q "C:\Users\test\Downloads\EasyRMM Quick Assist"`)
 	fmt.Println("ok")
+}
+
+// waitCleanup waits for the runner's verified cleanup report, which it sends
+// when it next asks the server (every 20 seconds while a session is active).
+func (s *vmSession) waitCleanup(d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if s.f.count(`SELECT count(*) FROM quick_assist_sessions WHERE id = $1 AND cleanup = 'verified'`, s.sid) == 1 {
+			return true
+		}
+		time.Sleep(time.Second)
+	}
+	return false
 }
 
 func xdoOut(t *testing.T, args ...string) string {

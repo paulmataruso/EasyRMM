@@ -94,8 +94,7 @@ func TestDirectSoakOnTheVM(t *testing.T) {
 	if err := s.f.svc.End(s.f.ctx, s.tech, s.sid); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(6 * time.Second)
-	if n := s.f.count(`SELECT count(*) FROM quick_assist_sessions WHERE id = $1 AND cleanup = 'verified'`, s.sid); n != 1 {
+	if !s.waitCleanup(60 * time.Second) {
 		t.Errorf("cleanup not verified")
 	}
 }

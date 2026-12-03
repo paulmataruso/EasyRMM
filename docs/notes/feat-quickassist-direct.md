@@ -44,11 +44,21 @@ Based on `feat/quickassist-rest`. Migrations `92501_` and `92502_` (no new migra
   `POST /api/agent/v1/qa/engine` and `/qa/engine/fallback`,
   `GET|PUT /api/v1/organizations/{id}/quickassist/engine`, `engineDefaults` in
   `/quickassist/settings`.
-* Fixed while proving it on the VM: the runner's WebSocket read limit was too small
-  for a file chunk or a clipboard text (the stream would have ended on the first
-  file); the Windows COM calls passed addresses of local variables through a helper
-  that did not keep them off a moving goroutine stack (an access violation or a nil
-  result in the first picture, seen twice).
+* Fixed while proving it on the VM (each was found by the proof, not by a unit test):
+  * the runner's WebSocket read limit was too small for a file chunk or a clipboard
+    text (the stream would have ended on the first file);
+  * the Windows COM calls passed addresses of local variables through a helper that
+    did not keep them off a moving goroutine stack (an access violation in the first
+    picture and a nil result when opening the capture, seen twice in about fifteen
+    sessions); the helper now carries `//go:uintptrescapes`, a test holds that rule,
+    and a picture of another size than the capture's buffer is refused instead of
+    copied;
+  * a session that streamed ended as "idle" after 30 minutes, however busy the
+    technician was, because only MeshAgent traffic counted as activity; the
+    technician's use of the Direct stream (input, clipboard, files, controls, and
+    attaching) now counts, at most every 30 seconds;
+  * "Try MeshAgent" told the server only once; it asks again up to four times, since
+    a busy server may answer "try later", and the old stream would otherwise stay open.
 
 ## Security properties (each has a test)
 
@@ -79,7 +89,10 @@ file, and refuses everything while the user has paused or switched a thing off.
   * A whole session with the real runner against a server on this host over TLS
     (`server/internal/quickassist/direct_vm_proof_test.go`, build tag `vmproof`, not
     part of CI), at 100 % and at 150 % screen scaling (1280x800 and 1920x1080): first
-    picture 0.34 to 0.69 s after the accept (poll 500 ms); the red frame and the bar
+    picture 0.34 to 0.69 s after the accept with the runner polling every 200 to
+    500 ms, and 1.0 to 1.15 s with the runner's real polling (it asks the server once
+    a second while it waits for the accept, so up to a second of that is the wait for
+    its next question; the server's own steps are 0.1 to 0.2 s); the red frame and the bar
     in the picture; the cursor shape changing to text and hand over a window of
     the proof's own; a click, typed keys and a Ctrl+V of the technician's clipboard
     text (with accents and Japanese) arriving in a text box; the clipboard read
@@ -88,8 +101,36 @@ file, and refuses everything while the user has paused or switched a thing off.
     changing nothing; the user's click on the bar switching the clipboard off for the
     technician; the technician's "Try MeshAgent" ending the stream with the reason
     and recording the engine change; the cleanup verified.
-  * The soak: SOAK_PLACEHOLDER
-  * MeshAgent on the same VM: MESH_PLACEHOLDER
+  * **The soak, 60 minutes** (`direct_vm_soak_test.go`, `QAVM_SOAK_MIN`): 1920x1080 at
+    150 % scaling, a moving picture on the screen (a 600x320 area redrawn ten times a
+    second, so about 39 changed rectangles and 49 KB a second reach the viewer) and a
+    technician moving the mouse five times a second. The runner's working set was
+    58.0 MB on average (57.1 to 58.8 MB after the first minute's 82.8 MB, 57.7 MB at the
+    end), private bytes 92.0 then 92.6 MB, handles 299 then 297, threads 12 or 13, CPU
+    5.7 % of the four cores (about a quarter of a core; 857 CPU-seconds in the hour);
+    the test server's heap stayed between 11 and 21 MB. No growth in any of them. The
+    numbers are in `soak.csv`, one line a minute (not committed; the run's output
+    folder). A first attempt ended at 30 minutes with "idle": see the fix above. Its
+    own cleanup check at the end of the hour failed because the proof ran the runner
+    with a 500 ms poll, which the server's per-device rate limit answered with 429 on
+    the last calls; the same cleanup is verified in every run of the features proof.
+  * **MeshAgent on the same VM, the part the runner cannot tune**
+    (`agent/meshagent/meshstart_vm_test.go`, build tag `vmproof`, using the
+    program of the installed MeshAgent (read in place, never changed) copied into a
+    fresh temp folder for each run, with a settings file that names an address nothing listens on, eight runs
+    through the same `Manager` the runner uses): written and started in 2.4 s (median,
+    2.0 to 3.0 s), and its node identity found, looking every 250 ms as the runner
+    does, **7.0 s after the start** (median, 5.8 to 7.7 s). That is before any download
+    over the network, the two signature checks, the round trips to the server and
+    MeshCentral, and the console's hop to open the desktop, none of which this
+    measure includes; the whole MeshAgent start is therefore at least 7 s on this
+    VM. Direct's first picture was 1.0 to 1.15 s after the accept on the same VM. Not
+    measured: a complete MeshAgent session against a real MeshCentral on this VM
+    (the 10 timed MeshAgent runs the ADR's slice 0 asked for): it needs a MeshCentral
+    the VM can reach with a certificate the MeshAgent accepts and the whole server
+    wired to it, and the session Details of a real MeshAgent session already record
+    each step (`downloadDone`, `meshStarted`, `nodeIdFound`), so the owner's own
+    instance gives that number without more tooling.
 * On Linux (this host, a virtual X server, Xvfb): capture, XTest input, the border
   and bar (screenshot taken through the engine's own capture), a click on the bar's
   switches, the clipboard between two connections, the pointer's shape, two screens
