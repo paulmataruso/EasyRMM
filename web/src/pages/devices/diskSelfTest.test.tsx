@@ -14,7 +14,7 @@ const WINDOWS = device("d1", "WIN-01", { platform: "windows", osDescription: "Wi
 const ADMIN = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "job.view", "disk.selftest"] });
 const TECH = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "job.view", "script.run"] });
 
-const KEY = "0123456789abcdef0123456789abcdef";
+const KEY = "device-key-one";
 const DISK: DiskHealth = diskHealth(KEY, "sda", { model: "Example SSD", protocol: "ata", route: "sg" });
 const GONE: DiskHealth = diskHealth("fedcba9876543210fedcba9876543210", "sdb", { model: "Old", missingSince: "2026-10-29T08:00:00Z", state: "unknown", reason: "missing" });
 
