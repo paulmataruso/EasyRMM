@@ -253,7 +253,9 @@ func (r *reader) loop(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if typ != websocket.MessageBinary || len(msg) == 0 {
+		// Whatever the server relays, the runner checks again: it trusts no
+		// message it did not check itself.
+		if typ != websocket.MessageBinary || qadirect.Check(qadirect.FromViewer, msg) != nil {
 			continue
 		}
 		switch msg[0] {
@@ -320,9 +322,6 @@ func (r *reader) viewer(ctx context.Context, body []byte) error {
 // file takes one file message. A refused or failed file is answered and
 // dropped; the session goes on.
 func (r *reader) file(ctx context.Context, msg []byte) error {
-	if qadirect.Check(qadirect.FromViewer, msg) != nil {
-		return nil //nolint:nilerr // the relay already checks; a bad one is dropped here too
-	}
 	reply := func(id uint32, state, detail, path string) error {
 		return r.send(ctx, qadirect.TypeFileAck, qadirect.FileStatus{ID: id, State: state, Detail: detail, Path: path})
 	}

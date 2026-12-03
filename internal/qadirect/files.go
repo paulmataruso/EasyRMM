@@ -117,6 +117,7 @@ type Meter struct {
 	mu         sync.Mutex
 	open       map[uint32]*openFile
 	known      map[uint32]openFile
+	acked      map[uint32]bool
 	Files      int
 	FileBytes  int64
 	ClipIn     int
@@ -234,10 +235,20 @@ func (m *Meter) RunnerMessage(msg []byte) *Ack {
 		if json.Unmarshal(msg[1:], &st) != nil {
 			return nil
 		}
-		f := m.known[st.ID]
+		// Only the first answer about a file the technician began counts: a
+		// runner that repeats itself or names files that were never sent does
+		// not make the server write audit lines.
+		f, known := m.known[st.ID]
 		if o := m.open[st.ID]; o != nil {
-			f = *o
+			f, known = *o, true
 		}
+		if !known || m.acked[st.ID] {
+			return nil
+		}
+		if m.acked == nil {
+			m.acked = map[uint32]bool{}
+		}
+		m.acked[st.ID] = true
 		return &Ack{Name: f.name, Bytes: f.got, State: st.State, Detail: st.Detail}
 	}
 	return nil

@@ -171,8 +171,11 @@ func TestMeterAcks(t *testing.T) {
 	if a := m.RunnerMessage(ack("x")); a != nil {
 		t.Fatal("garbage was an ack")
 	}
-	if a := m.RunnerMessage(ack(`{"id":99,"state":"refused"}`)); a == nil || a.Name != "" || a.State != "refused" {
-		t.Fatalf("%+v", a)
+	if a := m.RunnerMessage(ack(`{"id":3,"state":"saved"}`)); a != nil {
+		t.Fatal("a second answer about the same file was audited again")
+	}
+	if a := m.RunnerMessage(ack(`{"id":99,"state":"refused"}`)); a != nil {
+		t.Fatal("an answer about a file that was never sent was audited")
 	}
 	tot := m.Totals()
 	if tot["files"] != 1 || tot["fileBytes"] != int64(2) {
