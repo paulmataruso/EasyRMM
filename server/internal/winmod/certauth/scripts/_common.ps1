@@ -235,6 +235,48 @@ function Get-EditFlagsFindings([int64]$Flags, [string]$CaName) {
     }
     return @()
 }
+# ESC5: a low-privilege group can change one of the directory objects the CA's trust rests on. A right counts when it
+# is GenericAll, GenericWrite, WriteDacl or WriteOwner, or WriteProperty over every property (not one named property).
+function Get-RightsIsPkiWrite([int]$Rights, [string]$ObjectType) {
+    $anyProperty = ($ObjectType -eq '' -or $ObjectType -eq '00000000-0000-0000-0000-000000000000')
+    return ((($Rights -band 0x10000000) -ne 0) -or (($Rights -band 0x40000000) -ne 0) -or (($Rights -band 0x40000) -ne 0) -or (($Rights -band 0x80000) -ne 0) -or ((($Rights -band 0x20) -ne 0) -and $anyProperty))
+}
+# The objects and the ACEs low-privilege groups hold on them, as {name, aces: [{sid, mask, objectType, allow}]}-free
+# findings: one ESC5 finding for each object a low-privilege group can change.
+function Get-PkiObjectFindings([string]$ConfigNc, [string]$CaName) {
+    $script:PkiObjectsRead = 0
+    $out = @()
+    $services = 'CN=Public Key Services,CN=Services,' + $ConfigNc
+    $objects = @(
+        @('Public Key Services', $services),
+        @('Certificate Templates container', ('CN=Certificate Templates,' + $services)),
+        @('Enrollment Services container', ('CN=Enrollment Services,' + $services)),
+        @('Certification Authorities container', ('CN=Certification Authorities,' + $services)),
+        @('NTAuthCertificates', ('CN=NTAuthCertificates,' + $services)),
+        @('AIA container', ('CN=AIA,' + $services)),
+        @('CDP container', ('CN=CDP,' + $services))
+    )
+    foreach ($o in $objects) {
+        $entry = $null
+        try {
+            $entry = New-Object System.DirectoryServices.DirectoryEntry('LDAP://' + $o[1])
+            $null = $entry.NativeObject
+        } catch { continue }
+        $script:PkiObjectsRead++
+        $low = $null
+        try {
+            foreach ($rule in @($entry.ObjectSecurity.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+                if ([string]$rule.AccessControlType -ne 'Allow') { continue }
+                if (-not (Test-LowPriv ([string]$rule.IdentityReference.Value))) { continue }
+                if (Get-RightsIsPkiWrite ([int]$rule.ActiveDirectoryRights) ([string]$rule.ObjectType)) { $low = [string]$rule.IdentityReference.Value; break }
+            }
+        } catch { continue }
+        if ($null -ne $low) {
+            $out += New-Finding 'ESC5' $o[0] 'A low-privilege group can change this directory object, which the CA relies on for trust or for its templates.'
+        }
+    }
+    return @($out)
+}
 function Get-RightsIsEnroll([int]$Rights, [string]$ObjectType) {
     $isGeneric = (($Rights -band 0x10000000) -ne 0)
     $isExtended = (($Rights -band 0x100) -ne 0)

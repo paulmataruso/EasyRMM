@@ -37,7 +37,12 @@ try {
             if ($code -eq 200 -or $code -eq 401) { $findings += @(New-Finding 'ESC8' $ca.Name 'Web enrollment answers over plain HTTP, where a relayed login can obtain a certificate.') }
         }
     } catch { $notes += 'Web enrollment could not be probed, so ESC8 was not checked.' }
-    $notes += 'ESC5 (permissions on the other certificate objects in the directory) is not checked.'
+    $nc = Get-ConfigPath
+    if ($ca.Enterprise -and $nc) {
+        $findings += @(Get-PkiObjectFindings $nc $ca.Name)
+        if ($script:PkiObjectsRead -eq 0) { $notes += 'The directory objects the CA relies on could not be read, so ESC5 was not checked.' }
+        else { $notes += 'ESC5 covers the Public Key Services objects in the directory, not the CA computer account.' }
+    } else { $notes += 'The directory objects the CA relies on were not read, so ESC5 was not checked.' }
     Write-Result $true ([ordered]@{ caName = $ca.Name; findings = @($findings); notes = @($notes) }) $null $null
 } catch {
     Write-Result $false $null 'command_failed' ('Checking the CA for misconfiguration failed: ' + $_.Exception.GetType().Name)
