@@ -68,16 +68,25 @@ func (f *fixture) record(n int) {
 	}
 }
 
-func (f *fixture) maxID() int64 {
+// ids lists every record's ID in order. IDs follow the clock and are not
+// consecutive (ADR-0062), so the tests count records, not IDs.
+func (f *fixture) ids() []int64 {
 	f.t.Helper()
-	var id int64
+	var out []int64
 	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT coalesce(max(id), 0) FROM audit_log`).Scan(&id)
+		rows, err := tx.Query(f.ctx, `SELECT id FROM audit_log ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		return err
 	}); err != nil {
 		f.t.Fatal(err)
 	}
-	return id
+	return out
 }
+
+func (f *fixture) count() int64 { return int64(len(f.ids())) }
 
 func (f *fixture) forward() int {
 	f.t.Helper()
@@ -128,7 +137,8 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 		t.Fatalf("settings %+v", s)
 	}
 	// Three records and the settings change itself.
-	want := f.maxID()
+	ids := f.ids()
+	want := int64(len(ids))
 	if want != 4 || s.Status.Backlog != want || s.Status.Stored != want || s.Status.OldestPendingAt == nil {
 		t.Fatalf("backlog %d of %d (oldest %v), want %d", s.Status.Backlog, s.Status.Stored, s.Status.OldestPendingAt, want)
 	}
@@ -136,25 +146,25 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 		t.Fatalf("forwarded %d, want %d", n, want)
 	}
 	var prev string
-	for id := int64(1); id <= want; id++ {
+	for i, id := range ids {
 		r := receive(t, col)
 		if r.rec["id"] != float64(id) {
 			t.Fatalf("record %v, want id %d", r.rec["id"], id)
 		}
 		// The hash chain arrives whole.
-		if id > 1 && r.rec["prevHash"] != prev {
+		if i > 0 && r.rec["prevHash"] != prev {
 			t.Fatalf("record %d prevHash %v, want %s", id, r.rec["prevHash"], prev)
 		}
 		prev = r.rec["entryHash"].(string)
 		if _, err := hex.DecodeString(prev); err != nil || len(prev) != 64 {
 			t.Fatalf("entry hash %q", prev)
 		}
-		if id == want && (r.msgID != "audit_forwarding.update" || r.pri != "110") {
+		if i == len(ids)-1 && (r.msgID != "audit_forwarding.update" || r.pri != "110") {
 			t.Fatalf("last record %+v", r)
 		}
 	}
 	s, _ = f.svc.Get(f.ctx)
-	if s.Status.LastID != want || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
+	if s.Status.LastID != ids[len(ids)-1] || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
 		t.Fatalf("after forwarding %+v", s.Status)
 	}
 
@@ -224,17 +234,18 @@ func TestForwardsInBatches(t *testing.T) {
 	col := newCollector(t, TCP, nil)
 	f.record(BatchSize + 10)
 	f.update(Input{Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, Facility: 16, StartFrom: "beginning"})
-	total := int(f.maxID())
+	ids := f.ids()
+	total := len(ids)
 	if n := f.forward(); n != BatchSize {
 		t.Fatalf("first batch %d", n)
 	}
 	if n := f.forward(); n != total-BatchSize {
 		t.Fatalf("second batch %d, want %d", n, total-BatchSize)
 	}
-	for i := 1; i <= total; i++ {
+	for i, id := range ids {
 		r := receive(t, col)
-		if r.rec["id"] != float64(i) {
-			t.Fatalf("datagram %d carries %v", i, r.rec["id"])
+		if r.rec["id"] != float64(id) {
+			t.Fatalf("datagram %d carries %v, want %d", i, r.rec["id"], id)
 		}
 		if r.pri != "134" && r.pri != "133" && r.pri != "132" {
 			t.Fatalf("PRI %s for local0", r.pri)
@@ -260,8 +271,8 @@ func TestDeliveryFailuresAreReportedAndRetried(t *testing.T) {
 	// record with its time.
 	col := newCollectorOn(t, port)
 	sent := f.forward()
-	if int64(sent) != f.maxID() {
-		t.Fatalf("forwarded %d of %d", sent, f.maxID())
+	if int64(sent) != f.count() {
+		t.Fatalf("forwarded %d of %d", sent, f.count())
 	}
 	for i := 0; i < sent; i++ {
 		receive(t, col)
@@ -272,7 +283,7 @@ func TestDeliveryFailuresAreReportedAndRetried(t *testing.T) {
 	}
 	// Changing the destination clears the old error.
 	s = f.update(Input{Enabled: true, Transport: UDP, Host: "127.0.0.1", Port: port})
-	if s.Status.LastError != "" || s.Status.LastErrorAt != nil || s.Status.LastID != f.maxID()-1 {
+	if s.Status.LastError != "" || s.Status.LastErrorAt != nil || s.Status.LastID != f.ids()[f.count()-2] {
 		t.Fatalf("after moving %+v", s.Status)
 	}
 
@@ -333,7 +344,7 @@ func TestOneServerForwardsAtATime(t *testing.T) {
 	for f.forward() > 0 {
 	}
 	seen := map[float64]int{}
-	for i := int64(0); i < f.maxID(); i++ {
+	for i := int64(0); i < f.count(); i++ {
 		seen[receive(t, col).rec["id"].(float64)]++
 	}
 	for id, n := range seen {
@@ -365,7 +376,7 @@ func TestClientCertificatesAndTLSForwarding(t *testing.T) {
 	if strings.Contains(string(raw), "PRIVATE KEY") {
 		t.Fatal("settings carry the client key")
 	}
-	if n := f.forward(); int64(n) != f.maxID() {
+	if n := f.forward(); int64(n) != f.count() {
 		t.Fatalf("forwarded %d over mutual TLS", n)
 	}
 	receive(t, col)
