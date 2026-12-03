@@ -26,7 +26,7 @@ floors=(
   # The registry editor's shared rules (ADR-0067): what is refused and masked.
   "internal/registryrules                  95"
   # The event viewer's shared rules (ADR-0068): what is sensitive, the query, the server's check of a result.
-  "internal/eventrules                     80"
+  "internal/eventrules                     90"
   "server/internal/agents                  87"
   # The development-only dev scope guard.
   "server/internal/devscope                95"
