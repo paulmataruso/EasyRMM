@@ -219,6 +219,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Found on a real domain controller: a Group Policy object's sites are read correctly, the registry editor's key list answers for a key that does not exist, the Print Server role is detected from the installed role service (not from a running spooler), and a DHCP server's authorization is read from Active Directory.
 - **A secret typed for a masked registry value was kept in clear in the
   change's input.** It now moves into the masked store when the change is
   created, and only the signed delivery carries it.
