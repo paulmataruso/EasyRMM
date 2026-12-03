@@ -1,6 +1,6 @@
 # ADR-0094: The built-in script library
 
-* Status: Accepted (2026-12-02).
+* Status: Accepted (2026-12-02); implemented (2026-12-03): 211 scripts.
 * Builds on: ADR-0017 (jobs), ADR-0064 (PowerShell on Windows), ADR-0067
   (a run's full output).
 

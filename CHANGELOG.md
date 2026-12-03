@@ -11,8 +11,16 @@ All notable changes to this project are documented here. The format follows
 - **A library of built-in scripts**
   ([guide](docs/operations/scripts-and-jobs.md#the-built-in-library),
   [ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)).
-  EasyRMM now comes with scripts for everyday administration, listed on the
-  Scripts page with your own and marked **Built-in**. They are starred and
+  EasyRMM now comes with 211 scripts for everyday administration (169 for
+  Windows in 15 categories, 42 for Linux in 11; the
+  [catalog](docs/operations/script-library.md) lists them all), listed on the
+  Scripts page with your own and marked **Built-in**. Each was written for
+  EasyRMM, runs as the agent does (SYSTEM or root, no prompts), says what it
+  found on a last `Result:` line and exits 1 when something needs a look;
+  a script that changes something has a dry run, and none downloads code,
+  turns protection off, reads secrets, clears logs or changes disks. Every
+  Windows script ran on a Windows 11 computer and every Linux script on
+  Debian 13 and Rocky Linux 9 before release. They are starred and
   run like any other shared script, from a script's page, a device's page
   and the tree's **Run script** menu. Nobody can edit or delete one;
   **Duplicate**, new on every script's page, opens the new-script form
