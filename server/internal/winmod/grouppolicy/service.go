@@ -112,7 +112,7 @@ func decodeParams(raw json.RawMessage) (map[string]any, error) {
 
 // contentChange are the actions that change what a GPO is, not where it is linked.
 var contentChange = map[string]bool{"gpo_rename": true, "gpo_delete": true, "gpo_status": true, "sec_filter_add": true, "sec_filter_remove": true, "wmi_set": true, "gpo_restore": true,
-	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true}
+	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true, "backup_edit": true}
 
 // linkedSensitive says, from what the console last read of the GPO on this controller, whether it is linked at the domain
 // root, to the Domain Controllers OU or to a site. A GPO the console has no readable record of counts as linked there:
@@ -193,6 +193,11 @@ func (s *Service) CheckWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, o
 		}
 		if err := tx.QueryRow(ctx, q+`)`, args...).Scan(&ok); err != nil || !ok {
 			return apperr.Invalid("params.backupId", "EasyRMM holds no such backup of this GPO.")
+		}
+	}
+	if short == "edit_stage" || short == "backup_edit" {
+		if err := checkEditPlan(ctx, tx, org, device, short, p); err != nil {
+			return err
 		}
 	}
 	why, err := s.requirement(ctx, tx, org, device, a.Name, p)
@@ -353,6 +358,13 @@ func (s *Service) Hook(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 		}
 		if backupNote != "" {
 			d["backupNote"] = backupNote
+		}
+		if short == "backup_edit" {
+			var ed Edited
+			if json.Unmarshal(ev.Result.Data, &ed) == nil {
+				d["verified"], d["notes"] = ed.Verified, ed.Notes
+			}
+			d["planDiff"] = s.planDiff(ctx, tx, ev.OrgID, params)
 		}
 		if id, _ := params["approvalId"].(string); id != "" {
 			d["approvalId"] = id

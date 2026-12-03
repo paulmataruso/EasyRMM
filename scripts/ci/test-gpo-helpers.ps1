@@ -198,5 +198,19 @@ $un.CopyTo($out)
 Check 'gzip text round trip' (Get-HexHash $out.ToArray()) (Get-HexHash $sample)
 Check-True 'gzip makes it smaller' ($gz.Length -lt $sample.Length)
 
+# --- Editing through a backup: the paths a payload may name, and the comparison of a file's content
+Check-True 'edit path: GptTmpl.inf' (Test-EditPath 'Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
+Check-True 'edit path: a script' (Test-EditPath 'User/Scripts/Logon/setup (1).ps1')
+Check 'edit path: traversal' (Test-EditPath 'Machine/../../x') $false
+Check 'edit path: a name that starts with a dot' (Test-EditPath 'Machine/.hidden') $false
+Check 'edit path: no side' (Test-EditPath 'Scripts/x.ini') $false
+Check 'edit path: backslash' (Test-EditPath 'Machine\Scripts\x.ini') $false
+Check 'edit path: too deep' (Test-EditPath 'Machine/a/b/c/d/e/f') $false
+$utf16 = [byte[]](255, 254) + [System.Text.Encoding]::Unicode.GetBytes("[B]`r`nz = 1`r`n; comment`r`n`r`n[A]`r`nk=v`r`n")
+$utf8 = [System.Text.Encoding]::UTF8.GetBytes("[A]`nk = v`n[B]`nz=1`n")
+Check 'normal text ignores encoding, spacing, comments and order' (Get-NormalText $utf16) (Get-NormalText $utf8)
+Check 'normal text sees a changed value' (Get-NormalText $utf16) ((Get-NormalText $utf8) -replace 'z=1', 'z=1')
+Check-True 'normal text differs when a value differs' ((Get-NormalText $utf16) -cne (Get-NormalText ([System.Text.Encoding]::UTF8.GetBytes("[A]`nk=w`n[B]`nz=1`n"))))
+
 if ($failed -gt 0) { Write-Host "$failed of $ran checks failed."; exit 1 }
 Write-Host "$ran helper checks passed."

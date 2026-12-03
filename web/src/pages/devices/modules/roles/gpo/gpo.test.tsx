@@ -528,6 +528,61 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.modeling")!.body).toEqual({ params: { computerSom: "OU=Workstations,DC=corp,DC=test" } });
   });
 
+  it("changes a security setting through a plan: the server plans it, the pieces go to the controller, then the edit runs", async () => {
+    const SEC = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true, groups: [], services: [], permissions: [], wellKnown: [{ sid: "S-1-5-32-544", name: "Administrators" }],
+      settings: [
+        { id: "MinimumPasswordLength", group: "Account policy", label: "Minimum password length", kind: "int", unit: "characters", min: 0, max: 128, value: 7, present: true },
+        { id: "SeBackupPrivilege", group: "User rights", label: "Back up files and directories", kind: "principals", value: ["*S-1-5-32-544"], present: true },
+        { id: "EnableLUA", group: "Security options", label: "User Account Control: run all administrators in Admin Approval Mode", kind: "enum", min: 0, max: 1, options: [{ value: 0, label: "Disabled" }, { value: 1, label: "Enabled" }], value: null, present: false },
+      ],
+    };
+    const TID = "99999999-9999-9999-9999-999999999999";
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(SEC),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: TID, parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "security", diff: [{ file: "Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf", op: "-", text: "MinimumPasswordLength = 7" }, { file: "Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf", op: "+", text: "MinimumPasswordLength = 14" }] }),
+        "GET /devices/:id/gpo/edit/plans/:planId/chunks/:index": ok({ index: 0, count: 1, chunk: "UEs=" }),
+      }),
+    );
+    await toTemplates();
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(within(row).getByText("7 characters")).toBeInTheDocument();
+    expect(within((await screen.findByText("Back up files and directories")).closest("tr")!).getByText("Administrators")).toBeInTheDocument();
+    expect(within((await screen.findByText(/Admin Approval Mode/)).closest("tr")!).getByText("Not configured")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Minimum password length" });
+    const go = within(editor).getByRole("button", { name: "Review and save…" });
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "999");
+    expect(go).toBeDisabled();
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "14");
+    await userEvent.click(go);
+    const dialog = await screen.findByRole("dialog", { name: "Minimum password length" });
+    expect(await within(dialog).findByText("MinimumPasswordLength = 14")).toBeInTheDocument();
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toEqual({ gpoId: BASELINE.id, area: "security", security: { settings: [{ id: "MinimumPasswordLength", value: 14 }] } });
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Raise the minimum length");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.backup_edit")).toBeTruthy());
+    expect(winmod(api, "group_policy.edit_stage")!.body).toEqual({ params: { transferId: TID, index: 0, count: 1, chunk: "UEs=" } });
+    expect(winmod(api, "group_policy.backup_edit")!.body).toEqual({
+      params: { id: BASELINE.id, area: "security", transferId: TID, parts: 1, zipSha256: "a".repeat(64), expectComputerVersion: 3, expectUserVersion: 0, reason: "Raise the minimum length" },
+    });
+  });
+
+  it("offers no security change to someone with gpo.view only", async () => {
+    installFakeApi(
+      routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok({ versions: { computer: ver(3), user: ver(0) }, hasFile: false, groups: [], services: [], permissions: [], wellKnown: [], settings: [{ id: "NewGuestName", group: "Account policy", label: "Rename the Guest account", kind: "text", max: 20, value: null, present: false }] }),
+      }),
+    );
+    await toTemplates();
+    const row = (await screen.findByText("Rename the Guest account")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByText(/the first change makes one/)).toBeInTheDocument();
+  });
+
   it("offers no save to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {

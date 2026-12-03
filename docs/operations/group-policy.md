@@ -56,7 +56,25 @@ A GPO's **Details** says how many computers and users it reaches (before securit
 **Modeling** lists which GPOs would apply to a computer and a user placed in containers you name. Resultant Set of Policy for a real
 computer is not here.
 
-Not here yet: Security Settings, scripts, the firewall, Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
+## Security settings, audit policy and scripts
+
+Open a GPO's **Settings**. **Security settings, audit policy and scripts** has four tabs.
+
+- **Security options**: account, lockout and Kerberos policy, user rights (who has each right, as security identifiers) and the
+  common security options. Change one, or take it out of the GPO (Not configured).
+- **Groups, services, permissions**: restricted groups, a service's startup mode, and permissions on a registry key or a file.
+- **Audit policy**: what each of the 60 audit subcategories audits. Change several, then save once.
+- **Scripts**: startup, shutdown, logon and logoff scripts, in order. A script can be kept in the GPO (you paste its text, which is
+  shown in full before it is saved) or at a path the computers can reach.
+
+No Group Policy command edits these, so a change is made the way Microsoft's security baselines are applied: the GPO is backed up,
+the changed files are put in a copy, and the copy is imported. EasyRMM never writes SYSVOL. **Review and save** shows the lines that
+change, then asks for a reason and your second factor. A backup is kept first. If someone changed the GPO since you read it, nothing is
+written. When the import is done the controller reads the GPO back; if the domain did not keep the change as written, the answer says
+so and the Backups list restores the GPO. A second person approves a change to a Default policy or a GPO linked at the domain root, the
+Domain Controllers OU or a site, as for any change; the approver's console sends the change to the controller before it runs.
+
+Not here yet: the firewall, Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.
 
@@ -64,5 +82,5 @@ read-only.
 
 Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
 scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
-The scripts that change a GPO, and `pol_read`, `gpo_affected` and `modeling`, have not run on a domain controller yet. The first run
+The scripts that change a GPO, `backup_read`, `backup_edit`, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
 on a test domain, in a test OU, is still to do.

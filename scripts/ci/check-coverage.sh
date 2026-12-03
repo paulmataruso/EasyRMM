@@ -74,6 +74,8 @@ floors=(
   "server/internal/winmod/grouppolicy     80"
   # The administrative-template engine (ADR-0083 section 3): ADMX and ADML parsing, Registry.pol, the plan of a choice, search and diff.
   "server/internal/admx                    82"
+  # The files of a GPO's Security Settings and scripts (ADR-0083 section 4): INF, audit CSV, script lists.
+  "server/internal/secedit                 90"
   # Snapshots of the Windows modules: reads, scheduled reads, retention (ADR-0073).
   "server/internal/modsnap                 75"
   # Windows hardening (ADR-0054): the ownership reader's package and the

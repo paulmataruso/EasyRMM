@@ -60,7 +60,7 @@ func TestCatalogLint(t *testing.T) {
 		if a.Permission == rbac.PermGPOView || !a.NeedsStepUp() {
 			t.Errorf("%s: a change must not be a view action and must ask for a step-up", a.Name)
 		}
-		if short != "gpo_restore_stage" {
+		if short != "gpo_restore_stage" && short != "edit_stage" {
 			has := false
 			for _, p := range a.Params {
 				if p.Name == "reason" && p.Required && p.Min == 10 && p.Max == 500 {

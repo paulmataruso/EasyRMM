@@ -35,6 +35,7 @@ export function GpoChangeDialog({
   valid = true,
   danger = false,
   defaultName,
+  prepare,
   onClose,
 }: {
   device: Device;
@@ -47,6 +48,8 @@ export function GpoChangeDialog({
   danger?: boolean;
   /** Set for a Default policy: its name must be typed in full. */
   defaultName?: string;
+  /** Runs before the change is sent (an edit's pieces are sent to the controller here); a failure stops the change. */
+  prepare?: () => Promise<void>;
   onClose: () => void;
 }) {
   const client = useQueryClient();
@@ -57,6 +60,8 @@ export function GpoChangeDialog({
   const [requested, setRequested] = useState<GpoRequest | null>(null);
   const [askError, setAskError] = useState<unknown>(null);
   const [asking, setAsking] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [prepError, setPrepError] = useState<unknown>(null);
   const reasonOk = reason.trim().length >= 10 && reason.trim().length <= 500;
   const typedOk = op.confirmSubject === undefined || typed.trim().toLowerCase() === op.confirmSubject.toLowerCase();
   const defaultOk = defaultName === undefined || defaultTyped === defaultName;
@@ -64,8 +69,20 @@ export function GpoChangeDialog({
   const action = `${MODULE}.${op.action}`;
   const needsApproval = change.error instanceof ApiError && change.error.code === APPROVAL_CODE;
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
+    if (prepare) {
+      setPreparing(true);
+      setPrepError(null);
+      try {
+        await prepare();
+      } catch (err) {
+        setPrepError(err);
+        return;
+      } finally {
+        setPreparing(false);
+      }
+    }
     change.mutate(
       { action, params, confirm: op.confirmSubject !== undefined ? confirmText(action, op.confirmSubject) : undefined },
       {
@@ -108,7 +125,7 @@ export function GpoChangeDialog({
 
   return (
     <Dialog open onClose={onClose} title={title} description={description}>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
         {children}
         <TextareaField
           label="Why"
@@ -156,13 +173,13 @@ export function GpoChangeDialog({
             <InlineError error={askError} />
           </Alert>
         ) : (
-          <InlineError error={change.error} />
+          <InlineError error={prepError ?? change.error} />
         )}
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose} disabled={change.isPending}>
             Cancel
           </Button>
-          <Button type="submit" variant={danger ? "danger" : "primary"} loading={change.isPending} disabled={!valid || !reasonOk || !typedOk || !defaultOk}>
+          <Button type="submit" variant={danger ? "danger" : "primary"} loading={change.isPending || preparing} disabled={!valid || !reasonOk || !typedOk || !defaultOk}>
             {label}
           </Button>
         </div>

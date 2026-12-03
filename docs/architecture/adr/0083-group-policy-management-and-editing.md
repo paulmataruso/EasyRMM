@@ -3,7 +3,7 @@
 * Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
-  slice 2 amendments, part 2). Slices 3 to 7 are not built.
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slices 4 to 7 are not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -704,3 +704,38 @@ Each is *Amended 2026-12-03 (decided in review)*.
     the directory walk shared with slice 1 failed in the remote session, which is not the agent's SYSTEM context). Open facts for the
     first run on a test domain: that `Set-GPRegistryValue -Disable` with no value name writes the "delete all values" marker, and
     that `Remove-GPRegistryValue` of a key removes its values.
+
+## Slice 3 amendments (Security Settings, audit policy and scripts built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+14. **One generic path, typed editors on the server.** The typed logic (the INF, CSV and script-list files) is Go in `server/internal/secedit`,
+    where it is tested; the controller only reads and replaces files. `group_policy.backup_read` makes a working copy with `Backup-GPO`
+    in the agent's staging folder, returns the files of one area (`security`: `GptTmpl.inf`; `audit`: `audit.csv`; `scripts`:
+    `scripts.ini`, `psscripts.ini` and the script files, at most 40 a folder, 48 KiB each), gzip in base64, and deletes the copy. The server
+    builds the typed model from the stored read. A change is planned by the server (`POST .../gpo/edit/plan`): it applies the typed
+    operations to the files it read, builds one zip of the files that change with a manifest (path, the SHA-256 the file had when it was read,
+    delete flag) and keeps it in `gpo_edit_plans` with its diff. The zip travels to the controller in up to six pieces
+    (`edit_stage`, 12,000 characters each), the way a restore does.
+15. **`group_policy.backup_edit` is the ADR's section 4 sequence, with two additions.** It reads the GPO and its versions, checks the
+    zip against the hash the plan kept, takes the automatic backup (kept on the server), makes a second working copy, checks each file is
+    still the one the server read (its hash), replaces the files, re-reads the GPO and stops if a version moved, runs
+    `Import-GPO -BackupId -TargetGuid`, puts back the GPO status and WMI filter if the import changed them (the ADR's open question),
+    takes a third copy and compares the files that landed, normalized (decoded, trimmed, comments and spacing around `=` dropped, lines
+    sorted), with the files that were meant. The answer says `verified` and lists what was put back. A mismatch is not undone by the
+    script; the console says so and the backup restores it. The gate refuses an `edit_stage` or `backup_edit` that names a plan the server
+    did not make for this controller and GPO, and a `backup_edit` whose hash or piece count differs from the plan's, so an approval is for
+    exactly the planned change. The audit row carries the plan's diff (8 KiB), `verified` and the notes.
+16. **A file that did not exist is created, and the import may ignore it.** A GPO with no `GptTmpl.inf` gets a new file in Windows' own
+    layout (UTF-16 with a byte order mark). Whether `Import-GPO` then registers the file with the GPO's extension data (`Backup.xml`) is
+    not shown by any page read and is the first thing to check on a test domain; the read-back says so if it did not.
+17. **What is typed.** Account, lockout and Kerberos policy; every user right of the common list (principals are SIDs, with well-known
+    ones offered); 28 security options; restricted groups (SIDs); service startup (the permission of a service already in the file is kept,
+    a new one gets Windows' usual); registry and file permissions (SDDL checked for its shape); the 60 advanced audit subcategories (the
+    table is read from `auditpol /list /subcategory:*` on Windows Server 2025); startup, shutdown, logon and logoff scripts as ordered
+    lists of command or PowerShell scripts, with the text of those kept in the GPO (48 KiB, shown in full in the diff). Anything else in
+    a file is kept byte for byte (a test round-trips files). Folder redirection and AppLocker are not built (slice 5 may take them).
+18. **Proven where.** The engine and the build of the payload are tested on files in Windows' layout; the server flow (read, model, plan,
+    pieces, gate, approval binding, audit) runs against PostgreSQL with the controller's answers recorded by hand. `backup_read` and
+    `backup_edit` have not run on a domain controller: `Backup-GPO` and `Import-GPO` write, and the owner's controller is read-only for
+    this work. The AST check and the helper checks (path rule, comparison) pass in PowerShell 7.

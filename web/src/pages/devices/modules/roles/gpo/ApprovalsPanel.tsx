@@ -7,6 +7,7 @@ import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, TableWrap, TextareaField, type Tone } from "../../../../../components/ui";
 import { formatDateTime } from "../../../../../lib/format";
 import { SkeletonTable } from "../../skeletons";
+import { stagePlan } from "./editing";
 import { SENSITIVITY_TEXT } from "./gpoText";
 import type { GpoRequest, GpoSettings } from "./types";
 
@@ -97,6 +98,10 @@ function DecideDialog({ request, onClose }: { request: GpoRequest; onClose: () =
     setBusy(kind);
     setError(null);
     try {
+      // An edit made through a backup and an import is sent to the controller, in pieces, before it runs under the approver's name.
+      if (kind === "approve" && request.action === "group_policy.backup_edit") {
+        await stagePlan(request.deviceId, String(request.params.transferId), Number(request.params.parts));
+      }
       await api.post(`/gpo/requests/${request.id}/${kind}`, { reason: reason.trim() });
       await client.invalidateQueries({ predicate: (q) => q.queryKey.includes("gpo") || q.queryKey[0] === "winmod" });
       onClose();

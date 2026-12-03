@@ -14,6 +14,7 @@ import { BackupsPanel } from "./BackupsPanel";
 import { BlockDialog, CreateGpoDialog } from "./GpoDialogs";
 import { GpoDetailDialog } from "./GpoDetail";
 import { KIND_LABEL, MODULE, STATUS_LABEL, versionText } from "./gpoText";
+import { EditsPanel } from "./EditsPanel";
 import { ModelingPanel } from "./ModelingPanel";
 import { RegistryPanel } from "./RegistryPanel";
 import { TemplatesPanel } from "./TemplatesPanel";
@@ -283,6 +284,7 @@ function SettingsPanel({ device, gpo, onPick, writable, canEdit }: { device: Dev
       {report.data?.failure && <Alert tone="warn">{failureText(report.data.failure)}</Alert>}
       {r ? <SettingsTree report={r} /> : !report.data?.failure && <SkeletonTable title="Settings" columns={2} rows={6} />}
       <TemplatesPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
+      <EditsPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
       <RegistryPanel device={device} gpo={gpo} writable={writable} canEdit={canEdit} />
     </div>
   );

@@ -241,6 +241,16 @@ function Write-Changed([string]$fn_Summary, $fn_Before, $fn_After, $fn_G, $fn_Ba
     if ($null -ne $fn_G) { $fn_data.gpoId = ([string]$fn_G.Id).ToLowerInvariant(); $fn_data.gpoName = [string]$fn_G.DisplayName }
     Write-Result $true $fn_data $null $null
 }
+# A change made by editing a backup and importing it: the same answer as Write-Changed, with whether the files that landed are the ones
+# that were meant, and what was put back.
+function Write-Edited([string]$fn_Summary, $fn_Before, $fn_After, $fn_G, $fn_Backup, $fn_Vb, $fn_Va, [bool]$fn_Verified, $fn_Notes) {
+    $fn_data = [ordered]@{
+        summary = $fn_Summary; before = $fn_Before; after = $fn_After; gpoId = ''; gpoName = ''; backup = $fn_Backup; versionBefore = $fn_Vb; versionAfter = $fn_Va
+        verified = $fn_Verified; notes = @($fn_Notes)
+    }
+    if ($null -ne $fn_G) { $fn_data.gpoId = ([string]$fn_G.Id).ToLowerInvariant(); $fn_data.gpoName = [string]$fn_G.DisplayName }
+    Write-Result $true $fn_data $null $null
+}
 function Stop-ForError($fn_err) {
     $fn_t = $fn_err.Exception.GetType().Name
     $fn_m = [string]$fn_err.Exception.Message
@@ -394,6 +404,74 @@ function ConvertTo-GzipBase64([byte[]]$fn_Bytes) {
     $fn_text = [System.Convert]::ToBase64String($fn_ms.ToArray())
     $fn_ms.Dispose()
     return $fn_text
+}
+# A working copy of a GPO's files (ADR-0083 section 4): Microsoft's Backup-GPO into a fresh folder under the agent's staging area.
+# Root is the GPO's own tree inside the backup (the files a GPO keeps in SYSVOL), BackupId the backup an import takes.
+function New-GpoWorkCopy($fn_g, [string]$fn_Why, [hashtable]$fn_c) {
+    $fn_common = $fn_c.Common
+    $fn_dir = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    $fn_files = Join-Path $fn_dir 'files'
+    [void](New-Item -ItemType Directory -Path $fn_files -Force)
+    $fn_b = Backup-GPO -Guid ([string]$fn_g.Id) -Path $fn_files -Comment (Join-Text 'EasyRMM working copy: ' $fn_Why) @fn_common
+    $fn_gpoRoot = Join-Path (Join-Path (Join-Path $fn_files (Join-Text '{' (Join-Text ([string]$fn_b.Id) '}'))) 'DomainSysvol') 'GPO'
+    if (-not (Test-Path -LiteralPath $fn_gpoRoot -PathType Container)) {
+        Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction SilentlyContinue
+        Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.'
+    }
+    return @{ Dir = $fn_dir; Files = $fn_files; BackupId = ([string]$fn_b.Id); Root = $fn_gpoRoot }
+}
+function Remove-WorkCopy($fn_w) {
+    if ($null -ne $fn_w) { Remove-Item -LiteralPath $fn_w.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+# The files of one area of a GPO that a typed editor reads, as paths under the GPO's tree, with forward slashes.
+function Get-EditPaths([string]$fn_Area, [string]$fn_Root) {
+    $fn_list = New-Object System.Collections.Generic.List[string]
+    if ($fn_Area -eq 'security') {
+        $fn_list.Add('Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
+    } elseif ($fn_Area -eq 'audit') {
+        $fn_list.Add('Machine/Microsoft/Windows NT/Audit/audit.csv')
+    } elseif ($fn_Area -eq 'scripts') {
+        foreach ($fn_side in @('Machine', 'User')) {
+            $fn_list.Add((Join-Text $fn_side '/Scripts/scripts.ini'))
+            $fn_list.Add((Join-Text $fn_side '/Scripts/psscripts.ini'))
+        }
+        foreach ($fn_k in @(@('Machine', 'Startup'), @('Machine', 'Shutdown'), @('User', 'Logon'), @('User', 'Logoff'))) {
+            $fn_dir = Join-Path (Join-Path (Join-Path $fn_Root ([string]$fn_k[0])) 'Scripts') ([string]$fn_k[1])
+            if (Test-Path -LiteralPath $fn_dir -PathType Container) {
+                $fn_n = 0
+                foreach ($fn_f in @(Get-ChildItem -LiteralPath $fn_dir -File)) {
+                    if ($fn_n -ge 40) { break }
+                    $fn_n++
+                    $fn_list.Add((Join-Text (Join-Text (Join-Text (Join-Text ([string]$fn_k[0]) '/Scripts/') ([string]$fn_k[1])) '/') ([string]$fn_f.Name)))
+                }
+            }
+        }
+    }
+    return $fn_list.ToArray()
+}
+# A path in a payload is a path under the GPO's tree: a side, then at most five names, none of them a dot.
+function Test-EditPath([string]$fn_Rel) {
+    return ($fn_Rel -cmatch '^(Machine|User)(/[A-Za-z0-9_ ()-][A-Za-z0-9_. ()-]{0,79}){1,5}$')
+}
+# A file's text for comparing: decoded, trimmed, empty lines and comments dropped, spacing around = ignored, lines sorted. An import
+# may rewrite a file's layout; this says whether the content is the one that was meant.
+function Get-NormalText([byte[]]$fn_Bytes) {
+    $fn_text = ''
+    if ($fn_Bytes.Length -ge 2 -and $fn_Bytes[0] -eq 255 -and $fn_Bytes[1] -eq 254) {
+        $fn_text = [System.Text.Encoding]::Unicode.GetString($fn_Bytes, 2, $fn_Bytes.Length - 2)
+    } elseif ($fn_Bytes.Length -ge 3 -and $fn_Bytes[0] -eq 239 -and $fn_Bytes[1] -eq 187 -and $fn_Bytes[2] -eq 191) {
+        $fn_text = [System.Text.Encoding]::UTF8.GetString($fn_Bytes, 3, $fn_Bytes.Length - 3)
+    } else {
+        $fn_text = [System.Text.Encoding]::UTF8.GetString($fn_Bytes)
+    }
+    $fn_lines = New-Object System.Collections.Generic.List[string]
+    foreach ($fn_l in ($fn_text -split "`r?`n")) {
+        $fn_t = $fn_l.Trim()
+        if ($fn_t -ne '' -and -not $fn_t.StartsWith(';')) { $fn_lines.Add(($fn_t -replace '\s*=\s*', '=')) }
+    }
+    $fn_sorted = $fn_lines.ToArray()
+    [array]::Sort($fn_sorted, [System.StringComparer]::Ordinal)
+    return [string]::Join("`n", $fn_sorted)
 }
 function Test-TemplatePath([string]$fn_Rel) {
     return ($fn_Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
