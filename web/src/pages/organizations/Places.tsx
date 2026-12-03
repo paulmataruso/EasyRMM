@@ -9,6 +9,7 @@ import type { Place, PlaceInput, PlaceKind, Site } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
+import { SecretWarning, secretLines } from "../docs/SecretWarning";
 
 const PLACE_KINDS: [PlaceKind, string][] = [
   ["building", "Building"],
@@ -162,6 +163,7 @@ function placeChanges(before: Place, form: PlaceInput): Partial<PlaceInput> {
   if (form.kind !== before.kind) out.kind = form.kind;
   if (form.name !== before.name) out.name = form.name;
   if (form.parentId !== before.parentId) out.parentId = form.parentId;
+  if (form.acknowledgeSecrets) out.acknowledgeSecrets = true;
   return out;
 }
 
@@ -224,7 +226,7 @@ function PlaceDialog({ open, onClose, site, places, place, parentId }: {
             </option>
           ))}
         </SelectField>
-        <InlineError error={save.error} fields={["kind", "name", "parentId"]} />
+        <InlineError error={secretLines(save.error) ? null : save.error} fields={["kind", "name", "parentId"]} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.name.trim()}>
@@ -232,6 +234,14 @@ function PlaceDialog({ open, onClose, site, places, place, parentId }: {
           </Button>
         </div>
       </form>
+      <SecretWarning
+        error={save.error}
+        text={form.name}
+        what="the name"
+        saving={save.isPending}
+        onBack={() => save.reset()}
+        onConfirm={() => save.mutate({ ...form, name: form.name.trim(), acknowledgeSecrets: true })}
+      />
     </Dialog>
   );
 }

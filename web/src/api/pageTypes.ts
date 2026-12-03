@@ -79,6 +79,14 @@ export interface CredentialLink {
   name: string;
 }
 
+/** An asset a page links to. */
+export interface PageAssetRef {
+  id: string;
+  name: string;
+  kind: string;
+  siteId: string;
+}
+
 /** A credential's record. The secret is never in it; the user name is empty without doc.credential_reveal. */
 export interface Credential {
   id: string;

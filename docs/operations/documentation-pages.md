@@ -22,6 +22,50 @@ Markdown is shown safely: HTML in a page is shown as text, links go only to web
 and mail addresses and to pages of the console, and the only pictures are the
 page's own files (see below).
 
+## Notes of organizations and sites
+
+An organization and a site no longer have a *Notes* field. Before this release
+each one's notes were copied into a plain-text page titled *Notes* on its
+**Documentation** tab, with the old text as its first version (by
+`migration`), so nothing was lost and the text now has a history and can be
+edited by Technicians. The audit log has one `doc_page.create` record for each
+organization with the number of pages made. The organization list shows the
+primary contact where it showed the notes, and its filter looks at the name
+and that contact.
+
+**For people who call the API:** `notes` is no longer a field of
+`/api/v1/organizations` and `/api/v1/sites`; sending it is refused as an
+unknown field. Use pages (`/api/v1/pages`).
+
+## Secrets in notes
+
+Contacts' notes, the names of places and assets' notes are checked like pages
+are: a line that looks like a password, a key or a token stops the save once
+and the console shows which lines (the server answers `409 secret_like_text`
+with their numbers, never the text). *Save anyway* sends the same save with
+`acknowledgeSecrets`. Only lines you add or change are checked, so a line saved
+anyway is not raised again. In a CSV import, rows with such lines are listed
+as problems unless you tick *Import notes that look like passwords, keys or
+tokens anyway* (`acknowledgeSecrets=true`). The audit log records how many
+lines were acknowledged, never what they said. Store secrets in
+[credentials](credentials.md) instead.
+
+## Assets a page is about
+
+A page can say which assets it describes: open the page and choose **Change**
+under *Assets this page is about*, then tick the switches, servers and other
+assets (up to 50, all of the page's organization). Each of those assets lists
+the page under *Pages about this asset* on its device's page, and the link
+opens the page. Anyone who may edit the page changes its links; a link is not
+a version of the page, so changing one never makes a save stale. Each change is
+one `doc_page.links_update` record in the audit log with the IDs added and
+removed. A restricted page's links and its place in an asset's list are hidden
+from everyone who cannot read the page; a page in the trash is not listed, and
+a link goes with its page or its asset. The documentation export names the
+assets each page links to by ID in `manifest.json`, as the assets CSV does.
+(`PUT /api/v1/pages/{id}/links` with `{"assets": [IDs]}` replaces the set;
+`GET /api/v1/assets/{id}/pages` lists an asset's pages.)
+
 ## Files on a page
 
 Each page has a **Files on this page** card. Upload a drawing, a photo or a

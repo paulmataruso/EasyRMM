@@ -140,3 +140,56 @@ func TestPagesAPI(t *testing.T) {
 		t.Errorf("credentials = %+v", creds)
 	}
 }
+
+// TestPageAssetLinksAPI drives the links between pages and assets through the
+// console API: set, read, listed on the asset, refused for an asset that is
+// not the organization's, and gone with the asset.
+func TestPageAssetLinksAPI(t *testing.T) {
+	h := newHarness(t, false)
+	admin, _ := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	var gx idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Globex"}, &gx)
+	globex := gx.ID
+	var hq, plant idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ"}, &hq)
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+globex+"/sites", map[string]string{"name": "Plant"}, &plant)
+	var sw, plc idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/assets", map[string]any{"siteId": hq.ID, "kind": "switch", "fields": map[string]string{"name": "Core switch"}}, &sw)
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+globex+"/assets", map[string]any{"siteId": plant.ID, "kind": "other", "fields": map[string]string{"name": "Plant PLC"}}, &plc)
+	var p idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=organization:"+acme, map[string]any{"title": "Network runbook", "body": "wiring"}, &p)
+
+	type links struct {
+		Assets []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"assets"`
+	}
+	var got links
+	admin.expect(http.StatusOK, "GET", "/api/v1/pages/"+p.ID+"/links", nil, &got)
+	if len(got.Assets) != 0 {
+		t.Fatalf("links at the start: %+v", got)
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/pages/"+p.ID+"/links", map[string]any{"assets": []string{sw.ID}}, &got)
+	if len(got.Assets) != 1 || got.Assets[0].ID != sw.ID || got.Assets[0].Name != "Core switch" {
+		t.Fatalf("links = %+v", got)
+	}
+	wantStatus(t, admin.do("PUT", "/api/v1/pages/"+p.ID+"/links", map[string]any{"assets": []string{plc.ID}}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("PUT", "/api/v1/pages/"+p.ID+"/links", map[string]any{"assets": []string{sw.ID}, "extra": 1}), http.StatusUnprocessableEntity, "validation_failed")
+	var onAsset struct {
+		Items []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/assets/"+sw.ID+"/pages", nil, &onAsset)
+	if len(onAsset.Items) != 1 || onAsset.Items[0].ID != p.ID || onAsset.Items[0].Title != "Network runbook" {
+		t.Fatalf("the asset's pages: %+v", onAsset)
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/pages/"+p.ID+"/links", map[string]any{"assets": []string{}}, &got)
+	admin.expect(http.StatusOK, "GET", "/api/v1/assets/"+sw.ID+"/pages", nil, &onAsset)
+	if len(got.Assets) != 0 || len(onAsset.Items) != 0 {
+		t.Fatalf("after unlinking: %+v %+v", got, onAsset)
+	}
+}

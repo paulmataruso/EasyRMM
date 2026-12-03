@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useApi } from "../../../api/hooks";
+import { useUrlState } from "../../../lib/urlState";
 import type { Organization, Site } from "../../../api/types";
 import { Spinner } from "../../../components/ui";
 import { DocSearch } from "../../docs/DocSearch";
@@ -10,7 +11,9 @@ import type { LevelTabProps } from "../levelTabs";
 export function DocumentationTab({ level, id }: LevelTabProps) {
   const org = useApi<Organization>(level === "organization" ? `/organizations/${id}` : null);
   const site = useApi<Site>(level === "site" ? `/sites/${id}` : null);
-  const [open, setOpen] = useState<{ id: string; n: number } | null>(null);
+  // A page an asset's list (or a link) names in the address opens at once.
+  const fromUrl = useUrlState().get("page");
+  const [open, setOpen] = useState<{ id: string; n: number } | null>(fromUrl ? { id: fromUrl, n: 0 } : null);
   const o = org.data;
   const s = site.data;
   if (!o && !s) return <Spinner />;

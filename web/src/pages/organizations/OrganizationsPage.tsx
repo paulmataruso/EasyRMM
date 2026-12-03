@@ -28,7 +28,9 @@ export function OrganizationsPage() {
   // The list is small and returned in full, so filtering is immediate and local.
   const rows = useMemo(() => {
     const q = search.toLowerCase();
-    return q ? list.items.filter((o) => o.name.toLowerCase().includes(q) || o.notes.toLowerCase().includes(q)) : list.items;
+    return q
+      ? list.items.filter((o) => o.name.toLowerCase().includes(q) || (o.primaryContact ? `${o.primaryContact.name} ${o.primaryContact.email}`.toLowerCase().includes(q) : false))
+      : list.items;
   }, [list.items, search]);
 
   // Shown only when it tells the reader something: when their access differs between organizations.
@@ -109,7 +111,11 @@ export function OrganizationsPage() {
                         >
                           {o.name}
                         </Link>
-                        {o.notes && <p className="max-w-52 truncate text-xs text-muted sm:max-w-md">{o.notes}</p>}
+                        {o.primaryContact && (
+                          <p className="max-w-52 truncate text-xs text-muted sm:max-w-md">
+                            {[o.primaryContact.name, o.primaryContact.email, o.primaryContact.phone].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
                       </td>
                       <td className="text-right tabular-nums">{o.siteCount}</td>
                       {accessVaries && <td className="hidden text-muted sm:table-cell">{o.canManage ? "Can manage" : "View only"}</td>}
@@ -147,13 +153,13 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
   organization?: Organization;
 }) {
   const toast = useToast();
-  const [form, setForm] = useState<OrganizationInput>({ name: "", timezone: "", notes: "" });
+  const [form, setForm] = useState<OrganizationInput>({ name: "", timezone: "" });
   useEffect(() => {
     if (open)
       setForm(
         organization
-          ? { name: organization.name, timezone: organization.timezone, notes: organization.notes, autoRepair: organization.autoRepair }
-          : { name: "", timezone: browserTimeZone(), notes: "" },
+          ? { name: organization.name, timezone: organization.timezone, autoRepair: organization.autoRepair }
+          : { name: "", timezone: browserTimeZone() },
       );
   }, [open, organization]);
 
@@ -175,7 +181,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ name: form.name.trim(), timezone: form.timezone.trim(), notes: form.notes.trim(), autoRepair: organization ? form.autoRepair : undefined });
+    save.mutate({ name: form.name.trim(), timezone: form.timezone.trim(), autoRepair: organization ? form.autoRepair : undefined });
   }
   // Organization names are unique on the server; only Super Administrators
   // rename, so an organization's own administrators cannot probe for others.
@@ -201,15 +207,6 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
           error={fieldError(save.error, "timezone")}
           hint="Patching reports for this organization use it."
         />
-        <TextareaField
-          label="Notes"
-          value={form.notes}
-          onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-          error={fieldError(save.error, "notes")}
-          hint="Contract details, contacts, anything technicians should know."
-          maxLength={4000}
-          autoFocus={nameLocked}
-        />
         {organization && (
           <label className="flex items-start gap-2 text-sm">
             <input
@@ -227,7 +224,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
             </span>
           </label>
         )}
-        <InlineError error={save.error} fields={["name", "timezone", "notes"]} />
+        <InlineError error={save.error} fields={["name", "timezone"]} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.name.trim() || !form.timezone.trim()}>

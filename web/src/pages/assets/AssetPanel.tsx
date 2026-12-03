@@ -11,7 +11,9 @@ import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
 import { formatDate } from "../../lib/format";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
+import { AssetPages } from "../docs/PageAssetLinks";
 import { CustomFieldsEditor } from "../docs/CustomFields";
+import { SecretWarning, secretLines } from "../docs/SecretWarning";
 import { ageBadge, ASSET_KINDS, ASSET_STATUSES, kindLabel, osSupportBadge, statusLabel, warrantyBadge } from "./assetText";
 
 const DATE_FIELDS = new Set(["purchase_date", "warranty_expiry", "os_eol_date"]);
@@ -141,6 +143,7 @@ export function AssetPanel({ deviceId }: { deviceId: string }) {
     </Card>
     <CustomFieldsEditor subject="asset" id={a.id} canManage={a.canManage} className="mt-4" />
     <AttachmentsPanel subject="asset" id={a.id} canManage={a.canManage} title="Files for this asset" className="mt-4" />
+    <AssetPages assetId={a.id} organizationId={a.organizationId} />
     </>
   );
 }
@@ -245,7 +248,7 @@ export function AssetDialog({ asset, open, onClose, invalidate }: { asset: Asset
             </Button>
           </Alert>
         ) : (
-          <InlineError error={save.error} fields={["kind", "status", "notes", ...fields.map((f) => f.field)]} />
+          <InlineError error={secretLines(save.error) ? null : save.error} fields={["kind", "status", "notes", ...fields.map((f) => f.field)]} />
         )}
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
@@ -254,6 +257,7 @@ export function AssetDialog({ asset, open, onClose, invalidate }: { asset: Asset
           </Button>
         </div>
       </form>
+      <SecretWarning error={save.error} text={notes} what="the notes" saving={save.isPending} onBack={() => save.reset()} onConfirm={() => save.mutate({ ...patch(false), acknowledgeSecrets: true })} />
     </Dialog>
   );
 }

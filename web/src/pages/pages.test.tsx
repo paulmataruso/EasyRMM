@@ -8,7 +8,7 @@ import { renderApp } from "../test/render";
 const location = () => screen.getByTestId("location").textContent;
 const dialog = (name: string) => screen.findByRole("dialog", { name });
 
-const ORGS = [org("o1", "Northwind Traders", { siteCount: 2 }), org("o2", "Contoso Dental Group", { notes: "Three clinics." }), org("o3", "Fabrikam Logistics")];
+const ORGS = [org("o1", "Northwind Traders", { siteCount: 2 }), org("o2", "Contoso Dental Group", { primaryContact: { name: "Dana Doe", email: "dana@contoso.example", phone: "555 0100" } }), org("o3", "Fabrikam Logistics")];
 
 /** Detail endpoints that row hover/focus prefetches; any org or site id resolves. */
 const detailRoutes = {
@@ -83,14 +83,14 @@ describe("organizations", () => {
 
     await user.clear(within(form).getByLabelText(/^Name/));
     await user.type(within(form).getByLabelText(/^Name/), "  Tailspin Toys ");
-    await user.type(within(form).getByLabelText(/^Notes/), "Onboarding in progress.");
+    expect(within(form).queryByLabelText(/^Notes/)).not.toBeInTheDocument();
     // The browser's time zone to start with; patching's reports use it.
     await user.clear(within(form).getByLabelText(/^Time zone/));
     await user.type(within(form).getByLabelText(/^Time zone/), "Europe/London");
     await user.click(within(form).getByRole("button", { name: "Create organization" }));
     expect(await screen.findByText("Organization “Tailspin Toys” created.")).toBeInTheDocument();
     await waitFor(() => expect(location()).toBe("/organizations/o9"));
-    expect(server.call("POST /organizations", 1).body).toEqual({ name: "Tailspin Toys", timezone: "Europe/London", notes: "Onboarding in progress." });
+    expect(server.call("POST /organizations", 1).body).toEqual({ name: "Tailspin Toys", timezone: "Europe/London" });
   });
 
   it("does not offer creation to people without org.create", async () => {
@@ -128,9 +128,9 @@ describe("organizations", () => {
     expect(await screen.findByText("Organization “Fabrikam Logistics” deleted.")).toBeInTheDocument();
   });
 
-  it("edits the notes but not the name for an organization's own administrator", async () => {
+  it("edits the time zone but not the name for an organization's own administrator", async () => {
     const user = userEvent.setup();
-    const mine = org("o1", "Northwind Traders", { canRename: false, notes: "Old notes." });
+    const mine = org("o1", "Northwind Traders", { canRename: false });
     const server = installFakeApi({
       ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "org.manage", "site.view"] })),
       ...detailRoutes,
@@ -145,11 +145,11 @@ describe("organizations", () => {
     const form = await dialog("Edit organization");
     expect(within(form).getByLabelText(/^Name/)).toBeDisabled();
     expect(within(form).getByText("Only a Super Administrator can rename an organization.")).toBeInTheDocument();
-    await user.clear(within(form).getByLabelText(/^Notes/));
-    await user.type(within(form).getByLabelText(/^Notes/), "New notes.");
+    await user.clear(within(form).getByLabelText(/^Time zone/));
+    await user.type(within(form).getByLabelText(/^Time zone/), "Europe/Rome");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization updated.")).toBeInTheDocument();
-    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "UTC", notes: "New notes.", autoRepair: true });
+    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "Europe/Rome", autoRepair: true });
   });
 
   it("turns automatic repairs off for an organization", async () => {

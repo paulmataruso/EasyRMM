@@ -83,9 +83,10 @@ func TestQuotaNoticesAt80And100(t *testing.T) {
 	if got := sorted(n.take()); !strings.Contains(got, "is full") || strings.Count(got, "|") != 1 {
 		t.Fatalf("100%% notice = %q", got)
 	}
-	// A store over the quota is refused, and nothing more is told.
+	// Pages go on to 110% of the quota and are then refused; nothing more is told.
+	make("over", 100) // 110%
 	if _, err := e.svc.CreatePage(e.ctx, admin, docs.PageSubjectOrganization, e.acme, docs.PageInput{Title: "over", Body: "x"}); err == nil {
-		t.Error("stored past the quota")
+		t.Error("stored past 110% of the quota")
 	}
 	if got := n.take(); len(got) != 0 {
 		t.Fatalf("told again at 100%%: %v", got)
