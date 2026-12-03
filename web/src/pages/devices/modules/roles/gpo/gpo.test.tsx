@@ -571,6 +571,42 @@ describe("the administrative templates", () => {
     });
   });
 
+  it("lists a GPO's firewall rules and adds one through the firewall session", async () => {
+    const FW = {
+      gpoId: BASELINE.id, truncated: false,
+      profiles: [{ name: "Domain", enabled: "True", defaultInbound: "Block", defaultOutbound: "Allow", logAllowed: "False", logBlocked: "True", logFile: "", logSizeKb: 4096 }],
+      rules: [{ name: "{1}", displayName: "Allow RDP", description: "", group: "", enabled: true, direction: "Inbound", action: "Allow", profile: "Domain", protocol: "TCP", localPort: "3389", remotePort: "", localAddress: "", remoteAddress: "", program: "" }],
+    };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.fw_list": FW }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Firewall" }));
+    const row = (await screen.findByText("Allow RDP")).closest("tr")!;
+    expect(within(row).getByText("Allow")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add a rule…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), "Allow WinRM from the office");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Protocol"), "TCP");
+    await userEvent.type(within(dialog).getByLabelText("Local ports"), "5985;5986");
+    expect(within(dialog).getByText(/Local ports are numbers/)).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Local ports"));
+    await userEvent.type(within(dialog).getByLabelText("Local ports"), "5985-5986");
+    await userEvent.type(within(dialog).getByLabelText("Remote addresses"), "10.0.0.0/8,LocalSubnet");
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Let the office manage servers");
+    await userEvent.click(save);
+    await waitFor(() => expect(winmod(api, "group_policy.fw_rule_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.fw_rule_set")!.body).toMatchObject({
+      params: { id: BASELINE.id, displayName: "Allow WinRM from the office", direction: "Inbound", action: "Allow", enabled: true, profile: "Any", protocol: "TCP", localPort: "5985-5986", remoteAddress: "10.0.0.0/8,LocalSubnet", expectComputerVersion: 3 },
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    const rm = await screen.findByRole("dialog", { name: "Remove the rule Allow RDP" });
+    await userEvent.type(within(rm).getByLabelText(/Why/), "No longer needed here");
+    await userEvent.click(within(rm).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(winmod(api, "group_policy.fw_rule_remove")).toBeTruthy());
+    expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
+  });
+
   it("offers no security change to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {

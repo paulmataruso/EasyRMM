@@ -198,6 +198,19 @@ $un.CopyTo($out)
 Check 'gzip text round trip' (Get-HexHash $out.ToArray()) (Get-HexHash $sample)
 Check-True 'gzip makes it smaller' ($gz.Length -lt $sample.Length)
 
+# --- Firewall rows from the NetSecurity objects (stand-ins with the properties the cmdlets return)
+$fwRule = [pscustomobject]@{ Name = 'r1'; DisplayName = 'Allow RDP'; Description = ''; Group = ''; Enabled = 'True'; Direction = 'Inbound'; Action = 'Allow'; Profile = 'Domain, Private' }
+$fwPorts = Get-FilterMap @([pscustomobject]@{ InstanceID = 'r1'; Protocol = 'TCP'; LocalPort = @('3389', '5985'); RemotePort = 'Any' })
+$fwAddrs = Get-FilterMap @([pscustomobject]@{ InstanceID = 'r1'; LocalAddress = 'Any'; RemoteAddress = @('10.0.0.0/8', 'LocalSubnet') })
+$fwRow = ConvertTo-FwRow $fwRule $fwPorts $fwAddrs @{}
+Check 'firewall row ports' $fwRow.localPort '3389,5985'
+Check 'firewall row addresses' $fwRow.remoteAddress '10.0.0.0/8,LocalSubnet'
+Check 'firewall row enabled' $fwRow.enabled $true
+Check 'firewall row text' (Get-FwText $fwRow) 'Allow Inbound TCP enabled'
+Check 'firewall text of nothing' (Get-FwText $null) 'not there'
+Check 'firewall row without filters' (ConvertTo-FwRow $fwRule @{} @{} @{}).protocol ''
+Check 'policy store name' (Get-PolicyStore ([pscustomobject]@{ DisplayName = 'Baseline' }) @{ Domain = 'corp.example' }) 'corp.example\Baseline'
+
 # --- Editing through a backup: the paths a payload may name, and the comparison of a file's content
 Check-True 'edit path: GptTmpl.inf' (Test-EditPath 'Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
 Check-True 'edit path: a script' (Test-EditPath 'User/Scripts/Logon/setup (1).ps1')

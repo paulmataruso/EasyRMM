@@ -74,7 +74,13 @@ written. When the import is done the controller reads the GPO back; if the domai
 so and the Backups list restores the GPO. A second person approves a change to a Default policy or a GPO linked at the domain root, the
 Domain Controllers OU or a site, as for any change; the approver's console sends the change to the controller before it runs.
 
-Not here yet: the firewall, Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
+## Firewall
+
+In the same card, **Firewall** lists a GPO's Windows Defender Firewall rules and the Domain, Private and Public profiles. **Add a rule**,
+**Change** or **Remove** one, or **Change** a profile (on or off, default inbound and outbound action, logging). A change uses
+Microsoft's own GPO session for the firewall, keeps a backup of the GPO first, and is checked, approved and audited like any other change.
+
+Not here yet: Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.
 
@@ -82,5 +88,5 @@ read-only.
 
 Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
 scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
-The scripts that change a GPO, `backup_read`, `backup_edit`, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
+The scripts that change a GPO, `backup_read`, `backup_edit`, the firewall scripts, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
 on a test domain, in a test OU, is still to do.

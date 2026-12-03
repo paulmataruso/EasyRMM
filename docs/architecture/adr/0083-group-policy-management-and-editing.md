@@ -3,7 +3,7 @@
 * Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
-  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slices 4 to 7 are not built.
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slices 5 to 7 are not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -739,3 +739,25 @@ Each is *Amended 2026-12-03 (decided in review)*.
     pieces, gate, approval binding, audit) runs against PostgreSQL with the controller's answers recorded by hand. `backup_read` and
     `backup_edit` have not run on a domain controller: `Backup-GPO` and `Import-GPO` write, and the owner's controller is read-only for
     this work. The AST check and the helper checks (path rule, comparison) pass in PowerShell 7.
+
+## Slice 4 amendments (firewall built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+19. **The firewall is read and changed through the NetSecurity GPO session only.** `group_policy.fw_list` reads a GPO's rules and its three
+    profiles with `Get-NetFirewallRule`, `Get-NetFirewallPortFilter`, `Get-NetFirewallAddressFilter`, `Get-NetFirewallApplicationFilter` and
+    `Get-NetFirewallProfile`, all with `-PolicyStore "<domain>\<GPO name>"`, the way the cmdlets' pages name a GPO, and joins the filters
+    to their rule by instance. `fw_rule_set` (new rule, or change of one by its name), `fw_rule_remove` and `fw_profile_set` take the GPO's
+    versions, make the automatic backup, `Open-NetGPO`, `New-`, `Set-` or `Remove-NetFirewallRule` or `Set-NetFirewallProfile` with
+    `-GPOSession`, and `Save-NetGPO` once; the answer carries the rule's text before and after. They run through the gates of every change.
+    A rule is a name, direction, action, enabled, profiles, protocol, local and remote ports (only with TCP or UDP), local and remote
+    addresses and a program, each checked by a pattern before a job exists. Connection security rules, service and package filters, and
+    the profile's firewall-state notification settings are not offered.
+20. **The backup-and-import fallback is not built.** The ADR keeps it for the case the session route fails on a test domain. It is not
+    written because it would be code nothing calls until that day; if the first run fails, the slice is revisited then.
+21. **Proven where.** The parameter checks (patterns, the port-with-protocol rule, a profile change that changes nothing), the gates, the
+    audit row and the backup are tested against PostgreSQL; the row building from the NetSecurity objects runs on stand-ins in PowerShell 7
+    (92 helper checks); the AST check passes. No firewall script has run on a domain controller. Open facts for the first run: that
+    `Get-NetFirewallRule -PolicyStore` reads a GPO by `<domain>\<name>` from the controller, that the filters' `InstanceID` equals the
+    rule's `Name`, that `Set-NetFirewallRule` takes `-LocalPort` and the others as written, and that `Save-NetGPO` raises the GPO's version
+    in the directory and SYSVOL together.

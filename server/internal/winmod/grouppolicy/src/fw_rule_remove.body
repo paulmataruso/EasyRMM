@@ -1,0 +1,21 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $store = Get-PolicyStore $g $c
+    $found = @(Get-FwRows $store ([string]$p.ruleName))
+    if ($found.Count -eq 0) { Stop-With 'not_found' 'The GPO has no firewall rule of that name.' }
+    $old = $found[0]
+    $backup = Save-GpoBackup $g 'a firewall change' $c
+    $session = Open-NetGPO -PolicyStore $store
+    [void](Remove-NetFirewallRule -Name ([string]$p.ruleName) -GPOSession $session)
+    Save-NetGPO -GPOSession $session
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    Write-Changed (Format-Text 'Removed the firewall rule {0} from {1}.' ([string]$old.displayName) ([string]$g.DisplayName)) ([ordered]@{ rule = (Get-FwText $old) }) ([ordered]@{ rule = 'not there' }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

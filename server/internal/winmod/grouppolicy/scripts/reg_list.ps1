@@ -473,6 +473,59 @@ function Get-NormalText([byte[]]$fn_Bytes) {
     [array]::Sort($fn_sorted, [System.StringComparer]::Ordinal)
     return [string]::Join("`n", $fn_sorted)
 }
+# Windows Defender Firewall with Advanced Security in a GPO (ADR-0083 section 4): the NetSecurity module's GPO session. The GPO is named
+# "<domain>\<GPO name>", as the cmdlets' pages say; a session loads the GPO once and is saved once.
+function Import-NetSecurityModule {
+    Import-Module -Name NetSecurity -ErrorAction SilentlyContinue
+    if ($null -eq (Get-Module -Name NetSecurity)) {
+        Stop-With 'module_missing' 'The NetSecurity PowerShell module is not installed on this computer.'
+    }
+}
+function Get-PolicyStore($fn_g, [hashtable]$fn_c) {
+    return (Join-Text (Join-Text ([string]$fn_c.Domain) '\') ([string]$fn_g.DisplayName))
+}
+function Join-Values($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    return [string]::Join(',', @($fn_v | ForEach-Object { [string]$_ }))
+}
+function Get-FilterMap($fn_filters) {
+    $fn_map = @{}
+    foreach ($fn_f in @($fn_filters)) { $fn_map[[string]$fn_f.InstanceID] = $fn_f }
+    return $fn_map
+}
+function ConvertTo-FwRow($fn_r, $fn_ports, $fn_addrs, $fn_apps) {
+    $fn_key = [string]$fn_r.Name
+    $fn_pf = $fn_ports[$fn_key]
+    $fn_af = $fn_addrs[$fn_key]
+    $fn_app = $fn_apps[$fn_key]
+    $fn_row = [ordered]@{
+        name = $fn_key; displayName = [string]$fn_r.DisplayName; description = [string]$fn_r.Description; group = [string]$fn_r.Group
+        enabled = ([string]$fn_r.Enabled -eq 'True'); direction = [string]$fn_r.Direction; action = [string]$fn_r.Action; profile = [string]$fn_r.Profile
+        protocol = ''; localPort = ''; remotePort = ''; localAddress = ''; remoteAddress = ''; program = ''
+    }
+    if ($null -ne $fn_pf) { $fn_row.protocol = [string]$fn_pf.Protocol; $fn_row.localPort = (Join-Values $fn_pf.LocalPort); $fn_row.remotePort = (Join-Values $fn_pf.RemotePort) }
+    if ($null -ne $fn_af) { $fn_row.localAddress = (Join-Values $fn_af.LocalAddress); $fn_row.remoteAddress = (Join-Values $fn_af.RemoteAddress) }
+    if ($null -ne $fn_app) { $fn_row.program = [string]$fn_app.Program }
+    return $fn_row
+}
+function Get-FwText($fn_row) {
+    if ($null -eq $fn_row) { return 'not there' }
+    $fn_state = 'disabled'
+    if ($fn_row.enabled -eq $true) { $fn_state = 'enabled' }
+    $fn_text = Join-Text (Join-Text (Join-Text ([string]$fn_row.action) ' ') ([string]$fn_row.direction)) (Join-Text ' ' ([string]$fn_row.protocol))
+    return (Join-Text $fn_text (Join-Text ' ' $fn_state))
+}
+function Get-FwRows([string]$fn_Store, [string]$fn_OnlyName) {
+    $fn_ports = Get-FilterMap (Get-NetFirewallPortFilter -PolicyStore $fn_Store)
+    $fn_addrs = Get-FilterMap (Get-NetFirewallAddressFilter -PolicyStore $fn_Store)
+    $fn_apps = Get-FilterMap (Get-NetFirewallApplicationFilter -PolicyStore $fn_Store)
+    $fn_rows = New-Object System.Collections.Generic.List[object]
+    foreach ($fn_r in @(Get-NetFirewallRule -PolicyStore $fn_Store)) {
+        if ($fn_OnlyName -ne '' -and [string]$fn_r.Name -ne $fn_OnlyName) { continue }
+        $fn_rows.Add((ConvertTo-FwRow $fn_r $fn_ports $fn_addrs $fn_apps))
+    }
+    return $fn_rows.ToArray()
+}
 function Test-TemplatePath([string]$fn_Rel) {
     return ($fn_Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
 }

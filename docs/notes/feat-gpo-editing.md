@@ -20,6 +20,9 @@
   never writes SYSVOL. A change shows the lines it changes, keeps a backup, refuses if the GPO or a file moved since it was read, puts back
   the status and WMI filter if the import changed them, reads the GPO back and says whether the domain kept the change as written. New
   actions `backup_read`, `edit_stage`, `backup_edit`; new table `gpo_edit_plans` (migration `92002`).
+- Group Policy firewall: under a GPO's Settings, Firewall lists the rules and the three profiles and adds, changes and removes a rule and
+  changes a profile, through Microsoft's NetSecurity GPO session (`Open-NetGPO`, `New-`/`Set-`/`Remove-NetFirewallRule`,
+  `Set-NetFirewallProfile`, `Save-NetGPO`). New actions `fw_list`, `fw_rule_set`, `fw_rule_remove`, `fw_profile_set`; no migration.
 - Group Policy: "Compare with now" on a backup lists what differs in registry policy (named by template); a GPO's Details says how many
   computers and users it reaches; a Modeling tab lists which GPOs would apply to a computer and user placed in containers.
 - New actions `group_policy.reg_list`, `reg_set`, `reg_remove`, `pref_set`, `pref_remove`, `admx_manifest`, `admx_fetch`, `pol_read`,
@@ -33,7 +36,8 @@
   take a computer name from a request; amendment 12).
 - ADR-0083 slice 3 (Security Settings, audit policy, scripts; `server/internal/secedit`; the generic backup, edit, import path with plan, gate,
   verification and approval binding): built. `backup_read` and `backup_edit` never run on a domain (they write there); everything else tested.
-- ADR-0083 slices 4 to 7: see below.
+- ADR-0083 slice 4 (firewall through the NetSecurity GPO session): built; scripts never run on a domain; the import fallback is not built.
+- ADR-0083 slices 5 to 7: see below.
 
 ## Changed for everyone
 - `src/lib.txt` of the module grew, so every Group Policy script has a new SHA-256 in `pins.go` (the library is part of every script).
@@ -70,5 +74,10 @@
   expects; the exact layout `DomainSysvol\GPO\Machine\...` of a backup (the script stops with `backup_layout` if it differs).
 - The audit subcategory table is the real one from `ad-certserver` (`auditpol /list /subcategory:* /r`).
 
+## Slice 4: proven and not proven
+- Proven: parameter patterns and the port-with-protocol rule, the gates (Technician, a GPO never read, a Default policy), audit and backup against
+  PostgreSQL, the row building on stand-in objects in PowerShell 7, the AST check, the web flow (list, add with validation, remove).
+- Not proven: every firewall script on a domain controller (see ADR-0083 amendment 21 for the open facts).
+
 ## Not done
-- Slices 4 to 7 (below, updated as they are built).
+- Slices 5 to 7 (below, updated as they are built).

@@ -1,0 +1,21 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $store = Get-PolicyStore $g $c
+    $rows = @(Get-FwRows $store '')
+    $cut = $false
+    if ($rows.Count -gt 400) { $rows = @($rows[0..399]); $cut = $true }
+    $profiles = @()
+    foreach ($f in @(Get-NetFirewallProfile -PolicyStore $store)) {
+        $profiles += [ordered]@{
+            name = [string]$f.Name; enabled = [string]$f.Enabled; defaultInbound = [string]$f.DefaultInboundAction; defaultOutbound = [string]$f.DefaultOutboundAction
+            logAllowed = [string]$f.LogAllowed; logBlocked = [string]$f.LogBlocked; logFile = [string]$f.LogFileName; logSizeKb = [int]$f.LogMaxSizeKilobytes
+        }
+    }
+    Write-Result $true ([ordered]@{ gpoId = ([string]$g.Id).ToLowerInvariant(); rules = @($rows); profiles = @($profiles); truncated = $cut }) $null $null
+} catch {
+    Stop-ForError $_
+}
