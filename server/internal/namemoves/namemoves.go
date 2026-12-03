@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -120,6 +121,9 @@ type Deps struct {
 	// agent cannot follow a move (see GateStart). StartAnyway overrides it. Nil
 	// lists nothing.
 	StartBlockers func(ctx context.Context, to Pair) ([]string, error)
+	// OnChange is called after a notification that a move changed (Listen); nil
+	// calls nothing.
+	OnChange func()
 }
 
 // Service reads and writes moves.
@@ -129,6 +133,9 @@ type Service struct {
 	mu     sync.Mutex
 	loaded time.Time
 	rows   []Move
+	// listening is true while Listen holds a connection, which drops the cache
+	// at every change: it then lasts cacheListening.
+	listening atomic.Bool
 }
 
 // New returns a Service.
@@ -141,7 +148,8 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
-// cacheFor bounds how stale a heartbeat's view of the moves may be.
+// cacheFor bounds how stale a heartbeat's view of the moves may be while the
+// server does not listen for changes (Listen).
 const cacheFor = 5 * time.Second
 
 // List returns every move, oldest first.
@@ -177,7 +185,11 @@ func list(ctx context.Context, tx pgx.Tx) ([]Move, error) {
 func (s *Service) snapshot(ctx context.Context) ([]Move, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.loaded.IsZero() && s.now().Sub(s.loaded) < cacheFor {
+	keep := cacheFor
+	if s.listening.Load() {
+		keep = cacheListening
+	}
+	if !s.loaded.IsZero() && s.now().Sub(s.loaded) < keep {
 		return s.rows, nil
 	}
 	rows, err := s.List(ctx)
