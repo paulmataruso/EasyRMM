@@ -488,6 +488,18 @@ export interface AuditRestore {
   discarded: "yes" | "no" | "unknown";
 }
 
+/** Whether the server refuses audit records, and why (ADR-0062). */
+export interface AuditState {
+  restricted: boolean;
+  reason?: "identity_missing";
+}
+
+export interface AuditRestoredResult {
+  /** The new audit_log.restored record. */
+  id: number;
+  forwardingStopped: boolean;
+}
+
 export interface AuditVerifyResult {
   checked: number;
   firstBadId?: number;

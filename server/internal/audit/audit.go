@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,6 +100,8 @@ type Clock func() time.Time
 type Logger struct {
 	db  *database.DB
 	now Clock
+	// restricted holds the reason appends are refused (ADR-0062), or nil.
+	restricted atomic.Pointer[string]
 }
 
 // New returns a Logger.
@@ -114,6 +117,9 @@ func New(db *database.DB, now Clock) *Logger {
 func (l *Logger) Write(ctx context.Context, tx pgx.Tx, e Event) error {
 	if err := e.validate(); err != nil {
 		return err
+	}
+	if l.restricted.Load() != nil {
+		return l.whileRestricted(e)
 	}
 	details := e.Details
 	if details == nil {

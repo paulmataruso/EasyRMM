@@ -31,6 +31,8 @@ type fixture struct {
 	log   *audit.Logger
 	svc   *Service
 	admin audit.Actor
+	// sealer opens the stored client key; a restored copy of the database needs the same one.
+	sealer *secrets.Sealer
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -44,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, log: audit.New(inst.DB, nil)}
+	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, log: audit.New(inst.DB, nil), sealer: sealer}
 	f.svc = New(inst.DB, f.log, sealer, "rmm.example.com", "1.0.0", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var id uuid.UUID
 	if err := inst.DB.InTx(f.ctx, database.System, func(tx pgx.Tx) error {

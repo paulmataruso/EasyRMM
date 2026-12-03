@@ -10,6 +10,7 @@ import { ACTION_GROUPS, actionLabel, auditTarget, OutcomeBadge } from "../../com
 import { Alert, Button, EmptyState, ErrorState, Field, Mono, Select, Spinner, TableWrap, Toolbar } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { AuditRestrictedBanner } from "./AuditRestricted";
 
 export function AuditTab() {
   const { isSuperAdmin } = useAuth();
@@ -27,6 +28,7 @@ export function AuditTab() {
 
   return (
     <>
+      <AuditRestrictedBanner />
       <Toolbar>
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v, before: null })} />
         <Field label="Area" htmlFor="audit-action" className="min-w-44">

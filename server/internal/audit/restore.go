@@ -49,7 +49,7 @@ var ErrRestoreUnfinished = errors.New("a restore of the database is unfinished")
 
 // ErrIdentityMissing reports a database that has the audit log's identity
 // table but no row in it.
-var ErrIdentityMissing = errors.New("the audit log's identity row is missing: if the database was restored, run `easyrmm-server audit restored`")
+var ErrIdentityMissing = errors.New("the audit log's identity row is missing: if the database was restored, say so in the console (Settings, Audit log) or run `easyrmm-server audit restored`")
 
 // Head is the discarded database's last record, as `audit head` prints it.
 type Head struct {
@@ -165,6 +165,12 @@ func hasPrimaryKey(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return ok, err
 }
 
+// OptionError is an option of `audit restored` that is refused. The console
+// shows it against the field named.
+type OptionError struct{ Field, Msg string }
+
+func (e *OptionError) Error() string { return e.Msg }
+
 // RestoredOptions are the options of `audit restored`.
 type RestoredOptions struct {
 	Discarded    *Head
@@ -245,7 +251,7 @@ func Restored(ctx context.Context, conn *pgx.Conn, o RestoredOptions) (int64, er
 			return err
 		}
 		if o.ResumesAfter != nil && stored != nil && *stored != live {
-			return errors.New("--resumes-after is for a restore that was not detected: appends were refused until this restore was recorded, so the restored head is the newest record")
+			return &OptionError{Field: "resumesAfter", Msg: "--resumes-after is for a restore that was not detected: appends were refused until this restore was recorded, so the restored head is the newest record"}
 		}
 		id, err = recordRestored(ctx, tx, o, stored, live)
 		return err
@@ -277,7 +283,7 @@ func recordRestored(ctx context.Context, tx pgx.Tx, o RestoredOptions, stored *i
 		err := tx.QueryRow(ctx, `SELECT id, occurred_at, entry_hash FROM audit_log WHERE id = $1`, *o.ResumesAfter).
 			Scan(&head.id, &head.at, &head.sum)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, fmt.Errorf("--resumes-after %d: there is no such record in the log", *o.ResumesAfter)
+			return 0, &OptionError{Field: "resumesAfter", Msg: fmt.Sprintf("--resumes-after %d: there is no such record in the log", *o.ResumesAfter)}
 		} else if err != nil {
 			return 0, err
 		}
@@ -304,7 +310,7 @@ func recordRestored(ctx context.Context, tx pgx.Tx, o RestoredOptions, stored *i
 	nothing := false
 	if d := o.Discarded; d != nil {
 		if d.ID >= MaxID {
-			return 0, errors.New("--discarded: the ID is 2^53 or more")
+			return 0, &OptionError{Field: "discarded", Msg: "--discarded: the ID is 2^53 or more"}
 		}
 		if !o.Force {
 			var lead int64
@@ -312,8 +318,8 @@ func recordRestored(ctx context.Context, tx pgx.Tx, o RestoredOptions, stored *i
 				return 0, err
 			}
 			if ahead := time.Duration(lead) * time.Microsecond; ahead > DiscardedSlack {
-				return 0, fmt.Errorf("--discarded: ID %d is %s ahead of the database's clock, which is likely a mistake; add --force if it is right",
-					d.ID, ahead.Round(time.Second))
+				return 0, &OptionError{Field: "discarded", Msg: fmt.Sprintf("--discarded: ID %d is %s ahead of the database's clock, which is likely a mistake; add --force if it is right",
+					d.ID, ahead.Round(time.Second))}
 			}
 		}
 		var hash any

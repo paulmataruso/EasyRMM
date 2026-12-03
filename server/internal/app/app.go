@@ -235,6 +235,8 @@ type Deps struct {
 	// Software is the software catalog and its policies (ADR-0028).
 	Software *software.Service
 	AuditFwd *auditfwd.Service
+	// AuditRestore ends the audit log's restricted state (ADR-0062).
+	AuditRestore *auditRestorer
 	// Mail is the mail server: .env's or the console's, its limits and
 	// account mail (ADR-0053).
 	Mail *mailserver.Service
@@ -452,6 +454,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Software = software.New(db, auditLog, d.Jobs)
 	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
+	d.AuditRestore = &auditRestorer{url: cfg.DatabaseMigrationURL, log: auditLog}
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
 	d.QuickAssist.SetPatchIssuer(d.EasyPatch)
 	// A removed device's EasyPatch agent is told to uninstall itself at once,
@@ -841,7 +844,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	}
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
-	auditapi.New(d.Audit).Register(mux)
+	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
 	jobsapi.New(d.Jobs).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
@@ -991,16 +994,24 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		return fmt.Errorf("EASYRMM_DATABASE_MIGRATION_URL: %w", err)
 	}
 	// A restored database is checked before the migrations, so that none of
-	// their records is appended to one first (ADR-0062). A refusal is
-	// permanent: waiting would not change it.
+	// their records is appended to one first (ADR-0062). An unfinished
+	// restore is a permanent refusal: waiting would not change it. A missing
+	// identity row starts the server restricted: it refuses every audit
+	// record until a super administrator says what happened in the console.
 	var refused error
+	restricted := false
 	if err := waitFor(ctx, log, "database", func(ctx context.Context) error {
+		restricted = false
 		if err := checkRestored(ctx, migCfg, log); err != nil {
-			if errors.Is(err, audit.ErrRestoreUnfinished) || errors.Is(err, audit.ErrIdentityMissing) {
+			switch {
+			case errors.Is(err, audit.ErrRestoreUnfinished):
 				refused = err
 				return nil
+			case errors.Is(err, audit.ErrIdentityMissing):
+				restricted = true
+			default:
+				return err
 			}
-			return err
 		}
 		return database.MigrateWithConfig(ctx, migCfg, log)
 	}); err != nil {
@@ -1018,6 +1029,10 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	deps, err := Build(ctx, cfg, db, log)
 	if err != nil {
 		return err
+	}
+	if restricted {
+		deps.Audit.Restrict(audit.ReasonIdentityMissing)
+		log.Error("the audit log's identity row is missing, so the server starts restricted: no audit record is written and forwarding is held. A super administrator ends this under Settings, Audit log, or run `easyrmm-server audit restored`")
 	}
 	if cfg.SMTP.Host != "" {
 		log.Info("e-mail: the mail server is EASYRMM_SMTP_HOST's, from .env, which wins over the console", "host", cfg.SMTP.Host)

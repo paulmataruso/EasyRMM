@@ -378,7 +378,15 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, in Input) (Sett
 // record first. It records the change as audit_forwarding.update by the
 // system actor, and reports false when forwarding is not set up. conn must be
 // the database's owner.
+//
+// A restored database takes no record until its restore is recorded, so this
+// makes the start-time check first, as the server does (audit.CheckStart):
+// the restore record comes before this one. Nothing is forwarded either way,
+// since the server is not running.
 func StopForwarding(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	if _, err := audit.CheckStart(ctx, conn, slog.Default()); err != nil {
+		return false, err
+	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -503,6 +511,11 @@ func (s *Service) Run(ctx context.Context) {
 // Forward sends one batch of records and returns how many it sent. Only one
 // server forwards at a time; the others find nothing to do.
 func (s *Service) Forward(ctx context.Context) (int, error) {
+	// Held while the audit log is restricted: the database may be a restore
+	// that must not send to the production collector (ADR-0062).
+	if s.audit.Restricted() != "" {
+		return 0, nil
+	}
 	var sent int
 	var failed error
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {

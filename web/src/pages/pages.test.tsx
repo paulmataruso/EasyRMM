@@ -414,6 +414,7 @@ describe("audit log", () => {
     const user = userEvent.setup();
     const server = installFakeApi({
       ...baseRoutes(sessionView()),
+      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": (r) =>
         ok({ items: r.query.get("action") === "user" ? [auditEntry(2, "user.invite")] : [auditEntry(1, "organization.create", { organizationId: "o1" }), auditEntry(2, "user.invite")] }),
       "GET /audit/verify": ok({ checked: 2, restores: [] }),
@@ -437,6 +438,7 @@ describe("audit log", () => {
     const user = userEvent.setup();
     const server = installFakeApi({
       ...baseRoutes(sessionView()),
+      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({
         items: [
           auditEntry(3, "device.software_action", {
@@ -463,6 +465,7 @@ describe("audit log", () => {
     const user = userEvent.setup();
     installFakeApi({
       ...baseRoutes(sessionView()),
+      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
       "GET /audit/verify": ok({ checked: 40, firstBadId: 17, restores: [] }),
       "GET /organizations": ok({ items: [] }),
@@ -477,6 +480,7 @@ describe("audit log", () => {
     const user = userEvent.setup();
     installFakeApi({
       ...baseRoutes(sessionView()),
+      "GET /audit/state": ok({ restricted: false }),
       "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
       "GET /audit/verify": ok({
         checked: 40,
@@ -491,6 +495,53 @@ describe("audit log", () => {
     await user.click(await screen.findByRole("button", { name: "Verify integrity" }));
     expect(await screen.findByText(/Restored from a backup on .*any records written between .* are not in this log/)).toBeInTheDocument();
     expect(screen.getByText(/Moved on .*nothing was discarded/)).toBeInTheDocument();
+  });
+  it("settles a restricted audit log from the banner, with the options of the command", async () => {
+    const user = userEvent.setup();
+    let restricted = true;
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /audit/state": () => ok({ restricted, reason: "identity_missing" }),
+      "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
+      "GET /organizations": ok({ items: [] }),
+      "POST /audit/restored": (r) => {
+        const body = r.body as { discarded: string };
+        if (body.discarded === "bad") return fail(422, "validation_failed", "Check the form.", { discarded: "the hash must be 64 hexadecimal digits or none" });
+        restricted = false;
+        return ok({ id: 70, forwardingStopped: true });
+      },
+    });
+    renderApp("/settings?tab=audit");
+    expect(await screen.findByText("The audit log is restricted")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Record the restore" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Last record of the server this replaces/), "bad");
+    await user.click(within(dialog).getByRole("button", { name: "Record the restore" }));
+    expect(await within(dialog).findByText("the hash must be 64 hexadecimal digits or none")).toBeInTheDocument();
+    expect(screen.getByText("The audit log is restricted")).toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText(/Last record of the server this replaces/));
+    await user.type(within(dialog).getByLabelText(/Last record of the server this replaces/), "1796000000000000:none");
+    await user.type(within(dialog).getByLabelText(/Resumes after record/), "12x3");
+    await user.click(within(dialog).getByRole("checkbox", { name: /Turn audit forwarding off/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Record the restore" }));
+    await waitFor(() => expect(screen.queryByText("The audit log is restricted")).not.toBeInTheDocument());
+    expect(server.callsTo("POST /audit/restored").at(-1)?.body).toEqual({
+      discarded: "1796000000000000:none", resumesAfter: 123, force: false, stopForwarding: true,
+    });
+  });
+
+  it("shows no button to a user who is not a super administrator", async () => {
+    installFakeApi({
+      ...baseRoutes(sessionView({ isSuperAdmin: false })),
+      "GET /audit/state": ok({ restricted: true, reason: "identity_missing" }),
+      "GET /audit": ok({ items: [] }),
+      "GET /organizations": ok({ items: [] }),
+    });
+    renderApp("/settings?tab=audit");
+    expect(await screen.findByText("The audit log is restricted")).toBeInTheDocument();
+    expect(screen.getByText(/A super administrator can settle it here/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record the restore" })).not.toBeInTheDocument();
   });
 });
 
