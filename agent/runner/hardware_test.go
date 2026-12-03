@@ -185,15 +185,23 @@ func TestHardwareReadNow(t *testing.T) {
 			t.Fatalf("%d reports sent", n)
 		}
 	}
-	// Asked for twice before the loop is free: one more reading, not two.
-	r.hardwareNow <- struct{}{}
-	if _, err := r.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
 	cancel()
 	<-done
-	if len(read) > 1 {
-		t.Errorf("%d readings for requests that were waiting", len(read))
+}
+
+// A request that arrives while one waits is the same one, and the answer does
+// not wait for the loop.
+func TestReadHardwareRequestsDoNotPile(t *testing.T) {
+	s := &server{readHardware: true}
+	r := newRunner(t, s, nil)
+	r.Hardware = func(context.Context) agentproto.HardwareReport { return report("sda") }
+	for range 3 {
+		if _, err := r.beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.hardwareNow) != 1 {
+		t.Errorf("%d requests wait, want 1", len(r.hardwareNow))
 	}
 }
 

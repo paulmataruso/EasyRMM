@@ -95,7 +95,11 @@ func openIPMI() (ipmiConn, error) {
 
 func (d *ipmiDevice) close() { _ = unix.Close(d.fd) }
 
-// do sends one request and waits, up to 5 seconds, for its response.
+// ipmiWait is how long a request waits for its response; a variable so that
+// a test need not wait it out.
+var ipmiWait = 5 * time.Second
+
+// do sends one request and waits, up to ipmiWait, for its response.
 func (d *ipmiDevice) do(netfn, cmd byte, data []byte) ([]byte, error) {
 	if len(data) > ipmiMaxData {
 		return nil, errors.New("IPMI: request too long")
@@ -117,7 +121,7 @@ func (d *ipmiDevice) do(netfn, cmd byte, data []byte) ([]byte, error) {
 	if _, errno := ioctl(d.fd, ipmiSendCommand, unsafe.Pointer(req)); errno != 0 { //nolint:gosec // the kernel's struct, pinned
 		return nil, fmt.Errorf("IPMI send: %w", errno)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(ipmiWait)
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
