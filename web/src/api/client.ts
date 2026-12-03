@@ -12,7 +12,7 @@ export const API_BASE = "/api/v1";
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export interface ErrorEnvelope {
-  error?: { code?: string; message?: string; fields?: Record<string, string>; counts?: Record<string, number> };
+  error?: { code?: string; message?: string; fields?: Record<string, string>; counts?: Record<string, number>; lines?: number[] };
 }
 
 export class ApiError extends Error {
@@ -21,14 +21,17 @@ export class ApiError extends Error {
   readonly fields: Record<string, string>;
   /** What a refused deletion would delete with it, by kind (ADR-0066): sent back to confirm. */
   readonly counts: Record<string, number> | null;
+  /** The numbers of the lines a refused text is about (ADR-0066: lines that look like secrets), never their text. */
+  readonly lines: number[];
 
-  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, counts: Record<string, number> | null = null) {
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, counts: Record<string, number> | null = null, lines: number[] = []) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.fields = fields;
     this.counts = counts;
+    this.lines = lines;
   }
 
   /** The message for one request field, if the server rejected it. */
@@ -182,6 +185,7 @@ async function readError(response: Response): Promise<ApiError> {
     e.message || defaultMessage(response.status),
     e.fields ?? {},
     e.counts ?? null,
+    e.lines ?? [],
   );
 }
 

@@ -32,7 +32,7 @@ describe("custom field values", () => {
     const server = installFakeApi({
       ...routes(),
       "GET /custom-field-values": ok({ items: [value(tier, "Gold"), value(opened, null)] }),
-      "PUT /custom-field-values": ok({ items: [] }),
+      "PATCH /organizations/:id": ok(NORTHWIND),
     });
     renderApp("/organizations/o1");
     const card = (await screen.findByRole("heading", { name: "Custom fields" })).closest("section")!;
@@ -43,8 +43,7 @@ describe("custom field values", () => {
     await user.type(within(card).getByLabelText("Customer since"), "2021-05-01");
     await user.click(saveButton);
     expect(await screen.findByText("Custom fields saved.")).toBeInTheDocument();
-    expect(server.call("PUT /custom-field-values").body).toEqual({ values: { opened: "2021-05-01" } });
-    expect(server.call("PUT /custom-field-values").query.get("subject")).toBe("organization:o1");
+    expect(server.call("PATCH /organizations/:id").body).toEqual({ customFields: { opened: "2021-05-01" } });
   });
 
   it("shows nothing where no field applies, and only reads for someone who may not change", async () => {

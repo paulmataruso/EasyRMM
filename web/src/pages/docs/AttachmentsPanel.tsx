@@ -2,7 +2,7 @@
 // A file is never opened inside the console's own page: Download saves it, and only pictures show as themselves.
 
 import { useRef, useState } from "react";
-import { Download, Eye, File as FileIcon, FileUp, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Download, Eye, File as FileIcon, FileUp, ImageIcon, RotateCcw, Trash2, Upload } from "lucide-react";
 import { api, apiUrl } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { Attachment, AttachmentSubject } from "../../api/attachmentTypes";
@@ -142,6 +142,17 @@ export function AttachmentsPanel({ subject, id, canManage, title = "Files", clas
                     {a.previewable && (
                       <IconButton label={`View ${a.name}`} onClick={() => setViewing(a)}>
                         <Eye className="size-4" aria-hidden />
+                      </IconButton>
+                    )}
+                    {subject === "page" && a.previewable && (
+                      <IconButton
+                        label={`Copy the code that shows ${a.name} in the page`}
+                        onClick={() => {
+                          // A page shows its own pictures by an attachment: reference (ADR-0066, "Pages").
+                          void navigator.clipboard?.writeText(`![${a.name.replace(/[[\]]/g, "")}](attachment:${a.id})`).then(() => toast.success("Copied. Paste it where the picture should show."));
+                        }}
+                      >
+                        <ImageIcon className="size-4" aria-hidden />
                       </IconButton>
                     )}
                     <a href={apiUrl(`/attachments/${a.id}/content`)} download className="inline-flex" aria-label={`Download ${a.name}`}>

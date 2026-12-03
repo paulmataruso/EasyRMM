@@ -3,10 +3,12 @@
 * Status: Accepted (2026-11-21, after an independent review). Implemented:
   slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
   (asset records and warranty) and slice 3 (attachments and diagrams, on
-  assets, sites and organizations; see its note below) and slice 5
-  (network documentation) and slice 6 (custom fields and CSV import). Not
-  built: slices 4 and 7 (restricted pages, which need pages; credentials,
-  which need the keystore's credential records).
+  assets, sites, organizations and pages; see its note below) and slice 5
+  (network documentation) and slice 6 (custom fields and CSV import) and
+  slice 1's pages and search (see *As built, pages*) and slice 4
+  (restricted pages) and slice 7 (credentials, in the keystore; see *As
+  built, credentials*). Not built from slice 1: password manager
+  references, and the move of organization and site notes into pages.
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
   [requirements of 2026-11-21](../requirements/2026-11-21-msp-features.md#4-customer-documentation-and-asset-records).
@@ -592,6 +594,34 @@ included (ADR-0052). Requirement 4 asks for revision history and for
 Technicians to edit; notes had neither, and a second place for free text
 beside pages would be two of the same thing.
 
+**As built, pages (slice 1's second and third pull requests).** Built as
+decided, with these differences. Pages are on the **Documentation** tab of an
+organization, a site and a device (`device_id` on the page, with the device's
+organization and site checked by a trigger), listed with `GET /pages?subject=`
+and written with `POST /pages?subject=` and `PATCH /pages/{id}` rather than the
+nested routes in *The API*; the search is `GET /search`; the ZIP is `GET
+/organizations/{id}/documentation/export`; emptying the trash is `DELETE
+/organizations/{id}/pages/trash`; bulk redaction is `POST
+/organizations/{id}/pages/redact-history`. A save that changes the title, the
+format or the body names `baseVersion`; section, pinned and restricted change
+the page without a revision. The coalescing and redaction functions are
+`SECURITY DEFINER` with `search_path = pg_catalog, public, pg_temp`, as decided;
+the page's policies still apply inside them, since the table is forced.
+Revisions count against the quota through a trigger on the revisions table, so
+the total follows every path (a page that goes with its site gives its space
+back). The quota refuses a save that would pass it, as it does an upload, so
+pages are not allowed on to 110%. The export holds pages, the files at the
+organization, its sites and its pages, and a manifest of pages, contacts,
+places, VLANs, subnets and addresses; assets are exported as CSV
+(*Custom fields and import*). The editor and the history diff are as decided;
+the console renders with `react-markdown` 10.1.0 and `remark-gfm` 4.0.1,
+pinned, with the settings above, each covered by a test. The warning on secret
+lines covers pages only: a contact's note, a place and an asset's notes are not
+yet checked, and there are no password manager references, so the warning
+sends people to credentials. Organization and site `notes` are not moved into
+pages and are still in the API. Search covers pages, custom field values and
+credential names.
+
 ### Search
 Slice 1. *Decided in review*, on the measurements in *Context*.
 
@@ -1134,7 +1164,11 @@ room for a copy (ADR-0052, *Context*). Two bounds keep it in hand.
   check has to add up the tables. Slice 1 counts revisions; slice 3 adds
   attachments.
   * At 80% and at 100%, a notice (ADR-0053) to the organization's
-    administrators.
+    administrators and the Super Administrators. *As built:* sent once for
+    each level reached, after the write that crossed it and by the daily
+    maintenance, and again only after usage has fallen below the level
+    (`doc_quota_notices`); the deployment's levels go to the Super
+    Administrators.
   * At 100%, new attachments are refused (`409 quota_exceeded`). Saves
     of pages go on, since a body is at most 256 KiB, until 110%, and are
     then refused too, except redaction and emptying the trash, which
@@ -1185,6 +1219,20 @@ Slice 4. *Decided in review.*
 * **Differs from the plan**, which put this last with references: the
   requirement's "sensitive information must have appropriate access
   restrictions" is met by this, and it is small.
+
+**As built (slice 4).** `restricted` is a column of `doc_pages` and of
+`doc_search_terms`, set from `PATCH /pages/{id}` (`restricted`) by holders of
+`doc.manage` and `doc.view_restricted` (Site Administrators and above), and
+read back for the page's own audit (`doc_page.restrict`, `.unrestrict`,
+`.view_restricted`). The scope settings are `easyrmm.scope_restricted_orgs` and
+`easyrmm.scope_restricted_sites`, set for every transaction by `applyScope` from
+`rbac.Principal.Scope(doc.view_restricted)`. The policies on pages and terms
+add the condition; revisions and attachments of a page read through the page.
+Measured by tests: a restricted page, its revisions, its files and its search
+terms are invisible to a technician and to a site technician, visible to a Site
+Administrator at the page's site, and invisible to a Site Administrator for an
+organization-level page. Credential links to a restricted page are hidden by the
+same condition.
 
 ### Network documentation
 Slice 5. *Decided in review.*
@@ -1246,13 +1294,19 @@ Slice 6. *Decided in review.*
   `manual` values; other rows create. Import never writes an `agent`
   value and never touches another organization.
 
-**As built (slice 6).** Values are read and written through
-`GET`/`PUT /custom-field-values?subject=kind:id` (kinds organization, site,
-contact, asset), not inside each subject's `PATCH`, which belong to other
-services; the console shows them on the record's page. A value is a column
+**As built (slice 6).** Values are read through `GET
+/custom-field-values?subject=kind:id` (kinds organization, site, contact,
+asset) and written inside each subject's own `PATCH` as `customFields`: `PATCH
+/contacts/{id}`, `PATCH /assets/{id}`, and for an organization and a site a
+`PATCH` that takes `customFields` alone, since their record's own `PUT`
+replaces the whole record. The request is checked first (permission, each
+value against its definition, required fields), so that a refused value
+changes nothing; the subject is changed; then the values are written in one
+transaction, with their search terms and one audit record. The separate `PUT`
+route is gone. Values are searched: a term for each word, in the table of
+terms, written with the value. A value is a column
 of text in the form its type gives. A required field cannot be cleared; it
-is not enforced on records made before it or on import. Values are not
-searched, since the terms table comes with pages. The dry run is the real
+is not enforced on records made before it or on import. The dry run is the real
 import run in a transaction that is rolled back, so both report the same
 problems; each row runs in a savepoint, and a real run with any row in error
 changes nothing. An empty cell leaves a value as it is, a row never moves a
@@ -1381,6 +1435,33 @@ read and keep the secret; a Super Administrator, or root on the host, can
 read every one, as the threat model says of them
 (`docs/security/threat-model.md:34-36,195`). The record shows who read
 what; rotating a secret after people leave is the MSP's practice.
+
+**As built, credentials (slice 7).** The keystore's ADR now allows the second
+kind of record (see its amendment of 2026-12-03). An organization's credential
+key is made on its first credential (`keystore_org_keys.purpose =
+'credential'`, an HPKE pair wrapped by the KEK under its own purpose, so the
+unwrapping of one never opens the other). The server seals the secret to the
+organization's public credential key (`escrowcrypto.SealRaw`, at most 1,000
+bytes) bound to the organization, the credential and the key ID, and keeps only
+the ciphertext in `credential_secrets`; the secret passes through the server's
+memory from the request to the seal, since the console sends it there, and is
+zeroed after. Revealing is the keystore's `read_credential`, counted apart
+(200 an hour and 2,000 a day for an organization, 600 an hour in all, inside
+the keystore), logged before the answer, and reconciled hourly with the audit
+records. `GET`/`POST /credentials?subject=organization:ID|site:ID`, `GET`,
+`PATCH`, `DELETE /credentials/{id}` (the secret is a field of `POST` and
+`PATCH`, not a separate `PUT`) and `POST /credentials/{id}/secret`. The
+reveal's record, the count for the server's limits (20 in ten minutes for a
+person, 200 an hour for an organization, in `credential_reads`) and the
+keystore's read are one transaction. Over a limit, one notice goes to the
+administrators through ADR-0053's sender for as long as the alert stays open.
+Refusals are recorded as decided (once per person, action, credential and ten
+minutes; 20 a person in ten minutes). A credential is found by its name only.
+Links to assets and pages are `credential_links`. Not built: rotating an
+organization's credential key (the KEK's re-wrap covers it, the key's own
+rotation would re-seal each record), the keystore's encrypted export of an
+organization's credentials, and the credential reference for password
+managers.
 
 ### Permissions
 *Decided in review.* New permissions, listed in `rbac.go` and

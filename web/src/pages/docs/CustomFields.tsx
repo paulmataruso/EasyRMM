@@ -14,6 +14,9 @@ import { formatDate } from "../../lib/format";
 const TYPE_LABELS: Record<FieldType, string> = { text: "Text", number: "Number", date: "Date", boolean: "Yes or no", choice: "Choice from a list", url: "Web address" };
 const SUBJECT_LABELS: Record<FieldSubject, string> = { organization: "Organization", site: "Sites", contact: "Contacts", asset: "Assets" };
 
+/** Where each kind of record lives in the API; its PATCH takes `customFields`. */
+const SUBJECT_PATHS: Record<FieldSubject, string> = { organization: "/organizations", site: "/sites", contact: "/contacts", asset: "/assets" };
+
 /** A stored value as people read it. */
 export function showFieldValue(f: { type: FieldType }, value: string | null): string {
   if (value === null) return "—";
@@ -71,9 +74,10 @@ export function CustomFieldsEditor({ subject, id, canManage, bare = false, class
     () => {
       const values: Record<string, string | null> = {};
       for (const f of items) if ((draft[f.key] ?? "") !== (f.value ?? "")) values[f.key] = draft[f.key] ? draft[f.key]! : null;
-      return request<unknown>("PUT", "/custom-field-values", { body: { values }, params: key });
+      // Values are set through the record's own PATCH (ADR-0066, slice 6).
+      return request<unknown>("PATCH", `${SUBJECT_PATHS[subject]}/${id}`, { body: { customFields: values } });
     },
-    { invalidate: ["/custom-field-values", "/audit"], onSuccess: () => toast.success("Custom fields saved.") },
+    { invalidate: ["/custom-field-values", `${SUBJECT_PATHS[subject]}/${id}`, "/audit"], onSuccess: () => toast.success("Custom fields saved.") },
   );
   if (list.isPending || list.isError || items.length === 0) return null;
   const changed = items.some((f) => (draft[f.key] ?? "") !== (f.value ?? ""));

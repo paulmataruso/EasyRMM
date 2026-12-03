@@ -53,6 +53,8 @@ If a download stops before the end, the file's stored copy no longer matches
 its checksum. Report it to the administrator; nothing is sent past the
 last good chunk.
 
+Files can also hang off a [page](documentation-pages.md#files-on-a-page).
+
 ## Storage
 
 Files are kept in the database, so they are in every backup with no
@@ -65,8 +67,16 @@ the data root larger.
   over it, in any organization, is refused with *storage full*.
 * Files in the trash count until they are removed for good.
 
+* The bodies of [pages](documentation-pages.md) and their versions count too.
+
 A Super Administrator (permission `settings.manage`) changes both on the
 organization's Files tab, in **Storage, Change limits**.
+
+When an organization reaches 80% of its quota, and again at 100%, its
+Organization Administrators and the Super Administrators get an email. The
+server's own total tells the Super Administrators at 80% and at 100% of its limit.
+Each level is told once, and again only after usage has fallen below it and come
+back. Without mail set up, the meters on the Files tab still show the state.
 
 Watch the server total beside the disk's free space; the updater needs room
 for a copy of it when you upgrade.

@@ -39,6 +39,8 @@ describe("visibleTabs", () => {
       "overview",
       "contacts",
       "assets",
+      "documentation",
+      "credentials",
       "files",
       "network",
       "custom-fields",
@@ -48,6 +50,8 @@ describe("visibleTabs", () => {
       "overview",
       "contacts",
       "assets",
+      "documentation",
+      "credentials",
       "files",
       "network",
       "custom-fields",
@@ -63,6 +67,8 @@ describe("visibleTabs", () => {
       "overview",
       "contacts",
       "assets",
+      "documentation",
+      "credentials",
       "files",
       "network",
       "custom-fields",
@@ -77,7 +83,7 @@ describe("visibleTabs", () => {
   it("puts Alert policies between People and Patching, and Install last", () => {
     expect(
       ids("organization", ["doc.view", "user.view", "monitoring.view", "patch.configure", "enrollment.manage"], true),
-    ).toEqual(["overview", "contacts", "assets", "files", "network", "custom-fields", "people", "alert-policies", "patching", "install"]);
+    ).toEqual(["overview", "contacts", "assets", "documentation", "credentials", "files", "network", "custom-fields", "people", "alert-policies", "patching", "install"]);
     expect(ids("site", ["monitoring.view", "patch.configure", "enrollment.manage"], true)).toEqual([
       "overview",
       "alert-policies",
@@ -90,6 +96,8 @@ describe("visibleTabs", () => {
     expect(ids("site", ["doc.view", "patch.configure"], true)).toEqual([
       "overview",
       "assets",
+      "documentation",
+      "credentials",
       "files",
       "network",
       "patching",
@@ -97,6 +105,8 @@ describe("visibleTabs", () => {
     expect(ids("site", ["doc.view", "patch.configure"], false)).toEqual([
       "overview",
       "assets",
+      "documentation",
+      "credentials",
       "files",
       "network",
     ]);

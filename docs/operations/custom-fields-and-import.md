@@ -47,7 +47,7 @@ Removing a choice from a list does not change values that already use it;
 they show as "no longer offered" until they are changed. Deleting a field
 deletes every value kept in it.
 
-Custom fields are not yet searched, since search comes with pages.
+Custom field values are searched: the search box on the Documentation tab finds a value by its words, and shows whose it is. The console saves them through the record's own change (`customFields` in the `PATCH` of an organization, a site, a contact or an asset), and a refused value changes nothing.
 
 ## Import from CSV
 

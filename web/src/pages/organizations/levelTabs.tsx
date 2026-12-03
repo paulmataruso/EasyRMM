@@ -9,7 +9,9 @@ import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
 import { AlertPoliciesTab } from "./tabs/AlertPoliciesTab";
 import { AssetsTab } from "./tabs/AssetsTab";
 import { ContactsTab } from "./tabs/ContactsTab";
+import { CredentialsTab } from "./tabs/CredentialsTab";
 import { CustomFieldsTab } from "./tabs/CustomFieldsTab";
+import { DocumentationTab } from "./tabs/DocumentationTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
@@ -76,6 +78,22 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site", "group"],
     component: AssetsTab,
+  },
+  {
+    // Pages, with search, for the customer's documentation (ADR-0066, slice 1).
+    id: "documentation",
+    label: "Documentation",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: DocumentationTab,
+  },
+  {
+    // Logins, licence keys and Wi-Fi keys, sealed in the keystore (ADR-0066, slice 7).
+    id: "credentials",
+    label: "Credentials",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: CredentialsTab,
   },
   {
     // Contracts, diagrams and photos kept with the customer (ADR-0066, slice 3).

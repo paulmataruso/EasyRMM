@@ -1043,6 +1043,32 @@ restore.**
   loses its keystore, restores it from the recovery file and reads the key
   again (`TestKeystoreRestoredFromItsRecoveryFile`).
 
+Amended 2026-12-03 (ADR-0066 slice 7, credentials):
+
+* **A second kind of record.** Beside recovery keys the keystore holds, for an
+  organization, a second HPKE key pair for *credentials* (`purpose =
+  'credential'` in `keystore_org_keys`), wrapped under the KEK with its own
+  authenticated data, so that unwrapping one never opens the other and no bug
+  on the far busier credential path can open the key that opens a disk. The
+  server seals a console-written secret to the public half (the keystore's
+  `create_org_key` makes the pair; sealing needs only the public key, so no
+  new operation writes) and keeps the ciphertext. The one new operation is
+  `read_credential`, on the service socket only: it opens a record under the
+  credential key, writes its log line (`Op: read_credential`, `Plaintext: true`)
+  before the answer leaves, and is refused if that cannot be written.
+* **Its own counters.** Credential reads are counted apart from recovery-key
+  reads, from the log at start as those are: 200 an hour and 2,000 a day for an
+  organization and 600 an hour in all (`keystored.CredentialLimits`), since
+  technicians read credentials daily. They do not use up the room for recovery
+  keys.
+* **The rest is unchanged.** The KEK versions, the re-wrap (`rewrap_org_key`
+  takes the purpose `credential`), the log, the reconciliation (which now
+  accounts for `read_credential` against `credential.reveal` and
+  `credential.copy` audit records), the unseal and the recovery are as for
+  recovery keys. The recovery-key read's policy (two-person approval, per-read
+  notices to every Super Administrator) does not apply to credentials; the
+  ADR-0066 credentials section says why.
+
 ## References
 
 ADR-0007, 0009, 0023, 0037, 0047, 0052, 0053, 0054, 0055 (step-up), 0057, 0066,

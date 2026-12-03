@@ -1,9 +1,14 @@
-# feat/customer-docs-rest: ADR-0066 slices 3, 5 and 6
+# feat/customer-docs-rest: ADR-0066 slices 1 (pages), 3, 4, 5, 6 and 7
 
-Branch `feat/customer-docs-rest`, from main at v1.0.0-rc.13. Three commits, one
-per slice. Migrations `94301_`, `94302_` and `94303_` (the orchestrator
-renumbers; they must stay in this order, since 94302 and 94303 add unique keys
-to `assets` and `contacts` that 94301 and later slices rely on).
+Branch `feat/customer-docs-rest`, from main at v1.0.0-rc.13. First three
+commits: slices 3, 5 and 6; then pages and restricted pages, then credentials,
+searchable custom field values and the notices, then the console and docs.
+Migrations `94301_` to `94303_` (the first run) and `95301_` to `95305_` (this
+run: pages, restricted pages, credentials, field value terms, quota notices).
+The orchestrator renumbers; they must stay in this order, since `94302` and
+`94303` add unique keys to `assets` and `contacts` that `94301` and later slices
+rely on, `95302` replaces policies made in `95301`, and `95303` and `95304`
+change the terms table's check in turn.
 
 ## For the changelog
 
@@ -25,17 +30,51 @@ to `assets` and `contacts` that 94301 and later slices rely on).
   custom fields (text, number, date, yes or no, choice, web address) on
   organizations, sites, contacts and assets. Import and export of contacts and
   assets as CSV, with a dry run, row-by-row problems and one transaction.
-* Deleting a site or organization now confirms files, VLANs, subnets and
-  addresses with the rest of its documentation.
+* Deleting a site or organization now confirms files, VLANs, subnets,
+  addresses and pages with the rest of its documentation.
+* **Documentation pages (slice 1, pages).** Pages in Markdown or plain text at an
+  organization, a site and a device, on a new Documentation tab at each. Every
+  save is a version (a person's saves within ten minutes are one), a save names
+  the version it was made from and a stale one is refused with both texts shown.
+  History with a diff, restore, redaction (one version or all earlier ones of
+  chosen pages), a 30-day trash, move between an organization and its sites, a
+  secret warning on lines that look like passwords, keys and tokens, files
+  hung off a page (and pictures shown from it), search over pages, custom field
+  values and credential names with excerpts, and an Organization
+  Administrator's export of an organization's documentation as a ZIP.
+* **Restricted pages (slice 4).** A Site Administrator or above marks a page
+  restricted; row-level security hides it, its versions, files and search terms
+  from everyone else, and each read of it is recorded. New permission
+  `doc.view_restricted`.
+* **Credentials (slice 7).** Logins, licence keys and Wi-Fi keys at an
+  organization or a site, their secrets sealed in the keystore under a key
+  pair of its own for each organization. Showing or copying one needs a second
+  factor and a reason, is limited (20 in ten minutes a person, 200 an hour an
+  organization, with a notice to administrators), and is one audit record
+  written in the keystore's transaction. New permission `doc.credential_reveal`
+  (Technician and above) and a Credentials tab at organizations and sites.
+* **Storage notices.** At 80% and 100% of an organization's quota, email to its
+  administrators and the Super Administrators; the same for the server's limit
+  to the Super Administrators.
+* **Custom fields.** Values are searchable and are set through each record's own
+  `PATCH`; **the old `PUT /custom-field-values` route is gone** (upgrade note
+  for API users). `GET` stays.
 
-New permissions: none (`doc.view`, `doc.manage`, `org.manage`,
-`settings.manage` as the ADR says). New audit actions: `doc_attachment.upload`,
+New permissions: `doc.view_restricted`, `doc.credential_reveal`. New audit actions: `doc_attachment.upload`,
 `.download`, `.delete`, `.restore`, `.purge`; `organization.documentation_quota_update`;
 `settings.documentation_limit_update`; `network_vlan.*`, `network_subnet.*`,
 `ip_assignment.*`, `asset.connection_update`; `custom_field.create`, `.update`,
-`.delete`, `.values_update`; `contact.import`, `asset.import`; `doc.export`.
+`.delete`, `.values_update`; `contact.import`, `asset.import`; `doc.export`;
+`doc_page.create`, `.update`, `.move`, `.delete`, `.restore`, `.purge`,
+`.empty_trash`, `.restrict`, `.unrestrict`, `.view_restricted`,
+`.redact_revision`, `.redact_history`; `credential.create`, `.update`,
+`.delete`, `.reveal`, `.copy`; the keystore's `keystore.org_key_created` now
+also for credential keys.
 Operator guides: `docs/operations/customer-files.md`,
-`network-documentation.md`, `custom-fields-and-import.md`.
+`network-documentation.md`, `custom-fields-and-import.md`,
+`documentation-pages.md`, `credentials.md`. ADR-0081 has an amendment for the
+second kind of record. `THIRD_PARTY_NOTICES.md` lists `react-markdown` and
+`remark-gfm`.
 
 ## Proven, and where
 
@@ -63,28 +102,63 @@ real computer or the owner's host.
 * Measured: 25 rows of 1 MiB upload well inside the statement timeout;
   5,000 assets import in about 30 seconds (both the dry run and the real run).
 
+## Proven, and where (this run)
+
+All on the disposable PostgreSQL 18 test database and in jsdom; nothing on a
+real computer or the owner's host, and no browser run (Playwright was not run).
+
+* Server (`docs`, integration): coalescing within ten minutes and not across
+  people; stale saves refused; revisions, restore, redaction (not the current
+  revision, only Organization Administrators, never twice; the runtime role
+  cannot update a revision); the secret warning (lines, not text; the same
+  line not raised again; never in terms); scopes (site-scoped people read their
+  sites' pages and not the organization's, other organizations nothing); move,
+  trash, empty, the sweeper, the usage coming back; device pages and the
+  database's refusal of another organization's device; search (every word, titles
+  first, excerpt markers, scopes, query rules, `EXPLAIN` as the application role
+  shows the terms index and no sequential scan); restricted pages through the
+  page, list, search, revisions, files and downloads, and unrestricting; the ZIP's
+  names and contents; quota notices at 80%, at 100%, not repeated, forgotten when
+  usage falls, deployment's to Super Administrators only.
+* Server (`keystore`, integration, with a real keystore process on a real
+  socket): create, read-only view without the user name, no step-up, no
+  reason, the secret through every path (list, get, audit, terms, record, sealed
+  table) searched for and not found, replacing a secret, reconciliation with no
+  alert, delete leaving nothing; another organization sees nothing and leaves no
+  record; limits and the single notice; denial records bounded; a record sealed
+  for one credential does not open for another; credential reads do not use up
+  recovery-key reads. `keystored` unit test: its own key, counter and log line,
+  and the KEK re-wrap of a credential key.
+* API (`app`, through the real router): the secret warning with line numbers and
+  no text, stale save, search with control-character markers, the ZIP and its
+  headers, credentials with no keystore (503, nothing stored), every new route's
+  error paths, custom fields through `PATCH` (a refused value changes nothing)
+  and found by search.
+* Web (`vitest`, 1,380 tests, `tsc --noEmit` clean): link and image rules of the
+  Markdown renderer, HTML shown as text, excerpts, line diff, pages (list,
+  create, secret warning, stale save with both texts, leave-with-changes prompt,
+  toolbar and preview, history/diff/restore/redact, search, trash, export), device
+  tab, credentials (no secret in the page, 30-second hide, copy without showing,
+  second click, errors, read-only view, add/edit/delete).
+
 ## Not done
 
-* **Slice 4, restricted pages.** Needs pages (`doc_pages`), which are not
-  built: slice 1's second and third pull requests (pages, revisions, search,
-  references) never landed, only the customer record. Nothing to restrict yet.
-  The attachment table is ready to inherit a page's restriction through
-  `EXISTS` once pages exist.
-* **Slice 7, credentials.** Needs the keystore's credential records, written
-  from the console under a key pair of their own, which is a change to the
-  keystore's ADR (the ADR's own request to it), and step-up. Neither exists.
-* **Page attachments.** `page:{id}` is not a subject yet, for the same reason
-  as slice 4. Attachments are also not in a documentation export (there is
-  none yet) and not in search.
-* **Quota notices.** The 80% and 100% notices to administrators (ADR-0053) for
-  the organization's quota and the server's limit are not sent; the console
-  shows the meters and a message when full.
-* **Custom field values are not searched** (no terms table yet) and are not
-  inside each subject's `PATCH`, only through `/custom-field-values`.
-* **Browser check of `<img>` with `attachment`.** Not needed: previews answer
-  `inline` for PNG, JPEG, GIF and WebP only, with the picture's own type,
-  `nosniff` and a sandboxing policy. No Playwright spec was added.
+* **Password manager references** (slice 1's third pull request) and the move of
+  organization and site `notes` into pages (the `notes` columns and API fields
+  stay). The secret warning covers pages only, not contacts' notes, places or
+  assets' notes.
+* **Page links to assets** (`PUT /pages/{id}/links`, slice 2's page links);
+  credentials link to assets and pages, pages do not yet link to assets.
+* **Asset attachments in the export** and assets in the ZIP: assets are exported
+  as CSV as before.
+* **Rotating an organization's credential key** (re-sealing every record) and the
+  keystore's encrypted export of an organization's credentials. The KEK's re-wrap
+  covers credential keys.
+* **A page's save is refused at 100% of the quota**, as an upload is, not allowed
+  on to 110% as the ADR said.
+* **No browser or real-keystore-host test.** The copy button's behaviour after
+  the read's round trip in Firefox and Safari is the ADR's "to be confirmed"; the
+  console falls back to a second click (`Copy now`) when the write is refused.
+* **No Playwright spec** was added for the new tabs.
 * `internet_connection` assets can be made on the Assets tab; the Network tab
   edits their built-in fields but does not create them.
-* Per-package coverage floors: see the report; the integration profile was
-  measured before pushing.
