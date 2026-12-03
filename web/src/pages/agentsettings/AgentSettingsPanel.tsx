@@ -53,6 +53,10 @@ export function AgentSettingsPanel({ base, scope, editable = true, header }: {
   );
 }
 
+/** A switch key (0 or 1, such as the logging switches of ADR-0060) is shown as On or Off, not as seconds. */
+const isSwitch = (e: AgentSettingEntry) => e.min === 0 && e.max === 1;
+const valueText = (e: AgentSettingEntry, v: number) => (isSwitch(e) ? (v === 1 ? "On" : "Off") : `${v} seconds`);
+
 function SettingCard({ entry, base, scope, editable }: { entry: AgentSettingEntry; base: string; scope: AgentSettingScope; editable: boolean }) {
   const e = entry;
   return (
@@ -60,7 +64,7 @@ function SettingCard({ entry, base, scope, editable }: { entry: AgentSettingEntr
       <p className="mb-3 text-sm text-muted">{e.description}</p>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         <span>
-          In effect: <strong>{e.effective.value} seconds</strong>
+          In effect: <strong>{valueText(e, e.effective.value)}</strong>
         </span>
         <Badge tone={e.effective.from === null ? "neutral" : e.effective.from.scope === "platform" && scope !== "platform" ? "accent" : "info"}>
           {sourceText(e.effective.from, scope)}
@@ -100,11 +104,12 @@ function SettingEditor({ entry: e, base, scope, editable }: { entry: AgentSettin
   const valid = draft.trim() !== "" && Number.isInteger(n) && n >= e.min && n <= e.max;
   const changed = e.set === null || n !== e.set.value || enforced !== e.set.enforced;
   const inputId = `setting-${scope}-${e.key}`;
+  const onOff = isSwitch(e);
 
   if (!editable) {
     return (
       <p className="text-sm text-muted">
-        {e.set ? `Set here to ${e.set.value} seconds.` : `Nothing is set here; the value above is inherited.`} You can see it, not change it.
+        {e.set ? `Set here to ${valueText(e, e.set.value)}.` : `Nothing is set here; the value above is inherited.`} You can see it, not change it.
       </p>
     );
   }
@@ -117,6 +122,12 @@ function SettingEditor({ entry: e, base, scope, editable }: { entry: AgentSettin
       }}
     >
       <div className="flex flex-wrap items-end gap-3">
+        {onOff ? (
+          <label className="flex items-center gap-2 text-sm" htmlFor={inputId}>
+            <input id={inputId} type="checkbox" checked={draft === "1"} onChange={(ev) => setDraft(ev.target.checked ? "1" : "0")} />
+            On
+          </label>
+        ) : (
         <Field
           label="Seconds"
           htmlFor={inputId}
@@ -125,6 +136,7 @@ function SettingEditor({ entry: e, base, scope, editable }: { entry: AgentSettin
         >
           <Input id={inputId} type="number" inputMode="numeric" min={e.min} max={e.max} step={1} className="w-28" value={draft} onChange={(ev) => setDraft(ev.target.value)} />
         </Field>
+        )}
         <Button type="submit" variant="primary" loading={save.isPending} disabled={!valid || !changed}>
           Save
         </Button>
