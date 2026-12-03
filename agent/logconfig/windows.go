@@ -21,6 +21,9 @@ type Subcategory struct {
 	DC bool
 }
 
+// Every GUID below was checked on 2026-12-03 against [MS-GPAC] section 2.2.1.2,
+// "Subcategory and SubcategoryGUID" (learn.microsoft.com/en-us/openspecs/
+// windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d): all 30 match.
 // AuditTable is the one table of audit subcategories. ADR-0054's audit check
 // compares against it.
 var AuditTable = []Subcategory{
