@@ -11,6 +11,7 @@ import { AssetsTab } from "./tabs/AssetsTab";
 import { ContactsTab } from "./tabs/ContactsTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
+import { LogsTab } from "./tabs/LogsTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
@@ -147,6 +148,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "device.view",
     levels: ["organization", "site"],
     component: AgentSettingsTab,
+  },
+  {
+    // Log retention as the platform set it, and the organization's own syslog destinations (ADR-0060).
+    id: "logs",
+    label: "Logs",
+    permission: "org.manage",
+    levels: ["organization"],
+    component: LogsTab,
   },
   {
     id: "install",

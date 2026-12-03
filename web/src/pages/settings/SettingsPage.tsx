@@ -11,7 +11,8 @@ import { KeystoreTab } from "./KeystoreTab";
 import { JobKeyTab } from "./JobKeyTab";
 import { NamesPage } from "./NamesPage";
 import { AgentUpdatesTab } from "./AgentUpdatesTab";
-import { AuditForwardingTab } from "./AuditForwardingTab";
+import { LogsSettingsTab } from "./LogsSettingsTab";
+import { SyslogDestinationsTab } from "./SyslogDestinationsTab";
 import { AuditTab } from "./AuditTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { ChannelsPanel } from "../notifications/ChannelsPanel";
@@ -33,7 +34,8 @@ const SUBTITLES: Record<string, string> = {
   "agent-settings": "How often agents check in and the other values that reach them, set for the whole platform, and the devices that do not take or have not applied them.",
   "agent-files": "Every file this server hands out or the agents install, with MD5 and SHA-256, kept current.",
   notifications: "The mail server EasyRMM sends invitations, password resets and the patching engine's email through, how much mail it sends, and the platform's notification channels, shared with organizations from here.",
-  forwarding: "A copy of every audit record, sent as it is written to your syslog server or SIEM.",
+  forwarding: "Where a copy of the audit log and of your devices' logs goes, as it is written: your syslog server or SIEM.",
+  "log-settings": "How long each organization's device logs are kept, whether they are kept or only forwarded, the daily limits, and what each organization uses.",
   "alert-policies": "Shared alert policies: what raises an alert on every device in every organization. An organization's or a site's own are on its page.",
   patching:
     "The patching engine, the default patch policy and tags every organization starts from, and the engine's own settings, OS lifecycle dates, agent packages, alert rules, notifications and audit log. An organization's or a site's own patching settings are on its page.",
@@ -96,7 +98,8 @@ export function SettingsPage() {
           </div>
         </>
       )}
-      {part.id === "forwarding" && <AuditForwardingTab />}
+      {part.id === "forwarding" && <SyslogDestinationsTab owner={{ kind: "platform" }} />}
+      {part.id === "log-settings" && <LogsSettingsTab />}
       {part.id === "alert-policies" && <AlertPoliciesSettings />}
       {part.id === "patching" && <PatchingTab />}
       {part.id === "certificates" && <CertificatesTab />}

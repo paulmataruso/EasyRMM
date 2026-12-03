@@ -1048,22 +1048,37 @@ export interface RemoteLaunch {
   internalCa?: boolean;
 }
 
-// Audit forwarding (ADR-0023) ---------------------------------------------------------------------
+// Syslog destinations (ADR-0023, ADR-0060) ---------------------------------------------------------
 
 export type SyslogTransport = "tls" | "tcp" | "udp" | "relp" | "relps";
 
-export interface AuditForwarding {
-  configured: boolean;
+/** A destination: where it is, what it carries, and how delivery stands. The client key is never returned. */
+export interface SyslogDestination {
+  id: string;
+  name: string;
+  /** Set for an organization's own destination; the platform's has none. */
+  organizationId?: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
   port: number;
+  /** The audit log's facility. */
   facility: number;
   caCert: string;
   clientCert: string;
   clientKeySet: boolean;
-  /** Sent as each message's HOSTNAME. */
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  /** Device logs: the organizations and sources carried (empty is all), the facility, and whether sensitive fields go. */
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
+  /** A super administrator's approval of an organization's destination on a private address. */
+  privateApproved: boolean;
+  /** Sent as an audit message's HOSTNAME. */
   hostname: string;
+  createdAt: string;
   updatedAt?: string;
   updatedBy?: string;
   status: {
@@ -1071,17 +1086,25 @@ export interface AuditForwarding {
     lastSentAt?: string;
     lastError?: string;
     lastErrorAt?: string;
+    /** Since when delivery has failed without a success; 15 minutes of it raises the console alert. */
+    failingSince?: string;
     backlog: number;
     backlogMore: boolean;
     oldestPendingAt?: string;
     stored: number;
     storedMore: boolean;
-    /** Turned off, and still delivering the records up to the change that turned it off. */
+    /** Turned off, and still delivering the audit records up to the change that turned it off. */
     stopping: boolean;
+    logsLastSentAt?: string;
+    /** Where a destination without a position started, and the events it missed that the store no longer held. */
+    logsSince?: string;
+    gapEvents: number;
+    gapAt?: string;
   };
 }
 
-export interface AuditForwardingInput {
+export interface SyslogDestinationInput {
+  name: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
@@ -1090,12 +1113,43 @@ export interface AuditForwardingInput {
   caCert: string;
   clientCert: string;
   clientKey: string;
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
   startFrom: "" | "now" | "beginning";
 }
 
-export interface AuditForwardingTest {
+export interface SyslogDestinationTest {
   ok: boolean;
   message: string;
+}
+
+/** The server's log settings (ADR-0060): what is set at a scope, and what is in effect there. */
+export interface LogSettingsValues {
+  retentionDays: number | null;
+  mode: "store" | "forward" | null;
+  deviceDailyBytes: number | null;
+  organizationDailyBytes: number | null;
+}
+
+export interface LogSettings {
+  set: LogSettingsValues;
+  effective: { retentionDays: number; mode: "store" | "forward"; deviceDailyBytes: number; organizationDailyBytes: number };
+  updatedAt?: string;
+  /** Platform only: whether the log store can be used. */
+  storeReady?: boolean;
+}
+
+export interface LogUsage {
+  organizationId: string;
+  name: string;
+  dayBytes: number;
+  totalBytes: number;
+  blocks: number;
+  effective: LogSettings["effective"];
 }
 
 // The mail server (ADR-0053) ---------------------------------------------------------------------
