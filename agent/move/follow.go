@@ -3,6 +3,7 @@ package move
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -26,6 +27,9 @@ type Follower struct {
 	// Mover is the one that checks and switches; its Config names the address
 	// the agent is at.
 	Mover *Mover
+	// EasyPatch moves the EasyPatch agent on the device; nil on a device
+	// that cannot have one, which then announces no CapMoveEasyPatch.
+	EasyPatch *EasyPatchMover
 	// Record is told of each instruction carried out (the instruction log); nil
 	// records nothing.
 	Record agentproto.InstructionRecorder
@@ -52,7 +56,12 @@ func (f *Follower) log() *slog.Logger {
 }
 
 // Caps is what the agent announces in its heartbeat.
-func (f *Follower) Caps() []string { return []string{agentproto.CapMoveEasyRMM} }
+func (f *Follower) Caps() []string {
+	if f.EasyPatch != nil {
+		return []string{agentproto.CapMoveEasyRMM, agentproto.CapMoveEasyPatch}
+	}
+	return []string{agentproto.CapMoveEasyRMM}
+}
 
 // Answered handles a heartbeat answer's move instruction, s, bound to the
 // nonce of the request it answers. level is the server's protocol level: an
@@ -73,6 +82,10 @@ func (f *Follower) Answered(ctx context.Context, level int, nonce string, s *age
 	keys := f.Keys()
 	server := f.Mover.Config.Server
 	p, err := agentproto.VerifyMove(keys, *s, f.DeviceID, nonce, server, last)
+	if errors.Is(err, agentproto.ErrMoveAgent) {
+		f.answeredEasyPatch(ctx, nonce, s)
+		return false
+	}
 	if err != nil {
 		f.log().Warn("refused a move instruction", "error", err)
 		return false

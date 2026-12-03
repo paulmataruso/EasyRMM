@@ -40,11 +40,11 @@ func (s *Service) SetMeshServer(meshURL *url.URL) {
 // (ADR-0057), and recorded as issued in the transaction that signs. Its ID
 // is the same for the same move of the same device, so that an agent that
 // failed it waits an hour before trying it again.
-func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, nonce, from, to string, issuedAt time.Time) (*agentproto.SignedMove, error) {
+func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, agent, nonce, from, to string, issuedAt time.Time) (*agentproto.SignedMove, error) {
 	if s.keys == nil {
 		return nil, ErrNoKey
 	}
-	sum := sha256.Sum256([]byte(from + "\n" + to))
+	sum := sha256.Sum256([]byte(agent + "\n" + from + "\n" + to))
 	id := strconv.FormatInt(issuedAt.UnixMilli(), 36) + "-" + hex.EncodeToString(sum[:6])
 	var out agentproto.SignedMove
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -53,7 +53,7 @@ func (s *Service) MoveInstruction(ctx context.Context, device uuid.UUID, nonce, 
 			return err
 		}
 		out, err = agentproto.SignMove(key, agentproto.MovePayload{
-			V: agentproto.MovePayloadVersion, ID: id, DeviceID: device.String(), Agent: agentproto.MoveAgentEasyRMM,
+			V: agentproto.MovePayloadVersion, ID: id, DeviceID: device.String(), Agent: agent,
 			From: from, To: to, Nonce: nonce, IssuedAt: issuedAt,
 		})
 		return err

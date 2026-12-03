@@ -60,6 +60,26 @@ func (s *Service) Hash(ctx context.Context, deviceID uuid.UUID) (string, error) 
 	return hash, err
 }
 
+// EasyPatch returns what the device's EasyPatch agent last reported in the
+// inventory (ADR-0061 reads its address and capabilities), nil when none.
+func (s *Service) EasyPatch(ctx context.Context, deviceID uuid.UUID) (*agentproto.EasyPatchAgent, error) {
+	var raw []byte
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT data->'easyPatch' FROM device_inventory WHERE device_id = $1`, deviceID).Scan(&raw)
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (len(raw) == 0 || string(raw) == "null")) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var e agentproto.EasyPatchAgent
+	if json.Unmarshal(raw, &e) != nil {
+		return nil, nil
+	}
+	return &e, nil
+}
+
 // Record stores an inventory upload. body is the request body as sent: its
 // hash is what the agent compares with its own, whatever either side's
 // version adds to the document.
@@ -320,6 +340,11 @@ func cleanInventory(in agentproto.Inventory) agentproto.Inventory {
 		out.EasyPatch = &agentproto.EasyPatchAgent{
 			Version: text(e.Version, 64), Status: text(e.Status, 64), ServerURL: text(e.ServerURL, maxLong),
 			EndpointID: text(e.EndpointID, 64), KeyFingerprint: text(e.KeyFingerprint, 128), Error: text(e.Error, maxLong),
+		}
+		for _, c := range e.Capabilities {
+			if c = text(c, 32); c != "" && len(out.EasyPatch.Capabilities) < 8 {
+				out.EasyPatch.Capabilities = append(out.EasyPatch.Capabilities, c)
+			}
 		}
 	}
 	out.PowerShell = cleanPowerShell(in.PowerShell)

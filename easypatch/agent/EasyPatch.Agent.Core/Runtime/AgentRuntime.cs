@@ -278,6 +278,48 @@ public sealed class AgentRuntime : IUserRequestHandler, IDisposable
         return response;
     }
 
+    /// <summary>
+    /// Changes the server this agent is enrolled with (EasyRMM moved to a new name; ADR-0061). The agent first checks
+    /// in at <paramref name="newServer"/> with its own credential, and only when the engine there accepts it does the
+    /// stored address change. Any failure (not reachable, a certificate it does not trust, the credential refused)
+    /// leaves everything as it was, and a refused credential does not mark the agent revoked, because that answer
+    /// comes from another address and not from the server that issued it. The check-in is a probe: jobs in its answer
+    /// are not taken, the engine delivers them again at the next one. Returns false when the agent is already there.
+    /// The service must be restarted afterwards to read the new address.
+    /// </summary>
+    public async Task<bool> SwitchServerAsync(Uri newServer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(newServer);
+        var (status, current) = State.Read(s => (s.Status, s.ServerUrl));
+        if (status != AgentEnrollmentStatus.Active || string.IsNullOrEmpty(current))
+        {
+            throw new InvalidOperationException("This agent is not enrolled, so it has no server to change.");
+        }
+
+        var target = ApiClientAccessor.NormalizeServerUrl(newServer.ToString(), requireHttps: true);
+        if (ApiClientAccessor.NormalizeServerUrl(current, requireHttps: false) == target)
+        {
+            return false;
+        }
+
+        var request = new CheckInRequest
+        {
+            AgentVersion = _options.AgentVersion,
+            LastBootAt = _platform.BootTime.GetLastBootTime(),
+            ActiveJobIds = _jobs.HeldJobIds().Union(_outbox.PendingJobIds()).ToList(),
+            CurrentActivity = _jobs.CurrentActivity,
+            Capabilities = _agentUpdate.CanUpdate ? [.. _platform.Capabilities, AgentCapabilities.SelfUpdate] : _platform.Capabilities,
+            AgentArchitecture = _options.PackageArchitecture,
+            ReleaseKeyIds = _agentUpdate.TrustedKeyIds,
+            AgentPackageFormat = _platform.AgentInstaller?.PackageFormat,
+        };
+        await _api.Get(target.ToString()).CheckInAsync(request, cancellationToken);
+
+        State.Update(s => s.ServerUrl = target.ToString());
+        _logger.LogInformation("The server address changed from {From} to {To}.", current, target);
+        return true;
+    }
+
     /// <summary>Executes the next runnable job (one at a time). Returns true if a job was processed.</summary>
     public Task<bool> ProcessNextJobAsync(CancellationToken cancellationToken = default) =>
         _jobs.ProcessNextAsync(cancellationToken);
