@@ -9,6 +9,8 @@ import { useToast } from "../../components/Toast";
 import { Button, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { CLEANUP_TEXT, SessionDetail } from "./SessionDetail";
+import { useSessionStream } from "./useSessionStream";
 
 type View = "requests" | "active" | "links" | "ended";
 const VIEWS: View[] = ["requests", "active", "links", "ended"];
@@ -29,12 +31,7 @@ const END_REASON: Record<string, string> = {
 /** An Extend button appears when a session is this close to its maximum length. */
 export const EXTEND_WINDOW_MS = 15 * 60 * 1000;
 
-const CLEANUP: Record<QuickAssistSession["cleanup"], string> = {
-  none: "Not reported yet",
-  verified: "Cleaned up, verified",
-  residue: "Something was left behind",
-  unconfirmed: "Not confirmed by the computer",
-};
+const CLEANUP = CLEANUP_TEXT;
 
 /**
  * Quick Assist (ADR-0080): links a technician gives a user, the requests waiting for the technician to accept by typing
@@ -102,8 +99,11 @@ export function QuickAssistPage() {
 
 function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) {
   const states = view === "requests" ? "requested" : view === "active" ? "active" : "declined,ended,lost";
-  const q = useApi<{ sessions: QuickAssistSession[] }>(`/organizations/${org}/quickassist/sessions`, { state: states }, { refetchInterval: view === "ended" ? 30_000 : 3_000 });
+  // A change is pushed at once; the timer is a safety net while the push channel is up, and the only way while it is not.
+  const live = useSessionStream(org);
+  const q = useApi<{ sessions: QuickAssistSession[] }>(`/organizations/${org}/quickassist/sessions`, { state: states }, { refetchInterval: live ? 20_000 : view === "ended" ? 30_000 : 3_000 });
   const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const toast = useToast();
   const inval = ["/organizations", "/quickassist"];
   const decline = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/decline`), { invalidate: inval, onSuccess: () => toast.success("Request declined.") });
@@ -119,6 +119,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const rows = q.data?.sessions ?? [];
+  const detailRow = rows.find((r) => r.id === detail);
   const nearEnd = (s: QuickAssistSession) => new Date(s.expiresAt).getTime() - Date.now() <= EXTEND_WINDOW_MS;
   if (rows.length === 0) {
     return (
@@ -172,6 +173,13 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                       </Button>
                     </>
                   )}
+                  {view !== "requests" && (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => setDetail(s.id)}>
+                        Details
+                      </Button>{" "}
+                    </>
+                  )}
                   {view === "active" && (
                     <>
                       {s.deviceId && (
@@ -216,6 +224,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
         </table>
       </TableWrap>
       {accepting && <AcceptDialog session={accepting} onClose={() => setAccepting(null)} />}
+      {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
     </Card>
   );
 }

@@ -465,6 +465,15 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 			present, types, online); err != nil {
 			return fmt.Errorf("updating enrolled devices: %w", err)
 		}
+		// A Quick Assist session's node is online: the last step of its start
+		// the server can see (ADR-0080), recorded once.
+		if _, err := tx.Exec(ctx, `
+			UPDATE quick_assist_sessions s SET step_times = jsonb_build_object('nodeOnline', to_jsonb(now())) || s.step_times
+			FROM devices d
+			WHERE s.device_id = d.id AND d.quick_assist AND d.remote_online
+			  AND s.state IN ('requested', 'active') AND NOT jsonb_exists(s.step_times, 'nodeOnline')`); err != nil {
+			return fmt.Errorf("recording Quick Assist node online: %w", err)
+		}
 		for _, n := range nodes {
 			site, ok := known[n.MeshID]
 			if !ok {
