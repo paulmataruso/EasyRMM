@@ -21,7 +21,7 @@ func TestLogSourcesIsADocumentKey(t *testing.T) {
 	if _, err := k.Check(json.RawMessage(`{"custom":[{"name":"x"}]}`), Limits{}); err == nil {
 		t.Error("a bad custom source was accepted")
 	}
-	// With nothing set, nothing is in effect: the agent's built-in behaviour.
+	// With nothing set, nothing is in effect: the agent's built-in behavior.
 	if e := k.Resolve(nil, Limits{}); e.Value != nil {
 		t.Errorf("an unset document key has a value: %s", e.Value)
 	}

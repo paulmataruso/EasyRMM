@@ -309,7 +309,7 @@ func (l *Linux) rules(ctx context.Context, rep *Report, rec *Record) {
 		}
 	}
 	file := l.path(RulesFile)
-	prev, perr := os.ReadFile(file)
+	prev, perr := os.ReadFile(file) //nolint:gosec // a fixed audit rules file
 	if perr == nil && string(prev) == body && l.loaded(ctx, body) == nil {
 		rep.add(idRules, StatusInPlace, "the audit rules are loaded")
 		return
@@ -318,7 +318,7 @@ func (l *Linux) rules(ctx context.Context, rep *Report, rec *Record) {
 		rep.add(idRules, StatusFailed, err.Error())
 		return
 	}
-	if err := os.WriteFile(file, []byte(body), 0o640); err != nil {
+	if err := os.WriteFile(file, []byte(body), 0o640); err != nil { //nolint:gosec // auditd rules are root-owned and group-readable
 		rep.add(idRules, StatusFailed, err.Error())
 		return
 	}
@@ -354,7 +354,7 @@ func (l *Linux) rules(ctx context.Context, rep *Report, rec *Record) {
 // again.
 func (l *Linux) revert(ctx context.Context, file string, c Change, had bool) {
 	if had {
-		_ = os.WriteFile(file, []byte(c.Before), 0o640)
+		_ = os.WriteFile(file, []byte(c.Before), 0o640) //nolint:gosec // auditd rules are root-owned and group-readable
 	} else {
 		_ = os.Remove(file)
 	}
@@ -409,7 +409,7 @@ func (l *Linux) Undo(ctx context.Context) Report {
 
 func (l *Linux) undoRules(ctx context.Context, rep *Report, rec *Record, c *Change) {
 	file := l.path(c.Target)
-	cur, err := os.ReadFile(file)
+	cur, err := os.ReadFile(file) //nolint:gosec // a path the settings name inside the configuration folder
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		rec.drop(idRules)
@@ -423,7 +423,7 @@ func (l *Linux) undoRules(ctx context.Context, rep *Report, rec *Record, c *Chan
 		if c.Absent {
 			err = os.Remove(file)
 		} else {
-			err = os.WriteFile(file, []byte(c.Before), 0o640)
+			err = os.WriteFile(file, []byte(c.Before), 0o640) //nolint:gosec // a configuration file put back as it was
 		}
 		if err != nil {
 			rep.add(idRules, StatusFailed, err.Error())

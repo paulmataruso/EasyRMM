@@ -33,7 +33,7 @@ type fixture struct {
 	admin audit.Actor
 	// sealer opens the stored client key; a restored copy of the database needs the same one.
 	sealer *secrets.Sealer
-	dest  uuid.UUID
+	dest   uuid.UUID
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -159,7 +159,7 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 	f.record(3)
 	col := newCollector(t, TCP, nil)
 	s := f.update(Input{Enabled: true, Transport: "TCP", Host: " 127.0.0.1 ", Port: col.port, StartFrom: "beginning"})
-	if !(s.ID != uuid.Nil) || !s.Enabled || s.Transport != TCP || s.Host != "127.0.0.1" || s.Facility != DefaultFacility ||
+	if s.ID == uuid.Nil || !s.Enabled || s.Transport != TCP || s.Host != "127.0.0.1" || s.Facility != DefaultFacility ||
 		s.UpdatedBy != "admin@msp.example" || s.UpdatedAt == nil || s.Status.LastID != 0 {
 		t.Fatalf("settings %+v", s)
 	}

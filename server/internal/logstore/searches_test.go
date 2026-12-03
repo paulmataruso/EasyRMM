@@ -2,6 +2,7 @@ package logstore
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -56,10 +57,10 @@ func TestAPersonRunsTwoSearchesAtOnce(t *testing.T) {
 		t.Fatalf("a search beside an export: %v", err)
 	}
 	// Only the person's own searches can be read or stopped; an export's place is not one.
-	if _, err := s.own(access.Caller{Actor: audit.Actor{ID: other}}, a.id); err != ErrNoSearch {
+	if _, err := s.own(access.Caller{Actor: audit.Actor{ID: other}}, a.id); !errors.Is(err, ErrNoSearch) {
 		t.Fatalf("another person's search: %v", err)
 	}
-	if _, err := s.own(c, ex.id); err != ErrNoSearch {
+	if _, err := s.own(c, ex.id); !errors.Is(err, ErrNoSearch) {
 		t.Fatalf("an export's place: %v", err)
 	}
 	called := false
@@ -67,7 +68,7 @@ func TestAPersonRunsTwoSearchesAtOnce(t *testing.T) {
 	if err := s.Cancel(c, a.id); err != nil || !called {
 		t.Fatalf("cancel: %v %v", err, called)
 	}
-	if _, err := s.own(c, a.id); err != ErrNoSearch {
+	if _, err := s.own(c, a.id); !errors.Is(err, ErrNoSearch) {
 		t.Fatalf("a canceled search is kept: %v", err)
 	}
 }
@@ -79,7 +80,7 @@ func TestFinishedSearchesAreForgottenAfterAnHour(t *testing.T) {
 	old.status, old.finished = SearchDone, time.Now().Add(-KeepResults-time.Minute)
 	fresh.status, fresh.finished = SearchDone, time.Now().Add(-KeepResults+time.Minute)
 	s.fleet.byID[old.id], s.fleet.byID[fresh.id] = old, fresh
-	if _, err := s.own(c, old.id); err != ErrNoSearch {
+	if _, err := s.own(c, old.id); !errors.Is(err, ErrNoSearch) {
 		t.Fatalf("an hour-old search: %v", err)
 	}
 	if _, err := s.own(c, fresh.id); err != nil {

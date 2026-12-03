@@ -106,7 +106,7 @@ func ParseLogSources(raw json.RawMessage) (LogSources, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&v); err != nil {
-		return LogSources{}, fmt.Errorf("the value is not a log sources document: %v", err)
+		return LogSources{}, fmt.Errorf("the value is not a log sources document: %w", err)
 	}
 	if dec.More() {
 		return LogSources{}, errors.New("the value has more than one document")

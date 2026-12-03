@@ -38,7 +38,7 @@ func NewPolicy(cfg agentproto.LogSources) *Policy {
 // LoadPolicy reads the spool's sources file. A missing file is the defaults
 // (nil, nil); a damaged one is an error and the caller keeps the defaults.
 func LoadPolicy(spoolDir string) (*Policy, error) {
-	b, err := os.ReadFile(filepath.Join(spoolDir, SourcesFile))
+	b, err := os.ReadFile(filepath.Join(spoolDir, SourcesFile)) //nolint:gosec // a fixed file name in the spool folder
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -57,7 +57,7 @@ func LoadPolicy(spoolDir string) (*Policy, error) {
 // already holds it, and reports whether it changed the file.
 func WritePolicy(spoolDir string, raw json.RawMessage) (bool, error) {
 	path := filepath.Join(spoolDir, SourcesFile)
-	old, rerr := os.ReadFile(path)
+	old, rerr := os.ReadFile(path) //nolint:gosec // a fixed file name in the spool folder
 	if raw == nil {
 		if errors.Is(rerr, os.ErrNotExist) {
 			return false, nil

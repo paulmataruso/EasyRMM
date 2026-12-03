@@ -21,7 +21,7 @@ func TestAStoreThatDroppedUnreceivedBlocksIsAGapOfTheEventsMissed(t *testing.T) 
 	clock := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	f.svc.now = func() time.Time { return clock }
 	d, _ := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "SIEM", Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, CarriesLogs: true})
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	first := block(t, org, site, dev, 105, 1, "windows.security", "delivered")
 	st.mu.Lock()
 	st.blocks = []logstore.ForwardBlock{first}
@@ -185,7 +185,7 @@ func TestAnApprovalNamesTheAddressesItCoversAndOnlyThoseAreDialled(t *testing.T)
 		t.Fatalf("the approved address: %v", err)
 	}
 	if err := control(dest.Strict)("tcp", "10.1.2.4:514", nil); err == nil {
-		t.Fatal("a neighbour of the approved address")
+		t.Fatal("a neighbor of the approved address")
 	}
 	// Withdrawing the approval takes the addresses away.
 	if _, err := f.svc.Approve(f.ctx, f.admin, d.ID, false); err != nil {
@@ -209,7 +209,7 @@ func TestAnApprovalNamesTheAddressesItCoversAndOnlyThoseAreDialled(t *testing.T)
 	if got, err := resolveApproval("localhost"); err != nil || len(got) == 0 {
 		t.Fatalf("%v %v", got, err)
 	}
-	// A name that leads to loopback is stored (names are judged when dialled) but no approval can allow it.
+	// A name that leads to loopback is stored (names are judged when dialed) but no approval can allow it.
 	lo, err := f.svc.Create(f.ctx, f.admin, mine, Input{Name: "Loop", Enabled: true, Transport: TCP, Host: "localhost", Port: 514, CarriesLogs: true})
 	if err != nil {
 		t.Fatal(err)

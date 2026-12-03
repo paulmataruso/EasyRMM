@@ -94,7 +94,7 @@ func parseOwnerAnswers(out string, nReg, nAudit int) (OwnerAnswers, error) {
 			continue
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, winpolicy.QueryResultPrefix)), &a); err != nil {
-			return OwnerAnswers{}, fmt.Errorf("the ownership reader's answer is damaged: %v", err)
+			return OwnerAnswers{}, fmt.Errorf("the ownership reader's answer is damaged: %w", err)
 		}
 		if len(a.Registry) != nReg || len(a.Audit) != nAudit {
 			return OwnerAnswers{}, errors.New("the ownership reader answered for a different number of values than asked")

@@ -12,6 +12,7 @@ package agentsettings
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -72,7 +73,7 @@ type Key struct {
 	// JSON marks a key whose value is a document, not a whole number (the
 	// log sources, ADR-0060). It has no default and no bounds: with nothing
 	// set, the key is left out of the agent's document and the agent's
-	// built-in behaviour applies. A higher scope's value is replaced whole
+	// built-in behavior applies. A higher scope's value is replaced whole
 	// by a lower one's.
 	JSON bool
 }
@@ -253,7 +254,7 @@ func (k Key) Lowest(l Limits) int {
 func (k Key) Check(raw json.RawMessage, l Limits) (json.RawMessage, error) {
 	if k.JSON {
 		if len(k.Schemas) == 0 {
-			return nil, fmt.Errorf("This setting has no schema.")
+			return nil, errors.New("this setting has no schema")
 		}
 		if err := k.Schemas[len(k.Schemas)-1].Check(raw); err != nil {
 			return nil, err

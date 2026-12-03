@@ -145,7 +145,7 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	}
 	// Its own destination is its own: the platform's is not found there.
 	wantStatus(t, org.do("GET", base+"/"+d.ID, nil), http.StatusNotFound, "")
-	// A private address is not dialled until a super administrator approves it.
+	// A private address is not dialed until a super administrator approves it.
 	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
 	if res.OK || !strings.Contains(res.Message, "has not approved") {
 		t.Fatalf("a private address before approval: %+v", res)
@@ -160,7 +160,7 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	if !od.Approved {
 		t.Fatalf("approved %+v", od)
 	}
-	// Approved, it is dialled (and nothing answers at that address), not refused by the policy.
+	// Approved, it is dialed (and nothing answers at that address), not refused by the policy.
 	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
 	if strings.Contains(res.Message, "has not approved") {
 		t.Fatalf("after approval: %+v", res)

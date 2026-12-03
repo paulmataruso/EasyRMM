@@ -316,7 +316,7 @@ func TestParsers(t *testing.T) {
 	}
 	f.audit["{y}"] = "Aucun audit"
 	if _, _, err := w.auditState(context.Background(), "{y}"); err == nil {
-		t.Error("a localised setting was read as English")
+		t.Error("a localized setting was read as English")
 	}
 	if describe(true, false) != "success" || describe(false, true) != "failure" || describe(false, false) != "no auditing" {
 		t.Error("describe")
@@ -329,7 +329,7 @@ func TestParsers(t *testing.T) {
 func TestAuditTableIsWellFormed(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range AuditTable {
-		if seen[s.GUID] || seen[s.Name] || !strings.HasPrefix(s.GUID, "{0CCE") || !(s.Success || s.Failure) {
+		if seen[s.GUID] || seen[s.Name] || !strings.HasPrefix(s.GUID, "{0CCE") || (!s.Success && !s.Failure) {
 			t.Errorf("row %s", s.Name)
 		}
 		seen[s.GUID], seen[s.Name] = true, true

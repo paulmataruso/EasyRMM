@@ -239,7 +239,7 @@ var optionalChannels = map[string]bool{
 
 // ChannelExists asks wevtutil whether a channel is on the computer.
 func ChannelExists(name string) bool {
-	return exec.Command("wevtutil", "gl", name).Run() == nil //nolint:gosec // fixed program, a channel name from this package
+	return exec.CommandContext(context.Background(), "wevtutil", "gl", name).Run() == nil //nolint:gosec // fixed program, a channel name from this package
 }
 
 // ReaderFor is the reader of a channel: an optional one only where it exists.

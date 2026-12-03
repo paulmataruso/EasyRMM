@@ -1,6 +1,7 @@
 package auditfwd
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"syscall"
@@ -50,7 +51,7 @@ func (s *Service) strict(org bool, approved []string) *addrpolicy.Policy {
 // guardAddress refuses, at setup, an organization's destination on an address
 // that no approval could allow (link-local, cloud metadata, loopback, the
 // server itself, reserved ranges). A private or local address is stored but not
-// dialled until a super administrator approves it (the dialer refuses it, and
+// dialed until a super administrator approves it (the dialer refuses it, and
 // says so); the platform's destinations may use private addresses, which are
 // a super administrator's own.
 func (s *Service) guardAddress(o Owner, d Destination, approved []string) error {
@@ -59,7 +60,7 @@ func (s *Service) guardAddress(o Owner, d Destination, approved []string) error 
 	}
 	a, err := netip.ParseAddr(d.Host)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a host name is checked when it is resolved
 	}
 	env := s.env()
 	ps, _ := addrpolicy.ParsePrefixes(approved)
@@ -76,13 +77,13 @@ func resolveApproval(host string) ([]string, error) {
 	if a, err := netip.ParseAddr(host); err == nil {
 		return []string{a.Unmap().String()}, nil
 	}
-	addrs, err := net.LookupIP(host)
+	addrs, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
 	if err != nil || len(addrs) == 0 {
 		return nil, apperr.Invalid("host", "The name does not resolve to an address, so there is nothing to approve.")
 	}
 	var out []string
-	for _, ip := range addrs {
-		if a, ok := netip.AddrFromSlice(ip); ok {
+	for _, ia := range addrs {
+		if a, ok := netip.AddrFromSlice(ia.IP); ok {
 			out = append(out, a.Unmap().String())
 		}
 	}

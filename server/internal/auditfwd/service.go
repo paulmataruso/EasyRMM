@@ -456,7 +456,7 @@ func (s *Service) check(in *Input, stored *row, o Owner) (Destination, error) {
 	f.Check(slices.Contains(Facilities, in.Facility), "facility", "must be auth (4), authpriv (10), log audit (13) or local0 to local7 (16 to 23)")
 	f.Check(slices.Contains(Facilities, in.LogFacility), "logFacility", "must be auth (4), authpriv (10), log audit (13) or local0 to local7 (16 to 23)")
 	f.Check(in.CarriesAudit || in.CarriesLogs, "carriesAudit", "choose what it carries: the audit log, device logs, or both")
-	f.Check(!(in.Transport == UDP && in.CarriesLogs), "transport", "UDP carries the audit log only: a device log event can be larger than a datagram")
+	f.Check(in.Transport != UDP || !in.CarriesLogs, "transport", "UDP carries the audit log only: a device log event can be larger than a datagram")
 	f.Check(in.StartFrom == "" || in.StartFrom == "now" || in.StartFrom == "beginning", "startFrom", "must be now or beginning")
 	f.Check(len(in.LogOrganizations) <= 500, "logOrganizations", "lists at most 500 organizations")
 	f.Check(len(in.LogSources) <= 60, "logSources", "lists at most 60 sources")
@@ -1174,7 +1174,7 @@ func readAfter(ctx context.Context, tx pgx.Tx, after int64, limit int) ([]stored
 	return out, rows.Err()
 }
 
-// destinationOf is a stored destination as it is dialled: an organization's
+// destinationOf is a stored destination as it is dialed: an organization's
 // under ADR-0053's organization policy, with the addresses a super
 // administrator approved.
 func (s *Service) destinationOf(r *row) (Destination, error) {

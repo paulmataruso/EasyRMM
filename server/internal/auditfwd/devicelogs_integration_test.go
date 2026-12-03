@@ -112,16 +112,6 @@ func (n *notices) Resolve(_ context.Context, _ *uuid.UUID, kind, subject string)
 	return nil
 }
 
-func (f *fixture) exec(sql string, args ...any) {
-	f.t.Helper()
-	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(f.ctx, sql, args...)
-		return err
-	}); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
 func (f *fixture) id(sql string, args ...any) uuid.UUID {
 	f.t.Helper()
 	var id uuid.UUID
@@ -233,7 +223,7 @@ func TestDeviceLogsAreForwardedInStoringOrderUpToTheHorizon(t *testing.T) {
 	st.mu.Unlock()
 	// The update moved the destination's position back to the horizon, so the
 	// block stored before it is not resent; one stored after is.
-	f.svc.ForwardLogs(f.ctx) // starts at the horizon again
+	_, _ = f.svc.ForwardLogs(f.ctx) // starts at the horizon again
 	st.mu.Lock()
 	st.blocks = append(st.blocks, block(t, org, site, dev, 141, 6, "windows.security", "sensitive"))
 	st.horizon, st.xmax = 150, 150
@@ -256,7 +246,7 @@ func TestDeviceLogFiltersByOrganizationAndSource(t *testing.T) {
 		CarriesLogs: true, LogOrganizations: []uuid.UUID{org}, LogSources: []string{"windows.security"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	st.mu.Lock()
 	st.blocks = []logstore.ForwardBlock{block(t, org, site, dev, 105, 1, "windows.security", "wanted"), block(t, org, site, dev, 106, 2, "linux.auth", "wrong source"),
 		block(t, other, site, dev, 107, 3, "windows.security", "wrong organization")}
@@ -278,7 +268,7 @@ func TestAnotherStoreResetsThePositionAndTheGapIsAudited(t *testing.T) {
 	st, _, org, site, dev, _ := f.logsFixture()
 	col := newCollector(t, TCP, nil)
 	d, _ := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "SIEM", Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, CarriesLogs: true})
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	st.mu.Lock()
 	st.blocks = []logstore.ForwardBlock{block(t, org, site, dev, 105, 1, "windows.security", "one")}
 	st.horizon, st.xmax = 110, 110
@@ -318,7 +308,7 @@ func TestAnotherStoreResetsThePositionAndTheGapIsAudited(t *testing.T) {
 	st.mu.Lock()
 	st.horizon, st.xmax = 3, 3
 	st.mu.Unlock()
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	_ = f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_log WHERE action = 'logs.position_reset'`).Scan(&n)
 	})
@@ -335,7 +325,7 @@ func TestAFailingDestinationRaisesTheAlertAfterFifteenMinutesAndRecovers(t *test
 	col := newCollector(t, TCP, nil)
 	port := col.port
 	d, _ := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "SIEM", Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: port, CarriesLogs: true})
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	col.close()
 	st.mu.Lock()
 	st.blocks = []logstore.ForwardBlock{block(t, org, site, dev, 105, 1, "windows.security", "one")}
@@ -349,11 +339,11 @@ func TestAFailingDestinationRaisesTheAlertAfterFifteenMinutesAndRecovers(t *test
 		t.Fatalf("first failure: %+v raised %v", s.Status, n.raised)
 	}
 	clock = clock.Add(16 * time.Minute)
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	if len(n.raised) != 1 || n.raised[0] != "syslog_destination_failing:"+d.ID.String() {
 		t.Fatalf("after 16 minutes: %v", n.raised)
 	}
-	f.svc.ForwardLogs(f.ctx)
+	_, _ = f.svc.ForwardLogs(f.ctx)
 	if len(n.raised) != 1 {
 		t.Fatalf("raised again: %v", n.raised)
 	}

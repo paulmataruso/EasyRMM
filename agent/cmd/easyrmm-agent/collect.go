@@ -156,7 +156,6 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 				}
 			}
 			if stop == nil {
-
 				cctx, cancel := context.WithCancel(ctx)
 				stop = cancel
 				u := &logcollect.Uploader{Spool: &logcollect.Spool{Dir: dir}, Send: sendCollected(c), Log: e.log}

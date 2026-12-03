@@ -24,9 +24,8 @@ import (
 // fleetFx has devices in two organizations, each with events.
 type fleetFx struct {
 	*fx
-	other   logstore.Device // a device of Globex
-	branch  logstore.Device // a second site of Acme
-	siteDev logstore.Device // a device of Acme's HQ
+	other  logstore.Device // a device of Globex
+	branch logstore.Device // a second site of Acme
 }
 
 func newFleetFx(t *testing.T) *fleetFx {

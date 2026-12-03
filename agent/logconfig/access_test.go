@@ -80,7 +80,7 @@ func TestWindowsGivesTheCollectorReadAndNarrowsPowerShellLogs(t *testing.T) {
 	}
 	// A second run changes nothing.
 	n := len(f.calls)
-	rep = w.Apply(context.Background())
+	_ = w.Apply(context.Background())
 	for _, c := range f.calls[n:] {
 		if strings.Contains(c, "/ca:") || strings.Contains(c, "CustomSD /t") {
 			t.Errorf("second run wrote: %s", c)

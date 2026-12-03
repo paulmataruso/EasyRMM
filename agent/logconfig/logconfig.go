@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
@@ -167,7 +166,6 @@ type Settings struct {
 // Store keeps logging.json; one per agent.
 type Store struct {
 	Path string
-	mu   sync.Mutex
 }
 
 // NewStore is the record in dir.

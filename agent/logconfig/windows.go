@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
-	"github.com/paulmataruso/easyrmm/internal/winpolicy"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/paulmataruso/easyrmm/internal/winpolicy"
 )
 
 // Subcategory is one row of the audit table (ADR-0060): the settings of
@@ -192,7 +193,7 @@ func (w *Windows) auditState(ctx context.Context, guid string) (success, failure
 		return false, false, fmt.Errorf("auditpol answered in a form not understood")
 	}
 	s := strings.ToLower(row[4])
-	// The words are localised; the English ones are read, any others are
+	// The words are localized; the English ones are read, any others are
 	// not a state this feature can raise.
 	switch {
 	case strings.Contains(s, "success") && strings.Contains(s, "failure"):

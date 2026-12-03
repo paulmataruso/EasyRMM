@@ -139,11 +139,11 @@ func (s *Service) forwardLogsTo(ctx context.Context, id uuid.UUID) (int, error) 
 		}
 		ident, err := s.logs.Identity(ctx)
 		if err != nil {
-			return nil // the store is unavailable: nothing to do, nothing wrong with the destination
+			return nil //nolint:nilerr // the store is unavailable: nothing to do, nothing wrong with the destination
 		}
 		horizon, xmax, err := s.logs.Horizon(ctx)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // the store is unavailable: nothing to do, nothing wrong with the destination
 		}
 		// Where to start: a destination without a position starts at the
 		// horizon and says from when; another store, or one that went back,
@@ -170,7 +170,7 @@ func (s *Service) forwardLogsTo(ctx context.Context, id uuid.UUID) (int, error) 
 		}
 		blocks, err := s.logs.BlocksAfter(ctx, r.posXID, r.posID, horizon, logstore.ForwardFilter{Organizations: r.logOrgs, Sources: r.logSources}, logBlocksPerRound)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // the store is unavailable: nothing to do, nothing wrong with the destination
 		}
 		if len(blocks) == 0 {
 			if horizon > r.posXID {
@@ -300,9 +300,9 @@ func (s *Service) checkGap(ctx context.Context, tx pgx.Tx, r *row) (bool, error)
 	}
 	otx, oid, start, ok, err := s.logs.Oldest(ctx)
 	if err != nil || !ok || otx == 0 {
-		return false, nil
+		return false, nil //nolint:nilerr // no oldest block: no gap to report
 	}
-	if !(otx > r.posXID || otx == r.posXID && oid > r.posID) || !start.After(r.logsLastSentAt.Add(2*time.Hour)) {
+	if (otx <= r.posXID && (otx != r.posXID || oid <= r.posID)) || !start.After(r.logsLastSentAt.Add(2*time.Hour)) {
 		return false, nil
 	}
 	missed, _ := s.logs.EventsBetween(ctx, *r.logsLastSentAt, start, r.logOrgs)

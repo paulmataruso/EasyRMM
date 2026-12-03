@@ -170,8 +170,6 @@ func TestIngestStoresEachBlockOnceAndKeepsFacts(t *testing.T) {
 	}
 }
 
-func withSeq(b agentproto.CollectedBlock, s int64) agentproto.CollectedBlock { b.Seq = s; return b }
-
 // quotaHeard records the limits a store reports.
 type quotaHeard struct{ scopes []string }
 

@@ -2,6 +2,7 @@ package logstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -109,7 +110,7 @@ func (s *Store) BlocksAfter(ctx context.Context, txid, id, horizon int64, f Forw
 func (s *Store) Oldest(ctx context.Context) (txid, id int64, start time.Time, ok bool, err error) {
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		e := tx.QueryRow(ctx, `SELECT tx_id, id, start_time FROM log_blocks ORDER BY tx_id, id LIMIT 1`).Scan(&txid, &id, &start)
-		if e == pgx.ErrNoRows {
+		if errors.Is(e, pgx.ErrNoRows) {
 			return nil
 		}
 		ok = e == nil

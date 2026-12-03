@@ -82,11 +82,10 @@ type SpaceState struct {
 // spaceCache keeps what is costly to read: the store's size and each
 // organization's use, for a minute.
 type spaceCache struct {
-	mu      sync.Mutex
-	at      time.Time
-	store   int64
-	orgs    map[uuid.UUID]int64
-	devices map[uuid.UUID]bool
+	mu    sync.Mutex
+	at    time.Time
+	store int64
+	orgs  map[uuid.UUID]int64
 }
 
 // SetSpace has ingest respect the store's room. Without it ingest is bounded
@@ -134,7 +133,7 @@ func (s *Store) sizes(ctx context.Context) (int64, map[uuid.UUID]int64, error) {
 // floor is the free space ingest keeps: 10 GiB or 5% of the filesystem, the
 // larger, and what others sharing it need.
 func floor(sp Space, reserve int64) int64 {
-	f := int64(sp.Total / 100 * FloorPercent)
+	f := int64(sp.Total / 100 * FloorPercent) //nolint:gosec // a size in bytes, below 2^63
 	if f < FloorBytes {
 		f = FloorBytes
 	}
@@ -167,7 +166,7 @@ func (s *Store) State(ctx context.Context) SpaceState {
 	}
 	reserve, _ := s.space.Reserve(ctx)
 	st.Measured = true
-	st.TotalBytes, st.FreeBytes, st.FloorBytes = int64(sp.Total), int64(sp.Free), floor(sp, reserve)
+	st.TotalBytes, st.FreeBytes, st.FloorBytes = int64(sp.Total), int64(sp.Free), floor(sp, reserve) //nolint:gosec // a size in bytes, below 2^63
 	if !st.Stopped && st.FreeBytes < st.FloorBytes {
 		st.Stopped, st.Reason = true, "the free space on the logs disk is below its floor"
 	}
@@ -206,11 +205,11 @@ func (s *Store) admit(ctx context.Context, org uuid.UUID) error {
 	}
 	_, orgs, err := s.sizes(ctx)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a share that cannot be read is not enforced this time
 	}
 	share, err := s.space.Share(ctx, org)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a share that cannot be read is not enforced this time
 	}
 	if float64(orgs[org]) > share*float64(st.TotalBytes-st.FloorBytes) {
 		return fmt.Errorf("%w: the organization holds more than its share of the store", ErrFull)
