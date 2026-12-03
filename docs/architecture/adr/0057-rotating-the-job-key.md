@@ -1605,7 +1605,7 @@ file empty; it then rewrites the file and loads it again (a file that keeps its
 path is loaded again too, which a widening that only added certificates did not
 do before). An instruction that names certificates to remove without a target
 chain is malformed. The server keeps what it asks in a new column,
-`device_tls_trust.remove_certs` (migration 95201), compared like `add_certs`.
+`device_tls_trust.remove_certs` (migration 00167), compared like `add_certs`.
 Finish writes the setting row `tls.internal_ca.removing` (the old
 fingerprint and the time) in the same transaction as the deletion, then asks
 every agent seen in the last 30 days that lists the old authority, or has
@@ -1633,7 +1633,7 @@ the switch, nothing moves before it, and an agent that was offline moves when
 it is back. The patching agent keeps one authority, so builds from before this
 read what is written as they always did. The EasyRMM agent reports the
 fingerprint it found (`patchAuthority` in the heartbeat, or `none`), the server
-keeps it in `devices.patch_agent_authority` (migration 95202), and the card
+keeps it in `devices.patch_agent_authority` (migration 00168), and the card
 counts the EasyPatch agents on the old and the new authority. They do not hold
 up the switch. Not proven on a real Windows host (the test VM is gone); the
 Linux file and the Windows registry code are covered by unit tests that run on
