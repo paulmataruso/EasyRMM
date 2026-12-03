@@ -55,7 +55,8 @@ export function ScriptsPage() {
   const source: ScriptSource | "" = oneOf(url.get("source"), SCRIPT_SOURCES);
   const category = url.get("category");
   const platform: ScriptPlatform | "" = oneOf(url.get("platform"), SCRIPT_PLATFORMS);
-  const filtered = Boolean(search || library || source || category || platform);
+  const favoritesOnly = url.get("favorite") === "true";
+  const filtered = Boolean(search || library || source || category || platform || favoritesOnly);
 
   const params = {
     q: search || undefined,
@@ -66,6 +67,7 @@ export function ScriptsPage() {
     deviceId: deviceId || undefined,
     source: source || undefined,
     category: category || undefined,
+    favorite: favoritesOnly ? "true" : undefined,
   };
   const list = useList<Script>("/scripts", params, { keepPrevious: true });
   // The platform follows from each script's shell, so the list the server sent is narrowed here.
@@ -111,6 +113,10 @@ export function ScriptsPage() {
           options={SCRIPT_PLATFORMS.map((p): FilterOption => [p, PLATFORM_NAMES[p] ?? p])}
           className="min-w-28"
         />
+        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+          <input type="checkbox" className="size-4 accent-accent" checked={favoritesOnly} onChange={(e) => url.set({ favorite: e.target.checked ? "true" : "" })} />
+          Favourites only
+        </label>
         {organizationId && <SiteSelect organizationId={organizationId} value={siteId} onChange={(v) => url.set({ siteId: v, groupId: null, deviceId: null })} />}
         {organizationId && <GroupSelect siteId={siteId} value={groupId} onChange={(v) => url.set({ groupId: v, deviceId: null })} />}
         {organizationId && !deviceId && <DeviceSelect organizationId={organizationId} siteId={siteId} groupId={groupId} value="" onChange={(v) => url.set({ deviceId: v })} />}

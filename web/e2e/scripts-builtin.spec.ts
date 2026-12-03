@@ -78,6 +78,19 @@ test("the built-in scripts are listed with a badge, and the filters are part of 
   await expect(page.getByRole("table").getByText("Built-in", { exact: true })).toHaveCount(0);
 });
 
+test("each built-in script's row shows its category and badge, and the list offers nothing to change it", async () => {
+  const page = admin;
+  const all = ((await (await page.request.get("/api/v1/scripts?source=builtin")).json()) as { items: { name: string; category: string }[] }).items;
+  await page.goto("/scripts?source=builtin");
+  const first = all[0]!;
+  const row = page.getByRole("table").getByRole("row").nth(1);
+  await expect(row.getByRole("link")).toHaveText(first.name);
+  await expect(row.getByRole("cell", { name: first.category, exact: true })).toBeVisible();
+  await expect(row.getByText("Built-in", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table").getByRole("button", { name: /^(Edit|Delete)/ })).toHaveCount(0);
+  await expect(page.getByRole("table").getByRole("link", { name: /^(Edit|Delete)/ })).toHaveCount(0);
+});
+
 test("a built-in script cannot be changed, and Duplicate makes a script of one's own from it", async () => {
   const page = admin;
   await page.goto("/scripts?source=builtin");
@@ -127,6 +140,13 @@ test("a built-in script cannot be changed, and Duplicate makes a script of one's
   await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
   const copy = (await (await page.request.get(`/api/v1/scripts/${copyId}`)).json()) as { builtin: boolean; body: string; category: string };
   expect(copy).toMatchObject({ builtin: false, body: original.body, category: original.category });
+
+  // The copy is listed under "Yours" and not under "Built-in"; the original is the other way round.
+  await page.goto(`/scripts?q=${encodeURIComponent(`Copy of ${name}`)}&source=custom`);
+  await expect(page.getByRole("table").getByRole("link", { name: `Copy of ${name}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("table").getByText("Built-in", { exact: true })).toHaveCount(0);
+  await page.goto(`/scripts?q=${encodeURIComponent(`Copy of ${name}`)}&source=builtin`);
+  await expect(page.getByText("No scripts match these filters")).toBeVisible();
 });
 
 test("a built-in script is put on a schedule from the console", async () => {
