@@ -112,6 +112,23 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	if len(l.Items) != 1 || l.Items[0].ID != d.ID {
 		t.Fatalf("list %+v", l)
 	}
+	// One destination by its id; an id nobody has, or that is not an id, is not found.
+	var one dest
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations/"+d.ID, nil, &one)
+	if one.ID != d.ID || one.Name != "SIEM 2" {
+		t.Fatalf("get %+v", one)
+	}
+	nobody := "00000000-0000-4000-8000-00000000dead"
+	wantStatus(t, admin.do("GET", "/api/v1/syslog-destinations/"+nobody, nil), http.StatusNotFound, "")
+	wantStatus(t, admin.do("PUT", "/api/v1/syslog-destinations/"+nobody, in), http.StatusNotFound, "")
+	wantStatus(t, admin.do("DELETE", "/api/v1/syslog-destinations/"+nobody, nil), http.StatusNotFound, "")
+	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations/"+nobody+"/approve-private", map[string]any{"approved": true}), http.StatusNotFound, "")
+	if r := admin.do("GET", "/api/v1/syslog-destinations/not-an-id", nil); r.status < 400 || r.status >= 500 {
+		t.Fatalf("an id that is not one: %d", r.status)
+	}
+	if r := admin.do("PUT", "/api/v1/syslog-destinations/"+d.ID, "not an object"); r.status < 400 || r.status >= 500 {
+		t.Fatalf("a body that is not an object: %d", r.status)
+	}
 
 	// Everything is in the audit log.
 	var entries struct {
@@ -145,6 +162,19 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	}
 	// Its own destination is its own: the platform's is not found there.
 	wantStatus(t, org.do("GET", base+"/"+d.ID, nil), http.StatusNotFound, "")
+	var own1 dest
+	org.expect(http.StatusOK, "GET", base+"/"+od.ID, nil, &own1)
+	var ownList list
+	org.expect(http.StatusOK, "GET", base, nil, &ownList)
+	if own1.ID != od.ID || len(ownList.Items) != 1 || ownList.Items[0].ID != od.ID {
+		t.Fatalf("an organization's own list %+v and destination %+v", ownList, own1)
+	}
+	wantStatus(t, org.do("GET", base+"/"+nobody, nil), http.StatusNotFound, "")
+	wantStatus(t, org.do("PUT", base+"/"+nobody, own), http.StatusNotFound, "")
+	wantStatus(t, org.do("DELETE", base+"/"+nobody, nil), http.StatusNotFound, "")
+	if r := org.do("PUT", base+"/"+od.ID, "not an object"); r.status < 400 || r.status >= 500 {
+		t.Fatalf("a body that is not an object: %d", r.status)
+	}
 	// A private address is not dialed until a super administrator approves it.
 	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
 	if res.OK || !strings.Contains(res.Message, "has not approved") {
@@ -160,6 +190,12 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	if !od.Approved {
 		t.Fatalf("approved %+v", od)
 	}
+	// An approval is taken back the same way, and given again.
+	admin.expect(http.StatusOK, "POST", "/api/v1/syslog-destinations/"+od.ID+"/approve-private", map[string]any{"approved": false}, &od)
+	if od.Approved {
+		t.Fatalf("an approval taken back %+v", od)
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/syslog-destinations/"+od.ID+"/approve-private", map[string]any{"approved": true}, &od)
 	// Approved, it is dialed (and nothing answers at that address), not refused by the policy.
 	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
 	if strings.Contains(res.Message, "has not approved") {
