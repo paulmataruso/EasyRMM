@@ -84,6 +84,7 @@ func (s *Service) Waiting(ctx context.Context, device uuid.UUID) (bool, error) {
 				  AND j.requires <@ coalesce(`+acceptsNow+`, '{}'::text[])
 				  AND `+oneChangeAtATime+`
 				  AND `+oneMaintenanceAtATime+`
+				  AND `+oneRegistryChangeAtATime+`
 			) OR EXISTS (
 				SELECT 1 FROM job_runs WHERE device_id = $1 AND status = 'running' AND cancel_requested_at IS NOT NULL
 				  AND (cancel_sent_at IS NULL OR cancel_sent_at < now() - make_interval(secs => $3))

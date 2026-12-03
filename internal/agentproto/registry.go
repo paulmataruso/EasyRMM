@@ -91,6 +91,8 @@ type RegistryInput struct {
 	// device's name typed; the agent refuses a write to a protected key
 	// without it.
 	ProtectedConfirmed bool `json:"protectedConfirmed,omitempty"`
+	// Undoes is the run a change undoes, for the record; the agent ignores it.
+	Undoes string `json:"undoes,omitempty"`
 }
 
 // ErrRegistryInput is an input the registry builtin does not accept.
@@ -163,8 +165,11 @@ func (in RegistryInput) Check() error {
 				return err
 			}
 		}
-	} else if len(in.Items) > 0 || in.ProtectedConfirmed {
+	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" {
 		return bad("only a change carries items")
+	}
+	if len(in.Undoes) > 36 {
+		return bad("the undone run is a UUID")
 	}
 	if in.Op != RegOpList && (in.Cursor != nil || in.MaxSubkeys != 0 || in.MaxValues != 0) {
 		return bad("a cursor and page limits are for a list")
@@ -779,6 +784,10 @@ func decodeMultiSZ(data []byte) ([]string, bool) {
 	}
 	return items, true
 }
+
+// DisplayUTF16 shows UTF-16LE data as text, with a visible escape for each
+// character that cannot be shown.
+func DisplayUTF16(data []byte) string { return displayUTF16(data) }
 
 // displayUTF16 shows UTF-16LE data with a visible escape for each character
 // that cannot be shown: NUL, a lone surrogate, and a trailing odd byte.

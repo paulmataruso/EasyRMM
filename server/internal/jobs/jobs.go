@@ -351,6 +351,9 @@ type spec struct {
 	// job requires what its kind's table entry says instead of a shell's.
 	executor, builtin, lane string
 	input                   json.RawMessage
+	// requires are capabilities the job needs besides its kind's: the
+	// registry editor's prepare needs the write version of its builtin.
+	requires []string
 	// inserted runs in the job's transaction after its runs are written:
 	// a winmod job seals its secrets there.
 	inserted func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, expires time.Time) error
@@ -392,7 +395,7 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 		sum := sha256.Sum256([]byte(sp.body))
 		requires := agentproto.ShellRequires(sp.shell)
 		if isStructured(sp.kind) {
-			requires = Kinds[sp.kind].needs()
+			requires = append(Kinds[sp.kind].needs(), sp.requires...)
 		}
 		var params, paramsSum []byte
 		if len(sp.params) > 0 {

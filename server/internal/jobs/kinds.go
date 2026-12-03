@@ -106,7 +106,7 @@ var Kinds = map[string]Kind{
 	},
 	KindRegistryChange: {
 		Name: KindRegistryChange, Executor: ExecBuiltin, Builtin: agentproto.BuiltinRegistry, Platforms: []string{"windows"},
-		Requires: []string{agentproto.CapJobStructured}, BuiltinVersions: []int{agentproto.RegistryInputVersion},
+		Requires: []string{agentproto.CapJobStructured}, BuiltinVersions: []int{agentproto.RegistryWriteVersion},
 		ReadPerm: rbac.PermRegistryView, RecordRead: "registry.change_view",
 		WaitDefault: 15 * time.Minute, WaitMax: 7 * 24 * time.Hour,
 		Timeout: agentproto.QuickSeconds * time.Second, Quick: true,

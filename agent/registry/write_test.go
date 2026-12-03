@@ -24,7 +24,16 @@ func (k *fkey) SetValue(name string, typ uint32, data []byte) error {
 	if k.f.onSet != nil {
 		k.f.onSet()
 	}
+	if k.f.setErrAll != nil {
+		return k.f.setErrAll
+	}
+	if k.n.setErr != nil {
+		return k.n.setErr
+	}
 	k.n.vals[name] = fval{typ, append([]byte{}, data...)}
+	if k.n.badReadback {
+		k.n.vals[name] = fval{typ, append(append([]byte{}, data...), 0)}
+	}
 	k.n.lastWrite = k.f.clock
 	return nil
 }
@@ -33,18 +42,30 @@ func (k *fkey) DeleteValue(name string) error {
 	if _, ok := k.n.vals[name]; !ok {
 		return ErrNotFound
 	}
+	if k.n.delValErr != nil {
+		return k.n.delValErr
+	}
+	if k.n.ghostValue {
+		return nil
+	}
 	delete(k.n.vals, name)
 	k.n.lastWrite = k.f.clock
 	return nil
 }
 
 func (k *fkey) CreateChild(name string) (Key, error) {
+	if k.n.createErr != nil {
+		return nil, k.n.createErr
+	}
 	for n := range k.n.subs {
 		if strings.EqualFold(n, name) {
 			return nil, ErrExists
 		}
 	}
 	c := &fnode{name: name, kernel: k.n.kernel + `\` + name, subs: map[string]*fnode{}, vals: map[string]fval{}, lastWrite: k.f.clock}
+	if k.n.childKernel != "" {
+		c.kernel = k.n.childKernel
+	}
 	k.n.subs[name] = c
 	k.n.lastWrite = k.f.clock
 	return &fkey{k.f, c}, nil
@@ -55,8 +76,14 @@ func (k *fkey) DeleteChild(name string) error {
 	if c == nil {
 		return ErrNotFound
 	}
-	if len(c.subs) > 0 {
+	if len(c.subs) > 0 || c.delKeyErr != nil {
+		if c.delKeyErr != nil {
+			return c.delKeyErr
+		}
 		return ErrDenied
+	}
+	if k.n.ghostKey {
+		return nil
 	}
 	delete(k.n.subs, name)
 	return nil
@@ -69,7 +96,13 @@ func (k *fkey) SDDL() (string, error) {
 	return k.n.sddl, nil
 }
 
-func (k *fkey) SetSDDL(s string) error { k.n.sddl = s; return nil }
+func (k *fkey) SetSDDL(s string) error {
+	if k.f.sddlSetErr != nil {
+		return k.f.sddlSetErr
+	}
+	k.n.sddl = s
+	return nil
+}
 
 func change(t *testing.T, f *fake, protected bool, items ...agentproto.RegItem) *agentproto.RegistryResult {
 	t.Helper()
