@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { CircleStop, Download, RotateCcw } from "lucide-react";
+import { CircleStop, Download, RotateCcw, Undo2 } from "lucide-react";
 import { api, API_BASE } from "../../api/client";
 import { auditedRead, useApi, useApiMutation, usePrefetch } from "../../api/hooks";
 import type { HardeningJob, Job, JobArguments, JobRun, Script, SoftwareAction } from "../../api/types";
@@ -13,6 +13,7 @@ import { useRowKeys } from "../../lib/rowKeys";
 import { CodeView, JobStateBadge, RunStatusBadge, StatusBreakdown } from "../scripts/parts";
 import { RunScriptDialog } from "../scripts/RunScriptDialog";
 import { fallbackText, formatElapsed, formatSeconds, programText, runElapsed, SHELL_NAMES } from "../scripts/scriptText";
+import { UndoAllDialog } from "../devices/registry/UndoAllDialog";
 import { SoftwareDialog } from "../software/SoftwareDialog";
 import { MANAGERS, VERBS } from "../software/softwareText";
 
@@ -33,6 +34,8 @@ export function JobDetailPage() {
   const toast = useToast();
   const job = useApi<Job>(`/jobs/${id}`, undefined, { refetchInterval: (d) => (d && !d.finished ? OPEN_INTERVAL : false) });
   const [stopping, setStopping] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const { can } = useAuth();
   const stop = useApiMutation(() => api.post<Job>(`/jobs/${id}/cancel`), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: () => {
@@ -66,6 +69,11 @@ export function JobDetailPage() {
             {stoppable && (
               <Button variant="danger-ghost" icon={<CircleStop className="size-4" aria-hidden />} onClick={() => setStopping(true)}>
                 Stop job
+              </Button>
+            )}
+            {j.kind === "registry_change" && can("registry.edit") && j.finished && (
+              <Button icon={<Undo2 className="size-4" aria-hidden />} onClick={() => setUndoing(true)}>
+                Undo on all
               </Button>
             )}
             <RunAgain job={j} />
@@ -120,6 +128,7 @@ export function JobDetailPage() {
             narrow
             items={[
               ["Status", <JobStateBadge key="s" job={j} />],
+              ...(j.selection ? [["Devices chosen by", <SelectionText key="sel" selection={j.selection} />] as [string, ReactNode]] : []),
               ["Progress", <StatusBreakdown key="p" job={j} />],
               ...(j.software ? softwareDetails(j.software) : j.hardening ? hardeningDetails(j.hardening) : scriptDetails(j, <ScriptArguments key="a" job={j} />)),
               ["Timeout", formatSeconds(j.timeoutSeconds)],
@@ -131,6 +140,7 @@ export function JobDetailPage() {
         </Card>
       </div>
 
+      {j.kind === "registry_change" && <UndoAllDialog open={undoing} jobId={j.id} devices={j.total} onClose={() => setUndoing(false)} onDone={() => void job.refetch()} />}
       <ConfirmDialog
         open={stopping}
         onClose={() => setStopping(false)}
@@ -348,5 +358,15 @@ function RunsTable({ jobId, runs }: { jobId: string; runs: JobRun[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** The organization, site or group a job's devices were chosen by, and what was counted then (ADR-0064, Targets). */
+function SelectionText({ selection }: { selection: NonNullable<Job["selection"]> }) {
+  return (
+    <span>
+      {selection.label}
+      <span className="block text-xs text-muted">{selection.counts.summary}</span>
+    </span>
   );
 }

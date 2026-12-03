@@ -56,6 +56,7 @@ function routes(session: ReturnType<typeof sessionView>, dev = PC, handlers: Rec
       const run: RegistryRun = { jobId: "j1", runId: `r-${q.op}`, op: q.op, hive: q.hive ?? "HKLM", view: q.view, path: q.path ?? ["SOFTWARE"], expiresAt: "2026-11-26T14:04:00Z" };
       return ok(run);
     },
+    "GET /devices/:id/registry/changes": ok([]),
     "GET /job-runs": ok({ items: [] }),
     "GET /job-runs/:id/result": ok(list(["SOFTWARE"])),
     ...handlers,

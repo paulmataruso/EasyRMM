@@ -201,7 +201,7 @@ func (s *Service) CreateEventlogManage(ctx context.Context, c access.Caller, req
 	r := rule{perm: perm, verb: "change event logs", platforms: kind.Platforms, runsOn: "Event log changes run on",
 		requires: kind.needs(), what: "event log changes", cannot: "change event logs"}
 	ids := []uuid.UUID{req.DeviceID}
-	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err

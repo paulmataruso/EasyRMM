@@ -281,7 +281,7 @@ export function DeviceDetailPage() {
 
       {tab === "registry" && (
         <div role="tabpanel" aria-labelledby="tab-registry">
-          <RegistryPanel device={d} />
+          <RegistryPanel device={d} canEdit={atDevice("registry.edit")} canReveal={atDevice("job.view_sensitive")} canRemoveData={atDevice("registry.edit") && atDevice("job.manage") && atDevice("job.view_sensitive")} />
         </div>
       )}
 

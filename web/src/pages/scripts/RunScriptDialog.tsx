@@ -1,10 +1,11 @@
 import { useCallback, useId, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { Play } from "lucide-react";
-import { api, fieldError } from "../../api/client";
+import { api, ApiError, fieldError } from "../../api/client";
 import { useApiMutation, useList } from "../../api/hooks";
 import type { Device, Job, JobInput, Script } from "../../api/types";
 import { DevicePicker, otherDevices } from "../../components/DevicePicker";
+import { selectionOf, TargetPicker, TypedCount, useTargetPreview, type JobTarget } from "../../components/JobTargets";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextareaField } from "../../components/ui";
@@ -24,7 +25,7 @@ import {
   WAIT_OPTIONS,
 } from "./scriptText";
 
-const FIELDS = ["scriptId", "deviceIds", "args", "timeoutSeconds", "waitHours"];
+const FIELDS = ["scriptId", "deviceIds", "args", "timeoutSeconds", "waitHours", "confirmCount"];
 
 export interface RunPreset {
   deviceIds?: string[];
@@ -38,11 +39,13 @@ export interface RunPreset {
  * Starts a job. From a script page the script is fixed and devices are chosen; from a device page the device is fixed
  * and a script is chosen. A preset fills it in again from an earlier job.
  */
-export function RunScriptDialog({ open, onClose, script, device, preset, onStarted }: {
+export function RunScriptDialog({ open, onClose, script, device, target, preset, onStarted }: {
   open: boolean;
   onClose: () => void;
   script?: Script;
   device?: Device;
+  /** An organization, a site or a device group to run on (from the tree's menu): what it resolves to is shown, and the number typed. */
+  target?: Extract<JobTarget, { id: string }>;
   preset?: RunPreset;
   /** Told of the job instead of the dialog's own ending (a toast, and the job's page): the caller shows what comes next. */
   onStarted?: (job: Job) => void;
@@ -54,17 +57,18 @@ export function RunScriptDialog({ open, onClose, script, device, preset, onStart
       onClose={onClose}
       size="lg"
       title={script ? `Run ${script.name}` : "Run a script"}
-      description={device ? `On ${device.name}.` : "Choose the devices to run it on."}
+      description={device ? `On ${device.name}.` : target ? `On every device of ${target.label} that can run it.` : "Choose the devices to run it on."}
     >
-      <RunForm onClose={onClose} script={script} device={device} preset={preset} onStarted={onStarted} />
+      <RunForm onClose={onClose} script={script} device={device} target={target} preset={preset} onStarted={onStarted} />
     </Dialog>
   );
 }
 
-function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
+function RunForm({ onClose, script: fixedScript, device, target, preset, onStarted }: {
   onClose: () => void;
   script?: Script;
   device?: Device;
+  target?: Extract<JobTarget, { id: string }>;
   preset?: RunPreset;
   onStarted?: (job: Job) => void;
 }) {
@@ -80,6 +84,8 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
   const [argsText, setArgsText] = useState(() => (preset?.args ?? []).join("\n"));
   const [timeoutSeconds, setTimeoutSeconds] = useState(preset?.timeoutSeconds ?? fixedScript?.timeoutSeconds ?? 0);
   const [waitHours, setWaitHours] = useState(24);
+  const [typed, setTyped] = useState("");
+  const preview = useTargetPreview(true, target ?? { kind: "devices", devices: [] }, target && script ? { purpose: "script", scriptId: script.id } : null);
   const [problems, setProblems] = useState<Record<string, string>>({});
 
   const run = useApiMutation((input: JobInput) => api.post<Job>("/jobs", input), {
@@ -106,15 +112,30 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
     e.preventDefault();
     const p: Record<string, string> = {};
     if (!script) p.scriptId = "Choose a script.";
-    if (deviceIds.size === 0) p.deviceIds = "Choose at least one device.";
-    if (deviceIds.size > LIMITS.devices) p.deviceIds = `Choose at most ${LIMITS.devices} devices for one job.`;
+    if (target) {
+      if (preview.willRun === 0 || typed.trim() !== String(preview.willRun)) p.confirmCount = `Type ${preview.willRun}, the number of devices that will run it.`;
+    } else if (deviceIds.size === 0) p.deviceIds = "Choose at least one device.";
+    if (!target && deviceIds.size > LIMITS.devices) p.deviceIds = `Choose at most ${LIMITS.devices} devices for one job.`;
     if (args.length > LIMITS.args) p.args = `Use at most ${LIMITS.args} arguments.`;
     const long = args.findIndex((a) => utf8Length(a) > LIMITS.argBytes);
     if (long >= 0) p.args = `Argument ${long + 1} is longer than 1 KiB.`;
     if (timeoutSeconds < LIMITS.minTimeout || timeoutSeconds > LIMITS.maxTimeout) p.timeoutSeconds = "Use a timeout from 1 second to 4 hours.";
     setProblems(p);
     if (Object.keys(p).length > 0 || !script) return;
-    run.mutate({ scriptId: script.id, deviceIds: [...deviceIds], args, timeoutSeconds, waitHours });
+    run.mutate(
+      target
+        ? { scriptId: script.id, deviceIds: [], selection: selectionOf(target) as NonNullable<JobInput["selection"]>, confirmCount: preview.willRun, args, timeoutSeconds, waitHours }
+        : { scriptId: script.id, deviceIds: [...deviceIds], args, timeoutSeconds, waitHours },
+      {
+        onError: (e) => {
+          // The selection changed meanwhile: show the new counts and ask again.
+          if (e instanceof ApiError && e.code === "selection_changed") {
+            setTyped("");
+            preview.reload();
+          }
+        },
+      },
+    );
   }
 
   const changed = preset?.sha256 && script && preset.sha256 !== script.sha256;
@@ -133,7 +154,7 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
           <ErrorState error={scripts.error} onRetry={() => void scripts.refetch()} compact />
         ) : runnable.length === 0 ? (
           <EmptyState title="No scripts can run here" compact>
-            The library has no script you may run on this device.{" "}
+            {target ? "The library has no script you may run." : "The library has no script you may run on this device."}{" "}
             <Link to="/scripts" className="text-accent hover:underline">
               Open the library
             </Link>
@@ -155,7 +176,9 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
       {fixedScript && <ScriptDescription text={fixedScript.description} className="text-muted" />}
       {script && <SelfPatchingWarning key={script.id} shell={script.shell} body={script.body} scriptId={script.id} />}
 
-      {fixedScript && !device && <ScriptDevicePicker
+      {target && script && <TargetPicker targets={[target]} which={0} onWhich={() => {}} state={preview} />}
+
+      {fixedScript && !device && !target && <ScriptDevicePicker
           script={fixedScript}
           selected={deviceIds}
           onChange={(next) => {
@@ -212,14 +235,28 @@ function RunForm({ onClose, script: fixedScript, device, preset, onStarted }: {
         </>
       )}
 
+      {target && script && (
+        <>
+          <TypedCount
+            willRun={preview.willRun}
+            value={typed}
+            onChange={(v) => {
+              setTyped(v);
+              edited("confirmCount");
+            }}
+            disabled={preview.reading}
+          />
+          {err("confirmCount") && <p className="text-xs text-danger">{err("confirmCount")}</p>}
+        </>
+      )}
       <InlineError error={run.error} fields={FIELDS} />
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-        {fixedScript && !device && <span className="mr-auto text-sm text-muted tabular-nums">{plural(deviceIds.size, "device")} selected</span>}
+        {fixedScript && !device && !target && <span className="mr-auto text-sm text-muted tabular-nums">{plural(deviceIds.size, "device")} selected</span>}
         <Button onClick={onClose} disabled={run.isPending}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={run.isPending} icon={<Play className="size-4" aria-hidden />} disabled={!script}>
-          {device ? "Run" : deviceIds.size > 0 ? `Run on ${plural(deviceIds.size, "device")}` : "Run"}
+          {device ? "Run" : target ? (preview.willRun > 0 ? `Run on ${plural(preview.willRun, "device")}` : "Run") : deviceIds.size > 0 ? `Run on ${plural(deviceIds.size, "device")}` : "Run"}
         </Button>
       </div>
     </form>

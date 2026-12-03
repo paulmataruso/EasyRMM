@@ -1252,6 +1252,30 @@ What the record holds, and what it does not:
   after F3; choosing a group when the job is created needs none of F3,
   and the same selection is what F3 will resolve again at each run.
 
+#### Targets as built
+
+*Built with ADR-0067's bulk registry change; the console has it for registry changes.*
+
+* **The path.** `jobs.Selection` (`organization`, `site` or `group` and an id) is
+  resolved by `resolveSelection` in the job's transaction, on the general jobs
+  path: `JobInput` (library scripts) and the registry bulk change take
+  `selection` and `confirmCount` in place of `deviceIds`. Other kinds can use
+  `useSelection` the same way.
+* **Counts before running.** `POST /api/v1/job-targets/preview` (`selection`,
+  `purpose` `script` with `scriptId`, or `registry`) answers what the selection
+  holds, how many will run, and the others by reason: no permission (counted by
+  site), outside the script's level, no agent, another platform, an agent that
+  has not said or cannot do it, a Quick Assist computer, outside the development
+  scope. `summary` is the sentence the dialog shows.
+* **What was confirmed is what runs.** A different number is refused with
+  `selection_changed` and the new counts in its message; no device left is
+  refused; more than 500 is refused with the advice to choose a site or group.
+* **Kept with the job** in `job_selections` (kind, id, name and the counts when
+  it was made); `GET /jobs/{id}` has `selection`.
+* **Not built:** the console's Run script dialog still chooses devices one by one
+  (the API takes a selection for scripts); the pwsh-specific counts; resolving
+  again at every run (F3).
+
 ### Downloads and results
 *Decided in review.*
 

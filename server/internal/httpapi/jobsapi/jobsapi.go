@@ -78,6 +78,16 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/job-runs/{id}/output", a.removeRunOutput)
 	r("POST /api/v1/job-runs/{id}/cancel", a.cancelRun)
 	r("POST /api/v1/devices/{id}/registry/query", a.registryQuery)
+	r("POST /api/v1/devices/{id}/registry/change", a.registryChange)
+	r("GET /api/v1/devices/{id}/registry/changes", a.registryChanges)
+	r("POST /api/v1/job-runs/{id}/registry/undo", a.registryUndo)
+	r("POST /api/v1/job-targets/preview", a.previewTargets)
+	r("POST /api/v1/registry/bulk-change", a.registryBulkChange)
+	r("POST /api/v1/jobs/{id}/registry/undo-all", a.registryUndoAll)
+	r("POST /api/v1/registry/masked/{id}/reveal", a.registryReveal)
+	r("POST /api/v1/jobs/{id}/registry/remove-data", a.registryRemoveData)
+	r("POST /api/v1/devices/{id}/registry/import/preview", a.registryImportPreview)
+	r("POST /api/v1/devices/{id}/registry/import", a.registryImport)
 	r("GET /api/v1/job-runs/{id}/result", a.runResult)
 	r("GET /api/v1/job-runs/{id}/export", a.registryExport)
 	r("POST /api/v1/devices/{id}/eventlog", a.eventlogQuery)
@@ -610,6 +620,179 @@ func (a *API) registryQuery(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryChange starts one change of a Windows device's registry (ADR-0067,
+// slice 2). A protected key needs step-up and the device's name typed.
+func (a *API) registryChange(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryChangeInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryChange(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryImportPreview says what a .reg file would do, without touching the device.
+func (a *API) registryImportPreview(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryImportInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	p, err := a.svc.PreviewRegistryImport(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, p)
+	return nil
+}
+
+// registryImport imports a .reg file as one change.
+func (a *API) registryImport(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryImportInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryImport(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryUndo puts back what a finished change did, from its backup.
+func (a *API) registryUndo(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Anyway      bool   `json:"anyway"`
+		ConfirmName string `json:"confirmName"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryUndo(r.Context(), httpapi.Caller(r), id, in.Anyway, in.ConfirmName)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// previewTargets counts what an organization, site or device group resolves
+// to for a script or a registry change, before the job is made (ADR-0064).
+func (a *API) previewTargets(w http.ResponseWriter, r *http.Request) error {
+	var in jobs.PreviewIn
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	counts, err := a.svc.PreviewTargets(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, counts)
+	return nil
+}
+
+// registryBulkChange makes one change on several devices (ADR-0067, slice 4).
+func (a *API) registryBulkChange(w http.ResponseWriter, r *http.Request) error {
+	var in jobs.RegistryBulkInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryBulkChange(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryUndoAll undoes a bulk change on every device it can.
+func (a *API) registryUndoAll(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Anyway       bool `json:"anyway"`
+		ConfirmCount int  `json:"confirmCount"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.UndoRegistryBulkChange(r.Context(), httpapi.Caller(r), id, in.ConfirmCount, in.Anyway)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, res)
+	return nil
+}
+
+// registryReveal shows one masked value kept apart, to a holder of
+// registry.view whose session stepped up; recorded as registry.reveal.
+func (a *API) registryReveal(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	v, err := a.svc.RevealMasked(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// registryRemoveData removes a registry change's data (its input, results and
+// masked values), by someone other than its author.
+func (a *API) registryRemoveData(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.RemoveRegistryChangeData(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// registryChanges lists a device's registry changes.
+func (a *API) registryChanges(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	rows, err := a.svc.ListRegistryChanges(r.Context(), httpapi.Caller(r), id, 100)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, rows)
 	return nil
 }
 

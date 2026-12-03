@@ -104,7 +104,7 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 	}
 	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}
 	ids := []uuid.UUID{device}
-	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		return s.targets(ctx, tx, c, ids, r)
 	})
 }

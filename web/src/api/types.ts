@@ -1370,6 +1370,8 @@ export interface Job {
   argCount?: number;
   /** Whether the caller may read the values: they hold job.view_sensitive where one of the runs they see is. */
   canViewArguments?: boolean;
+  /** The organization, site or group the devices were chosen by; absent for devices chosen one by one. */
+  selection?: JobSelection;
   /**
    * Only in the response for one job: whether GET /jobs/{id}/output.zip would hold something, a finished run the caller
    * sees at a site where they hold job.view_sensitive (ADR-0064).
@@ -1744,6 +1746,9 @@ export interface JobInput {
   timeoutSeconds: number;
   /** 0 is the server's default (24 hours). */
   waitHours: number;
+  /** An organization, a site or a device group in place of deviceIds; confirmCount is the number that will run it. */
+  selection?: { kind: "organization" | "site" | "group"; id: string };
+  confirmCount?: number;
 }
 
 // --- Inventory and telemetry (ADR-0018) ----------------------------------------------------
@@ -5225,7 +5230,7 @@ export interface RegistryRun {
   expiresAt: string;
 }
 
-export type RegistryOp = "list" | "value" | "search" | "export";
+export type RegistryOp = "list" | "value" | "search" | "export" | "prepare" | "change" | "reveal" | "preview";
 export type RegistryHive = "HKLM" | "HKU" | "HKCR" | "HKCC";
 export type RegistryView = "64" | "32";
 
@@ -5240,6 +5245,8 @@ export interface RegistryQuery {
   cursor?: { subkey?: string; value?: string };
   term?: string;
   depth?: number;
+  /** A prepare without the owner and hardening warnings, which take seconds: ask again for them. */
+  skipWarnings?: boolean;
 }
 
 /** reported: read; unavailable: Windows denied access; refused: EasyRMM's rule; not_found; unknown: no answer, with why. */
@@ -5285,6 +5292,8 @@ export interface RegistryValue {
   display?: string;
   odd?: boolean;
   cut?: boolean;
+  /** A revealed masked value's data is kept apart; this names it for the reveal call. */
+  ref?: string;
 }
 
 export interface RegistryMatch {
@@ -5328,6 +5337,269 @@ export interface RegistryResult {
   refused?: { path: string[]; rule: string; kernel?: string }[];
   exportKeys?: number;
   exportValues?: number;
+  /** A prepare's answer: what a change would touch. */
+  prep?: RegistryPrep;
+  /** A change's backups and outcomes, by item. */
+  backups?: RegistryBackup[];
+  outcomes?: RegistryOutcome[];
+  /** The items of an import that were made and then put back by the agent, after a later one was not made. */
+  rollbacks?: { i: number; ok: boolean; message?: string }[];
+  /** A preview's items: what an import would do to each. */
+  diffs?: RegistryDiff[];
+}
+
+// The registry editor's writes (ADR-0067, slice 2).
+
+export type RegistryDiffState = "added" | "changed" | "deleted" | "unchanged" | "unknown" | "refused";
+
+/** One operation of an import compared with the computer. */
+export interface RegistryDiff {
+  i: number;
+  state: RegistryDiffState;
+  message?: string;
+  /** What a value holds now. */
+  type?: number;
+  size?: number;
+  protected?: boolean;
+  why?: string;
+  /** owner or cannot_tell, from the one ownership reader; policy names the owner's policy. */
+  owner?: "owner" | "cannot_tell";
+  policy?: string;
+  hardening?: string;
+}
+
+/** Who else sets a value (or the values under a key), from ADR-0054's reader. */
+export interface RegistryOwner {
+  result: "owner" | "none" | "cannot_tell";
+  owner?: string;
+  policy?: string;
+  reasons?: string[];
+  note?: string;
+  asked?: number;
+  owned?: number;
+}
+
+/** A masked value shown once, after step-up. */
+export interface RegistryRevealed {
+  path: string[];
+  value: RegistryValue;
+}
+
+export interface RegistryDataRemoved {
+  results: number;
+  resultBytes: number;
+  inputBytes: number;
+  maskedValues: number;
+}
+
+export interface RegistryPrep {
+  exists: boolean;
+  /** Writing here needs step-up and the device's name typed. */
+  protected?: boolean;
+  why?: string;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  sha256?: string;
+  lastWrite?: string;
+  keys?: number;
+  values?: number;
+  bytes?: number;
+  /** Why the key cannot be deleted and backed up. */
+  undeletable?: string;
+  /** Who else sets the value, or the values under the key; absent outside HKEY_LOCAL_MACHINE. */
+  owner?: RegistryOwner;
+  /** The Windows hardening module whose record lists the value (or one under the key). */
+  hardening?: string;
+}
+
+export type RegistryAction = "create_key" | "set_value" | "delete_value" | "delete_key";
+
+export interface RegistryExpect {
+  absent?: boolean;
+  type?: number;
+  sha256?: string;
+  lastWrite?: string;
+}
+
+/** A value as the console types it: the one field of its type. */
+export interface RegistryValueIn {
+  text?: string;
+  items?: string[];
+  number?: number;
+  decimal?: string;
+  base64?: string;
+}
+
+export interface RegistryChangeItem {
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  value?: RegistryValueIn;
+  expect?: RegistryExpect;
+}
+
+export interface RegistryChangeRequest {
+  hive: RegistryHive;
+  view: RegistryView;
+  items: RegistryChangeItem[];
+  confirmName?: string;
+}
+
+export interface RegistryImportRow {
+  line: number;
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  size?: number;
+  ensure?: boolean;
+}
+
+/** What a .reg file would do, read by the server without touching the device. */
+export interface RegistryImportPreview {
+  hive: RegistryHive;
+  view: RegistryView;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  rows: RegistryImportRow[];
+  more: number;
+  protected: string[];
+  /** The read that compares every operation with the computer; absent when it cannot be made (diffNote says why). */
+  diffRunId?: string;
+  diffNote?: string;
+}
+
+export interface RegistryChangeRun {
+  jobId: string;
+  runId: string;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+/** What an organization, site or device group resolves to for a job, shown before it runs (ADR-0064, Targets). */
+export interface TargetLeftOut {
+  reason: string;
+  count: number;
+  site?: string;
+  text: string;
+}
+
+export interface TargetCounts {
+  kind: "organization" | "site" | "group";
+  id: string;
+  label: string;
+  selected: number;
+  willRun: number;
+  leftOut: TargetLeftOut[];
+  /** The counts in a sentence: "312 devices: 290 will run it; 8 are …". */
+  summary: string;
+}
+
+/** What a .reg file does, read by the server for a bulk import. */
+export interface RegistryImportSummary {
+  hive: RegistryHive;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  /** Why the keys the file touches are protected, once each. */
+  protected: string[];
+}
+
+/** A selection's counts (none for devices chosen one by one) and, with a .reg file, what the file does. */
+export type TargetPreview = Partial<TargetCounts> & { import?: RegistryImportSummary; devices?: TargetDevice[] };
+
+/** One device of a selection and what the job does with it. */
+export interface TargetDevice {
+  id: string;
+  name: string;
+  site: string;
+  willRun: boolean;
+  reason?: string;
+  /** Why it is left out, in words that follow its name ("has no agent"). */
+  why?: string;
+}
+
+/** The selection a job was made from, kept with it. */
+export interface JobSelection {
+  kind: TargetCounts["kind"];
+  id: string;
+  label: string;
+  counts: TargetCounts;
+}
+
+export interface RegistryBulkRun {
+  jobId: string;
+  runs: { runId: string; deviceId: string }[];
+  devices: number;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+export interface RegistryUndoAllResult {
+  undone: { runId: string; deviceId: string }[];
+  skipped: { runId: string; deviceId: string; reason: string }[];
+}
+
+export interface RegistryBackup {
+  i: number;
+  action: string;
+  path: string[];
+  name?: string;
+  existed: boolean;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  data?: string;
+  /** A masked value's data is kept apart; this names it. */
+  ref?: string;
+  /** A deleted key's subtree, kept for undo. */
+  tree?: unknown[];
+}
+
+export interface RegistryOutcome {
+  i: number;
+  ok: boolean;
+  code: string;
+  message?: string;
+  after?: { existed: boolean; type?: number; size?: number; masked?: boolean; data?: string };
+}
+
+export interface RegistryChangeRow {
+  id: string;
+  runId: string;
+  jobId: string;
+  item: number;
+  hive: RegistryHive;
+  view: RegistryView;
+  path: string[];
+  valueName?: string;
+  action: string;
+  ok: boolean;
+  code: string;
+  message?: string;
+  beforeType?: number;
+  beforeSize?: number;
+  afterType?: number;
+  afterSize?: number;
+  protected: boolean;
+  undoesRunId?: string;
+  by: string;
+  at: string;
+  canUndo: boolean;
+  undone: boolean;
+  /** The change's data (its result and backups) is still kept. */
+  dataKept: boolean;
 }
 
 // The event viewer (ADR-0068, slice 1).

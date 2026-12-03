@@ -24,6 +24,10 @@ import (
 const (
 	RegistryInputVersion  = 1
 	RegistryResultVersion = 1
+	// RegistryWriteVersion is the input version of the writes (ADR-0067,
+	// slice 2): prepare and change. An agent lists builtin.registry.v2 when
+	// it takes it, and the server sends it to no other.
+	RegistryWriteVersion = 2
 )
 
 // Operations of the registry builtin. "prepare" and the writes come with
@@ -81,6 +85,43 @@ type RegistryInput struct {
 	MaxMatches int    `json:"maxMatches,omitempty"`
 	// Rules is the version of the registry rules the server applied.
 	Rules int `json:"rules"`
+	// Items are a change's items (ADR-0067, Writes); Path is empty for it.
+	Items []RegItem `json:"items,omitempty"`
+	// ProtectedConfirmed is set by the server only after step-up and the
+	// device's name typed; the agent refuses a write to a protected key
+	// without it.
+	ProtectedConfirmed bool `json:"protectedConfirmed,omitempty"`
+	// Undoes is the run a change undoes, for the record; the agent ignores it.
+	Undoes string `json:"undoes,omitempty"`
+	// SkipWarnings makes a prepare leave out the owner and hardening warnings,
+	// which take the ownership reader's time (seconds): the console asks for
+	// the prepare without them first and for the warnings after it.
+	SkipWarnings bool `json:"skipWarnings,omitempty"`
+	// Preview are the operations of an import a preview compares with the
+	// computer (version 2, op "preview").
+	Preview []RegPreviewItem `json:"preview,omitempty"`
+	// StopOnError makes the agent stop at the first item that is not made and
+	// skip the rest (an import: what was made is undone from its backups).
+	StopOnError bool `json:"stopOnError,omitempty"`
+}
+
+// Unresolved says the input still holds a reference to masked data: the
+// server puts the data in at delivery, and the agent runs nothing that has
+// one left.
+func (in RegistryInput) Unresolved() bool {
+	for _, it := range in.Items {
+		if it.DataRef != "" {
+			return true
+		}
+		for _, k := range it.Tree {
+			for _, v := range k.Values {
+				if v.Ref != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // ErrRegistryInput is an input the registry builtin does not accept.
@@ -108,11 +149,14 @@ func (in RegistryInput) Check() error {
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrRegistryInput, fmt.Sprintf(format, a...))
 	}
-	if in.V != RegistryInputVersion {
+	if in.V != RegistryInputVersion && in.V != RegistryWriteVersion {
 		return bad("version %d is not known", in.V)
 	}
+	if (in.Op == RegOpPrepare || in.Op == RegOpChange || in.Op == RegOpReveal || in.Op == RegOpPreview) != (in.V == RegistryWriteVersion) {
+		return bad("the writes are input version %d and the reads version %d", RegistryWriteVersion, RegistryInputVersion)
+	}
 	switch in.Op {
-	case RegOpList, RegOpValue, RegOpSearch, RegOpExport:
+	case RegOpList, RegOpValue, RegOpSearch, RegOpExport, RegOpPrepare, RegOpChange, RegOpReveal, RegOpPreview:
 	default:
 		return bad("operation %q is not known", in.Op)
 	}
@@ -122,15 +166,57 @@ func (in RegistryInput) Check() error {
 	if err := registryrules.ValidateNames(in.Path); err != nil {
 		return bad("%v", err)
 	}
-	if in.Op == RegOpValue {
+	if in.Op == RegOpValue || in.Op == RegOpReveal {
 		if in.ValueName == nil {
 			return bad("a value read names the value")
 		}
 		if err := registryrules.ValidateValueName(*in.ValueName); err != nil {
 			return bad("%v", err)
 		}
+	} else if in.Op == RegOpPrepare {
+		if in.ValueName != nil {
+			if err := registryrules.ValidateValueName(*in.ValueName); err != nil {
+				return bad("%v", err)
+			}
+		}
 	} else if in.ValueName != nil {
 		return bad("only a value read names a value")
+	}
+	if in.Op == RegOpChange {
+		if len(in.Path) != 0 {
+			return bad("a change names its keys in its items")
+		}
+		if len(in.Items) == 0 || len(in.Items) > RegMaxItems {
+			return bad("a change holds 1 to %d items", RegMaxItems)
+		}
+		for _, it := range in.Items {
+			if err := it.Check(); err != nil {
+				return err
+			}
+		}
+	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" || in.StopOnError {
+		return bad("only a change carries items")
+	}
+	if in.SkipWarnings && in.Op != RegOpPrepare {
+		return bad("only a prepare can leave out its warnings")
+	}
+	if in.Op == RegOpPreview {
+		if len(in.Path) != 0 || in.ValueName != nil {
+			return bad("a preview names its keys in its items")
+		}
+		if len(in.Preview) == 0 || len(in.Preview) > RegMaxItems {
+			return bad("a preview holds 1 to %d items", RegMaxItems)
+		}
+		for _, it := range in.Preview {
+			if err := it.Check(); err != nil {
+				return err
+			}
+		}
+	} else if len(in.Preview) > 0 {
+		return bad("only a preview carries preview items")
+	}
+	if len(in.Undoes) > 36 {
+		return bad("the undone run is a UUID")
 	}
 	if in.Op != RegOpList && (in.Cursor != nil || in.MaxSubkeys != 0 || in.MaxValues != 0) {
 		return bad("a cursor and page limits are for a list")
@@ -161,8 +247,17 @@ func (in RegistryInput) Check() error {
 	return nil
 }
 
-// Refused returns the rule that refuses the input's path, or nil.
+// Refused returns the rule that refuses the input's path, or nil. For a
+// change it is the first item's path that is refused.
 func (in RegistryInput) Refused() *registryrules.Refusal {
+	if in.Op == RegOpChange {
+		for _, it := range in.Items {
+			if r := registryrules.Check(registryrules.Hive(in.Hive), registryrules.View(in.View), it.Path); r != nil {
+				return r
+			}
+		}
+		return nil
+	}
 	return registryrules.Check(registryrules.Hive(in.Hive), registryrules.View(in.View), in.Path)
 }
 
@@ -248,6 +343,9 @@ type RegValue struct {
 	Type    uint32 `json:"type"`
 	Size    int    `json:"size"`
 	Masked  bool   `json:"masked,omitempty"`
+	// Ref names the data of a revealed masked value in the masked store; the
+	// server puts it there when the result arrives.
+	Ref string `json:"ref,omitempty"`
 	// NoData says the value is larger than a page shows, so its data is not
 	// in this line; a value read gets it.
 	NoData bool `json:"noData,omitempty"`
@@ -370,6 +468,13 @@ type RegistryResult struct {
 	XKeys    []RegXKey
 	Refused  []RegRefused
 	Errors   []RegError
+	Prep     *RegPrep
+	Backups  []RegBackup
+	Outcomes []RegOutcome
+	// Rollbacks are the items an import put back after a later one failed.
+	Rollbacks []RegRollback
+	// Diffs are a preview's items.
+	Diffs    []RegDiff
 	End      *RegEnd
 	rawLines int
 }
@@ -516,6 +621,34 @@ func ParseRegistryLines(lines [][]byte) (*RegistryResult, error) {
 			var e RegError
 			if err = strictLine(line, &e); err == nil {
 				r.Errors = append(r.Errors, e)
+			}
+		case LinePrep:
+			var p RegPrep
+			if err = strictLine(line, &p); err == nil {
+				if r.Prep != nil {
+					err = errors.New("two prep lines")
+				}
+				r.Prep = &p
+			}
+		case LineBackup:
+			var b RegBackup
+			if err = strictLine(line, &b); err == nil {
+				r.Backups = append(r.Backups, b)
+			}
+		case LineOutcome:
+			var o RegOutcome
+			if err = strictLine(line, &o); err == nil {
+				r.Outcomes = append(r.Outcomes, o)
+			}
+		case LineDiff:
+			var d RegDiff
+			if err = strictLine(line, &d); err == nil {
+				r.Diffs = append(r.Diffs, d)
+			}
+		case LineRollback:
+			var b RegRollback
+			if err = strictLine(line, &b); err == nil {
+				r.Rollbacks = append(r.Rollbacks, b)
 			}
 		case LineEnd:
 			var e RegEnd
@@ -715,6 +848,10 @@ func decodeMultiSZ(data []byte) ([]string, bool) {
 	}
 	return items, true
 }
+
+// DisplayUTF16 shows UTF-16LE data as text, with a visible escape for each
+// character that cannot be shown.
+func DisplayUTF16(data []byte) string { return displayUTF16(data) }
 
 // displayUTF16 shows UTF-16LE data with a visible escape for each character
 // that cannot be shown: NUL, a lone surrogate, and a trailing odd byte.

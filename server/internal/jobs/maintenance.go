@@ -151,7 +151,7 @@ func (s *Service) CreateMaintenanceJob(ctx context.Context, c access.Caller, in 
 	}
 	r := rule{perm: rbac.PermScriptRun, verb: "run maintenance actions", platforms: []string{in.Platform}, runsOn: "This action runs on",
 		requires: agentproto.ShellRequires(shell), what: "maintenance actions"}
-	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		return s.targets(ctx, tx, c, ids, r)
 	})
 }

@@ -56,6 +56,10 @@ type Job struct {
 	*JobDetail
 	// CanCancel says whether the caller may cancel a run still open.
 	CanCancel bool `json:"canCancel"`
+	// Selection is the organization, site or group the job was made from,
+	// with what was counted then (GetJob only); nil for devices chosen one
+	// by one.
+	Selection *JobSelection `json:"selection,omitempty"`
 }
 
 // JobDetail is what the job's page needs about its arguments. Their values
@@ -206,6 +210,11 @@ type JobInput struct {
 	// WaitHours is how long to wait for an offline device; zero is the
 	// default.
 	WaitHours int `json:"waitHours"`
+	// Selection, instead of DeviceIDs, chooses an organization, site or
+	// device group; ConfirmCount is the number of devices that will run it
+	// (ADR-0064, Targets).
+	Selection    *Selection `json:"selection,omitempty"`
+	ConfirmCount int        `json:"confirmCount"`
 }
 
 // target is a device a job is about to run on.
@@ -222,7 +231,15 @@ type target struct {
 // check, or nothing runs.
 func (s *Service) CreateJob(ctx context.Context, c access.Caller, in JobInput) (*Job, error) {
 	f := apperr.Fields{}
-	ids := checkDevices(f, in.DeviceIDs)
+	var ids []uuid.UUID
+	if in.Selection == nil {
+		ids = checkDevices(f, in.DeviceIDs)
+	} else {
+		f.Check(len(in.DeviceIDs) == 0, "deviceIds", "Choose devices or a selection, not both.")
+		if err := in.Selection.valid(); err != nil {
+			return nil, err
+		}
+	}
 	args := in.Args
 	if args == nil {
 		args = []string{}
@@ -248,7 +265,7 @@ func (s *Service) CreateJob(ctx context.Context, c access.Caller, in JobInput) (
 	}
 
 	sp := &spec{}
-	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		sc, err := s.getScript(ctx, tx, c, in.ScriptID, false)
 		if errors.Is(err, apperr.ErrNotFound) {
 			return nil, apperr.Invalid("scriptId", "That script does not exist or you cannot read it.")
@@ -275,12 +292,10 @@ func (s *Service) CreateJob(ctx context.Context, c access.Caller, in JobInput) (
 			kind: KindScript, scriptID: &sc.ID, name: sc.Name, shell: sc.Shell, pwshFallback: sc.PwshFallback, body: sc.Body, args: args,
 			timeout: timeout, auditAction: "device.script_run", details: details,
 		}
-		org, site := sc.level()
-		return s.targets(ctx, tx, c, ids, rule{
-			perm: rbac.PermScriptRun, verb: "run scripts", org: org, site: site,
-			platforms: agentproto.ShellPlatforms(sc.Shell), runsOn: shellName(sc.Shell) + " scripts run on",
-			requires: agentproto.ShellRequires(sc.Shell), what: shellName(sc.Shell) + " scripts",
-		})
+		if in.Selection != nil {
+			return s.useSelection(ctx, tx, c, *in.Selection, in.ConfirmCount, sp, scriptRule(sc))
+		}
+		return s.targets(ctx, tx, c, ids, scriptRule(sc))
 	})
 }
 
@@ -354,9 +369,19 @@ type spec struct {
 	// job requires what its kind's table entry says instead of a shell's.
 	executor, builtin, lane string
 	input                   json.RawMessage
+	// sizeInput, when set, is the input as it will be signed, for the size
+	// bound, where the stored input holds references the delivery expands.
+	sizeInput json.RawMessage
+	// alsoRequires are capabilities the job needs besides its kind's (or
+	// besides requires): the registry editor's prepare needs the write
+	// version of its builtin.
+	alsoRequires []string
 	// inserted runs in the job's transaction after its runs are written:
 	// a winmod job seals its secrets there.
 	inserted func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, expires time.Time) error
+	// selection is the organization, site or group the devices were chosen
+	// by; kept with the job.
+	selection *JobSelection
 	// auditAction and details describe each run in the audit log, with the
 	// device, job, script hash and timeout added.
 	auditAction string
@@ -366,13 +391,17 @@ type spec struct {
 // create inserts a job and its runs. resolve finds and checks the devices
 // in the job's transaction, and may fill in sp there: a library script is
 // read in the same transaction.
-func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, wait int, sp *spec,
+func (s *Service) create(ctx context.Context, c access.Caller, wait int, sp *spec,
 	resolve func(context.Context, pgx.Tx) ([]target, error)) (*Job, error) {
 	jobID := uuid.New()
+	var notified []uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		targets, err := resolve(ctx, tx)
 		if err != nil {
 			return err
+		}
+		for _, t := range targets {
+			notified = append(notified, t.id)
 		}
 		if len(sp.params) > 0 {
 			// A job with params goes only to an agent that lists
@@ -399,6 +428,7 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 			if sp.requires != nil {
 				requires = sp.requires
 			}
+			requires = append(slices.Clone(requires), sp.alsoRequires...)
 		}
 		var params, paramsSum []byte
 		if len(sp.params) > 0 {
@@ -466,6 +496,11 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 				return err
 			}
 		}
+		if sp.selection != nil {
+			if err := s.insertSelection(ctx, tx, jobID, sp.selection); err != nil {
+				return err
+			}
+		}
 		if sp.inserted != nil {
 			if err := sp.inserted(ctx, tx, jobID, expires); err != nil {
 				return err
@@ -476,7 +511,7 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	s.hub.notify(ids...)
+	s.hub.notify(notified...)
 	return s.getJob(ctx, c, jobID, !Kinds[sp.kind].Listed)
 }
 
@@ -497,6 +532,9 @@ func (s *Service) signedSize(sp *spec, params []byte, now, expires time.Time) (i
 		V: agentproto.JobPayloadVersion, RunID: id, JobID: id, DeviceID: id, Shell: sp.shell, Script: sp.body, Args: sp.args,
 		TimeoutSeconds: sp.timeout, IssuedAt: now.UTC(), ExpiresAt: expires.UTC(), PwshFallback: sp.pwshFallback,
 		Params: params, Input: sp.input,
+	}
+	if len(sp.sizeInput) > 0 {
+		p.Input = sp.sizeInput
 	}
 	if sp.executor == ExecBuiltin {
 		p.Executor, p.Builtin, p.Lane = sp.executor, sp.builtin, sp.lane
@@ -565,18 +603,18 @@ func (s *Service) targets(ctx context.Context, tx pgx.Tx, c access.Caller, ids [
 	}
 	var forbidden, outside, noAgent, wrongOS, unable, unreported []string
 	for _, t := range found {
-		switch {
-		case !c.Can(r.perm, rbac.Site(t.org, t.site)):
+		switch r.refusal(c, t) {
+		case leftPermission:
 			forbidden = append(forbidden, t.name)
-		case !covers(r.org, r.site, t.org, t.site):
+		case leftOutside:
 			outside = append(outside, t.name)
-		case !t.enrolled:
+		case leftNoAgent:
 			noAgent = append(noAgent, t.name)
-		case !slices.Contains(r.platforms, t.platform):
+		case leftPlatform:
 			wrongOS = append(wrongOS, t.name)
-		case len(r.requires) > 0 && t.accepts == nil:
+		case leftUnreported:
 			unreported = append(unreported, t.name)
-		case !containsAll(t.accepts, r.requires):
+		case leftOldAgent:
 			unable = append(unable, t.name)
 		}
 	}
@@ -842,7 +880,12 @@ func (s *Service) getJob(ctx context.Context, c access.Caller, id uuid.UUID, sho
 			detail.CanDownloadOutput = detail.CanDownloadOutput || (sensitive && !r.open())
 			j.Runs = append(j.Runs, r)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		j.Selection, err = s.loadSelection(ctx, tx, id)
+		return err
 	})
 	if err != nil {
 		return nil, err
