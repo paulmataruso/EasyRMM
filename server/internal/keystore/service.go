@@ -64,6 +64,9 @@ type Verifier interface {
 	Log(ctx context.Context, seq int64, limit int) (LogPage, error)
 	RewrapOrgKey(ctx context.Context, org, keyID, purpose, wrappedPrivate string) (MadeKey, error)
 	ResealEscrow(ctx context.Context, requestID, record, oldWrapped string, old, next EscrowContext, newWrapped string, enc, ct, fingerprint []byte) (newEnc, newCT []byte, err error)
+	ResealCredential(ctx context.Context, requestID, record, oldWrapped string, old, next EscrowContext, newWrapped string, enc, ct []byte) (newEnc, newCT []byte, err error)
+	ExportCredentials(ctx context.Context, requestID, org string, keys map[string]string, passphrase, salt []byte, batch int, recs []CredRecord) ([]CredRecord, error)
+	ImportCredentials(ctx context.Context, requestID, org, sourceOrg, keyID, wrapped string, passphrase, salt []byte, recs []CredRecord) ([]CredRecord, error)
 }
 
 var _ Verifier = (*Client)(nil)

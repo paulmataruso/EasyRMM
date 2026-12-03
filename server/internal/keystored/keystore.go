@@ -64,6 +64,9 @@ type Options struct {
 	// CredentialLimits override the limits on credential reads; the zero
 	// value uses CredentialLimits.
 	CredentialLimits Limits
+	// ExportLimits override the limits on exported credential records; the
+	// zero value uses ExportLimits.
+	ExportLimits Limits
 }
 
 // Keystore holds the KEK versions and does every wrap and check. It is safe
@@ -81,6 +84,7 @@ type Keystore struct {
 	log         *journal
 	reads       *readCounters
 	creds       *readCounters
+	exports     *readCounters
 	// wrong holds the times of the console's wrong passphrases and codes.
 	wrong []time.Time
 }
@@ -119,6 +123,11 @@ func Open(opts Options) (*Keystore, error) {
 		credLimits = CredentialLimits
 	}
 	k.creds = newReadCounters(credLimits, keystore.OpReadCredential, entries, opts.Now())
+	expLimits := opts.ExportLimits
+	if expLimits == (Limits{}) {
+		expLimits = ExportLimits
+	}
+	k.exports = newExportCounters(expLimits, entries, opts.Now())
 	st, err := loadState(opts.Dir)
 	if err != nil {
 		return nil, err

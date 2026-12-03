@@ -383,17 +383,21 @@ func (s *Service) drainRetired(ctx context.Context) error {
 			return err
 		}
 		rows, err := tx.Query(ctx, `UPDATE keystore_org_keys k SET drained_at = now()
-			WHERE k.state = 'retired' AND k.purpose = 'escrow' AND k.drained_at IS NULL
+			WHERE k.state = 'retired' AND k.purpose IN ('escrow', 'credential') AND k.drained_at IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM recovery_key_escrows e WHERE e.org_key_id = k.id AND e.state IN ('verified', 'conflict', 'pending', 'stale'))
-			RETURNING k.id, k.organization_id`)
+			  AND NOT EXISTS (SELECT 1 FROM credential_secrets s WHERE s.key_id = k.id)
+			RETURNING k.id, k.organization_id, k.purpose`)
 		if err != nil {
 			return err
 		}
-		type d struct{ id, org uuid.UUID }
+		type d struct {
+			id, org uuid.UUID
+			purpose string
+		}
 		var done []d
 		for rows.Next() {
 			var x d
-			if err := rows.Scan(&x.id, &x.org); err != nil {
+			if err := rows.Scan(&x.id, &x.org, &x.purpose); err != nil {
 				rows.Close()
 				return err
 			}
@@ -406,7 +410,7 @@ func (s *Service) drainRetired(ctx context.Context) error {
 		for _, x := range done {
 			if err := s.audit.Write(ctx, tx, audit.Event{
 				Actor: audit.SystemActor("keystore"), Action: ActionOrgKeyDrained, Outcome: audit.Success, OrganizationID: x.org,
-				TargetType: "organization", TargetID: x.org.String(), Details: map[string]any{"keyId": x.id.String()},
+				TargetType: "organization", TargetID: x.org.String(), Details: map[string]any{"keyId": x.id.String(), "purpose": x.purpose},
 			}); err != nil {
 				return err
 			}
@@ -509,6 +513,9 @@ func (s *Service) RotationStep(ctx context.Context) {
 	}
 	if _, err := s.ResealRecords(ctx); err != nil && ctx.Err() == nil {
 		s.warn("re-sealing the records", err)
+	}
+	if _, err := s.ResealCredentials(ctx); err != nil && ctx.Err() == nil {
+		s.warn("re-sealing the credentials", err)
 	}
 	if _, err := s.ReconcileKEK(ctx); err != nil && ctx.Err() == nil {
 		s.warn("reconciling the KEK versions", err)

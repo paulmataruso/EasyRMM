@@ -68,7 +68,37 @@ secret. A Super Administrator, or root on the host, can read every credential,
 as the [threat model](../security/threat-model.md) says. The audit log shows who
 read what; change a secret when people leave.
 
-A customer's credentials leave only through the keystore, never in the
-documentation export or as CSV. Rotating the credential key of an
-organization is not built yet; [Keystore](keystore.md) says how the escrow key
-rotates.
+## Rotating the key, exporting and importing
+
+An Organization Administrator finds these on the Credentials tab of the
+organization, under *Key and export*. Each asks for your second factor and is
+recorded in the audit log.
+
+* **Rotate the key.** Every credential of the organization is sealed to one key
+  that the keystore holds. *Rotate the key* makes a new one and the keystore
+  moves each credential to it inside itself: no secret is shown to anyone, and
+  each moved record is opened again under the new key before it replaces the
+  old. The old key is kept, wrapped, until every credential has moved, and is
+  then marked drained. If the keystore is away, the move waits and goes on by
+  itself.
+* **Export.** *Export credentials* asks for a passphrase twice (at least 12
+  characters) and saves one file. The keystore opens each credential and seals
+  it again under a key made from your passphrase (Argon2id and AES-256-GCM).
+  The file holds no name, user name, address, note or secret in the clear, only
+  the organization, the time, the number of credentials and their IDs. The
+  keystore counts every exported record against its own limits (2,000 an hour
+  and 4,000 a day for an organization) and the audit log holds one record with
+  the count, never the passphrase. This file is the only way a customer's
+  credentials leave. Keep the passphrase apart from the file: without it
+  nothing can be read, and nobody can recover it for you.
+* **Import.** *Import credentials* takes that file and the passphrase.
+  *Check the file* has the keystore open every record and writes nothing: it
+  tells you how many credentials would be restored and how many are already
+  there. *Restore* then writes them, in one transaction. A secret goes straight
+  from the file into the organization's key inside the keystore. A credential
+  already in the organization is left as it is. The file also restores into
+  another organization (a customer's new tenant): a credential whose ID another
+  organization holds comes in under a new ID. Links to assets and pages come
+  back where those still exist.
+
+A customer's credentials never leave in the documentation export or as CSV.

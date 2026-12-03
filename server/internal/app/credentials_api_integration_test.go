@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -102,4 +103,80 @@ func TestCredentialsAPI(t *testing.T) {
 
 	admin.expect(http.StatusNoContent, "DELETE", "/api/v1/credentials/"+cred.ID, nil, nil)
 	wantStatus(t, admin.do("GET", "/api/v1/credentials/"+cred.ID, nil), http.StatusNotFound, "not_found")
+}
+
+// TestCredentialKeyRotationExportAndImportAPI drives the key rotation and the
+// encrypted export and import through the console API: each needs a step-up,
+// the file holds no secret, a wrong passphrase finds nothing, and a restore
+// gives the same secrets back.
+func TestCredentialKeyRotationExportAndImportAPI(t *testing.T) {
+	sock := escrowKeystore(t)
+	h := newHarnessWith(t, false, func(c *config.Config) { c.KeystoreSocket = sock })
+	admin, totp := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	base := "/api/v1/organizations/" + acme + "/credentials/"
+	const pass = "correct horse battery"
+
+	wantStatus(t, admin.do("POST", base+"export", map[string]string{"passphrase": pass}), http.StatusUnauthorized, "step_up_required")
+	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, totp, time.Now().Add(30*time.Second))}, nil)
+	wantStatus(t, admin.do("POST", base+"export", map[string]string{"passphrase": pass}), http.StatusConflict, "no_credentials")
+	wantStatus(t, admin.do("POST", base+"rotate-key", nil), http.StatusConflict, "no_credential_key")
+
+	const secret = "api-secret-\"value\"-9931"
+	var cred struct {
+		ID string `json:"id"`
+	}
+	admin.expect(http.StatusCreated, "POST", "/api/v1/credentials?subject=organization:"+acme, map[string]any{"name": "Core switch", "kind": "login", "username": "root", "secret": secret}, &cred)
+
+	wantStatus(t, admin.do("POST", base+"export", map[string]string{"passphrase": "short"}), http.StatusUnprocessableEntity, "validation_failed")
+	r := admin.do("POST", base+"export", map[string]string{"passphrase": pass})
+	if r.status != http.StatusOK || r.header.Get("Cache-Control") != "no-store" || r.header.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.HasPrefix(r.header.Get("Content-Disposition"), "attachment;") || r.header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("export: %d %v", r.status, r.header)
+	}
+	file := append([]byte{}, r.body...)
+	for _, leak := range []string{secret, "Core switch", "root", "correct horse"} {
+		if strings.Contains(string(file), leak) {
+			t.Fatalf("the file holds %q", leak)
+		}
+	}
+
+	// Rotate the key; the secret still reveals.
+	admin.expect(http.StatusAccepted, "POST", base+"rotate-key", nil, nil)
+	var out struct {
+		Secret string `json:"secret"`
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/credentials/"+cred.ID+"/secret", map[string]any{"purpose": "reveal", "reason": "after rotation"}, &out)
+	if out.Secret != secret {
+		t.Fatalf("after rotation: %q", out.Secret)
+	}
+
+	imp := func(p string, check bool, body []byte) response {
+		return admin.do("POST", base+"import", map[string]any{"passphrase": p, "checkOnly": check, "file": json.RawMessage(body)})
+	}
+	wantStatus(t, imp("another long passphrase", true, file), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, imp(pass, true, []byte(`{"format":"x"}`)), http.StatusUnprocessableEntity, "validation_failed")
+	var res struct {
+		Valid, CheckOnly bool
+		Existing         int
+		Created          int
+	}
+	admin.expect(http.StatusOK, "POST", base+"import", map[string]any{"passphrase": pass, "checkOnly": true, "file": json.RawMessage(file)}, &res)
+	if !res.Valid || !res.CheckOnly || res.Existing != 1 || res.Created != 0 {
+		t.Fatalf("check: %+v", res)
+	}
+	admin.expect(http.StatusNoContent, "DELETE", "/api/v1/credentials/"+cred.ID, nil, nil)
+	admin.expect(http.StatusOK, "POST", base+"import", map[string]any{"passphrase": pass, "file": json.RawMessage(file)}, &res)
+	if res.Created != 1 || res.CheckOnly {
+		t.Fatalf("import: %+v", res)
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/credentials/"+cred.ID+"/secret", map[string]any{"purpose": "reveal", "reason": "after restore"}, &out)
+	if out.Secret != secret {
+		t.Fatalf("after restore: %q", out.Secret)
+	}
+	wantStatus(t, admin.do("POST", base+"import", map[string]any{"passphrase": "x"}), http.StatusUnprocessableEntity, "validation_failed")
+	big := admin.do("POST", base+"import", map[string]any{"passphrase": pass, "pad": strings.Repeat("a", 25<<20)})
+	if big.status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("an oversized import: %d", big.status)
+	}
 }
