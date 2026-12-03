@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.13] - 2026-12-03
+
 ### Added
 
 - **A library of built-in scripts**
@@ -51,6 +53,18 @@ All notable changes to this project are documented here. The format follows
   `?category=<name>`, `GET /api/v1/script-categories` lists the categories,
   and changing or deleting a built-in script answers `409 builtin_script`
   (migration 00121).
+- **Automations: device triggers now fire**
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)).
+  `device_added` (enrollment, an approved request), `device_removed`
+  (removal, a confirmed uninstall), `device_offline` (an agent missed three
+  check-ins, announced once) and `device_online` (the first check-in after an
+  offline announcement) start workflows. The "Not firing yet" warning in the
+  builder is gone; each device trigger says when it starts. Quick Assist
+  devices, MeshCentral-only devices and duplicate-device merges raise none
+  (migration 00122).
+- **Quick Assist: each session's Details show the time of every step of its
+  start**, to measure the wait from Allow to a usable session
+  ([ADR-0080](docs/architecture/adr/0080-quick-assist.md); migration 00123).
 
 ### Changed
 
@@ -63,12 +77,33 @@ All notable changes to this project are documented here. The format follows
   run "its current version"; it now says **Script no longer exists**, in the
   list, in its form and in each failed run, and asks for another script. A
   task has `scriptMissing` in the API.
+- **Automations: a run waiting in a delay survives a server restart.** It is
+  stored as a `waiting` execution and resumed within a minute of its time, on
+  one server only; a delay can end up to a minute late. History shows such
+  runs as "waiting". There is no "create ticket" action, and none is offered:
+  EasyRMM has no ticket system (the ADR now says so; mail to a PSA's inbox is
+  the **Send email** action).
+- **Quick Assist: an ended session leaves the Active list at once** and shows
+  under Ended while the computer cleans up; the console is told by a
+  WebSocket push instead of waiting for its 3-second request. The runner asks
+  every second, not every 20, while it waits for the technician, and looks
+  for MeshAgent's id every 250 ms.
 
 ### Fixed
 
 - **A filter changed right after another could undo the first.** On pages
   that keep their filters in the address, a second change made before the
   page had shown the first was built on the address from before both.
+- **MeshCentral's database no longer grows without bound.** History expires
+  after 1 to 7 days (`dbExpire`), and a users list from an agent is
+  de-duplicated (and ignored if over 500 different names) by a start-script
+  preload. One node on a real host had grown a 97 MB database from a
+  single record. Existing data shrinks on the first restart after the
+  upgrade. See [remote access](docs/operations/remote-access.md).
+- **The first check-ins after the patching engine started failed with HTTP
+  500.** Every agent request with a body failed until something else had used
+  the engine's JSON options; the first check-in after a host upgrade now
+  succeeds (patching engine 1.13.8).
 
 ## [1.0.0-rc.12] - 2026-12-02
 

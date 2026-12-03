@@ -42,7 +42,7 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.12 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.13 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
@@ -89,8 +89,9 @@ status line says which slices are built.
   ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md)); alert suppressions;
   API keys; Linux firewall management; script editor autocomplete; private
   software installers ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md));
-  the visual automation engine
-  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)); the remote desktop
+  the visual automation engine, with device triggers and delays that survive a restart
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)); the built-in script library of 211 scripts
+  ([ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)); the patching engine's first-check-in 500 and MeshCentral's database growth fixed; the remote desktop
   single-monitor fix; the Patching tree scoping a group, site, organization
   or device; patching improvements (PR #100, #102, #103, #112).
 
@@ -98,29 +99,22 @@ status line says which slices are built.
 
 In this order, roughly:
 
-1. **The script library** (ADR-0094; about 200 scripts, rules and
-   runners; in progress on `feat/script-library`, not on main).
-2. **A check that both agents are installed.** Installing one agent installs
+1. **A check that both agents are installed.** Installing one agent installs
    both; add the check that finds a computer with only one, and a test of
    the install path.
-3. **Automation gaps** ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)):
-   device online, offline, added and removed triggers (nothing emits them),
-   ticket creation, delays that survive a restart.
-4. **Quick Assist**: a faster end and start (measure Allow to a usable
-   session), and a second, quicker engine chosen in the console
+2. **Quick Assist**: the rest of the faster start (the step times in a
+   session's Details show where the wait is) and a second, quicker engine
+   chosen in the console
    ([ADR-0080](docs/architecture/adr/0080-quick-assist.md)).
-5. **Engine start-up 500s**: the patching engine answers 500 for a while after
-   it starts.
-6. **MeshCentral database growth.**
-7. **Coverage floors**: raise the packages that fall short of their floors in
+3. **Coverage floors**: raise the packages that fall short of their floors in
    `scripts/ci/check-coverage.sh`; never lower a floor.
-8. **Server role module gaps**: each role's depth beyond the first slices
+4. **Server role module gaps**: each role's depth beyond the first slices
    ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
-9. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
+5. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
    passkeys on the new name, removing the old name; slice 2 (the EasyPatch
    agent's `set-server`) needs a .NET SDK
    ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
-10. **Linux one-click hardening in the console** (apply and undo; today only
+6. **Linux one-click hardening in the console** (apply and undo; today only
     the API), last ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
 
 Waiting on the owner: **code signing** (on hold; own-certificate signing
@@ -133,34 +127,34 @@ Not built. Each feature gets its ADR before its code; the plans are
 [the feature plan](docs/architecture/feature-plan.md) and
 [the MSP feature plan](docs/architecture/feature-plan-msp.md).
 
-1. **A single Repair button** that works out what is down and uses
+-3. **A single Repair button** that works out what is down and uses
    whichever agent is still running to fix MeshAgent or the other agent.
    Recovery from either side exists
    ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)); the one
    button over it does not.
-2. **Registry writes and import**
+-2. **Registry writes and import**
    ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md)) and **the event viewer's
    presets, files and clearing** ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md)).
-3. **Group Policy editing**: Administrative Templates, security settings,
+-1. **Group Policy editing**: Administrative Templates, security settings,
    preferences ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md),
    slices 2 to 7). No GPO setting is written today.
-4. **More frameworks**: NIST SP 800-53, the Cybersecurity Framework, SOC 2,
+0. **More frameworks**: NIST SP 800-53, the Cybersecurity Framework, SOC 2,
    and later PCI DSS, ISO 27001, Essential Eight, Cyber Essentials; Linux and
    network-device baselines. Risky fixes show a warning and need typed
    agreement for each item; every check records its provenance and licence
    ([compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md)).
-5. **Log collection, the rest**: configuring logging, the other sources,
+1. **Log collection, the rest**: configuring logging, the other sources,
    forwarding, detections and the Logs page
    ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slices 4 to 10).
-6. **The console for job key rotation**, the incident drill and guide
+2. **The console for job key rotation**, the incident drill and guide
    ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md), slices 3 and 4).
-7. **Slack and Teams channels**
+3. **Slack and Teams channels**
    ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md), slice 5); **the audit
    log across restores** ([ADR-0062](docs/architecture/adr/0062-the-audit-log-across-restores.md)).
-8. **Hardware health beyond disks** ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
+4. **Hardware health beyond disks** ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
    slices 2 to 9) and **customer documentation beyond the record**
    ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md), slices 3 to 7).
-9. **The operator's signed MSI**
+5. **The operator's signed MSI**
    ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 7) and **Authenticode
    signing** of the Windows agents with a certificate of EasyRMM's own. On
    hold.
