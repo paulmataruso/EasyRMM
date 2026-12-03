@@ -6072,6 +6072,30 @@ export interface JobKeyServer {
   held: boolean;
 }
 
+/** The host updater's report of the last replacement of the patching engine's credentials. */
+export interface EngineCredentialsResult {
+  id: string;
+  op: "replace" | "rollback" | "finish";
+  by: string;
+  statements: boolean;
+  keyRing: boolean;
+  step: string;
+  result: "running" | "replaced" | "failed" | "rolled-back" | "finished";
+  reason?: string;
+  started: string;
+  ended?: string | null;
+  /** The old credentials are still on the host: finish or roll back. */
+  kept: boolean;
+}
+
+/** GET /settings/incident/engine-credentials: replacing the patching engine's statements key and key ring. */
+export interface EngineCredentialsStatus {
+  /** The host updater takes requests from the console. */
+  available: boolean;
+  requestId?: string;
+  last?: EngineCredentialsResult | null;
+}
+
 /** GET /settings/incident/remote-keys: the replacement of MeshCentral's keys. */
 export interface RemoteKeysStatus {
   /** A replacement waits to be finished or rolled back. */
@@ -6096,7 +6120,7 @@ export interface AuthorityStatus {
 }
 
 /** Where a device stands in the ring (ADR-0057, Console). */
-export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting";
+export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting" | "cannot_follow";
 
 export interface JobKeyStateCount {
   state: JobKeyDeviceState;

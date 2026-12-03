@@ -12,6 +12,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/remote"
@@ -38,11 +39,19 @@ type Authority interface {
 	Finish(ctx context.Context, by audit.Actor) (tlsauthority.Status, error)
 }
 
+// Engine is the replacement of the patching engine's credentials through the
+// host updater (enginecreds.Service).
+type Engine interface {
+	Status() (enginecreds.Status, error)
+	Request(ctx context.Context, by audit.Actor, op string, statements, keyRing bool) (string, error)
+}
+
 // API serves the routes.
 type API struct {
 	sessions  *httpapi.Sessions
 	remote    RemoteKeys
 	authority Authority
+	engine    Engine
 }
 
 // New builds the API; sessions asks for the step-up.
@@ -63,6 +72,14 @@ func (a *API) WithRemoteKeys(r *remote.Replacer) *API {
 func (a *API) WithAuthority(s *tlsauthority.Service) *API {
 	if s != nil {
 		a.authority = s
+	}
+	return a
+}
+
+// WithEngine adds the replacement of the patching engine's credentials.
+func (a *API) WithEngine(e *enginecreds.Service) *API {
+	if e != nil {
+		a.engine = e
 	}
 	return a
 }
@@ -89,6 +106,11 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.route(mux, "POST /api/v1/settings/incident/remote-keys/rollback", true, a.remoteDo(func(ctx context.Context, by audit.Actor) error { return a.remote.Rollback(ctx, by) }))
 	a.route(mux, "POST /api/v1/settings/incident/remote-keys/finish", true, a.remoteDo(func(ctx context.Context, by audit.Actor) error { return a.remote.Finish(ctx, by) }))
 	a.route(mux, "POST /api/v1/settings/incident/remote-keys/apply", true, a.remoteDo(func(ctx context.Context, _ audit.Actor) error { return a.remote.Apply(ctx) }))
+	const eng = "/api/v1/settings/incident/engine-credentials"
+	a.route(mux, "GET "+eng, false, a.engineStatus)
+	for _, op := range []string{enginecreds.OpReplace, enginecreds.OpRollback, enginecreds.OpFinish} {
+		a.route(mux, "POST "+eng+"/"+op, true, a.engineRequest(op))
+	}
 	const auth = "/api/v1/settings/incident/authority"
 	a.route(mux, "GET "+auth, false, a.authorityStatus)
 	a.route(mux, "POST "+auth+"/begin", true, a.authorityDo(func(ctx context.Context, by audit.Actor, _ bool) (tlsauthority.Status, error) {
@@ -208,4 +230,52 @@ func (a *API) authorityResend(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return a.authorityStatus(w, r)
+}
+
+type engineView struct {
+	// Available: the host updater takes requests from the console.
+	Available bool `json:"available"`
+	// RequestID is the request this call filed, when it filed one.
+	RequestID string `json:"requestId,omitempty"`
+	// Last is the updater's report of the last request it acted on.
+	Last *enginecreds.Result `json:"last,omitempty"`
+}
+
+func (a *API) engineStatus(w http.ResponseWriter, _ *http.Request) error {
+	if a.engine == nil {
+		return apperr.NotFound()
+	}
+	st, err := a.engine.Status()
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, engineView{Available: st.Available, Last: st.Last})
+	return nil
+}
+
+func (a *API) engineRequest(op string) httpapi.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if a.engine == nil {
+			return apperr.NotFound()
+		}
+		var in struct {
+			Statements bool `json:"statements"`
+			KeyRing    bool `json:"keyRing"`
+		}
+		if op == enginecreds.OpReplace {
+			if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+				return err
+			}
+		}
+		id, err := a.engine.Request(r.Context(), httpapi.Actor(r), op, in.Statements, in.KeyRing)
+		if err != nil {
+			return err
+		}
+		st, err := a.engine.Status()
+		if err != nil {
+			return err
+		}
+		httpapi.WriteJSON(w, http.StatusAccepted, engineView{Available: st.Available, RequestID: id, Last: st.Last})
+		return nil
+	}
 }

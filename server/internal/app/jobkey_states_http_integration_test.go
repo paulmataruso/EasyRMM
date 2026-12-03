@@ -30,7 +30,7 @@ func TestHTTPJobKeyDeviceStates(t *testing.T) {
 		} `json:"deviceStates"`
 	}
 	admin.expect(http.StatusOK, "GET", base, nil, &st)
-	if len(st.DeviceStates) != 6 || st.DeviceStates[0].State != "current" || st.DeviceStates[5].State != "not_reporting" {
+	if len(st.DeviceStates) != 7 || st.DeviceStates[0].State != "current" || st.DeviceStates[5].State != "not_reporting" || st.DeviceStates[6].State != "cannot_follow" {
 		t.Fatalf("status states: %+v", st.DeviceStates)
 	}
 	var list struct {

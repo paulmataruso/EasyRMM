@@ -34,10 +34,14 @@ const (
 	// StateNotReporting has reported no keys: a build from before the report, or
 	// one that never connected.
 	StateNotReporting DeviceState = "not_reporting"
+	// StateCannotFollow is a device that is not current and whose agent
+	// update failed: it will not get a build that can follow by itself, and
+	// has to be reinstalled (ADR-0057, Agents that cannot follow).
+	StateCannotFollow DeviceState = "cannot_follow"
 )
 
 // DeviceStates lists the states in the order the console shows them.
-var DeviceStates = []DeviceState{StateCurrent, StateMoving, StateOlder, StateNeedsRepin, StateUnknown, StateNotReporting}
+var DeviceStates = []DeviceState{StateCurrent, StateMoving, StateOlder, StateNeedsRepin, StateUnknown, StateNotReporting, StateCannotFollow}
 
 // OnlineWithin is how recently an agent must have been seen to count as
 // online here (a heartbeat is about a minute).
@@ -85,6 +89,16 @@ func classify(keys []Key, tgt Key, report []reported) DeviceState {
 	return StateCurrent
 }
 
+// cannotFollow turns the state of a device whose agent update failed into
+// StateCannotFollow, when the state is one an update would have moved it out
+// of: no report, or a key set that lacks the target.
+func cannotFollow(s DeviceState, updateFailed bool) DeviceState {
+	if updateFailed && (s == StateNotReporting || s == StateOlder) {
+		return StateCannotFollow
+	}
+	return s
+}
+
 // DeviceRow is one enrolled device with its state.
 type DeviceRow struct {
 	ID           uuid.UUID
@@ -122,7 +136,8 @@ func (r *Ring) DeviceStates(ctx context.Context, state DeviceState, limit, offse
 	var all []DeviceRow
 	now := r.now()
 	err := r.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT d.id, d.name, o.name, d.organization_id, d.agent_last_seen_at, d.job_keys_report, d.job_keys_report_at
+		rows, err := tx.Query(ctx, `SELECT d.id, d.name, o.name, d.organization_id, d.agent_last_seen_at, d.job_keys_report, d.job_keys_report_at,
+				EXISTS (SELECT 1 FROM agent_updates u WHERE u.device_id = d.id AND u.state = 'failed')
 			FROM devices d JOIN organizations o ON o.id = d.organization_id WHERE d.agent_public_key IS NOT NULL`)
 		if err != nil {
 			return err
@@ -133,14 +148,15 @@ func (r *Ring) DeviceStates(ctx context.Context, state DeviceState, limit, offse
 				d   DeviceRow
 				raw []byte
 				rep []reported
+				bad bool
 			)
-			if err := rows.Scan(&d.ID, &d.Name, &d.Organization, &d.OrgID, &d.LastSeenAt, &raw, &d.ReportedAt); err != nil {
+			if err := rows.Scan(&d.ID, &d.Name, &d.Organization, &d.OrgID, &d.LastSeenAt, &raw, &d.ReportedAt, &bad); err != nil {
 				return err
 			}
 			if len(raw) > 0 {
 				_ = json.Unmarshal(raw, &rep)
 			}
-			d.State = classify(keys, tgt, rep)
+			d.State = cannotFollow(classify(keys, tgt, rep), bad)
 			d.Online = d.LastSeenAt != nil && now.Sub(*d.LastSeenAt) <= OnlineWithin
 			for _, k := range rep {
 				d.Generations = append(d.Generations, k.Generation)
@@ -224,8 +240,10 @@ func (r *Ring) Repin(ctx context.Context, device uuid.UUID) (RepinView, error) {
 		}
 	}
 	var raw []byte
+	var bad bool
 	err := r.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT job_keys_report FROM devices WHERE id = $1`, device).Scan(&raw)
+		return tx.QueryRow(ctx, `SELECT job_keys_report, EXISTS (SELECT 1 FROM agent_updates WHERE device_id = $1 AND state = 'failed')
+			FROM devices WHERE id = $1`, device).Scan(&raw, &bad)
 	})
 	if err != nil {
 		return v, err
@@ -234,7 +252,7 @@ func (r *Ring) Repin(ctx context.Context, device uuid.UUID) (RepinView, error) {
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &rep)
 	}
-	v.State = classify(keys, tgt, rep)
+	v.State = cannotFollow(classify(keys, tgt, rep), bad)
 	v.Generation, v.Key, v.Fingerprint = give.Generation, give.Encoded(), give.Fingerprint()
 	for _, t := range rep {
 		if _, ok := r.ByPublic(t.Key); !ok {
@@ -248,6 +266,8 @@ func (r *Ring) Repin(ctx context.Context, device uuid.UUID) (RepinView, error) {
 		v.Reasons = []string{"The agent trusts no key this server can sign with, so it refuses every job and cannot be handed a new key by the server."}
 	case StateUnknown:
 		v.Reasons = []string{"The agent also trusts a key this server never held. It is moved with the next rotation, or now by hand."}
+	case StateCannotFollow:
+		v.Reasons = []string{"The agent's update failed, so it stays on the build it has, which cannot follow. Uninstall it and install it again with the install command."}
 	case StateNotReporting:
 		v.Reasons = []string{"The agent has not reported its keys: it is an older build, or it has not connected since the report was added."}
 	}

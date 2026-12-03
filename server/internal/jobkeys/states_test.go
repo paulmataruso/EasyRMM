@@ -53,6 +53,20 @@ func TestClassifyPlacesEveryDeviceInOneState(t *testing.T) {
 	}
 }
 
+func TestCannotFollowOnlyReplacesWhatAnUpdateWouldHaveMoved(t *testing.T) {
+	for s, want := range map[DeviceState]DeviceState{
+		StateOlder: StateCannotFollow, StateNotReporting: StateCannotFollow,
+		StateCurrent: StateCurrent, StateMoving: StateMoving, StateNeedsRepin: StateNeedsRepin, StateUnknown: StateUnknown,
+	} {
+		if got := cannotFollow(s, true); got != want {
+			t.Errorf("%s with a failed update: %s, want %s", s, got, want)
+		}
+		if got := cannotFollow(s, false); got != s {
+			t.Errorf("%s without one: %s", s, got)
+		}
+	}
+}
+
 func TestTargetIsTheNewestOnlyWhileRotating(t *testing.T) {
 	a, b := testKey(1, true), testKey(2, true)
 	if got := target([]Key{a, b}, a, true); got.Generation != 2 {

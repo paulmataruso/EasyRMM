@@ -22,6 +22,7 @@ const STATUS: JobKeyStatus = {
     { state: "needs_repin", devices: 1, offline: 0 },
     { state: "unknown", devices: 0, offline: 0 },
     { state: "not_reporting", devices: 4, offline: 4 },
+    { state: "cannot_follow", devices: 1, offline: 1 },
   ],
 };
 
@@ -43,6 +44,7 @@ describe("The devices' states on the job key page", () => {
     const states = await screen.findByRole("list", { name: "Devices by state" });
     expect(within(states).getByRole("button", { name: /Current\s*40\s*3 offline/ })).toBeInTheDocument();
     expect(within(states).getByRole("button", { name: /On an older key\s*5\s*5 offline/ })).toBeInTheDocument();
+    expect(within(states).getByRole("button", { name: /Cannot follow\s*1\s*1 offline/ })).toBeInTheDocument();
     await user.click(within(states).getByRole("button", { name: /Needs re-pinning/ }));
     const row = await screen.findByRole("link", { name: "FRONT-DESK" });
     expect(row).toHaveAttribute("href", "/devices/d9");

@@ -15,6 +15,7 @@ export const STATE_WORDS: Record<JobKeyDeviceState, { label: string; tone: Tone;
   needs_repin: { label: "Needs re-pinning", tone: "danger", text: "Trusts no key the server can sign with. Give it the key on the computer: open the device." },
   unknown: { label: "Trusts an unknown key", tone: "warn", text: "Also trusts a key this server never held." },
   not_reporting: { label: "Not reporting", tone: "neutral", text: "Has not reported its keys: an older build, or not connected since." },
+  cannot_follow: { label: "Cannot follow", tone: "danger", text: "Its agent update failed, so it stays on the build it has. Uninstall the agent and install it again." },
 };
 
 /** Settings > Job key > Devices: counts by state, and the devices of the state chosen. */

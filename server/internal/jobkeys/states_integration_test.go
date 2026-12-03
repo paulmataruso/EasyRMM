@@ -29,6 +29,9 @@ func TestDeviceStatesCountAndListByState(t *testing.T) {
 	f.device("silent")
 	unknown := f.device("unknown")
 	repin := f.device("repin")
+	stuck := f.device("stuck")
+	f.setReport(stuck, reported{Key: k1.Public, Generation: 1})
+	f.exec(`INSERT INTO agent_updates (device_id, target_sha256, state, error) VALUES ($1, repeat('a', 64), 'failed', 'x')`, stuck)
 	f.setReport(older, reported{Key: k1.Public, Generation: 1})
 	f.setReport(moving, reported{Key: k1.Public, Generation: 1}, reported{Key: k2.Public, Generation: 2})
 	f.setReport(unknown, reported{Key: k2.Public, Generation: 2}, reported{Key: stranger, Generation: 7})
@@ -39,7 +42,7 @@ func TestDeviceStatesCountAndListByState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[DeviceState]int{StateOlder: 1, StateMoving: 1, StateNotReporting: 1, StateUnknown: 1, StateNeedsRepin: 1, StateCurrent: 0}
+	want := map[DeviceState]int{StateOlder: 1, StateMoving: 1, StateNotReporting: 1, StateUnknown: 1, StateNeedsRepin: 1, StateCurrent: 0, StateCannotFollow: 1}
 	for s, n := range want {
 		if counts.Total[s] != n {
 			t.Errorf("%s: %d devices, want %d", s, counts.Total[s], n)
@@ -48,7 +51,7 @@ func TestDeviceStatesCountAndListByState(t *testing.T) {
 	if counts.Offline[StateMoving] != 0 || counts.Offline[StateOlder] != 1 {
 		t.Errorf("offline counts %+v", counts.Offline)
 	}
-	if len(rows) != 5 {
+	if len(rows) != 6 {
 		t.Fatalf("%d rows", len(rows))
 	}
 	// Offline first, the online one last.
@@ -59,7 +62,7 @@ func TestDeviceStatesCountAndListByState(t *testing.T) {
 	if err != nil || len(only) != 1 || only[0].ID != repin || only[0].Organization != "Acme" {
 		t.Errorf("filtered %+v, %v", only, err)
 	}
-	if _, page, _ := f.ring.DeviceStates(f.ctx, "", 2, 4); len(page) != 1 {
+	if _, page, _ := f.ring.DeviceStates(f.ctx, "", 2, 5); len(page) != 1 {
 		t.Errorf("a page past the end has %d rows", len(page))
 	}
 

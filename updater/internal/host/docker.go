@@ -182,6 +182,15 @@ func (d Docker) Up(ctx context.Context, dir string, timeout time.Duration, servi
 	return err
 }
 
+// Recreate recreates the services named from their current configuration and
+// .env, and waits until each runs, healthy where it has a health check, or
+// the timeout passes.
+func (d Docker) Recreate(ctx context.Context, dir string, timeout time.Duration, services ...string) error {
+	args := append([]string{"compose", "up", "--detach", "--force-recreate", "--no-deps", "--wait", "--wait-timeout", strconv.Itoa(int(timeout.Seconds()))}, services...)
+	_, err := d.R.Run(ctx, dir, nil, args...)
+	return err
+}
+
 // plan sorts the deployment's services, with its profiles: those that keep
 // running, and the one-shot services (restart: "no") that no service
 // depends on, such as authentik-setup. Compose's --wait fails when a

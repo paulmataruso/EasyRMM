@@ -6,6 +6,7 @@
 //	easyrmm-updater check               what the channel offers, verified, changing nothing
 //	easyrmm-updater upgrade [version]   to the version named, or the newest the channel offers
 //	easyrmm-updater rollback [--yes]    the last confirmed upgrade, within 24 hours
+//	easyrmm-updater requests            what the console asked for (run by easyrmm-updater-requests.path)
 //	easyrmm-updater version
 //
 // The hourly timer runs `upgrade --automatic`, which upgrades only when
@@ -43,6 +44,7 @@ const usage = `usage: easyrmm-updater [--config FILE] COMMAND
   check               what the channel offers, its newest version verified; changes nothing
   upgrade [VERSION]   upgrade to VERSION, or to the newest the channel offers
   rollback [--yes]    roll the last confirmed upgrade back (within 24 hours)
+  requests            carry out what the console asked for (replacing the patching engine's credentials)
   version             the updater's version
 
   upgrade and rollback take --deployment-repaired: after an attempt whose
@@ -139,7 +141,7 @@ func parseCommand(name string, args []string, stderr io.Writer) (*command, error
 	fs.SetOutput(stderr)
 	maxArgs := 0
 	switch name {
-	case "status", "check", "version":
+	case "status", "check", "version", "requests":
 	case "upgrade":
 		fs.BoolVar(&c.automatic, "automatic", false, "as the hourly timer: only when automatic upgrades are on, in their hours")
 		fs.BoolVar(&c.repaired, "deployment-repaired", false, repairedUsage)
@@ -178,6 +180,14 @@ func (c *command) run(ctx context.Context, u *host.Updater, e env, log *slog.Log
 		return status(ctx, u, e)
 	case "check":
 		return check(ctx, u, e)
+	case "requests":
+		ctx, stop := stopSignals(ctx, log)
+		defer stop()
+		if err := u.ProcessRequests(ctx); err != nil {
+			log.Error("requests", "error", err)
+			return 1
+		}
+		return 0
 	case "upgrade":
 		req := host.Request{Version: c.version, Automatic: c.automatic, By: by(), Repaired: c.repaired}
 		if c.automatic {
