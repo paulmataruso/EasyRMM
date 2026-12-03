@@ -8,6 +8,7 @@ import type { Device, Disk, DiskAlert, DiskHealth, DiskHealthDetail } from "../.
 import { Dialog } from "../../components/Dialog";
 import { Badge, Card, Dot, EmptyState, ErrorState, KeyValueList, Mono, Spinner, TableWrap } from "../../components/ui";
 import { formatDateTime, formatRelative, formatSize } from "../../lib/format";
+import { DiskSelfTest } from "./DiskSelfTest";
 import { AlertLink } from "../alerts/alertLink";
 import { ActiveCount, CHECK_NAMES, SeverityBadge } from "../alerts/alertText";
 import {
@@ -92,7 +93,7 @@ function FirmwareCell({ disk }: { disk?: Disk }) {
 }
 
 /** The Hardware tab's Disks card: the inventory's disks with their firmware and health; a disk opens its panel. */
-export function DisksCard({ device, disks }: { device: Pick<Device, "id" | "agent">; disks: Disk[] }) {
+export function DisksCard({ device, disks }: { device: Pick<Device, "id" | "agent" | "platform" | "organizationId" | "siteId">; disks: Disk[] }) {
   const health = useList<DiskHealth>(`/devices/${device.id}/disks`, undefined, { refetchInterval: 60_000 });
   const [open, setOpen] = useState<DiskRow | null>(null);
   const rows = diskRows(disks, health.items);
@@ -192,26 +193,27 @@ export function DisksCard({ device, disks }: { device: Pick<Device, "id" | "agen
           </p>
         )
       )}
-      <DiskPanel deviceId={device.id} row={open} onClose={() => setOpen(null)} />
+      <DiskPanel device={device} row={open} onClose={() => setOpen(null)} />
     </Card>
   );
 }
 
 /** A disk's panel: every fact with its state and reason, the ATA attributes, the last 30 days and its open alerts. */
-export function DiskPanel({ deviceId, row, onClose }: { deviceId: string; row: DiskRow | null; onClose: () => void }) {
+export function DiskPanel({ device, row, onClose }: { device: Pick<Device, "id" | "agent" | "platform" | "organizationId" | "siteId">; row: DiskRow | null; onClose: () => void }) {
+  const deviceId = device.id;
   const key = row?.health?.key ?? null;
   const detail = useApi<DiskHealthDetail>(key ? `/devices/${deviceId}/disks/${encodeURIComponent(key)}` : null, undefined, { refetchInterval: 60_000 });
   // The list's disk shows at once; the panel's own read adds its history and alerts, and is the newer once it arrives.
   const d: DiskHealth | undefined = key ? (detail.data ?? row?.health) : undefined;
   return (
     <Dialog open={d !== undefined} onClose={onClose} title={d?.name ?? ""} description={d?.model || undefined} size="lg">
-      {d && <DiskPanelBody deviceId={deviceId} disk={d} firmware={row?.inv} detail={detail} />}
+      {d && <DiskPanelBody device={device} disk={d} firmware={row?.inv} detail={detail} />}
     </Dialog>
   );
 }
 
-function DiskPanelBody({ deviceId, disk: d, firmware, detail }: {
-  deviceId: string;
+function DiskPanelBody({ device, disk: d, firmware, detail }: {
+  device: Pick<Device, "id" | "agent" | "platform" | "organizationId" | "siteId">;
   disk: DiskHealth;
   firmware?: Disk;
   detail: UseQueryResult<DiskHealthDetail>;
@@ -220,6 +222,7 @@ function DiskPanelBody({ deviceId, disk: d, firmware, detail }: {
   const historyId = useId();
   const alertsId = useId();
   const fw = firmwareText(firmware?.firmware);
+  const deviceId = device.id;
   return (
     <div className="flex flex-col gap-5">
       <DiskState disk={d} />
@@ -312,6 +315,8 @@ function DiskPanelBody({ deviceId, disk: d, firmware, detail }: {
           <Spinner />
         )}
       </section>
+
+      {!d.missingSince && <DiskSelfTest device={device} diskKey={d.key} diskName={d.name} />}
 
       {detail.data && detail.data.alerts !== null && (
         <section aria-labelledby={alertsId} className="flex flex-col gap-2">

@@ -140,6 +140,28 @@ accepted, and is carried to the agent once by the answer to the device's next
 heartbeat (within a minute or two). A disk that timed out in the last 24
 hours is still left alone until then.
 
+## Drive self-tests
+
+On a **Linux** computer, open a disk on the Hardware tab (select its row). A
+**Self-test** section offers **Short self-test**, **Extended self-test** and
+**Show self-test log**. The drive runs its own test in the background and
+stays usable: a short test takes about two minutes, an extended one can take
+hours and may slow the drive. The test needs `smartctl` (the smartmontools
+package) on the computer; EasyRMM never installs it, and where it is missing
+the run fails and says so. The tests also work for NVMe drives that `smartctl`
+can address.
+
+* **Who**: the permission `disk.selftest`, held by Site Administrators and up
+  at their sites (a self-test writes a command to the drive, so Technicians and
+  viewers do not have it).
+* **How**: a signed job, shown in the Jobs list under *Drive self-tests*. It
+  ends when the drive has accepted the command; choose **Show self-test log**
+  afterwards, and open the run's **Output** for the result. Each request is
+  recorded in the audit log as `device.disk_selftest` with the disk's name
+  and model, never its serial number.
+* **Never on its own**: a person asks each time; a test is never aborted, and
+  SMART is never switched on or off.
+
 ## What is not read yet
 
 * **Redfish over the network, vendors' tools** (Dell, HPE, Lenovo) and
@@ -151,10 +173,8 @@ hours is still left alone until then.
 * **Disks behind a hardware RAID controller**, through the controller's own
   tools: not read. `smartctl`, where installed, reads USB bridges and some
   adapters, not a RAID controller's volume.
-* **Drive self-tests** (SMART short and extended, NVMe device self-test,
-  `chkdsk /scan`, the Windows memory test): they write to the drive, so they
-  need a signed job, a permission of their own and a record, which are not
-  built yet.
+* **`chkdsk /scan`, the Windows memory test and self-tests on Windows
+  disks**: not built (see [Drive self-tests](#drive-self-tests)).
 * The *Device health* report columns with CSV: the history is there for them;
   they are not built yet.
 * Real hardware faults have been tested with fixtures only, and the IPMI

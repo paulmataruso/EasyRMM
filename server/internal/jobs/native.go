@@ -23,9 +23,12 @@ import (
 // KindLinuxFirewall is the kind of a Linux firewall job (ADR-0090).
 const KindLinuxFirewall = "linux_firewall"
 
+// KindDiskSelfTest is the kind of a drive self-test job (ADR-0065, slice 7).
+const KindDiskSelfTest = "disk_selftest"
+
 // NativeJob is what a native job does, on one device.
 type NativeJob struct {
-	// Kind is a native kind (KindLinuxFirewall).
+	// Kind is a native kind (KindLinuxFirewall, KindDiskSelfTest).
 	Kind string
 	// Name labels the job in lists.
 	Name string

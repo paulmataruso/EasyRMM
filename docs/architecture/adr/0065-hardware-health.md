@@ -2,7 +2,7 @@
 
 * Status: Accepted (2026-11-21, after an independent review); slice 1
   implemented in PR #86; slices 2 to 7 (history, degradation alerts and
-  the reading on opening the tab, without the self-tests) and slice 8 in part (software
+  the reading on opening the tab and Linux drive self-tests) and slice 8 in part (software
   RAID, power supplies, in-band IPMI, `smartctl`) implemented on
   `feat/hardware-health` (see the amendments of 2026-12-03), the rest not yet.
 * Amended 2026-12-03, decided in review while slices 5 to 8 were finished:
@@ -29,9 +29,27 @@
     `read_now_too_soon` otherwise, which the console ignores). It stores a
     request in `device_hardware_read_requests`; the next heartbeat answer
     carries `readHardware` once and the agent's hardware loop reads at once.
-    The earlier amendment's button and its `device.edit` gate are removed. Drive
-    self-tests are **not built**: they write to a drive, so they need a signed
-    job, a permission and a record that this slice did not add.
+    The earlier amendment's button and its `device.edit` gate are removed.
+  * **Drive self-tests (slice 7)**, amended 2026-12-03: SMART short and
+    extended self-tests and the drive's self-test log, on **Linux** disks, as
+    a signed job of the native kind `disk_selftest` (the Linux firewall's
+    mechanism, ADR-0090: `jobs.native` holds `{action, disk}`), from the disk's
+    panel: `POST /devices/{id}/disks/{key}/self-test` with `short`,
+    `extended` or `log` (202 with the job). A test writes a command to the
+    drive, so it has its own permission, `disk.selftest` (Site Administrator
+    and up, at their sites; not Technicians), asks first in the console, and is
+    recorded as `device.disk_selftest` (action, disk name, model; never a
+    serial). The script (`diskselftest/selftest.sh`) takes only the action and
+    the kernel's disk name (`sda`, `nvme0n1`; checked by the server and again by
+    the script), runs `smartctl -t short|long` or `-l selftest`, never aborts a
+    test or touches SMART's on/off switch, and ends once the drive has accepted
+    the command: the test runs in the drive, and the result is read from its log
+    by a second job (`log`). `smartctl` is not installed by EasyRMM; where it is
+    missing the run fails and says so. A person asks: nothing runs on its own.
+    **Not built**: the NVMe device self-test through `nvme-cli` (`smartctl -t`
+    drives NVMe too), `chkdsk /scan` and the Windows memory test (a volume and a
+    restart, not a disk), tests on Windows disks, a schedule for tests, and
+    reading the log into the Hardware tab's state.
   * **Power supplies and the management controller (slice 8)**: SMBIOS type
     39 (a supply's location, maker, model, rated watts in watts, status; the
     serial number is never read) on both systems; on Linux, the kernel's IPMI

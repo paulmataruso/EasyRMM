@@ -46,6 +46,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/defenderlog"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
+	"github.com/paulmataruso/easyrmm/server/internal/diskselftest"
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
@@ -68,6 +69,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/defenderapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/devicesapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/diskselftestapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/docsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/easypatchapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
@@ -195,6 +197,8 @@ type Deps struct {
 	Schedule *schedule.Service
 	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
 	LinuxFirewall *linuxfw.Service
+	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
+	DiskSelfTest *diskselftest.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
@@ -426,6 +430,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
+	d.DiskSelfTest = diskselftest.New(db, d.Jobs)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
 	d.Hardware = hardware.New(db, cfg.MetricsRetention, cfg.HardwareRetention, log)
 	d.Hardware.SetAudit(auditLog)
@@ -873,6 +878,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall).Register(mux)
+	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
 	tlstrustapi.New(d.TLSTrust).Register(mux)

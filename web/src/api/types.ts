@@ -55,6 +55,7 @@ export type Permission =
   | "log.view_sensitive"
   | "eventlog.manage"
   | "eventlog.clear_security"
+  | "disk.selftest"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"

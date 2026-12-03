@@ -194,6 +194,15 @@ func TestHardwareAPI(t *testing.T) {
 	viewer.expect(http.StatusOK, "GET", device+"/hardware-health/history?kind=battery&key=BAT0", nil, &trend)
 	// A viewer may ask too (the Hardware tab asks when it opens); the admin's request above holds the 5 minutes.
 	wantStatus(t, viewer.do("POST", device+"/hardware-health/read", nil), http.StatusTooManyRequests, "read_now_too_soon")
+	// Drive self-tests write to the drive: a viewer may not; a super administrator may, and gets the job.
+	selfTest := device + "/disks/" + disks.Items[0].Key + "/self-test"
+	wantStatus(t, viewer.do("POST", selfTest, map[string]string{"action": "short"}), http.StatusForbidden, "forbidden")
+	wantStatus(t, admin.do("POST", selfTest, map[string]string{"action": "abort"}), http.StatusUnprocessableEntity, "validation_failed")
+	var started struct{ Kind string }
+	admin.expect(http.StatusAccepted, "POST", selfTest, map[string]string{"action": "short"}, &started)
+	if started.Kind != "disk_selftest" {
+		t.Errorf("job %+v", started)
+	}
 	var other idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Other"}, &other)
 	invite(t, h, admin, "olga@other.example", []map[string]any{{"role": "org_admin", "organizationId": other.ID}})
@@ -202,6 +211,7 @@ func TestHardwareAPI(t *testing.T) {
 	wantStatus(t, stranger.do("GET", device+"/disks", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("GET", device+"/hardware-health/history?kind=battery&key=BAT0", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("POST", device+"/hardware-health/read", nil), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("POST", selfTest, map[string]string{"action": "short"}), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("GET", device+"/disks/"+disks.Items[0].Key, nil), http.StatusNotFound, "not_found")
 	if rows := listed(stranger, "failing"); len(rows) != 0 {
 		t.Errorf("another organization's failing devices %+v", rows)

@@ -15,7 +15,7 @@ const none = <span className="text-muted">Not reported</span>;
 const or = (v: string | number | null | undefined): ReactNode => (v === "" || v === 0 || v === null || v === undefined ? none : v);
 
 /** What the agent last reported about the machine: hardware, storage with each disk's health, filesystems and network. */
-export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name" | "organizationId" | "siteId"> }) {
+export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name" | "platform" | "organizationId" | "siteId"> }) {
   const inv = data.inventory;
   if (!inv) {
     return (
