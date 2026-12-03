@@ -52,7 +52,7 @@ function RecordRestore({ open, onClose }: { open: boolean; onClose: () => void }
         stopForwarding,
       }),
     {
-      invalidate: ["/audit", "/settings/audit-forwarding"],
+      invalidate: ["/audit", "/syslog-destinations"],
       onSuccess: (r) => {
         toast.success(r.forwardingStopped ? "Recorded. Audit forwarding is off; turn it on again in Settings, Audit forwarding." : "Recorded. The audit log takes records again.");
         onClose();

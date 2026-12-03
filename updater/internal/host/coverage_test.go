@@ -60,6 +60,7 @@ func composeVolumes(t *testing.T, path string) []string {
 // else would be state the updater neither backs up nor restores.
 func TestBackupCoversEveryVolume(t *testing.T) {
 	const dataRootVar = "${EASYRMM_DATA_ROOT:-/srv/easyrmm}/"
+	const logsRootVar = "${EASYRMM_LOGS_ROOT:-${EASYRMM_DATA_ROOT:-/srv/easyrmm}-logs}"
 	const keystoreDirVar = "${EASYRMM_KEYSTORE_DIR:-/var/lib/easyrmm-keystore}"
 	var dataRoot []string
 	for _, src := range composeVolumes(t, composeFile) {
@@ -82,7 +83,7 @@ func TestBackupCoversEveryVolume(t *testing.T) {
 		// defaults to ${EASYRMM_DATA_ROOT}-logs. It is a separate
 		// database whose data can be re-collected; the updater's backup
 		// covers only the main data root.
-		case strings.HasPrefix(src, "${EASYRMM_LOGS_ROOT:-${EASYRMM_DATA_ROOT:-/srv/easyrmm}-logs}/"):
+		case src == logsRootVar, strings.HasPrefix(src, logsRootVar+"/"):
 		default:
 			t.Errorf("%s mounts %s, which a backup does not hold", composeFile, src)
 		}

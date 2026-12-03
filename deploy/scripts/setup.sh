@@ -706,7 +706,7 @@ logs_root_prepare() {
     echo "warning: the free space of ${root} could not be read; no ballast file was written there." >&2
     return 0
   fi
-  floor=$((total / 100 * 5))
+  floor=$((total * 5 / 100))
   (( floor >= 10 * 1024 * 1024 * 1024 )) || floor=$((10 * 1024 * 1024 * 1024))
   if (( avail < need + floor )); then
     echo "warning: ${root} has too little room for its 2 GiB ballast file above the free-space floor; none was written. The next run of setup.sh tries again." >&2

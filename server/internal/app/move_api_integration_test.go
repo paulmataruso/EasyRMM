@@ -399,6 +399,11 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": owned, "doc_attachment_chunks": owned,
 		"doc_storage_usage": owned, "doc_quota_notices": owned, "network_vlans": owned, "network_subnets": owned, "ip_assignments": owned, "asset_internet_connections": owned,
 		"custom_field_definitions": owned, "custom_field_values": owned, "credentials": owned, "credential_secrets": owned, "credential_links": owned, "credential_reads": owned,
+		// ADR-0060, ADR-0065, ADR-0066, ADR-0083, ADR-0096 (rc.14): exported event log files, a domain controller's template manifest, fetches,
+		// syncs and edit plans, and registry changes are records of what an organization's people did, so they stay; the log settings, the
+		// ADMX files and the syslog destinations belong to an organization; a computer's missing-agent record is its own fact
+		"eventlog_files": stays, "gpo_admx_manifest": stays, "gpo_admx_partial": follows, "gpo_admx_syncs": stays, "gpo_edit_plans": stays, "registry_changes": stays,
+		"gpo_admx_files": owned, "log_settings": owned, "syslog_destinations": owned, "patching_agent_gaps": follows, "quick_assist_orgs": owned,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

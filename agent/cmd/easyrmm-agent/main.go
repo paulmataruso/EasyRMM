@@ -42,6 +42,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/host"
 	"github.com/paulmataruso/easyrmm/agent/inventory"
 	"github.com/paulmataruso/easyrmm/agent/jobs"
+	"github.com/paulmataruso/easyrmm/agent/logcollect"
 	"github.com/paulmataruso/easyrmm/agent/logship"
 	"github.com/paulmataruso/easyrmm/agent/meshagent"
 	"github.com/paulmataruso/easyrmm/agent/metrics"
@@ -1042,6 +1043,13 @@ func (e *env) removeFiles() (later bool, err error) {
 	// record for a new install (ADR-0070).
 	left := e.defenderRemove()
 	defer e.defenderKeep(left)
+	// The log collector's unit goes with the agent (ADR-0060): it runs the
+	// agent's own program.
+	if runtime.GOOS == "linux" {
+		if err := logcollect.RemoveUnit(filepath.Join(e.paths.Units(), logcollect.UnitName)); err != nil {
+			e.log.Warn("the log collector's unit could not be removed", "error", err)
+		}
+	}
 	// What Configure logging changed goes back while its record is still here
 	// (ADR-0060).
 	e.loggingUndo()

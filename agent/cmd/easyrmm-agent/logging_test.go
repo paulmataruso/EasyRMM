@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -70,8 +71,17 @@ func TestReportLoggingAndUndoOnUninstall(t *testing.T) {
 	if _, ok := jobsUID(); ok {
 		t.Log("this computer has an easyrmm-jobs user")
 	}
-	if _, ok := h.e.newLogConfigurer(logconfig.Settings{}).(*logconfig.Linux); !ok {
-		t.Error("not the Linux configurer on Linux")
+	switch c := h.e.newLogConfigurer(logconfig.Settings{}).(type) {
+	case *logconfig.Linux:
+		if runtime.GOOS == "windows" {
+			t.Error("the Linux configurer on Windows")
+		}
+	case *logconfig.Windows:
+		if runtime.GOOS != "windows" {
+			t.Error("the Windows configurer on", runtime.GOOS)
+		}
+	default:
+		t.Errorf("unknown configurer %T", c)
 	}
 }
 

@@ -165,7 +165,22 @@ test("the device page lists each volume's escrow record and its protectors", asy
   };
   await page.route(`**/api/v1/devices/${id}`, (route) => json(route, device));
   await page.route(`**/api/v1/devices/${id}/inventory`, (route) =>
-    json(route, { inventory: null, metrics: null }),
+    json(route, {
+      inventory: {
+        system: { manufacturer: "Dell Inc.", model: "Latitude", serial: "X1", biosVendor: "Dell Inc.", biosVersion: "1", biosDate: "2024-01-01", virtualization: "" },
+        cpu: { model: "Intel(R) Core(TM)", sockets: 1, cores: 4, threads: 8 },
+        memoryBytes: 16 * 1024 ** 3,
+        os: { name: "Windows 11 Pro", id: "windows", version: "23H2", kernel: "10.0.22631", timezone: "UTC" },
+        disks: [],
+        interfaces: [],
+        gateways: [],
+        dnsServers: [],
+        packageManager: "windows",
+        packageCount: 1,
+        receivedAt: now,
+      },
+      metrics: null,
+    }),
   );
   await page.route(`**/api/v1/devices/${id}/disks`, (route) =>
     json(route, { items: [] }),

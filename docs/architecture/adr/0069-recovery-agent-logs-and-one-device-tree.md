@@ -807,6 +807,19 @@ ADR-0080's tables (migrations `00063` to `00065`): `quick_assist_links` and
 organization and stays with it when the device later moves (installed
 permanently, then placed elsewhere); Quick Assist ends the session itself.
 
+### Amended 2026-12-03 (decided in review), tables of rc.14
+
+Exported event log files (`eventlog_files`), a domain controller's ADMX
+manifest, syncs and Group Policy edit plans (`gpo_admx_manifest`,
+`gpo_admx_syncs`, `gpo_edit_plans`) and registry changes
+(`registry_changes`) are records of what an organization's people did, like
+`job_runs`: they stay with that organization after a move. The log settings
+(`log_settings`), the ADMX files (`gpo_admx_files`) and the syslog destinations
+(`syslog_destinations`) belong to their organization (owned). A computer's
+record of a missing EasyPatch agent (`patching_agent_gaps`) and a partial ADMX
+fetch (`gpo_admx_partial`, a scratch table with no organization) are its own
+facts and follow it.
+
 ### Amended 2026-11-26 (decided in review), keystore tables
 
 ADR-0081's tables: `keystore_org_keys` belongs to its organization (owned).

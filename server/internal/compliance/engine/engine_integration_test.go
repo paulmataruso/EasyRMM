@@ -198,7 +198,7 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 	for q, want := range map[string]int{
 		`SELECT count(*) FROM compliance_controls`:                                                            289,
 		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                                      -1,
-		`SELECT count(*) FROM compliance_frameworks`:                                                          13,
+		`SELECT count(*) FROM compliance_frameworks`:                                                          17,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`:                 110,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'cmmc-l1'`:                        17,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-53r5'`:                  177,
@@ -208,7 +208,7 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 		`SELECT count(*) FROM compliance_objectives WHERE framework_key = 'cmmc-l2'`:                          297,
 		`SELECT count(*) FROM compliance_packs WHERE key = 'soc2-tsc-indicative' AND review_state = 'needed'`: 1,
 		`SELECT count(*) FROM compliance_profiles`:                                                            6,
-		`SELECT count(*) FROM compliance_sources`:                                                             12,
+		`SELECT count(*) FROM compliance_sources`:                                                             16,
 	} {
 		if got := f.n(q); want >= 0 && got != want {
 			t.Errorf("%s: %d, want %d", q, got, want)
@@ -288,11 +288,17 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 			refused[s.Key] = s.Reason
 		}
 	}
-	if len(refused) != 4 || !strings.Contains(refused["fixture-restricted"], "RESTRICTED is not allowed in a commercial build") ||
+	if len(refused) != 8 || !strings.Contains(refused["fixture-restricted"], "RESTRICTED is not allowed in a commercial build") ||
 		!strings.Contains(refused["cis-xref"], "review is still needed") || !strings.Contains(refused["gdpr-indicative"], "review is still needed") || !strings.Contains(refused["soc2-tsc-indicative"], "review is still needed") {
 		t.Errorf("refused: %v", refused)
 	}
-	for _, key := range []string{"fixture-restricted", "cis-xref", "gdpr-indicative", "soc2-tsc-indicative"} {
+	// The four packs of the later frameworks are held for review like the others.
+	for _, key := range []string{"pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative"} {
+		if !strings.Contains(refused[key], "review is still needed") {
+			t.Errorf("%s: %q", key, refused[key])
+		}
+	}
+	for _, key := range []string{"fixture-restricted", "cis-xref", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative"} {
 		if g.n(`SELECT count(*) FROM compliance_packs WHERE key = $1`, key) != 0 || g.n(`SELECT count(*) FROM compliance_frameworks WHERE key = $1`, key) != 0 {
 			t.Errorf("%s reached the database of a commercial build", key)
 		}
@@ -625,7 +631,7 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 	}
 	// The pack list shows coverage and the licence state.
 	ps, err := f.svc.Packs(f.ctx, admin, f.acme)
-	if err != nil || len(ps) != 16 {
+	if err != nil || len(ps) != 20 {
 		t.Fatalf("%d packs, %v", len(ps), err)
 	}
 	for _, p := range ps {

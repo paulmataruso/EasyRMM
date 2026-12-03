@@ -41,8 +41,8 @@ func TestHTTPAuditRestrictedState(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	admin.expect(http.StatusOK, "PUT", "/api/v1/settings/audit-forwarding",
-		map[string]any{"enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": ln.Addr().(*net.TCPAddr).Port, "facility": 13, "startFrom": "now"}, nil)
+	admin.expect(http.StatusCreated, "POST", "/api/v1/syslog-destinations",
+		map[string]any{"name": "Audit log", "carriesAudit": true, "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": ln.Addr().(*net.TCPAddr).Port, "facility": 13, "startFrom": "now"}, nil)
 	invite(t, h, admin, "olive@acme.example", []map[string]any{{"role": "org_admin", "organizationId": acme}})
 	org := h.client()
 	oliveSecret := org.signIn("olive@acme.example", "a long and unusual passphrase", "")
@@ -142,11 +142,15 @@ func TestHTTPAuditRestrictedState(t *testing.T) {
 		t.Fatalf("restore record: %+v", restored)
 	}
 	var fwd struct {
-		Enabled bool `json:"enabled"`
+		Items []struct {
+			Enabled bool `json:"enabled"`
+		} `json:"items"`
 	}
-	admin.expect(http.StatusOK, "GET", "/api/v1/settings/audit-forwarding", nil, &fwd)
-	if fwd.Enabled {
-		t.Fatal("forwarding is still on")
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations", nil, &fwd)
+	for _, d := range fwd.Items {
+		if d.Enabled {
+			t.Fatal("forwarding is still on")
+		}
 	}
 	var v struct {
 		FirstBadID *int64 `json:"firstBadId"`

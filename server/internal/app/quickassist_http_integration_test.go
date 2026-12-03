@@ -289,7 +289,7 @@ func TestHTTPQuickAssistEngines(t *testing.T) {
 	}
 	// Without the subprotocol the connection is cut at once.
 	bare, bareResp, err := dial(admin, publicOrigin)
-	if bareResp != nil {
+	if bareResp != nil && bareResp.Body != nil {
 		_ = bareResp.Body.Close()
 	}
 	if err != nil {
@@ -299,7 +299,7 @@ func TestHTTPQuickAssistEngines(t *testing.T) {
 		t.Fatalf("an end without the subprotocol was served: %v", err)
 	}
 	ws, wsResp, err := dial(admin, publicOrigin, "easyrmm-qa-direct.v1")
-	if wsResp != nil {
+	if wsResp != nil && wsResp.Body != nil {
 		_ = wsResp.Body.Close()
 	}
 	if err != nil {

@@ -233,6 +233,11 @@ const (
 	// own mounts, and the server's read-only mount of the socket folder.
 	keystoreStateMount = "/var/lib/easyrmm-keystore"
 	keystoreRunMount   = "/run/easyrmm-keystore"
+	// The log store (ADR-0060): its database folder and the server's read-only
+	// view of the logs root, for the space it measures. Collected logs can be
+	// collected again, so a backup does not hold them.
+	logsDBMount   = "/var/lib/postgresql"
+	logsRootMount = "/var/lib/easyrmm-logs-root"
 )
 
 // composeMount is one of a service's volumes, as docker compose config
@@ -332,6 +337,8 @@ func checkMounts(mounts []composeMount, dataRoot, deployDir string) error {
 			return fmt.Errorf("the service %s mounts a %s volume at %s: a backup holds the data root and the deployment's directory only, and a rollback would not restore it", m.Service, m.Type, m.Target)
 		case m.Service == "server" && m.Target == tlsMount && m.ReadOnly, slices.Contains(systemPaths, src):
 			continue
+		case isLogStoreMount(m):
+			continue
 		case isKeystoreMount(m):
 			// Kept out of backups on purpose (ADR-0081): the sealed key must
 			// not travel with the database it protects. So the opposite of
@@ -359,6 +366,19 @@ func checkMounts(mounts []composeMount, dataRoot, deployDir string) error {
 		}
 	}
 	return nil
+}
+
+// isLogStoreMount says whether m belongs to the log store, which a backup
+// does not hold (ADR-0060): its database folder, and the server's read-only
+// view of the logs root.
+func isLogStoreMount(m composeMount) bool {
+	switch m.Service {
+	case "logs-postgres":
+		return m.Type == "bind" && m.Target == logsDBMount
+	case "server":
+		return m.Type == "bind" && m.Target == logsRootMount && m.ReadOnly
+	}
+	return false
 }
 
 // isKeystoreMount says whether m is one of the mounts the keystore's state

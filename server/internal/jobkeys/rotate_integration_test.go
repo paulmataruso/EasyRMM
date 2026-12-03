@@ -253,8 +253,16 @@ func TestChangesAreRefusedWhileHeldUpgradingOrAnOlderServerIsSeen(t *testing.T) 
 		t.Fatalf("finish beside an old build: %v", err)
 	}
 	conn.Close(f.ctx)
-	if _, err := f.ring.Start(f.ctx, ReasonPlanned, HostBy()); err != nil {
-		t.Fatalf("after the old build is gone: %v", err)
+	// The server side of a closed connection ends a moment later.
+	var err2 error
+	for range 50 {
+		if _, err2 = f.ring.Start(f.ctx, ReasonPlanned, HostBy()); !errors.Is(err2, ErrOlderSrv) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err2 != nil {
+		t.Fatalf("after the old build is gone: %v", err2)
 	}
 }
 
