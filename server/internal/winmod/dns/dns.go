@@ -12,6 +12,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/rolekit"
 )
 
 //go:embed scripts/*.ps1
@@ -212,5 +213,18 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "servers", Type: winmod.Text, Max: 300})
 	transfer.Check = guardTransfer
 
-	return []winmod.Action{status, zoneList, zoneGet, recordList, add, set, remove, removeAll, create, removeZone, setUpdate, nonsecure, forwarders, scavenging, transfer}
+	scope := destructive(write("zone_set_scope", "Change a zone's replication scope", 60, zoneParam(),
+		winmod.Param{Name: "scope", Type: winmod.Enum, Required: true, Values: []string{"domain", "forest", "legacy"}}), "zone")
+	scope.Check = guardZoneScope
+	cacheClear := write("cache_clear", "Clear the DNS server's cache", 30)
+	reload := write("zone_reload", "Reload a zone from its store", 60, zoneParam())
+	reload.Check = guardZoneOnly
+	restart := write("service_restart", "Restart the DNS Server service", 90, winmod.Param{Name: "device", Type: winmod.Name, Required: true, Max: 64})
+	restart.Destructive, restart.Subject, restart.SubjectIsDeviceName = true, "device", true
+	events := read[rolekit.EventWindow]("audit_events", "Count the DNS audit events of the last two hours", 60)
+	// The zone-deleted and forwarders-changed alerts read this snapshot hourly.
+	events.Freshness, events.Schedule = 5*time.Minute, time.Hour
+
+	return []winmod.Action{status, zoneList, zoneGet, recordList, add, set, remove, removeAll, create, removeZone, setUpdate, nonsecure,
+		forwarders, scavenging, transfer, scope, cacheClear, reload, restart, events}
 }

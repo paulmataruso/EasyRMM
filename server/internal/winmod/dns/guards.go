@@ -290,3 +290,15 @@ func guardTransfer(p map[string]any) error {
 	listed := rolekit.Str(p, "transfer") == "listed" || rolekit.Str(p, "notify") == "listed"
 	return ipList("servers", rolekit.Str(p, "servers"), 10, !listed)
 }
+
+// guardZoneScope refuses the zones Active Directory needs; the script also
+// refuses a zone that is not stored in Active Directory.
+func guardZoneScope(p map[string]any) error {
+	if err := checkZone(p); err != nil {
+		return err
+	}
+	if ProtectedZone(rolekit.Str(p, "zone")) {
+		return rolekit.Refuse("protected_zone", msgZone)
+	}
+	return nil
+}
