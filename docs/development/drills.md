@@ -94,6 +94,33 @@ drill checks MeshCentral's identity in every case.
 | 2026-11-21 | `--authentik --in-place` | Passed in 14 minutes. As `--in-place`, with 4,004 entries set aside and unchanged, and with Authentik's checks after the restore and again after the way back: the same user, subject, authenticator app and signing key both times, and the Authentik user made after the backup gone after the restore and back after the way back |
 | 2026-11-21 | Plain and `--authentik`, after the restore steps and checks became shared with `--in-place` | Both passed, in 2 and 9 minutes, with every check as before |
 
+## Job key incident
+
+```bash
+sudo scripts/drill/job-key.sh /tmp/easyrmm-drill-job-key
+```
+
+It follows [When the job key may have leaked](../operations/job-key-incident.md)
+on a disposable deployment, through the console's API as the console uses
+it, with a real agent in a Debian container that enrolls and runs a job.
+It checks that:
+* a change to the key without a step-up is refused;
+* a planned rotation shows on the page, the agent reports the new key, and
+  finishing is refused without the backup's confirmation and before 24
+  hours;
+* a rotation for a leak marks every older key compromised, ends the planned
+  rotation and puts the new key in use; the same agent, never enrolled
+  again, runs a job signed with it;
+* the newest key cannot be forgotten, the older keys can, and the agent
+  still runs a job;
+* the audit chain verifies and holds a record of each change.
+
+### Runs
+
+| Date | Outcome |
+|---|---|
+| 2026-12-03 | Passed at the first run. The agent reported the new key within a heartbeat or two, ran a job signed with the key made for a leak without being enrolled again, and kept running jobs after two compromised keys were forgotten. The audit chain held 30 records, among them each rotation and each forgotten key |
+
 ## Load and soak
 
 ```bash

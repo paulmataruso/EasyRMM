@@ -7,7 +7,10 @@
   host command of slice 4. Slice 3's console page, Settings > Job key (the
   ring, and starting, finishing and forgetting a rotation, replacing a lost
   key and recovering one), is implemented (2026-12-03). Not built: the
-  devices' states, and the rest of slice 4 (the drill, the guide).
+  devices' states, and the host commands of slice 4 other than `incident
+  restored`. Slice 4's drill (`scripts/drill/job-key.sh`) and its guide
+  ([job-key-incident.md](../../operations/job-key-incident.md)), for the job
+  key alone and done in the console, are implemented (2026-12-03).
 * Revised (2026-11-21) after an independent review: what a leaked backup
   set gives besides the job key, the key the server signs with, the order
   in which devices are moved, generations, older servers on a migrated
