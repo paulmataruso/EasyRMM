@@ -13,7 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/agent/state"
+	"github.com/paulmataruso/easyrmm/agent/trust"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
@@ -201,7 +204,7 @@ func TestChangesAreRefusedWhileHeldUpgradingOrAnOlderServerIsSeen(t *testing.T) 
 	if _, err := f.ring.Start(f.ctx, ReasonPlanned, HostBy()); !errors.Is(err, ErrUpgrading) {
 		t.Fatalf("upgrading: %v", err)
 	}
-	if _, err := f.ring.Forget(f.ctx, 1, HostBy()); !errors.Is(err, ErrUpgrading) {
+	if _, err := f.ring.Forget(f.ctx, 1, HostBy(), false); !errors.Is(err, ErrUpgrading) {
 		t.Fatalf("forget while upgrading: %v", err)
 	}
 	if _, err := f.ring.Recover(f.ctx, 1, HostBy()); !errors.Is(err, ErrUpgrading) {
@@ -289,23 +292,33 @@ func TestForgetNeverTheNewestAndCountsWhatItLeavesNeedingRepinning(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ring.Forget(f.ctx, s.Key.Generation, HostBy()); !errors.Is(err, ErrNewestKey) {
+	if _, err := f.ring.Forget(f.ctx, s.Key.Generation, HostBy(), false); !errors.Is(err, ErrNewestKey) {
 		t.Fatalf("the newest: %v", err)
 	}
-	if _, err := f.ring.Forget(f.ctx, 999, HostBy()); !errors.Is(err, ErrNoSuchKey) {
+	if _, err := f.ring.Forget(f.ctx, 999, HostBy(), false); !errors.Is(err, ErrNoSuchKey) {
 		t.Fatalf("no such key: %v", err)
 	}
 	stuck, fine := f.device("stuck"), f.device("fine")
 	f.report(stuck, k1)
 	f.report(fine, k1, s.Key)
-	n, err := f.ring.Forget(f.ctx, k1.Generation, HostBy())
+	// The device that trusts only this key would be stranded: refused, with the
+	// count, and nothing changes.
+	_, err = f.ring.Forget(f.ctx, k1.Generation, HostBy(), false)
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Code != "job_key_strands_devices" || ae.Counts["devices"] != 1 {
+		t.Fatalf("a forget that strands a device: %v", err)
+	}
+	if k, _ := f.ring.ByGeneration(k1.Generation); !k.Held() {
+		t.Fatal("a refused forget deleted the seed")
+	}
+	n, err := f.ring.Forget(f.ctx, k1.Generation, HostBy(), true)
 	if err != nil || n != 1 {
 		t.Fatalf("forget: %d, %v", n, err)
 	}
 	if k, _ := f.ring.ByGeneration(k1.Generation); k.Held() || k.SeedDeletedAt == nil {
 		t.Fatalf("the seed is still held: %+v", k)
 	}
-	if _, err := f.ring.Forget(f.ctx, k1.Generation, HostBy()); !errors.Is(err, ErrNoSeed) {
+	if _, err := f.ring.Forget(f.ctx, k1.Generation, HostBy(), true); !errors.Is(err, ErrNoSeed) {
 		t.Fatalf("forgotten twice: %v", err)
 	}
 	// The device that trusts only it is now one that needs re-pinning.
@@ -548,5 +561,119 @@ func TestOfferFollowsADeviceThatTrustsAKeyTheServerNeverHeld(t *testing.T) {
 	}
 	if st, err := agentproto.VerifyHandover(k1.Public, *s.Handover, dev.String(), install, f.now()); err != nil || st.Generation != k2.Generation {
 		t.Fatalf("verify: %+v %v", st, err)
+	}
+}
+
+// agentStore keeps an agent's configuration in memory.
+type agentStore struct {
+	cfg *state.Config
+	log state.KeyLog
+}
+
+func (s *agentStore) SaveConfig(c *state.Config) error { s.cfg = c; return nil }
+func (s *agentStore) LoadKeyLog() state.KeyLog         { return s.log }
+func (s *agentStore) SaveKeyLog(l state.KeyLog) error  { s.log = l; return nil }
+
+// heartbeat plays one heartbeat of a real agent key store against the ring:
+// the agent reports what it trusts, the server offers a statement, the agent
+// handles it.
+func (f *fixture) heartbeat(dev uuid.UUID, ks *trust.KeyStore) {
+	f.t.Helper()
+	f.advance(time.Minute)
+	var rep []agentproto.TrustedKey
+	for _, k := range ks.Report() {
+		rep = append(rep, k)
+	}
+	f.observe(dev, f.now(), sha("a"), rep)
+	s := f.offer(dev)
+	ks.Answered(2, s.Handover, s.Cutover)
+}
+
+// trusted is the generations an agent trusts.
+func trusted(ks *trust.KeyStore) []int64 {
+	var out []int64
+	for _, k := range ks.Report() {
+		out = append(out, k.Generation)
+	}
+	return out
+}
+
+// An incident rotation after a planned one: the agent follows the new key by
+// itself and the server signs with it once the agent trusts it (ADR-0057).
+// Forgetting the compromised keys is refused while the agent has not moved to
+// the new key (it would strand the agent: the hand-over to the new key is
+// signed with a key the agent still trusts), and goes through after.
+func TestAnAgentFollowsAnIncidentRotationAndForgetWaitsForIt(t *testing.T) {
+	f := newFixture(t)
+	k1 := f.ring.Newest()
+	dev := f.device("pc")
+	_, install := f.install(dev)
+	store := &agentStore{cfg: &state.Config{JobKeys: []state.JobKey{{Key: k1.Encoded(), Generation: k1.Generation}}, JobKey: k1.Encoded()}}
+	ks := &trust.KeyStore{DeviceID: dev.String(), Install: install, Config: store.cfg, Store: store, Now: f.now}
+	f.heartbeat(dev, ks)
+
+	planned, err := f.ring.Start(f.ctx, ReasonPlanned, HostBy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		f.heartbeat(dev, ks)
+	}
+	if got := trusted(ks); len(got) != 2 {
+		t.Fatalf("after the planned rotation the agent trusts %v", got)
+	}
+	inc, err := f.ring.Start(f.ctx, ReasonCompromised, HostBy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k3 := inc.Key.Generation
+	strands := func(g int64) {
+		t.Helper()
+		_, err := f.ring.Forget(f.ctx, g, HostBy(), false)
+		var ae *apperr.Error
+		if !errors.As(err, &ae) || ae.Code != "job_key_strands_devices" {
+			t.Fatalf("forgetting %d: %v", g, err)
+		}
+	}
+	// One heartbeat: the agent moved to the planned key alone. The server
+	// signs with that key for now, so a job runs, yet the new key is not
+	// trusted: forgetting the key it trusts would strand it.
+	f.heartbeat(dev, ks)
+	if got := trusted(ks); len(got) != 1 || got[0] == k3 {
+		t.Fatalf("after one heartbeat the agent trusts %v", got)
+	}
+	strands(planned.Key.Generation)
+	for range 8 {
+		f.heartbeat(dev, ks)
+	}
+	if got := trusted(ks); len(got) != 1 || got[0] != k3 {
+		t.Fatalf("the agent trusts %v, not only the incident key %d", got, k3)
+	}
+	if c := f.choice(dev); c.Key.Generation != k3 {
+		t.Fatalf("the server signs with %d, not %d", c.Key.Generation, k3)
+	}
+	for _, g := range []int64{k1.Generation, planned.Key.Generation} {
+		if _, err := f.ring.Forget(f.ctx, g, HostBy(), false); err != nil {
+			t.Fatalf("forgetting %d after the agent moved: %v", g, err)
+		}
+	}
+	if c := f.choice(dev); !c.Key.Held() || c.Key.Generation != k3 || c.NeedsRepinning {
+		t.Fatalf("after the forget: %+v", c)
+	}
+}
+
+// A device that never reported holds the key it was given at enrollment:
+// forgetting that key is refused too.
+func TestForgetCountsADeviceThatNeverReported(t *testing.T) {
+	f := newFixture(t)
+	k1 := f.ring.Newest()
+	f.device("silent")
+	if _, err := f.ring.Start(f.ctx, ReasonCompromised, HostBy()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.ring.Forget(f.ctx, k1.Generation, HostBy(), false)
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Counts["devices"] != 1 {
+		t.Fatalf("a device that never reported: %v", err)
 	}
 }

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { KeyRound, RotateCw } from "lucide-react";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { JobKey, JobKeyStatus } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
@@ -62,16 +62,20 @@ export function JobKeyTab() {
   const [starting, setStarting] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [forgetting, setForgetting] = useState<JobKey | null>(null);
+  const [strand, setStrand] = useState(false);
   const [recovering, setRecovering] = useState<JobKey | null>(null);
   const [replacing, setReplacing] = useState(false);
 
-  const forget = useApiMutation((generation: number) => api.post<{ devicesNeedingRepinning: number }>(`${PATH}/forget`, { generation }), {
+  const forget = useApiMutation((generation: number) => api.post<{ devicesNeedingRepinning: number }>(`${PATH}/forget`, { generation, strandDevices: strand }), {
     invalidate: [PATH],
     onSuccess: (r) => {
       toast.success(r.devicesNeedingRepinning > 0 ? `Forgotten. ${r.devicesNeedingRepinning} device${r.devicesNeedingRepinning === 1 ? "" : "s"} must be enrolled again.` : "Forgotten.");
       setForgetting(null);
+      setStrand(false);
     },
   });
+  // The server refuses while devices trust only this key or have not moved to a newer one yet.
+  const strands = forget.error instanceof ApiError && forget.error.code === "job_key_strands_devices" ? (forget.error.counts?.devices ?? 0) : 0;
   const recover = useApiMutation((generation: number) => api.post<{ devicesNoLongerNeedingRepinning: number }>(`${PATH}/recover`, { generation }), {
     invalidate: [PATH],
     onSuccess: () => {
@@ -262,7 +266,10 @@ export function JobKeyTab() {
       {rotation && <FinishDialog open={finishing} onClose={() => setFinishing(false)} generation={rotation.generation} />}
       <ConfirmDialog
         open={forgetting !== null}
-        onClose={() => setForgetting(null)}
+        onClose={() => {
+          setForgetting(null);
+          setStrand(false);
+        }}
         onConfirm={() => forgetting && forget.mutate(forgetting.generation)}
         title={`Forget key ${forgetting?.generation ?? ""}?`}
         confirmLabel="Forget the key"
@@ -270,7 +277,16 @@ export function JobKeyTab() {
         loading={forget.isPending}
         error={forget.error}
       >
-        The server deletes this key's seed and can no longer sign with it. Any device that trusts nothing newer has to be enrolled again. This cannot be undone.
+        The server deletes this key's seed and can no longer sign with it. Any device that trusts nothing newer has to be given the key by hand. This cannot be undone. Wait until the Devices card shows
+        every online device as Current first.
+        {strands > 0 && (
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={strand} onChange={(e) => setStrand(e.target.checked)} />
+            <span>
+              Forget it anyway. I will give the key to {strands} device{strands === 1 ? "" : "s"} by hand.
+            </span>
+          </label>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         open={recovering !== null}

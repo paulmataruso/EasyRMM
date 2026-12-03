@@ -49,12 +49,20 @@ is done in the console, in **Settings > Job key**, as a super administrator.
    agent the current key. It is the one step that has to run on the computer
    itself, because an agent that trusts no key the server can sign with
    refuses everything the server sends.
-6. **Forget the compromised keys.** In **Keys**, choose **Forget** on each
-   older key and confirm. The server deletes its secret part. The newest key
-   cannot be forgotten. If the page names devices that then need re-pinning,
-   they trusted only that key: give them the key from their page (step 5), or
-   enroll them again (uninstall the agent, then install it with the install
-   command).
+6. **Forget the compromised keys, once the devices are on the new one.** Wait
+   until the **Devices** card shows every online device as *Current*. A device
+   moves to the new key with a statement signed by a key it already trusts, so
+   a key forgotten before then can leave it with no way to reach the new key.
+   The server refuses to forget a key while any device trusts it and has not
+   reported the new key yet, and says how many; **Forget it anyway** is for a
+   device you will give the key to by hand. Then, in **Keys**, choose
+   **Forget** on each older key and confirm. The server deletes its secret
+   part. The newest key cannot be forgotten. If the page names devices that
+   then need re-pinning, they trusted only that key: give them the key from
+   their page (step 5), or enroll them again (uninstall the agent, then
+   install it with the install command). On the host,
+   `easyrmm-server job-key forget [--strand-devices] <generation>` does the
+   same.
 7. **Look at the audit log** (**Audit**, action `job_key`). Each rotation and
    each forgotten key is one record, with who did it.
 

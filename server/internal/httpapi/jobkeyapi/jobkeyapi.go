@@ -167,11 +167,19 @@ func generation(w http.ResponseWriter, r *http.Request) (int64, error) {
 }
 
 func (a *API) forget(w http.ResponseWriter, r *http.Request) error {
-	g, err := generation(w, r)
-	if err != nil {
+	var in struct {
+		Generation int64 `json:"generation"`
+		// StrandDevices accepts that devices trusting only this key, or not yet
+		// moved to a newer one, are left to be re-pinned by hand.
+		StrandDevices bool `json:"strandDevices"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	n, err := a.ring.Forget(r.Context(), g, by(r))
+	if in.Generation < 1 {
+		return apperr.Invalid("generation", "Give the key's generation.")
+	}
+	n, err := a.ring.Forget(r.Context(), in.Generation, by(r), in.StrandDevices)
 	if err != nil {
 		return err
 	}

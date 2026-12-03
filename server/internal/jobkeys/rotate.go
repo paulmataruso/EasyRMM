@@ -447,6 +447,22 @@ func needRepin(ctx context.Context, tx pgx.Tx, pub []byte, held []string) (int, 
 	return n, err
 }
 
+// strandedBy counts the devices forgetting a key would put at risk: those
+// whose last report has the key and lacks the newest one (they have not
+// adopted it yet, and the hand-over to it may need this very key to sign), and
+// those that never reported, which hold the key they were given at
+// enrollment. A report is a heartbeat old, so a device that trusts the newest
+// key is only counted as such once it has said so.
+func strandedBy(ctx context.Context, tx pgx.Tx, pub, newest []byte, generation int64) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM devices WHERE
+			(job_keys_report IS NOT NULL
+			AND EXISTS (SELECT 1 FROM jsonb_array_elements(job_keys_report) e WHERE e->>'key' = $1)
+			AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(job_keys_report) e WHERE e->>'key' = $2))
+			OR (job_keys_report IS NULL AND coalesce(job_key_given_generation, 1) = $3)`, b64(pub), b64(newest), generation).Scan(&n)
+	return n, err
+}
+
 func heldOthers(rows []row, except int64) []string {
 	held := []string{}
 	for _, k := range rows {
@@ -457,9 +473,15 @@ func heldOthers(rows []row, except int64) []string {
 	return held
 }
 
-// Forget deletes a key's seed (A rotation, step 4): never the newest key. The
-// devices still on it then need re-pinning.
-func (r *Ring) Forget(ctx context.Context, generation int64, by By) (leftRepinning int, err error) {
+// Forget deletes a key's seed (A rotation, step 4): never the newest key. A
+// device that trusts no other key the server holds could then be sent nothing
+// and would have to be re-pinned by hand, so Forget refuses while there is
+// one, unless strand is set (the operator saw the count and accepted it). The
+// devices counted are those whose last report has the key and no other held
+// one, and those that never reported and were given it at enrollment. A
+// device still moving to the newest key (the first minutes after an incident
+// rotation) is such a device: wait until the page shows it on the newest key.
+func (r *Ring) Forget(ctx context.Context, generation int64, by By, strand bool) (leftRepinning int, err error) {
 	err = r.change(ctx, false, func(tx pgx.Tx, rows []row) error {
 		var k *row
 		for i := range rows {
@@ -474,6 +496,15 @@ func (r *Ring) Forget(ctx context.Context, generation int64, by By) (leftRepinni
 			return ErrNewestKey
 		case k.sealed == nil:
 			return ErrNoSeed
+		}
+		atRisk, err := strandedBy(ctx, tx, k.Public, rows[len(rows)-1].Public, generation)
+		if err != nil {
+			return err
+		}
+		if atRisk > 0 && !strand {
+			return apperr.ConflictCounts("job_key_strands_devices",
+				"Devices trust this key and have not moved to the newest one yet. Forgetting it now could leave them unable to run jobs until each is given the key by hand.",
+				map[string]int{"devices": atRisk})
 		}
 		n, err := needRepin(ctx, tx, k.Public, heldOthers(rows, generation))
 		if err != nil {

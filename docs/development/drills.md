@@ -111,6 +111,9 @@ It checks that:
 * a rotation for a leak marks every older key compromised, ends the planned
   rotation and puts the new key in use; the same agent, never enrolled
   again, runs a job signed with it;
+* the agent trusts the new key alone (the page shows it as Current) before
+  anything is forgotten: a job that ran only shows that it trusts the key the
+  server signed with, which right after a leak is still an older one;
 * the newest key cannot be forgotten, the older keys can, and the agent
   still runs a job;
 * the patching engine's credentials are replaced through the console and

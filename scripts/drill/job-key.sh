@@ -179,7 +179,16 @@ ok "the page shows the compromise, the new key in use and no rotation"
 # key at once, so the first ones fail until the agent trusts it.
 run_job incident 600
 [[ $(device_json | jq -r .id) == "$dev" ]] || fail "the device is not the one enrolled before"
-ok "the same device, never enrolled again, runs jobs signed with key $g3"
+# A job that ran says only that the agent trusts the key the server signed with:
+# right after an incident that is still an older key. Wait until the page shows
+# the device on the new key alone, as the guide says before forgetting.
+for _ in $(seq 1 120); do
+  [[ $(call 200 GET "/api/v1/settings/job-key/devices?state=current" | jq --arg d "$dev" '[.devices[] | select(.id == $d)] | length') -eq 1 ]] && break
+  sleep 5
+done
+[[ $(call 200 GET "/api/v1/settings/job-key/devices?state=current" | jq --arg d "$dev" '[.devices[] | select(.id == $d)] | length') -eq 1 ]] ||
+  fail "the device never moved to key $g3: $(call 200 GET /api/v1/settings/job-key/devices | jq -c .)"
+ok "the same device, never enrolled again, runs jobs and trusts key $g3 alone"
 
 # ---------------------------------------------------------------- forget
 step "Forgetting the compromised keys"
@@ -245,6 +254,11 @@ chown 1654:1654 "$ring/drill-marker.txt"
 old_key=$(env_key)
 [[ -n "$old_key" ]] || fail "no statements key in .env"
 
+# A step-up lasts five minutes and belongs to the session, and the steps above
+# left one: sign in again, with a code for a time step not used yet, to have none.
+while (($(date +%s) / 30 <= $(cat "$state/totp-step"))); do sleep 2; done
+sign_in
+echo $(($(date +%s) / 30)) >"$state/totp-step"
 call 401 POST "$engine_path/replace" '{"statements":true,"keyRing":true}' >/dev/null
 [[ $(find "$data/updater/requests" -type f | wc -l) -eq 0 ]] || fail "a request was filed without a step-up"
 ok "a replacement without a step-up is refused and files nothing"
