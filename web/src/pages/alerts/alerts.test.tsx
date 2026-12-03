@@ -398,7 +398,7 @@ describe("disk health alerts (ADR-0065)", () => {
     // A check or a kind a newer server knows keeps its name.
     expect(c("smart_trend" as DiskCheck, 1)).toBe("Disk health: smart_trend");
     expect(conditionText({ kind: "disk_health", threshold: null, minutes: 30 })).toBe("Disk health");
-    expect(conditionText({ kind: "battery" as never, threshold: null, minutes: 30 })).toBe("battery");
+    expect(conditionText({ kind: "gizmo" as never, threshold: null, minutes: 30 })).toBe("gizmo");
 
     const v = (checkName: DiskCheck, lastValue: number) => valueText({ kind: "disk_health", checkName, lastValue });
     expect(v("failing", 1)).toBe("Failing");

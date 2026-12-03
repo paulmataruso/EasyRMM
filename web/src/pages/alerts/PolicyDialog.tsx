@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",
@@ -181,15 +181,18 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
 
   const offline = MINUTES_ONLY.includes(kind);
   const diskHealth = kind === "disk_health";
+  // Battery wear and hardware errors are judged on each report: a percentage or a count, and no minutes.
+  const hardware = kind === "battery" || kind === "hardware_errors";
+  const maxThreshold = kind === "hardware_errors" ? 1000 : 100;
   const temperature = diskHealth && checkName === "temperature";
   // Offline and the failing check take no threshold; a temperature check none when it uses each drive's own limit.
   const noThreshold = offline || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
   // Disk checks other than temperature take the reading interval as their minutes.
-  const showMinutes = !diskHealth || temperature;
+  const showMinutes = (!diskHealth && !hardware) || temperature;
   const thresholdN = Number(threshold);
   const minutesN = Number(minutes);
   const minMinutes = offline ? POLICY_LIMITS.minOfflineMinutes : temperature ? POLICY_LIMITS.minTemperatureMinutes : 1;
-  const validThreshold = noThreshold || (Number.isInteger(thresholdN) && thresholdN >= 1 && thresholdN <= 100);
+  const validThreshold = noThreshold || (Number.isInteger(thresholdN) && thresholdN >= 1 && thresholdN <= maxThreshold);
   const validMinutes = !showMinutes || (Number.isInteger(minutesN) && minutesN >= minMinutes && minutesN <= POLICY_LIMITS.maxMinutes);
   const sentThreshold = noThreshold ? null : thresholdN;
   const sentMinutes = showMinutes ? minutesN : POLICY_LIMITS.diskMinutes;
@@ -211,7 +214,11 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
     e.preventDefault();
     const m: Record<string, string> = {};
     if (!name.trim()) m.name = "Enter a name.";
-    if (!validThreshold) m.threshold = diskHealth ? CHECK_RANGE[checkName] : "Use a whole percentage from 1 to 100.";
+    if (!validThreshold) m.threshold = diskHealth
+        ? CHECK_RANGE[checkName]
+        : kind === "hardware_errors"
+          ? "Use a whole count from 1 to 1,000."
+          : "Use a whole percentage from 1 to 100.";
     if (!validMinutes) m.minutes = `Use ${minMinutes} to 1,440 minutes.`;
     setMissing(m);
     if (Object.keys(m).length > 0) return;
@@ -319,7 +326,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                 setKind(k);
                 if (k === "disk_health") {
                   if (kind !== "disk_health") chooseCheck(checkName);
-                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health") {
+                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors") {
                   setThreshold(String(DEFAULT_THRESHOLD[k]));
                 }
                 edited("threshold");
@@ -343,8 +350,8 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               </SelectField>
             ) : (
               <>
-                {!offline && thresholdField("At or above", "%")}
-                {minutesField}
+                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : "At or above", kind === "hardware_errors" ? "errors" : kind === "battery" ? "% worn" : "%")}
+                {!hardware && minutesField}
               </>
             )}
           </div>
@@ -372,7 +379,11 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               ? `${MINUTES_HELP[kind] ?? ""} 3 to 1,440 minutes.`
               : diskHealth
                 ? checkHelp(checkName, driveLimit)
-                : `Every measurement in that time must reach the percentage${kind === "disk" ? " on the fullest filesystem" : ""}, and the alert resolves after 5 quiet minutes. 1 to 1,440 minutes.`}
+                : kind === "battery"
+                  ? "Opens when a battery has lost this percentage of its design capacity, and resolves when it is 2 points under it. Read from each report the agent sends, every 30 minutes."
+                  : kind === "hardware_errors"
+                    ? "Opens when the computer has this many uncorrected hardware errors: memory errors the kernel counted since it started, or Windows hardware error events of the last 7 days. Resolves when the count falls under it. 1 to 1,000."
+                    : `Every measurement in that time must reach the percentage${kind === "disk" ? " on the fullest filesystem" : ""}, and the alert resolves after 5 quiet minutes. 1 to 1,440 minutes.`}
           </p>
 
           {policy && WAITS_FOR_INTERVAL.includes(policy.kind) && <SlowDevices policyId={policy.id} minutes={policy.minutes} />}
