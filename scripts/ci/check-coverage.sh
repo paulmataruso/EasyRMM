@@ -234,7 +234,7 @@ floors=(
   "agent/trust                             90"
   "server/internal/tlstrust                85"
   # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
-  "server/internal/jobkeys                 86"
+  "server/internal/jobkeys                 89"
   "server/internal/httpapi/tlstrustapi     75"
   # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
   # tested against a real database with a recording DNS provider.

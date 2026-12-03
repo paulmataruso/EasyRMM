@@ -57,3 +57,20 @@ func TestNothingIsOfferedToADeviceThatCannotBeTold(t *testing.T) {
 		}
 	}
 }
+
+// TestRunRemovesThisServersRowWhenItsContextEnds: a server that stops leaves no row behind, even though the context
+// it was given has ended.
+func TestRunRemovesThisServersRowWhenItsContextEnds(t *testing.T) {
+	f := newFixture(t)
+	if n := f.count(`SELECT count(*) FROM server_instances`); n != 1 {
+		t.Fatalf("rows before: %d", n)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	go func() { f.ring.Run(ctx); close(done) }()
+	cancel()
+	<-done
+	if n := f.count(`SELECT count(*) FROM server_instances`); n != 0 {
+		t.Errorf("rows after: %d", n)
+	}
+}
