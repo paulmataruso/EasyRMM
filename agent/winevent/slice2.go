@@ -57,10 +57,10 @@ type groupKey struct {
 	id, level int
 }
 
-// summarise counts the events of the channels per provider, ID and level and
+// summarize counts the events of the channels per provider, ID and level and
 // per hour or day, reading no message (ADR-0068, Counts). It stops at the
 // events-read bound or its time, and says how far back it counted.
-func (r *run) summarise(ctx context.Context, srcs []*source) error {
+func (r *run) summarize(ctx context.Context, srcs []*source) error {
 	bucket, err := eventrules.SummaryBucket(r.in.Time, r.be.Now())
 	if err != nil {
 		return writeFailure(r.lw, "", err)

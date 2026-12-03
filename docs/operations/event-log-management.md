@@ -37,6 +37,10 @@ and confirm your second factor. The computer first saves the log to a file, then
 - The file is `EasyRMM-cleared-<log>-<time>.evtx` in `C:\Windows\System32\winevt\Logs\EasyRMM-backups`, a folder only SYSTEM,
   Administrators and the Event Log service can open. You can open it in Event Viewer (**Open Saved Log**).
 - It is kept 30 days, then the agent deletes it. The card shows its name and SHA-256.
+- A copy of up to 64 MiB, packed, is also sent to the server and kept **24 hours**. The card then shows **Download the backup (zip)**.
+  The download needs `eventlog.manage` (or `eventlog.clear_security` for the Security log) and `log.view_sensitive` (an organization-wide
+  role), asks for your second factor, and is recorded as `eventlog.export` before the first byte is sent. A larger backup stays on the
+  computer only: fetch it through the computer's files (`device.files`).
 - If the disk has less free space than the log's size plus 1 GiB, nothing is cleared.
 - If saving or clearing fails, the card says the log was not cleared. If the log was emptied but the file is missing, the card says
   so in red.
@@ -44,7 +48,17 @@ and confirm your second factor. The computer first saves the log to a file, then
 Windows records the clear itself (event 104 in the System log, 1102 for the Security log). Clearing the Security log removes the
 record of every sign-in and change on the computer, so it needs its own permission.
 
+### The Log cleared alert
+
+A clear made through EasyRMM also opens a **Log cleared** alert on the computer, a critical alert that belongs to no policy. EasyRMM
+does not leave its own clear out: a stolen administrator account clearing logs through the console is what the alert is for. The alert
+names the log, the person and the audit record (`eventlog.clear`) of the clear, never an event. It stays open until someone resolves it.
+See [Alerts](alerts.md#log-cleared).
+
+Alerts for clears made by other means (Windows' 104 and 1102 events) need the log collector's detections of
+[ADR-0060](../architecture/adr/0060-collecting-logs.md), which are not built yet.
+
 ## Not built yet
 
-Downloading the backup from the console (it stays on the computer: fetch it through the device's files), exporting events, saved
-searches and presets, and the change lock beyond one change at a time on a computer.
+The owner of a setting (Group Policy) and the free space on the log's disk are not shown in the card, and the change lock is one open
+change per computer.

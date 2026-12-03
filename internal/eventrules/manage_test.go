@@ -45,7 +45,9 @@ func TestSettingChecksAndRounding(t *testing.T) {
 }
 
 func TestChangeAndClearedLinesRoundTripAndAreChecked(t *testing.T) {
-	begin := func(op string) Begin { return Begin{T: LineBegin, V: ResultVersion, Op: op, Rules: Version, Clock: "2026-12-03T10:00:00Z"} }
+	begin := func(op string) Begin {
+		return Begin{T: LineBegin, V: ResultVersion, Op: op, Rules: Version, Clock: "2026-12-03T10:00:00Z"}
+	}
 	change := Change{T: LineChange, Channel: "Application", Applied: true, Before: ChannelState{Enabled: true, MaxSize: 1 << 20, Mode: ModeOverwrite}, After: ChannelState{Enabled: true, MaxSize: 2 << 20, Mode: ModeArchive},
 		Crash: &Crash{T: LineCrash, Value: 1, Set: true}}
 	cleared := Cleared{T: LineCleared, Channel: "Application", CountBefore: 3, Cleared: true, Backup: "b.evtx", BackupSHA256: "00"}

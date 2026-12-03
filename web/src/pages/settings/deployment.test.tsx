@@ -105,6 +105,7 @@ describe("deployment settings", () => {
       ...baseRoutes(sessionView({ isSuperAdmin: false, globalPermissions: ["settings.manage"] })),
       "GET /settings/certificates": ok({ mode: "env", managed: false }),
       "GET /quickassist/settings": ok({ linkTtlHours: 24 }),
+      "GET /settings/eventlog-files": ok({ used: 0, limit: 10 * 2 ** 30 }),
     });
     renderApp("/settings?tab=general");
     await screen.findByRole("heading", { name: "General", level: 1 });

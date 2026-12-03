@@ -310,3 +310,11 @@ resolves nothing until it is read again.
 | An alert reopens right after **Resolve** | The condition still holds. Acknowledge it instead, fix the cause, or change the policy |
 | An offline alert on a device that is up | Neither agent is connected. Check `sudo easyrmm-agent status` on the device and the **Last seen** time on its page |
 | Nothing at all is alerting | Check the **Policies** tab: the policies may be turned off. The server logs `monitoring: evaluating alert policies failed` if checks fail |
+
+### Log cleared
+
+*Log cleared* is a critical alert that belongs to no policy. It opens on a computer when someone clears one of its event logs through
+EasyRMM ([Changing and clearing an event log](event-log-management.md#clearing-a-log)). Windows records every clear, and a clear removes
+the record of what happened before it, so EasyRMM raises an alert for its own clears too. The alert's details say which log, who, and the
+audit record (`eventlog.clear`) to look up in the audit log. It stays open until someone resolves it: a clear is an event, not a
+condition that clears by itself.

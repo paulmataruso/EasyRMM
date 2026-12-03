@@ -419,7 +419,7 @@ func (r *run) query(ctx context.Context) error {
 	}
 	switch in.Op {
 	case eventrules.OpSummary:
-		return r.summarise(ctx, srcs)
+		return r.summarize(ctx, srcs)
 	case eventrules.OpFile:
 		return r.fileLines(ctx, srcs)
 	}

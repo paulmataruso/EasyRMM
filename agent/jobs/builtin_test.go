@@ -44,6 +44,10 @@ func childMain() {
 	switch mode {
 	case "ok":
 		line(`{"t":"end","complete":true,"elapsedMs":1}`)
+	case "file":
+		// Hands a file back, as the eventlog builtin's file operation does.
+		_ = os.WriteFile(filepath.Join(os.Getenv("EASYRMM_JOB_FILES"), "out.zip"), []byte("packed bytes"), 0o600)
+		line(`{"t":"end","complete":true,"elapsedMs":1}`)
 	case "cut":
 		line(`{"t":"subkey","name":"a","subkeys":0,"values":0}`)
 		_, _ = f.WriteString(`{"t":"subkey","name":"b`)
@@ -159,7 +163,7 @@ func TestBuiltinGetsItsEnvironmentAndNothingOnItsCommandLine(t *testing.T) {
 			t.Errorf("TMP %q", env["TMP"])
 		}
 	}
-	if !strings.HasPrefix(dir, root) || home != dir || filepath.Dir(env["EASYRMM_JOB_RESULT"]) != dir {
+	if !strings.HasPrefix(dir, root) || home != dir || filepath.Dir(env["EASYRMM_JOB_RESULT"]) != dir || filepath.Dir(env["EASYRMM_JOB_FILES"]) != dir {
 		t.Errorf("run folder %q, env %v", dir, env)
 	}
 	if env["EASYRMM_JOB_ID"] != "44444444-4444-4444-8444-444444444444" || env["EASYRMM_RUN_ID"] != "55555555-5555-4555-8555-555555555551" {
@@ -167,7 +171,7 @@ func TestBuiltinGetsItsEnvironmentAndNothingOnItsCommandLine(t *testing.T) {
 	}
 	for k := range env {
 		switch k {
-		case "TEMP", "TMP", "HOME", "EASYRMM_JOB_INPUT", "EASYRMM_JOB_RESULT", "EASYRMM_JOB_ID", "EASYRMM_RUN_ID":
+		case "TEMP", "TMP", "HOME", "EASYRMM_JOB_INPUT", "EASYRMM_JOB_RESULT", "EASYRMM_JOB_FILES", "EASYRMM_JOB_ID", "EASYRMM_RUN_ID":
 		default:
 			t.Errorf("a variable leaked: %s", k)
 		}
@@ -333,5 +337,33 @@ func TestEventlogBuiltinThatIgnoresItsInputIsEndedAfterTheGrace(t *testing.T) {
 	}
 	if d := time.Since(start); d < time.Second || d > 12*time.Second {
 		t.Fatalf("ended after %s: the grace is %s", d, InputGrace)
+	}
+}
+
+func TestBuiltinFilesAreUploadedBeforeTheResultAndTheFolderGoes(t *testing.T) {
+	useChild(t)
+	root := t.TempDir()
+	u := &fakeUploader{}
+	res := Execute(withUploader(context.Background(), u), builtinPayload("file", 20), root)
+	if res.Status != agentproto.RunSucceeded || res.Stderr != "" {
+		t.Fatalf("%+v", res)
+	}
+	if len(u.got) != 1 || u.got[0].name != "out.zip" || u.got[0].n != len("packed bytes") || u.got[0].total != 1 {
+		t.Fatalf("uploaded %+v", u.got)
+	}
+	if left, _ := os.ReadDir(root); len(left) != 0 {
+		t.Errorf("left in the work folder: %v", left)
+	}
+	// A file that cannot be sent is named in the run's standard error, and the run still reports.
+	uploadBackoff = time.Millisecond
+	bad := &fakeUploader{fail: func(int, chunkRecord) error { return fmt.Errorf("network") }}
+	res = Execute(withUploader(context.Background(), bad), builtinPayload("file", 20), t.TempDir())
+	if res.Status != agentproto.RunSucceeded || !strings.Contains(res.Stderr, "Could not send out.zip") {
+		t.Errorf("%+v", res)
+	}
+	// With no way to send, the files are not sent and nothing complains.
+	res = Execute(context.Background(), builtinPayload("file", 20), t.TempDir())
+	if res.Status != agentproto.RunSucceeded || res.Stderr != "" {
+		t.Errorf("%+v", res)
 	}
 }

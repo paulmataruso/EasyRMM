@@ -1,8 +1,10 @@
 # ADR-0068: Remote Windows event viewer and event log management
 
 * Status: Accepted (2026-11-21, after an independent review). Slice 1
-  (on demand) and slices 4 and 6 (channel settings, clearing; without the
-  file upload) are built; slices 2, 3 and 5 are not. See
+  (on demand) and slices 4 and 6 (channel settings, clearing) are built;
+  slices 2, 3 and 5 (presets, counts, archives, saved searches and export;
+  both modes in one tab; files) are built as the amendment of 2026-12-03
+  says, with what differs from the text above. See
   [Amendments](#amendments).
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
@@ -1787,3 +1789,105 @@ it ships:
     Application; a clear of a classic log made for the test, with its backup
     file (5 events readable in it, SHA-256 matching, access list SYSTEM,
     Administrators and `NT SERVICE\EventLog` only) and Windows' event 104.
+* Amended 2026-12-03 (decided in review): slices 2, 3 and 5, the upload of a
+  clear's backup and ADR-0060's *Log cleared* alert are built, with these
+  differences from the text above.
+  * **Operations** of input version 2 (`builtin.eventlog.v2`): `summary`
+    (counts), `archives` (the list), `export` (a query whose lines are held to
+    8 KiB, with the cursor, so an export has parts) and `file` (a file of the
+    whole filter: `format` is `jsonl` or `evtx`). They run under the kind
+    `eventlog_query`, not under a kind of their own: the retention of what a
+    run keeps is the same, and a file's 24 hours belong to the file, not to
+    the run. So there is no `eventlog_export` kind; a file operation runs in
+    the normal lane (up to 9 minutes, not the quick lane's 60 seconds), is not
+    held behind searches nor holds them, and one is open at a time on a
+    computer and three for a person (`export_open`, `exports_open`). The server
+    asks the agent for version 2 per operation, and for `job.files` for a file.
+    Recorded as `eventlog.query` (counts, archives) and `eventlog.export`
+    (exports, files, downloads).
+  * **Presets** are `eventrules.Presets()`, served by `GET /api/v1/eventlog/presets`.
+    Only Microsoft's page on event 41 backs the IDs of *Unexpected shutdowns*
+    and *Blue screens*; the others are the candidates of the table above and
+    have not been checked one by one against Microsoft's pages, which this
+    amendment does not claim.
+  * **Counts** read the events' XML, not a render context for system values
+    only, and format no message. A count over 1,000,000 events or 45 seconds
+    stops and says how far back it counted. The week and 90-day bounds are
+    checked by the server and the builtin.
+  * **Archives** are addressed as channels by their file name without
+    `.evtx` (`Archive-System-2026-11-01-10-00-00-000`), checked by the rules
+    (`ValidArchiveName`) on both sides and resolved only inside the log
+    folder. An archive of the Security log is refused for a caller without
+    `log.view_sensitive` by the server before anything is sent and by the
+    builtin again, and is left out of a list the server gets.
+  * **Saved searches** are in `eventlog_saved_searches` under a policy by the
+    person (`easyrmm.user_id`, set by the service for the transaction); the
+    text is never sent or kept, only that there was some.
+  * **Files** (`job.files`): the builtin writes in its files folder
+    (`EASYRMM_JOB_FILES`); after the child ends, the agent posts each file in
+    signed raw chunks of 1 MiB to `POST /api/agent/v1/jobs/{run}/files`, with
+    the SHA-256 of the whole in the query; the server stores them as rows of
+    1 MiB under row-level security, checks the whole against it when the last
+    chunk is in, and the result's `file` line must name a file that arrived
+    whole, or the run fails. A file of lines is then read by a worker in the
+    server (woken by the result, found again after a restart, a claim older
+    than 10 minutes taken again) line by line with the rules of a result, in
+    batches, holding no transaction while it decompresses; its checked,
+    compressed output is written as chunks of 1 MiB each in a short
+    transaction, and the staged ones go. A file that breaks a rule, has a line
+    over 8 KiB, more than 100,000 events or 100,000 x 8 KiB is refused with its
+    chunks deleted and, for a rule, `eventlog.refused_on_device` recorded. An
+    `.evtx` (zipped with its message metadata) and a backup are kept as they
+    came and never unpacked. At most 64 MiB, one file per run, 24 hours, and
+    10 GiB together unless Super Administrators set another limit
+    (`settings.manage`, **Settings, General**); at the limit `409 storage_full`.
+    The notice at 80% of ADR-0053 is not built: the settings card says so
+    instead.
+  * **Downloads** (`GET /api/v1/eventlog-files/{id}/download`) record
+    `eventlog.export` first, in a transaction of its own; read each chunk in a
+    short transaction; and check the SHA-256 as the file streams. A file of
+    lines is its asker's, as JSON lines or CSV made as it is read; an `.evtx`
+    is its asker's, needs `log.view_sensitive` and a step-up; a backup needs
+    `eventlog.manage` (`eventlog.clear_security` for Security) at the device,
+    `log.view_sensitive` and a step-up. The console takes the second factor
+    for them as for any request, and saves the file from memory.
+  * **Exports of a result** (`GET /api/v1/job-runs/{id}/eventlog/export`) are
+    made from the result read with every check of a read, as CSV or JSON
+    lines, all of it or the events named `log:record`.
+  * **A clear's backup** is zipped by the agent (at most 64 MiB packed; a
+    larger one stays on the computer and the note says so) and attached to
+    the run; the card offers it for download.
+  * **Both modes in one tab** (slice 3): the device's `eventlog` tab has *On
+    the computer* (`eventlog.view`) and *Collected* (`log.view`); the separate
+    Collected logs tab is gone (its link opens this one), and a Linux computer
+    keeps a tab called Collected logs. A collected Windows event whose source
+    names one channel and which has a record number has *Open on the
+    computer*: the event, and the ten minutes either side of it in its log;
+    if the log has moved on, *Not found on the computer: it was overwritten or
+    cleared since*. Trends from ADR-0060's counts are not built.
+  * **Log cleared**: a clear reported as cleared opens an alert of kind
+    `log_cleared` (critical, no policy, subject `clear:<run>`), whose details
+    name the log, the person and the `eventlog.clear` record's number, never an
+    event. It stays open until someone resolves it; the policy reconciliation
+    leaves it alone. This is the amended rule for the detection: EasyRMM's own
+    clear is not left out. ADR-0060's detection of 1102 and 104 in the log
+    store is not built (its evaluator is slice 8 of that ADR), so a clear made
+    by other means opens no alert yet.
+  * **Not built**: the notice at 80% of the files limit (ADR-0053); ADR-0060's
+    1102 and 104 detection and its trends; the owner of a setting (Group
+    Policy) and free space in the card; the measured load of a clear of a log
+    of hundreds of MiB.
+  * **Proven on a real computer** (Windows 11 test VM, a test binary in a
+    temporary folder, the installed agent untouched): a count of System and
+    Application for 7 days (12,467 events in 2 s) and of Application by the
+    day; an export part of the System errors; a file of JSON lines of all
+    10,455 System events (539 KB, 11 s, longest line 5,993 bytes) and of a
+    filtered 63; a zipped `.evtx` of the System log (717 KB with its
+    `LocaleMetaData`) and of one provider (63 KB, 1,046 events when read back
+    as a file); an archive in the log folder listed, searched, counted and
+    exported, a Security archive refused without permission, a name with a path
+    refused, a missing archive reported as not found; a clear of a classic log
+    with its backup zipped for upload (5 events in the `.evtx`, access list
+    SYSTEM, Administrators and the Event Log service). The upload, the server's
+    check and the download were proven only in tests with a stand-in agent, not
+    through a real server and console.

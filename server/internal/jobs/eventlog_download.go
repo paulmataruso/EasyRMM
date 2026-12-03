@@ -53,7 +53,7 @@ const (
 // csvColumns are the columns of a CSV export, in order.
 var csvColumns = []string{"Time (UTC)", "Computer", "Log", "Record", "Level", "Provider", "Event ID", "Task", "User", "Message", "Data"}
 
-// csvCell neutralises a cell a spreadsheet would read as a formula: one that
+// csvCell neutralizes a cell a spreadsheet would read as a formula: one that
 // begins with =, +, -, @, a tab or a carriage return gets a leading '
 // (ADR-0060's exports do the same).
 func csvCell(s string) string {

@@ -313,7 +313,7 @@ func TestFileOfLinesIsStagedCheckedRedactedAndDownloadedAsCSV(t *testing.T) {
 		t.Error("a command line is in a technician's file")
 	}
 	if !strings.Contains(body, "'=SUM(1+1)") {
-		t.Errorf("a cell that begins with = is not neutralised: %s", body)
+		t.Errorf("a cell that begins with = is not neutralized: %s", body)
 	}
 	// JSON lines as it was checked.
 	d, err = f.svc.DownloadEventlogFile(f.ctx, f.tech, id, "jsonl")
