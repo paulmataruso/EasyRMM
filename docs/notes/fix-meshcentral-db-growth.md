@@ -2,8 +2,8 @@
 
 ## Changelog
 - MeshCentral's database no longer grows without bound: history expires after
-  1 to 7 days (`dbExpire`), and a users list of more than 500 entries from an
-  agent is ignored (start-script preload). Existing data shrinks on the first
+  1 to 7 days (`dbExpire`), and a users list from an
+  agent is de-duplicated (and ignored if over 500 different names) by a start-script preload. Existing data shrinks on the first
   restart after the upgrade. See docs/operations/remote-access.md.
 
 ## Findings (owner's host, read only, 2026-12-03)

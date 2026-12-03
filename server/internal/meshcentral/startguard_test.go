@@ -33,7 +33,15 @@ func TestStartScriptUserListGuard(t *testing.T) {
 		guard:                           body,
 		filepath.Join(dir, "common.js"): `module.exports.validateStrArray = function (a) { return Array.isArray(a) && a.every(x => typeof x == 'string'); };`,
 		main: `const c = require('./common.js');
-const out = [c.validateStrArray(['a']), c.validateStrArray(new Array(500).fill('a')), c.validateStrArray(new Array(501).fill('a')), c.validateStrArray([1]), c.validateStrArray(null)];
+const dup = new Array(24000).fill('a');
+const okDup = c.validateStrArray(dup);
+const many = Array.from({length: 600}, (_, i) => 'u' + i);
+const okMany = c.validateStrArray(many);
+const short = ['b', 'b', 'a'];
+const okShort = c.validateStrArray(short);
+const mixed = ['x', 'y'].concat(new Array(100).fill('y'), ['x', 'z']);
+c.validateStrArray(mixed);
+const out = [okDup, dup.length, okMany, okShort, short.length, mixed.join(), c.validateStrArray([1]), c.validateStrArray(null)];
 console.log(JSON.stringify(out));`,
 	}
 	for f, c := range files {
@@ -45,7 +53,7 @@ console.log(JSON.stringify(out));`,
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := strings.TrimSpace(string(out)); got != "[true,true,false,false,false]" {
+	if got := strings.TrimSpace(string(out)); got != `[true,1,false,true,3,"x,y,z",false,false]` {
 		t.Errorf("results = %s", got)
 	}
 }

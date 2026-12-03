@@ -196,12 +196,12 @@ bounds them with no step from you:
   events 7 days, power events 2 days, server statistics 1 day (MeshCentral's
   defaults are 20, 10 and 30 days). EasyRMM keeps its own audit log and alerts
   and does not read these records.
-* **An over-long signed-in users list is ignored.** MeshCentral rewrites a
+* **A repeating signed-in users list is de-duplicated.** MeshCentral rewrites a
   device's whole record each time its agent reports who is signed in. A
   MeshAgent on a Linux host reported a list that grew by one entry on every
   report (24,000 entries, 0.7 MB a write), which grew the database by about
   20 MB a minute. The MeshCentral container's start script makes MeshCentral
-  ignore a list of more than 500 entries, which no real device has.
+  remove repeated names from a list of more than 50 entries and ignore a list of more than 500 different names.
 
 An upgrade rewrites `config.json` and MeshCentral restarts by itself. On that
 start MeshCentral compacts its files (only the latest copy of each record is
