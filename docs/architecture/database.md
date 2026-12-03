@@ -148,7 +148,9 @@ source, and a program's publisher (ADR-0020).
 | `device_inventory.package_manager` | `windows` joins `dpkg`, `rpm`, `apk` and `pacman`: the programs Windows lists as installed |
 | `device_software.publisher` | A program's publisher, up to 200 characters; empty by default |
 
-## Audit forwarding (migration 00008)
+## Audit forwarding (migration 00008; replaced by the list of syslog destinations, migration 94701)
+
+The table below is what migration 00008 made. Its one row became the first row of `syslog_destinations`, which holds every destination: its owner (the platform, or an organization), name, the transport (`relp` and `relps` too), address, certificates, whether it carries the audit log, device logs or both, the device log filters (organizations, sources, facility, sensitive fields), a private-address approval for an organization's own destination, the audit log position (`last_id`, `drain_until`), the device log position (`logs_pos_kind`, `logs_pos_xid`, `logs_pos_id`, with `logs_store`, the log store's identity, and `logs_since`), the gap counters, and when delivery began failing. `log_settings` holds the server's log settings (retention days, mode, daily limits) at the platform (no organization) and per organization.
 
 | Table | Notes |
 |---|---|

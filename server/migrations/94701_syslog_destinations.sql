@@ -114,5 +114,60 @@ $$;
 DROP TABLE audit_forwarding;
 
 -- +goose Down
--- The list is not folded back into one row: this migration is not reversed.
-SELECT 1;
+-- Back to the single row: the first destination of the platform that carries the
+-- audit log (RELP is not known to the old table: it becomes the same transport
+-- without it). Destinations that carry device logs only are not kept.
+
+CREATE TABLE audit_forwarding (
+    id                 boolean PRIMARY KEY DEFAULT true CHECK (id),
+    enabled            boolean NOT NULL DEFAULT false,
+    transport          text NOT NULL CHECK (transport IN ('udp', 'tcp', 'tls')),
+    host               text NOT NULL CHECK (length(host) BETWEEN 1 AND 253),
+    port               integer NOT NULL CHECK (port BETWEEN 1 AND 65535),
+    facility           smallint NOT NULL DEFAULT 13 CHECK (facility IN (4, 10, 13, 16, 17, 18, 19, 20, 21, 22, 23)),
+    ca_cert            text NOT NULL DEFAULT '' CHECK (length(ca_cert) <= 65536),
+    client_cert        text NOT NULL DEFAULT '' CHECK (length(client_cert) <= 65536),
+    client_key_sealed  text NOT NULL DEFAULT '',
+    last_id            bigint NOT NULL DEFAULT 0 CHECK (last_id >= 0),
+    drain_until        bigint NOT NULL DEFAULT 0 CHECK (drain_until >= 0),
+    last_sent_at       timestamptz,
+    last_error         text NOT NULL DEFAULT '' CHECK (length(last_error) <= 1000),
+    last_error_at      timestamptz,
+    updated_at         timestamptz NOT NULL DEFAULT now(),
+    updated_by         uuid REFERENCES users (id) ON DELETE SET NULL,
+    CHECK ((client_cert = '') = (client_key_sealed = '')),
+    CHECK (transport = 'tls' OR (ca_cert = '' AND client_cert = ''))
+);
+ALTER TABLE audit_forwarding ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_forwarding FORCE ROW LEVEL SECURITY;
+CREATE POLICY audit_forwarding_system ON audit_forwarding TO easyrmm_app
+    USING (easyrmm_scope_all()) WITH CHECK (easyrmm_scope_all());
+CREATE POLICY audit_forwarding_owner ON audit_forwarding TO easyrmm_owner USING (true) WITH CHECK (true);
+GRANT SELECT, INSERT, UPDATE ON audit_forwarding TO easyrmm_app;
+
+INSERT INTO audit_forwarding (enabled, transport, host, port, facility, ca_cert, client_cert, client_key_sealed,
+        last_id, drain_until, last_sent_at, last_error, last_error_at, updated_at, updated_by)
+    SELECT enabled, CASE transport WHEN 'relp' THEN 'tcp' WHEN 'relps' THEN 'tls' ELSE transport END, host, port, facility,
+        ca_cert, client_cert, client_key_sealed, last_id, drain_until, last_sent_at, last_error, last_error_at, updated_at, updated_by
+    FROM syslog_destinations WHERE organization_id IS NULL AND carries_audit ORDER BY created_at, id LIMIT 1;
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION easyrmm_purge_audit(older_than interval) RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    removed bigint;
+    keep_after bigint;
+BEGIN
+    IF older_than < interval '30 days' THEN
+        RAISE EXCEPTION 'audit retention must be at least 30 days';
+    END IF;
+    SELECT last_id INTO keep_after FROM public.audit_forwarding WHERE enabled OR last_id < drain_until;
+    DELETE FROM public.audit_log
+    WHERE occurred_at < now() - older_than AND (keep_after IS NULL OR id <= keep_after);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    RETURN removed;
+END
+$$;
+-- +goose StatementEnd
+
+DROP TABLE syslog_destinations;
