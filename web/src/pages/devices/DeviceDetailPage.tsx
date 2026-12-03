@@ -38,7 +38,7 @@ import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
 import { PatchingAgentCard } from "./patchingAgent";
-import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
+import { RepairButton, RepairStatus } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
@@ -214,9 +214,7 @@ export function DeviceDetailPage() {
         </Alert>
       )}
 
-      <RemoteRepairCard device={d} />
-      <PatchingRepairCard device={d} />
-      <EasyRmmRepairCard device={d} />
+      <RepairStatus device={d} />
       <PatchingAgentCard device={d} />
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 

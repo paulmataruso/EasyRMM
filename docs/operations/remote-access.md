@@ -26,7 +26,7 @@ with it; texts are cut at 300 characters.
 
 ## The Repair button
 
-One **Repair** button on the device page (ADR-0069, amended 2026-11-26) replaces the three that were here. Before it asks, it says what will happen. The server works out which of the EasyRMM agent, MeshAgent and the EasyPatch agent is down and has a running agent repair it: the EasyRMM agent repairs MeshAgent and the EasyPatch agent; where the EasyRMM agent is down and the EasyPatch agent runs, the EasyPatch agent repairs the EasyRMM agent first (press Repair again for what waits). Where no agent that can repair is running, it says so and asks you to reinstall the EasyRMM agent. The sections below describe each repair.
+One **Repair** button on the device page (and **Repair** in a device's row menu in the tree, the same on every section) (ADR-0069, amended 2026-11-26) replaces the three that were here. Before it asks, it says what will happen. The server works out which of the EasyRMM agent, MeshAgent and the EasyPatch agent is down and has a running agent repair it: the EasyRMM agent repairs MeshAgent and the EasyPatch agent; where the EasyRMM agent is down and the EasyPatch agent runs, the EasyPatch agent repairs the EasyRMM agent first (press Repair again for what waits). Where no agent that can repair is running, it says so and asks you to reinstall the EasyRMM agent. After you press Repair, the dialog stays open and shows each step and its result; the device page shows them too. The sections below describe each repair.
 
 ## Reconnect remote access
 

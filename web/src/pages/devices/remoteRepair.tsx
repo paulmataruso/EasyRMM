@@ -99,8 +99,10 @@ export function RepairButton({ device: d }: { device: Device }) {
   );
 }
 
-function RepairDialog({ device: d, onClose }: { device: Device; onClose: () => void }) {
+/** The Repair dialog: what will happen, then each step of what was started, live, until it is closed. Used by the device page and the tree's menu. */
+export function RepairDialog({ device: d, onClose }: { device: Device; onClose: () => void }) {
   const toast = useToast();
+  const [started, setStarted] = useState<RepairOutcome | null>(null);
   const plan = useApi<RepairPlan>(`/devices/${d.id}/repair-plan`, undefined, { refetchInterval: false });
   const ask = useApiMutation(() => api.post<RepairOutcome>(`/devices/${d.id}/repairs`, {}), {
     invalidate: [`/devices/${d.id}/repairs`, `/devices/${d.id}/repair-plan`, `/devices/${d.id}`, "/devices"],
@@ -108,11 +110,30 @@ function RepairDialog({ device: d, onClose }: { device: Device; onClose: () => v
       const what = r.repairs.map((x) => AGENT_NAMES[x.target]);
       if (r.patching) what.push(r.patching.action === "relink" ? "the EasyPatch agent's link" : "the EasyPatch agent's install");
       toast.success(`Repair started on ${d.name}: ${what.join(" and ")}.`);
-      if (r.patching && !r.patching.ok) toast.error(r.patching.message);
-      onClose();
+      setStarted(r);
     },
   });
   const p = plan.data;
+  if (started) {
+    return (
+      <Dialog open onClose={onClose} title={`Repair ${d.name}`} description="Each step and its result, as the agents report them.">
+        {started.patching && (
+          <p className={started.patching.ok ? "mb-3 text-sm" : "mb-3 text-sm text-danger"} data-testid="repair-patching-step">
+            <span className="font-medium">{started.patching.action === "relink" ? "Check the EasyPatch agent's link" : "Install the EasyPatch agent"}</span>
+            {" · "}
+            {started.patching.ok ? "Started. " : "Failed. "}
+            {started.patching.message}
+          </p>
+        )}
+        <RepairStatus device={d} />
+        <div className="mt-4 flex justify-end border-t border-line pt-3">
+          <Button variant="primary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open onClose={onClose} title={`Repair ${d.name}`} description="EasyRMM works out which agent is down and which running agent repairs it.">
       {plan.isPending && <LoaderCircle className="size-5 animate-spin text-muted" aria-label="Loading" />}
@@ -173,7 +194,7 @@ export function RepairSteps({ repair: r }: { repair: Repair }) {
   );
 }
 
-const CARD_TITLES: Record<"meshagent" | "easypatch-agent" | "easyrmm-agent", Record<"running" | "succeeded" | "failed", string>> = {
+const CARD_TITLES: Record<RepairTarget, Record<"running" | "succeeded" | "failed", string>> = {
   "easyrmm-agent": {
     running: "Repairing the EasyRMM agent through patching",
     succeeded: "The EasyRMM agent is checking in again",
@@ -192,10 +213,9 @@ const CARD_TITLES: Record<"meshagent" | "easypatch-agent" | "easyrmm-agent", Rec
 };
 
 /** The latest repair of an agent, with its steps and how it ended; nothing while there is none to show. */
-function RepairCard({ device: d, target }: { device: Device; target: "meshagent" | "easypatch-agent" | "easyrmm-agent" }) {
-  const repairs = useRepairs(d);
-  const r = shownRepair(repairs.data?.items, Date.now(), target);
-  if (!r) return repairs.isError && target === "meshagent" ? <InlineError error={repairs.error} /> : null;
+function RepairCard({ repairs, target }: { repairs: Repair[] | undefined; target: RepairTarget }) {
+  const r = shownRepair(repairs, Date.now(), target);
+  if (!r) return null;
   const tone = r.state === "running" ? "info" : r.state === "succeeded" ? "ok" : "danger";
   return (
     <Alert tone={tone} className="mb-5" title={CARD_TITLES[target][r.state]}>
@@ -209,17 +229,21 @@ function RepairCard({ device: d, target }: { device: Device; target: "meshagent"
   );
 }
 
-/** The latest repair of remote access. */
-export function RemoteRepairCard({ device: d }: { device: Device }) {
-  return <RepairCard device={d} target="meshagent" />;
-}
+/** The three agents, in the order the repair plan lists them. */
+const TARGETS: RepairTarget[] = ["easyrmm-agent", "meshagent", "easypatch-agent"];
 
-/** The latest repair of the patching agent. */
-export function PatchingRepairCard({ device: d }: { device: Device }) {
-  return <RepairCard device={d} target="easypatch-agent" />;
-}
-
-/** The latest repair of the EasyRMM agent, through patching. */
-export function EasyRmmRepairCard({ device: d }: { device: Device }) {
-  return <RepairCard device={d} target="easyrmm-agent" />;
+/**
+ * What the one Repair button did: the latest repair of each agent worth showing, each with its steps and how it ended.
+ * Shown on the device page and in the Repair dialog; nothing while there is none to show.
+ */
+export function RepairStatus({ device: d }: { device: Device }) {
+  const repairs = useRepairs(d);
+  if (repairs.isError) return <InlineError error={repairs.error} />;
+  return (
+    <>
+      {TARGETS.map((t) => (
+        <RepairCard key={t} repairs={repairs.data?.items} target={t} />
+      ))}
+    </>
+  );
 }

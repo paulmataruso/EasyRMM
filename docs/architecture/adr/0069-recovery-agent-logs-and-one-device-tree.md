@@ -728,6 +728,20 @@ The owner confirmed (2026-11-23):
   case. The service's `Request(target)` stays because the plan and automatic
   repairs build on it, not as an API.
 
+  **Amended 2026-12-03 (decided in review): the button everywhere, with its
+  steps.** The 2026-11-26 button lived on the device page only, and each
+  agent's repair showed as its own card. Now **Repair** is also an item in the
+  device row's menu (the right-click and "..." menu that every nav tree
+  shares), shown wherever the caller may repair some agent of the device
+  (`canRepair`), in the same place on every section. It opens the same dialog.
+  After the press the dialog stays open and shows, live, each step and its
+  result: the EasyPatch install or link check (as the server answered it) and
+  each started repair's steps with the agent that carries them. The device page
+  shows the same list (`RepairStatus`) in place of the three per-agent cards,
+  which are removed. No API, permission or audit change: the plan, the
+  endpoints, `device.edit` / `patch.manage` and `device.repair_plan` stay as
+  above.
+
   *Diagnostics into the Logs tab.* Slice R3 kept a step's diagnostics on
   `agent_repairs.diagnostics`, waiting for the agent log table. They now go
   into `agent_log_records` as records of the EasyPatch agent (the only carrier
