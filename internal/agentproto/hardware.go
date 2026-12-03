@@ -124,6 +124,8 @@ const (
 	ReasonNeedsCredentials = "needs_credentials" //nolint:gosec // a reason code, not a credential
 	// SMBIOS could not be read (unavailable).
 	ReasonNoSMBIOS = "no_smbios"
+	// The drive keeps no self-test log, or none has run (unsupported).
+	ReasonNoSelfTest = "no_self_test"
 	// Set by the server: a healthy disk not read for over 2 hours
 	// (unknown).
 	ReasonStale = "stale"
@@ -144,7 +146,7 @@ var reasons = map[string]bool{
 	ReasonAccessDenied: true, ReasonBadChecksum: true, ReasonBadAnswer: true, ReasonAgentError: true, ReasonOtherDisk: true,
 	ReasonNotKept: true, ReasonNotValid: true, ReasonNotExposed: true, ReasonNoVerdict: true,
 	ReasonNoBattery: true, ReasonNoEDAC: true, ReasonNoDriver: true, ReasonNoSensors: true, ReasonNoSMBIOS: true,
-	ReasonNoIPMI: true, ReasonNeedsCredentials: true,
+	ReasonNoIPMI: true, ReasonNeedsCredentials: true, ReasonNoSelfTest: true,
 	ReasonStale: true, ReasonMissing: true, ReasonInvalidReport: true,
 }
 
@@ -530,10 +532,24 @@ type DiskHealth struct {
 	// PowerMode is ATA CHECK POWER MODE's answer: 00h standby, 80h idle,
 	// FFh active or idle.
 	PowerMode Fact `json:"powerMode,omitzero"`
+	// SelfTest is the outcome of the latest self-test the drive's own log
+	// shows as completed (a test aborted or still running is skipped):
+	// SelfTestPassed or SelfTestFailed. A drive that keeps no log, or has
+	// none run, is unsupported. Read from the drive's log, never started by
+	// the reading (ADR-0065, slice 7).
+	SelfTest Fact `json:"selfTest,omitzero"`
+	// SelfTestHours is the drive's power-on hours when that test ended.
+	SelfTestHours Fact `json:"selfTestHours,omitzero"`
 	// Attributes is the ATA SMART attribute table, with each attribute's
 	// threshold when Thresholds was read.
 	Attributes []Attribute `json:"attributes,omitempty"`
 }
+
+// Values of DiskHealth.SelfTest.
+const (
+	SelfTestPassed int64 = 0
+	SelfTestFailed int64 = 1
+)
 
 // Attribute is one entry of the ATA SMART attribute table. The meaning of
 // Raw is the drive maker's, but for the few attributes whose meaning makers

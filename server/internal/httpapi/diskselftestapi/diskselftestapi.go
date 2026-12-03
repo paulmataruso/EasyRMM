@@ -21,6 +21,30 @@ func New(svc *diskselftest.Service) *API { return &API{svc: svc} }
 // answers 202 with the job it started.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/devices/{id}/disks/{key}/self-test", httpapi.RequireActive(httpapi.Handle(a.start)))
+	mux.Handle("POST /api/v1/devices/{id}/windows-diagnostics", httpapi.RequireActive(httpapi.Handle(a.diagnose)))
+}
+
+type diagnoseInput struct {
+	Action string `json:"action"`
+	Volume string `json:"volume"`
+}
+
+// diagnose runs the volume scan or the memory test on a Windows computer.
+func (a *API) diagnose(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in diagnoseInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	j, err := a.svc.Diagnose(r.Context(), httpapi.Caller(r), id, in.Action, in.Volume)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
 }
 
 type startInput struct {

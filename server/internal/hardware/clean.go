@@ -37,6 +37,8 @@ var factDefs = []factDef{
 	{"dataWritten", 0, maxCount, func(d *agentproto.DiskHealth) *agentproto.Fact { return &d.DataWritten }},
 	{"unsafeShutdowns", 0, maxCount, func(d *agentproto.DiskHealth) *agentproto.Fact { return &d.UnsafeShutdowns }},
 	{"powerMode", 0, 255, func(d *agentproto.DiskHealth) *agentproto.Fact { return &d.PowerMode }},
+	{"selfTest", 0, 1, func(d *agentproto.DiskHealth) *agentproto.Fact { return &d.SelfTest }},
+	{"selfTestHours", 0, maxCount, func(d *agentproto.DiskHealth) *agentproto.Fact { return &d.SelfTestHours }},
 }
 
 // invalid is what the server makes of a state, reason or value it cannot
@@ -119,7 +121,13 @@ func clean(in []agentproto.DiskHealth, received time.Time) []agentproto.DiskHeal
 			continue
 		}
 		for _, def := range factDefs {
-			cleanFact(def.get(&d), def.lo, def.hi)
+			f := def.get(&d)
+			if f.State == "" && (def.name == "selfTest" || def.name == "selfTestHours") {
+				// An agent from before the self-test log does not send it:
+				// the drive's log is not kept, as far as the server knows.
+				*f = agentproto.NotRead(agentproto.FactUnsupported, agentproto.ReasonNotKept)
+			}
+			cleanFact(f, def.lo, def.hi)
 		}
 		d.Attributes = cleanAttributes(d.Attributes)
 		out = append(out, d)

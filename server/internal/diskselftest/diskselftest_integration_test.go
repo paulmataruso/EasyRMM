@@ -129,7 +129,6 @@ func TestSelfTestJobs(t *testing.T) {
 	sda := f.disk(lnx, "sda", false)
 	gone := f.disk(lnx, "sdb", true)
 	odd := f.disk(lnx, "weird disk", false)
-	winDisk := f.disk(win, "PhysicalDrive0", false)
 	branchDisk := f.disk(branch, "sda", false)
 
 	// A technician and a viewer may not: the test writes to the drive.
@@ -145,7 +144,7 @@ func TestSelfTestJobs(t *testing.T) {
 	for _, c := range []struct {
 		name, device, key, action string
 	}{
-		{"a Windows computer", win.String(), winDisk, ActionShort},
+		{"a Linux disk's key on a Windows computer", win.String(), sda, ActionShort},
 		{"a disk the report no longer lists", lnx.String(), gone, ActionShort},
 		{"a key that is no disk", lnx.String(), "00000000000000000000000000000000", ActionShort},
 		{"a name no self-test can address", lnx.String(), odd, ActionShort},
@@ -195,6 +194,167 @@ func TestSelfTestJobs(t *testing.T) {
 	}
 	if st := f.str(`SELECT status FROM job_runs WHERE id = $1`, run); st != jobs.StatusSucceeded {
 		t.Errorf("run %s", st)
+	}
+}
+
+// TestWindowsSelfTestIsANativeJob: on a Windows computer the self-test is the
+// agent's own handler with its parameters, not a script; it needs an agent that
+// takes parameters; and a result that says no fails the run with the reason.
+func TestWindowsSelfTestIsANativeJob(t *testing.T) {
+	f := newFixture(t)
+	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
+	win := f.device(f.hq, "HQ-WIN", "windows")
+	disk := f.disk(win, "PhysicalDrive1", false)
+	other := f.disk(win, "sda", false)
+
+	// An agent that does not list parameters is told to update.
+	if _, err := f.svc.Start(f.ctx, siteAdmin, win, disk, ActionShort); err == nil {
+		t.Fatal("an agent that takes no parameters was sent a native job")
+	}
+	f.exec(`UPDATE devices SET agent_version = '1.0.0', agent_accepts = '{job.params,job.native}', agent_accepts_build = '1.0.0' WHERE id = $1`, win)
+	// A Linux name on a Windows computer is no disk a self-test can address.
+	if _, err := f.svc.Start(f.ctx, siteAdmin, win, other, ActionShort); err == nil {
+		t.Error("a Linux disk name on Windows")
+	}
+	j, err := f.svc.Start(f.ctx, siteAdmin, win, disk, ActionExtended)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shell, body string
+	var params []byte
+	f.read(`SELECT shell, body, params FROM jobs WHERE id = $1`, []any{j.ID}, &shell, &body, &params)
+	var p agentproto.DiskSelfTestParams
+	if shell != agentproto.ShellNative || body != agentproto.NativeDiskSelfTest || json.Unmarshal(params, &p) != nil ||
+		p.Action != "extended" || p.Disk != "PhysicalDrive1" {
+		t.Fatalf("job %q %q %s", shell, body, params)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = $1 AND details->>'disk' = 'PhysicalDrive1' AND details->>'scheduled' = 'false'`, AuditAction); n != 1 {
+		t.Errorf("%d audit records", n)
+	}
+
+	// The agent's answer "no" fails the run with its reason; "yes" and output with no result line do not.
+	run := f.exec1(`SELECT id FROM job_runs WHERE job_id = $1`, j.ID)
+	if _, err := f.jobs.Start(f.ctx, win, run); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	no := agentproto.NativeResult(1, nil, "device_refused", "A self-test is already running on this drive.")
+	if err := f.jobs.Result(f.ctx, win, run, agentproto.ResultRequest{Status: jobs.StatusSucceeded, ExitCode: &zero, Stdout: "text\n" + no}); err != nil {
+		t.Fatal(err)
+	}
+	var status, msg string
+	f.read(`SELECT status, coalesce(error, '') FROM job_runs WHERE id = $1`, []any{run}, &status, &msg)
+	if status != jobs.StatusFailed || msg != "The script finished, but the drive could not do it: A self-test is already running on this drive." {
+		t.Errorf("run %s: %q", status, msg)
+	}
+}
+
+func TestNativeFailure(t *testing.T) {
+	no := agentproto.NativeResult(1, nil, "x", "")
+	yes := agentproto.NativeResult(1, agentproto.DiskSelfTestResult{Action: "log"}, "", "")
+	for _, c := range []struct {
+		out    string
+		msg    string
+		failed bool
+	}{
+		{"", "", false},
+		{"smartctl output\n", "", false},
+		{"text\n" + yes, "", false},
+		{no, "no reason was given", true},
+		{"text\n" + agentproto.NativeResult(1, nil, "x", "Nope."), "Nope.", true},
+		{agentproto.NativeResultPrefix + "{not json", "", false},
+	} {
+		if msg, failed := nativeFailure(c.out); msg != c.msg || failed != c.failed {
+			t.Errorf("%q: %q, %v", c.out, msg, failed)
+		}
+	}
+}
+
+func TestWindowsDiagnostics(t *testing.T) {
+	f := newFixture(t)
+	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
+	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.hq})
+	win := f.device(f.hq, "HQ-WIN", "windows")
+	lnx := f.device(f.hq, "HQ-LNX", "linux")
+
+	for _, c := range []struct {
+		name, action, volume string
+		device               uuid.UUID
+		as                   access.Caller
+	}{
+		{"a technician", ActionMemTest, "", win, tech},
+		{"a Linux computer", ActionChkdsk, "C:", lnx, siteAdmin},
+		{"no volume", ActionChkdsk, "", win, siteAdmin},
+		{"a path for a volume", ActionChkdsk, `C:\Windows`, win, siteAdmin},
+		{"an option for a volume", ActionChkdsk, "C: /f", win, siteAdmin},
+		{"an unknown action", "repair", "C:", win, siteAdmin},
+	} {
+		if _, err := f.svc.Diagnose(f.ctx, c.as, c.device, c.action, c.volume); err == nil {
+			t.Errorf("%s accepted", c.name)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM jobs WHERE kind = 'disk_selftest'`); n != 0 {
+		t.Fatalf("%d jobs after the refusals", n)
+	}
+
+	for _, c := range []struct{ action, volume, arg string }{
+		{ActionChkdsk, " d: ", "D:"}, {ActionMemTest, "ignored", ""}, {ActionMemCancel, "", ""}, {ActionMemResult, "", ""},
+	} {
+		j, err := f.svc.Diagnose(f.ctx, siteAdmin, win, c.action, c.volume)
+		if err != nil {
+			t.Fatalf("%s: %v", c.action, err)
+		}
+		var shell string
+		var argCount int
+		var timeout int
+		f.read(`SELECT shell, arg_count, timeout_seconds FROM jobs WHERE id = $1`, []any{j.ID}, &shell, &argCount, &timeout)
+		want := []string{c.action}
+		if c.arg != "" {
+			want = append(want, c.arg)
+		}
+		if shell != agentproto.ShellPowerShell || argCount != len(want) {
+			t.Errorf("%s: %s, %d arguments, want %d", c.action, shell, argCount, len(want))
+		}
+		if (c.action == ActionChkdsk) != (timeout == scanTimeout) {
+			t.Errorf("%s: timeout %d", c.action, timeout)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = $1 AND details->>'action' IN ('chkdsk', 'memtest', 'memtest_cancel', 'memtest_result')`, AuditAction); n != 4 {
+		t.Errorf("%d audit records", n)
+	}
+}
+
+// StartAll starts a test on each disk a test can address and skips the rest:
+// a disk the report no longer lists, a disk that was not read (unsupported), an
+// odd name; and it does so only for a caller who may.
+func TestStartAll(t *testing.T) {
+	f := newFixture(t)
+	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
+	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.hq})
+	lnx := f.device(f.hq, "HQ-LNX", "linux")
+	f.disk(lnx, "sda", false)
+	f.disk(lnx, "nvme0n1", false)
+	f.disk(lnx, "sdb", true)
+	f.disk(lnx, "weird disk", false)
+	virt := f.disk(lnx, "sdc", false)
+	f.exec(`UPDATE device_disk_health SET state = 'unsupported', reason = 'virtual_machine' WHERE device_id = $1 AND disk_key = $2`, lnx, virt)
+
+	if _, err := f.svc.StartAll(f.ctx, tech, lnx, ActionShort); err == nil {
+		t.Error("a technician started tests")
+	}
+	if _, err := f.svc.StartAll(f.ctx, siteAdmin, lnx, ActionLog); err == nil {
+		t.Error("log is not a scheduled action")
+	}
+	ids, err := f.svc.StartAll(f.ctx, siteAdmin, lnx, ActionExtended)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("%v, %v", ids, err)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = $1 AND details->>'scheduled' = 'true' AND details->>'action' = 'extended'`, AuditAction); n != 2 {
+		t.Errorf("%d audit records", n)
+	}
+	none := f.device(f.hq, "HQ-NONE", "linux")
+	if ids, err := f.svc.StartAll(f.ctx, siteAdmin, none, ActionShort); err != nil || len(ids) != 0 {
+		t.Errorf("a computer with no disks: %v, %v", ids, err)
 	}
 }
 

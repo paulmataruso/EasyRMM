@@ -431,6 +431,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.DiskSelfTest = diskselftest.New(db, d.Jobs)
+	// A scheduled task may start drive self-tests (ADR-0065, slice 7).
+	d.Schedule.SetSelfTests(d.DiskSelfTest)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
 	d.Hardware = hardware.New(db, cfg.MetricsRetention, cfg.HardwareRetention, log)
 	d.Hardware.SetAudit(auditLog)

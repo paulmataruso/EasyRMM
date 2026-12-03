@@ -40,6 +40,10 @@ type NativeJob struct {
 	Timeout int
 	// Payload is a JSON object the job keeps for the result's reader.
 	Payload json.RawMessage
+	// Params is a JSON object the agent's native handler takes (ShellNative
+	// jobs, ADR-0073); empty for a script. The job requires an agent that
+	// takes parameters.
+	Params json.RawMessage
 	// Perm is the permission the caller needs on the device; Verb names the
 	// action in refusals ("change the firewall").
 	Perm rbac.Permission
@@ -95,7 +99,7 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 		return nil, err
 	}
 	sp := &spec{
-		kind: in.Kind, native: in.Payload, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
+		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
 		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details,
 	}
 	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}
