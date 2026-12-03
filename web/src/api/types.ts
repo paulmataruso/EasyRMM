@@ -5136,6 +5136,31 @@ export interface RegistryChangeRequest {
   confirmName?: string;
 }
 
+export interface RegistryImportRow {
+  line: number;
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  size?: number;
+  ensure?: boolean;
+}
+
+/** What a .reg file would do, read by the server without touching the device. */
+export interface RegistryImportPreview {
+  hive: RegistryHive;
+  view: RegistryView;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  rows: RegistryImportRow[];
+  more: number;
+  protected: string[];
+}
+
 export interface RegistryChangeRun {
   jobId: string;
   runId: string;

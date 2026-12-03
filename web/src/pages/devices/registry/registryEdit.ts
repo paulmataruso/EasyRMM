@@ -98,6 +98,8 @@ export function outcomeText(o: Pick<RegistryOutcome, "code" | "message">): strin
     case "changed":
     case "restored":
       return "Done.";
+    case "unchanged":
+      return "Already as asked: nothing to change.";
     case "changed_since":
       return "It changed since you looked: read it again.";
     case "access_denied":

@@ -93,6 +93,9 @@ type RegistryInput struct {
 	ProtectedConfirmed bool `json:"protectedConfirmed,omitempty"`
 	// Undoes is the run a change undoes, for the record; the agent ignores it.
 	Undoes string `json:"undoes,omitempty"`
+	// StopOnError makes the agent stop at the first item that is not made and
+	// skip the rest (an import: what was made is undone from its backups).
+	StopOnError bool `json:"stopOnError,omitempty"`
 }
 
 // ErrRegistryInput is an input the registry builtin does not accept.
@@ -165,7 +168,7 @@ func (in RegistryInput) Check() error {
 				return err
 			}
 		}
-	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" {
+	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" || in.StopOnError {
 		return bad("only a change carries items")
 	}
 	if len(in.Undoes) > 36 {

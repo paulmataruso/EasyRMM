@@ -212,12 +212,12 @@ func (s *Service) CreateRegistryChange(ctx context.Context, c access.Caller, in 
 	if err := input.Check(); err != nil {
 		return nil, apperr.Invalid("input", strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: "))
 	}
-	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName)
+	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName, nil)
 }
 
 // createChange is the shared end of a change and an undo: refusals, step-up,
 // the signed input, the run.
-func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid.UUID, input agentproto.RegistryInput, confirmName string) (*RegistryChangeRun, error) {
+func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid.UUID, input agentproto.RegistryInput, confirmName string, imp *importAudit) (*RegistryChangeRun, error) {
 	kind := Kinds[KindRegistryChange]
 	if r := input.Refused(); r != nil {
 		first := input
@@ -281,6 +281,9 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 			return nil, apperr.Invalid("input", "The change is too large.")
 		}
 		sp.input, sp.details = body, changeAudit(in, why, protected, t.name)
+		if imp != nil {
+			sp.auditAction, sp.details = "registry.import", imp.details(t.name, in, protected)
+		}
 		return ts, nil
 	})
 	if err != nil {
@@ -302,8 +305,8 @@ func undoItems(inp agentproto.RegistryInput, res *agentproto.RegistryResult, any
 	}
 	var out []agentproto.RegItem
 	for _, o := range res.Outcomes {
-		if !o.OK || o.I < 0 || o.I >= len(inp.Items) {
-			continue
+		if !o.OK || o.Code == agentproto.OutUnchanged || o.I < 0 || o.I >= len(inp.Items) {
+			continue // nothing was made, so nothing is put back
 		}
 		it, b := inp.Items[o.I], backups[o.I]
 		if b.Action != it.Action {
@@ -428,7 +431,7 @@ func (s *Service) CreateRegistryUndo(ctx context.Context, c access.Caller, runID
 	if err := input.Check(); err != nil {
 		return nil, apperr.Conflict("undo_unavailable", "This change cannot be undone: "+strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: ")+".")
 	}
-	return s.createChange(ctx, c, device, input, confirmName)
+	return s.createChange(ctx, c, device, input, confirmName, nil)
 }
 
 // RegistryChangeRow is one item of the device's Changes list.
@@ -493,7 +496,7 @@ func (s *Service) ListRegistryChanges(ctx context.Context, c access.Caller, devi
 				&g.BeforeType, &g.BeforeSize, &g.AfterType, &g.AfterSize, &g.Protected, &g.UndoesRunID, &g.By, &g.At, &kept, &g.Undone); err != nil {
 				return err
 			}
-			g.CanUndo = canEdit && g.OK && kept && !g.Undone
+			g.CanUndo = canEdit && g.OK && g.Code != agentproto.OutUnchanged && kept && !g.Undone
 			out = append(out, g)
 		}
 		return rows.Err()
@@ -572,7 +575,7 @@ func checkChangeResult(in agentproto.RegistryInput, res *agentproto.RegistryResu
 		backed[b.I] = true
 	}
 	for _, o := range res.Outcomes {
-		if o.OK && !backed[o.I] {
+		if o.OK && o.Code != agentproto.OutUnchanged && !backed[o.I] {
 			return errors.New("an item was changed with no backup")
 		}
 	}

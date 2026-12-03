@@ -279,6 +279,84 @@ describe("editing the registry", () => {
   });
 });
 
+describe("importing a .reg file", () => {
+  const PREVIEW = {
+    hive: "HKLM", view: "64", bytes: 120, operations: 3, keysEnsured: 2, keysDeleted: 0, valuesSet: 1, valuesDeleted: 0, more: 0, protected: [] as string[],
+    rows: [
+      { line: 3, action: "create_key", path: ["SOFTWARE"], ensure: true },
+      { line: 3, action: "create_key", path: ["SOFTWARE", "Vendor"], ensure: true },
+      { line: 4, action: "set_value", path: ["SOFTWARE", "Vendor"], name: "Level", type: 4, size: 4 },
+    ],
+  };
+  const file = () => new File(["Windows Registry Editor Version 5.00\n"], "x.reg", { type: "text/plain" });
+
+  it("is for a holder of registry.edit", async () => {
+    installFakeApi(routes(VIEWER));
+    renderApp("/devices/d1?tab=registry");
+    await screen.findByLabelText("Address");
+    expect(screen.queryByRole("button", { name: "Import .reg" })).not.toBeInTheDocument();
+  });
+
+  it("previews what the file would do, then imports it as one change and says how it went", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const server = installFakeApi(
+      routes(EDITOR, {
+        "POST /devices/:id/registry/import/preview": (req: { body: unknown }) => {
+          bodies.push(req.body);
+          return ok(PREVIEW);
+        },
+        "POST /devices/:id/registry/import": ok({ jobId: "j5", runId: "r-import", items: 3, protected: false, expiresAt: "2026-12-03T10:15:00Z" }),
+        "GET /job-runs/:id/result": (req: { params: Record<string, string> }) =>
+          ok(
+            req.params.id === "r-import"
+              ? { ...changed("Level"), backups: [], outcomes: [{ i: 0, ok: true, code: "unchanged" }, { i: 1, ok: true, code: "changed" }, { i: 2, ok: false, code: "access_denied" }] }
+              : list(),
+          ),
+      }),
+    );
+    renderApp("/devices/d1?tab=registry");
+    await user.click(await screen.findByRole("button", { name: "Import .reg" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
+    await user.upload(within(dialog).getByLabelText("Choose a .reg file"), file());
+    const rows = await within(dialog).findByRole("table", { name: "Import operations" });
+    expect(within(rows).getByText("Set value")).toBeInTheDocument();
+    expect(within(rows).getByText("REG_DWORD")).toBeInTheDocument();
+    expect(bodies[0]).toMatchObject({ view: "64", file: expect.any(String) });
+    expect(server.callsTo("POST /devices/:id/registry/import")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/registry/import")).toHaveLength(1));
+    expect(server.callsTo("POST /devices/:id/registry/import")[0]!.body).toMatchObject({ view: "64", file: expect.any(String) });
+    const outcome = await within(dialog).findByLabelText("Import outcome");
+    expect(within(outcome).getByText("The import stopped")).toBeInTheDocument();
+    expect(within(outcome).getByText(/1 made, 1 already as the file wants, 0 not tried/)).toBeInTheDocument();
+    expect(within(outcome).getByText(/Item 3: Windows denied the change/)).toBeInTheDocument();
+  });
+
+  it("needs the computer's name for protected keys and refuses a file the server refuses", async () => {
+    const user = userEvent.setup();
+    let refuse = false;
+    installFakeApi(
+      routes(EDITOR, {
+        "POST /devices/:id/registry/import/preview": () => (refuse ? fail(422, "validation_failed", "Invalid input.", { file: "Line 4: REG_LINK is not imported: a registry link is never written." }) : ok({ ...PREVIEW, protected: ["Windows start-up settings (Run)"] })),
+      }),
+    );
+    renderApp("/devices/d1?tab=registry");
+    await user.click(await screen.findByRole("button", { name: "Import .reg" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Choose a .reg file"), file());
+    expect(await within(dialog).findByText("This file touches protected keys")).toBeInTheDocument();
+    const go = within(dialog).getByRole("button", { name: "Import" });
+    expect(go).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/Type the computer’s name, PC-12/), "PC-12");
+    expect(go).toBeEnabled();
+    refuse = true;
+    await user.upload(within(dialog).getByLabelText("Choose a .reg file"), file());
+    expect(await within(dialog).findByText(/Line 4: REG_LINK is not imported/)).toBeInTheDocument();
+  });
+});
+
 describe("the Changes list", () => {
   it("undoes a change after asking, and offers undo anyway when it changed since", async () => {
     const user = userEvent.setup();

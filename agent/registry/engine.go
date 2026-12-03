@@ -184,6 +184,8 @@ type engine struct {
 	checked map[string]bool
 
 	end agentproto.RegEnd
+	// lastOK is whether the last item was made.
+	lastOK bool
 }
 
 func (e *engine) expired() bool { return !e.o.Now().Before(e.deadline) }

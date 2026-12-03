@@ -40,7 +40,7 @@ func TestPrepareAndVersionChecks(t *testing.T) {
 		t.Error("a change with a bad item was accepted")
 	}
 	for label, mutate := range map[string]func(*RegistryInput){
-		"version 3":        func(in *RegistryInput) { in.V = 3 },
+		"version 3":         func(in *RegistryInput) { in.V = 3 },
 		"a prepare as v1":   func(in *RegistryInput) { in.V = RegistryInputVersion },
 		"a long value name": func(in *RegistryInput) { in.ValueName = &long },
 		"a list as v2":      func(in *RegistryInput) { in.Op = RegOpList },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Download, FolderPlus, FolderTree, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FolderPlus, FolderTree, Upload, Link2, Lock, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { apiUrl, errorMessage } from "../../../api/client";
 import type { Device, RegistryHive, RegistryQuery, RegistryResult, RegistryValue, RegistryView } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Segmented, Spinner, TableWrap } from "../../../components/ui";
@@ -8,6 +8,7 @@ import { HIVE_NAMES, locationKey, locationText, same, STATE_TEXT, stoppedText, t
 import { startQuery } from "./runQuery";
 import { ChangesCard } from "./ChangesCard";
 import { EditDialog, type EditAction } from "./EditDialog";
+import { ImportDialog } from "./ImportDialog";
 import { isEditableType } from "./registryEdit";
 
 /** The roots the tree offers. HKEY_CLASSES_ROOT is the computer's part, as ADR-0067 says; HKEY_CURRENT_USER asks which user. */
@@ -43,6 +44,7 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
   const [searching, setSearching] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [edit, setEdit] = useState<EditAction | null>(null);
+  const [importing, setImporting] = useState(false);
   const [changesKey, setChangesKey] = useState(0);
   const open = useRef<string | null>(null);
 
@@ -224,6 +226,11 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
             <Button onClick={() => selected && void load(selected, true)} disabled={offline || !selected || loadingNow} icon={<RefreshCw className="size-4" aria-hidden />}>
               Refresh
             </Button>
+            {canEdit && (
+              <Button onClick={() => setImporting(true)} disabled={offline} icon={<Upload className="size-4" aria-hidden />}>
+                Import .reg
+              </Button>
+            )}
           </div>
           {offline && (
             <Alert tone="warn" title="This device is offline">
@@ -316,6 +323,16 @@ export function RegistryPanel({ device, canEdit = false }: { device: Device; can
       </div>
       <ChangesCard device={device} canUndo={canEdit && !offline} refreshKey={changesKey} onChanged={() => selected && void load(selected, true)} />
       {edit && <EditDialog device={device} view={view} action={edit} onClose={afterEdit} />}
+      {importing && (
+        <ImportDialog
+          device={device}
+          view={view}
+          onClose={(changed) => {
+            setImporting(false);
+            if (changed) afterEdit(true);
+          }}
+        />
+      )}
     </div>
   );
 }

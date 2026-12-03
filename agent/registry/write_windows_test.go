@@ -26,6 +26,13 @@ func wchange(t *testing.T, be Backend, view string, protected bool, items ...age
 	if err := in.Check(); err != nil {
 		t.Fatal(err)
 	}
+	return wchangeInput(t, be, in)
+}
+
+// wchangeInput runs a change input and decodes its result.
+func wchangeInput(t *testing.T, be Backend, in agentproto.RegistryInput) *agentproto.RegistryResult {
+	t.Helper()
+	items := in.Items
 	var out bytes.Buffer
 	if err := Run(in, be, &out, Options{AgentVersion: "test"}); err != nil {
 		t.Fatal(err)

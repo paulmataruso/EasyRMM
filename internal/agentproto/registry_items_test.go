@@ -25,7 +25,14 @@ func TestItemChecks(t *testing.T) {
 		}
 	}
 	long := strings.Repeat("x", registryrules.MaxValueNameChars+1)
+	good = append(good, RegItem{Action: ActDeleteValue, Path: []string{"a"}, Name: &n, Ensure: true}, RegItem{Action: ActDeleteKey, Path: []string{"a"}, Ensure: true})
+	for _, it := range good[len(good)-2:] {
+		if err := it.Check(); err != nil {
+			t.Errorf("an ensured delete: %v", err)
+		}
+	}
 	bad := []RegItem{
+		{Action: ActSetValue, Path: []string{"a"}, Name: &n, Type: 4, Data: data, Ensure: true},
 		{Action: ActSetValue, Path: []string{"a"}, Type: 4, Data: data},
 		{Action: ActCreateKey, Path: []string{"a"}, Name: &n},
 		{Action: ActSetValue, Path: []string{"a"}, Name: &n, Type: 6, Data: data},

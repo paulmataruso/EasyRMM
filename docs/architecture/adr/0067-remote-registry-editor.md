@@ -1,7 +1,10 @@
 # ADR-0067: Remote Windows registry editor
 
-* Status: Accepted (2026-11-21, after an independent review). Not
-  implemented.
+* Status: Accepted (2026-11-21, after an independent review).
+  Implemented in part: slice 1 (reading), slice 2 (writes, backup and undo)
+  and slice 3 (import), with the amendments at the end ("Slices 2 and 3 as
+  built"). Bulk changes (slice 4), reveal, the change's data removal and
+  the owner and hardening warnings of a prepare are not built.
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
@@ -1664,3 +1667,67 @@ above; where the code showed a better shape, this is what was built.
   the engine's unit test with a fake backend. A binary value is sent once,
   as `base64`, never again as `raw`, so that a 1 MiB value fits in the result
   file.
+
+### Slices 2 and 3 as built
+*Amended 2026-12-03 (decided in review).* Writes and import follow the
+Decision above. Where the code showed a better shape, or a part waits on
+something not built, this is what was built.
+
+* **Capability.** Writes are input version 2 of the builtin: the agent lists
+  `builtin.registry.v2` in `accepts`, and the server sends `prepare` and
+  `registry_change` to no agent without it (an older agent still reads).
+* **Operations.** `prepare` (a `registry_query` operation, read by its asker
+  only) and `change` (the `registry_change` kind, which takes the device's
+  change lock: a change waits while another change or a hardening apply or
+  undo of the device is sent or running, and a hardening apply or undo waits
+  for a change; reads never wait). A change is a list of items: `create_key`,
+  `set_value`, `delete_value`, `delete_key`, and, from undo, `restore_key`
+  and `remove_created_key`. Renaming, copying and permissions are not offered,
+  as the Decision says; a value is renamed by creating the new name and
+  deleting the old.
+* **Checks on the computer.** Each item is walked to its key one name at a
+  time, as a read is; refused by the rules, by the kernel's name and by a
+  loaded copy of SAM or SECURITY; refused as protected unless the signed
+  input carries `protectedConfirmed` (the key's own kernel name is checked for
+  a delete, the parent's and the new name for a create); compared with what
+  the person saw (`expect`: a value's type and the SHA-256 of its data, or
+  absent, or the key's last-write time); backed up and flushed; made through a
+  handle opened for that step only; read back. A value of a type the editor
+  does not write is not changed. `stopOnError` (imports) skips the items after
+  the first that is not made.
+* **Protected paths** are in `internal/registryrules` (`Protected`), one list
+  for the server and the agent. The server asks for step-up and the typed
+  name of the device, then writes `protectedConfirmed` into the signed input.
+  Creating `HKLM\SOFTWARE\<name>` is not protected; deleting it is (a key one
+  or two levels under a root).
+* **Audit.** `registry.change` is written when a change is created: device,
+  hive, view, each item's action, path, value name and the new type, size and
+  number, string data only on a protected path, whether the session stepped
+  up, and the change an undo undoes. The before and after of what happened
+  come with the result, as `registry.change_result` (system actor; the person
+  in `askedBy`): per item the outcome, the type and size before and after, the
+  number for DWORD and QWORD, and string data before and after on protected
+  paths, never for a masked name. `registry.import` replaces
+  `registry.change` for an import (counts, the first 20 paths, the file's size).
+  `registry.change_view` is written when a change's result is read.
+* **Changes** are rows of `registry_changes` (written once, no data), one per
+  item, listed on the device's Changes card for holders of `registry.view`;
+  undo is offered to holders of `registry.edit` and `job.view_sensitive` while
+  the run's result is kept and nothing undid it.
+* **Undo** builds a change from the stored backup that expects the state the
+  change left; `anyway` drops that. A masked value's data is not kept (the
+  masked store is not used by writes), so a change that overwrote or deleted a
+  masked value cannot be undone, and says so; a masked value the person types is
+  written, and recorded with its type and size only.
+* **Import** is parsed on the server (`.reg` version 5.00 in UTF-16LE or UTF-8,
+  or ASCII `REGEDIT4`, up to 256 KiB and 2,000 operations, one hive; link and
+  other types refused naming the line; `REG_NONE` (`hex(0)`) is refused for now,
+  as the Decision left it to be confirmed). Every key on the way to a value is
+  made if missing, and `"name"=-` and `[-key]` are fine when there is nothing to
+  delete (`ensure`). The preview lists the operations and the protected keys
+  and touches nothing; it does not show differences against the computer, which
+  a prepare per key would. The import is one change that stops at the first item
+  not made; what was made is put back by undoing it, not automatically.
+* **Not built:** bulk changes (slice 4); reveal; `registry.data_remove`; the
+  owner (Group Policy) and Windows hardening warnings of a prepare; masked
+  values in the masked store; differences in the import's preview.

@@ -79,6 +79,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/devices/{id}/registry/change", a.registryChange)
 	r("GET /api/v1/devices/{id}/registry/changes", a.registryChanges)
 	r("POST /api/v1/job-runs/{id}/registry/undo", a.registryUndo)
+	r("POST /api/v1/devices/{id}/registry/import/preview", a.registryImportPreview)
+	r("POST /api/v1/devices/{id}/registry/import", a.registryImport)
 	r("GET /api/v1/job-runs/{id}/result", a.runResult)
 	r("GET /api/v1/job-runs/{id}/export", a.registryExport)
 	r("POST /api/v1/devices/{id}/eventlog", a.eventlogQuery)
@@ -615,6 +617,43 @@ func (a *API) registryChange(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	run, err := a.svc.CreateRegistryChange(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryImportPreview says what a .reg file would do, without touching the device.
+func (a *API) registryImportPreview(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryImportInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	p, err := a.svc.PreviewRegistryImport(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, p)
+	return nil
+}
+
+// registryImport imports a .reg file as one change.
+func (a *API) registryImport(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.RegistryImportInput{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateRegistryImport(r.Context(), httpapi.Caller(r), in)
 	if err != nil {
 		return err
 	}

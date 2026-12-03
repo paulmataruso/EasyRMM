@@ -244,7 +244,14 @@ func (e *engine) prepare() error {
 
 // change makes the items of the input in order.
 func (e *engine) change() error {
+	stopped := false
 	for i, it := range e.in.Items {
+		if stopped {
+			if err := e.outcome(i, false, agentproto.OutSkipped, "Not made: an earlier item was not made, and this change stops there.", nil, ""); err != nil {
+				return err
+			}
+			continue
+		}
 		if e.expired() {
 			if err := e.outcome(i, false, agentproto.OutSkipped, "The time for this change ran out before this item.", nil, ""); err != nil {
 				return err
@@ -254,11 +261,13 @@ func (e *engine) change() error {
 		if err := e.item(i, it); err != nil {
 			return err
 		}
+		stopped = e.in.StopOnError && !e.lastOK
 	}
 	return e.finish(true)
 }
 
 func (e *engine) outcome(i int, ok bool, code, msg string, after *agentproto.RegAfter, kernel string) error {
+	e.lastOK = ok
 	return e.w.put(agentproto.RegOutcome{T: agentproto.LineOutcome, I: i, OK: ok, Code: code, Message: msg, After: after, Kernel: agentproto.SafeText(kernel)})
 }
 
@@ -295,6 +304,10 @@ func (e *engine) item(i int, it agentproto.RegItem) error {
 	rh, rnames := registryrules.Resolve(h, slices.Clone(keyPath))
 	k, err := e.openPath(rh, rnames, 0)
 	if err != nil {
+		var f *failure
+		if it.Ensure && deleteAction(it.Action) && errors.As(err, &f) && f.code == agentproto.ErrCodeNotFound {
+			return e.outcome(i, true, agentproto.OutUnchanged, "", &agentproto.RegAfter{}, "")
+		}
 		return e.fail1(i, err)
 	}
 	defer k.Close()
@@ -317,6 +330,10 @@ func (e *engine) item(i int, it agentproto.RegItem) error {
 		return e.restoreKey(i, it, k)
 	}
 	return e.outcome(i, false, agentproto.OutFailed, "That action is not known.", nil, landing)
+}
+
+func deleteAction(a string) bool {
+	return a == agentproto.ActDeleteKey || a == agentproto.ActDeleteValue
 }
 
 // fail1 is an item that could not even reach its key.
@@ -449,6 +466,9 @@ func (e *engine) deleteValue(i int, it agentproto.RegItem, k Key) error {
 		return e.outcome(i, false, code, msg, nil, k.Kernel())
 	}
 	if !found {
+		if it.Ensure {
+			return e.outcome(i, true, agentproto.OutUnchanged, "", afterOf(name, false, 0, nil), k.Kernel())
+		}
 		return e.outcome(i, false, agentproto.OutNotFound, "The value is not there.", afterOf(name, false, 0, nil), k.Kernel())
 	}
 	info, err := k.Info()
@@ -485,6 +505,9 @@ func (e *engine) createKey(i int, it agentproto.RegItem, parent Key) error {
 	name := childName(it)
 	if c, err := parent.OpenChild(name); err == nil {
 		c.Close()
+		if it.Ensure {
+			return e.outcome(i, true, agentproto.OutUnchanged, "", &agentproto.RegAfter{Existed: true}, parent.Kernel()+`\`+name)
+		}
 		return e.outcome(i, false, agentproto.OutExists, "The key is already there.", &agentproto.RegAfter{Existed: true}, parent.Kernel()+`\`+name)
 	}
 	if err := e.backup(agentproto.RegBackup{I: i, Action: it.Action, Path: nonNil(it.Path), Existed: false, Kernel: agentproto.SafeText(parent.Kernel())}); err != nil {
@@ -518,6 +541,9 @@ func (e *engine) deleteKey(i int, it agentproto.RegItem, parent Key) error {
 	name := childName(it)
 	target, err := parent.OpenChild(name)
 	if err != nil {
+		if it.Ensure && errors.Is(err, ErrNotFound) {
+			return e.outcome(i, true, agentproto.OutUnchanged, "", &agentproto.RegAfter{}, parent.Kernel())
+		}
 		code, msg := writeFail(err)
 		return e.outcome(i, false, code, msg, nil, parent.Kernel())
 	}

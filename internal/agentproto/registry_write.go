@@ -61,6 +61,9 @@ const (
 	OutFailed       = "failed"
 	OutSkipped      = "skipped"
 	OutRestored     = "restored"
+	// OutUnchanged is an ensured key that was already there: made, with
+	// nothing to back up and nothing to undo.
+	OutUnchanged = "unchanged"
 )
 
 // RegExpect is what a change expects to find, from the prepare the person
@@ -101,6 +104,10 @@ type RegItem struct {
 	Expect *RegExpect `json:"expect,omitempty"`
 	// Tree is the subtree a restore puts back.
 	Tree []RegTreeKey `json:"tree,omitempty"`
+	// Ensure makes a create_key that finds the key there, and a delete that
+	// finds nothing to delete, a success that changes nothing (an import names
+	// every key on the way to a value, and "name"=- may name a missing one).
+	Ensure bool `json:"ensure,omitempty"`
 }
 
 // EditableType says whether the editor writes a value of the type.
@@ -201,6 +208,9 @@ func (it RegItem) Check() error {
 		}
 	default:
 		return bad("action %q is not known", it.Action)
+	}
+	if it.Ensure && it.Action != ActCreateKey && it.Action != ActDeleteValue && it.Action != ActDeleteKey {
+		return bad("only a key creation or a delete is ensured")
 	}
 	if it.Action == ActRestoreKey {
 		if len(it.Tree) == 0 || len(it.Tree) > RegMaxTreeKeys {
