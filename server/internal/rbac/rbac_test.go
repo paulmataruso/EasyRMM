@@ -494,3 +494,31 @@ func TestEventlogPermissions(t *testing.T) {
 		t.Error("a site-scoped administrator reads the logs of their site")
 	}
 }
+
+// Managing logs (ADR-0068, slices 4 and 6): settings and clears at Site
+// Administrators and above; the Security log's only from organization-wide
+// grants of Organization Administrators and above.
+func TestEventlogManagePermissions(t *testing.T) {
+	for _, c := range []struct {
+		role         Role
+		manage, secu bool
+	}{{RoleSuperAdmin, true, true}, {RoleOrgAdmin, true, true}, {RoleSiteAdmin, true, false}, {RoleTechnician, false, false}, {RoleReadOnly, false, false}} {
+		if got := slices.Contains(Roles[c.role].Permissions, PermEventlogManage); got != c.manage {
+			t.Errorf("%s holds eventlog.manage: %v", c.role, got)
+		}
+		if got := slices.Contains(Roles[c.role].Permissions, PermEventlogClearSecurity); got != c.secu {
+			t.Errorf("%s holds eventlog.clear_security: %v", c.role, got)
+		}
+	}
+	if !orgWideOnly[PermEventlogClearSecurity] || orgWideOnly[PermEventlogManage] {
+		t.Error("only the Security log's permission is organization-wide")
+	}
+	site := mustPrincipal(t, Assignment{Role: RoleSiteAdmin, OrganizationID: orgA, SiteID: siteA1})
+	if !site.Can(PermEventlogManage, Site(orgA, siteA1)) || site.Can(PermEventlogManage, Site(orgA, siteA2)) || site.CanAnywhere(PermEventlogClearSecurity) {
+		t.Error("a site administrator manages the logs of their site and never the Security log's")
+	}
+	org := mustPrincipal(t, Assignment{Role: RoleOrgAdmin, OrganizationID: orgA})
+	if !org.Can(PermEventlogClearSecurity, Site(orgA, siteA1)) || org.Can(PermEventlogClearSecurity, Org(orgB)) {
+		t.Error("an organization administrator clears the Security log in their organization only")
+	}
+}

@@ -1,6 +1,9 @@
 # ADR-0070: Microsoft Defender exclusions at install
 
-* Status: Accepted (2026-11-26, after independent review). Not implemented yet.
+* Status: Accepted (2026-11-26, after independent review). Slices A and B are
+  implemented (every agent folder and process excluded in Defender before
+  anything else installs; an always-current hash list). The real-Windows
+  checks are pending.
 * Revised after an independent review (2026-11-23), every point *decided in
   review*: the subtree is verified, the install folder is made safely and
   deleted by the script, the .NET extraction folder and the TEMP of the

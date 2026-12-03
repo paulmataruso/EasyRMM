@@ -1,9 +1,13 @@
 # ADR-0057: Rotating the job key
 
-* Status: Proposed (2026-11-21). Slice 1 ("Agents that can follow, the
-  ring, and the tripwires") is implemented (2026-11-27); slices 2 to 4 are
-  not. The first release with slice 1 has no way to rotate: the ring holds
-  the one key it was born with. See "Amended 2026-11-27" under Slices.
+* Status: Accepted (2026-11-21, revised after review and a second check; first
+  Proposed). Slices 1 (the ring and the tripwires) and 2 (rotation: start,
+  finish, forget, replace-lost, recover, through the API
+  `/api/v1/settings/job-key/*`) are implemented, and the `incident restored`
+  host command of slice 4. Slice 3's console page, Settings > Job key (the
+  ring, and starting, finishing and forgetting a rotation, replacing a lost
+  key and recovering one), is implemented (2026-12-03). Not built: the
+  devices' states, and the rest of slice 4 (the drill, the guide).
 * Revised (2026-11-21) after an independent review: what a leaked backup
   set gives besides the job key, the key the server signs with, the order
   in which devices are moved, generations, older servers on a migrated

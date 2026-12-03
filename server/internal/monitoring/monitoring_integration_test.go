@@ -183,15 +183,16 @@ func TestSeededPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Device offline", "Disk almost full", "Disk errors", "Disk failing", "Disk sectors pending", "Disk too hot",
-		"Disk wearing out", "EasyRMM agent silent", "High memory use", "High processor use", "Remote access down"}
+	want := []string{"Battery worn out", "Device offline", "Disk almost full", "Disk errors", "Disk failing", "Disk sectors pending", "Disk too hot",
+		"Disk wearing out", "EasyRMM agent silent", "Hardware errors", "High memory use", "High processor use", "Remote access down"}
 	if got := names(list); !slices.Equal(got, want) {
 		t.Fatalf("seeded = %v", got)
 	}
 	for _, p := range list {
 		// Of the disk health policies only Disk failing is on (ADR-0065); the
 		// two remote access policies are on (ADR-0069).
-		on := p.Kind != KindDiskHealth || p.Name == "Disk failing"
+		// Hardware errors is on and Battery worn out off (ADR-0065, slices 3 and 4).
+		on := (p.Kind != KindDiskHealth && p.Kind != KindBattery) || p.Name == "Disk failing"
 		if p.Level != LevelShared || p.Enabled != on || !p.CanEdit {
 			t.Errorf("%s: level %s enabled %v canEdit %v", p.Name, p.Level, p.Enabled, p.CanEdit)
 		}
@@ -215,11 +216,22 @@ func TestSeededPolicies(t *testing.T) {
 			t.Errorf("%s = %+v", check, p)
 		}
 	}
-	if list[0].Kind != KindOffline || list[0].Threshold != nil || list[0].Minutes != 15 || list[0].Severity != SeverityCritical {
-		t.Errorf("offline = %+v", list[0])
+	byName := map[string]*Policy{}
+	for _, p := range list {
+		byName[p.Name] = p
 	}
-	if list[1].Kind != KindDisk || *list[1].Threshold != 90 || list[1].Minutes != 5 {
-		t.Errorf("disk = %+v", list[1])
+	if o := byName["Device offline"]; o.Kind != KindOffline || o.Threshold != nil || o.Minutes != 15 || o.Severity != SeverityCritical {
+		t.Errorf("offline = %+v", o)
+	}
+	if d := byName["Disk almost full"]; d.Kind != KindDisk || *d.Threshold != 90 || d.Minutes != 5 {
+		t.Errorf("disk = %+v", d)
+	}
+	// ADR-0065, slices 3 and 4.
+	if h := byName["Hardware errors"]; h.Kind != KindHardwareErrors || *h.Threshold != 1 || h.Severity != SeverityCritical {
+		t.Errorf("hardware errors = %+v", h)
+	}
+	if b := byName["Battery worn out"]; b.Kind != KindBattery || *b.Threshold != 40 || b.Severity != SeverityWarning {
+		t.Errorf("battery = %+v", b)
 	}
 }
 

@@ -475,6 +475,9 @@ func (s *Service) recordRegistryResult(ctx context.Context, tx pgx.Tx, device, r
 	if *kind == KindEventlogQuery {
 		return s.storeEventlogResult(ctx, tx, run, input, raw, in.ResultCut, fail)
 	}
+	if *kind == KindEventlogManage {
+		return s.storeEventlogManageResult(ctx, tx, run, input, raw, fail)
+	}
 	lines := agentproto.SplitResultLines(raw)
 	res, perr := agentproto.ParseRegistryLines(lines)
 	if perr != nil {

@@ -72,6 +72,9 @@ type Service struct {
 	removed func()
 	// gone is called with a device's id once it was deleted.
 	gone func(uuid.UUID)
+	// deviceEvent is called after a device was added or removed, or came
+	// back online (ADR-0093); nil for none.
+	deviceEvent func(kind string, org, device uuid.UUID)
 	// wake is called when something a heartbeat answer carries became due
 	// for a device (OnWake).
 	wake func(id uuid.UUID, reason string)
@@ -112,6 +115,18 @@ func (s *Service) OnRemoved(f func()) { s.removed = f }
 // OnDeviceGone has f called with a device's id once it was deleted, such as
 // to close its agent channel connection (ADR-0059).
 func (s *Service) OnDeviceGone(f func(uuid.UUID)) { s.gone = f }
+
+// OnDeviceEvent has f called after a device is added or removed, or its
+// agent checks in again after being announced offline, such as to start the
+// workflows listening for it (ADR-0093). kind is "device_added",
+// "device_removed" or "device_online". f must not block.
+func (s *Service) OnDeviceEvent(f func(kind string, org, device uuid.UUID)) { s.deviceEvent = f }
+
+func (s *Service) emit(kind string, org, device uuid.UUID) {
+	if s.deviceEvent != nil {
+		s.deviceEvent(kind, org, device)
+	}
+}
 
 // OnWake has f called when something the heartbeat answer carries became due
 // for a device, such as its removal, so that its agent can check in at once

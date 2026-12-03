@@ -39,6 +39,17 @@ type fakeBackend struct {
 	crash    *int
 	prov     *eventrules.ProviderLine
 	provErr  error
+	// The change operations' state (manage_test.go).
+	cfg      map[string]*ChannelConfig
+	counts   map[string]int64
+	free     uint64
+	freeErr  error
+	dir      string
+	setErr   error
+	clearErr error
+	// clearLeavesNoFile makes ClearLog succeed without writing the backup.
+	clearLeavesNoFile bool
+	sets, clears      []string
 }
 
 func (f *fakeBackend) log(ch string) *fakeLog {
@@ -198,7 +209,10 @@ type out struct {
 func exec(t *testing.T, be Backend, in eventrules.Input, opt Options) out {
 	t.Helper()
 	var b bytes.Buffer
-	in.V, in.Rules = 1, eventrules.Version
+	if !eventrules.IsManage(in.Op) {
+		in.V = 1
+	}
+	in.Rules = eventrules.Version
 	if err := Run(context.Background(), in, be, &b, opt); err != nil {
 		t.Fatalf("run: %v", err)
 	}

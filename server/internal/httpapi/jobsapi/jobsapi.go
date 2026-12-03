@@ -10,6 +10,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 )
 
 // How often one person may download a job's output archive (ADR-0064): six
@@ -46,6 +47,7 @@ func (a *API) Register(mux *http.ServeMux) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
 	r("GET /api/v1/scripts", a.listScripts)
+	r("GET /api/v1/script-categories", a.scriptCategories)
 	r("POST /api/v1/scripts", a.createScript)
 	r("GET /api/v1/scripts/{id}", a.getScript)
 	r("PATCH /api/v1/scripts/{id}", a.updateScript)
@@ -87,6 +89,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/job-runs/{id}/export", a.registryExport)
 	r("POST /api/v1/devices/{id}/eventlog", a.eventlogQuery)
 	r("GET /api/v1/job-runs/{id}/eventlog", a.eventlogResult)
+	r("POST /api/v1/devices/{id}/eventlog/manage", a.eventlogManage)
 }
 
 func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
@@ -109,11 +112,20 @@ func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	items, err := a.svc.ListScripts(r.Context(), httpapi.Caller(r), jobs.ScriptQuery{
 		OrganizationID: org, SiteID: site, DeviceID: device, GroupID: group, Shared: q.Get("level") == jobs.LevelShared, Search: q.Get("q"), Favorites: q.Get("favorite") == "true",
+		Source: q.Get("source"), Category: q.Get("category"),
 	})
 	if err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[*jobs.Script]{Items: items})
+	return nil
+}
+
+// scriptCategories lists the categories a script can have, in the order the
+// console offers them: the built-in library's (ADR-0094), which an
+// installation's own scripts may carry too.
+func (a *API) scriptCategories(w http.ResponseWriter, _ *http.Request) error {
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[string]{Items: scriptlib.Categories})
 	return nil
 }
 
@@ -778,6 +790,26 @@ func (a *API) eventlogQuery(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	run, err := a.svc.CreateEventlogQuery(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// eventlogManage starts one change of a Windows device's event log (ADR-0068,
+// slices 4 and 6): its size, retention or on/off setting, an undo, or a clear.
+// The service asks for the step-up.
+func (a *API) eventlogManage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	in := jobs.EventlogManageRequest{DeviceID: id}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	run, err := a.svc.CreateEventlogManage(r.Context(), httpapi.Caller(r), in)
 	if err != nil {
 		return err
 	}

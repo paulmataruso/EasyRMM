@@ -139,13 +139,13 @@ func TestDefaultPoliciesAreCreatedOnce(t *testing.T) {
 	f.server("dc1", agentproto.RoleDNS, agentproto.RoleDHCP)
 	f.evaluate()
 	f.evaluate()
-	for module, want := range map[string]int{"dns": 1, "dhcp": 3} {
+	for module, want := range map[string]int{"dns": 3, "dhcp": 3} {
 		if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = $2`, f.acme, module); n != want {
 			t.Errorf("%s: %d default policies, want %d", module, n, want)
 		}
 	}
-	// All three DHCP defaults and the DNS one are on (ADR-0076 section 9).
-	if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module IN ('dns','dhcp') AND NOT enabled`, f.acme); n != 0 {
+	// The DHCP defaults and two of the three DNS ones are on; DNS forwarders changed starts off (ADR-0076 section 9).
+	if n := f.num(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module IN ('dns','dhcp') AND NOT enabled`, f.acme); n != 1 {
 		t.Errorf("%d defaults start off", n)
 	}
 	if got := f.str(`SELECT severity || ' ' || minutes::text FROM alert_policies WHERE default_key = 'service_stopped' AND module = 'dns'`); got != "critical 10" {

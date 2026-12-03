@@ -1,0 +1,22 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    Assert-RegistryKey ([string]$p.scope) ([string]$p.key)
+    $found = @()
+    try {
+        $found = @(Get-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$p.key) @common -ErrorAction Stop)
+    } catch {
+        if (-not (Test-RegistryMissing $_)) { throw }
+    }
+    $rows = @()
+    $cut = $false
+    foreach ($e in $found) {
+        if ((Get-Text $e 'ValueName') -eq '') { continue }
+        if (@($rows).Count -ge 300) { $cut = $true; break }
+        $rows += (ConvertTo-RegRow $e)
+    }
+    Write-Result $true ([ordered]@{ scope = [string]$p.scope; key = [string]$p.key; entries = @($rows); truncated = $cut }) $null $null
+} catch {
+    Stop-ForError $_
+}

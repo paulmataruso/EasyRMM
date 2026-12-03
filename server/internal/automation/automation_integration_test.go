@@ -70,7 +70,6 @@ type fixture struct {
 	hq, group      uuid.UUID
 	admin, outside access.Caller
 	reader         access.Caller
-	slept          []time.Duration
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -81,7 +80,6 @@ func newFixture(t *testing.T) *fixture {
 	al := audit.New(inst.DB, nil)
 	f.svc = New(inst.DB, al)
 	f.eng = NewEngine(inst.DB, al, Deps{Scripts: f.scripts, Mail: f.mail, Alerts: f.alerts}, log)
-	f.eng.sleep = func(_ context.Context, d time.Duration) error { f.slept = append(f.slept, d); return nil }
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
 	f.group = f.id(`INSERT INTO device_groups (organization_id, site_id, name) VALUES ($1, $2, 'Servers') RETURNING id`, f.acme, f.hq)
@@ -280,7 +278,7 @@ func TestExecuteTrueBranch(t *testing.T) {
 			t.Errorf("step %s = %q, want %q (%v)", k, got[k], v, got)
 		}
 	}
-	if len(f.scripts.calls) != 0 || len(f.slept) != 0 {
+	if len(f.scripts.calls) != 0 {
 		t.Error("the false branch ran")
 	}
 	if len(f.mail.sent) != 1 || f.mail.sent[0] != "ops@example.com: PC-1 offline" {
@@ -308,13 +306,23 @@ func TestExecuteFalseBranchDelaysAndActs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The delay parks the run: nothing after it has happened yet.
 	r, _ := f.svc.GetRun(f.ctx, f.admin, id)
+	if got := steps(r); r.State != StateWaiting || got["wait"] != "waiting" || len(f.scripts.calls) != 0 {
+		t.Fatalf("parked: %v (%s)", got, r.State)
+	}
+	if n, err := f.eng.Resume(f.ctx); err != nil || n != 0 {
+		t.Fatalf("resumed before the delay was over: %d %v", n, err)
+	}
+	f.eng.now = func() time.Time { return time.Now().Add(6 * time.Minute) }
+	if n, err := f.eng.Resume(f.ctx); err != nil || n != 1 {
+		t.Fatalf("resume: %d %v", n, err)
+	}
+	f.eng.Wait()
+	r, _ = f.svc.GetRun(f.ctx, f.admin, id)
 	got := steps(r)
 	if r.State != StateCompleted || got["wait"] != "completed" || got["script"] != "completed" || got["move"] != "completed" || got["tag"] != "skipped" || got["mail"] != "skipped" {
 		t.Fatalf("steps: %v (%s)", got, r.State)
-	}
-	if len(f.slept) != 1 || f.slept[0] != 5*time.Minute {
-		t.Errorf("delays: %v", f.slept)
 	}
 	if len(f.scripts.calls) != 1 || f.scripts.calls[0] != dev {
 		t.Errorf("script calls: %v", f.scripts.calls)
@@ -334,9 +342,14 @@ func TestFailingActionStopsAndSkipsTheRest(t *testing.T) {
 	w := f.workflow("Fails", true, branching(f.group))
 	dev := f.device("box-2", "linux")
 	id, err := f.eng.Execute(f.ctx, w, AlertEvent{Device: dev, Org: f.acme, AlertKind: "cpu"})
-	if err == nil {
-		t.Fatal("no error from a failing action")
+	if err != nil {
+		t.Fatal(err)
 	}
+	f.eng.now = func() time.Time { return time.Now().Add(6 * time.Minute) }
+	if n, err := f.eng.Resume(f.ctx); err != nil || n != 1 {
+		t.Fatalf("resume: %d %v", n, err)
+	}
+	f.eng.Wait()
 	r, _ := f.svc.GetRun(f.ctx, f.admin, id)
 	got := steps(r)
 	if r.State != StateFailed || r.Error == "" || got["script"] != "failed" || got["move"] != "skipped" || got["wait"] != "completed" {

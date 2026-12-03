@@ -41,6 +41,9 @@ func (a *API) registerAssess(r func(pattern string, h httpapi.HandlerFunc)) {
 	r("POST "+base+"assessments/{aid}/ssp/generate", a.sspGenerate)
 	r("PUT "+base+"assessments/{aid}/ssp/sections/{pos}", a.sspPut)
 	r("GET "+base+"assessments/{aid}/export", a.export)
+	r("GET "+base+"frameworks/{key}/oscal-catalog", a.catalogExport)
+	r("GET "+base+"retention", a.retentionPreview)
+	r("POST "+base+"retention/purge", a.retentionPurge)
 	r("GET "+base+"evidence", a.evidenceList)
 	r("POST "+base+"evidence", a.evidenceAdd)
 	r("POST "+base+"evidence/link", a.evidenceLinkAdd)
@@ -434,6 +437,45 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sendFile(w, f.Name, f.ContentType, f.Body, f.SHA256)
+	return nil
+}
+
+func (a *API) catalogExport(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	f, err := a.assess.ExportCatalog(r.Context(), httpapi.Caller(r), org, r.PathValue("key"))
+	if err != nil {
+		return err
+	}
+	sendFile(w, f.Name, f.ContentType, f.Body, f.SHA256)
+	return nil
+}
+
+func (a *API) retentionPreview(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.assess.RetentionPreview(r.Context(), httpapi.Caller(r), org)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (a *API) retentionPurge(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.assess.PurgeRetention(r.Context(), httpapi.Caller(r), org)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

@@ -42,7 +42,8 @@ func Accepts() []string {
 	return []string{agentproto.CapJobPwsh, agentproto.CapJobParams, agentproto.CapJobNative, agentproto.CapJobStructured,
 		agentproto.CapBuiltin(agentproto.BuiltinRegistry, agentproto.RegistryInputVersion),
 		agentproto.CapBuiltin(agentproto.BuiltinRegistry, agentproto.RegistryWriteVersion),
-		agentproto.CapBuiltin(agentproto.BuiltinEventlog, eventrules.InputVersion)}
+		agentproto.CapBuiltin(agentproto.BuiltinEventlog, eventrules.InputVersion),
+		agentproto.CapBuiltin(agentproto.BuiltinEventlog, eventrules.ManageVersion)}
 }
 
 // pwshRoots are where a pwsh run looks for PowerShell 7: Program Files and

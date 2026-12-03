@@ -97,8 +97,12 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := map[string]any{"floor": a.ring.Floor().Generation, "keys": keys, "servers": servers}
 	if k, ok := a.ring.Progress(); ok {
+		reporting, total, err := a.ring.Reporting(r.Context(), k)
+		if err != nil {
+			return err
+		}
 		out["rotation"] = map[string]any{"generation": k.Generation, "reason": string(k.Reason), "startedAt": k.CreatedAt,
-			"mayFinishAt": k.CreatedAt.Add(jobkeys.MinOverlap)}
+			"mayFinishAt": k.CreatedAt.Add(jobkeys.MinOverlap), "devicesReporting": reporting, "devicesTotal": total}
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil

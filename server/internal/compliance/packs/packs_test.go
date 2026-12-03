@@ -120,8 +120,8 @@ func TestNoRestrictedContentInACommercialBuild(t *testing.T) {
 			t.Errorf("%s: Validate in commercial gave %v, restricted = %v", e.Path, errs, restricted)
 		}
 	}
-	// What a release would carry: everything the check accepts. The two packs waiting for review are the only ones out.
-	if !errsHave(commercial, "packs/cis-xref.json") || !errsHave(commercial, "packs/gdpr-indicative.json") {
+	// What a release would carry: everything the check accepts. The three packs waiting for review are the only ones out.
+	if !errsHave(commercial, "packs/cis-xref.json") || !errsHave(commercial, "packs/gdpr-indicative.json") || !errsHave(commercial, "packs/soc2-tsc-indicative.json") {
 		t.Errorf("%v", commercial)
 	}
 	for _, c := range []compliance.Class{compliance.ClassNoncommercial, compliance.ClassCommercialRequired, compliance.ClassRestricted} {

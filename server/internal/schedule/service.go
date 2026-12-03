@@ -184,7 +184,11 @@ type Task struct {
 	ScriptSHA256 string     `json:"scriptSha256"`
 	// ScriptChanged says the library's script is no longer the pinned one:
 	// runs fail until the task is saved again with Repin.
-	ScriptChanged bool     `json:"scriptChanged"`
+	ScriptChanged bool `json:"scriptChanged"`
+	// ScriptMissing says the script is gone from the library: it was
+	// deleted, or it was a built-in script a later version of EasyRMM no
+	// longer has. Runs fail until the task is given another script.
+	ScriptMissing bool     `json:"scriptMissing"`
 	ScriptArgs    []string `json:"scriptArgs"`
 	Targets       Targets  `json:"targets"`
 	Timezone      string   `json:"timezone"`
@@ -239,7 +243,8 @@ func New(db *database.DB, auditLog *audit.Logger, scripts Scripts, principals Pr
 
 const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(si.name, ''), a.name, a.schedule,
 	a.step_kind, a.step, a.script_id, coalesce(sc.name, ''), coalesce(a.script_sha256, ''),
-	a.step_kind = 'script' AND coalesce(encode(sha256(convert_to(sc.body, 'UTF8')), 'hex') <> a.script_sha256, true),
+	a.step_kind = 'script' AND sc.id IS NOT NULL AND encode(sha256(convert_to(sc.body, 'UTF8')), 'hex') <> a.script_sha256,
+	a.step_kind = 'script' AND sc.id IS NULL,
 	a.script_args, a.target_query, coalesce(si.timezone, o.timezone), a.missed_run_rule, a.wait_hours,
 	a.window_id, coalesce(mw.name, ''), a.stagger_minutes, a.only_if_online,
 	a.owner_id, coalesce(u.email, ''), a.state, a.next_run_at, a.last_run_at, a.created_at, a.updated_at
@@ -252,7 +257,7 @@ const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(
 func scanTask(row pgx.Row) (*Task, error) {
 	var t Task
 	if err := row.Scan(&t.ID, &t.OrganizationID, &t.OrganizationName, &t.SiteID, &t.SiteName, &t.Name, &t.Schedule,
-		&t.StepKind, &t.Step, &t.ScriptID, &t.ScriptName, &t.ScriptSHA256, &t.ScriptChanged, &t.ScriptArgs, &t.Targets, &t.Timezone,
+		&t.StepKind, &t.Step, &t.ScriptID, &t.ScriptName, &t.ScriptSHA256, &t.ScriptChanged, &t.ScriptMissing, &t.ScriptArgs, &t.Targets, &t.Timezone,
 		&t.MissedRunRule, &t.WaitHours, &t.WindowID, &t.WindowName, &t.StaggerMinutes, &t.OnlyIfOnline, &t.OwnerID, &t.OwnerEmail, &t.State, &t.NextRunAt, &t.LastRunAt,
 		&t.CreatedAt, &t.UpdatedAt); err != nil {
 		return nil, err

@@ -1,0 +1,188 @@
+[
+  {
+    "key": "win.system.summary",
+    "file": "system-summary.ps1",
+    "name": "System summary",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows what this computer is: its name and domain, make, model and serial number, Windows edition and build, uptime, processor, memory, disks and who is signed in."
+  },
+  {
+    "key": "win.system.uptime-check",
+    "file": "uptime-check.ps1",
+    "name": "Uptime check",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Shows when Windows last really started, how long it has been up, how the computer came up the last times and whether fast startup is on. Useful to find computers that have not been restarted for a long time.",
+    "failsWhen": "Windows has been up for longer than the limit",
+    "arguments": [
+      {
+        "name": "MaxDays",
+        "value": "a number of days from 1 to 3650",
+        "default": "30",
+        "description": "The longest time Windows may have been up without a restart."
+      }
+    ],
+    "notes": "With fast startup on, shutting the computer down and switching it on again does not start Windows afresh; only Restart does. The check counts from the last full start, which it reads from the System log."
+  },
+  {
+    "key": "win.system.pending-restart-check",
+    "file": "pending-restart-check.ps1",
+    "name": "Pending restart check",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Lists every sign that Windows waits for a restart: component servicing, Windows Update, a computer rename, a domain join, and the file operations that wait for the next start. Useful before maintenance, and to find computers that hold back an update.",
+    "failsWhen": "component servicing, Windows Update, a computer rename or a domain join waits for a restart",
+    "notes": "File operations that wait for the next start are counted and the first ten are shown, but they do not fail the check by themselves: installers and running programs leave them behind all the time."
+  },
+  {
+    "key": "win.system.time-sync-check",
+    "file": "time-sync-check.ps1",
+    "name": "Time synchronization check",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Shows the Windows Time service, the source it follows and when the clock was last synchronized, then asks the source for the time and shows how far this computer's clock is off. Useful when sign-ins, certificates or agents fail because the clock is wrong.",
+    "failsWhen": "the clock is off its time source by more than the limit, the clock is synchronized with no source and none that is set answers, the Windows Time service is disabled, or it is not running on a domain member",
+    "arguments": [
+      {
+        "name": "MaxOffsetSeconds",
+        "value": "a number of seconds from 1 to 3600",
+        "default": "60",
+        "description": "How far the clock may be off its time source."
+      }
+    ],
+    "notes": "A computer that is not in a domain starts the Windows Time service only when a synchronization is due, so there a stopped service is normal and does not fail the check. To measure, the script sends three time requests (NTP) to the source the service follows; when the service follows none at that moment, to the servers set as its source, in their order, until one answers."
+  },
+  {
+    "key": "win.system.activation-check",
+    "file": "activation-check.ps1",
+    "name": "Windows activation check",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Shows whether Windows is licensed: the edition, the licence channel (retail, OEM, volume or evaluation), the activation status, the last five characters of the product key and the time left on a licence that runs out.",
+    "failsWhen": "Windows is not licensed: it is not activated, is in a grace period, or has no product key",
+    "notes": "Only the last five characters of the product key are shown, which is what Windows itself shows; the script never reads the key. An evaluation edition counts as licensed until its time runs out."
+  },
+  {
+    "key": "win.system.startup-programs",
+    "file": "startup-programs.ps1",
+    "name": "Startup programs",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists what starts with Windows or when somebody signs in: the Run and RunOnce keys of the computer and of every signed-in user, the Run keys set by policy, and the Startup folders, each with its command and whether it is switched off. Useful to see what slows a sign-in down, or what has installed itself.",
+    "notes": "The registry of a user who is not signed in is not loaded, and the script does not load it: it names those profiles and reads only their Startup folders. Scheduled tasks, services and Store apps that start by themselves are not listed here. A command longer than 300 characters is cut, and says so."
+  },
+  {
+    "key": "win.system.scheduled-tasks",
+    "file": "scheduled-tasks.ps1",
+    "name": "Scheduled tasks",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the scheduled tasks that a person or a program added: path, state, the account each runs as, last run and its result code, next run, and the program it starts. Useful to find a task that fails, or one that should not be there.",
+    "arguments": [
+      {
+        "name": "IncludeMicrosoft",
+        "switch": true,
+        "description": "Also lists Windows' own tasks, those under \\Microsoft\\."
+      }
+    ],
+    "notes": "Of each action the program is shown and whether it has arguments, never the arguments themselves, since they can hold passwords. The result is the code the last run ended with, in hexadecimal: 0x0 is success. At most 400 tasks are listed."
+  },
+  {
+    "key": "win.system.start-and-shutdown-history",
+    "file": "start-and-shutdown-history.ps1",
+    "name": "Start and shutdown history",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists from the System log when the computer started, shut down in good order or went down unexpectedly, and who or what asked for each shutdown or restart. Useful after a complaint that a computer restarted by itself or crashed.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "30",
+        "description": "How far back to look."
+      }
+    ],
+    "notes": "Newest first, at most 100 rows. A start says whether it was a full start or fast startup. An unexpected shutdown is noticed, and written down, only when the computer starts again, so its row carries the time of that start. What was asked for (restart, power off) is shown in the computer's own language."
+  },
+  {
+    "key": "win.system.environment-variables",
+    "file": "environment-variables.ps1",
+    "name": "Environment variables",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Lists the environment variables that are set for the whole computer, and the entries of its PATH one on a line, marking those whose folder does not exist and those that are there twice. Useful when a program is not found, or after an uninstall left its folder in PATH.",
+    "notes": "A variable whose name suggests a secret (password, token, key and the like) is listed without its value. The variables of a single user are not shown. PATH entries on the network are not checked."
+  },
+  {
+    "key": "win.system.rename-computer",
+    "file": "rename-computer.ps1",
+    "name": "Rename the computer",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Gives a computer that is not in an Active Directory domain a new name. The script does not restart the computer; the name takes effect at the next restart.",
+    "changes": "the computer's name, from its next restart on; nothing else is touched and the script does not restart the computer",
+    "dryRun": true,
+    "requires": "A computer that is not a member of an Active Directory domain.",
+    "arguments": [
+      {
+        "name": "NewName",
+        "value": "the new name: 1 to 15 letters, digits and hyphens, not digits only",
+        "required": true,
+        "description": "The name the computer is to have."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "A domain member is refused, with exit code 1: rename it with an account of the domain, so that its account in the directory is renamed too. Until the restart the computer keeps its old name, in EasyRMM as well. Running it again with the same name changes nothing."
+  },
+  {
+    "key": "win.system.set-time-zone",
+    "file": "set-time-zone.ps1",
+    "name": "Set the time zone",
+    "category": "System information",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Sets the computer's time zone and shows the zone and the local time before and after. Useful for a computer that was set up in the wrong zone, or has moved.",
+    "changes": "the computer's time zone; the clock itself is not set, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "TimeZoneId",
+        "value": "a Windows time zone ID, such as Eastern Standard Time or UTC",
+        "required": true,
+        "description": "The time zone to set."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "When the text given is not a time zone ID, nothing is changed and the IDs and names that contain it are listed, so running it with a part of a name, such as Pacific or Berlin, finds the ID. An ID with spaces is one argument, on one line."
+  }
+]

@@ -1,0 +1,183 @@
+[
+  {
+    "key": "win.server.roles-and-features",
+    "file": "roles-and-features.ps1",
+    "name": "Server roles and features",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the roles, role services and features installed on a Windows Server, and any that wait for a restart. On Windows that is not a server it says so and lists the optional Windows features that are turned on.",
+    "notes": "On a server it asks Server Manager, which can take half a minute."
+  },
+  {
+    "key": "win.server.dhcp-scopes-check",
+    "file": "dhcp-scopes-check.ps1",
+    "name": "DHCP scopes check",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Lists each IPv4 scope of this DHCP server with its state, range, addresses in use and free, and percent used; says whether the server is authorized in Active Directory; and lists its failover partners with their state.",
+    "failsWhen": "an active scope is at or over the threshold, the server is in a domain and not authorized, or the DHCP Server service is stopped or cannot be asked",
+    "requires": "The DHCP Server role, with its PowerShell tools. On a computer without the role the script says that it does not apply.",
+    "arguments": [
+      {
+        "name": "ThresholdPercent",
+        "value": "a number from 50 to 100",
+        "default": "90",
+        "description": "How full, in percent of its addresses, an active scope may be before the check fails."
+      }
+    ],
+    "notes": "A failover relationship that is not in its normal state is reported in the result and does not fail the check."
+  },
+  {
+    "key": "win.server.dns-zones",
+    "file": "dns-zones.ps1",
+    "name": "DNS zones and forwarders",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the zones of this DNS server with their kind, where they are stored, whether they take dynamic updates, are signed and have aging on; and the server's forwarders, scavenging settings and whether recursion is on.",
+    "requires": "The DNS Server role, with its PowerShell tools. On a computer without the role the script says that it does not apply.",
+    "notes": "At most 200 zones are listed. The three reverse zones that Windows makes by itself are left out. The run fails when the DNS Server service is stopped or cannot be asked."
+  },
+  {
+    "key": "win.server.iis-sites",
+    "file": "iis-sites.ps1",
+    "name": "IIS sites and application pools",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the web sites of IIS with their state, application pool, folder and bindings, the certificate each HTTPS binding uses and when it expires, and the application pools with their state, .NET version, pipeline and the kind of account they run as.",
+    "requires": "The Web Server (IIS) role. On a computer without it the script says that it does not apply.",
+    "notes": "Of an application pool's account only the kind is read, never its name or password. A certificate that has expired or expires within 30 days, and an HTTPS binding without a certificate, are pointed out in the result."
+  },
+  {
+    "key": "win.server.iis-recycle-app-pool",
+    "file": "iis-recycle-app-pool.ps1",
+    "name": "Recycle an IIS application pool",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Recycles one application pool of IIS: its worker processes finish the requests they have and are replaced by new ones. Useful when a web application hangs or has grown too large, without stopping the site.",
+    "changes": "the named application pool is recycled, so what its web applications kept in memory, such as sessions, is lost; no other pool, site or setting is touched and no restart is needed",
+    "dryRun": true,
+    "requires": "The Web Server (IIS) role. On a computer without it the script says that it does not apply.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the name of an application pool",
+        "required": true,
+        "description": "The application pool to recycle, as IIS lists it, such as DefaultAppPool."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The run fails and lists the pools when no pool has that name, and fails when the pool is stopped: a stopped pool cannot be recycled."
+  },
+  {
+    "key": "win.server.hyper-v-vms",
+    "file": "hyper-v-vms.ps1",
+    "name": "Hyper-V virtual machines",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Shows this Hyper-V host's processors, memory and virtual switches, and each virtual machine: state, running since, processor use, memory assigned and wanted, generation, integration services, replication health and number of checkpoints.",
+    "requires": "The Hyper-V role, with its PowerShell module. On a computer without it the script says that it does not apply.",
+    "notes": "On a cluster it lists the virtual machines that are on this node now. The run fails when the Hyper-V management service is stopped or cannot be asked."
+  },
+  {
+    "key": "win.server.hyper-v-checkpoints-check",
+    "file": "hyper-v-checkpoints-check.ps1",
+    "name": "Hyper-V checkpoints check",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Lists the checkpoints that somebody made of this host's virtual machines, with their age. A forgotten checkpoint grows until its disk is full and slows the machine down.",
+    "failsWhen": "a checkpoint that somebody made is older than MaxAgeDays, or Hyper-V is installed and cannot be asked",
+    "requires": "The Hyper-V role, with its PowerShell module. On a computer without it the script says that it does not apply.",
+    "arguments": [
+      {
+        "name": "MaxAgeDays",
+        "value": "a number from 1 to 365",
+        "default": "7",
+        "description": "How many days old a checkpoint may be."
+      }
+    ],
+    "notes": "The checkpoints that backup, replication and Windows itself make are listed apart and do not fail the check."
+  },
+  {
+    "key": "win.server.sql-instances",
+    "file": "sql-instances.ps1",
+    "name": "SQL Server instances",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the SQL Server instances on this computer: product, edition, version and patch level, TCP port, the state, startup type and account of each instance's service, and the agent and browser services. It reads the registry and the services and does not sign in to SQL Server.",
+    "requires": "SQL Server. On a computer without it the script says that it does not apply.",
+    "notes": "It lists the database engine's instances; Analysis Services, Reporting Services and LocalDB are not listed."
+  },
+  {
+    "key": "win.server.server-backup-check",
+    "file": "server-backup-check.ps1",
+    "name": "Windows Server Backup check",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Shows the state of Windows Server Backup: the last backup and its result, the last successful one, the next one, how many versions are kept, and what the schedule covers and where it writes.",
+    "failsWhen": "a backup is scheduled and the last one failed, or the last successful one is older than MaxAgeDays or there is none; or Windows Server Backup cannot be asked",
+    "requires": "The Windows Server Backup feature. On a computer without it the script says that it does not apply.",
+    "arguments": [
+      {
+        "name": "MaxAgeDays",
+        "value": "a number from 1 to 90",
+        "default": "2",
+        "description": "How many days old the last successful backup may be."
+      }
+    ],
+    "notes": "A server on which no backup is scheduled does not fail the check: the script says that none is scheduled. It looks at Windows Server Backup only, not at other backup products."
+  },
+  {
+    "key": "win.server.share-permissions",
+    "file": "share-permissions.ps1",
+    "name": "Shared folders and their permissions",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the folders this computer shares, without the administrative shares: the folder, whether access-based enumeration and encryption are on, the share permissions, and the NTFS permissions on the shared folder itself with what each applies to and whether it is inherited. Shows who can reach what, at both levels.",
+    "notes": "It works on any Windows, not only on servers. At most 50 shares are described. The NTFS permissions are those of the shared folder itself, not of what is below it."
+  },
+  {
+    "key": "win.server.certificate-authority-check",
+    "file": "certificate-authority-check.ps1",
+    "name": "Certificate authority check",
+    "category": "Server roles",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Checks the certification authority of Active Directory Certificate Services on this computer: whether its service runs, its name and kind, when its own certificate expires, and whether the newest revocation list it published is still current.",
+    "failsWhen": "the service of the certification authority is not running, its own certificate expires within MinDays or has expired, or its newest revocation list, base or delta, is overdue",
+    "requires": "Active Directory Certificate Services with a certification authority. On a computer without it the script says that it does not apply.",
+    "arguments": [
+      {
+        "name": "MinDays",
+        "value": "a number from 0 to 3650",
+        "default": "30",
+        "description": "The fewest days the authority's own certificate must still be valid; with 0 only an expired one fails."
+      }
+    ],
+    "notes": "The dates of a revocation list are read from the list's own file in the folder the authority publishes to. A list whose file is not found is reported as not checked and does not fail the check."
+  }
+]

@@ -539,7 +539,8 @@ describe("scripts on the device page", () => {
     expect(server.call("GET /scripts").query.get("deviceId")).toBe("d1");
     await user.click(within(dialog).getByRole("button", { name: "Run" }));
     await user.selectOptions(select, "Disk usage");
-    expect(within(dialog).getByText(/Free space\. Bash, stops after 2 minutes\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Linux · Bash, stops after 2 minutes\./)).toBeInTheDocument();
+    expect(within(dialog).getByText("Free space.")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Timeout")).toHaveValue(2);
     await user.click(within(dialog).getByRole("button", { name: "Run" }));
     await waitFor(() => expect(location()).toBe("/jobs/j5"));

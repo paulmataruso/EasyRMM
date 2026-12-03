@@ -11,6 +11,8 @@ import { ComplianceScan } from "./ComplianceScan";
 import { FixQueue } from "./FixQueue";
 import { CmmcWorkspace } from "./cmmc/CmmcWorkspace";
 import { FrameworkResults } from "./FrameworkResults";
+import { RetentionSetting } from "./RetentionSetting";
+import { ScoreLine } from "./ScoreLine";
 import { TIERS } from "./complianceText";
 
 /**
@@ -72,6 +74,7 @@ function On({ organizationId, settings, canEdit, canScan }: { organizationId: st
         <StatTile label="Cannot tell" value={sm ? sm.cannotTell + sm.stale : "…"} hint={sm && sm.stale > 0 ? `${sm.stale} are out of date` : undefined} />
         <StatTile label="Last scan" value={sm?.lastScan ? formatRelative(sm.lastScan) : "None yet"} />
       </div>
+      {sm && <ScoreLine score={sm.score} scope="this organization's computers" />}
       {sm && <Alert tone="info">{sm.disclaimer}</Alert>}
 
       {canScan && (
@@ -91,6 +94,7 @@ function On({ organizationId, settings, canEdit, canScan }: { organizationId: st
       <CmmcWorkspace organizationId={organizationId} />
 
       {canEdit && <ApprovalSetting organizationId={organizationId} />}
+      {canEdit && <RetentionSetting organizationId={organizationId} settings={settings} />}
       {canEdit && (
         <div className="flex justify-end">
           <Button variant="ghost" loading={turn.isPending} onClick={() => turn.mutate(false)}>

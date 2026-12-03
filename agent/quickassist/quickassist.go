@@ -39,6 +39,10 @@ import (
 // crashed.
 const FolderPrefix = "easyrmm-qa-"
 
+// WaitingEvery is how often the runner asks while it waits for the technician
+// to accept (ADR-0080). It is short so the accept is not waited on.
+const WaitingEvery = time.Second
+
 // Options configure a run.
 type Options struct {
 	// Self is the file that carries the ticket; default the running program.
@@ -223,6 +227,11 @@ this session. Nothing is installed, and everything is removed when it ends.
 	}
 	sess := &sessionState{cf: cf, dir: dir}
 	reason := run(ctx, c, o, rd, tk.Server, res, sess)
+	// The server is told the session is ending before anything is cleaned up,
+	// so the console drops it at once; the report follows the cleanup.
+	nctx, ncancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	_ = c.QAEnd(nctx, reason, nil)
+	ncancel()
 	left := sess.mesh.stop(context.WithoutCancel(ctx))
 	epLeft := sess.ep.stop(context.WithoutCancel(ctx))
 	cf.Close()
@@ -273,8 +282,12 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	if every <= 0 {
 		every = 20 * time.Second
 	}
-	t := time.NewTicker(every)
+	// While the technician has not accepted, the runner asks every second, so
+	// the accept reaches it at once; the heartbeat's interval applies after.
+	waiting := min(every, WaitingEvery)
+	t := time.NewTimer(0)
 	defer t.Stop()
+	<-t.C
 	announced, asked, epDone := false, false, false
 	for {
 		st, err := c.QAStatus(ctx)
@@ -289,9 +302,10 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			return "user"
 		case err == nil && st.State == "active" && !announced:
 			announced = true
+			told := time.Now()
 			_, _ = fmt.Fprintln(o.Out, "The technician accepted. The session is active.")
 			if !o.NoMesh {
-				m, err := startMesh(ctx, c, o, sess.cf, sess.dir, res)
+				m, err := startMesh(ctx, c, o, sess.cf, sess.dir, res, told)
 				if err != nil {
 					_, _ = fmt.Fprintf(o.Out, "Remote control is not available for this session: %v\n", err)
 				}
@@ -309,6 +323,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			}
 			return r
 		}
+		next := every
+		if err == nil && st.State == "requested" {
+			next = waiting
+		}
+		t.Reset(next)
 		select {
 		case <-ctx.Done():
 			return "user"

@@ -1,7 +1,8 @@
 # ADR-0064: Remote PowerShell management
 
 * Status: Accepted (2026-11-21, after an independent review). Slice 1
-  implemented (PRs #88, #90).
+  implemented (PRs #88, #90, #104): the `pwsh` shell, PowerShell 7 scripts and
+  live output.
 * One part is the owner's (2026-11-21): the owner chose MeshCentral's
   terminal with session-level audit, so typed input is not recorded
   ([Interactive sessions](#interactive-sessions)). Everything else

@@ -93,9 +93,21 @@ func (c *Client) QAStatus(ctx context.Context) (*QAState, error) {
 	return &out, nil
 }
 
-// QAMesh tells the server which MeshAgent node this session started.
-func (c *Client) QAMesh(ctx context.Context, nodeID string) error {
-	body, err := json.Marshal(map[string]string{"nodeId": nodeID})
+// QAMeshSteps are the runner's own times for the steps of starting MeshAgent,
+// in milliseconds after it heard of the technician's accept.
+type QAMeshSteps struct {
+	DownloadDoneMs int64 `json:"downloadDoneMs"`
+	MeshStartedMs  int64 `json:"meshStartedMs"`
+	NodeIDFoundMs  int64 `json:"nodeIdFoundMs"`
+}
+
+// QAMesh tells the server which MeshAgent node this session started, and how
+// long each step of starting it took.
+func (c *Client) QAMesh(ctx context.Context, nodeID string, steps QAMeshSteps) error {
+	body, err := json.Marshal(struct {
+		NodeID string `json:"nodeId"`
+		QAMeshSteps
+	}{nodeID, steps})
 	if err != nil {
 		return err
 	}

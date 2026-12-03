@@ -1102,6 +1102,10 @@ type FrameworkStatus struct {
 	Disclaimer string            `json:"disclaimer"`
 	Notes      []string          `json:"notes,omitempty"`
 	Titles     map[string]string `json:"titles"`
+	// Score is the shared weighted score (ADR-0082, rollup.ScoreOf) over the stored results of the controls the
+	// framework relates to, on the computers in scope. It says how much of what the checks read is in place; it is
+	// not the framework's own result, which the requirements give.
+	Score rollup.ScoreView `json:"score"`
 }
 
 // Framework rolls a framework's requirements up from an organization's
@@ -1250,6 +1254,15 @@ func (s *Service) framework(ctx context.Context, c access.Caller, org uuid.UUID,
 		for _, o := range out.Outcomes {
 			out.Counts[string(o.Status)]++
 		}
+		var items []rollup.Item
+		for cid, devs := range results {
+			for d, r := range devs {
+				if scoped[d] {
+					items = append(items, rollup.Item{ID: cid, Weight: 1, Result: r})
+				}
+			}
+		}
+		out.Score = rollup.ScoreOf(items, now, fresh).View()
 		if key == "cis-xref" {
 			out.Notes = append(out.Notes, compliance.CISNote)
 		}
@@ -1269,18 +1282,21 @@ type Settings struct {
 	FreshnessDays int     `json:"freshnessDays"`
 	ScanSchedule  *string `json:"scanSchedule"`
 	ScanProfile   *string `json:"scanProfile"`
+	// RetentionYears is how long records are kept before an administrator may purge them (ADR-0078, section 11):
+	// 6 by default. A save that leaves it out (0) keeps the stored value.
+	RetentionYears int `json:"retentionYears"`
 }
 
 // GetSettings reads an organization's settings; the defaults when none are
-// stored (off, 30 days, no schedule).
+// stored (off, 30 days, no schedule, 6 years of retention).
 func (s *Service) GetSettings(ctx context.Context, c access.Caller, org uuid.UUID) (*Settings, error) {
 	if err := requireOrg(c, rbac.PermComplianceView, org); err != nil {
 		return nil, err
 	}
-	out := &Settings{FreshnessDays: 30}
+	out := &Settings{FreshnessDays: 30, RetentionYears: compliance.DefaultRetentionYears}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT enabled, freshness_days, scan_schedule, scan_profile FROM compliance_org_settings WHERE organization_id = $1`, org).
-			Scan(&out.Enabled, &out.FreshnessDays, &out.ScanSchedule, &out.ScanProfile)
+		err := tx.QueryRow(ctx, `SELECT enabled, freshness_days, scan_schedule, scan_profile, retention_years FROM compliance_org_settings WHERE organization_id = $1`, org).
+			Scan(&out.Enabled, &out.FreshnessDays, &out.ScanSchedule, &out.ScanProfile, &out.RetentionYears)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -1296,6 +1312,7 @@ func (s *Service) PutSettings(ctx context.Context, c access.Caller, org uuid.UUI
 	}
 	f := apperr.Fields{}
 	f.Check(in.FreshnessDays >= 1 && in.FreshnessDays <= 365, "freshnessDays", "Choose 1 to 365 days.")
+	f.Check(in.RetentionYears == 0 || in.RetentionYears >= 1 && in.RetentionYears <= 50, "retentionYears", "Choose 1 to 50 years.")
 	f.Check(in.ScanSchedule == nil || *in.ScanSchedule == "weekly", "scanSchedule", "Choose weekly, or no schedule.")
 	f.Check(in.ScanSchedule == nil || in.ScanProfile != nil && *in.ScanProfile != "", "scanProfile", "A schedule needs a profile.")
 	if err := f.Err(); err != nil {
@@ -1311,16 +1328,18 @@ func (s *Service) PutSettings(ctx context.Context, c access.Caller, org uuid.UUI
 				return apperr.Invalid("scanProfile", "There is no such profile.")
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO compliance_org_settings (organization_id, enabled, freshness_days, scan_schedule, scan_profile, updated_at)
-			VALUES ($1, $2, $3, $4, $5, now())
+		// A save that leaves the retention period out keeps the stored one (the default for a new row).
+		if _, err := tx.Exec(ctx, `INSERT INTO compliance_org_settings (organization_id, enabled, freshness_days, scan_schedule, scan_profile, retention_years, updated_at)
+			VALUES ($1, $2, $3, $4, $5, COALESCE(NULLIF($6, 0), $7), now())
 			ON CONFLICT (organization_id) DO UPDATE SET enabled = EXCLUDED.enabled, freshness_days = EXCLUDED.freshness_days,
-				scan_schedule = EXCLUDED.scan_schedule, scan_profile = EXCLUDED.scan_profile, updated_at = now()`,
-			org, in.Enabled, in.FreshnessDays, in.ScanSchedule, in.ScanProfile); err != nil {
+				scan_schedule = EXCLUDED.scan_schedule, scan_profile = EXCLUDED.scan_profile,
+				retention_years = COALESCE(NULLIF($6, 0), compliance_org_settings.retention_years), updated_at = now()`,
+			org, in.Enabled, in.FreshnessDays, in.ScanSchedule, in.ScanProfile, in.RetentionYears, compliance.DefaultRetentionYears); err != nil {
 			return err
 		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "compliance.settings_update", OrganizationID: org,
 			TargetType: "organization", TargetID: org.String(), Outcome: audit.Success,
-			Details: map[string]any{"enabled": in.Enabled, "freshnessDays": in.FreshnessDays, "schedule": in.ScanSchedule}})
+			Details: map[string]any{"enabled": in.Enabled, "freshnessDays": in.FreshnessDays, "schedule": in.ScanSchedule, "retentionYears": in.RetentionYears}})
 	})
 	if err != nil {
 		return nil, err

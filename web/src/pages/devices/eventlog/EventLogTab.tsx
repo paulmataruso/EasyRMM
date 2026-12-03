@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, cx, EmptyState, Input, KeyValueList, Segmen
 import { formatRelative } from "../../../lib/format";
 import { endText, eventAsText, eventTime, groupChannels, isSecurityChannel, LEVELS, levelName, levelTone, parseIds, posText, RANGES, sizeText, STATE_TEXT, type Zone } from "./eventlogText";
 import { cancelRun, startOp } from "./runOp";
+import { ManageChannel } from "./ManageChannel";
 import { groupKeyEvents, groupRepeats, isProblem, keyEventsRequests, problemsRequest, repeatText, type EventGroup } from "./overview";
 
 const DEFAULT_CHANNELS = ["System", "Application"];
@@ -232,6 +233,14 @@ export function EventLogPanel({ device }: { device: Device }) {
   };
 
   const groups = useMemo(() => groupChannels(channels?.channels ?? [], showAnalytic), [channels, showAnalytic]);
+  /** The one log chosen, when the person may change it: settings and clearing (ADR-0068, slices 4 and 6). The Security log has its own permission. */
+  const manageTarget = useMemo(() => {
+    if (offline || picked.length !== 1) return null;
+    const c = channels?.channels?.find((x) => x.name === picked[0]);
+    if (!c || c.state === "denied") return null;
+    const perm = isSecurityChannel(c.name) ? "eventlog.clear_security" : "eventlog.manage";
+    return canAt(perm, { organizationId: device.organizationId, siteId: device.siteId }) ? c : null;
+  }, [offline, picked, channels, canAt, device.organizationId, device.siteId]);
   /** A log chosen in the tree replaces the overview and loads at once; in a search it is added to or taken from the logs read. */
   const toggleChannel = (name: string) => {
     if (view === "overview") {
@@ -407,6 +416,7 @@ export function EventLogPanel({ device }: { device: Device }) {
 
             </>
           )}
+          {manageTarget && <ManageChannel key={manageTarget.name} device={device} channel={manageTarget} crash={channels?.crash} onChanged={() => void loadChannels()} />}
           {current && <Detail key={`${current.log}/${current.record}`} event={current} zone={zone} mode={detail} setMode={setDetail} onOpen={() => void openEvent(current)} />}
         </div>
       </div>

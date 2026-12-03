@@ -1,0 +1,55 @@
+[
+  {
+    "key": "linux.system.summary",
+    "file": "system-summary.sh",
+    "name": "System summary",
+    "category": "System information",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows what this computer is: its distribution and kernel, whether it is physical or virtual, when it started, its processor, memory, swap and load, how full the root file system is, its addresses and who is signed in. Useful as the first look at a computer."
+  },
+  {
+    "key": "linux.system.uptime-check",
+    "file": "uptime-check.sh",
+    "name": "Uptime check",
+    "category": "System information",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "check",
+    "summary": "Shows when the computer last started and how long it has been up. Useful for finding computers that have not been restarted for a long time, and so run an old kernel.",
+    "failsWhen": "the computer has been up for longer than the limit",
+    "arguments": [
+      {
+        "name": "MaxDays",
+        "value": "a number from 1 to 3650",
+        "default": "90",
+        "description": "The longest time, in days, the computer may have been up."
+      }
+    ]
+  },
+  {
+    "key": "linux.system.pending-restart-check",
+    "file": "pending-restart-check.sh",
+    "name": "Pending restart check",
+    "category": "System information",
+    "shell": "bash",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Says whether the computer waits for a restart after updates, and why. On Debian and Ubuntu it reads the restart request that packages leave and lists them; on the RHEL family it asks needs-restarting where that is installed. On both it compares the running kernel with the newest installed one.",
+    "failsWhen": "installed updates ask for a restart, or the running kernel is older than the newest installed one",
+    "notes": "It restarts nothing. A container has no kernel of its own, so there only the package manager is asked."
+  },
+  {
+    "key": "linux.system.time-sync-check",
+    "file": "time-sync-check.sh",
+    "name": "Time synchronization check",
+    "category": "System information",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Says whether the clock is synchronized, which time service keeps it (chrony, systemd-timesyncd or ntpd), from which source and how far it is off. A clock that drifts breaks sign-in, certificates and the times in logs.",
+    "failsWhen": "the kernel or the time service says that the clock is not synchronized",
+    "notes": "A virtual machine whose clock is set only by its host's tools, without a time service of its own, reports as not synchronized. A container shares its host's clock and reports the host's state."
+  }
+]

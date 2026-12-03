@@ -1,0 +1,20 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    Assert-RegistryKey ([string]$p.scope) ([string]$p.key)
+    $ctx = 'Computer'
+    if ([string]$p.scope -eq 'user') { $ctx = 'User' }
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $old = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $true ([string]$p.scope) $c
+    if ($null -eq $old) { Stop-With 'not_found' 'That registry preference is not in this GPO.' }
+    $backup = Save-GpoBackup $g 'pref_remove' $c
+    [void](Remove-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common)
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $path = Get-RegPath ([string]$p.key) ([string]$p.valueName)
+    Write-Changed (Format-Text 'Removed the registry preference {0} from {1}.' ([string]$p.valueName) ([string]$g.DisplayName)) ([ordered]@{ $path = (Format-RegRow $old) }) ([ordered]@{ $path = 'removed' }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

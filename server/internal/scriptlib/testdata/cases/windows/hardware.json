@@ -1,0 +1,12 @@
+[
+  {"key": "win.hardware.inventory", "file": "hardware/hardware-inventory.ps1", "expect": [0], "timeoutSeconds": 600, "run": "always"},
+  {"key": "win.hardware.memory-modules", "file": "hardware/memory-modules.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "A virtual machine reports one module without type, speed or part number: those columns are only tested as not reported there."},
+  {"key": "win.hardware.disk-health-check", "file": "hardware/disk-health-check.ps1", "expect": [0], "timeoutSeconds": 600, "run": "always", "note": "A virtual disk is healthy and reports no failure prediction and hardly a counter: the failing paths are not tested there."},
+  {"key": "win.hardware.battery-check", "file": "hardware/battery-check.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "The test computer has no battery: only the does-not-apply path is tested there. A laptop with a worn battery exits 1."},
+  {"key": "win.hardware.battery-check", "file": "hardware/battery-check.ps1", "args": ["-MinHealthPercent", "100"], "expect": [0, 1], "timeoutSeconds": 300, "run": "always", "note": "No battery: 0. On a laptop, 1 as soon as the battery holds less than it was designed for."},
+  {"key": "win.hardware.battery-check", "file": "hardware/battery-check.ps1", "args": ["-MinHealthPercent", "0"], "expect": [1], "timeoutSeconds": 300, "run": "always", "stderrOk": true, "note": "Out of range: PowerShell refuses the argument."},
+  {"key": "win.hardware.device-problems-check", "file": "hardware/device-problems-check.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "A healthy test computer has every driver: no device has a problem. A computer with a device without a driver exits 1."},
+  {"key": "win.hardware.monitors", "file": "hardware/monitors.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "A virtual machine has no monitor that reports itself: only the does-not-apply path is tested there."},
+  {"key": "win.hardware.firmware-security", "file": "hardware/firmware-security.ps1", "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "win.hardware.windows-11-readiness-check", "file": "hardware/windows-11-readiness-check.ps1", "expect": [0], "timeoutSeconds": 600, "run": "always", "note": "A computer that runs Windows 11 as Microsoft supports it meets every requirement. One that was installed around the requirements (no TPM, legacy BIOS) exits 1."}
+]

@@ -33,12 +33,28 @@ type Summary struct {
 	FailingDevices int        `json:"failingDevices"`
 	LastScan       *time.Time `json:"lastScan"`
 	Disclaimer     string     `json:"disclaimer"`
+	// Score is the shared weighted score (ADR-0082, rollup.ScoreOf) over the same results. Every control weighs
+	// the same here; a stale or unknown result counts as not passing.
+	Score rollup.ScoreView `json:"score"`
 }
 
 // Summarize counts the latest results of an organization, or of one of its
 // sites when site is not the zero id. It needs compliance.view in the
 // organization.
 func (s *Service) Summarize(ctx context.Context, c access.Caller, org, site uuid.UUID) (*Summary, error) {
+	return s.summarize(ctx, c, org, site, uuid.Nil)
+}
+
+// SummarizeDevice is Summarize over one computer's results.
+func (s *Service) SummarizeDevice(ctx context.Context, c access.Caller, device uuid.UUID) (*Summary, error) {
+	org, err := s.DeviceOrg(ctx, c, device)
+	if err != nil {
+		return nil, err
+	}
+	return s.summarize(ctx, c, org, uuid.Nil, device)
+}
+
+func (s *Service) summarize(ctx context.Context, c access.Caller, org, site, device uuid.UUID) (*Summary, error) {
 	if !c.Can(rbac.PermComplianceView, rbac.Org(org)) {
 		return nil, apperr.NotFound()
 	}
@@ -61,20 +77,24 @@ func (s *Service) Summarize(ctx context.Context, c access.Caller, org, site uuid
 				return apperr.NotFound()
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT r.device_id, r.state, r.checked_at FROM compliance_results r JOIN devices d ON d.id = r.device_id
-			WHERE r.organization_id = $1 AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR d.site_id = $2)`, org, site)
+		rows, err := tx.Query(ctx, `SELECT r.device_id, r.control_id, r.state, r.checked_at FROM compliance_results r JOIN devices d ON d.id = r.device_id
+			WHERE r.organization_id = $1 AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR d.site_id = $2)
+			AND ($3 = '00000000-0000-0000-0000-000000000000'::uuid OR r.device_id = $3)`, org, site, device)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		devs, failing := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+		var items []rollup.Item
 		for rows.Next() {
 			var d uuid.UUID
+			var cid string
 			var r rollup.Result
-			if err := rows.Scan(&d, &r.State, &r.CheckedAt); err != nil {
+			if err := rows.Scan(&d, &cid, &r.State, &r.CheckedAt); err != nil {
 				return err
 			}
 			devs[d] = true
+			items = append(items, rollup.Item{ID: d.String() + "/" + cid, Weight: 1, Result: r})
 			st := rollup.EffectiveState(r, now, fresh)
 			if st == compliance.StateStale {
 				out.Stale++
@@ -94,6 +114,7 @@ func (s *Service) Summarize(ctx context.Context, c access.Caller, org, site uuid
 			return err
 		}
 		out.Devices, out.FailingDevices = len(devs), len(failing)
+		out.Score = rollup.ScoreOf(items, now, fresh).View()
 		rows.Close()
 		var last time.Time
 		err = tx.QueryRow(ctx, `SELECT finished_at FROM compliance_scans WHERE organization_id = $1 AND state IN ('done', 'partial')

@@ -183,3 +183,27 @@ defines no service itself. MeshAgent is restarted through patching only
 then repairs MeshAgent). Each step returns the newest 500 lines of the log of
 the agent it acted on, redacted, which EasyRMM keeps with the repair for 14
 days.
+
+## MeshCentral's database size
+
+MeshCentral keeps its data in files under `meshcentral/data` (device records
+in `meshcentral.db`, history in `meshcentral-events.db`, `-power.db` and
+`-stats.db`). They are append-only: a changed record is written again in full,
+and the files are compacted when MeshCentral starts and once a day. EasyRMM
+bounds them with no step from you:
+
+* **History expires early.** EasyRMM's generated `config.json` sets `dbExpire`:
+  events 7 days, power events 2 days, server statistics 1 day (MeshCentral's
+  defaults are 20, 10 and 30 days). EasyRMM keeps its own audit log and alerts
+  and does not read these records.
+* **A repeating signed-in users list is de-duplicated.** MeshCentral rewrites a
+  device's whole record each time its agent reports who is signed in. A
+  MeshAgent on a Linux host reported a list that grew by one entry on every
+  report (24,000 entries, 0.7 MB a write), which grew the database by about
+  20 MB a minute. The MeshCentral container's start script makes MeshCentral
+  remove repeated names from a list of more than 50 entries and ignore a list of more than 500 different names.
+
+An upgrade rewrites `config.json` and MeshCentral restarts by itself. On that
+start MeshCentral compacts its files (only the latest copy of each record is
+kept) and drops history older than the new limits, so an existing database
+shrinks without compaction or deletion by hand.

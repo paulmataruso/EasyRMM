@@ -1,0 +1,6 @@
+[
+  {"key": "linux.hardware.inventory", "file": "hardware/hardware-inventory.sh", "expect": [0], "timeoutSeconds": 120, "run": "always", "note": "A container shows its host's firmware, processor and disks; it has no dmidecode and no hardware network adapter, so those two paths say so."},
+  {"key": "linux.hardware.inventory", "file": "hardware/hardware-inventory.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 120, "run": "always", "stderrOk": true, "note": "It takes no arguments; one that is not understood is said on standard error."},
+  {"key": "linux.hardware.disk-health-check", "file": "hardware/disk-health-check.sh", "expect": [0], "timeoutSeconds": 600, "run": "always", "note": "The containers have no smartmontools and their host has no software RAID array: only the path where there is nothing to check is tested."},
+  {"key": "linux.hardware.disk-health-check", "file": "hardware/disk-health-check.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 600, "run": "always", "stderrOk": true, "note": "It takes no arguments; one that is not understood is said on standard error."}
+]
