@@ -6072,8 +6072,55 @@ export interface JobKeyServer {
   held: boolean;
 }
 
+/** Where a device stands in the ring (ADR-0057, Console). */
+export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting";
+
+export interface JobKeyStateCount {
+  state: JobKeyDeviceState;
+  devices: number;
+  /** Of those devices, how many are not connected now. */
+  offline: number;
+}
+
+/** One row of GET /settings/job-key/devices. */
+export interface JobKeyDevice {
+  id: string;
+  name: string;
+  organization: string;
+  state: JobKeyDeviceState;
+  online: boolean;
+  lastSeenAt?: string;
+  reportedAt?: string;
+  /** The generations of the keys its agent reports. */
+  generations: number[];
+}
+
+export interface JobKeyDevices {
+  counts: JobKeyStateCount[];
+  devices: JobKeyDevice[];
+}
+
+/** GET /devices/:id/job-key: how to give a device's agent the key by hand. */
+export interface DeviceJobKey {
+  state: JobKeyDeviceState;
+  needed: boolean;
+  generation: number;
+  fingerprint: string;
+  /** Empty unless needed. */
+  command: string;
+  force: boolean;
+  unknownKeys: string[];
+  reasons: string[];
+  platform: string;
+  online: boolean;
+  canTerminal: boolean;
+  siteId: string;
+}
+
 /** GET /settings/job-key. */
 export interface JobKeyStatus {
+  /** Devices by state. */
+  deviceStates?: JobKeyStateCount[];
   /** The generation of the key every device is moved to first. */
   floor: number;
   keys: JobKey[];

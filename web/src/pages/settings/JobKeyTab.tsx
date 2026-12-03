@@ -7,6 +7,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap, type Tone } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
+import { JobKeyDevicesCard } from "./JobKeyDevices";
 
 // Settings > Job key (ADR-0057): the key the server signs everything it asks of an agent with. Starting, finishing and
 // forgetting need a step-up; the API client shows its dialog and sends the request again. The server audits each change.
@@ -212,6 +213,8 @@ export function JobKeyTab() {
           An older key's seed is kept while a device may still trust it, then deleted by the server. Forget one sooner only when it must go.
         </p>
       </Card>
+
+      {s.deviceStates && <JobKeyDevicesCard counts={s.deviceStates} />}
 
       <Card title="Servers" padded={false}>
         <TableWrap className="border-0">

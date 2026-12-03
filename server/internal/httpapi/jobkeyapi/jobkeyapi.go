@@ -7,9 +7,15 @@ package jobkeyapi
 
 import (
 	"net/http"
+	"slices"
+	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -19,11 +25,12 @@ import (
 type API struct {
 	ring     *jobkeys.Ring
 	sessions *httpapi.Sessions
+	db       *database.DB
 }
 
 // New builds the API; sessions asks for the step-up.
-func New(ring *jobkeys.Ring, sessions *httpapi.Sessions) *API {
-	return &API{ring: ring, sessions: sessions}
+func New(ring *jobkeys.Ring, sessions *httpapi.Sessions, db *database.DB) *API {
+	return &API{ring: ring, sessions: sessions, db: db}
 }
 
 // Register mounts the routes.
@@ -42,6 +49,9 @@ func (a *API) Register(mux *http.ServeMux) {
 		})))
 	}
 	r("GET /api/v1/settings/job-key", false, a.status)
+	r("GET /api/v1/settings/job-key/devices", false, a.devices)
+	// Whoever may view a device may read how to give its agent the key.
+	mux.Handle("GET /api/v1/devices/{id}/job-key", httpapi.RequireActive(httpapi.Handle(a.device)))
 	r("POST /api/v1/settings/job-key/rotate", true, a.rotate)
 	r("POST /api/v1/settings/job-key/finish", true, a.finish)
 	r("POST /api/v1/settings/job-key/forget", true, a.forget)
@@ -95,7 +105,11 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) error {
 	for _, i := range instances {
 		servers = append(servers, inst{i.ID, i.Version, i.StartedAt, i.Reloaded, i.Held})
 	}
-	out := map[string]any{"floor": a.ring.Floor().Generation, "keys": keys, "servers": servers}
+	counts, _, err := a.ring.DeviceStates(r.Context(), "", 0, 0)
+	if err != nil {
+		return err
+	}
+	out := map[string]any{"floor": a.ring.Floor().Generation, "keys": keys, "servers": servers, "deviceStates": countsView(counts)}
 	if k, ok := a.ring.Progress(); ok {
 		reporting, total, err := a.ring.Reporting(r.Context(), k)
 		if err != nil {
@@ -185,4 +199,102 @@ func (a *API) recoverKey(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"devicesNoLongerNeedingRepinning": n})
 	return nil
+}
+
+type stateCount struct {
+	State   string `json:"state"`
+	Devices int    `json:"devices"`
+	Offline int    `json:"offline"`
+}
+
+func countsView(c jobkeys.StateCounts) []stateCount {
+	out := make([]stateCount, 0, len(jobkeys.DeviceStates))
+	for _, s := range jobkeys.DeviceStates {
+		out = append(out, stateCount{State: string(s), Devices: c.Total[s], Offline: c.Offline[s]})
+	}
+	return out
+}
+
+// devices lists the enrolled devices of one state (all when none is named),
+// offline ones first.
+func (a *API) devices(w http.ResponseWriter, r *http.Request) error {
+	state := jobkeys.DeviceState(r.URL.Query().Get("state"))
+	if state != "" && !slices.Contains(jobkeys.DeviceStates, state) {
+		return apperr.Invalid("state", "Unknown state.")
+	}
+	limit, err := httpapi.QueryCount(r, "limit", 100, 1, 500)
+	if err != nil {
+		return err
+	}
+	offset, err := httpapi.QueryCount(r, "offset", 0, 0, 1_000_000)
+	if err != nil {
+		return err
+	}
+	counts, rows, err := a.ring.DeviceStates(r.Context(), state, limit, offset)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		ID           uuid.UUID  `json:"id"`
+		Name         string     `json:"name"`
+		Organization string     `json:"organization"`
+		State        string     `json:"state"`
+		Online       bool       `json:"online"`
+		LastSeenAt   *time.Time `json:"lastSeenAt,omitempty"`
+		ReportedAt   *time.Time `json:"reportedAt,omitempty"`
+		Generations  []int64    `json:"generations"`
+	}
+	out := make([]row, 0, len(rows))
+	for _, d := range rows {
+		gens := d.Generations
+		if gens == nil {
+			gens = []int64{}
+		}
+		out = append(out, row{d.ID, d.Name, d.Organization, string(d.State), d.Online, d.LastSeenAt, d.ReportedAt, gens})
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"counts": countsView(counts), "devices": out})
+	return nil
+}
+
+// device says how to give one device's agent a key by hand.
+func (a *API) device(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	d, err := devices.Lookup(r.Context(), a.db, httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	v, err := a.ring.Repin(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	cmd := ""
+	if v.Needed {
+		cmd = trustKeyCommand(d.Platform, v)
+	}
+	unknown := v.Unknown
+	if unknown == nil {
+		unknown = []string{}
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"state": string(v.State), "needed": v.Needed, "generation": v.Generation, "fingerprint": v.Fingerprint,
+		"command": cmd, "force": v.Force, "unknownKeys": unknown, "reasons": v.Reasons,
+		"platform": d.Platform, "online": d.Online, "canTerminal": d.CanTerminal, "siteId": d.SiteID,
+	})
+	return nil
+}
+
+// trustKeyCommand is the command that gives the agent the key, as it is run
+// on that computer.
+func trustKeyCommand(platform string, v jobkeys.RepinView) string {
+	arg := strconv.FormatInt(v.Generation, 10) + ":" + v.Key
+	if v.Force {
+		arg += " --force"
+	}
+	if platform == "linux" {
+		return "sudo easyrmm-agent trust-key " + arg
+	}
+	return `& "$env:ProgramFiles\EasyRMM\Agent\easyrmm-agent.exe" trust-key ` + arg
 }

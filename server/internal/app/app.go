@@ -897,7 +897,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	namemoveapi.New(moves, envPair, d.Sessions).WithAddresses(consoleAddresses(agentAddresses)).Register(mux)
 	tlsdnsapi.New(d.TLSDNS, d.Sessions).Register(mux)
-	jobkeyapi.New(d.JobKeys, d.Sessions).Register(mux)
+	jobkeyapi.New(d.JobKeys, d.Sessions, d.DB).Register(mux)
 	easypatchapi.New(d.EasyPatch).Register(mux)
 	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
