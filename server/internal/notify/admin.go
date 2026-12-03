@@ -13,6 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -260,5 +261,5 @@ func (s *Service) SetDeviceKind(ctx context.Context, c access.Caller, device uui
 	if err != nil {
 		return "", err
 	}
-	return DeviceKind(kind, reported, osd, platform), nil
+	return devices.Kind(kind, reported, osd, platform), nil
 }

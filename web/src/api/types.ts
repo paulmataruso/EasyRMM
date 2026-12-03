@@ -515,6 +515,9 @@ export type Platform = "windows" | "linux" | "macos" | "other";
 /** A remote session: MeshAgent's desktop, Windows Remote Desktop (RDP), a terminal, or files. */
 export type RemoteKind = "desktop" | "rdp" | "terminal" | "files";
 
+/** What notification rules call a device: a server or a workstation. */
+export type DeviceKind = "server" | "workstation";
+
 export interface Device {
   id: string;
   organizationId: string;
@@ -561,6 +564,12 @@ export interface Device {
   canCheckHardening: boolean;
   /** The caller may apply and undo hardening here (device.harden), on Linux with the agent (ADR-0051). */
   canHarden: boolean;
+  /** The device's kind, server or workstation; "" when nothing says (ADR-0053). */
+  kind: DeviceKind | "";
+  /** Someone set the kind, so it wins over what the agent reports. */
+  kindSet: boolean;
+  /** The caller may set the kind (monitoring.manage here). */
+  canSetKind: boolean;
   /** The caller may remove the device (device.retire; ADR-0050). */
   canRemove: boolean;
   /** The removal under way, while the device waits for its agent to uninstall itself (ADR-0050). */
@@ -684,6 +693,8 @@ export interface PatchingAgentCheck {
 export interface PackageGap {
   platform: string;
   arch: string;
+  /** deb or rpm for a Linux gap that only that family feels. */
+  format?: "deb" | "rpm";
   devices: number;
   without: number;
   message: string;
@@ -2056,7 +2067,8 @@ export interface SoftwareDevice {
  * battery_falling, disk_wear_rising, disk_errors_rising: wear or errors that rose over the last days (ADR-0065, slice 6). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
- * are alerts of no policy too (ADR-0078, ADR-0082); log_cleared: a log was cleared through EasyRMM, naming the record
+ * are alerts of no policy too (ADR-0078, ADR-0082), as is patching_agent_missing: a device that stays without its
+ * EasyPatch agent (ADR-0096); log_cleared: a log was cleared through EasyRMM, naming the record
  * of who did it (ADR-0068). */
 export type AlertKind =
   | "offline"
@@ -2074,6 +2086,7 @@ export type AlertKind =
   | "repair_failed"
   | "compliance_fix_failed"
   | "compliance_scan_stale"
+  | "patching_agent_missing"
   | "log_cleared";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
@@ -5165,6 +5178,7 @@ export interface NotificationRule {
   reminderHours: number;
   ignoreWindows: boolean;
   groupOutages: boolean;
+  singleAlerts: boolean;
   channelIds: string[];
   /** A list emptied by deletions: the rule stays in list mode and matches nothing. */
   matchesNothing: boolean;

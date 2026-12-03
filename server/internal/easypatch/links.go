@@ -501,6 +501,9 @@ func (s *Service) Run(ctx context.Context) {
 			if _, err := s.SweepInstalls(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("easypatch: agent installs", "err", err)
 			}
+			if err := s.GapAlerts(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("easypatch: the alert for devices without the agent", "err", err)
+			}
 		case <-server.C:
 			if _, err := s.CheckConnection(ctx); err != nil && !errors.Is(err, apperr.ErrNotFound) && ctx.Err() == nil {
 				s.log.Warn("easypatch: server check", "err", err)

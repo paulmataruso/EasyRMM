@@ -198,6 +198,13 @@ type Device struct {
 	// CanHarden: the caller holds device.harden here and the device has the
 	// EasyRMM agent on Linux or Windows: it may apply and undo hardening (ADR-0051, ADR-0054).
 	CanHarden bool `json:"canHarden"`
+	// Kind is the device's kind, server or workstation ("" when nothing says);
+	// KindSet says someone set it, so it wins over what the agent reports and
+	// what the operating system's description says (ADR-0053).
+	Kind    string `json:"kind"`
+	KindSet bool   `json:"kindSet"`
+	// CanSetKind: the caller may set the kind (monitoring.manage here).
+	CanSetKind bool `json:"canSetKind"`
 	// CanRemove: the caller may remove the device (ADR-0050).
 	CanRemove bool `json:"canRemove"`
 	// Removal is the device's removal while it waits for its agent, nil
@@ -353,7 +360,7 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
 	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
-	coalesce(d.agent_last_origin, ''), pa.state, pa.reason`
+	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -410,6 +417,8 @@ func scan(row pgx.Row) (*Device, error) {
 		hwLabel    *string
 		hwStates   map[string]int
 		ri         remoteInput
+		setKind    *string
+		agentKind  *string
 	)
 	err := row.Scan(&d.ID, &d.OrganizationID, &d.OrganizationName, &d.SiteID, &d.SiteName, &d.DeviceGroupID, &d.DeviceGroupName,
 		&d.Name, &d.Hostname, &d.OSDescription, &d.Platform, &d.MeshNodeID, &d.RemoteOnline,
@@ -419,11 +428,12 @@ func scan(row pgx.Row) (*Device, error) {
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates, &hwLabel, &hwStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind)
 	if err != nil {
 		return nil, err
 	}
 	d.RemoteAgent = d.MeshNodeID != ""
+	d.Kind, d.KindSet = Kind(setKind, agentKind, d.OSDescription, d.Platform), setKind != nil
 	if asked != nil {
 		rm.RequestedAt = *asked
 		d.Removal = &rm
@@ -488,6 +498,7 @@ func (s *Service) decorate(c access.Caller, d *Device) {
 	d.CanCheckHardening = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermScriptRun, r)
 	d.CanHarden = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermDeviceHarden, r)
 	d.CanRemove = c.Can(rbac.PermDeviceRetire, r)
+	d.CanSetKind = c.Can(rbac.PermMonitorManage, r)
 	s.updateStatus(d)
 }
 

@@ -165,7 +165,14 @@ EasyRMM checks this for each device:
   the engine has no agent package for a platform and processor that devices
   run (for example Windows on arm64), with how many devices that is. The
   EasyPatch agent cannot be installed there until the engine has one; see
-  **Settings → Patching → Agent packages**.
+  **Settings → Patching → Agent packages**. On Linux it says which family
+  lacks the package: the `.deb` (Debian and Ubuntu) or the `.rpm` (Red Hat and
+  Fedora), judged by each device's package manager.
+* **An alert** opens, called *EasyPatch agent missing*, for a device that has
+  stayed without a linked agent for 4 hours (the install sweep and its retries
+  come first). Its details say where the install stands. It resolves when the
+  agent is linked. It is an alert of no policy; to be told, add the condition
+  *EasyPatch agent missing* to a notification rule (Notifications, Rules).
 
 Quick Assist computers have an ad hoc EasyPatch agent for the session only
 and are left out on purpose.

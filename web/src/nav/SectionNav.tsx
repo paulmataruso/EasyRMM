@@ -34,6 +34,7 @@ import {
   Plus,
   ScreenShare,
   ScrollText,
+  Server,
   Search,
   Settings,
   ShieldCheck,
@@ -62,6 +63,7 @@ import { useRunScript } from "./runScript";
 import { BulkChangeDialog } from "../pages/devices/registry/BulkChangeDialog";
 import type { JobTarget } from "../components/JobTargets";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
+import { DeviceKindDialog } from "../pages/devices/DeviceKindDialog";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { scrollbarWidth, textMeasure, treeWidth, type RowSpec } from "./width";
 
@@ -247,6 +249,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const [menu, setMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
   const runScript = useRunScript(menu?.node.device ?? null, menu?.anchor ?? null);
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
+  const [kindFor, setKindFor] = useState<{ device: Device; anchor: HTMLElement | null } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   // One registry change on every device of an organization, site or group (ADR-0067, Bulk changes).
@@ -547,6 +550,9 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       const run = runScript.item(d);
       if (run) items.push(run);
       if (canMove) items.push({ key: "move", label: "Move to…", icon: <MoveRight className="size-4" aria-hidden />, onSelect: () => setPicker({ devices: [movable(d)] }) });
+      if (d.canSetKind) {
+        items.push({ key: "kind", label: "Device kind…", icon: <Server className="size-4" aria-hidden />, onSelect: () => setKindFor({ device: d, anchor: menu?.anchor ?? rowRefs.current.get(node.key) ?? null }) });
+      }
       if (canQuickConnect(d)) {
         items.push({ key: "connect", label: "Quick connect", icon: <ScreenShare className="size-4" aria-hidden />, onSelect: () => openConnect(node) });
       }
@@ -962,6 +968,18 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       {runScript.dialog}
       {runOn && <RunScriptDialog open onClose={() => setRunOn(null)} target={runOn} />}
       {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={[bulk]} />}
+      {kindFor && (
+        <DeviceKindDialog
+          device={kindFor.device}
+          open
+          onClose={() => {
+            const anchor = kindFor.anchor;
+            setKindFor(null);
+            // The menu that opened it is gone; the row it belonged to takes the focus back.
+            if (anchor?.isConnected) anchor.focus();
+          }}
+        />
+      )}
       <MoveDialog devices={picker?.devices ?? []} open={picker !== null} organizationId={picker?.organizationId} onClose={() => setPicker(null)} />
       <ConfirmDialog
         open={confirming !== null}

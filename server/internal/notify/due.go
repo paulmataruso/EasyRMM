@@ -631,7 +631,7 @@ func (s *Service) sendNotices(ctx context.Context, tx pgx.Tx, now time.Time) err
 		var kind, title, detail string
 		var opened time.Time
 		if err := rs.Scan(&d.n.subject, &d.n.ch.id, &d.n.rule, &d.n.charged, &d.n.waitMinutes, &d.n.sendResolved, &d.n.sendAck, &d.n.reminder, &d.n.ignoreWin,
-			&d.n.groupOutages, &d.n.due, &d.n.toldOpened, &d.n.lastTold, &d.n.folded, &d.n.done, &d.n.ch.owner, &d.n.ch.kind, &d.n.ch.enabled, &d.n.ch.recipients,
+			&d.n.groupOutages, &d.n.ch.single, &d.n.due, &d.n.toldOpened, &d.n.lastTold, &d.n.folded, &d.n.done, &d.n.ch.owner, &d.n.ch.kind, &d.n.ch.enabled, &d.n.ch.recipients,
 			&d.org, &kind, &title, &detail, &opened, &d.resolved); err != nil {
 			rs.Close()
 			return err

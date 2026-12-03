@@ -31,6 +31,7 @@ const CONDITIONS = [
   { value: "disk_wear_rising", label: "Disk wear rising" },
   { value: "disk_errors_rising", label: "Disk errors rising" },
   { value: "agent_removed", label: "Agent removed without a request" },
+  { value: "patching_agent_missing", label: "EasyPatch agent missing" },
 ];
 const CHECKS = [
   { value: "failing", label: "Failing" },
@@ -62,6 +63,7 @@ function blank(organizationId: string | null): NotificationRuleInput {
     reminderHours: 0,
     ignoreWindows: false,
     groupOutages: true,
+    singleAlerts: false,
     channelIds: [],
   };
 }
@@ -373,6 +375,10 @@ function RuleDialog({ organizationId, rule, onClose }: { organizationId: string 
           <label className="flex items-center gap-2.5 text-sm">
             <input type="checkbox" className="size-4 accent-accent" checked={r.groupOutages} onChange={(e) => set("groupOutages", e.target.checked)} />
             Group a site&apos;s offline alerts into one item when every device there is offline.
+          </label>
+          <label className="flex items-center gap-2.5 text-sm">
+            <input type="checkbox" className="size-4 accent-accent" checked={r.singleAlerts} onChange={(e) => set("singleAlerts", e.target.checked)} />
+            Send each alert to Slack and Teams on its own, not in a digest. Webhooks always get each alert on its own.
           </label>
           {organizationId === null && (
             <label className="flex items-center gap-2.5 text-sm">
