@@ -558,6 +558,10 @@ export function NamesPage() {
           Remote access restarts, which ends every open remote session. Each computer's remote agent then follows its EasyRMM agent at its next check-in, within a
           minute or two for computers that are on. You will be asked to confirm it is you.
         </p>
+        <p>
+          MeshCentral also makes a new code-signing certificate for the new name and signs the Windows remote agent with it again. Agents keep trusting the server,
+          because the certificate they pin does not change. Windows reputation tools may treat the re-signed file as new.
+        </p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm === "redirect"}

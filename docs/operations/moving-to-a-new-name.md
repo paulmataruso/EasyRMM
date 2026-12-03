@@ -35,6 +35,8 @@ When most computers have moved, press **Move remote access**. MeshCentral restar
 
 Each computer's remote agent follows its EasyRMM agent at its next check-in, within a minute or two for computers that are on. A computer that is off follows when it comes back. A computer whose EasyRMM agent has not moved loses remote access until it does, which is why the page shows how many have moved and who could not.
 
+MeshCentral also makes a new code-signing certificate for the new name and signs the Windows remote agent with it again; the page says so before you confirm. The certificate that agents pin to know the server does not change, so no agent loses trust. What the new signature does on a Windows computer (for example with reputation tools) was not tested on one.
+
 Remote access moves at most once in ten minutes: **Move back** after step 2 waits ten minutes, and so does step 2 after a move back.
 
 ## Step 3: single sign-on
