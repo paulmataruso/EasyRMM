@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 )
 
 // Subprotocol is what the runner's and the viewer's WebSockets offer, so a
@@ -28,16 +29,30 @@ const (
 	TypeHello   byte = 1  // JSON Hello: first message of a runner
 	TypeFrame   byte = 2  // binary: a rectangle of the picture
 	TypeControl byte = 3  // JSON Control: the runner's state changed
+	TypeCursor  byte = 4  // JSON Cursor: the pointer's shape changed
+	TypeClip    byte = 5  // UTF-8 text: what the user's clipboard now holds
+	TypeFileAck byte = 6  // JSON FileStatus: how a file the technician sent went
 	TypeInput   byte = 16 // JSON Input: one key or pointer event
-	TypeViewer  byte = 17 // JSON ViewerControl: refresh, quality
+	TypeViewer  byte = 17 // JSON ViewerControl: refresh, quality, screen, engine
+	TypeClipSet byte = 18 // UTF-8 text: put this on the user's clipboard
+	TypeFile    byte = 19 // a file the technician sends: see the File* operations
 )
 
 // Limits. A frame is one rectangle; a full-HD tile in JPEG is far smaller.
 const (
-	MaxFrame    = 4 << 20
-	MaxSmall    = 4 << 10
-	maxEdge     = 16384
-	frameHeader = 1 + 1 + 2*4 + 1 // type, monitor, x y w h, codec
+	MaxFrame = 4 << 20
+	MaxSmall = 4 << 10
+	// MaxClip is the most text one clipboard message carries.
+	MaxClip = 256 << 10
+	// MaxChunk is the most data one file chunk carries.
+	MaxChunk = 64 << 10
+	// MaxFileSize, MaxSessionFiles and MaxSessionBytes are the ceilings on the
+	// files one session may send: the relay and the runner both enforce them.
+	MaxFileSize     = 100 << 20
+	MaxSessionFiles = 50
+	MaxSessionBytes = 500 << 20
+	maxEdge         = 16384
+	frameHeader     = 1 + 1 + 2*4 + 1 // type, monitor, x y w h, codec
 )
 
 // Codecs of a frame.
@@ -77,11 +92,21 @@ func Check(from Direction, msg []byte) error {
 		}
 		_, err := DecodeFrame(msg)
 		return err
-	case from == FromRunner && (t == TypeHello || t == TypeControl), from == FromViewer && (t == TypeInput || t == TypeViewer):
+	case from == FromRunner && (t == TypeHello || t == TypeControl || t == TypeCursor || t == TypeFileAck), from == FromViewer && (t == TypeInput || t == TypeViewer):
 		if len(msg) > MaxSmall {
 			return ErrTooBig
 		}
 		return nil
+	case from == FromRunner && t == TypeClip, from == FromViewer && t == TypeClipSet:
+		if len(msg) > MaxClip+1 {
+			return ErrTooBig
+		}
+		if !utf8.Valid(msg[1:]) {
+			return ErrBadStruct
+		}
+		return nil
+	case from == FromViewer && t == TypeFile:
+		return checkFile(msg)
 	}
 	return ErrType
 }
@@ -92,6 +117,12 @@ type Hello struct {
 	Monitors []Monitor `json:"monitors"`
 	// Input says the runner takes keyboard and pointer events.
 	Input bool `json:"input"`
+	// Clipboard and Files say what this runner can do; Control says what the
+	// user allows right now.
+	Clipboard bool `json:"clipboard,omitempty"`
+	Files     bool `json:"files,omitempty"`
+	// Engines are the other engines this runner could switch the session to.
+	Engines []string `json:"engines,omitempty"`
 }
 
 // Monitor is one screen, in the pixels of the desktop.
@@ -102,6 +133,9 @@ type Monitor struct {
 	W       int  `json:"w"`
 	H       int  `json:"h"`
 	Primary bool `json:"primary"`
+	// Scale is the screen's display scaling in percent (100, 125, 150 ...);
+	// the picture is in physical pixels whatever it is.
+	Scale int `json:"scale,omitempty"`
 }
 
 // Control is a change of the runner's state.
@@ -109,8 +143,49 @@ type Control struct {
 	// Secure says the computer shows a Windows security prompt or the lock
 	// screen, which no ad-hoc engine can show or drive (ADR-0095).
 	Secure bool `json:"secure"`
-	// Paused says the user paused control from this computer.
+	// Paused says the user paused control from this computer: no input is
+	// taken until the user resumes.
 	Paused bool `json:"paused"`
+	// Clipboard and Files say whether the user allows the technician to use
+	// them right now.
+	Clipboard bool `json:"clipboard"`
+	Files     bool `json:"files"`
+}
+
+// Cursor is the pointer's shape as a CSS cursor name, which the viewer sets
+// on its canvas.
+type Cursor struct {
+	Shape string `json:"shape"`
+}
+
+// CursorShapes are the shapes a runner may name.
+var CursorShapes = map[string]bool{
+	"default": true, "text": true, "pointer": true, "wait": true, "progress": true, "crosshair": true, "move": true,
+	"not-allowed": true, "help": true, "ns-resize": true, "ew-resize": true, "nesw-resize": true, "nwse-resize": true,
+}
+
+// File operations: the byte after the type of a TypeFile message.
+const (
+	FileBegin byte = 1 // JSON FileBegin
+	FileChunk byte = 2 // 4 bytes id, then data
+	FileEnd   byte = 3 // 4 bytes id
+	FileAbort byte = 4 // 4 bytes id
+)
+
+// FileStart starts a file the technician sends to the user's computer.
+type FileStart struct {
+	ID   uint32 `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// FileStatus is the runner's answer about a file. State is "saved", "refused"
+// or "failed"; Path is where it was put, for the user to find.
+type FileStatus struct {
+	ID     uint32 `json:"id"`
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 // ViewerControl is the viewer's request to the runner.
@@ -121,6 +196,13 @@ type ViewerControl struct {
 	Pause bool `json:"pause,omitempty"`
 	// Quality is the JPEG quality, 20 to 90; zero leaves it as it is.
 	Quality int `json:"quality,omitempty"`
+	// Monitor chooses the one screen the runner sends (its index in Hello);
+	// absent leaves the choice as it is, and until one is made all screens
+	// are sent.
+	Monitor *int `json:"monitor,omitempty"`
+	// Switch asks the runner to end this engine and continue the session with
+	// the named one ("meshagent").
+	Switch string `json:"switch,omitempty"`
 }
 
 // Input kinds.
