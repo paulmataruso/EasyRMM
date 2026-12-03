@@ -96,3 +96,102 @@ rdp undo: undone
 rdp level undone: 2
 mde outcome: partly_undone
 mde pua: 1
+two-step no option: skipped
+step1 outcome: applied
+step1 changed: firewall-public-enabled
+step1 inbound: 
+step1 enabled: True
+step1 log allowed: True
+step1 log size: 32767
+step1 default inbound: Allow
+step1 rules: 0
+step1 harvest: fw:Public
+step1 task: True
+step1 records: firewall-public-enabled,firewall-public-enabled#harvest,firewall-public-enabled#inbound-allowed,firewall-public-enabled#log-allowed,firewall-public-enabled#log-size
+step2 early: skipped
+step2 early note: Left: The harvest has covered 0 of 14 days without a gap. Add the 
+step2 outcome: applied
+step2 inbound: applied
+step2 default inbound: Block
+step2 rules: r1-Public,r2-Public,h-Public-TCP|8080
+step2 harvest left: False
+step2 task: False
+step undo: undone
+step undo enabled: False
+step undo configured: 
+step undo rules: 0
+step undo records: 0
+ports-checked inbound: applied
+ports-checked default inbound: Block
+undo ends harvest: False
+lsa1 outcome: skipped
+lsa1 note: Left for now: the harvest of LSA
+lsa1 restart: True
+lsa1 audit level: 8
+lsa1 RunAsPPL: absent
+lsa1 harvest: lsa
+lsa1 task: True
+lsa1 audit set: True
+lsa2 note: Left: The harvest has covered 0 of 7 days without a gap.
+lsa3 note: Refused: the harvest found 1 plug-in(s) that protection woul
+lsa4 outcome: applied
+lsa4 changed: lsa-protection-value
+lsa4 RunAsPPL: 2
+lsa4 restart: True
+lsa4 harvest left: False
+lsa4 task: False
+lsa4 records: lsa-protection-value,lsa-protection-value#audit,lsa-protection-value#harvest
+lsa undo: undone
+lsa undo RunAsPPL: absent
+lsa undo AuditLevel: absent
+lsa undo restart: True
+lsa undo records: 0
+lsa uefi: skipped
+lsa server: Left: value 2, which undo can remove remotely, is enforced o
+lsa smart app control: Left: Smart App Control is on, so Wi
+lsa unaudited: applied
+excl not honoured: failed
+excl not honoured value: absent
+excl merge off: Left: local lists are not merged with po
+excl step1: skipped
+excl changed: asr-prevalence
+excl value: C:\Program Files\EasyRMM\Agent\easyrmm-agent.exe>C:\Program Files\EasyRMM\MeshAgent\meshagent.exe
+excl enabled: 1
+excl rule: False
+excl records: asr-prevalence#exclusions,asr-prevalence#exclusions-on
+excl stale: Left: waiting for the agents to restart (meshagent.e
+excl step2: applied
+excl rule blocks: 1
+excl undo: undone
+excl undone value: absent
+excl undone enabled: absent
+excl undone rule: False
+run1: The harvest ran.
+run1 since: 2026-12-01T00:00:00Z
+run1 wait: False
+run1 status: collecting 3 of 7
+run2: The harvest ran.
+run2 plugins: 3066 \Device\HarddiskVolume3\Windows\x.dll
+gap status: waiting_restart 0
+gap text: 2026-12-01T03:00:00Z the log was cleared or wrapped between two runs.
+restart status: collecting 2 2026-12-03T00:00:00Z
+audit off status: waiting_restart 0
+audit off gap: 2026-12-04T01:00:00Z LSA's audit mode was not on at the last start.
+ready status: ready 8 of 7
+end date: 2026-12-25T01:00:00Z
+run past end: The harvest ended.
+ended: True False
+stopped: False False
+fw run1: The harvest ran.
+fw ports: TCP|443,TCP|50001,UDP|5353
+fw since is the start: True
+fw ports 2 (a partial line waits): TCP|3389,TCP|443,TCP|445,TCP|50001,UDP|5353
+fw ports 3: TCP|3389,TCP|443,TCP|445,TCP|50001,TCP|8443,UDP|5353
+fw gaps: 0
+fw ports after rotation: TCP|3389,TCP|443,TCP|445,TCP|50001,TCP|8443,TCP|9000,TCP|9001,UDP|5353
+fw gaps after rotation: 0
+fw gaps after clear: 1
+fw gap text: the log was cleared or rotated away between two runs.
+fw window restarts: True
+fw logging off: 2 False
+fw status: collecting 9
