@@ -1084,7 +1084,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
+	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
 	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })

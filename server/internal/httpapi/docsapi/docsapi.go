@@ -32,6 +32,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/places/{id}", a.deletePlace)
 
 	a.registerAttachments(r)
+	a.registerPages(r)
 	a.registerNetwork(r)
 	a.registerCustomFields(r)
 }

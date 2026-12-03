@@ -70,6 +70,13 @@ const (
 	// PermDocManage creates, changes and deletes it. Checked at the row's
 	// organization, or its site for a site's rows.
 	PermDocManage Permission = "doc.manage"
+	// PermDocViewRestricted reads the pages marked restricted (ADR-0066,
+	// slice 4) and marks and unmarks them: Site Administrators and above.
+	PermDocViewRestricted Permission = "doc.view_restricted"
+	// PermDocCredentialReveal reads a stored credential's username and
+	// secret (ADR-0066, slice 7), with step-up and an audit record each
+	// time: Technicians and above.
+	PermDocCredentialReveal Permission = "doc.credential_reveal"
 	// PermLogView reads a device's agent logs (ADR-0069). It is not a view
 	// permission: logs can hold user names, paths and host names, so
 	// Technicians and above hold it, Read-Only does not.
@@ -223,7 +230,7 @@ var AllPermissions = []Permission{
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
-	PermDocView, PermDocManage, PermLogView,
+	PermDocView, PermDocManage, PermDocViewRestricted, PermDocCredentialReveal, PermLogView,
 	PermDefenderView, PermDefenderManage, PermADView, PermADManage, PermADResetPassword, PermADViewSensitive, PermADHelpdesk,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
@@ -322,7 +329,7 @@ func union(sets ...[]Permission) []Permission {
 var technicianPerms = union(viewPerms, []Permission{
 	PermDeviceEdit, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
-	PermDocManage, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
+	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
 	// ca.view, dns.view and shares.view, which start at Site Administrator,
 	// plus the reversible manage permissions. No Active Directory writes.
@@ -336,7 +343,7 @@ var technicianPerms = union(viewPerms, []Permission{
 })
 
 var siteAdminPerms = union(technicianPerms, []Permission{
-	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
+	PermSiteManage, PermDocViewRestricted, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
 	PermEventlogManage,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
