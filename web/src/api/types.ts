@@ -162,6 +162,9 @@ export interface SecurityKey {
   lastUsedAt?: string;
   /** Copied between the person's devices by their platform or password manager. */
   synced: boolean;
+  /** The name's relying party ID it was registered under; after a move, the old name's (ADR-0061). */
+  rpId?: string;
+  lastUsedOrigin?: string;
 }
 
 export interface SecurityKeyAdded {

@@ -101,7 +101,7 @@ func (e *env) passkey(t *testing.T, key *webauthntest.Authenticator, m auth.Requ
 	t.Helper()
 	ctx := context.Background()
 	e.svc.ResetLimits()
-	assertion, err := e.svc.BeginPasskeyLogin(ctx, m)
+	assertion, err := e.svc.BeginPasskeyLogin(ctx, m, "")
 	if err != nil {
 		return "", err
 	}
@@ -145,7 +145,7 @@ func TestWebAuthnNeedsAName(t *testing.T) {
 		if st.Available || st.Reason == "" {
 			t.Fatalf("%q: %+v", url, st)
 		}
-		if _, err := ip.svc.BeginPasskeyLogin(ctx, meta); !errors.Is(err, auth.ErrWebAuthnUnavailable) {
+		if _, err := ip.svc.BeginPasskeyLogin(ctx, meta, ""); !errors.Is(err, auth.ErrWebAuthnUnavailable) {
 			t.Errorf("%q passkey: %v", url, err)
 		}
 		if _, _, err := ip.svc.FinishPasskeyLogin(ctx, []byte("{}"), meta); !errors.Is(err, auth.ErrWebAuthnUnavailable) {
@@ -436,7 +436,7 @@ func TestPasskeySignIn(t *testing.T) {
 	if _, _, err := e.svc.FinishPasskeyLogin(ctx, []byte("{}"), meta); !errors.Is(err, auth.ErrKeyRejected) {
 		t.Fatalf("junk: %v", err)
 	}
-	assertion, err := e.svc.BeginPasskeyLogin(ctx, meta)
+	assertion, err := e.svc.BeginPasskeyLogin(ctx, meta, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestPasskeySignIn(t *testing.T) {
 	busy := auth.RequestMeta{IP: netip.MustParseAddr("203.0.113.9")}
 	limited := false
 	for i := 0; i < 15 && !limited; i++ {
-		_, err := e.svc.BeginPasskeyLogin(ctx, busy)
+		_, err := e.svc.BeginPasskeyLogin(ctx, busy, "")
 		limited = errors.Is(err, auth.ErrRateLimited)
 	}
 	if !limited {

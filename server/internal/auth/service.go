@@ -205,6 +205,12 @@ type Service struct {
 	// wa is nil when security keys and passkeys are unavailable (ADR-0032).
 	wa       *webauthn.WebAuthn
 	waStatus WebAuthnStatus
+	// waNames follows the console's names, and waNow is the instance built for
+	// the names last asked (ADR-0061, slice 7).
+	waNames  func() WebAuthnNames
+	waMu     sync.Mutex
+	waNow    *webauthn.WebAuthn
+	waNowKey string
 }
 
 // NewService builds the service.
@@ -614,7 +620,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Session, *Us
 	user.ID = sess.UserID
 	user.TOTP = totpEnabled != nil
 	user.MFAEnabled = user.TOTP || user.SecurityKeys > 0
-	user.PasskeyPrompt = s.wa != nil && user.SecurityKeys == 0 && promptDeclined == nil &&
+	user.PasskeyPrompt = s.webAuthn() != nil && user.SecurityKeys == 0 && promptDeclined == nil &&
 		(promptAfter == nil || !now.Before(*promptAfter))
 	return &sess, &user, nil
 }

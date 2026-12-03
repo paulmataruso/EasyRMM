@@ -6,7 +6,7 @@ import { api, ApiError, errorMessage, fieldError } from "../../api/client";
 import { pathKey, useApi, useApiMutation, useList } from "../../api/hooks";
 import type { AuthOptions, LinkedIdentity, RecoveryCodes, SecurityKey, SessionItem, SessionView, SsoButton } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
-import { keyAvailability } from "../../auth/webauthn";
+import { keyAvailability, oldNameKey } from "../../auth/webauthn";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, ErrorState, InlineError, KeyValueList, PageHeader, Spinner, TableWrap, TextField } from "../../components/ui";
@@ -239,6 +239,11 @@ function SecurityKeysCard() {
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="flex flex-wrap items-center gap-2 font-medium">
                     <span className="truncate">{k.name}</span>
+                    {oldNameKey(k, options.data?.webauthn?.origin) && (
+                      <Badge tone="warn" title="This key was made for the console's old name. It still works, but add a key at the new name too, in case the old one stops.">
+                        From {k.rpId}
+                      </Badge>
+                    )}
                     {k.synced && (
                       <Badge tone="neutral" title="A passkey your platform or password manager copies between your devices.">
                         Synced

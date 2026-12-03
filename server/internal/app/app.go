@@ -840,6 +840,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// Sign-ins start at the primary name, and at another only once the provider
 	// has accepted that name's redirect URI (slice 6).
 	d.SSO.SetPrimary(moves.PrimaryName)
+	// Security keys follow the console's names too: new ones are registered at
+	// the primary, old ones keep working there (slice 7).
+	d.Auth.SetWebAuthnNames(func() auth.WebAuthnNames {
+		primary, origins, narrowed := moves.ConsoleNames()
+		return auth.WebAuthnNames{Primary: primary, Origins: origins, Narrowed: narrowed}
+	})
 	enrollapi.New(d.Agents, d.AgentBuilds, cfg.PublicURL.String(), addresses, caInfo).WithPrimary(moves.PrimaryName).Register(mux)
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)

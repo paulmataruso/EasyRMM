@@ -41,6 +41,14 @@ When the new name works for every provider, press **Redirect browsers**. The old
 
 If a provider has not completed a sign-in at the new name, the page lists it and offers **Redirect anyway**.
 
+## Security keys and passkeys
+
+A key is tied to the name it was made for. After a move, keys from the old name keep working at the new one: the old name tells browsers which names may use its keys. New keys are made at the new name. The second-factor step asks for a person's new keys first, and for the old ones if those are all they have. A key that came from the old name shows **From the old name** on the account page, and its owner should add one at the new name too.
+
+Step 4 waits for people whose only second factor is such a key that has not yet worked at the new name, and lists them. Not every browser can use the old name's keys at the new name (Chrome and Edge 128 and later, Safari 18 and later, Firefox 152 and later after a prompt). Those people use their authenticator app or a recovery code, or you reset their second factor.
+
+From step 4 every key is accepted only at the new name. The old name keeps answering `/.well-known/webauthn` while any key was made for it.
+
 ## Move back
 
 **Move back** sends agents to the name they left and returns remote access to its old name. Nothing done at other services has to be undone.

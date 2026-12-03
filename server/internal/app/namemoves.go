@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
@@ -40,10 +41,24 @@ func nameMoves(cfg *config.Config, d *Deps, addresses []agentapi.Address) (*name
 // stepFourBlockers is what the old console name waits for before it sends
 // browsers to the new one (ADR-0061): every enabled single sign-on provider
 // must have completed a sign-in at the new name, or people would be sent round
-// between the two. Passkeys add theirs in slice 7.
+// between the two; and nobody may be left whose only second factor is a key
+// that cannot be used at the new name yet.
 func stepFourBlockers(d *Deps) func(ctx context.Context, to namemoves.Pair) ([]string, error) {
 	return func(ctx context.Context, to namemoves.Pair) ([]string, error) {
 		var out []string
+		// People whose only second factor is a key under the old name: the
+		// browser must be able to use it at the new one before the old name
+		// stops answering (ADR-0061, slice 7).
+		if people, err := d.Auth.OnlyKeysFromTheOldName(ctx, to.Console); err != nil {
+			return nil, err
+		} else if len(people) > 0 {
+			list := strings.Join(people[:min(len(people), 5)], ", ")
+			if len(people) > 5 {
+				list += " and " + strconv.Itoa(len(people)-5) + " more"
+			}
+			out = append(out, strconv.Itoa(len(people))+" "+plural(len(people), "person has", "people have")+
+				" only a security key from the old name, which has not worked at "+strings.TrimPrefix(to.Console, "https://")+" yet ("+list+")")
+		}
 		names, err := d.SSO.UnconfirmedAt(ctx, to.Console)
 		if err != nil {
 			return nil, err
@@ -53,6 +68,13 @@ func stepFourBlockers(d *Deps) func(ctx context.Context, to namemoves.Pair) ([]s
 		}
 		return out, nil
 	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // ssoNames are the console origins a provider's redirect URI is shown for: the

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/boombuler/barcode/qr"
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
@@ -54,6 +55,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/auth/password-reset/complete", h(a.completeReset))
 	// Security keys and passkeys (ADR-0032).
 	mux.Handle("POST /api/v1/auth/passkey/begin", h(a.beginPasskey))
+	// The origins browsers may use this name's keys from (Related Origin
+	// Requests), served while keys are registered under the name.
+	mux.HandleFunc("GET "+protocol.WellKnownPathWebAuthn, a.svc.ServeRelatedOrigins)
 	mux.Handle("POST /api/v1/auth/passkey/finish", h(a.finishPasskey))
 	mux.Handle("POST /api/v1/auth/mfa/webauthn/begin", httpapi.RequireState(auth.StateMFARequired)(h(a.beginKeyMFA)))
 	mux.Handle("POST /api/v1/auth/mfa/webauthn/finish", httpapi.RequireState(auth.StateMFARequired)(h(a.finishKeyMFA)))
@@ -471,7 +475,8 @@ func (c credentialRequest) body() ([]byte, error) {
 }
 
 func (a *API) beginPasskey(w http.ResponseWriter, r *http.Request) error {
-	assertion, err := a.svc.BeginPasskeyLogin(r.Context(), httpapi.Meta(r))
+	// rpId asks for the passkeys of an earlier console name (ADR-0061).
+	assertion, err := a.svc.BeginPasskeyLogin(r.Context(), httpapi.Meta(r), r.URL.Query().Get("rpId"))
 	if err != nil {
 		return mapAuthError(err)
 	}

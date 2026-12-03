@@ -45,6 +45,19 @@ export function keyAvailability(status: WebAuthnStatus | undefined): KeyAvailabi
   return { usable: true };
 }
 
+/**
+ * Whether a key was registered under another name than the one new keys are made at: after a move to a new name
+ * (ADR-0061) the keys from the old name still work there, and their owners are asked to add one at the new name.
+ */
+export function oldNameKey(key: { rpId?: string }, origin: string | undefined): boolean {
+  if (!key.rpId || !origin) return false;
+  try {
+    return new URL(origin).hostname !== key.rpId;
+  } catch {
+    return false;
+  }
+}
+
 function publicKey(options: unknown): Json {
   const pk = (options as { publicKey?: Json } | null)?.publicKey;
   if (!pk || typeof pk.challenge !== "string") throw new Error("The server's request for a security key is incomplete.");

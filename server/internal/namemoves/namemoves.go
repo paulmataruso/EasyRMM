@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -599,6 +600,33 @@ func redirectTarget(moves []Move, host, path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// ConsoleNames is what security keys follow (ADR-0061, slice 7): the primary
+// console origin, every console origin the moves used (the primary first), and
+// whether step 4 has the old names redirecting. From the cached moves; the
+// pair .env names when they cannot be read.
+func (s *Service) ConsoleNames() (primary string, origins []string, narrowed bool) {
+	moves, err := s.snapshot(context.Background())
+	if err != nil {
+		return s.d.Env.Console, []string{s.d.Env.Console}, false
+	}
+	primary = s.d.Env.Console
+	if p, ok := Primary(moves); ok {
+		primary = p.Console
+	}
+	origins = []string{primary}
+	for _, m := range moves {
+		for _, o := range []string{m.From.Console, m.To.Console} {
+			if o != "" && !slices.Contains(origins, o) {
+				origins = append(origins, o)
+			}
+		}
+		if m.MovedBack == nil && m.RedirectAt != nil {
+			narrowed = true
+		}
+	}
+	return primary, origins, narrowed
 }
 
 // Blocking says what step 4 of the move to `to` is waiting for.
