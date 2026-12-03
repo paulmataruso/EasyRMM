@@ -72,6 +72,16 @@
    "sha256": "bc758f00d45efac838c7b1f606e8fefe659dc326da53b9cc4d09b3d92ae4d344"
   },
   {
+   "path": "packs/iso-27001-2022-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "iso-27001",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "65703a42d554b8641d2b751155813fb16ea91adcf117cd275ba23e745e94d57a"
+  },
+  {
    "path": "packs/nist-800-171r2.json",
    "kind": "pack",
    "licence_class": "PUBLIC_DOMAIN",
@@ -179,7 +189,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "7cdb7f9bb7d8c24a4068fa5fe4d77709514638d40c6d3af53f20ff46c0ad3bd6"
+   "sha256": "337e5ebc5dccc1094d77318209d59b62a7b50b8dc7f72e0a857b959aea994bf7"
   }
  ]
 }

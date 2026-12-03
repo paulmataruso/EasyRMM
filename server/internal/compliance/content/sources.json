@@ -168,6 +168,19 @@
    "retrieved_at": "2026-12-03",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "iso-27001",
+   "title": "ISO/IEC 27001:2022, Annex A",
+   "publisher": "ISO and IEC",
+   "url": "https://www.iso.org/standard/27001",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only control numbers with EasyRMM's own short wording; the standard's text, control names, purposes and guidance are copyrighted by ISO and none of it is used. Held for review until ISO's terms on referring to the standard are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
   }
  ]
 }

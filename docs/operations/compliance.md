@@ -19,6 +19,7 @@ check can speak to. These ship with EasyRMM:
 | HIPAA Security Rule | The technical safeguards |
 | SOC 2 trust services criteria | 38 criteria by number, with EasyRMM's own short wording (indicative; **held for review**) |
 | PCI DSS 4.0.1 | 63 requirements by number, with EasyRMM's own short wording (indicative; **held for review**) |
+| ISO/IEC 27001:2022 | The 93 Annex A controls by number, with EasyRMM's own short wording (indicative; **held for review**) |
 
 A setting on a computer is tied to a requirement only where the two really bear on each other. Most
 items in 800-53, CSF, SOC 2 and the other indicative frameworks are for people to show (policies, training, reviews); they are listed as

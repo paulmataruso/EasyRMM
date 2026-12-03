@@ -91,6 +91,7 @@ func TestFrameworkPacks(t *testing.T) {
 		{"nist-csf-2", 106, func(id string) bool { return len(id) == 8 && id[2] == '.' && id[5] == '-' }, compliance.ReviewNone, compliance.ClassPublicDomain},
 		{"soc2-tsc-indicative", 38, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
 		{"pci-dss-4-indicative", 63, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"iso-27001-2022-indicative", 93, func(id string) bool { return strings.HasPrefix(id, "A.") }, compliance.ReviewNeeded, compliance.ClassOriginal},
 	}
 	for _, c := range cases {
 		f := pack(t, c.name)
@@ -204,7 +205,7 @@ func TestRestrictedStandardPacksQuoteNothing(t *testing.T) {
 	for _, s := range srcs {
 		srcReview[s.ID] = s.ReviewState
 	}
-	for _, name := range []string{"pci-dss-4-indicative"} {
+	for _, name := range []string{"pci-dss-4-indicative", "iso-27001-2022-indicative"} {
 		f := pack(t, name)
 		for _, r := range f.Requirements {
 			if len(strings.Fields(r.TitleOwn)) > 12 || r.Flags["indicative"] != true {
