@@ -96,6 +96,9 @@ func readGPUs() ([]agentproto.Sensor, error) {
 	var out []agentproto.Sensor
 	for i := 0; i < int(e.num) && i < len(list); i++ {
 		h := list[i].handle
+		if h == 0 {
+			continue // an entry the call listed but gave no adapter for
+		}
 		name := fmt.Sprintf("GPU %d", i)
 		var reg [4 * 260]uint16
 		if queryAdapter(h, kmtqaiAdapterRegistryInfo, unsafe.Pointer(&reg[0]), uint32(unsafe.Sizeof(reg))) {
