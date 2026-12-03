@@ -5,6 +5,7 @@
 # "name: value". Run: pwsh -File this.ps1 -Script windows.ps1 -Settings windows-settings.json
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')]
 param([string]$Script, [string]$Settings)
 $ErrorActionPreference = 'Stop'
 $ErSettingsJson = [IO.File]::ReadAllText($Settings)
@@ -92,10 +93,10 @@ function Read-ErFirewall {
     if ($script:Fw.ContainsKey($k)) { return @{ Exists = $true; Data = [string]$script:Fw[$k]; Kind = 'Firewall'; Error = '' } }
     return @{ Exists = $false; Data = $null; Kind = ''; Error = '' }
 }
-function Set-ErFirewallValue { param([string]$Profile, [string]$Property, $Data) $script:Fw["$Profile|$Property"] = [string]$Data }
-function Clear-ErFirewallValue { param([string]$Profile, [string]$Property) $script:Fw.Remove("$Profile|$Property"); $script:FwCleared += "$Profile|$Property" }
-function Get-ErRuleSpecs { param([string]$Profile) return @(@{ name = "r1-$Profile"; protocol = 'TCP'; port = 3389 }, @{ name = "r2-$Profile"; protocol = 'ICMPv4'; port = 8 }) }
-function Add-ErRule { param([string]$Profile, $Spec) $script:FwRules += $Spec.name }
+function Set-ErFirewallValue { param([string]$FwProfile, [string]$Property, $Data) $script:Fw["$FwProfile|$Property"] = [string]$Data }
+function Clear-ErFirewallValue { param([string]$FwProfile, [string]$Property) $script:Fw.Remove("$FwProfile|$Property"); $script:FwCleared += "$FwProfile|$Property" }
+function Get-ErRuleSpecs { param([string]$FwProfile) return @(@{ name = "r1-$FwProfile"; protocol = 'TCP'; port = 3389 }, @{ name = "r2-$FwProfile"; protocol = 'ICMPv4'; port = 8 }) }
+function Add-ErRule { param([string]$FwProfile, $Spec) $script:FwRules += $Spec.name }
 function Remove-ErRules { param($Rec) foreach ($n in @($Rec.rules)) { if ($n) { $script:FwRules = @($script:FwRules | Where-Object { $_ -ne $n }) } } }
 function Get-ErFeatures { return $script:Feat }
 function Set-ErFeatureValue { param([string]$Name, $Data) $script:Feat[$Name] = ([string]$Data -eq 'True'); if ($script:NeedsRestart) { $script:ErRestartNeeded = $true } }

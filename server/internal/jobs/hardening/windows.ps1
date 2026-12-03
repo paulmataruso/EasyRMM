@@ -2246,8 +2246,8 @@ $script:ErRestartNeeded = $false
 # Where the firewall's local store keeps one property of a profile, and how
 # its number reads in the cmdlet's words.
 function Get-ErFirewallLocation {
-    param([string]$Profile, [string]$Property)
-    $p = $ErFirewallBase + '\' + $ErFirewallKeys[$Profile]
+    param([string]$FwProfile, [string]$Property)
+    $p = $ErFirewallBase + '\' + $ErFirewallKeys[$FwProfile]
     switch ($Property) {
         'Enabled' { return @{ Path = $p; Name = 'EnableFirewall'; Words = @{ '1' = 'True'; '0' = 'False' } } }
         'DefaultInboundAction' { return @{ Path = $p; Name = 'DefaultInboundAction'; Words = @{ '1' = 'Block'; '0' = 'Allow' } } }
@@ -2271,8 +2271,8 @@ function Read-ErFirewall {
 }
 
 function Set-ErFirewallValue {
-    param([string]$Profile, [string]$Property, $Data)
-    $a = @{ Name = $Profile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+    param([string]$FwProfile, [string]$Property, $Data)
+    $a = @{ Name = $FwProfile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
     if ($Property -eq 'LogMaxSizeKilobytes') { $a[$Property] = [uint64]$Data } else { $a[$Property] = [string]$Data }
     Set-NetFirewallProfile @a
 }
@@ -2280,11 +2280,11 @@ function Set-ErFirewallValue {
 # A value that was not configured goes back to not configured: the cmdlet
 # takes that for the local store, and removes the value.
 function Clear-ErFirewallValue {
-    param([string]$Profile, [string]$Property)
-    $a = @{ Name = $Profile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+    param([string]$FwProfile, [string]$Property)
+    $a = @{ Name = $FwProfile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
     $a[$Property] = 'NotConfigured'
     try { Set-NetFirewallProfile @a } catch { $null = $_ }
-    $loc = Get-ErFirewallLocation $Profile $Property
+    $loc = Get-ErFirewallLocation $FwProfile $Property
     if ((Get-ErRegistryValue $loc.Path $loc.Name).Exists) { Remove-ErRegistryData $loc.Path $loc.Name }
 }
 
@@ -2407,15 +2407,15 @@ function Set-ErRdpValue {
 # and port, never by program (ADR-0054, Firewall). Returns the rule names
 # that do not exist yet: the ones this apply owns.
 function Get-ErRuleSpecs {
-    param([string]$Profile)
+    param([string]$FwProfile)
     $specs = @()
     $loop = @('127.0.0.1', '::1', '::ffff:127.0.0.1')
     $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
     $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
-    foreach ($port in $tcp) { $specs += @{ name = "EasyRMM hardening $Profile TCP $port"; protocol = 'TCP'; port = $port } }
-    foreach ($port in $udp) { $specs += @{ name = "EasyRMM hardening $Profile UDP $port"; protocol = 'UDP'; port = $port } }
-    $specs += @{ name = "EasyRMM hardening $Profile ICMPv4 echo"; protocol = 'ICMPv4'; port = 8 }
-    $specs += @{ name = "EasyRMM hardening $Profile ICMPv6 echo"; protocol = 'ICMPv6'; port = 128 }
+    foreach ($port in $tcp) { $specs += @{ name = "EasyRMM hardening $FwProfile TCP $port"; protocol = 'TCP'; port = $port } }
+    foreach ($port in $udp) { $specs += @{ name = "EasyRMM hardening $FwProfile UDP $port"; protocol = 'UDP'; port = $port } }
+    $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv4 echo"; protocol = 'ICMPv4'; port = 8 }
+    $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv6 echo"; protocol = 'ICMPv6'; port = 128 }
     $fresh = @()
     foreach ($s in $specs) {
         if (-not (Get-NetFirewallRule -Name $s.name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)) { $fresh += $s }
@@ -2424,9 +2424,9 @@ function Get-ErRuleSpecs {
 }
 
 function Add-ErRule {
-    param([string]$Profile, $Spec)
+    param([string]$FwProfile, $Spec)
     $a = @{ Name = $Spec.name; DisplayName = $Spec.name; Group = $ErRuleGroup; Direction = 'Inbound'; Action = 'Allow'
-        Profile = $Profile; Protocol = $Spec.protocol; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+        Profile = $FwProfile; Protocol = $Spec.protocol; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
     if ($Spec.protocol -like 'ICMP*') { $a.IcmpType = [string]$Spec.port } else { $a.LocalPort = [string]$Spec.port }
     [void](New-NetFirewallRule @a)
 }
@@ -2532,6 +2532,7 @@ function Get-ErUncoveredFolders {
 # '' where it is written. Only what is stronger than the value now is ever
 # written: a protection is never turned off or weakened here (ADR-0074).
 function Get-ErApplyRefusal {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Def')]
     param($Def, $Rec, $Current, $Target)
     switch ([string]$Rec.store) {
         'mp' {
