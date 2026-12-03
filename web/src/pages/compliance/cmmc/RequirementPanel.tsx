@@ -5,9 +5,10 @@ import type { AssessmentDetail, EvidenceView, ObjectiveView, RequirementDetail }
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
-import { Badge, Button, ErrorState, InlineError, Mono, SelectField, Spinner, TextareaField, TextField } from "../../../components/ui";
+import { Alert, Badge, Button, ErrorState, InlineError, Mono, SelectField, Spinner, TextareaField, TextField } from "../../../components/ui";
 import { formatRelative } from "../../../lib/format";
-import { DETERMINATION_WORDS, RESPONSIBILITY, SOURCE_WORDS } from "./cmmcText";
+import { CopyWholeButton } from "./CopyWholeButton";
+import { DETERMINATION_WORDS, NEEDS_OBJECTIVES, NEEDS_OBJECTIVES_WHY, RESPONSIBILITY, SOURCE_WORDS } from "./cmmcText";
 
 /** One requirement in full: its text, objectives, statement, responsibility, evidence and attestations. */
 export function RequirementPanel({ organizationId, assessment, base, reqId, onClose }: { organizationId: string; assessment: AssessmentDetail; base: string; reqId: string; onClose: () => void }) {
@@ -39,6 +40,16 @@ function Body({ organizationId, assessment, base, d }: { organizationId: string;
 
       <section aria-label="Objectives" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Objectives</h3>
+        {d.needsObjectives && (
+          <Alert tone="warn" title={NEEDS_OBJECTIVES}>
+            <p>{NEEDS_OBJECTIVES_WHY}</p>
+            {mayEdit && (
+              <div className="mt-2">
+                <CopyWholeButton base={base} reqId={d.reqId} determination={d.wholeDetermination} />
+              </div>
+            )}
+          </Alert>
+        )}
         {d.objectiveList.map((o) => (
           <ObjectiveRow key={o.id} o={o} base={base} reqId={d.reqId} mayEdit={mayEdit} />
         ))}

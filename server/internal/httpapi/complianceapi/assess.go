@@ -1,6 +1,7 @@
 package complianceapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mime"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -31,6 +33,7 @@ func (a *API) registerAssess(r func(pattern string, h httpapi.HandlerFunc)) {
 	r("GET "+base+"assessments/{aid}/requirements/{req}", a.reqGet)
 	r("PUT "+base+"assessments/{aid}/requirements/{req}", a.reqPut)
 	r("PUT "+base+"assessments/{aid}/requirements/{req}/objectives/{obj}", a.objPut)
+	r("POST "+base+"assessments/{aid}/requirements/{req}/copy-whole-determination", a.copyWhole)
 	r("POST "+base+"assessments/{aid}/requirements/{req}/attestations", a.attest)
 	r("GET "+base+"assessments/{aid}/poam", a.poamGet)
 	r("POST "+base+"assessments/{aid}/poam/generate", a.poamGenerate)
@@ -42,6 +45,7 @@ func (a *API) registerAssess(r func(pattern string, h httpapi.HandlerFunc)) {
 	r("PUT "+base+"assessments/{aid}/ssp/sections/{pos}", a.sspPut)
 	r("GET "+base+"assessments/{aid}/export", a.export)
 	r("GET "+base+"frameworks/{key}/oscal-catalog", a.catalogExport)
+	r("GET "+base+"frameworks/{key}/oscal-profile", a.profileExport)
 	r("GET "+base+"retention", a.retentionPreview)
 	r("POST "+base+"retention/purge", a.retentionPurge)
 	r("GET "+base+"evidence", a.evidenceList)
@@ -256,6 +260,19 @@ func (a *API) objPut(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (a *API) copyWhole(w http.ResponseWriter, r *http.Request) error {
+	org, aid, err := ids(r)
+	if err != nil {
+		return err
+	}
+	n, err := a.assess.CopyWholeDetermination(r.Context(), httpapi.Caller(r), org, aid, r.PathValue("req"))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]int{"copied": n})
+	return nil
+}
+
 func (a *API) attest(w http.ResponseWriter, r *http.Request) error {
 	org, aid, err := ids(r)
 	if err != nil {
@@ -441,11 +458,19 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *API) catalogExport(w http.ResponseWriter, r *http.Request) error {
+	return a.frameworkExport(w, r, a.assess.ExportCatalog)
+}
+
+func (a *API) profileExport(w http.ResponseWriter, r *http.Request) error {
+	return a.frameworkExport(w, r, a.assess.ExportProfile)
+}
+
+func (a *API) frameworkExport(w http.ResponseWriter, r *http.Request, export func(context.Context, access.Caller, uuid.UUID, string) (*assess.File, error)) error {
 	org, err := httpapi.PathID(r)
 	if err != nil {
 		return err
 	}
-	f, err := a.assess.ExportCatalog(r.Context(), httpapi.Caller(r), org, r.PathValue("key"))
+	f, err := export(r.Context(), httpapi.Caller(r), org, r.PathValue("key"))
 	if err != nil {
 		return err
 	}

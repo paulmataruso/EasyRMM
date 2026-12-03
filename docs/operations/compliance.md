@@ -41,6 +41,27 @@ carries it, and the 800-171 assessment objectives. It is offered to people who m
 records, and only for frameworks of public documents that EasyRMM ships. Each download is written to the
 audit log with the file's SHA-256. The CMMC export bundle's OSCAL files use the same version.
 
+For NIST SP 800-171 Revision 2, CMMC Level 2 and CMMC Level 1, **Download OSCAL profile** saves the set of
+requirements that apply, chosen from the catalog (NIST publishes an OSCAL catalog of 800-171 Revision 3
+only, so the profile points to the catalog EasyRMM writes). It names the catalog file by its name, so keep
+the two files in one folder. For CMMC each control carries a `level` property (1 or 2).
+
+## CMMC and 800-171 assessments
+
+Open an assessment's **Exports** tab for the OSCAL files: the system security plan, the plan of action
+and **Assessment results**. The assessment results hold one finding for each objective that has a
+determination (satisfied or not satisfied). An objective with no determination yet has no finding; the
+file's remarks say how many there are. EasyRMM does not write an OSCAL assessment plan.
+
+**Needs a determination per objective.** NIST's assessment objectives (SP 800-171A) were added to the
+requirements after some drafts were started. If a draft recorded a determination for the whole of a
+requirement that now has objectives, that determination no longer counts, and the requirement shows
+**Needs a determination per objective** in the list and in its panel. **Copy "met" to each objective**
+(the word is the old determination) gives each objective that has none of its own that same
+determination, with the same source and attestation, as a starting point. Each copied note says it was
+copied. Objectives that already have a determination are not changed. Check each objective afterwards.
+The copy is written to the audit log. Approved assessments are not changed.
+
 ## Keeping records
 
 Under **Keeping records**, set how many years to keep compliance records (1 to 50; the default is 6).

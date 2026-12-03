@@ -35,6 +35,11 @@ type RequirementRow struct {
 	Objectives     int        `json:"objectives"`
 	ObjectivesMet  int        `json:"objectivesMet"`
 	Evidence       int        `json:"evidence"`
+	// NeedsObjectives says a determination was recorded for the whole requirement before it had objectives
+	// (SP 800-171A) and some objective has none of its own yet; WholeDetermination is that old call. It is only
+	// set on an assessment that can still change.
+	NeedsObjectives    bool   `json:"needsObjectives"`
+	WholeDetermination string `json:"wholeDetermination,omitempty"`
 }
 
 type implRow struct {
@@ -110,6 +115,12 @@ func (s *Service) Requirements(ctx context.Context, c access.Caller, org, id uui
 		if err != nil {
 			return err
 		}
+		var orphan map[string]string
+		if !a.Frozen {
+			if orphan, err = wholeDeterminations(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		out = make([]RequirementRow, 0, len(fw))
 		for _, r := range fw {
 			im := impl[r.ID]
@@ -125,11 +136,39 @@ func (s *Service) Requirements(ctx context.Context, c access.Caller, org, id uui
 					row.ObjectivesMet++
 				}
 			}
+			if d, ok := orphan[r.ID]; ok && !r.Whole {
+				for _, o := range r.Objectives {
+					if _, has := stored[ObjectiveKey{r.ID, o.ID}]; !has {
+						row.NeedsObjectives, row.WholeDetermination = true, d
+						break
+					}
+				}
+			}
 			out = append(out, row)
 		}
 		return nil
 	})
 	return out, err
+}
+
+// wholeDeterminations reads the determinations a person recorded for a whole requirement (objective "*"), by requirement.
+// A scan's result is not one of them: the next scan decides the objectives itself.
+func wholeDeterminations(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[string]string, error) {
+	rows, err := tx.Query(ctx, `SELECT req_id, determination FROM compliance_objective_results
+		WHERE assessment_id = $1 AND obj_id = $2 AND source <> 'scan' AND determination <> 'not_assessed'`, id, WholeRequirement)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var req, d string
+		if err := rows.Scan(&req, &d); err != nil {
+			return nil, err
+		}
+		out[req] = d
+	}
+	return out, rows.Err()
 }
 
 func storedObjectives(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[ObjectiveKey]string, error) {
@@ -426,6 +465,59 @@ func (s *Service) SetObjective(ctx context.Context, c access.Caller, org, id uui
 		}
 		return s.audit.Write(ctx, tx, s.event(c, "compliance.objective.set", a, map[string]any{"req": req, "objective": obj, "determination": in.Determination, "source": in.Source}))
 	})
+}
+
+// CopyWholeDetermination copies the determination a person recorded for the whole of a requirement, before it
+// had objectives, to each of its objectives that has none of its own. It keeps the source, method, note and
+// attestation (so an attestation's end date still applies), and says in the note that it was copied. An
+// objective that already has a determination is left as it is. It returns how many objectives were filled.
+func (s *Service) CopyWholeDetermination(ctx context.Context, c access.Caller, org, id uuid.UUID, req string) (int, error) {
+	if err := need(c, rbac.PermComplianceEdit, org); err != nil {
+		return 0, err
+	}
+	n := 0
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		a, fw, r, err := s.target(ctx, tx, org, id, req)
+		if err != nil {
+			return err
+		}
+		if r.Whole {
+			return apperr.Conflict("no_objectives", "This requirement has no objectives of its own.")
+		}
+		var det, src, note string
+		var method *string
+		var att *uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT determination, source, method, attestation_id, note FROM compliance_objective_results
+			WHERE assessment_id = $1 AND req_id = $2 AND obj_id = $3 AND source <> 'scan' AND determination <> 'not_assessed'`, id, req, WholeRequirement).
+			Scan(&det, &src, &method, &att, &note)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.Conflict("nothing_to_copy", "There is no determination for the whole requirement to copy.")
+		}
+		if err != nil {
+			return err
+		}
+		copied := trim("Copied from the determination for the whole requirement; check each objective. " + note)
+		if len(copied) > 4000 {
+			copied = copied[:4000]
+		}
+		for _, o := range r.Objectives {
+			tag, err := tx.Exec(ctx, `INSERT INTO compliance_objective_results (organization_id, assessment_id, req_id, obj_id, determination, method, source, attestation_id, note, decided_by, decided_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now()) ON CONFLICT (assessment_id, req_id, obj_id) DO NOTHING`,
+				org, id, req, o.ID, det, method, src, att, copied, nilUser(c))
+			if err != nil {
+				return err
+			}
+			n += int(tag.RowsAffected())
+		}
+		if n == 0 {
+			return apperr.Conflict("nothing_to_copy", "Every objective already has a determination.")
+		}
+		if err := s.recompute(ctx, tx, a, fw); err != nil {
+			return err
+		}
+		return s.audit.Write(ctx, tx, s.event(c, "compliance.objective.copy_whole", a, map[string]any{"req": req, "determination": det, "source": src, "objectives": n}))
+	})
+	return n, err
 }
 
 func hasObjective(r *fwReq, obj string) bool {

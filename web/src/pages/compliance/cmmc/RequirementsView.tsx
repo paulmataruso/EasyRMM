@@ -7,7 +7,8 @@ import { api } from "../../../api/client";
 import { useApiMutation } from "../../../api/hooks";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, Segmented, Spinner, TableWrap } from "../../../components/ui";
 import { RequirementPanel } from "./RequirementPanel";
-import { DETERMINATION_WORDS } from "./cmmcText";
+import { CopyWholeButton } from "./CopyWholeButton";
+import { DETERMINATION_WORDS, NEEDS_OBJECTIVES, NEEDS_OBJECTIVES_WHY } from "./cmmcText";
 
 type Filter = "all" | "not_met" | "not_assessed" | "met";
 
@@ -84,6 +85,14 @@ export function RequirementsView({ organizationId, assessment, base }: { organiz
                       <span className="font-mono text-xs">{r.nistId}</span> {r.title}
                     </button>
                     <span className="block text-xs text-muted">{r.reqId}</span>
+                    {r.needsObjectives && (
+                      <span className="mt-1 flex flex-col items-start gap-1">
+                        <Badge tone="warn" title={NEEDS_OBJECTIVES_WHY}>
+                          {NEEDS_OBJECTIVES}
+                        </Badge>
+                        {mayEdit && <CopyWholeButton base={base} reqId={r.reqId} determination={r.wholeDetermination} />}
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 align-top">
                     <Badge tone={DETERMINATION_WORDS[r.status].tone}>{DETERMINATION_WORDS[r.status].label}</Badge>

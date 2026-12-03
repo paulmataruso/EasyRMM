@@ -16,6 +16,8 @@ func TestRoutesRegisterAndNeedASession(t *testing.T) {
 	const org = "/api/v1/organizations/6f1e1c0e-2f55-4f0e-8b7e-0d9f3f5e8a11/compliance/"
 	for _, c := range []struct{ method, path string }{
 		{"GET", org + "frameworks/nist-800-171r2/oscal-catalog"},
+		{"GET", org + "frameworks/nist-800-171r2/oscal-profile"},
+		{"POST", org + "assessments/6f1e1c0e-2f55-4f0e-8b7e-0d9f3f5e8a12/requirements/AC.L2-3.1.1/copy-whole-determination"},
 		{"GET", org + "frameworks/nist-800-171r2"},
 		{"GET", org + "retention"},
 		{"POST", org + "retention/purge"},
