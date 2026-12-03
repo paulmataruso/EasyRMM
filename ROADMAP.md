@@ -42,7 +42,7 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.13 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.14 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
@@ -99,19 +99,17 @@ status line says which slices are built.
 
 In this order, roughly:
 
-1. **A check that both agents are installed.** Installing one agent installs
-   both; add the check that finds a computer with only one, and a test of
-   the install path.
-2. **Quick Assist**: the rest of the faster start (the step times in a
-   session's Details show where the wait is) and a second, quicker engine
-   chosen in the console
-   ([ADR-0080](docs/architecture/adr/0080-quick-assist.md)).
-3. **Coverage floors**: raise the packages that fall short of their floors in
+1. **Quick Assist**: the rest of the faster start (the step times in a
+   session's Details show where the wait is). The second engine, Direct, is
+   built and chosen in the console
+   ([ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md));
+   it has not run on a real Windows computer.
+2. **Coverage floors**: raise the packages that fall short of their floors in
    `scripts/ci/check-coverage.sh`; never lower a floor.
-4. **Server role module gaps**: what is left of each role's depth after the
+3. **Server role module gaps**: what is left of each role's depth after the
    completion pass (every change path there is proven by tests only;
    [ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
-5. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
+4. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
    passkeys on the new name, removing the old name; slice 2 (the EasyPatch
    agent's `set-server`) needs a .NET SDK
    ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
@@ -138,8 +136,8 @@ Not built. Each feature gets its ADR before its code; the plans are
    security settings, preferences
    ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md),
    slices 2 to 7). Only registry-based settings are written today.
-0. **More frameworks**: later PCI DSS, ISO 27001, Essential Eight, Cyber Essentials; Linux and
-   network-device baselines. Risky fixes show a warning and need typed
+0. **More frameworks**: later PCI DSS, ISO 27001, Essential Eight, Cyber Essentials; Linux
+   baselines. Network devices are out of scope (decided 2026-12-03). Risky fixes show a warning and need typed
    agreement for each item; every check records its provenance and licence
    ([compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md)).
 1. **Log collection, the rest**: configuring logging, the other sources,

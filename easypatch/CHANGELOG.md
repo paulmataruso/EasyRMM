@@ -5,6 +5,16 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.9] - 2026-12-03
+
+Released with EasyRMM 1.0.0-rc.14.
+
+### Fixed
+
+- Removing the EasyPatch agent on Windows deletes its data folder under ProgramData and its program folder (and any
+  `Program Files (x86)\EasyPatch Agent`); only the removal's own msiexec log stays.
+- The install-time Defender script uses the native Program Files root.
+
 ## [1.13.8] - 2026-12-03
 
 Released with EasyRMM 1.0.0-rc.13.

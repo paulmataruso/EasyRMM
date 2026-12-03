@@ -1230,5 +1230,5 @@ authentication is a scheduling dependency (slice order), not a decision.
 controls), `essential-eight-indicative` (the 8 strategies, maturity levels not scored) and
 `cyber-essentials-indicative` (5 themes, 22 items). Each holds numbers and EasyRMM's own short titles, no
 standard text; each is `review_state: needed` with its source recorded, so a commercial build refuses it
-until the review is cleared. Mappings reuse existing controls and are `related` only. Not built: network-device
-baselines (no control can read a device without an agent).
+until the review is cleared. Mappings reuse existing controls and are `related` only. Network-device
+baselines are out of scope (decided 2026-12-03: this project does nothing with network devices).
