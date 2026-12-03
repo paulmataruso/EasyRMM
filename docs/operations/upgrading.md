@@ -133,6 +133,21 @@ deployment is stopped; from a bundle, restore in the previous release's
 too. Everything done after the backup is lost. The upgraded deployment is
 set aside, not deleted, and is the way back if the restore fails.
 
+Going back to a release from before the audit log kept its IDs across
+restores (ADR-0062) needs one more step, because that release takes IDs
+from the sequence alone and would repeat the ones the newer release used.
+Before `down`, stop the newer server and save its head with `audit head`.
+After loading the dumps and before starting, in the restored database,
+move the sequence past that head and the clock (the number is the saved
+ID):
+
+```bash
+docker compose exec -T -u postgres postgres psql -p 15432 -d easyrmm -c \
+  "SELECT setval('public.audit_log_id_seq', greatest(<saved id>, \
+   (SELECT coalesce(max(id), 0) FROM public.audit_log), \
+   (extract(epoch FROM clock_timestamp()) * 1000000)::bigint), true)"
+```
+
 Agents that already updated keep the new build until the server tells them
 otherwise. With **Automatically**, the restored server puts its own build
 back on them.

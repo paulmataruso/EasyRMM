@@ -62,7 +62,26 @@ One RFC 5424 message per audit record:
   time.
 * TCP and TLS confirm that the server sent the bytes, not that the collector
   stored them; a collector that crashes can lose the last records it was
-  sent. Compare `id`s and hashes to find gaps.
+  sent. To find gaps, compare each record's `prevHash` with the
+  `entryHash` of the one before it. `id`s are long numbers (they follow the
+  clock) and are not consecutive, so store them in 64 bits.
+
+## After a restore
+A restored EasyRMM sends the records after its restored position again,
+then `audit_log.restored` (or `updater.rolled_back`), then new records.
+`id`s never repeat across a restore: new ones are above every earlier one.
+
+* Key on `id`.
+* The same `id` with the same `entryHash` is a copy. Drop it.
+* The same `id` with another `entryHash` is the alarm. Investigate.
+* A restore record is information, not an alarm. Its `resumesAfter` names
+  the last record the restored log held, and `firstAfterId` the first
+  written after it (null: this record). Records you hold with an ID
+  between them are not in EasyRMM any more. `nothingDiscarded: true` is a
+  move, where nothing was lost.
+* To test a backup without sending to your collector, run
+  `docker compose run --rm --no-deps server audit stop-forwarding` before
+  the restored server starts.
 
 ## Example: rsyslog
 This configuration receives all three transports and writes each record's

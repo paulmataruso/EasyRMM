@@ -184,7 +184,7 @@ that still has the deployment, set it aside first, as in
 
    ```bash
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=easyrmm --exit-on-error \
+       --dbname=easyrmm --exit-on-error --single-transaction \
        < /var/backups/easyrmm/db-<timestamp>.dump
    ```
 
@@ -194,7 +194,7 @@ that still has the deployment, set it aside first, as in
    ```bash
    docker compose run --rm easypatch-db-init
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=easypatch --exit-on-error \
+       --dbname=easypatch --exit-on-error --single-transaction \
        < /var/backups/easyrmm/easypatch-db-<timestamp>.dump
    ```
 
@@ -206,20 +206,73 @@ that still has the deployment, set it aside first, as in
    ```bash
    docker compose run --rm authentik-db-init
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=authentik --exit-on-error \
+       --dbname=authentik --exit-on-error --single-transaction \
        < /var/backups/easyrmm/authentik-db-<timestamp>.dump
    ```
 
-5. Start the server: `docker compose up -d`. It serves the restored data.
+5. Record the restore in the audit log, before the server starts. The
+   server notices a restored database by itself and records it when it
+   starts, but without the last record the lost server wrote. Give it
+   that record when you have it: the head `audit head` printed on the old
+   server, or, on a lost host, the last record your syslog collector
+   received (`<id>:<entryHash>`, from its `id` and `entryHash`). Without
+   it, leave `--discarded` out.
+
+   ```bash
+   docker compose run --rm --no-deps server audit restored --discarded <id>:<entryHash>
+   ```
+
+   To test a backup, not to take over, also turn audit forwarding off
+   first, so that the copy does not send records to your collector:
+
+   ```bash
+   docker compose run --rm --no-deps server audit stop-forwarding
+   ```
+
+6. Start the server: `docker compose up -d`. It serves the restored data.
    With Authentik, this starts Authentik too, on its restored database, and
    waits until Authentik's worker is healthy.
    To move to a newer release as well, restore onto the same release first,
    check it, then upgrade as in [Upgrading](upgrading.md).
 
-6. Verify the audit chain as a super administrator:
-   `GET /api/v1/audit/verify` returns `checked` and, if the chain is broken,
-   `firstBadId`. With Authentik, sign in through it: the same people sign
-   in with the same passwords and second factors.
+7. Verify the audit chain as a super administrator, on **Settings → Audit
+   log → Verify integrity** or with `GET /api/v1/audit/verify`, which
+   returns `checked` and, if the chain is broken, `firstBadId`. It also
+   lists the restore: "Restored from a backup on <time>: any records
+   written between <time> and <time> are not in this log". Then check
+   **Settings → Audit forwarding**: it came back as the backup had it.
+   With Authentik, sign in through it: the same people sign in with the
+   same passwords and second factors.
+
+### The audit log after a restore
+
+Audit record IDs keep rising across a restore: each new ID is above every
+ID before it and above the database clock in microseconds, so IDs are
+long numbers and not consecutive. A collector that stores `id` in a
+32-bit field must widen it. A restored server records `audit_log.restored`
+in the chain; see [After a restore](audit-forwarding.md#after-a-restore)
+for what a collector sees.
+
+Run the restore with every server stopped (`down` does this), and always
+with `--single-transaction`, as above. A server whose database is
+restored while it runs refuses audited actions until it restarts. If a
+server will not start with "the audit log's identity row is missing", run
+`docker compose run --rm --no-deps server audit restored`.
+
+A copy of the database files, a snapshot of the host or the virtual
+machine, or the set-aside data root put back is not seen by the server.
+Record it by hand: give `--resumes-after <id>`, the newest record from
+before the snapshot (**Settings → Audit log**, by time), with the server
+running:
+
+```bash
+docker compose exec server easyrmm-server audit restored --resumes-after <id>
+```
+
+A move to another host, with the old one still there: stop the old
+server, run `audit head`, take the backup, and give the head with
+`--discarded` on the new host, so that the record says nothing was
+discarded.
 
 ## Restore in place
 
@@ -237,7 +290,16 @@ Setting aside is a rename and takes no space, but the restore needs room
 for the restored data next to the set-aside data (`sudo du -sh
 /srv/easyrmm` shows how much).
 
-1. Stop the deployment, in the `deploy/` directory it runs from:
+1. Stop the deployment, in the `deploy/` directory it runs from. First
+   stop the server (and any server on another host) and save the audit
+   log's head, to give it after the restore:
+
+   ```bash
+   sudo docker compose stop server
+   sudo docker compose run --rm --no-deps server audit head | tee audit-head.before-restore
+   ```
+
+   It prints `<id>:<entryHash>`. Then:
 
    ```bash
    sudo docker compose down
@@ -278,8 +340,10 @@ for the restored data next to the set-aside data (`sudo du -sh
    from restoring the files in step 1, in the same directory, with the
    release files the backup was made with. With `manual` TLS and the
    certificate files in the data root (`/srv/easyrmm/tls`), they went
-   aside with it; copy them back if they are still current. Everything
-   done after the backup is lost.
+   aside with it; copy them back if they are still current. Before it
+   starts the server, give the audit step the head you saved in step 1:
+   `audit restored --discarded $(cat audit-head.before-restore)`.
+   Everything done after the backup is lost.
 
 4. If the restore fails, put the set-aside deployment back, in the
    directory you restored in:
@@ -312,7 +376,11 @@ for the restored data next to the set-aside data (`sudo du -sh
    ```
 
    It starts as it stopped in step 1, with the same database and `.env`.
-   Keep the failed restore to find out what went wrong.
+   Keep the failed restore to find out what went wrong. Before the full
+   start, read the restored deployment's head with `audit head` (its server
+   stopped), then, with only PostgreSQL up (`docker compose up -d
+   postgres`), run `audit restored --discarded <that head>`, so that the
+   IDs after the way back are above those the failed restore wrote.
 
 5. Once the restored deployment works and you will not go back, delete
    the set-aside data root and `.env`:

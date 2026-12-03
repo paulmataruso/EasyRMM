@@ -4,6 +4,11 @@ SHELL := /bin/bash
 GO ?= go
 TEST_DB_CONTAINER ?= easyrmm-testdb
 TEST_DB_PORT ?= 55432
+# A second cluster, for the restore tests (ADR-0062): a dump loaded into
+# another cluster is the case only a new system identifier catches.
+TEST_DB2_CONTAINER ?= easyrmm-testdb2
+TEST_DB2_PORT ?= 55433
+TEST_DB2_URL ?= postgres://postgres:easyrmm-test-only@127.0.0.1:$(TEST_DB2_PORT)/postgres?sslmode=disable
 TEST_DB_URL ?= postgres://postgres:easyrmm-test-only@127.0.0.1:$(TEST_DB_PORT)/postgres?sslmode=disable
 POSTGRES_IMAGE ?= postgres:18.6-alpine3.24
 # The MeshCentral release EasyRMM is tested with (keep in step with
@@ -84,12 +89,16 @@ test-db: ## Start a disposable PostgreSQL for integration tests (host networking
 	docker run -d --rm --name $(TEST_DB_CONTAINER) --network host \
 		-e POSTGRES_PASSWORD=easyrmm-test-only $(POSTGRES_IMAGE) \
 		-c port=$(TEST_DB_PORT) -c listen_addresses=127.0.0.1 -c fsync=off >/dev/null
-	@for i in $$(seq 1 30); do docker exec $(TEST_DB_CONTAINER) pg_isready -h 127.0.0.1 -p $(TEST_DB_PORT) -q && break; sleep 1; done
+	-@docker container stop $(TEST_DB2_CONTAINER) >/dev/null 2>&1
+	docker run -d --rm --name $(TEST_DB2_CONTAINER) --network host \
+		-e POSTGRES_PASSWORD=easyrmm-test-only $(POSTGRES_IMAGE) \
+		-c port=$(TEST_DB2_PORT) -c listen_addresses=127.0.0.1 -c fsync=off >/dev/null
+	@for i in $$(seq 1 30); do docker exec $(TEST_DB_CONTAINER) pg_isready -h 127.0.0.1 -p $(TEST_DB_PORT) -q && docker exec $(TEST_DB2_CONTAINER) pg_isready -h 127.0.0.1 -p $(TEST_DB2_PORT) -q && break; sleep 1; done
 	@echo "export EASYRMM_TEST_DATABASE_URL='$(TEST_DB_URL)'"
 
 .PHONY: test-db-stop
 test-db-stop: ## Stop (and thereby remove) the test database container
-	docker container stop $(TEST_DB_CONTAINER)
+	docker container stop $(TEST_DB_CONTAINER) $(TEST_DB2_CONTAINER)
 
 .PHONY: test-mesh
 test-mesh: ## Start a disposable MeshCentral for integration tests (host networking)
@@ -134,6 +143,8 @@ agent-release-before: ## Build the Linux agent of the release before, which the 
 .PHONY: test-integration
 test-integration: agent-release-before ## Go unit + integration tests against PostgreSQL, MeshCentral, Dex and Mailpit, with coverage gates
 	EASYRMM_TEST_DATABASE_URL="$${EASYRMM_TEST_DATABASE_URL:-$(TEST_DB_URL)}" \
+	EASYRMM_TEST_DATABASE_URL_2="$${EASYRMM_TEST_DATABASE_URL_2:-$(TEST_DB2_URL)}" \
+	EASYRMM_TEST_DB_CONTAINERS="$${EASYRMM_TEST_DB_CONTAINERS:-$(TEST_DB_CONTAINER),$(TEST_DB2_CONTAINER)}" \
 	EASYRMM_TEST_MESH_DIR="$${EASYRMM_TEST_MESH_DIR:-$(TEST_MESH_DIR)/config}" \
 	EASYRMM_TEST_MESH_URL="$${EASYRMM_TEST_MESH_URL:-$(TEST_MESH_URL)}" \
 	EASYRMM_TEST_AGENT_IMAGE="$${EASYRMM_TEST_AGENT_IMAGE:-$(TEST_AGENT_IMAGE)}" \

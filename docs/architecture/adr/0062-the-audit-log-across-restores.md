@@ -1,6 +1,13 @@
 # ADR-0062: The audit log across restores
 
-* Status: Proposed (2026-11-21). Not implemented.
+* Status: Accepted. Implemented 2026-12-03 on branch `feat/audit-across-restores`
+  (see *Implementation notes* at the end): clock-based IDs, the identity
+  row and the append's refusal, the start-time check, `audit head`,
+  `audit restored` and `audit stop-forwarding`, `audit_log.ids_ahead`,
+  `restores` in Verify integrity and the console, the updater's clock term
+  and shared fields, and the guides. Tested by real `pg_dump` and
+  `pg_restore` cycles. Not built: the drill's rsyslog receiver and the
+  collector-level forwarding tests, and the e2e run.
 * Revised 2026-11-21 after an independent review. The review covered:
   a restore into a running database, the head and boundary the operator
   gives, the clock's limit, the updater in PR #70, moves and
@@ -708,3 +715,32 @@ not changed for an ADR that is not accepted.
    restarts. Should it exit on that refusal instead, so that Compose
    starts it again and its start-time check records the restore once
    the restore has finished?
+
+## Implementation notes
+Where the build differs from the text above, and why.
+
+* **Migration** `90301_audit_across_restores.sql` (renumbered at
+  integration) makes `audit_log_identity`, replaces `easyrmm_audit_append`
+  (identity check, ID rule, 2^53 limit) and adds two definer functions the
+  server reads through: `easyrmm_audit_lead()` and
+  `easyrmm_audit_restores()`. The identity table has row-level security
+  with an owner-only policy, and the runtime role has no grant.
+* **Code**: `server/internal/audit/restore.go` (check at start, commands,
+  lead check, restore listing), `server/internal/auditfwd` (`StopForwarding`),
+  `server/cmd/easyrmm-server/audit_cmd.go`.
+* **A bug the new IDs exposed**: the audit list's `$5 = 0` comparison made
+  PostgreSQL read the `before` cursor as a 32-bit integer, which fails for a
+  16-digit ID. It is cast to `bigint`.
+* **Going back across this ADR** (upgrading.md) gives the `setval` step
+  only. It does not also append `audit_log.restored` through the older
+  release's function, which the text above asked for: the older server's
+  record would add a second place to keep in step with the details, for a
+  record the operator can make with `audit restored` from the newer image.
+* **Test clusters**: `make test-db` now starts a second PostgreSQL
+  (`easyrmm-testdb2`, port 55433), and the restore tests need
+  `EASYRMM_TEST_DATABASE_URL_2` and `EASYRMM_TEST_DB_CONTAINERS`.
+* **Not built**: the drill changes (rsyslog receiver, in-place, way back,
+  test restore), the forwarding tests against loopback collectors, the
+  updater's VM job, the console e2e and the guide's *Snapshots* as a
+  separate section (it is a paragraph in backup-restore.md). Owner
+  questions 1 to 4 are still open.

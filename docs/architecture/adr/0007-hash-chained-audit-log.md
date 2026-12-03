@@ -1,6 +1,7 @@
 # ADR-0007: Append-only, hash-chained audit log
 
 * Status: Accepted (2026-11-15)
+* Amended by [ADR-0062](0062-the-audit-log-across-restores.md): a record's ID follows the clock and is never reused after a restore.
 
 ## Decision
 * Audit records are written only through `easyrmm_audit_append`, a
