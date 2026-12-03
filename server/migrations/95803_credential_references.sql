@@ -47,7 +47,7 @@ CREATE INDEX credential_reference_assets_asset_idx ON credential_reference_asset
 -- A reference is a subject of search terms, by its name.
 ALTER TABLE doc_search_terms ADD COLUMN reference_id uuid REFERENCES credential_references (id) ON DELETE CASCADE;
 ALTER TABLE doc_search_terms DROP CONSTRAINT doc_search_terms_subject_check;
-ALTER TABLE doc_search_terms ADD CONSTRAINT doc_search_terms_subject_check CHECK (num_nonnulls(page_id, credential_id, reference_id) = 1);
+ALTER TABLE doc_search_terms ADD CONSTRAINT doc_search_terms_subject_check CHECK (num_nonnulls(page_id, credential_id, custom_field_value_id, reference_id) = 1);
 CREATE INDEX doc_search_terms_reference_idx ON doc_search_terms (reference_id) WHERE reference_id IS NOT NULL;
 
 ALTER TABLE credential_references ENABLE ROW LEVEL SECURITY;
@@ -80,6 +80,6 @@ GRANT SELECT, INSERT, DELETE ON credential_reference_assets TO easyrmm_app;
 DELETE FROM doc_search_terms WHERE reference_id IS NOT NULL;
 ALTER TABLE doc_search_terms DROP CONSTRAINT doc_search_terms_subject_check;
 ALTER TABLE doc_search_terms DROP COLUMN reference_id;
-ALTER TABLE doc_search_terms ADD CONSTRAINT doc_search_terms_subject_check CHECK (num_nonnulls(page_id, credential_id) = 1);
+ALTER TABLE doc_search_terms ADD CONSTRAINT doc_search_terms_subject_check CHECK (num_nonnulls(page_id, credential_id, custom_field_value_id) = 1);
 DROP TABLE credential_reference_assets;
 DROP TABLE credential_references;
