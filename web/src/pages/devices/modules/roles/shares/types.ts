@@ -54,3 +54,36 @@ export interface OpenFileList {
   files: OpenFile[];
   total: number;
 }
+export interface NtfsEntry {
+  account: string;
+  sid: string | null;
+  right: string;
+  type: string;
+  inherited: boolean;
+  inheritance: string;
+  propagation: string;
+}
+export interface NtfsAcl {
+  path: string;
+  share: string;
+  owner: string;
+  inheritanceBlocked: boolean;
+  entries: NtfsEntry[];
+}
+export interface NtfsPreview {
+  path: string;
+  items: number;
+  atLeast: boolean;
+}
+export interface Quota {
+  path: string;
+  sizeBytes: number;
+  usageBytes: number;
+  percentUsed: number;
+  soft: boolean;
+  disabled: boolean;
+  template: string;
+}
+export interface Quotas {
+  quotas: Quota[];
+}

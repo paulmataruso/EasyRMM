@@ -1,7 +1,7 @@
 // Package fileshares is the catalog of ADR-0076's file-sharing module: the
 // shares of a Windows file server, their share permissions, and the open
-// sessions and files. NTFS permission edits and FSRM quotas (slices F4 and
-// F5) are not built: see docs/notes/roles2.md.
+// sessions and files, NTFS permissions of shared folders (slice F4) and FSRM
+// quotas (slice F5): see ntfs.go.
 //
 // Every action is a script in scripts/, pinned by the SHA-256 of the text the
 // agent receives (the action's file with _common.ps1 put in where it says
@@ -342,7 +342,7 @@ func Actions() []winmod.Action {
 	remove := entry(tier3, "share_remove", "Remove a share (not its files)", 60, winmod.Typed[Done](), device(), shareName(true))
 	remove.Check = protectedGuard("name")
 
-	return []winmod.Action{
+	all := []winmod.Action{
 		status, list,
 		entry(tier0, "share_perms_get", "Read a share's permissions", 30, winmod.Typed[Access](), shareName(true)),
 		sessions, files,
@@ -352,4 +352,5 @@ func Actions() []winmod.Action {
 		entry(tier2, "openfile_close", "Close an open file", 30, winmod.Typed[Done](), device(),
 			winmod.Param{Name: "id", Type: winmod.Text, Required: true, Max: 20, Pattern: idPattern}),
 	}
+	return append(append(all, ntfsActions()...), quotaActions()...)
 }
