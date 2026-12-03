@@ -305,6 +305,69 @@ func TestALeadOver5MinutesIsReportedOncePerDay(t *testing.T) {
 	intact(t, l)
 }
 
+func TestTheLeadCheckRunsAtStart(t *testing.T) {
+	inst := testdb.New(t)
+	l := audit.New(inst.DB, nil)
+	conn := ownerConn(t, inst.SuperDSN)
+	if _, err := conn.Exec(context.Background(),
+		`SELECT setval('public.audit_log_id_seq', (extract(epoch FROM clock_timestamp()) * 1000000)::bigint + 900 * 1000000, true)`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		l.RunLeadCheck(ctx, quiet)
+		close(done)
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var n int
+		if err := conn.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'audit_log.ids_ahead'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the start check recorded nothing")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+func TestLongLabelsAreCutOnARuneBoundary(t *testing.T) {
+	inst := testdb.New(t)
+	l := audit.New(inst.DB, nil)
+	label := strings.Repeat("é", 400) // 800 bytes, over the 320 byte limit
+	if err := l.Record(context.Background(), audit.Event{Actor: audit.Actor{Type: audit.ActorSystem, Label: label},
+		Action: "test.write", Outcome: audit.Success}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := l.List(context.Background(), database.System, audit.Query{ActionPrefix: "test.write"})
+	if err != nil || len(entries) != 1 || len(entries[0].ActorLabel) > 320 || !strings.HasPrefix(label, entries[0].ActorLabel) {
+		t.Fatalf("%v %v", entries, err)
+	}
+	intact(t, l)
+}
+
+func TestCommandsFailOnADeadConnection(t *testing.T) {
+	inst := testdb.New(t)
+	conn := ownerConn(t, inst.SuperDSN)
+	_ = conn.Close(context.Background())
+	ctx := context.Background()
+	if _, err := audit.CheckStart(ctx, conn, quiet); err == nil {
+		t.Fatal("CheckStart on a closed connection")
+	}
+	if _, err := audit.Restored(ctx, conn, audit.RestoredOptions{}); err == nil {
+		t.Fatal("Restored on a closed connection")
+	}
+	if _, err := audit.HeadCommand(ctx, conn); err == nil {
+		t.Fatal("HeadCommand on a closed connection")
+	}
+}
+
 func TestHeadAsTheRuntimeRoleFails(t *testing.T) {
 	inst := testdb.New(t)
 	record(t, audit.New(inst.DB, nil), 2)
