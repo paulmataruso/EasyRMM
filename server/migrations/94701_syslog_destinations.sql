@@ -93,7 +93,7 @@ INSERT INTO syslog_destinations (name, enabled, transport, host, port, facility,
 -- them has not received yet.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION easyrmm_purge_audit(older_than interval) RETURNS bigint
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     removed bigint;
     keep_after bigint;
