@@ -4,10 +4,11 @@
   built (2026-12-03), and a move was run end to end against a local server
   and an agent in a container (`docs/notes/feat-new-name-rest.md`). What they
   leave out is listed there: Authentik's names files and the long-running
-  `authentik-setup` (slice 6), part of slice 4's `.env` machinery (the
-  shared-ID alert, the alert for a start with no record, the host command),
-  SAML's names, the restore drill and the checks that need the owner's host
-  or a real browser. Not yet accepted.
+  `authentik-setup` (slice 6), part of slice 4's `.env` machinery (the host
+  command; the shared-ID and no-record alerts are built), SAML's names, the
+  restore drill and the checks that need the owner's host or a real browser.
+  MeshCentral's code-signing check is done: a rename keeps the agent
+  certificate and makes a new signer. Not yet accepted.
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is
   trusted and reachable, 5b3; agent trust, 5b1; MeshCentral's name; `tls
   reset`; and its section "Step-up authentication", the one definition
