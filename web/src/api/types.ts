@@ -21,6 +21,7 @@ export type Permission =
   | "quickassist.link.permanent"
   | "quickassist.session"
   | "quickassist.session.takeover"
+  | "quickassist.engine.select"
   | "quickassist.install"
   | "notification.manage"
   | "device.terminal"
@@ -4216,6 +4217,8 @@ export interface QuickAssistLink {
   downloadCount: number;
   /** A permanent link nobody has used for 90 days; it is revoked at 180. */
   stale: boolean;
+  /** The remote engine the link asks for; null uses the organization's or the platform's default (ADR-0095). */
+  engine?: "meshagent" | "direct" | null;
 }
 
 export interface NewQuickAssistLink {
@@ -4256,6 +4259,10 @@ export interface QuickAssistSession {
   lastActivityAt: string;
   /** Times of the steps of the session's start (enrolled, accepted, runnerTold, downloadDone, ...). A missing step has not happened. */
   steps?: Record<string, string>;
+  /** The remote-control engine: "meshagent" or "direct" (ADR-0095). */
+  engine?: "meshagent" | "direct";
+  /** Why the engine is not the one that was chosen, when the runner fell back. */
+  engineNote?: string;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */

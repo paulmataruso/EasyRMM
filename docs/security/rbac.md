@@ -25,7 +25,7 @@ enforce that higher roles are strict supersets of lower ones.
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `ca.manage`, `ad.manage`, `ad.reset_password` | | | | ✓ | ✓ |
 | `quickassist.view`, `quickassist.link.create`, `quickassist.session` (Quick Assist, [ADR-0080](../architecture/adr/0080-quick-assist.md)) | | ✓ | ✓ | ✓ | ✓ |
-| `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install` | | | | ✓ | ✓ |
+| `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install`, `quickassist.engine.select` | | | | ✓ | ✓ |
 | `notification.manage` (an organization's notification channels: change, test, reveal; the platform's own are a super administrator's; [ADR-0053](../architecture/adr/0053-one-notification-sender.md)) | | | | ✓ | ✓ |
 
 `job.view_sensitive` opens what a run printed and a job's argument values,

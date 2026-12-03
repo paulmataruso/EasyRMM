@@ -21,6 +21,7 @@ const request: QuickAssistSession = {
 
 const routes = (sessions: QuickAssistSession[], extra = {}) => ({
   ...baseRoutes(TECH),
+  "GET /organizations/:id/quickassist/engine": ok({ engine: "" }),
   "GET /organizations": ok({ items: [ACME] }),
   "GET /quickassist/settings": ok({ mode: "own_test", defaultLifeMinutes: 1440 }),
   "GET /quickassist/waiting": ok({ waiting: sessions.filter((s) => s.state === "requested").length }),
@@ -144,7 +145,7 @@ describe("Quick Assist", () => {
   it("badges a stale permanent link", async () => {
     const link: QuickAssistLink = {
       id: "l8", organizationId: "o1", siteId: null, kind: "permanent", name: "Help desk", note: "", state: "active", paused: false, test: false,
-      expiresAt: null, createdAt: "2026-01-01T10:00:00Z", usedAt: null, lastUsedAt: "2026-02-01T10:00:00Z", downloadCount: 3, stale: true,
+      expiresAt: null, createdAt: "2026-01-01T10:00:00Z", usedAt: null, lastUsedAt: "2026-02-01T10:00:00Z", downloadCount: 3, stale: true, engine: null,
     };
     installFakeApi(routes([], { "GET /organizations/:id/quickassist/links": ok({ links: [link] }) }));
     renderApp("/quickassist?view=links");
@@ -172,6 +173,51 @@ describe("Quick Assist", () => {
     expect(screen.getByRole("button", { name: /Copy/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New permanent link" })).not.toBeInTheDocument();
     expect(server.callsTo("POST /organizations/:id/quickassist/links").map((c) => c.body)).toEqual([{ kind: "one_time" }]);
+  });
+
+  it("lets a link choose its engine, and says nothing when it uses the default", async () => {
+    const user = userEvent.setup();
+    const link = { id: "l9", organizationId: "o1", siteId: null, kind: "one_time", name: "Help", note: "", state: "active", paused: false, test: true, expiresAt: "2026-11-27T10:00:00Z", createdAt: "2026-11-26T10:00:00Z", usedAt: null, lastUsedAt: null, downloadCount: 0, stale: false, engine: "direct" };
+    const server = installFakeApi(
+      routes([], {
+        "GET /quickassist/settings": ok({ mode: "own_test" }),
+        "POST /organizations/:id/quickassist/links": { status: 201, body: { link, token: "qal_secret", path: "/qa/qal_secret" } },
+      }),
+    );
+    renderApp("/quickassist");
+    await user.selectOptions(await screen.findByLabelText("Remote engine"), "direct");
+    await user.click(screen.getByRole("button", { name: "New link" }));
+    await screen.findByLabelText("Link");
+    expect(server.callsTo("POST /organizations/:id/quickassist/links").map((c) => c.body)).toEqual([{ kind: "one_time", engine: "direct" }]);
+  });
+
+  it("shows the organization's engine to a technician, who cannot change it", async () => {
+    installFakeApi(routes([], { "GET /organizations/:id/quickassist/links": ok({ links: [] }), "GET /organizations/:id/quickassist/engine": ok({ engine: "direct" }) }));
+    renderApp("/quickassist?view=links");
+    const select = await screen.findByLabelText("Default engine");
+    await waitFor(() => expect(select).toHaveValue("direct"));
+    expect(select).toBeDisabled();
+    expect(screen.getByText(/Only an organization administrator changes this/)).toBeInTheDocument();
+  });
+
+  it("lets an organization administrator change the organization's engine", async () => {
+    const user = userEvent.setup();
+    const ADMIN = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "quickassist.view", "quickassist.link.create", "quickassist.session", "quickassist.engine.select"] });
+    const server = installFakeApi({
+      ...routes([], { "GET /organizations/:id/quickassist/links": ok({ links: [] }), "PUT /organizations/:id/quickassist/engine": ok({ engine: "direct" }) }),
+      ...baseRoutes(ADMIN),
+      "GET /organizations": ok({ items: [ACME] }),
+      "GET /quickassist/settings": ok({ mode: "own_test", defaultLifeMinutes: 1440 }),
+      "GET /quickassist/waiting": ok({ waiting: 0 }),
+      "GET /organizations/:id/quickassist/links": ok({ links: [] }),
+      "GET /organizations/:id/quickassist/engine": ok({ engine: "" }),
+      "PUT /organizations/:id/quickassist/engine": ok({ engine: "direct" }),
+    });
+    renderApp("/quickassist?view=links");
+    const select = await screen.findByLabelText("Default engine");
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, "direct");
+    await waitFor(() => expect(server.callsTo("PUT /organizations/:id/quickassist/engine").map((c) => c.body)).toEqual([{ engine: "direct" }]));
   });
 
   it("is not in the menu without the permission", async () => {

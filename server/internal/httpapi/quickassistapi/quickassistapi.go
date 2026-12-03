@@ -66,6 +66,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/links/{id}/pause", a.pauseLink)
 	r("GET /api/v1/organizations/{id}/quickassist/sessions", a.listSessions)
 	r("GET /api/v1/organizations/{id}/quickassist/stream", a.stream)
+	r("GET /api/v1/quickassist/sessions/{id}/direct", a.direct)
+	r("GET /api/v1/organizations/{id}/quickassist/engine", a.getOrgEngine)
+	r("PUT /api/v1/organizations/{id}/quickassist/engine", a.putOrgEngine)
 	r("POST /api/v1/quickassist/sessions/{id}/accept", a.accept)
 	r("POST /api/v1/quickassist/sessions/{id}/decline", a.decline)
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
@@ -85,12 +88,15 @@ type modeBody struct {
 	DefaultLifeMinutes int    `json:"defaultLifeMinutes,omitempty"`
 	// The limits (ADR-0080): idle limit, session length, retention, bucket, caps.
 	quickassist.Settings
+	// EngineDefaults are the platform's default remote engine for each system (ADR-0095).
+	EngineDefaults quickassist.EngineDefaults `json:"engineDefaults"`
 }
 
 // putBody is a change to the settings: the link mode (second factor), the limits, or both.
 type putBody struct {
 	Mode string `json:"mode"`
 	quickassist.SettingsPatch
+	EngineDefaults *quickassist.EngineDefaultsPatch `json:"engineDefaults"`
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request) error {
@@ -106,7 +112,11 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, DefaultLifeMinutes: int(life / time.Minute), Settings: lim})
+	ed, err := a.svc.EngineDefaults(r.Context())
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, DefaultLifeMinutes: int(life / time.Minute), Settings: lim, EngineDefaults: ed})
 	return nil
 }
 
@@ -143,11 +153,20 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if in.EngineDefaults != nil {
+		if _, err := a.svc.SetEngineDefaults(r.Context(), httpapi.Caller(r), *in.EngineDefaults); err != nil {
+			return err
+		}
+	}
+	ed, err := a.svc.EngineDefaults(r.Context())
+	if err != nil {
+		return err
+	}
 	m, err := a.svc.Mode(r.Context())
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, Settings: lim})
+	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, Settings: lim, EngineDefaults: ed})
 	return nil
 }
 
@@ -181,6 +200,7 @@ type createBody struct {
 	Note          string     `json:"note"`
 	SiteID        *uuid.UUID `json:"siteId"`
 	LifeMinutes   int        `json:"lifeMinutes"`
+	Engine        string     `json:"engine"`
 	ConsoleOrigin string     `json:"-"`
 }
 
@@ -201,7 +221,7 @@ func (a *API) createLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	l, err := a.svc.CreateLink(r.Context(), httpapi.Caller(r), quickassist.CreateInput{
 		OrganizationID: org, SiteID: in.SiteID, Kind: in.Kind, Name: in.Name, Note: in.Note,
-		Life: time.Duration(in.LifeMinutes) * time.Minute,
+		Life: time.Duration(in.LifeMinutes) * time.Minute, Engine: in.Engine,
 	})
 	if err != nil {
 		return err
@@ -653,5 +673,48 @@ func (a *API) runScript(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	_, _ = w.Write(b.Bytes())
+	return nil
+}
+
+// direct is the console's WebSocket for a Direct session's picture and input
+// (ADR-0095). The session, the permission and the holder rule are checked by
+// the service; the browser's same-origin rule by the upgrade.
+func (a *API) direct(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.svc.ViewerStream(w, r, httpapi.Caller(r), id)
+}
+
+// getOrgEngine says which remote engine the organization uses by default ("" is the platform's default).
+func (a *API) getOrgEngine(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	e, err := a.svc.OrgEngine(r.Context(), httpapi.Caller(r), org)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"engine": e})
+	return nil
+}
+
+func (a *API) putOrgEngine(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Engine string `json:"engine"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.svc.SetOrgEngine(r.Context(), httpapi.Caller(r), org, in.Engine); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"engine": in.Engine})
 	return nil
 }

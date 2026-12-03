@@ -20,10 +20,21 @@ import (
 // request, which the server's hello repeats. Any answer but 101 is an
 // *Error.
 func (c *Client) DialChannel(ctx context.Context) (*websocket.Conn, string, error) {
+	ws, nonce, err := c.dialSigned(ctx, agentproto.PathChannel, agentproto.ChannelSubprotocol)
+	if err != nil {
+		return nil, "", err
+	}
+	ws.SetReadLimit(agentproto.MaxChannelBigFrame)
+	return ws, nonce, nil
+}
+
+// dialSigned opens a WebSocket on path with a signed upgrade request and the
+// given subprotocol, which the server must accept.
+func (c *Client) dialSigned(ctx context.Context, path, subprotocol string) (*websocket.Conn, string, error) {
 	if c.key == nil {
 		return nil, "", errors.New("the agent is not enrolled")
 	}
-	h, err := agentproto.Sign(c.key, c.device, http.MethodGet, agentproto.PathChannel, nil, c.now())
+	h, err := agentproto.Sign(c.key, c.device, http.MethodGet, path, nil, c.now())
 	if err != nil {
 		return nil, "", err
 	}
@@ -33,11 +44,11 @@ func (c *Client) DialChannel(ctx context.Context) (*websocket.Conn, string, erro
 	if c.base.Scheme == "https" {
 		u.Scheme = "wss"
 	}
-	u.Path = agentproto.PathChannel
+	u.Path = path
 	ws, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
 		HTTPClient:      c.ws.Load(),
 		HTTPHeader:      http.Header{"Authorization": {h}, "User-Agent": {c.agent}},
-		Subprotocols:    []string{agentproto.ChannelSubprotocol},
+		Subprotocols:    []string{subprotocol},
 		CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
@@ -60,10 +71,9 @@ func (c *Client) DialChannel(ctx context.Context) (*websocket.Conn, string, erro
 		}
 		return nil, "", e
 	}
-	if ws.Subprotocol() != agentproto.ChannelSubprotocol {
+	if ws.Subprotocol() != subprotocol {
 		_ = ws.CloseNow()
-		return nil, "", errors.New("the server did not accept the channel's subprotocol")
+		return nil, "", errors.New("the server did not accept the stream's subprotocol")
 	}
-	ws.SetReadLimit(agentproto.MaxChannelBigFrame)
 	return ws, a.Nonce, nil
 }

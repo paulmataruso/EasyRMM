@@ -184,6 +184,13 @@ EasyRMM remote support
 This lets the technician see and control your screen, run programs, see your
 computer's details and installed updates, and transfer files, until you end
 this session. Nothing is installed, and everything is removed when it ends.
+The technician cannot see or control Windows security prompts (such as a
+request to run as administrator) or the lock screen: you click those yourself.
+
+If the technician uses the built-in screen sharing, a red frame is round your
+screen while they are connected, and a bar at the top says so. The bar lets you
+pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at
+any time. Files they send you are saved in your Downloads folder.
 
   Your session code: %s
   Read this code to the technician on the phone. Only they can accept the
@@ -248,14 +255,20 @@ this session. Nothing is installed, and everything is removed when it ends.
 	nctx, ncancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	_ = c.QAEnd(nctx, reason, nil)
 	ncancel()
-	left := sess.mesh.stop(context.WithoutCancel(ctx))
+	var engineChecks []client.QACheck
+	if sess.eng != nil {
+		_ = sess.eng.Stop(context.WithoutCancel(ctx))
+		engineChecks = sess.eng.Cleanup(context.WithoutCancel(ctx))
+	}
 	epLeft := sess.ep.stop(context.WithoutCancel(ctx))
 	cf.Close()
 	_, _ = fmt.Fprintf(o.Out, "\nEnding the session (%s) and removing everything this program made.\n", reason)
 	rep := cleanup(dir, lock, epChecks(sess.ep, epLeft)...)
-	for _, path := range left {
-		rep.Checks = append(rep.Checks, client.QACheck{Name: "registry_key_removed", OK: false, Detail: path})
-		rep.Result = "residue"
+	for _, ck := range engineChecks {
+		rep.Checks = append(rep.Checks, ck)
+		if !ck.OK {
+			rep.Result = "residue"
+		}
 	}
 	// The final report is sent even when the user pressed Ctrl+C.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -277,10 +290,10 @@ this session. Nothing is installed, and everything is removed when it ends.
 // returns the reason.
 // sessionState is what a running session holds besides its server calls.
 type sessionState struct {
-	cf   *confiner
-	dir  string
-	mesh *meshRun
-	ep   *epRun
+	cf  *confiner
+	dir string
+	eng Engine
+	ep  *epRun
 }
 
 func answerPrompt(window bool) string {
@@ -291,6 +304,7 @@ func answerPrompt(window bool) string {
 }
 
 func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, res *client.QAEnrollResult, sess *sessionState) string {
+	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res}
 	every := o.Poll
 	if every == 0 {
 		every = time.Duration(res.HeartbeatSeconds) * time.Second
@@ -310,6 +324,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		if err == nil && st.EndsInSeconds > int(EndWarning/time.Second) {
 			warned = false
 		}
+		// The engine the server chose is made ready while the technician has
+		// not accepted yet, so nothing waits for it afterwards.
+		if err == nil && sess.eng == nil && !o.NoMesh && (st.State == "requested" || st.State == "active") {
+			sess.eng = prepareEngine(ctx, env, st.Engine)
+		}
 		// The EasyPatch token comes with the first answer after the
 		// technician accepted, or a later one when the engine was busy.
 		if err == nil && st.State == "active" && !epDone && st.EasyPatchToken != "" {
@@ -323,12 +342,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			announced = true
 			told := time.Now()
 			_, _ = fmt.Fprintln(o.Out, "The technician accepted. The session is active.")
-			if !o.NoMesh {
-				m, err := startMesh(ctx, c, o, sess.cf, sess.dir, res, told)
-				if err != nil {
+			if sess.eng != nil {
+				env.Told = told
+				if _, err := sess.eng.Start(ctx, env); err != nil {
 					_, _ = fmt.Fprintf(o.Out, "Remote control is not available for this session: %v\n", err)
 				}
-				sess.mesh = m
 			}
 		case err == nil && st.State == "active" && st.EndsInSeconds > 0 && st.EndsInSeconds <= int(EndWarning/time.Second) && !warned:
 			// Said once; an extension or new activity pushes the end out and

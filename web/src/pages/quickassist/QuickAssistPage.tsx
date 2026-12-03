@@ -9,6 +9,8 @@ import { useToast } from "../../components/Toast";
 import { Button, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { DirectViewer } from "./DirectViewer";
+import { LinkEngineSelect, OrgEngineCard } from "./engines";
 import { CLEANUP_TEXT, SessionDetail, UAC_NOTE } from "./SessionDetail";
 import { useSessionStream } from "./useSessionStream";
 
@@ -27,6 +29,17 @@ const END_REASON: Record<string, string> = {
   idle: "Ended after being idle",
   lost: "The computer stopped answering",
 };
+
+const ENGINE_NAME = { meshagent: "MeshAgent", direct: "Direct" } as const;
+
+/** Which engine a session uses, why it is not the one chosen when it fell back, and how long its start took (ADR-0095). */
+export function engineText(s: QuickAssistSession): string {
+  if (!s.engine) return "";
+  const accepted = s.steps?.["accepted"] ? new Date(s.steps["accepted"]).getTime() : null;
+  const readyAt = s.steps?.[s.engine === "direct" ? "directFirstFrame" : "nodeOnline"];
+  const ready = accepted !== null && readyAt ? ` First picture ${((new Date(readyAt).getTime() - accepted) / 1000).toFixed(1)} s after accept.` : "";
+  return `. Engine: ${ENGINE_NAME[s.engine]}.${s.engineNote ? ` ${s.engineNote}. MeshAgent is used instead.` : ""}${ready}`;
+}
 
 /** An Extend button appears when a session is this close to its maximum length. */
 export const EXTEND_WINDOW_MS = 15 * 60 * 1000;
@@ -104,6 +117,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
   const q = useApi<{ sessions: QuickAssistSession[] }>(`/organizations/${org}/quickassist/sessions`, { state: states }, { refetchInterval: live ? 20_000 : view === "ended" ? 30_000 : 3_000 });
   const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<QuickAssistSession | null>(null);
   const toast = useToast();
   const inval = ["/organizations", "/quickassist"];
   const decline = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/decline`), { invalidate: inval, onSuccess: () => toast.success("Request declined.") });
@@ -157,13 +171,14 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                 <td className="px-4 py-2 text-muted">
                   {view === "ended" ? (
                     <>
-                      {END_REASON[s.endReason] ?? s.state}. {CLEANUP[s.cleanup]}.
+                      {END_REASON[s.endReason] ?? s.state}. {CLEANUP[s.cleanup]}.{engineText(s)}
                     </>
                   ) : (
                     <>
                       {s.elevated ? "Full access" : "Not elevated: screen and inventory only"}
                       {s.disconnected ? ". Disconnected." : ""}
                       {s.meshDisconnected ? ". Remote tools disconnected." : ""}
+                      {engineText(s)}
                       {s.acceptedBy && s.acceptedBy === session?.user.id ? ". You hold it." : s.acceptedBy ? ". Held by another technician." : ""}
                     </>
                   )}
@@ -188,6 +203,13 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                   )}
                   {view === "active" && (
                     <>
+                      {s.engine === "direct" && can("quickassist.session") && (
+                        <>
+                          <Button size="sm" onClick={() => setViewing(s)}>
+                            View screen
+                          </Button>{" "}
+                        </>
+                      )}
                       {s.deviceId && (
                         <a className="mr-2 text-accent hover:underline" href={`/devices/${s.deviceId}`}>
                           Open
@@ -229,21 +251,32 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
           </tbody>
         </table>
       </TableWrap>
-      {accepting && <AcceptDialog session={accepting} onClose={() => setAccepting(null)} />}
+      {accepting && (
+        <AcceptDialog
+          session={accepting}
+          onClose={() => setAccepting(null)}
+          onAccepted={(s) => {
+            // A Direct session's screen opens at once: nothing waits for the list to refresh.
+            if (s.engine === "direct") setViewing(s);
+          }}
+        />
+      )}
+      {viewing && <DirectViewer session={viewing} onClose={() => setViewing(null)} />}
       {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
     </Card>
   );
 }
 
 /** The technician types the code the user reads out; the console never shows it. */
-function AcceptDialog({ session, onClose }: { session: QuickAssistSession; onClose: () => void }) {
+function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSession; onClose: () => void; onAccepted: (s: QuickAssistSession) => void }) {
   const [code, setCode] = useState("");
   const toast = useToast();
-  const accept = useApiMutation((c: string) => api.post(`/quickassist/sessions/${session.id}/accept`, { code: c }), {
+  const accept = useApiMutation((c: string) => api.post<QuickAssistSession>(`/quickassist/sessions/${session.id}/accept`, { code: c }), {
     invalidate: ["/organizations", "/quickassist"],
-    onSuccess: () => {
+    onSuccess: (s) => {
       toast.success(`${session.deviceName || "The computer"} is in Active.`);
       onClose();
+      if (s) onAccepted(s);
     },
   });
   const submit = (e: FormEvent) => {
@@ -291,6 +324,9 @@ function Links({ org }: { org: string }) {
   const links = q.data?.links ?? [];
   return (
     <>
+      <div className="mb-3">
+        <OrgEngineCard org={org} />
+      </div>
       {mode.data?.mode === "own_test" && (
         <p className="mb-3 rounded-md bg-hover px-3 py-2 text-sm text-muted">
           Until the program is signed, only one-time test links can be made, and only the person who made a link can accept a session from it.
@@ -362,7 +398,8 @@ function Links({ org }: { org: string }) {
 function NewLinkButtons({ org, onMade }: { org: string; onMade: (m: NewQuickAssistLink) => void }) {
   const { can } = useAuth();
   const mode = useApi<{ mode: "own_test" | "open" }>("/quickassist/settings");
-  const make = useApiMutation((kind: "one_time" | "permanent") => api.post<NewQuickAssistLink>(`/organizations/${org}/quickassist/links`, { kind }), {
+  const [engine, setEngine] = useState("");
+  const make = useApiMutation((kind: "one_time" | "permanent") => api.post<NewQuickAssistLink>(`/organizations/${org}/quickassist/links`, { kind, ...(engine ? { engine } : {}) }), {
     invalidate: ["/quickassist", "/organizations"],
     onSuccess: onMade,
   });
@@ -373,6 +410,7 @@ function NewLinkButtons({ org, onMade }: { org: string; onMade: (m: NewQuickAssi
   if (!can("quickassist.link.create")) return null;
   return (
     <>
+      <LinkEngineSelect value={engine} onChange={setEngine} />
       <Button onClick={() => make.mutate("one_time")} disabled={make.isPending}>
         <Plus className="size-4" aria-hidden /> New link
       </Button>

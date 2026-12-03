@@ -13,6 +13,8 @@ export const START_STEPS: { key: string; label: string; note?: string }[] = [
   { key: "nodeIdFound", label: "Computer's remote id found by the runner" },
   { key: "nodeIdSeen", label: "Server received the remote id" },
   { key: "nodeOnline", label: "Computer online for remote control" },
+  { key: "directStarted", label: "Direct engine: stream to the server open" },
+  { key: "directFirstFrame", label: "Direct engine: first picture of the desktop sent" },
 ];
 
 export const CLEANUP_TEXT: Record<QuickAssistSession["cleanup"], string> = {
@@ -72,12 +74,14 @@ export function SessionDetail({ session, onClose }: { session: QuickAssistSessio
                 </tr>
               );
             })}
-            <tr className="border-t border-border text-muted">
-              <td className="py-1 pr-3">First picture of the desktop</td>
-              <td className="py-1 pr-3" colSpan={3}>
-                The server cannot see it.
-              </td>
-            </tr>
+            {session.engine !== "direct" && (
+              <tr className="border-t border-border text-muted">
+                <td className="py-1 pr-3">First picture of the desktop</td>
+                <td className="py-1 pr-3" colSpan={3}>
+                  The server cannot see it.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
         <div className="flex justify-end">

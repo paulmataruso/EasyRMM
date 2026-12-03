@@ -19,7 +19,7 @@ export function Dialog({
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   /** When false, Escape and the close button are disabled (e.g. while showing a one-time link until acknowledged). */
   dismissible?: boolean;
 }) {
@@ -50,7 +50,7 @@ export function Dialog({
     };
   }, []);
 
-  const widths = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" }[size];
+  const widths = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-[min(96vw,1400px)]" }[size];
 
   return (
     <dialog

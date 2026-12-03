@@ -743,6 +743,20 @@ end and faster to start*). Built on `feat/quickassist-fast`.
   MeshAgent before the accept; the other tunings and the second engine (the
   plan's pieces B and C, which wait for measured numbers).
 
+## Amended 2026-12-03: remote engines (ADR-0095)
+
+MeshAgent is now one engine behind an interface, still the default and the
+fallback. A session records its engine (`quick_assist_sessions.engine`), the
+runner is told it by its status answer, and the second engine, Direct, is
+chosen per link, organization and platform. See ADR-0095 and
+`docs/operations/quick-assist-engines.md`.
+
+Direct adds to the user's side of this ADR: while a technician is attached, a red
+frame round the screen and a bar say so and hold the user's own switches (pause,
+clipboard, files); the technician can send text to the clipboard and files to the
+Downloads folder only while the user allows it, and the user's pause stops
+everything. These are in ADR-0095 ("What was built and decided in slices 3 to 6").
+
 ## Built so far (2026-11-26, second pass)
 
 *Amended 2026-11-26 (decided in review), while building QA1, QA2, QA3 (not run), QA4, QA5, the compile-checked part of QA6 and the Linux part of QA7:*

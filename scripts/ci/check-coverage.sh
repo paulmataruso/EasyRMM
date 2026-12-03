@@ -169,6 +169,9 @@ floors=(
   "server/internal/httpapi/quickassistapi  80"
   "internal/qaticket                       80"
   "agent/quickassist                       45"
+  # The Direct engine (ADR-0095): the portable part; the Windows capture and input are tested on Windows.
+  "agent/quickassist/direct                80"
+  "internal/qadirect                       90"
   "server/internal/rdpcreds                88"
   "server/internal/httpapi/rdpcredsapi     90"
   # The host updater (ADR-0052): it runs as root, verifies what it

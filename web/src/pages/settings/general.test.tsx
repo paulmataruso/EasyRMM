@@ -15,6 +15,7 @@ function routes() {
     "GET /quickassist/settings": ok({
       mode: "own_test", defaultLifeMinutes: 1440,
       idleMinutes: 30, maxSessionHours: 8, retentionDays: 30, bucketBurst: 5, bucketRefillMinutes: 3, waitingCap: 20, permanentLinkCap: 5,
+      engineDefaults: { windows: "meshagent", linux: "meshagent" },
     }),
     "PUT /quickassist/settings": ok({ mode: "own_test" }),
     "PUT /quickassist/settings/default-life": ok({ minutes: 60 }),
@@ -55,5 +56,16 @@ describe("Settings > General", () => {
     expect(save).toBeEnabled();
     await user.click(save);
     await waitFor(() => expect(server.callsTo("PUT /quickassist/settings").map((c) => c.body)).toEqual([{ idleMinutes: 45 }]));
+  });
+
+  it("sets the platform's default engine for Windows, and offers Direct for no other system yet", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=general");
+    const windows = await screen.findByLabelText("Windows computers");
+    expect(windows).toHaveValue("meshagent");
+    expect(screen.getByRole("option", { name: /Direct \(not built for Linux yet\)/ })).toBeDisabled();
+    await user.selectOptions(windows, "direct");
+    await waitFor(() => expect(server.callsTo("PUT /quickassist/settings").map((c) => c.body)).toEqual([{ engineDefaults: { windows: "direct" } }]));
   });
 });
