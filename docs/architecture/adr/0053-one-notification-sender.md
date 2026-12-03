@@ -2,8 +2,10 @@
 
 * Status: Proposed (2026-11-21). Slice 1 implemented (PR #82). Slice 2
   implemented (2026-11-22), verified by its tests against stand-ins for
-  Microsoft, not yet by hand against a real Microsoft 365 tenant. The
-  other slices not implemented.
+  Microsoft, not yet by hand against a real Microsoft 365 tenant. Slice 5's
+  Slack and Teams channels implemented (2026-12-03), verified by tests
+  against local receivers, not yet by hand against a real Slack workspace
+  or Teams tenant. The other slices not implemented.
 * Revised after two independent reviews and a check of the second
   revision (2026-11-21). Decisions made in review on sharing platform
   channels, `alerts.acknowledged`, `.env`'s mail server, the old signature
@@ -65,7 +67,13 @@
     written and read there only; creating a channel and queuing a test check
     them there, after authorizing the caller.
   * `notification_channels.kind` admits email and webhook now; slice 5
-    widens it.
+    widens it. (Done: it admits `slack` and `teams`. Their address is
+    sealed like a webhook's, with no signing secret, no certificate
+    authority and no reveal; Slack takes `hooks.slack.com` and
+    `hooks.slack-gov.com` `/services/` addresses, Teams takes Workflows
+    addresses on `*.logic.azure.com` and `*.api.powerplatform.com` and
+    refuses the retired Office 365 connector addresses. Both are sent
+    digests like email.)
 * Amended 2026-11-26 (decided in review), building slice 4:
   * **One unsent digest per channel and organization charged**, not per
     channel: a platform channel shared with several organizations is
