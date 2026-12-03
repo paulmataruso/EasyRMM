@@ -38,7 +38,7 @@ func TestHTTPJobKeyDeviceStates(t *testing.T) {
 		Devices []struct{ ID string }    `json:"devices"`
 	}
 	admin.expect(http.StatusOK, "GET", base+"/devices?state=needs_repin&limit=10", nil, &list)
-	if len(list.Counts) != 6 || len(list.Devices) != 0 {
+	if len(list.Counts) != 7 || len(list.Devices) != 0 {
 		t.Fatalf("the list: %+v", list)
 	}
 	if r := admin.do("GET", base+"/devices?state=nonsense", nil); r.status != http.StatusUnprocessableEntity {
