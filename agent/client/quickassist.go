@@ -118,6 +118,27 @@ func (c *Client) QAMesh(ctx context.Context, nodeID string, steps QAMeshSteps) e
 	return resp.Body.Close()
 }
 
+// QAEngineSteps are the Direct engine's times, in milliseconds after the
+// runner heard of the accept (ADR-0095).
+type QAEngineSteps struct {
+	DirectStartedMs    int64 `json:"directStartedMs"`
+	DirectFirstFrameMs int64 `json:"directFirstFrameMs"`
+}
+
+// QAEngine tells the server how long the Direct engine took to start and to
+// send its first picture.
+func (c *Client) QAEngine(ctx context.Context, steps QAEngineSteps) error {
+	body, err := json.Marshal(steps)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, "POST", qaticket.PathEngine, body, true)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
 // QAInstall tells the server the user's answer to "keep the agent". On yes
 // the answer carries the token for the one enrollment that installs it.
 func (c *Client) QAInstall(ctx context.Context, accept bool) (string, error) {

@@ -152,3 +152,42 @@ func TestTechnicianEndThenRunnerMessages(t *testing.T) {
 		t.Fatal("report not recorded")
 	}
 }
+
+// The Direct engine reports its own step times; they are stored against the
+// accept the runner heard of, and only for an active session.
+func TestEngineStepsRecorded(t *testing.T) {
+	f := newFx(t)
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	res, err := f.runner(f.oneTime(tech, f.acme).Token, "123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, dev := uuid.MustParse(res.SessionID), uuid.MustParse(res.DeviceID)
+	if err := f.svc.SetEngineSteps(f.ctx, dev, quickassist.EngineSteps{DirectFirstFrameMs: 700}); err == nil {
+		t.Fatal("steps accepted before the session was active")
+	}
+	if _, err := f.svc.Accept(f.ctx, tech, sid, "123456"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Status(f.ctx, dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetEngineSteps(f.ctx, dev, quickassist.EngineSteps{DirectStartedMs: 120, DirectFirstFrameMs: 700}); err != nil {
+		t.Fatal(err)
+	}
+	// Nonsense times are dropped.
+	if err := f.svc.SetEngineSteps(f.ctx, dev, quickassist.EngineSteps{DirectStartedMs: -5, DirectFirstFrameMs: 1 << 40}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.svc.ListSessions(f.ctx, tech, f.acme, []string{quickassist.SessionActive})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	s := list[0].Steps
+	if d := s[quickassist.StepDirectFirstFrame].Sub(s[quickassist.StepRunnerTold]); d != 700*time.Millisecond {
+		t.Fatalf("first frame %v after the runner was told", d)
+	}
+	if d := s[quickassist.StepDirectStarted].Sub(s[quickassist.StepRunnerTold]); d != 120*time.Millisecond {
+		t.Fatalf("started %v after the runner was told", d)
+	}
+}

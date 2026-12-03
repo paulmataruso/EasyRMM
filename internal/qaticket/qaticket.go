@@ -27,6 +27,7 @@ const (
 	// PathInstall carries the user's answer to "keep the agent", and
 	// PathConverted the report that the permanent agent is in place.
 	PathMesh      = "/api/agent/v1/qa/mesh"
+	PathEngine    = "/api/agent/v1/qa/engine"
 	PathInstall   = "/api/agent/v1/qa/install"
 	PathConverted = "/api/agent/v1/qa/converted"
 )

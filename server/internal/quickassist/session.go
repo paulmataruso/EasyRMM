@@ -486,6 +486,10 @@ const (
 	StepNodeIDFound  = "nodeIdFound"
 	StepNodeIDSeen   = "nodeIdSeen"
 	StepNodeOnline   = "nodeOnline"
+	// The Direct engine's steps (ADR-0095): its capture started, and its
+	// first picture of the desktop left the computer.
+	StepDirectStarted    = "directStarted"
+	StepDirectFirstFrame = "directFirstFrame"
 )
 
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
@@ -1023,6 +1027,53 @@ func (s *Service) recordMeshSteps(ctx context.Context, tx pgx.Tx, device uuid.UU
 	}
 	// Merged in the database: the remote service adds its own step too.
 	_, err = tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = step_times || $2::jsonb WHERE device_id = $1 AND state IN ('requested','active')`, device, out)
+	return err
+}
+
+// EngineSteps are the Direct engine's own times, in milliseconds after the
+// runner heard of the accept (the runner's clock against the runner's clock).
+type EngineSteps struct {
+	DirectStartedMs    int64 `json:"directStartedMs"`
+	DirectFirstFrameMs int64 `json:"directFirstFrameMs"`
+}
+
+// SetEngineSteps records the Direct engine's step times for the runner's
+// session. It is the measurement of ADR-0095: accepted to first frame.
+func (s *Service) SetEngineSteps(ctx context.Context, device uuid.UUID, in EngineSteps) error {
+	var org, sid uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT id, organization_id, step_times FROM quick_assist_sessions WHERE device_id = $1 AND state = 'active' FOR UPDATE`, device).Scan(&sid, &org, &raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		var steps map[string]time.Time
+		if json.Unmarshal(raw, &steps) != nil {
+			steps = nil
+		}
+		told, ok := steps[StepRunnerTold]
+		if !ok {
+			return nil
+		}
+		add := map[string]time.Time{}
+		for k, ms := range map[string]int64{StepDirectStarted: in.DirectStartedMs, StepDirectFirstFrame: in.DirectFirstFrameMs} {
+			if ms > 0 && ms < int64(time.Hour/time.Millisecond) {
+				add[k] = told.Add(time.Duration(ms) * time.Millisecond)
+			}
+		}
+		out, err := json.Marshal(add)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = step_times || $2::jsonb WHERE id = $1`, sid, out)
+		return err
+	})
+	if err == nil {
+		s.notify(org, sid, SessionActive)
+	}
 	return err
 }
 

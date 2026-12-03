@@ -13,6 +13,8 @@ export const START_STEPS: { key: string; label: string; note?: string }[] = [
   { key: "nodeIdFound", label: "Computer's remote id found by the runner" },
   { key: "nodeIdSeen", label: "Server received the remote id" },
   { key: "nodeOnline", label: "Computer online for remote control" },
+  { key: "directStarted", label: "Direct engine: screen capture started" },
+  { key: "directFirstFrame", label: "Direct engine: first picture of the desktop sent" },
 ];
 
 export const CLEANUP_TEXT: Record<QuickAssistSession["cleanup"], string> = {
