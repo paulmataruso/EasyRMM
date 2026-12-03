@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
-import type { QuickAssistLimits } from "../../api/types";
+import type { EventlogFilesLimit, QuickAssistLimits } from "../../api/types";
 import { Button, Card, ErrorState, InlineError, Spinner, TextField } from "../../components/ui";
 
 /** The bounds of a one-time Quick Assist link's life (ADR-0080): 1 minute to 7 days. */
@@ -63,6 +63,7 @@ export function GeneralTab() {
       </form>
     </Card>
     <LimitsCard current={q.data} />
+    <EventlogFilesCard />
     </div>
   );
 }
@@ -107,6 +108,61 @@ function LimitsCard({ current }: { current: Partial<QuickAssistLimits> | undefin
         {save.error && <InlineError error={save.error} />}
         <Button type="submit" disabled={!allOk || save.isPending}>
           Save limits
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+const GIB = 1 << 30;
+
+/**
+ * The space kept for the files the event viewer's exports and clears hand back (ADR-0068, Export): all of them together,
+ * 24 hours each. Super administrators set the limit; at the limit new files are refused with the reason shown.
+ */
+function EventlogFilesCard() {
+  const toast = useToast();
+  const q = useApi<EventlogFilesLimit>("/settings/eventlog-files");
+  const [gib, setGib] = useState("");
+  useEffect(() => {
+    if (q.data) setGib(String(Math.round((q.data.limit / GIB) * 100) / 100));
+  }, [q.data]);
+  const save = useApiMutation((limit: number) => api.put("/settings/eventlog-files", { limit }), {
+    invalidate: ["/settings/eventlog-files"],
+    onSuccess: () => toast.success("Saved."),
+  });
+  if (q.isPending) return null;
+  if (q.isError || !q.data) return null;
+  const n = Number(gib);
+  const valid = Number.isFinite(n) && n >= 0.1 && n <= 1024;
+  const percent = Math.min(100, Math.round((q.data.used / q.data.limit) * 100));
+  return (
+    <Card title="Exported event log files">
+      <form
+        className="max-w-md space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid) save.mutate(Math.round(n * GIB));
+        }}
+      >
+        <p className="text-sm">
+          {(q.data.used / GIB).toFixed(2)} GiB of {(q.data.limit / GIB).toFixed(2)} GiB used ({percent}%).
+          {percent >= 100 ? " New exports and clear backups are refused until files expire or the limit is raised." : percent >= 80 ? " Nearly full: new exports stop at the limit." : ""}
+        </p>
+        <TextField
+          label="Space for exported files (GiB)"
+          type="number"
+          step="0.1"
+          min={0.1}
+          max={1024}
+          value={gib}
+          onChange={(e) => setGib(e.target.value)}
+          hint="0.1 to 1024; the default is 10. Files of the event viewer's exports and the backups of cleared logs are kept 24 hours, in the database, so they are part of its backup."
+          error={valid ? undefined : "Use 0.1 to 1024."}
+        />
+        {save.error && <InlineError error={save.error} />}
+        <Button type="submit" disabled={!valid || save.isPending}>
+          Save space limit
         </Button>
       </form>
     </Card>

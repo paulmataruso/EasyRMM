@@ -124,6 +124,17 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "log_cleared":
+      return {
+        means: `The ${a.subjectLabel || "event"} log on this computer was cleared through EasyRMM. Clearing a log removes the record of what happened before it, which is why it opens an alert even though EasyRMM did it. The alert's details name the person and the audit record (eventlog.clear) of the clear.`,
+        next: [
+          "Check the audit log for that record: who cleared it, and the reason they had.",
+          "The log was saved to a file on the computer before it was cleared. It stays there for 30 days, and the Event logs tab keeps a copy for download for 24 hours.",
+          "If nobody should have done this, treat the account that did as stolen.",
+          "It stays open until someone resolves it.",
+        ],
+        tabs: [OVERVIEW],
+      };
     default:
       return { means: `A ${String(a.kind)} alert, a kind this console does not know.`, next: [ACKNOWLEDGE], tabs: [OVERVIEW] };
   }

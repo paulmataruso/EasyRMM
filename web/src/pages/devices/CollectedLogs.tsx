@@ -4,7 +4,7 @@ import { api, ApiError, errorMessage } from "../../api/client";
 import type { CollectedLogEvent, CollectedLogPage, CollectedLogTimeline, Device } from "../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, Select, Spinner, type Tone } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
-import { COLLECTED_SPANS, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
+import { COLLECTED_SPANS, collectedChannel, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
 
 const PAGE = 200;
 
@@ -29,7 +29,11 @@ function presetRange(value: string): Range {
  * text appear only for holders of log.view_sensitive, and are searched only for them. A bar of the timeline narrows
  * the list to its hours.
  */
-export function CollectedLogsPanel({ device }: { device: Device }) {
+export function CollectedLogsPanel({ device, onOpenOnComputer }: {
+  device: Device;
+  /** Open an event on the computer itself (ADR-0068, With ADR-0060): given for a Windows device the person may read live. */
+  onOpenOnComputer?: (e: { log: string; record: number; time: string }) => void;
+}) {
   const base = `/devices/${device.id}/collected-logs`;
   const [span, setSpan] = useState(DEFAULT_COLLECTED_SPAN);
   const [source, setSource] = useState("");
@@ -160,7 +164,7 @@ export function CollectedLogsPanel({ device }: { device: Device }) {
       {rows.length > 0 && (
         <ul className="divide-y divide-line" aria-label="Collected log events">
           {rows.map((e, i) => (
-            <EventRow key={`${e.time}-${e.source}-${i}`} event={e} />
+            <EventRow key={`${e.time}-${e.source}-${i}`} event={e} onOpenOnComputer={onOpenOnComputer} />
           ))}
         </ul>
       )}
@@ -217,8 +221,10 @@ function Timeline({ bars, focus, onFocus }: { bars: TimelineBar[]; focus: Range 
   );
 }
 
-function EventRow({ event: e }: { event: CollectedLogEvent }) {
+function EventRow({ event: e, onOpenOnComputer }: { event: CollectedLogEvent; onOpenOnComputer?: (e: { log: string; record: number; time: string }) => void }) {
   const [open, setOpen] = useState(false);
+  const log = collectedChannel(e.source);
+  const record = Number(e.fields?.record);
   const fields = Object.entries(e.fields ?? {});
   const sensitive = Object.entries(e.sensitive ?? {});
   const details = fields.length + sensitive.length > 0;
@@ -235,6 +241,11 @@ function EventRow({ event: e }: { event: CollectedLogEvent }) {
         {details && (
           <button type="button" className="text-xs text-accent hover:underline" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? "Hide details" : "Details"}
+          </button>
+        )}
+        {onOpenOnComputer && log && Number.isInteger(record) && record > 0 && (
+          <button type="button" className="text-xs text-accent hover:underline" onClick={() => onOpenOnComputer({ log, record, time: e.time })}>
+            Open on the computer
           </button>
         )}
       </div>

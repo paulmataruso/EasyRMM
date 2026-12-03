@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, Lock, ScrollText } from "lucide-react";
 import { useAuth } from "../../../auth/AuthContext";
 import { errorMessage } from "../../../api/client";
-import type { Device, EventlogChannel, EventlogEnd, EventlogEvent, EventlogPos, EventlogRequest, EventlogResult } from "../../../api/types";
+import type { Device, EventlogChannel, EventlogEnd, EventlogEvent, EventlogPos, EventlogPreset, EventlogRequest, EventlogResult, EventlogSavedSearch } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, KeyValueList, Segmented, Select, Spinner, TableWrap } from "../../../components/ui";
 import { formatRelative } from "../../../lib/format";
-import { endText, eventAsText, eventTime, groupChannels, isSecurityChannel, LEVELS, levelName, levelTone, parseIds, posText, RANGES, sizeText, STATE_TEXT, type Zone } from "./eventlogText";
+import { endText, eventAsText, eventTime, groupChannels, idsToText, isSecurityChannel, LEVELS, levelName, levelTone, parseIds, posText, providerList, RANGES, sizeText, STATE_TEXT, type Zone } from "./eventlogText";
 import { cancelRun, startOp } from "./runOp";
 import { ManageChannel } from "./ManageChannel";
+import { Archives, Counts, ExportBar, PresetsAndSaved, type FilterShown } from "./EventlogTools";
 import { groupKeyEvents, groupRepeats, isProblem, keyEventsRequests, problemsRequest, repeatText, type EventGroup } from "./overview";
 
 const DEFAULT_CHANNELS = ["System", "Application"];
@@ -18,7 +19,13 @@ const DEFAULT_CHANNELS = ["System", "Application"];
  * a job the agent runs as a builtin; the page follows it and says when it was read. Needs eventlog.view; the Security log and
  * command lines and scripts need log.view_sensitive.
  */
-export function EventLogPanel({ device }: { device: Device }) {
+export function EventLogPanel({ device, modeSwitch, opening }: {
+  device: Device;
+  /** The switch between this computer's own logs and the collected ones (slice 3), shown at the top. */
+  modeSwitch?: ReactNode;
+  /** An event of the collected logs to open here: its log, record number and time. */
+  opening?: { log: string; record: number; time: string } | null;
+}) {
   const { canAt } = useAuth();
   const holdsSensitive = canAt("log.view_sensitive", { organizationId: device.organizationId });
   const offline = !device.online;
@@ -33,6 +40,8 @@ export function EventLogPanel({ device }: { device: Device }) {
   const [provider, setProvider] = useState("");
   const [range, setRange] = useState("24h");
   const [text, setText] = useState("");
+  /** A stretch of time that is not one of the ranges: ten minutes either side of an event opened from the collected logs, or a saved search's. */
+  const [around, setAround] = useState<{ from: string; to: string } | null>(null);
   const [showSensitive, setShowSensitive] = useState(false);
   const [zone, setZone] = useState<Zone>("local");
 
@@ -155,8 +164,10 @@ export function EventLogPanel({ device }: { device: Device }) {
     if (levels.length) r.levels = levels;
     if (ids.length) r.ids = ids;
     if (exclude.length) r.excludeIds = exclude;
-    if (provider.trim()) r.providers = [provider.trim()];
-    if (range !== "any") r.time = { last: range as "1h" };
+    const providers = providerList(provider);
+    if (providers.length) r.providers = providers;
+    if (around) r.time = around;
+    else if (range !== "any") r.time = { last: range as "1h" };
     if (text.trim()) r.text = text.trim();
     if (sensitive) r.sensitive = true;
     return r;
@@ -188,7 +199,8 @@ export function EventLogPanel({ device }: { device: Device }) {
       setSearched(true);
       if (r.state === "reported" || r.state === "unknown") {
         take(r, next);
-        if (!next) setSelectedEv(null);
+        // A new search drops the event shown, unless it is in the new result (an event opened from the collected logs is).
+        if (!next) setSelectedEv((cur) => (cur && (r.events ?? []).some((x) => x.log === cur.log && x.record === cur.record) ? cur : null));
         setLast({ runId: started.run.runId, result: r });
         if (r.state === "unknown") setError(r.reason ?? STATE_TEXT.unknown);
       } else {
@@ -207,7 +219,74 @@ export function EventLogPanel({ device }: { device: Device }) {
     const t = setTimeout(() => void run(false), 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, offline, picked, levels, idsText, provider, range, text, sensitive]);
+  }, [view, offline, picked, levels, idsText, provider, range, text, sensitive, around]);
+
+  /** A preset or a saved search fills the filters and runs; its text, if it had some, is typed again. */
+  const applyFilter = (f: { channels: string[]; levels?: number[]; ids?: { from: number; to?: number }[]; excludeIds?: { from: number; to?: number }[]; providers?: string[]; time?: EventlogRequest["time"] }) => {
+    abort.current?.abort();
+    setPicked(f.channels.filter((c) => holdsSensitive || !isSecurityChannel(c)));
+    setLevels(f.levels ?? []);
+    setIdsText(idsToText(f.ids ?? [], f.excludeIds ?? []));
+    setProvider((f.providers ?? []).join("; "));
+    setText("");
+    if (f.time?.from || f.time?.to) {
+      setAround({ from: f.time.from ?? "", to: f.time.to ?? "" });
+    } else {
+      setAround(null);
+      setRange(f.time?.last ?? "any");
+    }
+    setView("search");
+  };
+  const applyPreset = (p: EventlogPreset) => applyFilter(p);
+  const applySaved = (s: EventlogSavedSearch) => applyFilter(s.filter);
+  const shownFilter = (): FilterShown => {
+    const { ids, exclude } = parseIds(idsText);
+    return { channels: picked, levels, ids, excludeIds: exclude, providers: providerList(provider), time: build().time, hasText: text.trim() !== "" };
+  };
+  /** The filters shown as a count: no text, and a range, since a count needs one. */
+  const countRequest = (): EventlogRequest => {
+    const r = build();
+    delete r.text;
+    r.op = "summary";
+    r.time ??= { last: "30d" };
+    return r;
+  };
+  const fileRequest = (): EventlogRequest => ({ ...build(), op: "file" });
+  const countFilter = (g: { provider: string; id: number; level: number }) => {
+    setProvider(g.provider);
+    setIdsText(String(g.id));
+    setLevels([g.level]);
+    setText("");
+    setView("search");
+  };
+
+  // An event opened from the collected logs: that event, and the ten minutes either side of it in its log.
+  const opened = useRef<object | null>(null);
+  useEffect(() => {
+    if (!opening || offline || opened.current === opening) return;
+    opened.current = opening;
+    void (async () => {
+      setError(null);
+      const t = new Date(opening.time).getTime();
+      setPicked([opening.log]);
+      setLevels([]);
+      setIdsText("");
+      setProvider("");
+      setText("");
+      setAround({ from: new Date(t - 600_000).toISOString(), to: new Date(t + 600_000).toISOString() });
+      setView("search");
+      try {
+        const { result } = await startOp(device.id, { op: "event", channels: [opening.log], record: opening.record, ...(holdsSensitive && isSecurityChannel(opening.log) ? { sensitive: true } : {}) });
+        const r = await result;
+        const one = r.events?.[0];
+        if (!one) setError("Not found on the computer: it was overwritten or cleared since.");
+        else setSelectedEv(one);
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening, offline]);
 
   const search = (e?: FormEvent) => {
     e?.preventDefault();
@@ -259,6 +338,7 @@ export function EventLogPanel({ device }: { device: Device }) {
     <div className="flex flex-col gap-4">
       <Card padded>
         <div className="flex flex-col gap-3" role="group" aria-label="Event log header">
+          {modeSwitch}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">{device.name}</span>
             <span className="text-muted">
@@ -332,6 +412,7 @@ export function EventLogPanel({ device }: { device: Device }) {
                 <ChannelGroupView key={g.title} title={g.title} channels={g.channels} picked={picked} holds={holdsSensitive} toggle={toggleChannel} open={g.title === "Windows Logs"} />
               ))}
             </div>
+            <Archives deviceId={device.id} picked={picked} onToggle={toggleChannel} offline={offline} />
             {channels?.crash?.set && picked.some(isSecurityChannel) && (
               <p className="text-xs text-muted">CrashOnAuditFail is {channels.crash.value} on this computer.</p>
             )}
@@ -369,7 +450,8 @@ export function EventLogPanel({ device }: { device: Device }) {
                     </label>
                   ))}
                 </fieldset>
-                <Select aria-label="Time range" value={range} onChange={(e) => setRange(e.target.value)} className="w-auto">
+                <Select aria-label="Time range" value={around ? "window" : range} onChange={(e) => { setAround(null); setRange(e.target.value === "window" ? "24h" : e.target.value); }} className="w-auto">
+                  {around && <option value="window">Around the event ({new Date(around.from).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} to {new Date(around.to).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})</option>}
                   {RANGES.map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label}
@@ -379,7 +461,7 @@ export function EventLogPanel({ device }: { device: Device }) {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Input aria-label="Event IDs" className="w-56" placeholder="Event IDs: 41, 100-200, -7036" value={idsText} onChange={(e) => setIdsText(e.target.value)} aria-invalid={idError ? true : undefined} />
-                <Input aria-label="Provider" className="w-56" placeholder="Provider (source)" value={provider} onChange={(e) => setProvider(e.target.value)} maxLength={255} />
+                <Input aria-label="Provider" className="w-56" placeholder="Provider (source); several with ;" value={provider} onChange={(e) => setProvider(e.target.value)} maxLength={255} />
                 <Input aria-label="Text" className="min-w-0 flex-1" placeholder="Text in the message or a value" maxLength={256} value={text} onChange={(e) => setText(e.target.value)} />
               </div>
               {idError && <p className="text-xs text-danger">{idError}</p>}
@@ -391,8 +473,11 @@ export function EventLogPanel({ device }: { device: Device }) {
                 </label>
               )}
               {text.trim() && <p className="text-xs text-muted">Text is matched after Windows returns an event, so a text search reads fewer events and says how far back it searched.</p>}
+              <PresetsAndSaved current={shownFilter} onPreset={applyPreset} onSaved={applySaved} holdsSensitive={holdsSensitive} />
             </form>
           </Card>
+
+          <Counts deviceId={device.id} request={countRequest} onFilter={countFilter} offline={offline || !picked.length} />
 
           <Card title={`Events${events.length ? ` (${events.length})` : ""}`} padded={false}>
             <Results
@@ -411,6 +496,15 @@ export function EventLogPanel({ device }: { device: Device }) {
               more={more}
               onMore={() => void run(true)}
               onRestart={() => search()}
+            />
+            <ExportBar
+              deviceId={device.id}
+              runId={last?.runId ?? null}
+              shown={view === "search" ? events : []}
+              selected={selectedEv}
+              request={fileRequest}
+              holdsSensitive={holdsSensitive}
+              offline={offline || !picked.length}
             />
           </Card>
 
