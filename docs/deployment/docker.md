@@ -119,6 +119,7 @@ address; Firefox asks again for each port. In Firefox, open
 | Variable | Default | Meaning |
 |---|---|---|
 | `EASYRMM_IP_ACCESS` | `true` | Also answer on the server's IP addresses. `false` serves only `EASYRMM_PUBLIC_URL` and does not open 4443 |
+| `EASYRMM_LOGS_INITIAL` | empty | The log switches a new install starts with: `collect`, `configure`, both with a comma, or `none`. `setup.sh` writes it (`--no-collect-logs`, `--no-configure-logging`); the server applies it once. The console owns the switches after that (Settings, Logs) |
 | `EASYRMM_IP_ADDRESSES` | detected | Comma-separated addresses to answer on. Detected: the addresses of the default routes. Behind NAT, list the public address |
 | `EASYRMM_IP_MESH_PORT` | `4443` | The remote-session port on an IP address |
 

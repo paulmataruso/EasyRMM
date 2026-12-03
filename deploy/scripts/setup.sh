@@ -14,6 +14,12 @@
 # Options for IP access (ADR-0016): --ip-addresses 203.0.113.10,... lists the
 # addresses to answer on (default: detected); --no-ip-access turns it off.
 #
+# Logs (ADR-0060): a new install turns on both log switches, Configure logging
+# and Collect into EasyRMM, unless given --no-configure-logging or
+# --no-collect-logs. The choice goes to .env (EASYRMM_LOGS_INITIAL), which the
+# server applies once; the console owns the switches from then on (Settings,
+# Logs), and nothing here is the only way to change them.
+#
 # Patching runs in this deployment: EasyPatch's engine, on loopback. To
 # bring a standalone EasyPatch's data over, see scripts/import-easypatch.sh.
 #
@@ -60,6 +66,8 @@ key_file=""
 data_root="/srv/easyrmm"
 ip_access="true"
 ip_addresses=""
+collect_logs=true
+configure_logging=true
 
 with_authentik=false
 authentik_hostname=""
@@ -88,6 +96,8 @@ while [[ $# -gt 0 ]]; do
     --data-root) data_root="${2:-}"; shift 2 ;;
     --ip-addresses) ip_addresses="${2:-}"; shift 2 ;;
     --no-ip-access) ip_access="false"; shift ;;
+    --no-collect-logs) collect_logs=false; shift ;;
+    --no-configure-logging) configure_logging=false; shift ;;
     --with-authentik) with_authentik=true; shift ;;
     --authentik-hostname) with_authentik=true; authentik_hostname="${2:-}"; shift 2 ;;
     --admin-email) admin_email="${2:-}"; shift 2 ;;
@@ -452,6 +462,14 @@ done
 command -v openssl >/dev/null || die "openssl is required"
 [[ $mail_args -eq 0 ]] || mail_validate
 
+# The log switches a new install starts with (ADR-0060): the server applies
+# them once, when the console's settings for them were never set. The console
+# owns them from then on (Settings, Logs).
+logs_initial=""
+[[ "$collect_logs" != true ]] || logs_initial="collect"
+[[ "$configure_logging" != true ]] || logs_initial="${logs_initial:+$logs_initial,}configure"
+[[ -n "$logs_initial" ]] || logs_initial="none"
+
 if [[ -e .env ]]; then
   echo ".env already exists; leaving it unchanged."
 else
@@ -474,6 +492,7 @@ else
       -e "s|^EASYRMM_TRUSTED_PROXIES=.*|EASYRMM_TRUSTED_PROXIES=${trusted_proxies}|" \
       -e "s|^EASYRMM_IP_ACCESS=.*|EASYRMM_IP_ACCESS=${ip_access}|" \
       -e "s|^EASYRMM_IP_ADDRESSES=.*|EASYRMM_IP_ADDRESSES=${ip_addresses}|" \
+      -e "s|^EASYRMM_LOGS_INITIAL=.*|EASYRMM_LOGS_INITIAL=${logs_initial}|" \
       -e "s|^EASYRMM_DATA_ROOT=.*|EASYRMM_DATA_ROOT=${data_root}|" \
       -e "s|^EASYRMM_TLS_DIR=.*|EASYRMM_TLS_DIR=${data_root}/tls|" \
       -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pw}|" \

@@ -540,6 +540,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Keystore = keystore.New(db, auditLog, ks, ring, log)
 	d.AgentSettings = agentsettings.New(db, auditLog, log)
+	if err := applyLogsInitial(ctx, cfg, d.AgentSettings, log); err != nil {
+		return nil, err
+	}
 	d.TLSTrust = tlstrust.New(db, auditLog, ring, log)
 	d.TLSTrust.SetEasyPatchHost(easyPatchHost(db, cfg.PublicURL))
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
