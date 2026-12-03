@@ -1031,4 +1031,4 @@ Read on 2026-11-26 unless marked *not re-read*:
 
 ## Amendments from the roles depth pass (2026-12-03)
 
-* **`user_set` takes `upn` and the account expiry.** `accountExpires` (a date, `yyyy-MM-dd`) sets the day the account stops working, at the start of that day; `noExpiry: true` removes the expiry; the two together are refused. The edit dialog has the sign-in name and an expiry date field. `user_create` already took `upn`. Account expiry on create is still not offered.
+* **`user_set` takes `upn` and the account expiry.** `accountExpires` (a date, `yyyy-MM-dd`) sets the day the account stops working, at the start of that day; `noExpiry: true` removes the expiry; the two together are refused. The edit dialog has the sign-in name and an expiry date field. `user_create` already took `upn`. `user_create` takes `accountExpires` too (the create dialog has the date).

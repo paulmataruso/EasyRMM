@@ -15,6 +15,7 @@ try {
     if (Test-Param 'givenName') { $args2['GivenName'] = [string]$p.givenName }
     if (Test-Param 'surname') { $args2['Surname'] = [string]$p.surname }
     if (Test-Param 'displayName') { $args2['DisplayName'] = [string]$p.displayName }
+    if (Test-Param 'accountExpires') { $args2['AccountExpirationDate'] = [datetime]::ParseExact([string]$p.accountExpires, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture) }
     $new = New-ADUser @args2 @common
     Write-Result $true ([ordered]@{ id = [string]$new.SID.Value; sam = [string]$new.SamAccountName; name = [string]$new.Name }) $null $null
 } catch {

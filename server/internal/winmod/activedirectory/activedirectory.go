@@ -182,6 +182,7 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "upn", Type: winmod.Name, Max: 256},
 		winmod.Param{Name: "givenName", Type: winmod.Name, Max: 64}, winmod.Param{Name: "surname", Type: winmod.Name, Max: 64},
 		winmod.Param{Name: "displayName", Type: winmod.Name, Max: 128},
+		winmod.Param{Name: "accountExpires", Type: winmod.Name, Pattern: datePattern, Max: 10},
 		winmod.Param{Name: "password", Type: winmod.Text, Secret: true, Generate: true, Min: 8, Max: 128, Needs: rbac.PermADResetPassword},
 		winmod.Param{Name: "mustChange", Type: winmod.Bool}))
 	create.Decode, create.Destructive, create.Credential, create.Subject = winmod.Typed[Created](), true, true, "sam"

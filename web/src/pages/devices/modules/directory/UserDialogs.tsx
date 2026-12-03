@@ -14,8 +14,10 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
   const [how, setHow] = useState<"generate" | "type">("generate");
   const [password, setPassword] = useState("");
   const [mustChange, setMustChange] = useState(true);
+  const [expires, setExpires] = useState("");
   useEffect(() => {
     if (open) {
+      setExpires("");
       setF({ sam: "", name: "", upn: "", givenName: "", surname: "", displayName: "" });
       setPassword("");
       setHow("generate");
@@ -35,6 +37,7 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
       submit={async () => {
         const params: Record<string, unknown> = { ou, sam: f.sam, name: f.name.trim(), mustChange };
         for (const k of ["upn", "givenName", "surname", "displayName"] as const) if (f[k].trim()) params[k] = f[k].trim();
+        if (expires) params.accountExpires = expires;
         if (how === "type") params.password = password;
         const r = await run<{ id: string }>("user_create", params, confirmFor("user_create", f.sam));
         setPassword("");
@@ -65,6 +68,7 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
         <TextField label="Last name" value={f.surname} onChange={set("surname")} />
       </div>
       <TextField label="Display name" value={f.displayName} onChange={set("displayName")} />
+      <TextField label="Account expires on (optional)" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} hint="The account stops working at the start of this day." />
       <Segmented label="Password" value={how} onChange={setHow} options={[{ value: "generate", label: "Generate one" }, { value: "type", label: "Type one" }]} />
       {how === "type" && <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" hint={`At least ${long} characters.`} />}
       <label className="flex items-center gap-2 text-sm">
