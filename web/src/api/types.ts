@@ -117,6 +117,8 @@ export interface AuthUser {
   totp: boolean;
   /** Registered security keys and passkeys. */
   securityKeys: number;
+  /** How many of them were made for an earlier console name (ADR-0061). */
+  keysFromOldName?: number;
   /** Offer a passkey after sign-in: the server supports them, the user has none and has not put the offer off. */
   passkeyPrompt?: boolean;
 }

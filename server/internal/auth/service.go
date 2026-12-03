@@ -136,6 +136,10 @@ type User struct {
 	TOTP bool `json:"totp"`
 	// SecurityKeys counts registered security keys and passkeys (ADR-0032).
 	SecurityKeys int `json:"securityKeys"`
+	// KeysFromOldName counts those registered under another name than the
+	// console's now (ADR-0061); the console asks for a key at the new name
+	// when it is all the person has.
+	KeysFromOldName int `json:"keysFromOldName"`
 	// PasskeyPrompt: offer a passkey after sign-in. Passkeys work on this
 	// server, the user has none, and has not put the offer off or declined it.
 	PasskeyPrompt bool `json:"passkeyPrompt"`
@@ -620,6 +624,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Session, *Us
 	user.ID = sess.UserID
 	user.TOTP = totpEnabled != nil
 	user.MFAEnabled = user.TOTP || user.SecurityKeys > 0
+	if wa := s.webAuthn(); wa != nil && user.SecurityKeys > 0 && sess.State == StateActive {
+		// A failure only leaves the console without its reminder.
+		_ = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM user_webauthn_credentials WHERE user_id = $1 AND coalesce(rp_id, $2) <> $3`,
+				user.ID, s.keyRP(""), wa.Config.RPID).Scan(&user.KeysFromOldName)
+		})
+	}
 	user.PasskeyPrompt = s.webAuthn() != nil && user.SecurityKeys == 0 && promptDeclined == nil &&
 		(promptAfter == nil || !now.Before(*promptAfter))
 	return &sess, &user, nil
