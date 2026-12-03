@@ -311,7 +311,8 @@ func TestReadNVMeReadsTheSelfTestLog(t *testing.T) {
 
 func resultOf(t *testing.T, line string) (ok bool, code string, data agentproto.DiskSelfTestResult) {
 	t.Helper()
-	body, found := strings.CutPrefix(strings.TrimSpace(line), agentproto.NativeResultPrefix)
+	lines := strings.Split(strings.TrimSpace(line), "\n")
+	body, found := strings.CutPrefix(lines[len(lines)-1], agentproto.NativeResultPrefix)
 	if !found {
 		t.Fatalf("not a result line: %q", line)
 	}

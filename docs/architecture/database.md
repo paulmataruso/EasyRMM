@@ -612,7 +612,9 @@ action.
 
 Automation steps (`automations.step_kind`) gain `software`, `restart`, `shutdown` and `service`;
 `automations.step` (JSONB) holds what the step needs (a package, a service name). `script_id`
-and `script_sha256` are nullable now, required only for script steps.
+and `script_sha256` are nullable now, required only for script steps. Migration `95101` adds the
+step `selftest` (`step` = `{action: "short" or "extended", platform}`): a drive self-test on each
+disk of the devices the task reaches (ADR-0065, slice 7).
 
 `device_expected_offline`: when a restart or shutdown succeeds, it records that the device will
 be offline until `until_at`. Monitoring suppresses offline, remote-down and agent-silent alerts

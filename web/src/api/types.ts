@@ -5495,13 +5495,13 @@ export interface TaskSchedule {
 }
 
 /** What a scheduled task does: run a library script, or one of EasyRMM's own actions. */
-export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service";
+export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service" | "selftest";
 
 export interface TaskStep {
   /** A software step's action. */
   software?: { action: "install" | "upgrade" | "uninstall"; manager: "winget" | "chocolatey" | "system"; package: string; version?: string };
   /** A service step's action: service_start, service_stop or service_restart. */
-  action?: "service_start" | "service_stop" | "service_restart";
+  action?: "service_start" | "service_stop" | "service_restart" | "short" | "extended";
   service?: string;
   /** Restart and shutdown: limit to one platform (empty is both). A service step needs one. */
   platform?: "windows" | "linux" | "";

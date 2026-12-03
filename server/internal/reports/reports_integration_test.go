@@ -139,6 +139,18 @@ func column(rep *Report, key string) []any {
 	return out
 }
 
+// columns gives, for each row, the values of the columns named.
+func columns(rep *Report, keys ...string) [][]any {
+	out := make([][]any, len(rep.Rows))
+	for r, row := range rep.Rows {
+		for _, k := range keys {
+			i := slices.IndexFunc(rep.Columns, func(c Column) bool { return c.Key == k })
+			out[r] = append(out[r], row[i])
+		}
+	}
+	return out
+}
+
 func TestReports(t *testing.T) {
 	f := newFixture(t)
 	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleSuperAdmin})
@@ -167,6 +179,29 @@ func TestReports(t *testing.T) {
 	f.software(plant, "openssl=3.5.1-1")
 	f.metrics(web, 12.34, 250, agentproto.Filesystem{Mount: "/", TotalBytes: 100 << 30, UsedBytes: 40 << 30}, agentproto.Filesystem{Mount: "/var", TotalBytes: 200 << 30, UsedBytes: 190 << 30})
 	f.metrics(db, 80, 900, agentproto.Filesystem{Mount: "/", TotalBytes: 100 << 30, UsedBytes: 50 << 30})
+	// Hardware health: web has a failing disk (its own self-test failed), a healthy one that passed its test,
+	// a disk no longer listed, and two batteries; db has no hardware reading at all.
+	for _, d := range []struct {
+		name, state, judged, facts string
+		missing                    bool
+	}{
+		{"sda", "failing", "failing", `[{"name":"temperature","state":"healthy","value":41},{"name":"selfTest","state":"failing","value":1}]`, false},
+		{"sdb", "healthy", "healthy", `[{"name":"temperature","state":"healthy","value":47},{"name":"selfTest","state":"healthy","value":0}]`, false},
+		{"sdc", "healthy", "healthy", `[{"name":"temperature","state":"healthy","value":99},{"name":"selfTest","state":"failing","value":1}]`, true},
+	} {
+		f.exec(`INSERT INTO device_disk_health (device_id, disk_key, unstable, name, model, serial, state, reason, detail, read_at, received_at,
+				protocol, route, facts, attributes, judged_level, judged_reason, judged_detail, judged_at, missing_since)
+			VALUES ($1, easyrmm_disk_key($2, 'M', $2), false, $2, 'M', $2, 'unknown', '', '', now(), now(), 'ata', 'sg', $3::jsonb, '[]',
+				$4, '', '', now(), CASE WHEN $5 THEN now() END)`, web, d.name, d.facts, d.judged, d.missing)
+	}
+	for _, b := range []struct {
+		key   string
+		wear  float64
+		state string
+	}{{"", 0, "reported"}, {"BAT0", 12, "healthy"}, {"BAT1", 44, "warning"}} {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, metric, received_at)
+			VALUES ($1, 'battery', $2, $2, $3, '', '', '{}', CASE WHEN $2 = '' THEN NULL ELSE $4::double precision END, now())`, web, b.key, b.state, b.wear)
+	}
 	f.alert(web, "Disk nearly full", "disk", "critical", 95.4, 2*time.Hour, false)
 	f.alert(db, "Offline", "offline", "warning", 12, 3*24*time.Hour, true)
 	f.alert(db, "Old", "cpu", "warning", 99, 60*24*time.Hour, true)
@@ -247,6 +282,18 @@ func TestReports(t *testing.T) {
 	}
 	if want := []any{12.3, 25.0, "/var", 95.0, 10.0, 2.0}; !slices.Equal(w[6:12], want) {
 		t.Errorf("web measurements %v", w[6:12])
+	}
+	// Hardware columns: the worst disk state,
+	// the count of failing or warning disks, the hottest and the self-test of the disks still listed,
+	// and the most worn battery. A device with no reading has them empty.
+	hw := columns(rep, "diskHealth", "disksBad", "hottestDisk", "selfTest", "hardwareHealth", "batteryWear")
+	if want := []any{"Failing", int64(1), int64(47), "Failed", "Warning", 44.0}; !slices.Equal(hw[3], want) {
+		t.Errorf("web hardware columns %v, want %v", hw[3], want)
+	}
+	for _, i := range []int{0, 1, 2} {
+		if want := []any{"", nil, nil, "", "", nil}; !slices.Equal(hw[i], want) {
+			t.Errorf("row %d hardware columns %v, want empty", i, hw[i])
+		}
 	}
 	rep, _ = f.svc.Run(f.ctx, admin, "health", Query{OrganizationID: f.acme, DiskPercent: 90}, PreviewRows)
 	if got := column(rep, "device"); !slices.Equal(got, []any{"WEB-01"}) {

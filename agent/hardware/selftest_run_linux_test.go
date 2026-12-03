@@ -4,6 +4,7 @@ package hardware
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,13 +20,15 @@ func TestRunSelfTestThroughTheReader(t *testing.T) {
 	devs.ata["sda"] = func(bool) (ataDevice, error) { return drive, nil }
 	r, _ := newReader(root, devs)
 
-	ok, code, data := resultOf(t, r.RunSelfTest(context.Background(), agentproto.DiskSelfTestParams{Action: agentproto.SelfTestShort, Disk: "sda"}))
-	if !ok || !data.Started || data.Disk != "sda" {
-		t.Fatalf("start: %v %q %+v", ok, code, data)
+	line := r.RunSelfTest(context.Background(), agentproto.DiskSelfTestParams{Action: agentproto.SelfTestShort, Disk: "sda"})
+	ok, code, data := resultOf(t, line)
+	if !ok || !data.Started || data.Disk != "sda" || !strings.HasPrefix(line, "The drive accepted the short self-test") {
+		t.Fatalf("start: %v %q %+v\n%s", ok, code, data, line)
 	}
-	ok, _, data = resultOf(t, r.RunSelfTest(context.Background(), agentproto.DiskSelfTestParams{Action: agentproto.SelfTestLog, Disk: "sda"}))
-	if !ok || len(data.Entries) != 1 || data.Entries[0].Outcome != "passed" {
-		t.Fatalf("log: %v %+v", ok, data)
+	line = r.RunSelfTest(context.Background(), agentproto.DiskSelfTestParams{Action: agentproto.SelfTestLog, Disk: "sda"})
+	ok, _, data = resultOf(t, line)
+	if !ok || len(data.Entries) != 1 || data.Entries[0].Outcome != "passed" || !strings.Contains(line, "short test: passed, at 5 power-on hours") {
+		t.Fatalf("log: %v %+v\n%s", ok, data, line)
 	}
 	// A disk the inventory does not list is not touched.
 	if ok, code, _ := resultOf(t, r.RunSelfTest(context.Background(), agentproto.DiskSelfTestParams{Action: agentproto.SelfTestShort, Disk: "sdb"})); ok || code != "no_disk" {

@@ -8,6 +8,7 @@ import { DisksCard } from "./DeviceDisks";
 import { HardwareHealthCards } from "./DeviceHardwareHealth";
 import { byFullness, percentOf } from "./DeviceHealth";
 import { RecoveryKeysCard } from "./DeviceRecoveryKeys";
+import { WindowsDiagnostics } from "./WindowsDiagnostics";
 
 const VIRTUALIZATION: Record<string, string> = { container: "Container", vm: "Virtual machine" };
 
@@ -56,6 +57,7 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       {inv.os.id === "windows" && <PowerShellCard installs={inv.powerShell} />}
       <DisksCard device={device} disks={inv.disks} />
       <HardwareHealthCards device={device} />
+      {inv.os.id === "windows" && <WindowsDiagnostics device={device} firstDrive={firstDrive(data)} />}
       {inv.os.id === "windows" && <RecoveryKeysCard deviceId={device.id} deviceName={device.name} />}
       {inv.os.id !== "windows" && (
         <RecoveryKeysCard deviceId={device.id} hideWhenEmpty />
@@ -64,6 +66,12 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       <NetworkCard inv={inv} />
     </div>
   );
+}
+
+/** The first drive letter the device's filesystems show ("C:"), to start the volume scan's field with. */
+function firstDrive(data: DeviceInventory): string | undefined {
+  const m = data.metrics?.filesystems.map((f) => /^([A-Za-z]):/.exec(f.mount)).find((x) => x !== null && x !== undefined);
+  return m ? `${m[1]!.toUpperCase()}:` : undefined;
 }
 
 function SystemCard({ inv }: { inv: Inventory }) {

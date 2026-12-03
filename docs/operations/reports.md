@@ -10,7 +10,7 @@ CSV for a spreadsheet. The design is in
 |---|---|---|
 | Device inventory | Device | What hardware and operating systems a client has; serial numbers for warranty checks; which agents are old |
 | Installed software | Package or program on a device | Which devices have a program, and which version (search for its name) |
-| Device health | Device | Which devices have not checked in for a while, or are running out of disk space |
+| Device health | Device | Which devices have not checked in for a while, are running out of disk space, or have failing disks, a failed drive self-test or a worn battery |
 | Alert history | Alert | What went wrong over a period, how long it lasted, and how it ended |
 | Contacts | Contact of an organization or a site | Who to call at each customer, how, and who is primary or for emergencies ([The customer record](customer-record.md#contacts)) |
 | Patch compliance | Device | Which devices are up to date, and which miss required, exploited or failed updates, wait for a restart or run an unsupported operating system; why a device is not patched |
@@ -28,7 +28,14 @@ inventory, installed software and device health narrow to a **platform**
   (`openssl`, `chrome`).
 * **Device health**: **Not seen for** (a day, a week, 30 or 90 days or
   more; devices never seen count) and **Fullest disk** (80%, 90% or 95%
-  full or more).
+  full or more). Its hardware columns (CSV too) are the Devices list's states in
+  one word for the worst, from the last hardware reading: **Disk health**,
+  **Disks failing or warning** (a count), **Hottest disk (°C)**, **Latest drive
+  self-test** (Failed if any listed disk's latest completed test failed, else
+  Passed, else empty), **Other hardware health** (batteries, memory, sensors,
+  RAID) and **Battery worn** (the most worn battery, in percent). They are empty
+  for a device the agent has not reported hardware for. Disks the report no
+  longer lists count in **Disk health** (as unknown) and nowhere else.
 * **Alert history**: **Opened in** (the last 7, 30 or 90 days, or the last
   year) and **Severity**.
 * **Contacts**: a contact's name or email contains the search. With a

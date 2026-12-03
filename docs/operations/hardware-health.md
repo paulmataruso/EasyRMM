@@ -142,25 +142,77 @@ hours is still left alone until then.
 
 ## Drive self-tests
 
-On a **Linux** computer, open a disk on the Hardware tab (select its row). A
-**Self-test** section offers **Short self-test**, **Extended self-test** and
-**Show self-test log**. The drive runs its own test in the background and
-stays usable: a short test takes about two minutes, an extended one can take
-hours and may slow the drive. The test needs `smartctl` (the smartmontools
-package) on the computer; EasyRMM never installs it, and where it is missing
-the run fails and says so. The tests also work for NVMe drives that `smartctl`
-can address.
+On a **Linux or Windows** computer, open a disk on the Hardware tab (select its
+row). A **Self-test** section offers **Short self-test**, **Extended
+self-test** and **Show self-test log**. The drive runs its own test in the
+background and stays usable: a short test takes about two minutes, an extended
+one can take hours and may slow the drive.
 
+* **Linux**: the job runs `smartctl` (the smartmontools package), which
+  EasyRMM never installs; where it is missing the run fails and says so. It also
+  works for NVMe drives that `smartctl` can address.
+* **Windows**: the agent sends the drive's own self-test command itself,
+  through the storage interfaces it already reads disk health with (ATA
+  pass-through for SATA drives, an NVMe protocol command for NVMe drives).
+  Nothing is installed. A drive behind a RAID controller, a USB bridge or Storage
+  Spaces is refused by its driver, and the run says so.
 * **Who**: the permission `disk.selftest`, held by Site Administrators and up
   at their sites (a self-test writes a command to the drive, so Technicians and
   viewers do not have it).
 * **How**: a signed job, shown in the Jobs list under *Drive self-tests*. It
-  ends when the drive has accepted the command; choose **Show self-test log**
-  afterwards, and open the run's **Output** for the result. Each request is
-  recorded in the audit log as `device.disk_selftest` with the disk's name
-  and model, never its serial number.
-* **Never on its own**: a person asks each time; a test is never aborted, and
-  SMART is never switched on or off.
+  ends when the drive has accepted the command; a test is not started while
+  one is already running. Each request is recorded in the audit log as
+  `device.disk_selftest` with the disk's name and model, never its serial
+  number.
+* **Never on its own**: a person asks each time, or a schedule a person set
+  (below). A test is never aborted, and SMART is never switched on or off.
+
+### The result, in the disk's state
+
+The agent reads each drive's own **self-test log** with every hardware reading
+(SMART log 06h on ATA drives, log page 06h on NVMe drives that support the
+Device Self-test command). Two facts show in the disk's panel: **Latest
+completed self-test** (Passed or Failed) and the **power-on hours at that
+test**. A test that was aborted or is still running is skipped. A drive that
+keeps no log, or has never completed a test, says so and is judged on its other
+facts as before.
+
+If the latest completed test **failed**, the disk is **Failing** (reason: the
+drive's own self-test failed), even where the drive's SMART status still says
+passed. The disk-health alert opens as for any failing disk. The disk is healthy
+again when a later test passes. Disks that EasyRMM reads through `smartctl`
+(where its own readers cannot reach them) show no self-test facts yet.
+
+### A schedule for self-tests
+
+In **Scheduled tasks**, **New scheduled task**, choose the action **Test the
+drives (SMART self-test)**, a short or an extended test, and Windows, Linux or
+both. The task starts one test on every disk of each computer it reaches (the
+usual choices of organization, site, devices, window, stagger and *Only if
+online* apply). Disks that were not read (a virtual machine's, a container's)
+and disks the report no longer lists are skipped. The task runs as its owner,
+who needs `disk.selftest` at the site; each test it starts is recorded in the
+audit log with `scheduled: true`. The results come with the next hardware
+readings, as above.
+
+## Windows volume scan and memory test
+
+On a **Windows** computer's Hardware tab, the **Volume scan and memory test**
+card (also for `disk.selftest`, signed jobs, each asks first and is recorded as
+`device.disk_selftest`):
+
+* **Scan volume** runs `chkdsk <drive> /scan`: an online, read-only scan of one
+  volume while Windows keeps running. It repairs nothing (no `/f`, `/r`, `/x` or
+  `/spotfix`). It can take a long time on a large volume. If `chkdsk` finds a
+  problem the run **fails** and its output says what; a clean volume succeeds.
+* **Schedule memory test** sets Windows' one-time boot sequence to the Windows
+  Memory Diagnostic (`bcdedit /bootsequence {memdiag}`). The test runs **at the
+  next restart**, before Windows starts, and the computer is out of use while it
+  runs. **EasyRMM does not restart the computer.** Whoever restarts it next, for
+  any reason, starts the test. **Cancel the scheduled test** takes the sequence
+  back (`bcdedit /deletevalue {bootmgr} bootsequence`). After Windows has started
+  again, **Show last result** prints the Memory Diagnostic's events from the
+  System log.
 
 ## What is not read yet
 
@@ -173,10 +225,14 @@ can address.
 * **Disks behind a hardware RAID controller**, through the controller's own
   tools: not read. `smartctl`, where installed, reads USB bridges and some
   adapters, not a RAID controller's volume.
-* **`chkdsk /scan`, the Windows memory test and self-tests on Windows
-  disks**: not built (see [Drive self-tests](#drive-self-tests)).
-* The *Device health* report columns with CSV: the history is there for them;
-  they are not built yet.
+* **Self-tests are only as good as the drive's log**: a drive that keeps no
+  self-test log is not judged on it, and the NVMe Device Self-test command
+  needs a controller that supports it (Identify Controller says so).
+* **The Windows self-test commands, `chkdsk /scan` and the memory test have run
+  on no real Windows computer yet** (see the notes of the change that added
+  them for what to try).
+* A **disk report** (one row a disk) is not built; the *Device health* report
+  has the columns below.
 * Real hardware faults have been tested with fixtures only, and the IPMI
   reader has not run against a real controller; see the notes of the change
   that added this page.

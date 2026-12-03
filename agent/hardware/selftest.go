@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"runtime/debug"
+	"strconv"
+	"strings"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
@@ -291,7 +293,7 @@ func (r *Reader) selfTestTarget(t target, p agentproto.DiskSelfTestParams) strin
 		for _, proto := range protos {
 			res, err := r.selfTestOn(path, proto, p)
 			if err == nil {
-				return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, res, "", "")
+				return selfTestText(res) + agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, res, "", "")
 			}
 			last = selfTestError(err)
 			if !refused(err) {
@@ -300,6 +302,27 @@ func (r *Reader) selfTestTarget(t target, p agentproto.DiskSelfTestParams) strin
 		}
 	}
 	return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, nil, agentproto.ReasonDeviceRefused, last)
+}
+
+// selfTestText is what a person reads in the run's output, ahead of the one
+// result line: that the drive accepted a test, or its log, latest first.
+func selfTestText(res agentproto.DiskSelfTestResult) string {
+	if res.Started {
+		return "The drive accepted the " + res.Action + " self-test and runs it by itself. Read its log afterwards for the result.\n"
+	}
+	if len(res.Entries) == 0 {
+		return "The drive's self-test log has no entries.\n"
+	}
+	var b strings.Builder
+	b.WriteString("Self-test log of " + res.Disk + ", latest first:\n")
+	for _, e := range res.Entries {
+		hours := "unknown"
+		if e.Hours >= 0 {
+			hours = strconv.FormatInt(e.Hours, 10)
+		}
+		b.WriteString("  " + e.Test + " test: " + e.Outcome + ", at " + hours + " power-on hours\n")
+	}
+	return b.String()
 }
 
 // selfTestError says in words why the drive could not be used.

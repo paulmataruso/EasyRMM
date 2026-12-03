@@ -1,6 +1,7 @@
 // A disk's self-test (ADR-0065, slice 7), in the disk's panel: start the drive's own short or extended self-test, or read
 // its self-test log. A test writes a command to the drive, so it needs disk.selftest (Site Administrator and up, at the
-// computer's site), asks first, and is recorded. It never starts by itself. Linux computers only.
+// computer's site), asks first, and is recorded. It never starts by itself (a schedule a person set may start one).
+// On Linux the job runs smartctl; on Windows the agent sends the commands itself.
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
@@ -43,7 +44,7 @@ export function DiskSelfTest({
   const toast = useToast();
   const headingId = useId();
   const [asking, setAsking] = useState<Exclude<Action, "log"> | null>(null);
-  const allowed = device.platform === "linux" && device.agent !== null && canAt("disk.selftest", { organizationId: device.organizationId, siteId: device.siteId });
+  const allowed = (device.platform === "linux" || device.platform === "windows") && device.agent !== null && canAt("disk.selftest", { organizationId: device.organizationId, siteId: device.siteId });
   const viewJobs = can("job.view");
   const runs = useList<JobRun>(allowed && viewJobs ? "/job-runs" : null, { deviceId: device.id, kind: "disk_selftest" }, {
     refetchInterval: (data) => (data?.items.some((r) => isOpen(r.status)) ? 4_000 : 60_000),
@@ -67,8 +68,12 @@ export function DiskSelfTest({
         Self-test
       </h3>
       <p className="text-xs text-muted">
-        The drive tests itself, in the background. It needs smartctl (the smartmontools package) on the computer; EasyRMM never installs it. Each request is
-        recorded in the audit log.
+        The drive tests itself, in the background.{" "}
+        {device.platform === "linux"
+          ? "It needs smartctl (the smartmontools package) on the computer; EasyRMM never installs it."
+          : "EasyRMM sends the drive's own self-test command itself; nothing is installed."}{" "}
+        The result is in the drive's log: EasyRMM reads it with the next hardware reading, and a failed test makes the disk Failing. Each request is recorded
+        in the audit log.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => setAsking("short")}>
@@ -111,7 +116,9 @@ export function DiskSelfTest({
           error={start.error}
         >
           <p className="text-sm">{SELF_TEST_WORDS[asking].body}</p>
-          <p className="mt-2 text-sm text-muted">The result is in the drive's self-test log: choose Show self-test log afterwards.</p>
+          <p className="mt-2 text-sm text-muted">
+            The result is in the drive's self-test log. EasyRMM reads it with the next hardware reading; choose Show self-test log to see it at once.
+          </p>
         </ConfirmDialog>
       )}
     </section>

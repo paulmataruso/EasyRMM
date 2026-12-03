@@ -2,16 +2,20 @@
 
 * Status: Accepted (2026-11-21, after an independent review); slice 1
   implemented in PR #86; slices 2 to 7 (history, degradation alerts and
-  the reading on opening the tab and Linux drive self-tests) and slice 8 in part (software
+  the reading on opening the tab, drive self-tests on Linux and Windows,
+  their log in the disk's state, a schedule for them, `chkdsk /scan`, the Windows
+  memory test and the report columns) and slice 8 in part (software
   RAID, power supplies, in-band IPMI, `smartctl`) implemented on
   `feat/hardware-health` (see the amendments of 2026-12-03), the rest not yet.
+  The Windows parts have been proven in tests only, on no real Windows computer.
 * Amended 2026-12-03, decided in review while slices 5 to 8 were finished:
   * **History (slice 6)**: `device_hardware_item_samples`, one row a
     thing at most once in 55 minutes, for a battery's wear, the memory
     controllers' and WHEA's uncorrected counts and up to 16 temperatures;
     thinned and kept as `device_disk_health_samples` are (`EASYRMM_METRICS_RETENTION`,
     then one a day for `EASYRMM_HARDWARE_RETENTION`). The console draws the last
-    30 days with `TimeChart`. The report columns are not built.
+    30 days with `TimeChart`. The *Device health* report has the hardware
+    columns (amended 2026-12-03, below); a separate disk report is not built.
   * **Degradation alerts (slice 6)**, amended 2026-12-03: three kinds,
     `disk_errors_rising` (reallocated sectors plus media errors up by the
     threshold in 7 days), `disk_wear_rising` and `battery_falling` (points of
@@ -46,10 +50,61 @@
     the command: the test runs in the drive, and the result is read from its log
     by a second job (`log`). `smartctl` is not installed by EasyRMM; where it is
     missing the run fails and says so. A person asks: nothing runs on its own.
-    **Not built**: the NVMe device self-test through `nvme-cli` (`smartctl -t`
-    drives NVMe too), `chkdsk /scan` and the Windows memory test (a volume and a
-    restart, not a disk), tests on Windows disks, a schedule for tests, and
-    reading the log into the Hardware tab's state.
+    Amended 2026-12-03 (the rest of slice 7, decided in review):
+    * **Windows disks.** The job is the agent's native handler `disk.selftest`
+      (ADR-0073's native shell, params `{action, disk}` with the disk named
+      `PhysicalDriveN`), not a script: it opens the disk as the health reading
+      does and sends **only** two ATA commands (SMART EXECUTE OFF-LINE
+      IMMEDIATE, feature D4h, subcommand 01h short or 02h extended, off-line mode)
+      and, for NVMe, the Device Self-test admin command (opcode 14h, STC 1 or 2)
+      through `IOCTL_STORAGE_PROTOCOL_COMMAND`, plus the self-test log reads.
+      Both start commands are on lists of their own (`ataStartNames`,
+      `nvmeStartNames`) that no reading sends from; the captive modes (81h,
+      82h), abort (7Fh), SMART ENABLE and DISABLE are on no list. A start is
+      refused while a test is running (read from the log first). The result line
+      carries `{started}` or the log's entries; a refusal (a driver that does not
+      take the command, SMART off, no log) fails the run with the reason.
+    * **The log in the disk's state (Linux and Windows).** The reading itself,
+      every 30 minutes, now reads the drive's log with read-only commands (SMART
+      READ LOG 06h where the log directory lists it; NVMe Get Log Page 06h where
+      Identify Controller's OACS bit 4 says the drive has the command), and the
+      report gains two facts: `selfTest` (0 the latest *completed* test passed, 1
+      failed; aborted and running tests are skipped) and `selfTestHours`. The
+      server judges it: a latest completed test that failed makes the disk
+      **Failing** with its own rule `self_test_failed`, a verdict by itself (it
+      fails the disk even where the SMART status could not be read); a pass is
+      reported and never makes a disk healthy by itself; a drive with no log or no
+      completed test is unsupported (`no_self_test`) and judged on the rest. The
+      disk-health alert, notification rules and the automation hook follow from the
+      state with no new alert kind. An agent from before the facts sends none: the
+      server keeps them as not kept. Disks read through `smartctl` (Linux
+      fallback) carry no self-test facts. The **Show self-test log** job remains for
+      the raw log.
+    * **`chkdsk /scan` and the memory test** are not disk self-tests (a volume,
+      and a test before Windows starts), so they are their own signed PowerShell
+      script (`diskselftest/windiag.ps1`) of the same job kind, route
+      `POST /devices/{id}/windows-diagnostics` (`{action, volume}`) and permission
+      (`disk.selftest`), audited as `device.disk_selftest`. `chkdsk` is
+      `<drive> /scan`: online, read-only, never `/f`, `/r`, `/x` or `/spotfix`;
+      a problem found fails the run so a person reads it. The memory test is
+      `bcdedit /bootsequence {memdiag}`: it runs at the **next restart** and
+      EasyRMM **never restarts the computer**; the console says so and asks;
+      the schedule can be taken back (`bcdedit /deletevalue {bootmgr}
+      bootsequence`), and the Memory Diagnostic's result events can be read
+      afterwards. The result of either is the run's output; it is not parsed.
+    * **A schedule.** A scheduled task (feature 11) may have the step `selftest`
+      (`{action: short|extended, platform}`), migration `95101`. Each firing
+      starts one signed job per disk that a test can address on each device it
+      reaches (a disk the report no longer lists, one that was not read or whose
+      name no test can address is skipped), as the task's owner, who needs
+      `disk.selftest` at the site (the task's permission is `disk.selftest`, not
+      `script.run`); each test is audited with `scheduled: true`. The log's result
+      reaches the state by the next reading, so a scheduled test needs no second
+      job. A schedule is a person's standing request, so "never on their own"
+      still holds.
+    **Not built**: the NVMe device self-test through `nvme-cli` on Linux (the
+    script's `smartctl -t` drives NVMe), the self-test facts for disks read only
+    through `smartctl`, and the parse of `chkdsk`'s and the memory test's output.
   * **Power supplies and the management controller (slice 8)**: SMBIOS type
     39 (a supply's location, maker, model, rated watts in watts, status; the
     serial number is never read) on both systems; on Linux, the kernel's IPMI
@@ -1459,7 +1514,10 @@ this order, each when its inputs exist.
 6. **Trends.** Charts of temperature, wear and counts; degradation
    alerts (sectors reallocated since the last reading, wear rising
    faster than a rate, battery capacity falling); health columns in the
-   *Device health* report and a disk report, with CSV (ADR-0029).
+   *Device health* report and a disk report, with CSV (ADR-0029). The *Device
+   health* report's hardware columns (disk health, disks failing or warning,
+   hottest disk, latest drive self-test, other hardware health, battery worn)
+   were built 2026-12-03; a one-row-a-disk report was not.
 7. **On-demand diagnostics.** *Read now* for one device (a field in the
    answer to the agent's job poll, as ADR-0064 tells the agent which
    runs are watched; read at most once in 5 minutes, and never a disk

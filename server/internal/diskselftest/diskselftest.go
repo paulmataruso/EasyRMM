@@ -249,11 +249,11 @@ func (s *Service) Diagnose(ctx context.Context, c access.Caller, deviceID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	if d.Platform != "windows" {
-		return nil, apperr.Invalid("deviceId", "The volume scan and the memory test run on Windows computers; this is not one.")
-	}
 	if !c.Can(rbac.PermDiskSelfTest, rbac.Site(d.OrganizationID, d.SiteID)) {
 		return nil, apperr.Forbidden()
+	}
+	if d.Platform != "windows" {
+		return nil, apperr.Invalid("deviceId", "The volume scan and the memory test run on Windows computers; this is not one.")
 	}
 	args := []string{action}
 	if volume != "" {

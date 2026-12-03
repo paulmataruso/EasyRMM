@@ -92,8 +92,27 @@ describe("a disk's self-test", () => {
     expect(within(panel).queryByRole("heading", { name: "Self-test" })).not.toBeInTheDocument();
   });
 
-  it("is not offered on a Windows computer", async () => {
-    installFakeApi(routes(ADMIN, WINDOWS));
+  it("is offered on a Windows computer too, without the smartctl words, and starts the test the same way", async () => {
+    const server = installFakeApi(routes(ADMIN, WINDOWS, { [START]: () => ({ status: 202, body: { id: "j5", kind: "disk_selftest" } }) }));
+    const { user, panel } = await openDisk("sda");
+    expect(within(panel).getByRole("heading", { name: "Self-test" })).toBeInTheDocument();
+    expect(within(panel).queryByText(/smartctl/)).not.toBeInTheDocument();
+    expect(within(panel).getByText(/sends the drive's own self-test command itself/)).toBeInTheDocument();
+    expect(within(panel).getByText(/a failed test makes the disk Failing/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Short self-test" }));
+    const ask = await screen.findByRole("dialog", { name: "Start a short self-test on sda" });
+    await user.click(within(ask).getByRole("button", { name: "Start short test" }));
+    await waitFor(() => expect(server.callsTo(START)[0]!.body).toEqual({ action: "short" }));
+  });
+
+  it("says on a Linux computer that smartctl is needed", async () => {
+    installFakeApi(routes(ADMIN, LINUX));
+    const { panel } = await openDisk("sda");
+    expect(within(panel).getByText(/needs smartctl/)).toBeInTheDocument();
+  });
+
+  it("is not offered on a computer that is neither Linux nor Windows", async () => {
+    installFakeApi(routes(ADMIN, device("d1", "MAC-01", { platform: "macos", osDescription: "macOS", agent: AGENT })));
     const { panel } = await openDisk("sda");
     expect(within(panel).queryByRole("heading", { name: "Self-test" })).not.toBeInTheDocument();
   });

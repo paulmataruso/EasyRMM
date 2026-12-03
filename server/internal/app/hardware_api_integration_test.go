@@ -203,6 +203,12 @@ func TestHardwareAPI(t *testing.T) {
 	if started.Kind != "disk_selftest" {
 		t.Errorf("job %+v", started)
 	}
+	// The volume scan and the memory test are Windows' and, like a self-test, a super administrator's or a site administrator's:
+	// this device is a Linux one, a viewer may not, and a bad request is refused before the computer is looked at.
+	diagnose := device + "/windows-diagnostics"
+	wantStatus(t, viewer.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusForbidden, "forbidden")
+	wantStatus(t, admin.do("POST", diagnose, map[string]string{"action": "repair"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusUnprocessableEntity, "validation_failed")
 	var other idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations", map[string]string{"name": "Other"}, &other)
 	invite(t, h, admin, "olga@other.example", []map[string]any{{"role": "org_admin", "organizationId": other.ID}})
@@ -212,6 +218,7 @@ func TestHardwareAPI(t *testing.T) {
 	wantStatus(t, stranger.do("GET", device+"/hardware-health/history?kind=battery&key=BAT0", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("POST", device+"/hardware-health/read", nil), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("POST", selfTest, map[string]string{"action": "short"}), http.StatusNotFound, "not_found")
+	wantStatus(t, stranger.do("POST", diagnose, map[string]string{"action": "memtest"}), http.StatusNotFound, "not_found")
 	wantStatus(t, stranger.do("GET", device+"/disks/"+disks.Items[0].Key, nil), http.StatusNotFound, "not_found")
 	if rows := listed(stranger, "failing"); len(rows) != 0 {
 		t.Errorf("another organization's failing devices %+v", rows)

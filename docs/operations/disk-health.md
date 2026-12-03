@@ -128,7 +128,9 @@ holds (*Pending sectors 8*).
 
 * The agent sends a fixed list of read-only ATA and NVMe commands, with the
   operating system's own timeouts. It changes nothing on the disk and runs
-  no self-tests.
+  no self-tests: a person, or a scheduled task a person set, starts one (see
+  [Hardware health](hardware-health.md#drive-self-tests)); the reading only
+  reads the drive's own self-test log.
 * **An emulated disk whose model was changed by hand** is read as what it
   claims to be. QEMU, for one, makes its values up (the same temperature
   every time, no wear), so such a disk can show *Healthy*.
