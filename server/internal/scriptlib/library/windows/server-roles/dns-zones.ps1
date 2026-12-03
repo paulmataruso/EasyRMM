@@ -18,7 +18,7 @@ $maxZones = 200
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Get-Reason {
@@ -32,6 +32,50 @@ function Format-Span {
     if ($Span -isnot [timespan]) { return "$Span" }
     if ($Span.TotalDays -ge 1) { return '{0} d' -f [math]::Round($Span.TotalDays, 1) }
     '{0} h' -f [math]::Round($Span.TotalHours, 1)
+}
+
+# A role's own service may stop answering on the very computer this script is run on to find out why, and a time
+# limit on the question itself does not hold for it. So each question is put on a second thread and waited for only
+# so long; without an answer the check says so and ends, instead of waiting for its whole timeout.
+$questionSeconds = 60
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+$script:NoAnswer = $false
+$script:Waited = $questionSeconds
+
+function Invoke-Question {
+    # Runs one command, by its name and parameters, on the second thread and waits for it no longer than the limit.
+    # Without an answer in time it returns nothing and sets $script:NoAnswer; the question stays behind and ends
+    # with the script, and no further question can be asked. An error of the command is thrown here as it is.
+    param([string]$Command, [hashtable]$Parameters = @{}, [int]$Seconds = $questionSeconds)
+    $script:NoAnswer = $false
+    $script:Waited = $Seconds
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    try {
+        $shell.EndInvoke($pending)
+    } catch {
+        $cause = $_.Exception
+        while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+        throw $cause
+    } finally {
+        $shell.Dispose()
+    }
+}
+
+function Exit-NoAnswer {
+    # The one way out when a question is not answered in time.
+    param([string]$Asked, [string]$Consequence)
+    Write-Output ('Result: Windows did not answer in {0} seconds ({1}), {2}. Look at the computer: the service may be stuck.' -f $script:Waited, $Asked, $Consequence)
+    exit 1
 }
 
 $service = Get-Service -Name 'DNS' -ErrorAction SilentlyContinue
@@ -49,7 +93,8 @@ if ($service.Status -ne 'Running') {
 }
 
 try {
-    $all = @(Get-DnsServerZone)
+    $all = @(Invoke-Question 'Get-DnsServerZone')
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the zones' 'so the zones could not be listed' }
 } catch {
     Write-Output ('Result: the DNS server did not give its zones: {0}' -f (Get-Reason $_))
     exit 1
@@ -83,7 +128,8 @@ if ($zones.Count -eq 0) {
         $aging = ''
         if ("$($zone.ZoneType)" -eq 'Primary') {
             try {
-                $zoneAging = Get-DnsServerZoneAging -Name $zone.ZoneName -ErrorAction Stop
+                $zoneAging = @(Invoke-Question 'Get-DnsServerZoneAging' @{ Name = $zone.ZoneName } 30) | Select-Object -First 1
+                if ($script:NoAnswer) { Exit-NoAnswer ('asked for the aging of the zone {0}' -f $zone.ZoneName) 'so the zones could not be fully listed' }
                 $aging = if ($zoneAging.AgingEnabled) { 'on' } else { 'off' }
             } catch {
                 $aging = ''
@@ -115,7 +161,8 @@ Write-Output '== Server =='
 # Each setting as the list shows it; the result line repeats the three that matter.
 $forwarders = 'could not be read'
 try {
-    $forwarder = Get-DnsServerForwarder
+    $forwarder = @(Invoke-Question 'Get-DnsServerForwarder') | Select-Object -First 1
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the forwarders' 'so the server''s settings could not be listed' }
     $addresses = @($forwarder.IPAddress | ForEach-Object { "$_" } | Where-Object { $_ })
     if ($addresses.Count -eq 0) {
         $forwarders = 'none (root hints are used)'
@@ -130,7 +177,9 @@ Write-Output ('Forwarders:  {0}' -f $forwarders)
 
 $recursion = 'could not be read'
 try {
-    $recursion = if ((Get-DnsServerRecursion).Enable) { 'on' } else { 'off' }
+    $recursionSetting = @(Invoke-Question 'Get-DnsServerRecursion') | Select-Object -First 1
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the recursion setting' 'so the server''s settings could not be listed' }
+    $recursion = if ($recursionSetting.Enable) { 'on' } else { 'off' }
 } catch {
     $recursion = 'could not be read: ' + (Get-Reason $_)
 }
@@ -138,7 +187,8 @@ Write-Output ('Recursion:   {0}' -f $recursion)
 
 $scavenging = 'could not be read'
 try {
-    $setting = Get-DnsServerScavenging
+    $setting = @(Invoke-Question 'Get-DnsServerScavenging') | Select-Object -First 1
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the scavenging settings' 'so the server''s settings could not be listed' }
     # An interval of zero means that the server never removes stale records by itself.
     $every = $setting.ScavengingInterval
     if ($every -is [timespan] -and $every.Ticks -gt 0) {

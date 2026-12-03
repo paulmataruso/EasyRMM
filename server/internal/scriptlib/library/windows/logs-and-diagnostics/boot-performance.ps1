@@ -5,6 +5,7 @@ Lists how long the last start-ups of Windows took, in all and until the desktop,
 .DESCRIPTION
 EasyRMM built-in script win.logs.boot-performance. Read-only.
 Exit code 0 always: a computer on which Windows has recorded no start-up times is an answer, not a failure.
+Windows' management service is asked once, for the time of the last start, and only for 20 seconds.
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -17,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Format-When {
@@ -122,12 +123,24 @@ $rows = @($starts | ForEach-Object {
     }
 })
 Write-Table $rows
-Write-Output 'The total is the time to the desktop, which is what a person waits for, and the time Windows needed to settle after it.'
+Write-Output 'The total is the time to the desktop, which is what a person waits for, plus the time Windows needed to settle after it.'
 
 # Windows does not measure every start-up: say so when the computer was started again after the newest one listed.
 $last = $starts[0]
 $unmeasured = ''
-$os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 20 -ErrorAction SilentlyContinue
+# The time of the last start is asked of Windows' management service on a second thread, and waited for only 20
+# seconds: it is a side note, and the list above must be reported all the same.
+$os = $null
+$asking = [runspacefactory]::CreateRunspace()
+$asking.Open()
+$shell = [powershell]::Create()
+$shell.Runspace = $asking
+[void]$shell.AddCommand('Get-CimInstance').AddParameter('ClassName', 'Win32_OperatingSystem').AddParameter('ErrorAction', 'SilentlyContinue')
+$pending = $shell.BeginInvoke()
+if ($pending.AsyncWaitHandle.WaitOne(20000)) {
+    try { $os = @($shell.EndInvoke($pending)) | Select-Object -First 1 } catch { $os = $null }
+    $shell.Dispose()
+}
 if ($null -ne $os -and $null -ne $os.LastBootUpTime -and $os.LastBootUpTime -gt $last.Started.AddMinutes(10)) {
     $unmeasured = 'The computer was last started at {0}; Windows did not measure that start-up, usually because nobody signed in after it.' -f (Format-When $os.LastBootUpTime)
     Write-Output $unmeasured

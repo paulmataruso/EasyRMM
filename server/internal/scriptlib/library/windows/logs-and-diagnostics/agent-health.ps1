@@ -50,7 +50,7 @@ $changes = 7040, 7045
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Write-Pair {
@@ -64,14 +64,30 @@ function Format-When {
 }
 
 function Invoke-Native {
-    param([string]$File, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $lines = @(& $File @Arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $previous }
-    $script:NativeExit = $LASTEXITCODE
-    $lines
+    # Runs a program and waits for it no longer than the limit; a program that does not end is stopped.
+    # Its output lines are returned, and $script:NativeExit is its exit code (-1 when it did not end in time).
+    param([string]$File, [string[]]$Arguments, [int]$Seconds = 20)
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $File
+    $info.Arguments = (@($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $output = $process.StandardOutput.ReadToEndAsync()
+    $null = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(1000 * $Seconds)) {
+        try { $process.Kill() } catch { $null = $_ }
+        $script:NativeExit = -1
+        $process.Dispose()
+        return @()
+    }
+    $process.WaitForExit()
+    $script:NativeExit = $process.ExitCode
+    $process.Dispose()
+    @("$($output.Result)" -split "\r?\n")
 }
-
 function Read-EventLog {
     # The newest events of a log that match an XPath query, newest first, without formatting their messages.
     # A log that does not exist gives nothing.

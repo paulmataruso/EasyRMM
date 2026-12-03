@@ -19,7 +19,7 @@ $maxEntries = 40
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Get-Reason {
@@ -69,6 +69,50 @@ function Format-Scope {
     $text
 }
 
+# A role's own service may stop answering on the very computer this script is run on to find out why, and a time
+# limit on the question itself does not hold for it. So each question is put on a second thread and waited for only
+# so long; without an answer the check says so and ends, instead of waiting for its whole timeout.
+$questionSeconds = 60
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+$script:NoAnswer = $false
+$script:Waited = $questionSeconds
+
+function Invoke-Question {
+    # Runs one command, by its name and parameters, on the second thread and waits for it no longer than the limit.
+    # Without an answer in time it returns nothing and sets $script:NoAnswer; the question stays behind and ends
+    # with the script, and no further question can be asked. An error of the command is thrown here as it is.
+    param([string]$Command, [hashtable]$Parameters = @{}, [int]$Seconds = $questionSeconds)
+    $script:NoAnswer = $false
+    $script:Waited = $Seconds
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    try {
+        $shell.EndInvoke($pending)
+    } catch {
+        $cause = $_.Exception
+        while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+        throw $cause
+    } finally {
+        $shell.Dispose()
+    }
+}
+
+function Exit-NoAnswer {
+    # The one way out when a question is not answered in time.
+    param([string]$Asked, [string]$Consequence)
+    Write-Output ('Result: Windows did not answer in {0} seconds ({1}), {2}. Look at the computer: the service may be stuck.' -f $script:Waited, $Asked, $Consequence)
+    exit 1
+}
+
 $server = Get-Service -Name 'LanmanServer' -ErrorAction SilentlyContinue
 if ($null -eq $server -or $server.Status -ne 'Running' -or -not (Get-Command -Name Get-SmbShare -ErrorAction SilentlyContinue)) {
     Write-Output 'Result: the Server service is not running on this computer, so it shares no folder.'
@@ -76,7 +120,8 @@ if ($null -eq $server -or $server.Status -ne 'Running' -or -not (Get-Command -Na
 }
 
 try {
-    $all = @(Get-SmbShare)
+    $all = @(Invoke-Question 'Get-SmbShare')
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the shares' 'so they could not be listed' }
 } catch {
     Write-Output ('Result: Windows did not give the list of shares: {0}' -f (Get-Reason $_))
     exit 1
@@ -108,10 +153,11 @@ foreach ($share in ($shares | Select-Object -First $maxShares)) {
     try {
         $scope = "$($share.ScopeName)"
         if ($scope -ne '' -and $scope -ne '*') {
-            $access = @(Get-SmbShareAccess -Name $share.Name -ScopeName $scope)
+            $access = @(Invoke-Question 'Get-SmbShareAccess' @{ Name = $share.Name; ScopeName = $scope } 30)
         } else {
-            $access = @(Get-SmbShareAccess -Name $share.Name)
+            $access = @(Invoke-Question 'Get-SmbShareAccess' @{ Name = $share.Name } 30)
         }
+        if ($script:NoAnswer) { Exit-NoAnswer ('asked for the permissions of the share {0}' -f $share.Name) 'so the shares could not be fully described' }
         if ($access.Count -eq 0) {
             Write-Output '  none: nobody may connect'
         } else {

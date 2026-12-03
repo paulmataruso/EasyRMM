@@ -181,7 +181,7 @@
         "description": "How many days back to look."
       }
     ],
-    "notes": "Windows Server keeps no reliability history unless that is turned on by policy; the script then says so."
+    "notes": "Windows Server keeps no reliability history unless that is turned on by policy; the script then says so. The run fails when Windows' management service does not answer within two minutes."
   },
   {
     "key": "win.logs.boot-performance",

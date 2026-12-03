@@ -45,20 +45,68 @@ function Get-Text {
     ''
 }
 
+# A role's own service may stop answering on the very computer this script is run on to find out why, and a time
+# limit on the question itself does not hold for it. So each question is put on a second thread and waited for only
+# so long; without an answer the check says so and ends, instead of waiting for its whole timeout.
+$questionSeconds = 60
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+$script:NoAnswer = $false
+$script:Waited = $questionSeconds
+
+function Invoke-Question {
+    # Runs one command, by its name and parameters, on the second thread and waits for it no longer than the limit.
+    # Without an answer in time it returns nothing and sets $script:NoAnswer; the question stays behind and ends
+    # with the script, and no further question can be asked. An error of the command is thrown here as it is.
+    param([string]$Command, [hashtable]$Parameters = @{}, [int]$Seconds = $questionSeconds)
+    $script:NoAnswer = $false
+    $script:Waited = $Seconds
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    [void]$shell.AddParameter('ErrorAction', 'Stop')
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    try {
+        $shell.EndInvoke($pending)
+    } catch {
+        $cause = $_.Exception
+        while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+        throw $cause
+    } finally {
+        $shell.Dispose()
+    }
+}
+
+function Exit-NoAnswer {
+    # The one way out when a question is not answered in time.
+    param([string]$Asked, [string]$Consequence)
+    Write-Output ('Result: Windows did not answer in {0} seconds ({1}), {2}. Look at the computer: the service may be stuck.' -f $script:Waited, $Asked, $Consequence)
+    exit 1
+}
+
 if (-not (Get-Command -Name Get-WBSummary -ErrorAction SilentlyContinue)) {
     Write-Output 'Result: Windows Server Backup is not installed on this computer, so there is nothing to check.'
     exit 0
 }
 
 try {
-    $summary = Get-WBSummary
+    $summary = @(Invoke-Question 'Get-WBSummary') | Select-Object -First 1
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the backup summary' 'so the backups could not be checked' }
 } catch {
     Write-Output ('Result: Windows Server Backup did not answer: {0}' -f ("$($_.Exception.Message)" -replace '\s+', ' ').Trim())
     exit 1
 }
 # Without a schedule there is no policy: the cmdlet gives nothing, or says so with an error.
 $policy = $null
-try { $policy = Get-WBPolicy } catch { $policy = $null }
+try {
+    $policy = @(Invoke-Question 'Get-WBPolicy') | Select-Object -First 1
+    if ($script:NoAnswer) { Exit-NoAnswer 'asked for the backup schedule' 'so the backups could not be fully checked' }
+} catch { $policy = $null }
 
 $now = Get-Date
 $lastRan = Test-Time $summary.LastBackupTime

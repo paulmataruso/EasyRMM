@@ -4,7 +4,8 @@ Shows Windows' stability index and what the reliability history recorded in the 
 
 .DESCRIPTION
 EasyRMM built-in script win.logs.reliability. Read-only.
-Exit code 0 always: a computer that keeps no reliability history is an answer, not a failure.
+Exit code 0: the history was read, or the computer keeps none (an answer, not a failure). Exit code 1: Windows' management
+service did not answer in time.
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -21,7 +22,7 @@ $timeout = 120
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Format-When {
@@ -103,13 +104,45 @@ $from = $since.AddDays(-1).ToUniversalTime().ToString('yyyyMMddHHmmss', [Globali
 $filter = "TimeGenerated >= '$from'"
 
 $trouble = ''
+# Windows' management service is asked on a second thread, and waited for only so long: this history is slow to
+# read, and on a computer in trouble the service may not answer at all.
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+$script:NoAnswer = $false
+
+function Invoke-Question {
+    # Runs one command, by its name and parameters, on the second thread and waits for it no longer than the limit.
+    # Without an answer in time it returns nothing and sets $script:NoAnswer; the question stays behind and ends
+    # with the script, and no further question is asked.
+    param([string]$Command, [hashtable]$Parameters, [int]$Seconds)
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    $shell.EndInvoke($pending)
+    $shell.Dispose()
+}
+
 function Read-History {
     # The instances of one of the two reliability classes in the period; none when Windows does not give them.
     param([string]$ClassName)
+    if ($script:NoAnswer) { return }
     try {
-        @(Get-CimInstance -ClassName $ClassName -Filter $filter -OperationTimeoutSec $timeout | Where-Object { $_.TimeGenerated -ge $since })
+        $found = @(Invoke-Question 'Get-CimInstance' @{ ClassName = $ClassName; Filter = $filter; ErrorAction = 'Stop' } $timeout)
+        if ($script:NoAnswer) {
+            $script:trouble = 'Windows did not answer in {0} seconds' -f $timeout
+            return
+        }
+        @($found | Where-Object { $_.TimeGenerated -ge $since })
     } catch {
-        $script:trouble = ("$($_.Exception.Message)" -replace '\s+', ' ').Trim()
+        $cause = $_.Exception
+        while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+        $script:trouble = ("$($cause.Message)" -replace '\s+', ' ').Trim()
     }
 }
 $metrics = @(Read-History 'Win32_ReliabilityStabilityMetrics' | Sort-Object -Property TimeGenerated)
@@ -119,6 +152,10 @@ if ($metrics.Count -eq 0 -and $records.Count -eq 0) {
     if ($trouble -ne '') {
         Write-Output ('Windows did not give its reliability history: {0}' -f $trouble)
         Write-Output ''
+    }
+    if ($script:NoAnswer) {
+        Write-Output 'Result: Windows'' management service did not answer, so the reliability history could not be read. Look at the computer: WMI may be stuck.'
+        exit 1
     }
     Write-Output ('Result: this computer has no reliability history for the last {0} days. Windows Server keeps none unless that is turned on by policy.' -f $Days)
     exit 0

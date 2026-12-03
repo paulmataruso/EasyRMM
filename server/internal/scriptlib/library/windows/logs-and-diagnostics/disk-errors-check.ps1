@@ -74,22 +74,49 @@ $controllers = @('storahci', 'stornvme', 'storvsc', 'vioscsi', 'viostor', 'pvscs
     'LSI_SAS', 'LSI_SAS2', 'LSI_SAS2i', 'LSI_SAS3', 'LSI_SAS3i', 'megasas', 'megasas2i', 'megasas35i', 'percsas2i', 'percsas3i', 'ItSas35i', 'HpSAMD', 'SmartSAMD',
     'arcsas', 'nvstor', 'amdsata')
 $notControllers = @('spaceport', 'vhdmp', 'iScsiPrt', 'UASPStor', 'USBSTOR')
-# WMI is asked for two things that only add to what the event log says, and is given this long to answer: on a
-# computer with storage trouble it may not answer at all, and the events must be reported all the same.
+# WMI is asked for two things that only add to what the event log says. On a computer with storage trouble it may
+# not answer at all, and a time limit on the question itself does not hold for it, so each answer is waited for on a
+# second thread, and only this long. The events are reported all the same.
 $wmiSeconds = 20
+$script:Asking = [runspacefactory]::CreateRunspace()
+$script:Asking.Open()
+$script:NoAnswer = $false
+
+function Invoke-Question {
+    # Runs one command, by its name and parameters, on the second thread and waits for it no longer than the limit.
+    # Without an answer in time it returns nothing and sets $script:NoAnswer; the question stays behind and ends
+    # with the script, and no further question is asked.
+    param([string]$Command, [hashtable]$Parameters, [int]$Seconds)
+    $shell = [powershell]::Create()
+    $shell.Runspace = $script:Asking
+    [void]$shell.AddCommand($Command)
+    foreach ($name in $Parameters.Keys) { [void]$shell.AddParameter($name, $Parameters[$name]) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        $script:NoAnswer = $true
+        return
+    }
+    $shell.EndInvoke($pending)
+    $shell.Dispose()
+}
+
 try {
     # The device classes "IDE ATA/ATAPI controllers" and "Storage controllers".
     $filter = "ClassGuid = '{4d36e96a-e325-11ce-bfc1-08002be10318}' OR ClassGuid = '{4d36e97b-e325-11ce-bfc1-08002be10318}'"
-    foreach ($device in @(Get-CimInstance -ClassName Win32_PnPEntity -Filter $filter -OperationTimeoutSec $wmiSeconds)) {
+    $devices = @(Invoke-Question 'Get-CimInstance' @{ ClassName = 'Win32_PnPEntity'; Filter = $filter; ErrorAction = 'Stop' } $wmiSeconds)
+    if ($script:NoAnswer) { throw ('Windows did not answer in {0} seconds' -f $wmiSeconds) }
+    foreach ($device in $devices) {
         if ($device.Service -and $controllers -notcontains $device.Service -and $notControllers -notcontains $device.Service) { $controllers += $device.Service }
     }
 } catch {
-    Write-Output ('This computer''s storage controllers could not be listed ({0}); only the common drivers are looked for.' -f ("$($_.Exception.Message)" -replace '\s+', ' ').Trim())
+    $cause = $_.Exception
+    while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+    Write-Output ('This computer''s storage controllers could not be listed ({0}); only the common drivers are looked for.' -f ("$($cause.Message)" -replace '\s+', ' ').Trim())
 }
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Format-When {
@@ -171,7 +198,10 @@ $disks = @{}
 $disksKnown = $false
 if (@($groups.Values | Where-Object { $_.Device -match 'Harddisk\d+' }).Count -gt 0) {
     try {
-        foreach ($disk in @(Get-CimInstance -ClassName Win32_DiskDrive -OperationTimeoutSec $wmiSeconds)) {
+        if ($script:NoAnswer) { throw 'no answer' }
+        $drives = @(Invoke-Question 'Get-CimInstance' @{ ClassName = 'Win32_DiskDrive'; ErrorAction = 'Stop' } $wmiSeconds)
+        if ($script:NoAnswer) { throw 'no answer' }
+        foreach ($disk in $drives) {
             $disks[[int]$disk.Index] = ('{0}, {1}' -f "$($disk.Model)".Trim(), $disk.InterfaceType)
         }
         $disksKnown = $true
@@ -179,7 +209,6 @@ if (@($groups.Values | Where-Object { $_.Device -match 'Harddisk\d+' }).Count -g
         $disksKnown = $false
     }
 }
-
 foreach ($group in $groups.Values) {
     if ($group.Device -match '^\\Device\\Harddisk(\d+)\\') {
         $number = [int]$Matches[1]
