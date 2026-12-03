@@ -120,7 +120,10 @@ var errUnavailable = errors.New("not available on this computer")
 // tells the server and the user and uses MeshAgent: the fallback is said, never
 // silent.
 func prepareEngine(ctx context.Context, env *Env, id string) Engine {
-	e := newEngine(id)
+	return prepareWith(ctx, env, newEngine(id))
+}
+
+func prepareWith(ctx context.Context, env *Env, e Engine) Engine {
 	err := e.Prepare(ctx, env)
 	if err == nil {
 		return e

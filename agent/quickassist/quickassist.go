@@ -170,6 +170,8 @@ EasyRMM remote support
 This lets the technician see and control your screen, run programs, see your
 computer's details and installed updates, and transfer files, until you end
 this session. Nothing is installed, and everything is removed when it ends.
+The technician cannot see or control Windows security prompts (such as a
+request to run as administrator) or the lock screen: you click those yourself.
 
   Your session code: %s
   Read this code to the technician on the phone. Only they can accept the

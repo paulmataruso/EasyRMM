@@ -50,7 +50,7 @@ func TestPrepareEngineFallsBackAndSaysSo(t *testing.T) {
 	c.SetIdentity("dev-1", key)
 	var out bytes.Buffer
 	env := &Env{Client: c, Opts: Options{Out: &out}}
-	e := prepareEngine(context.Background(), env, EngineDirect)
+	e := prepareWith(context.Background(), env, &broken{})
 	if e.ID() != EngineMesh {
 		t.Fatalf("engine %s, want the fallback", e.ID())
 	}
@@ -62,7 +62,12 @@ func TestPrepareEngineFallsBackAndSaysSo(t *testing.T) {
 	}
 	// MeshAgent itself needs no fallback and says nothing.
 	out.Reset()
-	if e := prepareEngine(context.Background(), env, EngineMesh); e.ID() != EngineMesh || out.Len() != 0 {
+	if e := prepareWith(context.Background(), env, &meshEngine{}); e.ID() != EngineMesh || out.Len() != 0 {
 		t.Errorf("mesh: %s %q", e.ID(), out.String())
 	}
 }
+
+// broken is an engine that cannot be prepared on this computer.
+type broken struct{ directEngine }
+
+func (*broken) Prepare(context.Context, *Env) error { return errUnavailable }
