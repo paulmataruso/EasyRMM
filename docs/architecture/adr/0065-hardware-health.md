@@ -93,7 +93,7 @@
       bootsequence`), and the Memory Diagnostic's result events can be read
       afterwards. The result of either is the run's output; it is not parsed.
     * **A schedule.** A scheduled task (feature 11) may have the step `selftest`
-      (`{action: short|extended, platform}`), migration `95101`. Each firing
+      (`{action: short|extended, platform}`), migration `00137`. Each firing
       starts one signed job per disk that a test can address on each device it
       reaches (a disk the report no longer lists, one that was not read or whose
       name no test can address is skipped), as the task's owner, who needs

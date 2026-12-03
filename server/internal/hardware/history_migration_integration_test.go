@@ -14,7 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/migrations"
 )
 
-// The history migration (92201) goes down and up again: the tables it makes
+// The history migration (00134) goes down and up again: the tables it makes
 // go, and up again restores them and the kinds a hardware item may be.
 func TestHistoryMigrationGoesDownAndUp(t *testing.T) {
 	inst := testdb.New(t)
@@ -48,13 +48,13 @@ func TestHistoryMigrationGoesDownAndUp(t *testing.T) {
 	if count(tables) != 2 || count(kinds) != 1 {
 		t.Fatal("the tables and kinds are not there after the migrations")
 	}
-	if _, err := provider.ApplyVersion(ctx, 92201, false); err != nil {
+	if _, err := provider.ApplyVersion(ctx, 134, false); err != nil {
 		t.Fatal(err)
 	}
 	if count(tables) != 0 || count(kinds) != 0 {
 		t.Error("the tables or the kinds stay after going down")
 	}
-	if _, err := provider.ApplyVersion(ctx, 92201, true); err != nil {
+	if _, err := provider.ApplyVersion(ctx, 134, true); err != nil {
 		t.Fatal(err)
 	}
 	if count(tables) != 2 || count(kinds) != 1 {
