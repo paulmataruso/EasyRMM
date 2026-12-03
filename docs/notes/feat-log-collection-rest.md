@@ -1,5 +1,9 @@
 # ADR-0060 slices 4 to 7 and 10 (branch `feat/log-collection-rest`)
 
+Several items under "Not done" below (the Windows install card, priority sources, the storage
+share, cap, floor and ballast, orphaned logs and `log_purges`, ADR-0053's organization policy)
+were built afterwards on `feat/log-detections`: see `docs/notes/feat-log-detections.md`.
+
 ## For the changelog
 
 ### Slice 4, first builder

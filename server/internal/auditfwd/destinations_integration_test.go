@@ -149,3 +149,72 @@ func isNotFound(err error) bool {
 	e, ok := apperr.As(err)
 	return ok && e.Kind == apperr.KindNotFound
 }
+
+func TestAnApprovalNamesTheAddressesItCoversAndOnlyThoseAreDialled(t *testing.T) {
+	f := newFixture(t)
+	org := f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
+	mine := Owner{Organization: org}
+	d, err := f.svc.Create(f.ctx, f.admin, mine, Input{Name: "Own", Enabled: true, Transport: TCP, Host: "10.1.2.3", Port: 514, CarriesLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(id uuid.UUID) *row {
+		var r *row
+		if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+			var err error
+			r, err = loadRow(f.ctx, tx, id, false)
+			return err
+		}); err != nil || r == nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// Before approval nothing private is reachable; after it only the approved address.
+	dest, err := f.svc.destinationOf(load(d.ID))
+	if err != nil || dest.Strict == nil || len(dest.Strict.Approved) != 0 {
+		t.Fatalf("%+v %v", dest.Strict, err)
+	}
+	if _, err := f.svc.Approve(f.ctx, f.admin, d.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	dest, err = f.svc.destinationOf(load(d.ID))
+	if err != nil || dest.Strict == nil || len(dest.Strict.Approved) != 1 || dest.Strict.Approved[0].String() != "10.1.2.3/32" {
+		t.Fatalf("%+v %v", dest.Strict, err)
+	}
+	if err := control(dest.Strict)("tcp", "10.1.2.3:514", nil); err != nil {
+		t.Fatalf("the approved address: %v", err)
+	}
+	if err := control(dest.Strict)("tcp", "10.1.2.4:514", nil); err == nil {
+		t.Fatal("a neighbour of the approved address")
+	}
+	// Withdrawing the approval takes the addresses away.
+	if _, err := f.svc.Approve(f.ctx, f.admin, d.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if dest, _ = f.svc.destinationOf(load(d.ID)); len(dest.Strict.Approved) != 0 {
+		t.Fatalf("%+v", dest.Strict.Approved)
+	}
+	// The platform's own destination has no organization policy.
+	p, err := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "Platform", Transport: TCP, Host: "10.9.9.9", Port: 514, CarriesAudit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, err = f.svc.destinationOf(load(p.ID)); err != nil || dest.Strict != nil {
+		t.Fatalf("%+v %v", dest.Strict, err)
+	}
+	// A name that resolves to nothing cannot be approved; a name that resolves is approved by its addresses.
+	if _, err := resolveApproval("no-such-host.invalid"); err == nil {
+		t.Fatal("an unresolvable name was approved")
+	}
+	if got, err := resolveApproval("localhost"); err != nil || len(got) == 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	// A name that leads to loopback is stored (names are judged when dialled) but no approval can allow it.
+	lo, err := f.svc.Create(f.ctx, f.admin, mine, Input{Name: "Loop", Enabled: true, Transport: TCP, Host: "localhost", Port: 514, CarriesLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Approve(f.ctx, f.admin, lo.ID, true); err == nil {
+		t.Fatal("a name that leads to loopback was approved")
+	}
+}

@@ -719,10 +719,11 @@ func (s *Service) Approve(ctx context.Context, actor audit.Actor, id uuid.UUID, 
 			if covered, err = resolveApproval(r.host); err != nil {
 				return err
 			}
-			a, perr := netip.ParseAddr(r.host)
-			if perr == nil {
-				env := s.env()
-				if why := addrpolicy.Refuse(&env, addrpolicy.Organization, a, []netip.Prefix{netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())}); why != "" {
+			// Every address the approval would cover must be one an approval can allow.
+			env := s.env()
+			for _, c := range covered {
+				a := netip.MustParseAddr(c)
+				if why := addrpolicy.Refuse(&env, addrpolicy.Organization, a, []netip.Prefix{netip.PrefixFrom(a, a.BitLen())}); why != "" {
 					return apperr.Invalid("host", "No approval can allow "+a.String()+": "+why)
 				}
 			}

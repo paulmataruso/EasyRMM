@@ -9,7 +9,14 @@
   retention (7) and organizations' own destinations (10). Slices 8 (detections)
   and 9 (the Logs page) are built in part: see their amendments under
   Detections, Searching and viewing and Slices. Slices 4 to 7 and 10 are built
-  in part: see their amendments under Slices.
+  in part: see their amendments under Slices. Amended 2026-12-03 (the rest):
+  Group Policy's audit changes explained, rollback marking and the evaluator's
+  lock, the quota event, the cause on the Logs page, the Windows install card,
+  priority sources' effect in the spool, the store's size cap, floor, ballast
+  and organization shares, purges of deleted organizations and sites, orphaned
+  logs, and ADR-0053's address policy for organizations' destinations. Still
+  not built: the counts while collection is off, the move dialog's purge offer
+  with its seven days, the bundle test's receivers, two streams.
 * Builds on: [ADR-0002](0002-postgresql-rls-tenant-isolation.md)
   (row-level security), [ADR-0009](0009-agent-protocol.md) (the agent
   protocol, with its section "Evolving the protocol" from pull request
@@ -1513,18 +1520,38 @@ table of matches. Where it differs from the plan below:
   in the collected-logs request, no values) and a hardening `apply` or `undo`
   of `defender` or `audit` that ran on the computer around the event
   (within 3 minutes). A match so explained is marked with its cause, opens
-  no alert, and the Logs show the cause ("Made by EasyRMM"). **Group Policy
-  applying audit policy is not recognised**: the GroupPolicy Operational log
-  is not collected, so those 4719 events alert like any other.
-* **Not built here**: the rollback marking of alerts (the evaluator's
-  position is a flag on each row, kept in the log store, with the alerts in the
-  main database; restoring only one of them can count a match twice, never
-  open a log-cleared alert twice), the advisory lock (one server runs one
-  evaluator), and the events `logs.forwarding_failing`, `logs.forwarding_recovered`
-  and `logs.quota_reached`, which belong to the slices that build forwarding
-  and quotas. `logs.ingest_stopped` is a platform notice raised while the store
-  does not answer and resolved when it does (that resolution is
-  `logs.ingest_resumed`).
+  no alert, and the Logs show the cause ("Made by EasyRMM"), on the Logs page as
+  on the computer's tab. *Amended 2026-12-03*: **a Group Policy object EasyRMM
+  edited** is the third case. A 4719 on a Windows computer within three hours
+  after an audited `winmod.group_policy.*.change` in the computer's organization
+  whose summary or diff names audit settings is the computers applying that
+  object, and is explained ("EasyRMM changed a Group Policy object that sets
+  audit policy"). The GroupPolicy Operational log is not collected, so a 4719 by
+  SYSTEM during processing of a policy EasyRMM did not change still alerts, and
+  so does one by anyone within the window: the window is wide because a
+  member computer refreshes every 90 minutes with a random offset of up to 30,
+  and the event's actor is not stored for a counted row.
+* **The rollback and the lock** (amended 2026-12-03). The evaluator takes a
+  session advisory lock in the log store (a `database.Leader`), so one server
+  evaluates at a time. It writes `log_evaluator` (migration `95401`) in the main
+  database, in the transaction that opens the alerts: the store's identity and
+  the highest match handled. At each pass it compares that with what the store
+  says it handled: a store that handled more (the main database was restored
+  from an older backup, the updater's rollback) has those matches handled again,
+  and the alerts they open are marked `replayed`; the planner keeps their
+  incident and sends no notification for them. A store with another identity
+  starts the position over; a store behind the position (restored from an older
+  backup) pulls the position down with it, which can count a match twice into an
+  alert that exists and never opens a log-cleared alert twice (those are told
+  apart by the event). The replayed flag stays in the store (`replay`, migration
+  `95402`) until the match is handled.
+* **The events.** `logs.forwarding_failing` and `logs.forwarding_recovered` are
+  audit events and notices written by the forwarder. `logs.quota_reached` is
+  written (an audit row and a notice in the organization) the first time in 24
+  hours that a device or an organization passes its daily limit, whichever batch
+  it was. `logs.ingest_stopped` is a platform notice raised while the store does
+  not answer, and while it is short of room (the cap, the floor), and resolved
+  when it does (that resolution is `logs.ingest_resumed`).
 * **Built in, not a rule language.** A rule language (Sigma, say) is a
   later ADR. Detections are alert policies (ADR-0019) of a new kind, `log`,
   naming one detection (`kind` gains `log`). A migration adds the
@@ -2066,8 +2093,12 @@ Each merges and is verified on its own, after F1 and F2.
    settable there. **H2's marker**: Configure logging writes
    `/var/lib/easyrmm/auditd-installed` in hardening's form (the packages it
    added as `name/version/time`) and removes those packages when it is the last
-   one out, reading a marker hardening wrote the same way. Not built: the
-   install card of the Windows install page, a status view of what Configure
+   one out, reading a marker hardening wrote the same way. *Amended 2026-12-03*:
+   the install card of the Windows install page proposes the one-day approval
+   token (a note on the new-token card and a button that opens the approval form
+   set to one day), and the two flags set only the first value of the switches,
+   which the console changes like every other setting. Not built: a status view of
+   what Configure
    logging did beyond the device's agent log, Group Policy's trigger for a
    re-run, and the Windows collector service the channel access is for
    (slice 3's), so none of this is proven on a real Windows computer.
@@ -2101,9 +2132,14 @@ Each merges and is verified on its own, after F1 and F2.
    the spool (`sources.json`), which reads it before every pass; a damaged file
    keeps the defaults. Custom sources: a Windows channel, or journal entries by
    unit or identifier. `linux.file` reads `auth.log` or `secure` through
-   descriptors the agent passes, only where the journal keeps nothing. Not
-   built: priority sources (the flag is accepted and has no effect), and the
-   counts while collection is off (they need the collector to run while
+   descriptors the agent passes, only where the journal keeps nothing. 
+   *Amended 2026-12-03*: a priority source (built in: Security, Defender, Sysmon,
+   `linux.auth`, `linux.audit`, `linux.av`; the organization's `priority` flag
+   decides where it speaks) is sealed first within a pass and its blocks are
+   dropped last when the spool is over its size (the file name carries the
+   mark). Sending first would need the two streams the Batches section describes,
+   one sequence per device in the store's `log_streams` today; that is not built.
+   Not built: the counts while collection is off (they need the collector to run while
    `logs.collect` is off, which the switch's rule, off removes the collector,
    forbids; and a status endpoint to carry them).
 6. **Forwarding**: the destination list with the audit log moved into it,
@@ -2141,11 +2177,31 @@ Each merges and is verified on its own, after F1 and F2.
    searches never read and which keeps no hourly facts; the three first classes
    stay for what the store holds. A device's logs can be purged (an organization
    administrator's button on the device's Collected logs tab; the store's
-   `easyrmm_logs_purge_device`; audited as `logs.purged`). Not built: the storage
-   share per organization, the size cap, the free-disk floor and ballast, orphaned
-   logs and `log_purges` from the devices' delete triggers (a purge is a request,
-   not a worker that waits for the transactions in flight), and the move dialog's
-   offer of a purge.
+   `easyrmm_logs_purge_device`; audited as `logs.purged`). *Amended
+   2026-12-03*: **Ingest stops before the disk fills.** The size cap
+   (`max_size_bytes`, the platform's) and each organization's share
+   (`share_percent`, migration `95404`) are settings; the server reads the logs
+   disk through a read-only mount (`EASYRMM_LOGS_ROOT_PATH`, compose mounts
+   `EASYRMM_LOGS_ROOT`, `<data root>-logs` by default) before each batch: below
+   the floor (10 GiB or 5%, the larger, plus twice the main database's size when
+   the logs root shares the data directory's filesystem) or past the cap the
+   batch is answered `503` (`logs_full`, the agents keep their spools) and a
+   platform notice says so; past 90% of the usable space an organization over its
+   share (its setting, else twice its part of all devices) is refused first.
+   The store's and each organization's size are read at most once a minute. The
+   ballast is written by `setup.sh` (best effort, never fails a run) and the card
+   shows it missing. The updater's own estimate of the data root is not used: the
+   fallback of twice the main database applies. **Purges of what was deleted**:
+   deleting an organization or a site records it in `log_purges` from `BEFORE
+   DELETE` triggers (migration `95405`), and a worker purges the scope from the
+   store ten minutes later (`easyrmm_logs_purge_scope`, store migration `95403`)
+   and audits `logs.purged` with the counts. This replaces the tombstone and the
+   transaction-horizon wait by a delay, which is enough while a deleted
+   organization's computers cannot upload; it would not be for a purge a person
+   can cancel. **Orphaned logs** are listed to super administrators and purged
+   only by their request. Not built: the move dialog's offer of a purge and the
+   seven days an administrator's request waits (the device purge stays
+   immediate), and the deletion of the forward class once forwarded and passed.
 8. **Detections**: the `log` policies, EasyRMM's own changes, alerts,
    notifications and EasyRMM's events. *Verified*: integration, and in the
    bundle test a burst of failed sign-ins reaching ADR-0053's webhook
@@ -2153,8 +2209,9 @@ Each merges and is verified on its own, after F1 and F2.
    *Built 2026-12-03* (see Detections): `logdetections`, the evaluator
    `logdetect`, the `log` policies and their console parts, the rule filter.
    *Verified*: integration (log store, evaluator, policies), unit and console
-   tests. Not yet: the bundle test's webhook burst, Group Policy's own
-   changes, the forwarding and quota events.
+   tests. *Amended 2026-12-03*: Group Policy's own changes, the rollback and the lock, and the
+   quota event are built (see Detections). Not yet: the bundle test's webhook
+   burst.
 9. **The Logs page**: fleet search, background searches, the shared
    worker pool, export. *Verified*: console tests, and search times on the
    owner's host.
@@ -2169,9 +2226,15 @@ Each merges and is verified on its own, after F1 and F2.
     metadata addresses are refused as for every destination; a private, loopback
     or unspecified address is stored but refused when dialled until a super
     administrator approves it (Settings, Syslog destinations), and moving the
-    address takes the approval away. Not built: the bundle test's namespace
-    receiver, and the organization policy of ADR-0053 itself, which is not built
-    yet: public addresses are allowed to every organization's administrators.
+    address takes the approval away. *Amended
+     2026-12-03*: the organization policy of ADR-0053 (`addrpolicy`) governs
+     them: public addresses are allowed; private networks, the networks of the
+     server's interfaces and routes other than the default need an approval that
+     names the addresses it covers (`approved_prefixes`, migration
+     `95403_syslog_approved_prefixes`); the server itself, the
+     deployment's names, loopback, link-local, cloud metadata and reserved ranges
+     are never allowed, approved or not. An approval given before names only a
+     host that is an address. Not built: the bundle test's namespace receiver.
 
 ## What changed from the plan
 * **The store is a PostgreSQL instance of its own, outside the data

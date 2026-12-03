@@ -22,7 +22,15 @@ Turning `logs.configure` off puts back what was changed.
 Every switch is set in the web UI, on the **Agent settings** pages (Settings
 for the platform, and an organization's, a site's or a device's own page): a
 switch shows as On or Off with a checkbox. `setup.sh` is not the only way to
-set any of them.
+set any of them: its two flags (`--no-collect-logs`, `--no-configure-logging`)
+only choose the first value of `logs.collect` and `logs.configure`, and both are
+changed there like any other setting.
+
+**Installing on Windows.** The Add devices page proposes an approval token that
+expires in one day ("Use a one-day approval token"). A computer that configures
+logging keeps command lines and scripts in its own logs, and an install
+command's token can be in one; a token that waits for approval and has lapsed
+enrolls nothing you have not seen.
 
 **New installs.** `setup.sh` turns on both `logs.configure` and `logs.collect`
 unless it is given `--no-configure-logging` or `--no-collect-logs`. It writes
@@ -154,6 +162,12 @@ mark more fields sensitive, never fewer; its rendered message is then left out).
 Nothing set keeps the defaults. The server and the agent check the document with
 the same rules; the agent hands it to the collector through the spool.
 
+A source can be marked a **priority source** (`priority` in its tuning). Built in,
+the priority sources are Security, Defender, Sysmon, `linux.auth`, `linux.audit`
+and `linux.av`. A priority source's events are sealed into blocks first, and when
+a computer's spool is full the oldest blocks of the other sources are dropped
+before any priority block.
+
 `linux.file` reads `/var/log/auth.log` or `/var/log/secure` only on a computer
 whose journal keeps nothing (journald stopped, or `Storage=none`): elsewhere the
 journal holds the same messages and reading both would store each twice. The
@@ -193,7 +207,13 @@ position.
   loopback or unspecified address is stored but not dialled until a super
   administrator approves it (Settings, Syslog destinations, Organizations' own
   destinations); moving it to another address takes the approval away.
-  Link-local and cloud metadata addresses are never dialled.
+  They follow the address policy that notification channels follow: public
+  addresses are allowed; private networks, the networks of the server's own
+  interfaces and destinations the server routes other than by its default route
+  need an approval, which names the addresses it covers (an address, or the
+  addresses a name resolves to when it is approved); the server itself, the
+  deployment's own names, loopback, link-local, cloud metadata and other
+  reserved ranges are never allowed.
 
 ## Retention, mode and limits
 
@@ -209,8 +229,66 @@ Settings, then **Log settings**, sets for the platform and for each organization
   organization a day** (none by default): what is sent past a limit is dropped
   and counted.
 
+* **Size cap for the store** (none by default) and each organization's **share
+  of the disk**: see the next section.
+
 The page also shows what each organization has stored. An organization's
 administrators can see how their logs are kept on the organization's Logs tab,
 and purge one device's collected logs (`DELETE /api/v1/devices/{id}/logs/purge`,
 audited as `logs.purged` with the counts); the device's stream position stays, so
 a block the agent still holds is not stored again.
+
+## The disk
+
+The log store stops taking logs before the disk fills. The **Disk** card of
+Settings, Log settings shows what the store holds, the free space of the logs
+disk, the floor and the cap.
+
+* **The free-disk floor** is 10 GiB or 5% of the disk, whichever is larger. Below
+  it ingest stops for everyone: computers keep their spools and pause, a notice
+  says so, and it resumes by itself above the floor. Where the disk is shared
+  with the server's data directory, the floor also keeps twice the main
+  database's size for it and the updater's copy.
+* **The size cap** (Settings, Log settings, Platform) stops ingest for everyone
+  when the store reaches it. None by default.
+* **Each organization's share.** Once the store is past 90% of the usable space
+  (the disk less the floor), organizations that hold more than their share are
+  refused first, so that one cannot stop the others. The default share is twice
+  the organization's part of all computers; an organization's own percentage
+  replaces it.
+* **The ballast file**, 2 GiB of random data in the logs directory, is written by
+  `setup.sh` when there is room above the floor (it never fails a run or an
+  upgrade). If the disk fills anyway, delete it to start PostgreSQL again. The
+  card warns when it is missing; the next `setup.sh` run tries again. On a
+  copy-on-write filesystem with snapshots (btrfs, ZFS) deleting it may free
+  nothing.
+
+The server reads the disk through a read-only mount of the logs directory
+(`${EASYRMM_LOGS_ROOT}`, by default next to the data root as `<data root>-logs`,
+at `EASYRMM_LOGS_ROOT_PATH` in the container). Without the mount the free space
+is not measured and the card says so; the size cap and the quotas still apply.
+
+## Logs of what was deleted
+
+* Deleting an organization or a site records it, in the same transaction, and the
+  server deletes that scope's logs from the store ten minutes later (so that
+  batches in flight have ended). The deletion is audited as `logs.purged` with the
+  counts. A device removed on its own leaves its logs until retention ends.
+* Logs of an organization the main database does not have (after a restore of
+  the main database, say) are **orphaned**. The Organizations table shows them
+  to super administrators, and nothing deletes them but their retention and the
+  **Delete logs** button, so that a wrong or restored main database never deletes
+  logs by itself.
+
+## Detections and rollbacks
+
+The evaluator that turns matches into alerts runs on one server at a time (a
+lock held in the log store). It keeps its position in the main database, with the
+alerts. If the main database is restored from a backup older than the store (the
+updater's rollback), the matches the store handled after the backup are
+evaluated again and the alerts they open are marked replayed: they appear, and
+no notification is sent again for events received before the rollback. An audit
+policy change made by a Group Policy object EasyRMM edited shortly before (within
+3 hours, with audit settings in the change) is shown as EasyRMM's own and opens
+no alert; the Logs page shows the cause on such events as the computer's tab
+does.

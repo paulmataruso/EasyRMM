@@ -65,19 +65,77 @@ checked against real events (the Linux `sshd`, `sudo`, `gpasswd` message forms
 in particular). The agent's change report is unit tested; the Windows build is
 `go vet`-clean, not run. No search was timed on the owner's host.
 
+## Built after the merge with `feat/log-collection-rest` (this branch carries all of ADR-0060 from here)
+
+Migrations: main `95401_log_evaluator`, `95403_syslog_approved_prefixes`,
+`95404_log_space_settings`, `95405_log_purges`; log store `95402_log_detection_replay`,
+`95403_log_purge_scope`.
+
+### For the changelog
+
+* **Group Policy's audit changes are EasyRMM's own** when EasyRMM edited a Group Policy
+  object with audit settings in the computer's organization within the last three hours: the
+  4719 is explained and opens no alert.
+* **After a rollback** the evaluator evaluates again the matches whose alerts the restored main
+  database no longer holds, and marks those alerts replayed; nobody is notified again. One
+  server evaluates at a time (an advisory lock in the log store).
+* `logs.quota_reached`: an audit row and a notice in the organization, once a day for each
+  organization that passes a daily limit (device or organization).
+* **The Logs page shows the cause** ("Made by EasyRMM") on events EasyRMM explained.
+* **The Windows install card** proposes a one-day approval token, saying why (what Configure
+  logging leaves in the computer's own logs).
+* **Priority sources have their effect**: sealed first, dropped last when the spool is full.
+* **The store stops before the disk fills**: free-space floor (10 GiB or 5%, plus twice the main
+  database when the disk is shared), a size cap, an organization's share past 90%, `503
+  logs_full` to agents, a platform notice, a Disk card in Settings, Log settings, the ballast
+  (`setup.sh` writes it, best effort; the card warns when it is missing). The server needs the
+  logs directory mounted read-only (`EASYRMM_LOGS_ROOT_PATH`; compose does it).
+* **Logs of a deleted organization or site are purged** ten minutes after, from triggers and a
+  worker; **orphaned logs** are shown to super administrators and purged only on request.
+* **Organizations' own syslog destinations follow ADR-0053's address policy** (`addrpolicy`):
+  approvals name the addresses they cover; the server itself, loopback and reserved ranges can
+  never be a destination. The address policy's environment (interfaces, routes, names) is now
+  refreshed every minute (it was read once at start).
+* The two `setup.sh` flags only set the first value of `logs.collect` and `logs.configure`;
+  both are changed on the Agent settings pages (nothing is settable only by the flag).
+
+### Proven, and where
+
+* Integration on PostgreSQL 18.6: the Group Policy explanation, the lock between two
+  evaluators, the rollback replay (alerts deleted and the position reset, a position past the
+  store), a replayed alert opening an incident and telling no channel (`notify`), the quota
+  report (the 256 MiB device-quota test ran on a database with 1 GiB of shared memory and
+  fsync off: it passes there in about 70 seconds), the fleet search naming causes, the disk
+  guard (floor, reserve, cap, share, unreadable disk) against a fake disk, the log settings
+  API with cap and share, purges of deleted scopes and orphaned logs, the address policy on
+  organizations' destinations (unit and the API).
+* Unit: spool eviction and ordering by priority, the policy's priority, `DiskSpace` and the
+  floor. `setup.sh`'s ballast function was run on a scratch directory (the warning path and
+  the write path with a small size); the real 2 GiB write was not run here.
+* Console (jsdom): the cause on the Logs page, the install card's proposal, the Disk card,
+  cap and share fields, orphaned rows and their purge.
+* **Nothing ran on a real Windows or Linux computer or on the owner's host.** The Group Policy
+  matcher is written from the audit log's own shape and was not seen against a real GPO
+  applied to a computer.
+
 ## Not done
 
-* **Group Policy applying audit policy** is not told apart (the GroupPolicy
-  Operational log is not collected): those 4719 events alert.
-* The rollback behaviour (alerts marked after a restore) and the advisory lock
-  of one evaluator; the rows' handled flag lives in the log store and the
-  alerts in the main database.
-* `logs.forwarding_failing`, `logs.forwarding_recovered` and
-  `logs.quota_reached` (slices 6 and 7). `logs.ingest_stopped` and `resumed`
-  are one platform notice that opens and resolves.
-* The bundle test's burst of failed sign-ins reaching the webhook receiver.
-* Searches are kept in the server's memory (a restart forgets them); fairness
-  between organizations is first come first served; the Logs page does not show
-  EasyRMM's cause on its events (the computer's tab does); no search load test.
-* The Linux `linux.file` source and the computers' per-source state view
-  belong to the other builder's slices.
+* **The counts while collection is off.** They need the collector to run while `logs.collect`
+  is off, which the rule that turning it off removes the collector forbids, a counting mode,
+  a status endpoint for the agent, a table and the Settings view. It needs a decision on that
+  rule first.
+* **Sending priority sources first** (two streams per device; today one sequence per device in
+  the store's `log_streams`).
+* **The bundle test's receivers** (the syslog receiver, the namespace receiver for an
+  organization's destination, the webhook burst). The bundle test needs sudo, the .NET SDK and
+  a Debian machine in Docker; it was not run here, and an unrun test was not added to CI.
+* The move dialog's offer of a purge, and the seven days an administrator's request waits.
+* The rolled-back store case is approximate (see the ADR): a store restored from an older
+  backup can count a match twice into an existing alert.
+* The updater's estimate of the data root is not read for the floor on a shared disk; twice the
+  main database is used.
+* Searches are kept in the server's memory (a restart forgets them); fairness between
+  organizations is first come first served; no search load test; no search was timed on the
+  owner's host.
+* The Linux `linux.file` source's state view and a status view of what Configure logging did
+  belong to slice 4 and 5 and are not built.
