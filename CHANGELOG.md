@@ -182,6 +182,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Test debts paid.** Coverage floors lowered to ship earlier candidates are
+  raised again (reports, sign-in with SAML and OIDC, inventory, alerts, TLS and
+  DNS challenges, the engine connector, the agent client, event rules, server
+  commands), each with tests of real behaviour. Three flaky tests no longer
+  fail under load (certificate renewal, the Windows event reader, the console's
+  Directory tab). The DNS challenge settings take a provider hook so they are
+  tested without a network.
+
 - **A filter changed right after another could undo the first.** On pages
   that keep their filters in the address, a second change made before the
   page had shown the first was built on the address from before both.
