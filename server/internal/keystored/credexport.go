@@ -138,7 +138,7 @@ func gcm(key []byte) (cipher.AEAD, error) {
 // frame is a record's plaintext: the length of the meta, the meta, the secret.
 func frame(meta, secret []byte) []byte {
 	b := make([]byte, 4, 4+len(meta)+len(secret))
-	binary.BigEndian.PutUint32(b, uint32(len(meta)))
+	binary.BigEndian.PutUint32(b, uint32(len(meta))) //nolint:gosec // the metadata is a few hundred bytes
 	b = append(b, meta...)
 	return append(b, secret...)
 }

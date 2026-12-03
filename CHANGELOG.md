@@ -313,7 +313,7 @@ All notable changes to this project are documented here. The format follows
   package warning now says whether the `.deb` or the `.rpm` is missing.
 - **Customer documentation: pages, files, network records, custom fields
   and credentials**
-  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159).
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159 and 00169 to 00171).
   - **Documentation pages**
     ([guide](docs/operations/documentation-pages.md)). Pages in Markdown or
     plain text at an organization, a site and a device, on a new
@@ -360,6 +360,36 @@ All notable changes to this project are documented here. The format follows
     reason, is limited (20 in ten minutes a person, 200 an hour an
     organization, with a notice to administrators) and is recorded. New
     permission `doc.credential_reveal` (Technician and above).
+  - **Rotating the credential key, and an encrypted export and import.** An
+    Organization Administrator (second factor) rotates an organization's
+    credential key: the keystore re-seals every credential to the new key
+    inside itself and checks each result, and no secret is shown. The same
+    person exports an organization's credentials as one encrypted file under a
+    passphrase of their own (the only way a customer's credentials leave) and
+    imports such a file; a check proves the file opens before anything is
+    written, and it also restores into another organization. Each is
+    recorded, and the export counts against the keystore's own limits. See the
+    **Key and export** card on the Credentials tab.
+  - **Password manager references.** Where a secret is kept, never the secret
+    (1Password, Bitwarden, Dashlane, Devolutions, Keeper, KeePass, LastPass,
+    Passbolt or another), at an organization or a site, linked to assets,
+    found by name, on the Credentials tab; the secret warning offers to add
+    one instead.
+  - **Organization and site notes are pages.** Each existing note was copied
+    into a plain-text page titled *Notes*, and the notes columns are gone. The
+    organization list shows the primary contact where it showed notes.
+  - **Pages link to assets.** A card on each page lists and changes the assets
+    it is about, each asset lists its pages, and the documentation export's
+    manifest names them.
+  - **Page saves go to 110% of the quota.** Uploads stop at 100%; the server's
+    overall limit holds back files only, never pages.
+  - **The secret warning covers more fields.** Contacts' notes, places' names,
+    assets' notes and references' notes, in the console and the API and in
+    CSV imports (rows with such lines are problems unless a box is checked).
+    A line saved anyway is not raised again.
+  - **Upgrade note for API users.** `notes` is no longer a field of
+    `/api/v1/organizations` or `/api/v1/sites`, and sending it is refused as
+    an unknown field; read and write the *Notes* page instead.
 
 - **Upgrade EasyRMM from the console: Settings > Updates**
   ([guide](docs/operations/updater.md),

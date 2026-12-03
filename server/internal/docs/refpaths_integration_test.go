@@ -14,7 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// What the links and references answer when the request is cancelled, names
+// What the links and references answer when the request is canceled, names
 // nothing, or asks for too much, and the limit on a person's saves.
 func TestLinkAndReferenceErrorPaths(t *testing.T) {
 	e := newEnv(t)
@@ -45,7 +45,7 @@ func TestLinkAndReferenceErrorPaths(t *testing.T) {
 		"delete reference": e.svc.DeleteReference(dead, tech, ref.ID),
 	} {
 		if err == nil {
-			t.Errorf("%s: a cancelled request succeeded", name)
+			t.Errorf("%s: a canceled request succeeded", name)
 		}
 	}
 

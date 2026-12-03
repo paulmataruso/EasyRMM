@@ -2,6 +2,7 @@ package keystored
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -127,7 +128,7 @@ func TestExportAndImportCredentialsKeepSecretsInsideTheKeystore(t *testing.T) {
 		t.Helper()
 		if _, err := k.ExportCredentials(r); err == nil {
 			t.Errorf("%s: accepted", name)
-		} else if e, ok := err.(*Error); !ok || (wantCode != "" && e.Code != wantCode) {
+		} else if e := (*Error)(nil); !errors.As(err, &e) || (wantCode != "" && e.Code != wantCode) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
