@@ -7,6 +7,7 @@ package apperr
 import (
 	"errors"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -35,6 +36,9 @@ type Error struct {
 	// Counts, for a conflict about what something still holds, is how many
 	// of each kind it holds, for the caller to show and confirm.
 	Counts map[string]int
+	// Lines, for a conflict about text, are the numbers of the lines it is
+	// about (never the lines themselves).
+	Lines []int
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -70,6 +74,12 @@ func Conflict(code, msg string) *Error {
 // of thing stand in the way.
 func ConflictCounts(code, msg string, counts map[string]int) *Error {
 	return &Error{Kind: KindConflict, Code: code, Message: msg, Counts: maps.Clone(counts)}
+}
+
+// ConflictLines builds a conflict error about lines of the text sent: it
+// names their numbers, never their text.
+func ConflictLines(code, msg string, lines []int) *Error {
+	return &Error{Kind: KindConflict, Code: code, Message: msg, Lines: slices.Clone(lines)}
 }
 
 // Unavailable builds an error for a dependency that is down, such as the

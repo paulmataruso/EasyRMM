@@ -10,10 +10,14 @@ import (
 )
 
 // API serves the tenancy routes.
-type API struct{ svc *tenancy.Service }
+type API struct {
+	svc *tenancy.Service
+	// fields checks and writes the custom field values of a PATCH.
+	fields *docs.Service
+}
 
 // New builds the API.
-func New(svc *tenancy.Service) *API { return &API{svc: svc} }
+func New(svc *tenancy.Service, fields *docs.Service) *API { return &API{svc: svc, fields: fields} }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
 func (a *API) Register(mux *http.ServeMux) {
@@ -24,6 +28,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/organizations", a.createOrg)
 	r("GET /api/v1/organizations/{id}", a.getOrg)
 	r("PUT /api/v1/organizations/{id}", a.updateOrg)
+	r("PATCH /api/v1/organizations/{id}", a.patchOrg)
 	r("DELETE /api/v1/organizations/{id}", a.deleteOrg)
 	r("PUT /api/v1/organizations/{id}/details", a.updateOrgDetails)
 	r("GET /api/v1/organizations/{id}/sites", a.listOrgSites)
@@ -32,6 +37,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/sites", a.listSites)
 	r("GET /api/v1/sites/{id}", a.getSite)
 	r("PUT /api/v1/sites/{id}", a.updateSite)
+	r("PATCH /api/v1/sites/{id}", a.patchSite)
 	r("DELETE /api/v1/sites/{id}", a.deleteSite)
 	r("PUT /api/v1/sites/{id}/details", a.updateSiteDetails)
 	r("GET /api/v1/sites/{id}/device-groups", a.listGroups)
@@ -326,5 +332,62 @@ func (a *API) deleteGroup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// customFieldsBody is the body of an organization's or a site's PATCH: the
+// custom field values to set, by key, null to clear one. The rest of the
+// record is changed by its PUT.
+type customFieldsBody struct {
+	CustomFields map[string]*string `json:"customFields"`
+}
+
+func (a *API) patchOrg(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in customFieldsBody
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	c := httpapi.Caller(r)
+	fc, err := a.fields.PrepareFieldValues(r.Context(), c, "organization", id, in.CustomFields)
+	if err != nil {
+		return err
+	}
+	if err := fc.Apply(r.Context(), c); err != nil {
+		return err
+	}
+	o, err := a.svc.GetOrganization(r.Context(), c, id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, o)
+	return nil
+}
+
+func (a *API) patchSite(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in customFieldsBody
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	c := httpapi.Caller(r)
+	fc, err := a.fields.PrepareFieldValues(r.Context(), c, "site", id, in.CustomFields)
+	if err != nil {
+		return err
+	}
+	if err := fc.Apply(r.Context(), c); err != nil {
+		return err
+	}
+	x, err := a.svc.GetSite(r.Context(), c, id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, x)
 	return nil
 }

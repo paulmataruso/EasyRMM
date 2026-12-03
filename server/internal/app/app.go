@@ -565,6 +565,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// organization's administrators (ADR-0053).
 	d.Keystore.SetStepUp(sessions)
 	d.Keystore.SetNotifier(mailSvc)
+	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
@@ -891,9 +892,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 
 	mux := http.NewServeMux()
 	authapi.New(d.Auth, d.Sessions, authapi.Features{RemoteAccess: d.Remote != nil}).Register(mux)
-	tenancyapi.New(d.Tenancy).Register(mux)
+	tenancyapi.New(d.Tenancy, d.Docs).Register(mux)
 	docsapi.New(d.Docs).Register(mux)
-	assetsapi.New(d.Assets).Register(mux)
+	assetsapi.New(d.Assets, d.Docs).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
 	moves, envPair := nameMoves(cfg, d, agentAddresses)
 	// Install commands, reset links and the authenticator issuer name the
@@ -1151,7 +1152,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
+	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
 	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })

@@ -50,6 +50,8 @@ export type Permission =
   | "report.manage"
   | "doc.view"
   | "doc.manage"
+  | "doc.view_restricted"
+  | "doc.credential_reveal"
   | "log.view"
   | "registry.view"
   | "registry.edit"

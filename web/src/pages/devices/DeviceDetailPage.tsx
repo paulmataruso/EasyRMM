@@ -8,6 +8,7 @@ import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { MoveDialog } from "../../nav/MoveDialog";
@@ -113,6 +114,8 @@ export function DeviceDetailPage() {
     { id: "software", label: "Software", hidden: !hasAgent || !can("software.view") },
     // The asset record (ADR-0066, slice 2): the hardware's identity, warranty and age, for holders of doc.view here.
     { id: "asset", label: "Asset", hidden: !hasAgent || !atDevice("doc.view") },
+    // Pages about this device (ADR-0066, slice 1).
+    { id: "docs", label: "Documentation", hidden: !hasAgent || !atDevice("doc.view") },
     { id: "patches", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
     // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
     { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
@@ -235,6 +238,12 @@ export function DeviceDetailPage() {
       {tab === "asset" && (
         <div role="tabpanel" aria-labelledby="tab-asset">
           <AssetPanel deviceId={d.id} />
+        </div>
+      )}
+
+      {tab === "docs" && (
+        <div role="tabpanel" aria-labelledby="tab-docs">
+          <PagesPanel subject="device" id={d.id} organizationId={d.organizationId} canManage={atDevice("doc.manage")} title="Pages about this device" />
         </div>
       )}
 

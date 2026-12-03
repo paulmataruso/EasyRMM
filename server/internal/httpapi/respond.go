@@ -36,6 +36,8 @@ type ErrorDetail struct {
 	// Counts, for a conflict about what something still holds, is how many
 	// of each kind it holds.
 	Counts map[string]int `json:"counts,omitempty"`
+	// Lines, for a conflict about text, are the numbers of the lines it is about.
+	Lines []int `json:"lines,omitempty"`
 }
 
 // Error is an error with an HTTP status and a stable machine-readable code.
@@ -134,7 +136,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			setRetryAfter(w, ae.RetryAfter)
 		}
 		if status != http.StatusInternalServerError {
-			WriteJSON(w, status, ErrorBody{Error: ErrorDetail{Code: ae.Code, Message: ae.Message, Fields: ae.Fields, Counts: ae.Counts}})
+			WriteJSON(w, status, ErrorBody{Error: ErrorDetail{Code: ae.Code, Message: ae.Message, Fields: ae.Fields, Counts: ae.Counts, Lines: ae.Lines}})
 			return
 		}
 	}

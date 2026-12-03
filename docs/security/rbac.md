@@ -16,9 +16,9 @@ enforce that higher roles are strict supersets of lower ones.
 | Permission | Read-Only | Technician | Site Admin | Org Admin | Super Admin |
 |---|:-:|:-:|:-:|:-:|:-:|
 | `org.view`, `site.view`, `device.view`, `script.view`, `job.view`, `software.view`, `patch.view`, `monitoring.view`, `alert.view`, `report.view`, `doc.view`, `automation.view` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `device.edit`, `device.remote_desktop`, `device.rdp_credentials.save`, `device.terminal`, `device.files`, `doc.manage`, `log.view`, `eventlog.view` | | ✓ | ✓ | ✓ | ✓ |
+| `device.edit`, `device.remote_desktop`, `device.rdp_credentials.save`, `device.terminal`, `device.files`, `doc.manage`, `doc.credential_reveal`, `log.view`, `eventlog.view` | | ✓ | ✓ | ✓ | ✓ |
 | `script.run`, `job.manage`, `job.view_sensitive`, `software.manage`, `patch.manage`, `alert.manage` | | ✓ | ✓ | ✓ | ✓ |
-| `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `disk.selftest`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
+| `doc.view_restricted`, `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `disk.selftest`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
 | `org.manage`, `user.manage`, `patch.configure`, `patch.force_restart`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
 | `org.create`, `settings.manage` | | | | | ✓ |
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
@@ -36,9 +36,16 @@ token ends up. Every read is recorded in the audit log
 ([Scripts and jobs](../operations/scripts-and-jobs.md#who-sees-output-and-arguments),
 [ADR-0063](../architecture/adr/0063-who-sees-job-output-and-arguments.md)).
 
+`doc.view_restricted` reads, marks and unmarks the pages that are
+restricted ([Documentation pages](../operations/documentation-pages.md#restricted-pages));
+`doc.credential_reveal` reads a stored credential's user name and, with a
+second factor and a reason, its secret
+([Credentials](../operations/credentials.md)). Neither is a view permission.
+
 `doc.view` and `doc.manage` read and change the customer record: an
 organization's contact information and hours, sites' addresses and hours,
-contacts and places. They apply where the role is, and a site-scoped role
+contacts and places, and the files kept with them ([Files kept with a
+customer](../operations/customer-files.md)). They apply where the role is, and a site-scoped role
 sees its sites' contacts and places, not the organization's own contacts
 ([The customer record](../operations/customer-record.md#who-can-see-and-change-what),
 [ADR-0066](../architecture/adr/0066-customer-documentation-and-assets.md)).

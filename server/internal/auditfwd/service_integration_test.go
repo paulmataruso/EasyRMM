@@ -186,12 +186,12 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 		if _, err := hex.DecodeString(prev); err != nil || len(prev) != 64 {
 			t.Fatalf("entry hash %q", prev)
 		}
-		if id == want && (r.msgID != "syslog_destination.create" || r.pri != "110") {
+		if i == len(ids)-1 && (r.msgID != "syslog_destination.create" || r.pri != "110") {
 			t.Fatalf("last record %+v", r)
 		}
 	}
 	s, _ = f.get()
-	if s.Status.LastID != want || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
+	if s.Status.LastID != ids[len(ids)-1] || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
 		t.Fatalf("after forwarding %+v", s.Status)
 	}
 

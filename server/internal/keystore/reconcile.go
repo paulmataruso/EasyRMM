@@ -128,7 +128,7 @@ func (s *Service) reconcileEntries(ctx context.Context, entries []LogEntry, rep 
 	rep.Entries += len(entries)
 	byRID := map[string][]LogEntry{}
 	for _, e := range entries {
-		if e.Op == OpReadEscrow && e.Plaintext {
+		if (e.Op == OpReadEscrow || e.Op == OpReadCredential) && e.Plaintext {
 			rep.Reads++
 			byRID[e.RequestID] = append(byRID[e.RequestID], e)
 		}
@@ -143,7 +143,7 @@ func (s *Service) reconcileEntries(ctx context.Context, entries []LogEntry, rep 
 	counts := map[string]int{}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT details->>'requestId', count(*) FROM audit_log
-			WHERE action = $1 AND details->>'requestId' = ANY($2) GROUP BY 1`, ActionRead, rids)
+			WHERE action = ANY($1) AND details->>'requestId' = ANY($2) GROUP BY 1`, []string{ActionRead, ActionCredentialReveal, ActionCredentialCopy}, rids)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (s *Service) reconcileEntries(ctx context.Context, entries []LogEntry, rep 
 		if org != uuid.Nil {
 			op = &org
 		}
-		detail := fmt.Sprintf("The keystore returned a recovery key (request %s, record %s) that the server's audit log does not account for (%d returned, %d audited). Someone with the server process asked the keystore for a key without the console.",
+		detail := fmt.Sprintf("The keystore returned a recovery key or a credential (request %s, record %s) that the server's audit log does not account for (%d returned, %d audited). Someone with the server process asked the keystore for a secret without the console.",
 			rid, es[0].Record, len(es), counts[rid])
 		created, err := s.raiseAlert(ctx, op, AlertUnauditedRead, "critical", rid, detail)
 		if err != nil {

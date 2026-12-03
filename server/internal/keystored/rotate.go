@@ -16,7 +16,7 @@ import (
 // back unchanged. Nothing older is destroyed: the caller writes the new form
 // and the old version stays in the keystore until a person destroys it.
 func (k *Keystore) RewrapOrgKey(org, keyID, purpose, wrapped string) (newWrapped string, version int, err error) {
-	if org == "" || keyID == "" || (purpose != "escrow" && purpose != "service") || len(org) > 128 || len(keyID) > 128 {
+	if org == "" || keyID == "" || (purpose != "escrow" && purpose != "service" && purpose != "credential") || len(org) > 128 || len(keyID) > 128 {
 		return "", 0, fail(keystore.CodeBadRequest, "the re-wrap request is not valid")
 	}
 	oldVer, sealed, err := parseWrapped(wrapped)

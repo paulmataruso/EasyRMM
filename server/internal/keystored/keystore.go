@@ -61,6 +61,9 @@ type Options struct {
 	// Limits override the plaintext-read limits; zero fields use the
 	// keystore package's. Tests shorten them.
 	Limits Limits
+	// CredentialLimits override the limits on credential reads; the zero
+	// value uses CredentialLimits.
+	CredentialLimits Limits
 }
 
 // Keystore holds the KEK versions and does every wrap and check. It is safe
@@ -77,6 +80,7 @@ type Keystore struct {
 	sealedSince time.Time
 	log         *journal
 	reads       *readCounters
+	creds       *readCounters
 	// wrong holds the times of the console's wrong passphrases and codes.
 	wrong []time.Time
 }
@@ -109,7 +113,12 @@ func Open(opts Options) (*Keystore, error) {
 		return nil, err
 	}
 	k.log = j
-	k.reads = newReadCounters(opts.Limits, entries, opts.Now())
+	k.reads = newReadCounters(opts.Limits, keystore.OpReadEscrow, entries, opts.Now())
+	credLimits := opts.CredentialLimits
+	if credLimits == (Limits{}) {
+		credLimits = CredentialLimits
+	}
+	k.creds = newReadCounters(credLimits, keystore.OpReadCredential, entries, opts.Now())
 	st, err := loadState(opts.Dir)
 	if err != nil {
 		return nil, err
@@ -692,7 +701,7 @@ func (k *Keystore) kekFor(v int) ([]byte, error) {
 // "service" it is 32 random bytes. The private half never leaves except
 // wrapped.
 func (k *Keystore) CreateOrgKey(org, keyID, purpose string) (pub []byte, wrapped string, version int, err error) {
-	if org == "" || keyID == "" || (purpose != "escrow" && purpose != "service") ||
+	if org == "" || keyID == "" || (purpose != "escrow" && purpose != "service" && purpose != "credential") ||
 		len(org) > 128 || len(keyID) > 128 {
 		return nil, "", 0, fail(keystore.CodeBadRequest, "the organization key request is not valid")
 	}
@@ -703,7 +712,7 @@ func (k *Keystore) CreateOrgKey(org, keyID, purpose string) (pub []byte, wrapped
 		return nil, "", 0, err
 	}
 	var priv []byte
-	if purpose == "escrow" {
+	if purpose == "escrow" || purpose == "credential" {
 		priv, pub, err = escrowcrypto.GenerateKey()
 	} else {
 		priv = make([]byte, KEKSize)
@@ -838,6 +847,65 @@ func (k *Keystore) ReadEscrow(r ReadRequest) ([]byte, error) {
 	}
 	k.reads.add(c.Org, k.opts.Now())
 	return bytes.Clone(norm), nil
+}
+
+// CredentialRequest is what ReadCredential needs: the record, the
+// organization's wrapped credential key and the context the record was
+// sealed for, and the IDs for the log.
+type CredentialRequest struct {
+	RequestID, Record string
+	Wrapped           string
+	Context           escrowcrypto.Context
+	Enc, Ciphertext   []byte
+}
+
+// ReadCredential opens one credential's record under the organization's
+// credential key, a key pair of its own that never opens a recovery key, and
+// returns the secret as it was stored, in a slice the caller must zero. It is
+// counted apart from recovery-key reads, with limits of its own, and the log
+// line that says a secret left is written before it is returned; if that
+// cannot be written the secret is zeroed and refused.
+func (k *Keystore) ReadCredential(r CredentialRequest) ([]byte, error) {
+	c := r.Context
+	if !c.Valid() || r.RequestID == "" || len(r.RequestID) > 128 || len(r.Record) > 128 {
+		return nil, fail(keystore.CodeBadRequest, "the read request is not valid")
+	}
+	ver, sealed, err := parseWrapped(r.Wrapped)
+	if err != nil {
+		return nil, fail(keystore.CodeBadRequest, "the wrapped key is not in a known format")
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	refuse := func(e *Error) ([]byte, error) {
+		k.note(keystore.LogEntry{Op: keystore.OpReadCredential, Org: c.Org, Record: r.Record, RequestID: r.RequestID, Result: e.Code})
+		return nil, e
+	}
+	kek, err := k.kekFor(ver)
+	if err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			return refuse(e)
+		}
+		return nil, err
+	}
+	if e := k.creds.check(c.Org, k.opts.Now()); e != nil {
+		return refuse(e)
+	}
+	priv, err := unwrap(kek, sealed, wrapAAD(c.Org, c.OrgKey, "credential"))
+	if err != nil {
+		return refuse(fail(keystore.CodeBadRequest, "the wrapped key does not open for this organization"))
+	}
+	defer zero(priv)
+	pt, err := escrowcrypto.OpenRaw(priv, c.Info(), r.Enc, r.Ciphertext)
+	if err != nil {
+		return refuse(fail(keystore.CodeRefused, "the record does not open"))
+	}
+	if _, err := k.log.append(keystore.LogEntry{Op: keystore.OpReadCredential, Org: c.Org, Record: r.Record, RequestID: r.RequestID, Result: "ok", Plaintext: true}); err != nil {
+		zero(pt)
+		return nil, fail(keystore.CodeLogBroken, "the keystore cannot write its log, so it returns no secret")
+	}
+	k.creds.add(c.Org, k.opts.Now())
+	return pt, nil
 }
 
 // note writes a log line for an operation that returns no key; a failure is

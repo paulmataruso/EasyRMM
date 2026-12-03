@@ -12,7 +12,7 @@ export const API_BASE = "/api/v1";
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export interface ErrorEnvelope {
-  error?: { code?: string; message?: string; fields?: Record<string, string>; counts?: Record<string, number> };
+  error?: { code?: string; message?: string; fields?: Record<string, string>; counts?: Record<string, number>; lines?: number[] };
 }
 
 export class ApiError extends Error {
@@ -21,14 +21,17 @@ export class ApiError extends Error {
   readonly fields: Record<string, string>;
   /** What a refused deletion would delete with it, by kind (ADR-0066): sent back to confirm. */
   readonly counts: Record<string, number> | null;
+  /** The numbers of the lines a refused text is about (ADR-0066: lines that look like secrets), never their text. */
+  readonly lines: number[];
 
-  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, counts: Record<string, number> | null = null) {
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, counts: Record<string, number> | null = null, lines: number[] = []) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.fields = fields;
     this.counts = counts;
+    this.lines = lines;
   }
 
   /** The message for one request field, if the server rejected it. */
@@ -141,6 +144,8 @@ export interface RequestOptions {
   file?: Blob;
   /** A multipart form sent as the body; the browser writes its Content-Type and boundary. */
   form?: FormData;
+  /** Extra request headers (a file's name, for an upload). */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Do not notify the auth listener (sign-in screens and the session probe). */
   silentAuth?: boolean;
@@ -153,6 +158,7 @@ async function send(method: string, path: string, options: RequestOptions): Prom
   if (options.file !== undefined) headers["Content-Type"] = "application/octet-stream";
   else if (options.form === undefined && options.body !== undefined) headers["Content-Type"] = "application/json";
   if (UNSAFE_METHODS.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+  Object.assign(headers, options.headers);
   const response = await fetch(apiUrl(path, options.params), {
     method,
     headers,
@@ -181,6 +187,7 @@ async function readError(response: Response): Promise<ApiError> {
     e.message || defaultMessage(response.status),
     e.fields ?? {},
     e.counts ?? null,
+    e.lines ?? [],
   );
 }
 
@@ -287,7 +294,8 @@ export const api = {
   patch: <T = void>(path: string, body?: unknown) => request<T>("PATCH", path, { body: body ?? {} }),
   del: <T = void>(path: string, params?: QueryParams) => request<T>("DELETE", path, { params }),
   /** POSTs a file as the request body. */
-  upload: <T = void>(path: string, file: Blob) => request<T>("POST", path, { file }),
+  upload: <T = void>(path: string, file: Blob, extra?: { params?: QueryParams; headers?: Record<string, string> }) =>
+    request<T>("POST", path, { file, ...extra }),
   /** POSTs a multipart form (a file with its fields). */
   postForm: <T = void>(path: string, form: FormData) => request<T>("POST", path, { form }),
 };

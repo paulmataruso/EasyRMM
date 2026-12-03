@@ -8,14 +8,19 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/assets"
+	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 )
 
 // API serves the asset routes.
-type API struct{ svc *assets.Service }
+type API struct {
+	svc *assets.Service
+	// fields checks and writes the custom field values of an asset's PATCH.
+	fields *docs.Service
+}
 
 // New builds the API.
-func New(svc *assets.Service) *API { return &API{svc: svc} }
+func New(svc *assets.Service, fields *docs.Service) *API { return &API{svc: svc, fields: fields} }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
 func (a *API) Register(mux *http.ServeMux) {
@@ -112,12 +117,25 @@ func (a *API) update(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in assets.Patch
+	// Custom fields are set through the asset's own PATCH: checked first, so
+	// that a refused value changes nothing, then the asset, then the values.
+	var in struct {
+		assets.Patch
+		CustomFields map[string]*string `json:"customFields"`
+	}
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	x, err := a.svc.Update(r.Context(), httpapi.Caller(r), id, in)
+	c := httpapi.Caller(r)
+	fc, err := a.fields.PrepareFieldValues(r.Context(), c, "asset", id, in.CustomFields)
 	if err != nil {
+		return err
+	}
+	x, err := a.svc.Update(r.Context(), c, id, in.Patch)
+	if err != nil {
+		return err
+	}
+	if err := fc.Apply(r.Context(), c); err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, x)

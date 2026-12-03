@@ -60,6 +60,7 @@ type Verifier interface {
 	CreateOrgKey(ctx context.Context, org, keyID, purpose string) (MadeKey, error)
 	VerifyEscrow(ctx context.Context, requestID, wrappedPrivate string, ec EscrowContext, enc, ct, fingerprint []byte) (string, error)
 	ReadEscrow(ctx context.Context, requestID, record, wrappedPrivate string, ec EscrowContext, enc, ct, fingerprint []byte) ([]byte, error)
+	ReadCredential(ctx context.Context, requestID, record, wrappedPrivate string, ec EscrowContext, enc, ct []byte) ([]byte, error)
 	Log(ctx context.Context, seq int64, limit int) (LogPage, error)
 	RewrapOrgKey(ctx context.Context, org, keyID, purpose, wrappedPrivate string) (MadeKey, error)
 	ResealEscrow(ctx context.Context, requestID, record, oldWrapped string, old, next EscrowContext, newWrapped string, enc, ct, fingerprint []byte) (newEnc, newCT []byte, err error)
@@ -82,6 +83,7 @@ type Service struct {
 	now      func() time.Time
 
 	stepUp   StepUpVerifier
+	denials  credentialDenials
 	notifier Notifier
 	limits   ReadLimits
 

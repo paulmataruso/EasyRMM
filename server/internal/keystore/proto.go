@@ -18,6 +18,12 @@ const (
 	// only operation that does, counted per organization and in total inside
 	// the keystore and written to its log before the answer leaves.
 	OpReadEscrow = "read_escrow"
+	// OpReadCredential returns one stored credential's secret (ADR-0066,
+	// slice 7): a record sealed to the organization's credential key, which
+	// is a key pair of its own, separate from the one that opens recovery
+	// keys. Counted apart from recovery-key reads, with limits of its own,
+	// and written to the keystore's log before the answer leaves.
+	OpReadCredential = "read_credential" //nolint:gosec // an operation name, not a credential
 	// OpLog returns the keystore's own log from a sequence number on, for
 	// the server's hourly reconciliation.
 	OpLog = "log"

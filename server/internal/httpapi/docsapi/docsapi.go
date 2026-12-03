@@ -30,6 +30,11 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/sites/{id}/places", a.createPlace)
 	r("PATCH /api/v1/places/{id}", a.updatePlace)
 	r("DELETE /api/v1/places/{id}", a.deletePlace)
+
+	a.registerAttachments(r)
+	a.registerPages(r)
+	a.registerNetwork(r)
+	a.registerCustomFields(r)
 }
 
 func (a *API) listContacts(w http.ResponseWriter, r *http.Request) error {
@@ -84,12 +89,25 @@ func (a *API) updateContact(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in docs.ContactPatch
+	// Custom fields are set through the contact's own PATCH: checked first, so
+	// that a refused value changes nothing, then the contact, then the values.
+	var in struct {
+		docs.ContactPatch
+		CustomFields map[string]*string `json:"customFields"`
+	}
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	x, err := a.svc.UpdateContact(r.Context(), httpapi.Caller(r), id, in)
+	c := httpapi.Caller(r)
+	fc, err := a.svc.PrepareFieldValues(r.Context(), c, "contact", id, in.CustomFields)
 	if err != nil {
+		return err
+	}
+	x, err := a.svc.UpdateContact(r.Context(), c, id, in.ContactPatch)
+	if err != nil {
+		return err
+	}
+	if err := fc.Apply(r.Context(), c); err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, x)

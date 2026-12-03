@@ -77,6 +77,8 @@ func TestCounts(t *testing.T) {
 		{Counts{"contacts": 1}, "1 contact"},
 		{Counts{"contacts": 2, "places": 1}, "2 contacts and 1 place"},
 		{Counts{"contacts": 0, "places": 3}, "3 places"},
+		{Counts{"attachments": 1, "vlans": 1, "subnets": 2, "addresses": 1}, "1 attachment, 1 VLAN, 2 subnets and 1 address"},
+		{Counts{"vlans": 2, "addresses": 5}, "2 VLANs and 5 addresses"},
 	} {
 		if got := c.counts.String(); got != c.want {
 			t.Errorf("%v: %q, want %q", c.counts, got, c.want)

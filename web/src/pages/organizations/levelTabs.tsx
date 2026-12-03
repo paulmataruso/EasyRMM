@@ -9,9 +9,14 @@ import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
 import { AlertPoliciesTab } from "./tabs/AlertPoliciesTab";
 import { AssetsTab } from "./tabs/AssetsTab";
 import { ContactsTab } from "./tabs/ContactsTab";
+import { CredentialsTab } from "./tabs/CredentialsTab";
+import { CustomFieldsTab } from "./tabs/CustomFieldsTab";
+import { DocumentationTab } from "./tabs/DocumentationTab";
+import { FilesTab } from "./tabs/FilesTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
 import { LogsTab } from "./tabs/LogsTab";
+import { NetworkTab } from "./tabs/NetworkTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
@@ -74,6 +79,46 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site", "group"],
     component: AssetsTab,
+  },
+  {
+    // Pages, with search, for the customer's documentation (ADR-0066, slice 1).
+    id: "documentation",
+    label: "Documentation",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: DocumentationTab,
+  },
+  {
+    // Logins, licence keys and Wi-Fi keys, sealed in the keystore (ADR-0066, slice 7).
+    id: "credentials",
+    label: "Credentials",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: CredentialsTab,
+  },
+  {
+    // Contracts, diagrams and photos kept with the customer (ADR-0066, slice 3).
+    id: "files",
+    label: "Files",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: FilesTab,
+  },
+  {
+    // VLANs, subnets, addresses and internet connections (ADR-0066, slice 5).
+    id: "network",
+    label: "Network",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: NetworkTab,
+  },
+  {
+    // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
+    id: "custom-fields",
+    label: "Custom fields",
+    permission: "doc.view",
+    levels: ["organization"],
+    component: CustomFieldsTab,
   },
   {
     id: "people",

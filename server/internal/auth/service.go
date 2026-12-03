@@ -1435,6 +1435,8 @@ func DataScope(p *rbac.Principal) database.Scope {
 			s.ReadOrgs = append(s.ReadOrgs, a.OrganizationID)
 		}
 	}
+	r := p.Scope(rbac.PermDocViewRestricted)
+	s.RestrictedOrgs, s.RestrictedSites = r.Orgs, r.Sites
 	return s
 }
 
