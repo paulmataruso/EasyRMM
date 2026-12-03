@@ -12,6 +12,13 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
+// wheaMaxEvents bounds how many events one reading counts: a flood of
+// corrected errors need not be read to the end to be a flood.
+const wheaMaxEvents = 5000
+
+// wheaQuery is the XPath the System log is asked for.
+const wheaQuery = `*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= 604800000]]]`
+
 var (
 	wevtapi       = windows.NewLazySystemDLL("wevtapi.dll")
 	procEvtQuery  = wevtapi.NewProc("EvtQuery")

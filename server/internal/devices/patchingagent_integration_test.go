@@ -68,7 +68,7 @@ func TestListShowsAndFiltersTheBothAgentsCheck(t *testing.T) {
 	for _, d := range missing {
 		names = append(names, d.Name)
 	}
-	if len(names) != 4 || !(strings.Contains(strings.Join(names, " "), "absent") && strings.Contains(strings.Join(names, " "), "waiting") && strings.Contains(strings.Join(names, " "), "failed") && strings.Contains(strings.Join(names, " "), "unlinked")) {
+	if len(names) != 4 || (!strings.Contains(strings.Join(names, " "), "absent") || !strings.Contains(strings.Join(names, " "), "waiting") || !strings.Contains(strings.Join(names, " "), "failed") || !strings.Contains(strings.Join(names, " "), "unlinked")) {
 		t.Errorf("the filter kept %v", names)
 	}
 	if _, err := w.svc.List(ctx, w.sys, devices.Query{PatchingAgent: "nope"}); err == nil {

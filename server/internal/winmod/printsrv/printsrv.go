@@ -228,7 +228,7 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "shared", Type: winmod.Bool},
 		winmod.Param{Name: "shareName", Type: winmod.Text, Max: 80, Pattern: sharePattern},
 		winmod.Param{Name: "published", Type: winmod.Bool})
-	defaults := entry(tier2, "printer_defaults_set", "Set a printer's default duplex, paper size and colour", 60, winmod.Typed[Count](), device(), printer(),
+	defaults := entry(tier2, "printer_defaults_set", "Set a printer's default duplex, paper size and color", 60, winmod.Typed[Count](), device(), printer(),
 		winmod.Param{Name: "duplexingMode", Type: winmod.Enum, Values: []string{"OneSided", "TwoSidedLongEdge", "TwoSidedShortEdge"}},
 		winmod.Param{Name: "paperSize", Type: winmod.Enum, Values: []string{"Letter", "Legal", "Executive", "A3", "A4", "A5"}},
 		winmod.Param{Name: "color", Type: winmod.Bool})

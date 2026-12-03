@@ -393,15 +393,12 @@ func judgeSensor(s agentproto.Sensor) Item {
 	if chip != "" {
 		key = kind + ":" + chip + "/" + name
 	}
-	hi := int64(1 << 62)
-	if kind == agentproto.SensorTemperature {
-		hi = 150
-	} else if kind == agentproto.SensorFan {
+	hi, lo := int64(1<<62), int64(0)
+	switch kind {
+	case agentproto.SensorTemperature:
+		hi, lo = 150, -40
+	case agentproto.SensorFan:
 		hi = 100000
-	}
-	lo := int64(0)
-	if kind == agentproto.SensorTemperature {
-		lo = -40
 	}
 	it := Item{Kind: KindSensor, Key: key, Label: name, Facts: map[string]any{
 		"sensor": kind, "chip": chip, "value": numFact(s.Value, lo, hi), "fault": s.Fault,

@@ -51,7 +51,7 @@ func clean(s string) string { return strings.Trim(notToken.ReplaceAllString(s, "
 // token is clean for a whole token, which must begin with a letter or an underscore.
 func token(s string) string {
 	s = clean(s)
-	if s == "" || !(s[0] >= 'A' && s[0] <= 'Z' || s[0] >= 'a' && s[0] <= 'z' || s[0] == '_') {
+	if s == "" || (s[0] < 'A' || s[0] > 'Z') && (s[0] < 'a' || s[0] > 'z') && s[0] != '_' {
 		s = "x" + s
 	}
 	return s

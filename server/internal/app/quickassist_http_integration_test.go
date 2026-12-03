@@ -146,15 +146,16 @@ func TestHTTPQuickAssist(t *testing.T) {
 	wsCtx, wsCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer wsCancel()
 	wsURL := strings.Replace(h.srv.URL, "http", "ws", 1) + base + "/stream"
-	if _, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: h.client().http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}}); err == nil {
+	if err := dialErr(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: h.client().http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}}); err == nil {
 		t.Fatal("the stream opened without a session")
 	}
-	ws, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}})
+	ws, wsResp, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {publicOrigin}}})
+	closeBody(wsResp)
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}
 	defer func() { _ = ws.CloseNow() }()
-	if _, _, err := websocket.Dial(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {"https://evil.test"}}}); err == nil {
+	if err := dialErr(wsCtx, wsURL, &websocket.DialOptions{HTTPClient: admin.http, Host: "rmm.test", HTTPHeader: http.Header{"Origin": {"https://evil.test"}}}); err == nil {
 		t.Fatal("the stream opened for another origin")
 	}
 	wantStreamState := func(want string) {
@@ -177,4 +178,23 @@ func TestHTTPQuickAssist(t *testing.T) {
 	wantStreamState("ended")
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/end", nil), http.StatusConflict, "")
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/decline", nil), http.StatusConflict, "")
+}
+
+// dialErr dials and gives back only the error, closing the handshake response's body.
+func dialErr(ctx context.Context, url string, o *websocket.DialOptions) error {
+	c, resp, err := websocket.Dial(ctx, url, o)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if c != nil {
+		_ = c.CloseNow()
+	}
+	return err
+}
+
+// closeBody closes a handshake response's body.
+func closeBody(r *http.Response) {
+	if r != nil && r.Body != nil {
+		_ = r.Body.Close()
+	}
 }

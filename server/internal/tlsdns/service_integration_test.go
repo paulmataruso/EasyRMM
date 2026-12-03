@@ -306,7 +306,7 @@ func TestSolverFollowsTheZone(t *testing.T) {
 			t.Errorf("%s: %v %v", tc.name, s, err)
 			continue
 		}
-		if s != nil && (s.OverrideDomain != tc.override || s.DNSManager.DNSProvider == nil || s.DNSManager.TTL != time.Minute || len(s.DNSManager.Resolvers) != 1 && tc.override == "") {
+		if s != nil && (s.OverrideDomain != tc.override || s.DNSProvider == nil || s.TTL != time.Minute || len(s.Resolvers) != 1 && tc.override == "") {
 			t.Errorf("%s: solver %+v", tc.name, s)
 		}
 	}
