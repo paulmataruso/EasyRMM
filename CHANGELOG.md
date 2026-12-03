@@ -65,6 +65,97 @@ All notable changes to this project are documented here. The format follows
 - **Quick Assist: each session's Details show the time of every step of its
   start**, to measure the wait from Allow to a usable session
   ([ADR-0080](docs/architecture/adr/0080-quick-assist.md); migration 00123).
+- **Both agents on every device**
+  ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md)).
+  Each device shows whether it has its EasyPatch agent, linked to it (linked,
+  not linked, installing, install failed, missing, not applicable), on its
+  page and as a *Patching agent* column and a *Both agents* filter on the
+  Devices list. The one **Repair** button also installs a missing EasyPatch
+  agent or has its link checked again. A warning across the console appears
+  when the patching engine has no agent package for a platform and processor
+  that devices run. An install that succeeded but left no agent is queued
+  again an hour later; a manual install no longer accepts a Quick Assist
+  computer.
+- **Hardware health beyond disks**
+  ([guide](docs/operations/hardware-health.md),
+  [ADR-0065](docs/architecture/adr/0065-hardware-health.md), migration
+  00125). The agent now reports memory modules and the motherboard, batteries
+  (wear, cycles, charge), memory error counters (Linux), Windows hardware
+  error events, temperatures, fans, throttle counters and Linux software RAID
+  arrays. The server judges them and shows them on the device's Hardware
+  tab, with two alert kinds: `hardware_errors` (on by default) and `battery`
+  (off). Only the latest reading is kept. Module and board details, without
+  serial numbers, now reach the server. Only a virtual machine's reader has
+  run on real systems; nothing has read a failing battery or ECC error.
+- **Slack and Microsoft Teams notification channels**
+  ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md),
+  migration 00124). Add, edit, test, turn off, delete, share and approve them
+  like the other channels, for the platform or one organization. Slack gets a
+  Block Kit message and Teams an Adaptive Card (Workflows webhook). The
+  address is a secret: sealed, never shown again. Retired Office 365
+  connector addresses are refused with a sentence that says so.
+- **Settings > Job key** (super administrators): the key ring, the rotation
+  under way with how many agents report the new key, and Start, Finish,
+  Forget, Recover and Replace lost, each behind the console's step-up
+  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)).
+- **Linux hardening can be applied and undone from the console**, on the
+  device's Hardening tab, laid out like the Windows tab
+  ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
+- **A device's suppressed alerts are listed on its page**, each with
+  **Allow again**.
+- **Windows hardening applies and undoes more**
+  ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)):
+  the firewall's logging, state and default inbound action, Defender
+  preferences and SmartScreen, attack surface reduction rules, Windows
+  features, and four custom settings (UAC, Remote Desktop's NLA and
+  encryption level, the Print Spooler). They were report-only. Undo restores
+  the exact before-state; Defender and attack surface reduction are only
+  made stronger. Run on the Windows 11 test computer only.
+- **Server roles, completed**
+  ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)). DNS:
+  forwarders, scavenging, zone-transfer policy, replication scope, cache
+  clear, zone reload and service restart. DHCP: failover shown, created,
+  broken and replicated. File shares: per-share NTFS entries (add or remove,
+  behind a second factor, one edit at a time per computer) and FSRM quotas
+  and templates. Print: default sides, paper size and colour, and renaming a
+  printer. The certificate authority check gains ESC5. New alert kinds with
+  default policies: `dns_zone_deleted`, `dns_forwarders_changed`,
+  `share_changed`, `fsrm_quota_high`, `ca_certificate_revoked` and
+  `print_spooler_errors`. Read paths ran on a real domain controller; every
+  change path is proven by tests only.
+- **Compliance: more framework packs**
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)). NIST SP
+  800-53 Rev. 5 (177 base controls), the NIST Cybersecurity Framework 2.0
+  (106 subcategories) and SOC 2 (38 criteria, held for review like GDPR and
+  CIS). The 297 assessment objectives of NIST SP 800-171A are in the 800-171
+  and CMMC Level 2 packs. OSCAL moves to 1.2.3, with **Download OSCAL
+  catalog**. **Keeping records** sets how long results are kept (6 years by
+  default); older results can be removed after a confirmation and a step-up,
+  and the removal is audited. The security score shows on the organization,
+  site, device and framework.
+- **Event logs: change and clear**
+  ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md), migration
+  00126). On the Event logs tab, the Manage card changes a Windows log's size,
+  full behaviour and on/off state, undoes a change, and clears a log (saved
+  to a file on the computer first, kept 30 days; the log's name is typed).
+  Needs `eventlog.manage`; the Security log needs `eventlog.clear_security`.
+  Every change asks for step-up and is recorded.
+- **Group Policy: edit registry-based settings**
+  ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+  A GPO's Settings lists the values under a registry key and sets, changes or
+  returns to Not Configured a policy, and sets or removes a preference, using
+  Microsoft's `Set-GPRegistryValue` family only. Each change backs up the
+  GPO, refuses if the GPO changed since it was read, asks for a reason and a
+  second factor, goes to a second administrator for a Default policy or a
+  GPO linked at the domain root, the Domain Controllers OU or a site, and
+  records before and after. Never run on a real domain.
+- **Scripts: a Favourites only filter** beside Source, Category and Platform,
+  kept in the address (`?favorite=true`).
+- **Quick Assist: a session's MeshAgent must carry the session's tag.** A node
+  that claims a session it does not belong to is refused and audited
+  (`quickassist.session.node_refused`), never removed. When a session's
+  MeshAgent disconnects or reconnects, the console is told at once and the
+  session says "Remote tools disconnected".
 
 ### Changed
 
