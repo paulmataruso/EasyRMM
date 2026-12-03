@@ -53,8 +53,13 @@ func RunFiles(inputPath, resultPath, version string, stdin io.Reader, be Backend
 		}
 	}
 	limit := eventrules.InfoSeconds * time.Second
-	if input.Op == eventrules.OpQuery {
+	switch {
+	case input.Op == eventrules.OpQuery:
 		limit = eventrules.QuerySeconds * time.Second
+	case input.Op == eventrules.OpClear:
+		limit = eventrules.ClearSeconds * time.Second
+	case eventrules.IsManage(input.Op):
+		limit = eventrules.ManageSeconds * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit+grace)
 	defer cancel()

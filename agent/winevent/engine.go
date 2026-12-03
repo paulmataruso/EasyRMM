@@ -92,6 +92,18 @@ type Backend interface {
 	// Offset is the computer's offset from UTC at an instant, in seconds.
 	Offset(t time.Time) (int, bool)
 	Now() time.Time
+	// GetConfig and SetConfig read and change a channel's settings.
+	GetConfig(channel string) (ChannelConfig, error)
+	SetConfig(channel string, c ChannelConfig) error
+	// Stats is a log's record count and size in bytes.
+	Stats(channel string) (count, size int64, err error)
+	// BackupDir makes, with an access list of its own, and returns the folder
+	// of a clear's backups; FreeBytes is the free space of the volume the logs
+	// and the folder are on.
+	BackupDir() (string, error)
+	FreeBytes() (uint64, error)
+	// ClearLog saves the log to backupPath and clears it (EvtClearLog).
+	ClearLog(channel, backupPath string) error
 	// Cancel asks every open query to stop (EvtCancel); safe from another
 	// goroutine.
 	Cancel()
@@ -151,6 +163,9 @@ func Run(ctx context.Context, in eventrules.Input, be Backend, w io.Writer, opt 
 	if err := lw.write(eventrules.Begin{T: eventrules.LineBegin, V: eventrules.ResultVersion, Op: in.Op, Rules: eventrules.Version,
 		AgentVersion: opt.AgentVersion, Arch: opt.Arch, Clock: now.Format(time.RFC3339Nano)}); err != nil {
 		return err
+	}
+	if eventrules.IsManage(in.Op) {
+		return (&run{in: in, be: be, lw: lw, opt: opt, start: time.Now()}).manage(in)
 	}
 	if !in.Sensitive {
 		for _, c := range in.Channels {
