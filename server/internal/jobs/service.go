@@ -111,6 +111,10 @@ type Service struct {
 	escrow EscrowGate
 	// natives read the results of native kinds (native.go).
 	natives map[string]NativeRecorder
+	// fileWake asks the loop to check an exported file of lines now.
+	fileWake chan struct{}
+	// notices receives the notice of the exported files' storage (eventlog_files_notice.go).
+	notices PlatformNotices
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower
@@ -121,7 +125,7 @@ type Service struct {
 // how long their runs' output is.
 func New(db *database.DB, auditLog *audit.Logger, keys jobkeys.Source, retention, outputRetention time.Duration, log *slog.Logger) *Service {
 	return &Service{db: db, audit: auditLog, keys: keys, retention: retention, outputRetention: outputRetention, log: log,
-		now: time.Now, hub: newHub(), pollWait: agentproto.PollWait}
+		now: time.Now, hub: newHub(), pollWait: agentproto.PollWait, fileWake: make(chan struct{}, 1)}
 }
 
 // Close releases every waiting poll, so the server can shut down without
@@ -154,10 +158,17 @@ func (s *Service) Run(ctx context.Context) {
 				}
 			}
 		}
+		if err := s.CheckFiles(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("jobs: checking exported files failed", "error", err)
+		}
+		if err := s.CheckFilesNotice(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("jobs: checking the exported files' space failed", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-s.fileWake:
 		}
 	}
 }
@@ -216,6 +227,8 @@ type Purged struct {
 	Outputs int64
 	// Jobs is how many jobs were removed with their runs.
 	Jobs int64
+	// Files is how many exported files were removed (ADR-0068).
+	Files int64
 }
 
 // Purge empties output that arrived longer ago than the output retention,
@@ -260,7 +273,9 @@ func (s *Service) Purge(ctx context.Context) (Purged, error) {
 			return err
 		}
 		p.Jobs += tag.RowsAffected()
-		return nil
+		n, err = s.purgeFiles(ctx, tx)
+		p.Files = n
+		return err
 	})
 	return p, err
 }

@@ -107,6 +107,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 	"github.com/paulmataruso/easyrmm/server/internal/linuxfw"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetect"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
 	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
@@ -550,6 +551,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetStepUp(sessions)
 	d.Keystore.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	// The exported event log files' space raises a notice at 80% (ADR-0068).
+	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
 	if cfg.TLSMode == config.TLSAcme {
 		set := tlsSettings(cfg)
@@ -1126,6 +1129,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
 	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })
 	wg.Go(func() { deps.Posture.Run(ctx) })
+	wg.Go(func() { logdetect.New(deps.LogStore, deps.DB, log).Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })

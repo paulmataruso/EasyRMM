@@ -86,10 +86,14 @@ func executeBuiltin(ctx context.Context, p agentproto.JobPayload, workRoot strin
 	if err := os.WriteFile(inPath, p.Input, 0o600); err != nil {
 		return fail("Could not write the input: " + err.Error())
 	}
+	filesDir := filepath.Join(dir, filesFolder)
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		return fail("Could not prepare a folder for files: " + err.Error())
+	}
 	stdout, stderr := newCapture(), newCapture()
 	cmd := exec.Command(prog, args...) //nolint:gosec,noctx // the agent's own program; stopped by its job object
 	cmd.Dir = dir
-	cmd.Env = withEnv(environment(p, dir), []string{"EASYRMM_JOB_INPUT=" + inPath, "EASYRMM_JOB_RESULT=" + outPath})
+	cmd.Env = withEnv(environment(p, dir), []string{"EASYRMM_JOB_INPUT=" + inPath, "EASYRMM_JOB_RESULT=" + outPath, "EASYRMM_JOB_FILES=" + filesDir})
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = 5 * time.Second
 	var stdin io.WriteCloser
@@ -141,6 +145,16 @@ func executeBuiltin(ctx context.Context, p agentproto.JobPayload, workRoot strin
 	res.Stdout, res.StdoutTruncated = stdout.Text()
 	res.Stderr, res.StderrTruncated = stderr.Text()
 	attachResult(&res, outPath)
+	if stopped == nil && waitErr == nil {
+		// The files the run wrote are sent before its result, which names them.
+		if u := uploaderFrom(ctx); u != nil {
+			uctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			for _, problem := range uploadFiles(uctx, u, p.RunID, filesDir) {
+				res.Stderr += problem + "\n"
+			}
+			cancel()
+		}
+	}
 	var exitErr *exec.ExitError
 	switch {
 	case errors.Is(stopped, context.DeadlineExceeded):

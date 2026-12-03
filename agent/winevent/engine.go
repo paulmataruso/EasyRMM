@@ -102,6 +102,16 @@ type Backend interface {
 	// and the folder are on.
 	BackupDir() (string, error)
 	FreeBytes() (uint64, error)
+	// Archives lists the Archive-*.evtx files in the computer's log folder
+	// (ADR-0068, Archived logs); a query names one by its name without the
+	// extension, and Open and LogInfo read it as a file.
+	Archives() ([]ArchiveInfo, error)
+	// FreeAt is the free space of the volume a folder is on.
+	FreeAt(dir string) (uint64, error)
+	// ExportLog writes the events a query selects from a channel to an .evtx
+	// file and adds the messages' metadata beside it (EvtExportLog and
+	// EvtArchiveExportedLog).
+	ExportLog(channel, queryXML, path string) error
 	// ClearLog saves the log to backupPath and clears it (EvtClearLog).
 	ClearLog(channel, backupPath string) error
 	// Cancel asks every open query to stop (EvtCancel); safe from another
@@ -115,6 +125,10 @@ type Options struct {
 	// Deadline is how long the run works before it writes what it has and
 	// ends; zero is the operation's own limit.
 	Deadline time.Duration
+	// FilesDir is the folder a run writes the files it hands back to; the
+	// agent uploads what is in it after the run (ADR-0068, slice 5). Empty
+	// means the run cannot write a file.
+	FilesDir string
 }
 
 const (
@@ -180,8 +194,13 @@ func Run(ctx context.Context, in eventrules.Input, be Backend, w io.Writer, opt 
 		return runChannels(ctx, be, lw)
 	case eventrules.OpProvider:
 		return runProvider(in, be, lw)
+	case eventrules.OpArchives:
+		return runArchives(in, be, lw)
 	}
 	r := &run{in: in, be: be, lw: lw, opt: opt, start: time.Now(), accounts: map[string]string{}}
+	if in.Op == eventrules.OpFile && in.Format == eventrules.FileEvtx {
+		return r.fileEvtx()
+	}
 	return r.query(ctx)
 }
 
@@ -284,6 +303,11 @@ type run struct {
 	start    time.Time
 	accounts map[string]string
 	lookups  int
+	// sink, when set, takes the event lines instead of the result file (a
+	// file of lines).
+	sink io.Writer
+	// beforeEnd, when set, runs before the end line is written.
+	beforeEnd func() error
 	// Counters of the page.
 	read, returned, bytes, hiddenEvents, unreadable int
 	failures                                        []eventrules.Pos
@@ -393,6 +417,12 @@ func (r *run) query(ctx context.Context) error {
 			return err
 		}
 	}
+	switch in.Op {
+	case eventrules.OpSummary:
+		return r.summarize(ctx, srcs)
+	case eventrules.OpFile:
+		return r.fileLines(ctx, srcs)
+	}
 	return r.merge(ctx, srcs)
 }
 
@@ -449,8 +479,17 @@ func (r *run) advance(ctx context.Context, s *source) (bool, error) {
 // matches, and ends the page at a bound.
 func (r *run) merge(ctx context.Context, srcs []*source) error {
 	in := r.in
-	limit := eventrules.PageEvents
-	byteBudget := eventrules.PageBytes
+	limit, byteBudget, readLimit := eventrules.PageEvents, eventrules.PageBytes, eventrules.MaxRead
+	switch in.Op {
+	case eventrules.OpExport:
+		limit = eventrules.ExportEvents
+	case eventrules.OpFile:
+		limit, byteBudget, readLimit = eventrules.MaxFileEvents, eventrules.MaxFileEvents*eventrules.ExportLineBytes, 10*eventrules.MaxRead
+	}
+	out := r.lw.w
+	if r.sink != nil {
+		out = r.sink
+	}
 	timeLimit := r.deadline()
 	stopped := ""
 	var searchedBack time.Time
@@ -460,7 +499,7 @@ func (r *run) merge(ctx context.Context, srcs []*source) error {
 			stopped = eventrules.StopCancel
 		case time.Since(r.start) >= timeLimit:
 			stopped = eventrules.StopTime
-		case r.read >= eventrules.MaxRead:
+		case r.read >= readLimit:
 			stopped = eventrules.StopRead
 		case r.returned >= limit:
 			stopped = eventrules.StopPage
@@ -470,40 +509,9 @@ func (r *run) merge(ctx context.Context, srcs []*source) error {
 		if stopped != "" {
 			break
 		}
-		var pick *source
-		for _, s := range srcs {
-			ok, err := r.advance(ctx, s)
-			if err != nil {
-				if errors.Is(err, ErrCancelled) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					stopped = eventrules.StopCancel
-					break
-				}
-				if s.pos.State == eventrules.StateOK {
-					s.pos.State, s.pos.Reason = eventrules.StateUnavailable, truncate(err.Error(), 256)
-					r.failures = append(r.failures, s.pos)
-				}
-				s.done, s.stream = true, nil
-				continue
-			}
-			if !ok {
-				continue
-			}
-			switch {
-			case pick == nil:
-				pick = s
-			case s.ascending:
-				if s.headTime.Before(pick.headTime) {
-					pick = s
-				}
-			case s.headTime.After(pick.headTime):
-				pick = s
-			}
-		}
-		if stopped != "" {
-			break
-		}
-		if pick == nil {
-			stopped = eventrules.StopEnd
+		pick, stop := r.pickNext(ctx, srcs)
+		if stop != "" {
+			stopped = stop
 			break
 		}
 		raw, p := *pick.head, pick.headP
@@ -536,7 +544,7 @@ func (r *run) merge(ctx context.Context, srcs []*source) error {
 			stopped = eventrules.StopBytes
 			break
 		}
-		if _, err := r.lw.w.Write(line); err != nil {
+		if _, err := out.Write(line); err != nil {
 			return err
 		}
 		r.bytes += len(line)
@@ -545,7 +553,51 @@ func (r *run) merge(ctx context.Context, srcs []*source) error {
 	return r.finish(srcs, stopped, searchedBack)
 }
 
+// pickNext reads the channels' next events and returns the channel whose head
+// is next in the order the query reads (newest first, or oldest first for
+// Analytic and Debug), or nil with why: end when none is left, cancel when the
+// run was stopped.
+func (r *run) pickNext(ctx context.Context, srcs []*source) (*source, string) {
+	var pick *source
+	for _, s := range srcs {
+		ok, err := r.advance(ctx, s)
+		if err != nil {
+			if errors.Is(err, ErrCancelled) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, eventrules.StopCancel
+			}
+			if s.pos.State == eventrules.StateOK {
+				s.pos.State, s.pos.Reason = eventrules.StateUnavailable, truncate(err.Error(), 256)
+				r.failures = append(r.failures, s.pos)
+			}
+			s.done, s.stream = true, nil
+			continue
+		}
+		if !ok {
+			continue
+		}
+		switch {
+		case pick == nil:
+			pick = s
+		case s.ascending:
+			if s.headTime.Before(pick.headTime) {
+				pick = s
+			}
+		case s.headTime.After(pick.headTime):
+			pick = s
+		}
+	}
+	if pick == nil {
+		return nil, eventrules.StopEnd
+	}
+	return pick, ""
+}
+
 func (r *run) finish(srcs []*source, stopped string, searchedBack time.Time) error {
+	if r.beforeEnd != nil {
+		if err := r.beforeEnd(); err != nil {
+			return err
+		}
+	}
 	for _, f := range r.failures {
 		if err := r.lw.write(f); err != nil {
 			return err
@@ -628,6 +680,9 @@ func (r *run) event(s *source, raw Raw, p *eventrules.Parsed) (eventrules.Event,
 	ev.Message = agentproto.SafeText(ev.Message)
 	ev.MessageNote = agentproto.SafeText(ev.MessageNote)
 	pageLimit, msgCut, valCut := eventrules.PageLineBytes, eventrules.PageMessageChars, eventrules.PageValueChars
+	if in.Op == eventrules.OpExport || in.Op == eventrules.OpFile {
+		pageLimit = eventrules.ExportLineBytes
+	}
 	if in.Op == eventrules.OpEvent {
 		pageLimit, msgCut, valCut = eventrules.EventLineBytes, eventrules.EventMessageChars, eventrules.EventValueChars
 	}

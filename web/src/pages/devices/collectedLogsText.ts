@@ -62,3 +62,17 @@ export function collectedSourceName(source: string): string {
   const words = [family, ...rest].join(" ").replace(/[-_]/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/**
+ * The Windows channel a collected source reads, for opening an event on the computer; nothing for the sources that
+ * read several channels or none (Linux's). The collector's own list (ADR-0060, Sources).
+ */
+export function collectedChannel(source: string): string | undefined {
+  return {
+    "windows.security": "Security",
+    "windows.system": "System",
+    "windows.application": "Application",
+    "windows.defender": "Microsoft-Windows-Windows Defender/Operational",
+    "windows.powershell": "Microsoft-Windows-PowerShell/Operational",
+  }[source];
+}

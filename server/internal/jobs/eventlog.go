@@ -54,6 +54,8 @@ type EventlogRequest struct {
 	// lines and scripts; it takes effect only for one who holds
 	// log.view_sensitive in the device's organization.
 	Sensitive bool `json:"sensitive"`
+	// Format is what a file operation writes: evtx or jsonl.
+	Format string `json:"format"`
 	// PreviousRunID asks for the page after that run's: the filters and the
 	// cursor are the server's, from its stored result.
 	PreviousRunID *uuid.UUID `json:"previousRunId"`
@@ -77,8 +79,11 @@ func eventlogAudit(in eventrules.Input) map[string]any {
 	if len(in.Channels) > 0 {
 		d["channels"] = in.Channels
 	}
+	if in.Format != "" {
+		d["format"] = in.Format
+	}
 	switch in.Op {
-	case eventrules.OpQuery:
+	case eventrules.OpQuery, eventrules.OpSummary, eventrules.OpExport, eventrules.OpFile:
 		d["levels"], d["providers"], d["tasks"] = in.Levels, in.Providers, in.Tasks
 		d["ids"], d["excludeIds"] = idStrings(in.IDs), idStrings(in.ExcludeIDs)
 		if in.Keywords != "" {
@@ -90,7 +95,9 @@ func eventlogAudit(in eventrules.Input) map[string]any {
 		if in.Text != "" {
 			d["textLength"] = utf8.RuneCountInString(in.Text)
 		}
-		d["limits"] = map[string]any{"events": eventrules.PageEvents, "bytes": eventrules.PageBytes, "read": eventrules.MaxRead, "seconds": eventrules.QuerySeconds}
+		if in.Op == eventrules.OpQuery {
+			d["limits"] = map[string]any{"events": eventrules.PageEvents, "bytes": eventrules.PageBytes, "read": eventrules.MaxRead, "seconds": eventrules.QuerySeconds}
+		}
 	case eventrules.OpEvent:
 		d["record"] = in.Record
 	case eventrules.OpProvider:
@@ -115,11 +122,17 @@ func idStrings(rs []eventrules.IDRange) []string {
 // deduplicated ignoring case, the version and the rules' version set.
 func eventlogInput(r EventlogRequest) eventrules.Input {
 	in := eventrules.Input{V: eventrules.InputVersion, Op: r.Op, Rules: eventrules.Version}
+	if eventrules.IsRead2(r.Op) {
+		in.V = eventrules.ManageVersion
+	}
 	switch r.Op {
-	case eventrules.OpQuery:
+	case eventrules.OpQuery, eventrules.OpSummary, eventrules.OpExport, eventrules.OpFile:
 		in.Channels = eventrules.DedupeChannels(r.Channels)
 		in.Levels, in.IDs, in.ExcludeIDs, in.Providers, in.Tasks = r.Levels, r.IDs, r.ExcludeIDs, r.Providers, r.Tasks
 		in.Keywords, in.Time, in.Text = r.Keywords, r.Time, r.Text
+		if r.Op == eventrules.OpFile {
+			in.Format = r.Format
+		}
 	case eventrules.OpEvent:
 		in.Channels, in.Record = eventrules.DedupeChannels(r.Channels), r.Record
 	case eventrules.OpProvider:
@@ -166,8 +179,8 @@ func (s *Service) CreateEventlogQuery(ctx context.Context, c access.Caller, req 
 	var input eventrules.Input
 	page := req.PreviousRunID != nil
 	if page {
-		if req.Op != "" && req.Op != eventrules.OpQuery {
-			return nil, apperr.Invalid("op", "Only a query has pages.")
+		if req.Op != "" && req.Op != eventrules.OpQuery && req.Op != eventrules.OpExport {
+			return nil, apperr.Invalid("op", "Only a query or an export has pages.")
 		}
 		if input, err = s.eventlogNextPage(ctx, c, req.DeviceID, *req.PreviousRunID); err != nil {
 			return nil, err
@@ -187,8 +200,20 @@ func (s *Service) CreateEventlogQuery(ctx context.Context, c access.Caller, req 
 			}
 		}
 	}
+	if input.Op == eventrules.OpFile && input.Format == eventrules.FileEvtx && !input.Sensitive {
+		return nil, apperr.Invalid("sensitive", "An .evtx export cannot be masked: it needs permission to see sensitive data.")
+	}
 	if err := input.Check(); err != nil {
 		return nil, apperr.Invalid("input", strings.TrimPrefix(err.Error(), "eventrules: the event log input is not valid: "))
+	}
+	if input.Op == eventrules.OpFile && input.Format == eventrules.FileEvtx {
+		// Every .evtx needs a step-up besides the permission.
+		if s.stepUp == nil {
+			return nil, apperr.Conflict("step_up_required", "An .evtx export needs step-up authentication, which is not available here.")
+		}
+		if err := s.stepUp.VerifyStepUp(ctx); err != nil {
+			return nil, err
+		}
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
@@ -203,11 +228,31 @@ func (s *Service) CreateEventlogQuery(ctx context.Context, c access.Caller, req 
 		executor: ExecBuiltin, builtin: kind.Builtin, lane: agentproto.LaneQuick, input: body, ttl: kind.WaitDefault,
 		auditAction: kind.AuditAction, details: eventlogAudit(input),
 	}
+	needs := slices.Clone(kind.Requires)
+	version := eventrules.InputVersion
+	if input.V == eventrules.ManageVersion {
+		version = eventrules.ManageVersion
+	}
+	needs = append(needs, agentproto.CapBuiltin(kind.Builtin, version))
+	switch input.Op {
+	case eventrules.OpExport, eventrules.OpFile:
+		sp.auditAction = "eventlog.export"
+	}
+	if input.Op == eventrules.OpFile {
+		// A file takes minutes, so it runs in the normal lane, and its agent must
+		// be able to hand the file back.
+		sp.lane, sp.timeout = "", eventrules.FileSeconds+60
+		needs = append(needs, agentproto.CapJobFiles)
+	}
+	if input.Op == eventrules.OpSummary {
+		sp.timeout = agentproto.QuickSeconds
+	}
 	if page {
 		sp.auditAction = ""
 	}
+	sp.requires = needs
 	r := rule{perm: rbac.PermEventlogView, verb: "read event logs", platforms: kind.Platforms, runsOn: "The event viewer runs on",
-		requires: kind.needs(), what: "the event viewer", cannot: "open the event viewer"}
+		requires: needs, what: "the event viewer", cannot: "open the event viewer"}
 	ids := []uuid.UUID{req.DeviceID}
 	var canceled bool
 	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
@@ -238,12 +283,30 @@ func (s *Service) CreateEventlogQuery(ctx context.Context, c access.Caller, req 
 		}
 		var open int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id
-			WHERE j.kind = $1 AND r.device_id = $2 AND r.status IN ('queued', 'sent', 'running') AND r.cancel_requested_at IS NULL`,
-			KindEventlogQuery, req.DeviceID).Scan(&open); err != nil {
+			WHERE j.kind = $1 AND r.device_id = $2 AND r.status IN ('queued', 'sent', 'running') AND r.cancel_requested_at IS NULL
+			  AND j.script_name <> $3`,
+			KindEventlogQuery, req.DeviceID, eventlogName(eventrules.OpFile)).Scan(&open); err != nil {
 			return nil, err
 		}
-		if open >= openQueriesPerDevice {
+		if input.Op != eventrules.OpFile && open >= openQueriesPerDevice {
 			return nil, apperr.Conflict("searches_open", "Two searches are already open on "+devName+".")
+		}
+		if input.Op == eventrules.OpFile {
+			// One export at a time on a computer, three open for a person.
+			var onDevice, byPerson int
+			if err := tx.QueryRow(ctx, `SELECT
+					count(*) FILTER (WHERE r.device_id = $2), count(*) FILTER (WHERE j.created_by = $3)
+				FROM job_runs r JOIN jobs j ON j.id = r.job_id
+				WHERE j.kind = $1 AND j.script_name = $4 AND r.status IN ('queued', 'sent', 'running') AND r.cancel_requested_at IS NULL`,
+				KindEventlogQuery, req.DeviceID, c.Actor.ID, eventlogName(eventrules.OpFile)).Scan(&onDevice, &byPerson); err != nil {
+				return nil, err
+			}
+			if onDevice >= maxOpenFileRunsPerDevice {
+				return nil, apperr.Conflict("export_open", "A file is already being made on "+devName+".")
+			}
+			if byPerson >= maxOpenFileRuns {
+				return nil, apperr.Conflict("exports_open", "You already have three files being made.")
+			}
 		}
 		return ts, nil
 	})
@@ -354,6 +417,11 @@ type EventlogResultView struct {
 	// Change and Cleared are what a configure, undo or clear reported.
 	Change  *eventrules.Change  `json:"change,omitempty"`
 	Cleared *eventrules.Cleared `json:"cleared,omitempty"`
+	// Summary, Archives and Files are what a count, a list of archives and a
+	// file operation (or a clear's backup) reported; Files says where each is.
+	Summary  *eventrules.Summary      `json:"summary,omitempty"`
+	Archives []eventrules.ArchiveLine `json:"archives,omitempty"`
+	Files    []FileView               `json:"files,omitempty"`
 }
 
 func stateOfEventlogErrors(errs []eventrules.ErrorLine) (state, reason string) {
@@ -420,6 +488,7 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 	jv := scopeOf(c, rbac.PermJobView)
 	st := s.audit.Stamp(c.Actor)
 	var parsed *eventrules.Result
+	var files []FileView
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT result, res, complete, run_status, run_error, started, finished, agent_version, job_kind
 			FROM easyrmm_eventlog_result($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::inet, $18, $19, $20, $21)`,
@@ -444,6 +513,11 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 		if parsed, perr = eventrules.ParseLines(bl); perr != nil {
 			return fmt.Errorf("jobs: a stored event log result does not decode: %w", perr)
 		}
+		if len(parsed.Files) > 0 {
+			var ferr error
+			files, ferr = s.runFiles(ctx, tx, id)
+			return ferr
+		}
 		return nil
 	})
 	if err != nil {
@@ -465,7 +539,8 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 	v := &EventlogResultView{State: "reported", RunStatus: deref(runStatus), Kind: deref(kind), Complete: complete != nil && *complete && parsed.End != nil,
 		Op: parsed.Begin.Op, ReadAt: finished, AgentVersion: parsed.Begin.AgentVersion, Rules: parsed.Begin.Rules, Clock: parsed.Begin.Clock,
 		Arch: parsed.Begin.Arch, Crash: parsed.Crash, Channels: parsed.Channels, Pos: parsed.Pos, Provider: parsed.Provider,
-		Events: parsed.Events, End: parsed.End, Errors: parsed.Errors, Change: parsed.Change, Cleared: parsed.Cleared}
+		Events: parsed.Events, End: parsed.End, Errors: parsed.Errors, Change: parsed.Change, Cleared: parsed.Cleared,
+		Summary: parsed.Summary, Archives: parsed.Archives, Files: files}
 	if state, reason := stateOfEventlogErrors(parsed.Errors); state != "" {
 		v.State, v.Reason = state, reason
 	} else if parsed.End == nil {
@@ -498,6 +573,11 @@ func (s *Service) storeEventlogResult(ctx context.Context, tx pgx.Tx, run uuid.U
 			return true, err
 		}
 		return fail("The agent's result broke a rule of EasyRMM, so it was not kept.")
+	}
+	if why, err := s.attachRunFiles(ctx, tx, run, res.Files); err != nil {
+		return true, err
+	} else if why != "" {
+		return fail(why)
 	}
 	lines, err := res.Lines()
 	if err != nil {

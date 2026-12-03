@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../../api/client";
+import { saveFile } from "./EventlogTools";
 import type { Device, EventlogChannel, EventlogManageRequest, EventlogMode, EventlogResult } from "../../../api/types";
 import { Alert, Button, Card, Field, Input, KeyValueList, Select } from "../../../components/ui";
 import { Dialog } from "../../../components/Dialog";
@@ -101,6 +102,7 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
 
   const change = last?.result.change;
   const cleared = last?.result.cleared;
+  const backupFile = last?.result.files?.find((f) => f.kind === "backup");
   const when = (s: { enabled: boolean; maxSize: number; mode: string }) =>
     `${sizeText(s.maxSize)}, ${s.mode ? MODE_TEXT[s.mode as EventlogMode].toLowerCase() : "unknown retention"}, ${s.enabled ? "on" : "off"}`;
 
@@ -212,6 +214,23 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
                 ...(cleared.note ? ([["Note", cleared.note]] as [string, string][]) : []),
               ]}
             />
+            {backupFile && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={backupFile.status !== "ready"}
+                  onClick={() => void saveFile(backupFile).catch((e: unknown) => setError(errorMessage(e)))}
+                >
+                  Download the backup (zip)
+                </Button>
+                <span className="text-xs text-muted">
+                  Needs permission to see sensitive data and a second factor. The server keeps its copy until {new Date(backupFile.expiresAt).toLocaleString()}.
+                </span>
+              </div>
+            )}
+            {cleared.cleared && cleared.backup && !backupFile && (
+              <p className="mt-2 text-xs text-muted">The backup is on the computer only: to fetch it, use the computer's files.</p>
+            )}
           </Alert>
         )}
       </div>
@@ -241,7 +260,7 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
         <div className="flex flex-col gap-3 text-sm">
           {security && <Alert tone="danger">Clearing the Security log removes the record of every sign-in and change on this computer.</Alert>}
           <p>
-            The backup is kept 30 days on the computer. A log larger than the free space on its disk minus 1 GiB is not cleared.
+            The backup is kept 30 days on the computer, and a copy of up to 64 MiB packed is kept 24 hours on the server for download. A log larger than the free space on its disk minus 1 GiB is not cleared. Clearing opens a Log cleared alert.
           </p>
           <Field label="Type the computer's name" htmlFor="ev-cd">
             <Input id="ev-cd" value={typedDevice} onChange={(e) => setTypedDevice(e.target.value)} autoComplete="off" placeholder={device.name} />

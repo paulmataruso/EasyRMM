@@ -2030,7 +2030,8 @@ export interface SoftwareDevice {
  * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
- * are alerts of no policy too (ADR-0078, ADR-0082). */
+ * are alerts of no policy too (ADR-0078, ADR-0082); log_cleared: a log was cleared through EasyRMM, naming the record
+ * of who did it (ADR-0068). */
 export type AlertKind =
   | "offline"
   | "cpu"
@@ -2043,7 +2044,8 @@ export type AlertKind =
   | "agent_silent"
   | "repair_failed"
   | "compliance_fix_failed"
-  | "compliance_scan_stale";
+  | "compliance_scan_stale"
+  | "log_cleared";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
 export type DiskCheck =
@@ -5306,7 +5308,7 @@ export interface RegistryResult {
 
 // The event viewer (ADR-0068, slice 1).
 
-export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear";
+export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear" | "summary" | "archives" | "export" | "file";
 
 export interface EventlogIdRange {
   from: number;
@@ -5333,6 +5335,8 @@ export interface EventlogRequest {
   sensitive?: boolean;
   /** The next page of that run's query: the server holds the filters and the cursor. */
   previousRunId?: string;
+  /** What a file operation writes (slice 5): an .evtx of the filter, or JSON lines of up to 100,000 events. */
+  format?: "evtx" | "jsonl";
 }
 
 export interface EventlogRun {
@@ -5463,6 +5467,76 @@ export interface EventlogResult {
   /** What a configure or undo reported, and what a clear reported (ADR-0068, slices 4 and 6). */
   change?: EventlogChange;
   cleared?: EventlogCleared;
+  /** A count's result, the archived logs on the computer, and the files a run handed back (slices 2 and 5). */
+  summary?: EventlogSummary;
+  archives?: EventlogArchive[];
+  files?: EventlogFile[];
+}
+
+/** Counts of the events a filter selects, per provider, ID and level and per hour or day. */
+export interface EventlogSummary {
+  bucket: "hour" | "day";
+  total: number;
+  groups: { provider: string; id: number; level: number; count: number }[];
+  omitted?: number;
+  buckets: { start: string; count: number }[];
+}
+
+/** An archived log in the computer's log folder: `name` is what a search names as its log. */
+export interface EventlogArchive {
+  name: string;
+  channel: string;
+  size: number;
+  modified: string;
+}
+
+/** A file a run handed back, kept 24 hours: an .evtx (zip), JSON lines (gzip) or a clear's backup (zip). */
+export interface EventlogFile {
+  id: string;
+  kind: "evtx" | "jsonl" | "backup";
+  name: string;
+  status: "uploading" | "staged" | "checking" | "ready" | "refused";
+  reason?: string;
+  size: number;
+  events?: number;
+  expiresAt: string;
+}
+
+/** A diagnostic the console offers as a saved filter, the same for everyone. */
+export interface EventlogPreset {
+  key: string;
+  name: string;
+  description: string;
+  channels: string[];
+  providers?: string[];
+  ids?: EventlogIdRange[];
+  levels?: number[];
+  time?: { last?: "1h" | "12h" | "24h" | "7d" | "30d" };
+  sensitive?: boolean;
+}
+
+/** A person's own saved search: every filter but the text, which is typed again (`hasText` says there was some). */
+export interface EventlogSavedSearch {
+  id: string;
+  name: string;
+  filter: {
+    channels: string[];
+    levels?: number[];
+    ids?: EventlogIdRange[];
+    excludeIds?: EventlogIdRange[];
+    providers?: string[];
+    tasks?: number[];
+    keywords?: string;
+    time?: { last?: "1h" | "12h" | "24h" | "7d" | "30d"; from?: string; to?: string };
+  };
+  hasText: boolean;
+  createdAt: string;
+}
+
+/** What the exported files take of the space kept for them, in bytes (Super Administrators set the limit). */
+export interface EventlogFilesLimit {
+  used: number;
+  limit: number;
 }
 
 export type EventlogMode = "overwrite" | "archive" | "keep";

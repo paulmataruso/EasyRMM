@@ -84,6 +84,8 @@ function routes(session: ReturnType<typeof sessionView>, dev = PC, results: Reco
     "GET /devices/:id": ok(dev),
     "GET /devices/:id/inventory": ok({ inventory: inventory(), metrics: metrics() }),
     "GET /devices/:id/metrics": ok(history()),
+    "GET /eventlog/presets": ok({ items: [] }),
+    "GET /eventlog/saved-searches": ok({ items: [] }),
     "POST /devices/:id/eventlog": (req: { body: unknown }): ReturnType<typeof ok> => {
       const q = req.body as EventlogRequest;
       const run: EventlogRun = { jobId: "j1", runId: q.previousRunId ? "r-page2" : `r-${q.op}`, op: q.op, sensitive: q.sensitive === true, expiresAt: "2026-11-26T14:04:00Z" };
@@ -130,7 +132,7 @@ describe("the Event logs tab", () => {
     renderApp("/devices/d1?tab=eventlog");
     const header = await screen.findByRole("group", { name: "Event log header" });
     expect(within(header).getByText("PC-12")).toBeInTheDocument();
-    expect(within(header).getByText("On the computer")).toBeInTheDocument();
+    expect(within(header).getAllByText("On the computer").length).toBeGreaterThan(0);
     const logs = await screen.findByRole("group", { name: "Logs to search" });
     expect(await within(logs).findByRole("checkbox", { name: "System" })).toBeChecked();
     expect(within(logs).getByRole("checkbox", { name: "Application" })).toBeChecked();

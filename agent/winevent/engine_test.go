@@ -50,6 +50,10 @@ type fakeBackend struct {
 	// clearLeavesNoFile makes ClearLog succeed without writing the backup.
 	clearLeavesNoFile bool
 	sets, clears      []string
+	// Slice 2 and 5 (slice2_test.go).
+	archives  []ArchiveInfo
+	exports   []string
+	exportErr error
 }
 
 func (f *fakeBackend) log(ch string) *fakeLog {
@@ -209,8 +213,9 @@ type out struct {
 func exec(t *testing.T, be Backend, in eventrules.Input, opt Options) out {
 	t.Helper()
 	var b bytes.Buffer
-	if !eventrules.IsManage(in.Op) {
-		in.V = 1
+	in.V = 1
+	if eventrules.IsManage(in.Op) || eventrules.IsRead2(in.Op) {
+		in.V = eventrules.ManageVersion
 	}
 	in.Rules = eventrules.Version
 	if err := Run(context.Background(), in, be, &b, opt); err != nil {

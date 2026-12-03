@@ -323,6 +323,9 @@ func checkWait(f apperr.Fields, hours int) int {
 
 // spec is what a new job runs, and how its runs are audited.
 type spec struct {
+	// requires, when set, is what the job's agent must accept, in place of
+	// its kind's own (an operation of a later input version).
+	requires  []string
 	kind      string
 	scriptID  *uuid.UUID
 	software  *Software
@@ -393,6 +396,9 @@ func (s *Service) create(ctx context.Context, c access.Caller, ids []uuid.UUID, 
 		requires := agentproto.ShellRequires(sp.shell)
 		if isStructured(sp.kind) {
 			requires = Kinds[sp.kind].needs()
+			if sp.requires != nil {
+				requires = sp.requires
+			}
 		}
 		var params, paramsSum []byte
 		if len(sp.params) > 0 {

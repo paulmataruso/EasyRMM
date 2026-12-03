@@ -54,6 +54,12 @@ Security; `eventlog.clear_security` (Organization Administrator and up, **only f
 Each change needs a step-up, the computer's name typed for a clear, and is recorded ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)).
 Reading the result of a change needs `job.view_sensitive` as well.
 
+Exports and files of the event viewer ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)): CSV and JSON lines of events a person may see need
+`eventlog.view`; a file of JSON lines is downloaded only by the person who asked. An `.evtx` of a filter needs `log.view_sensitive` and a step-up, and
+is the asker's alone. A cleared log's backup is downloaded by holders of `eventlog.manage` (`eventlog.clear_security` for the Security log) at the
+device who also hold `log.view_sensitive` (organization-wide), with a step-up. The space all files may take is `settings.manage`. Saved searches are the
+person's own.
+
 `log.view` reads a device's agent logs: the records of the EasyRMM agent,
 the EasyPatch agent and MeshAgent. It is held from Technician up, not by
 Read-Only, as logs can hold user names, paths and host names. Turning

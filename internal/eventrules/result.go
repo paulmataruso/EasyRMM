@@ -214,6 +214,9 @@ type Result struct {
 	Errors   []ErrorLine
 	Change   *Change
 	Cleared  *Cleared
+	Summary  *Summary
+	Archives []ArchiveLine
+	Files    []FileLine
 	End      *End
 }
 
@@ -293,6 +296,18 @@ func ParseLines(lines [][]byte) (*Result, error) {
 			var v Cleared
 			err = decodeStrict(l, &v)
 			res.Cleared = &v
+		case LineSummary:
+			var v Summary
+			err = decodeStrict(l, &v)
+			res.Summary = &v
+		case LineArchive:
+			var v ArchiveLine
+			err = decodeStrict(l, &v)
+			res.Archives = append(res.Archives, v)
+		case LineFile:
+			var v FileLine
+			err = decodeStrict(l, &v)
+			res.Files = append(res.Files, v)
 		case LineEnd:
 			var v End
 			err = decodeStrict(l, &v)
@@ -359,6 +374,21 @@ func (r *Result) Lines() ([]json.RawMessage, error) {
 	}
 	if r.Cleared != nil {
 		if err := add(*r.Cleared); err != nil {
+			return nil, err
+		}
+	}
+	if r.Summary != nil {
+		if err := add(*r.Summary); err != nil {
+			return nil, err
+		}
+	}
+	for _, v := range r.Archives {
+		if err := add(v); err != nil {
+			return nil, err
+		}
+	}
+	for _, v := range r.Files {
+		if err := add(v); err != nil {
 			return nil, err
 		}
 	}
@@ -454,6 +484,21 @@ func CheckResult(in Input, res *Result, now time.Time) (Verdict, error) {
 	if in.Op != OpConfigure && in.Op != OpUndo && res.Change != nil || in.Op != OpClear && res.Cleared != nil {
 		return v, errors.New("it holds a report this operation does not make")
 	}
+	if in.Op != OpSummary && res.Summary != nil || in.Op != OpArchives && len(res.Archives) > 0 {
+		return v, errors.New("it holds a report this operation does not make")
+	}
+	if in.Op != OpFile && in.Op != OpClear && len(res.Files) > 0 {
+		return v, errors.New("it names a file this operation does not write")
+	}
+	for _, f := range res.Files {
+		want := FileBackup
+		if in.Op == OpFile {
+			want = in.Format
+		}
+		if f.Kind != want || f.Name == "" || strings.ContainsAny(f.Name, `/\`) || f.Size < 0 || len(f.SHA256) != 64 {
+			return v, errors.New("it names a file that is not valid")
+		}
+	}
 	switch in.Op {
 	case OpConfigure, OpUndo, OpClear:
 		if len(res.Events)+len(res.Pos)+len(res.Channels) > 0 || res.Provider != nil {
@@ -463,6 +508,25 @@ func CheckResult(in Input, res *Result, now time.Time) (Verdict, error) {
 			res.Cleared != nil && !EqualFold(res.Cleared.Channel, in.Channels[0]) {
 			return v, errors.New("it reports another channel")
 		}
+		return v, nil
+	case OpArchives:
+		if len(res.Events)+len(res.Pos)+len(res.Channels) > 0 || res.Provider != nil {
+			return v, errors.New("it holds lines a list of archives does not")
+		}
+		if len(res.Archives) > MaxArchives {
+			return v, errors.New("it lists too many archives")
+		}
+		kept := res.Archives[:0]
+		for _, a := range res.Archives {
+			if !ValidArchiveName(a.Name) {
+				return v, errors.New("it lists a name that is not an archive's")
+			}
+			if !in.Sensitive && IsSecurity(a.Name) {
+				continue
+			}
+			kept = append(kept, a)
+		}
+		res.Archives = kept
 		return v, nil
 	case OpChannels:
 		if len(res.Events)+len(res.Pos) > 0 || res.Provider != nil {
@@ -493,10 +557,21 @@ func CheckResult(in Input, res *Result, now time.Time) (Verdict, error) {
 			return v, errors.New("it reports a log the query did not ask for")
 		}
 	}
+	if (in.Op == OpSummary || in.Op == OpFile) && len(res.Events) > 0 {
+		return v, errors.New("it holds events this operation does not return")
+	}
+	if in.Op == OpSummary && res.Summary != nil {
+		if got, err := SummaryBucket(in.Time, now); err != nil || res.Summary.Bucket != got {
+			return v, errors.New("its buckets are not the ones the range asks for")
+		}
+		if len(res.Summary.Groups) > SummaryGroups {
+			return v, errors.New("it has more groups than a count keeps")
+		}
+	}
 	if in.Op == OpEvent && len(res.Events) > 1 {
 		return v, errors.New("it holds more than the event asked for")
 	}
-	if in.Op == OpQuery && len(res.Events) > PageEvents {
+	if in.Op == OpQuery && len(res.Events) > PageEvents || in.Op == OpExport && len(res.Events) > ExportEvents {
 		return v, errors.New("it has more events than a page holds")
 	}
 	violate := func(s string) {
@@ -536,7 +611,7 @@ func CheckResult(in Input, res *Result, now time.Time) (Verdict, error) {
 			violate("an event other than the record asked for")
 			continue
 		}
-		if in.Op == OpQuery {
+		if Lists(in.Op) {
 			if t, err := time.Parse(time.RFC3339Nano, p.Time); err == nil {
 				if !from.IsZero() && t.Before(from.Add(-slack)) || !to.IsZero() && t.After(to.Add(slack)) {
 					violate("an event outside the time range asked for")

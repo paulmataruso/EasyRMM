@@ -135,7 +135,46 @@ func ParseWindowsEvent(x, source string) (logblock.Event, int64, error) {
 		}
 		e.Fields[name] = v.Value
 	}
+	if id == "1102" || id == "104" {
+		userDataFields(d.UserData.Inner, e.Fields)
+	}
 	return e, d.System.RecordID, nil
+}
+
+// clearFields are the parts of a log-cleared event (1102 in Security, 104 in
+// System), which Windows writes under UserData, not EventData: who cleared
+// the log, and for 104 which log and where the backup went.
+var clearFields = map[string]bool{"SubjectUserName": true, "SubjectDomainName": true, "SubjectUserSid": true, "Channel": true, "BackupPath": true}
+
+// userDataFields copies the clearFields found among the children of the
+// UserData's one element into fields.
+func userDataFields(inner string, fields map[string]string) {
+	dec := xml.NewDecoder(strings.NewReader(inner))
+	depth := 0
+	var name string
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			name = ""
+			if depth == 2 && clearFields[t.Name.Local] {
+				name = t.Name.Local
+			}
+		case xml.CharData:
+			if name != "" && strings.TrimSpace(string(t)) != "" {
+				if _, set := fields[name]; !set {
+					fields[name] = strings.TrimSpace(string(t))
+				}
+			}
+		case xml.EndElement:
+			depth--
+			name = ""
+		}
+	}
 }
 
 func windowsLevel(level int, keywords string) string {

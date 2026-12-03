@@ -259,6 +259,28 @@ describe("the Repair failed alert (ADR-0069)", () => {
   });
 });
 
+describe("the Log cleared alert (ADR-0068)", () => {
+  const CLEARED = alertEntry("a8", "Log cleared", {
+    policyId: null,
+    kind: "log_cleared",
+    threshold: null,
+    minutes: 0,
+    severity: "critical",
+    subject: "clear:r1",
+    subjectLabel: "Security",
+    detail: "The Security log on DB-01 was cleared through EasyRMM by tess@acme.example (audit record 4711, eventlog.clear). A backup is on the computer: EasyRMM-cleared-Security.evtx.",
+  });
+
+  it("names the person and the audit record, and says what to do", async () => {
+    installFakeApi(routes([CLEARED]));
+    const dialog = await openCard("/alerts?alert=a8", "Log cleared");
+    expect(within(dialog).getAllByText(/cleared through EasyRMM by tess@acme.example \(audit record 4711, eventlog.clear\)/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText("An event log was cleared through EasyRMM")).toBeInTheDocument();
+    expect(within(dialog).getByText(/The Security log on this computer was cleared through EasyRMM/)).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Cleared").length).toBeGreaterThan(0);
+  });
+});
+
 describe("an alert's card, section by section", () => {
   it("summarizes the alert with its device, site and organization linked", async () => {
     installFakeApi(routes([DISK]));

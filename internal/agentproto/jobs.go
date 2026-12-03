@@ -52,6 +52,38 @@ func PathJobStart(runID string) string { return "/api/agent/v1/jobs/" + runID + 
 // PathJobResult is where the agent reports a run's result.
 func PathJobResult(runID string) string { return "/api/agent/v1/jobs/" + runID + "/result" }
 
+// PathJobFile is where the agent posts one chunk of a file a run hands back,
+// with the query UploadFileChunk builds.
+func PathJobFile(runID string) string { return "/api/agent/v1/jobs/" + runID + "/files" }
+
+// A file a run hands back is posted in raw chunks of FileChunk bytes, each a
+// signed request whose body is the chunk and whose query says which file and
+// which chunk (index of total), the whole file's size and its SHA-256, which
+// the server checks when the last chunk is in.
+const (
+	FileChunk        = 1 << 20
+	MaxFileChunkBody = FileChunk
+	// MaxFileUploadBytes is the most a file may be, as uploaded.
+	MaxFileUploadBytes = 64 << 20
+	MaxFileName        = 200
+)
+
+// ValidFileName says whether a name is one the server stores a file under:
+// letters, digits, dot, dash, underscore and plus, no path.
+func ValidFileName(n string) bool {
+	if n == "" || len(n) > MaxFileName || n[0] == '.' {
+		return false
+	}
+	for _, c := range n {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_', c == '+':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // PathJobLiveOutput is where the agent posts a running script's output tail.
 func PathJobLiveOutput(runID string) string { return "/api/agent/v1/jobs/" + runID + "/live-output" }
 
@@ -146,6 +178,10 @@ const (
 	// input, an executor, a builtin and a lane, and ResultRequest.Result
 	// (ADR-0067, F2). Every kind of that sort needs it.
 	CapJobStructured = "job.structured"
+	// CapJobFiles is a file a run hands back (ADR-0068, slice 5): the agent
+	// uploads what a builtin wrote in its files folder, in chunks of
+	// FileChunk, after the run. A kind that hands back a file needs it.
+	CapJobFiles = "job.files"
 )
 
 // CapBuiltin is the capability of one input version of a builtin, such as

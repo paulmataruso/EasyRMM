@@ -574,3 +574,38 @@ func mustConfig(t *testing.T, dsn string) *pgx.ConnConfig {
 	}
 	return c
 }
+
+func TestLogClearedEventsAreDetectedAndCounted(t *testing.T) {
+	f := newFx(t)
+	clear := func(id, user, extra string) logblock.Event {
+		fields := map[string]string{"provider": "Microsoft-Windows-Eventlog", "SubjectUserName": user, "SubjectDomainName": "CONTOSO"}
+		if extra != "" {
+			fields["Channel"] = extra
+		}
+		return logblock.Event{Time: t0, Level: "info", ID: id, Message: "cleared", Fields: fields}
+	}
+	f.ingest(f.device1(), batch(1,
+		sealed(t, "windows.security", clear("1102", "dadmin", ""), logblock.Event{Time: t0, ID: "4624", Message: "x"}, logblock.Event{Time: t0.Add(time.Minute), ID: "4624", Message: "y"}),
+		sealed(t, "windows.system", clear("104", "bob", "Application"), logblock.Event{Time: t0, ID: "104", Message: "other provider", Fields: map[string]string{"provider": "Other"}}),
+	))
+	list, err := f.store.PendingDetections(f.ctx, 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%v %+v", err, list)
+	}
+	if list[0].Log != "Security" || list[0].Actor != `CONTOSO\dadmin` || list[1].Log != "Application" || list[1].Actor != `CONTOSO\bob` {
+		t.Fatalf("%+v", list)
+	}
+	if err := f.store.MarkHandled(f.ctx, []int64{list[0].ID, list[1].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = f.store.PendingDetections(f.ctx, 10); len(list) != 0 {
+		t.Fatalf("%d still pending", len(list))
+	}
+	days, err := f.store.DailyCounts(f.ctx, database.System, f.dev, t0.AddDate(0, 0, -1), t0.AddDate(0, 0, 1), []string{"4624"})
+	if err != nil || len(days) != 1 || days[0].Events != 2 || days[0].Source != "windows.security" {
+		t.Fatalf("%v %+v", err, days)
+	}
+	if _, _, err := f.store.Purge(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+}

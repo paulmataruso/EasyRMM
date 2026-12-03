@@ -32,6 +32,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	}
 	r("GET /api/v1/devices/{id}/collected-logs", a.read)
 	r("GET /api/v1/devices/{id}/collected-logs/timeline", a.timeline)
+	r("GET /api/v1/devices/{id}/collected-logs/trends", a.trends)
 }
 
 func query(r *http.Request) (logstore.Query, error) {
@@ -96,5 +97,31 @@ func (a *API) timeline(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, t)
+	return nil
+}
+
+// trends answers with the daily count of each event ID (up to a year back).
+func (a *API) trends(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	q, err := query(r)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	if s := r.URL.Query().Get("id"); s != "" {
+		ids = strings.Split(s, ",")
+		if len(ids) > 50 {
+			return apperr.Invalid("id", "at most 50 event IDs")
+		}
+	}
+	days, err := a.svc.Trends(r.Context(), httpapi.Caller(r), id, q.Since, q.Until, ids)
+	if err != nil {
+		return mapErr(err)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"days": days})
 	return nil
 }
