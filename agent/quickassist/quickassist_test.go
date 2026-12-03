@@ -110,7 +110,7 @@ func TestRunRefusesAProgramWithoutAUsableTicket(t *testing.T) {
 		file string
 		want string
 	}{
-		"none":    {write(nil), "no ticket"},
+		"none":    {write(nil), "not a server address"},
 		"expired": {write(old), "expired"},
 		"damaged": {write(bad), "damaged"},
 	}

@@ -130,6 +130,7 @@ func Run(ctx context.Context, o Options) error {
 	if n, err := Clean(o.BaseDir); err == nil && n > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Removed the leftovers of %d earlier session(s).\n", n)
 	}
+	rd := bufio.NewReader(o.In)
 	f, err := os.Open(o.Self) //nolint:gosec // the program's own file
 	if err != nil {
 		return err
@@ -141,13 +142,26 @@ func Run(ctx context.Context, o Options) error {
 	}
 	tk, err := qaticket.Parse(f, st.Size(), nil, o.Now())
 	_ = f.Close()
+	// trailer is the ticket's bytes as the server sent them. A program with
+	// none (a signed one cannot carry it) asks for the link code on the page
+	// and trades it for the ticket once the user has agreed (see below).
+	var trailer []byte
+	var linkCode string
 	switch {
 	case errors.Is(err, qaticket.ErrNoTrailer):
-		return errors.New("this program has no ticket: download it again from the link you were sent")
+		if tk.Server, linkCode, err = askLinkCode(o, rd); err != nil {
+			return err
+		}
 	case errors.Is(err, qaticket.ErrExpired):
 		return errors.New("this program's ticket has expired: ask your technician for a new link")
 	case err != nil:
 		return errors.New("this program's ticket is damaged: download it again from the link you were sent")
+	default:
+		raw, err := os.ReadFile(o.Self) //nolint:gosec // the program's own file, read again for the trailer's bytes
+		if err != nil {
+			return err
+		}
+		trailer = raw[len(raw)-trailerLen(raw):]
 	}
 	if o.Server != "" {
 		tk.Server = o.Server
@@ -176,7 +190,6 @@ this session. Nothing is installed, and everything is removed when it ends.
   session, and only by typing it.
 
 %s`, su.Host, code, answerPrompt(o.Window))
-	rd := bufio.NewReader(o.In)
 	yes, handled := false, false
 	if o.Window {
 		yes, handled = askWindow(su.Host, code)
@@ -198,8 +211,11 @@ this session. Nothing is installed, and everything is removed when it ends.
 	if err != nil {
 		return err
 	}
-	raw, _ := os.ReadFile(o.Self) //nolint:gosec // the program's own file, read again for the trailer's bytes
-	trailer := raw[len(raw)-trailerLen(raw):]
+	if linkCode != "" {
+		if trailer, err = c.QACode(ctx, linkCode); err != nil {
+			return fmt.Errorf("the link code was not accepted: %w", err)
+		}
+	}
 	host, _ := os.Hostname()
 	res, err := c.QAEnroll(ctx, client.QAEnrollRequest{
 		Ticket: base64.StdEncoding.EncodeToString(trailer), PublicKey: base64.StdEncoding.EncodeToString(pub), Code: code, Consent: true,
@@ -288,9 +304,12 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	t := time.NewTimer(0)
 	defer t.Stop()
 	<-t.C
-	announced, asked, epDone := false, false, false
+	announced, asked, epDone, warned := false, false, false, false
 	for {
 		st, err := c.QAStatus(ctx)
+		if err == nil && st.EndsInSeconds > int(EndWarning/time.Second) {
+			warned = false
+		}
 		// The EasyPatch token comes with the first answer after the
 		// technician accepted, or a later one when the engine was busy.
 		if err == nil && st.State == "active" && !epDone && st.EasyPatchToken != "" {
@@ -311,6 +330,11 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 				}
 				sess.mesh = m
 			}
+		case err == nil && st.State == "active" && st.EndsInSeconds > 0 && st.EndsInSeconds <= int(EndWarning/time.Second) && !warned:
+			// Said once; an extension or new activity pushes the end out and
+			// re-arms the warning.
+			warned = true
+			_, _ = fmt.Fprintln(o.Out, endWarning(st.EndsInSeconds, st.EndsFor))
 		case err == nil && st.State == "active" && st.Offer != nil && !asked:
 			asked = true
 			if done := offerInstall(ctx, c, o, rd, server, st.Offer); done {
@@ -334,6 +358,23 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		case <-t.C:
 		}
 	}
+}
+
+// EndWarning is how long before the server ends a session by itself that the
+// runner tells its user (ADR-0080).
+const EndWarning = 5 * time.Minute
+
+// endWarning is what the user is told: the session is about to end, and why.
+func endWarning(seconds int, why string) string {
+	mins := max(1, (seconds+59)/60)
+	unit := "minutes"
+	if mins == 1 {
+		unit = "minute"
+	}
+	if why == "idle" {
+		return fmt.Sprintf("\nThis session will end in about %d %s because nothing has been done in it for a while.", mins, unit)
+	}
+	return fmt.Sprintf("\nThis session reaches its time limit in about %d %s. The technician can add more time; otherwise it ends and everything is removed.", mins, unit)
 }
 
 // offerInstall asks the user whether to keep EasyRMM on this computer, as
@@ -375,6 +416,47 @@ Type INSTALL to allow, anything else to say no: `, off.Organization, off.Site)
 	}
 	_, _ = fmt.Fprintln(o.Out, "EasyRMM is installed on this computer.")
 	return true
+}
+
+// askLinkCode asks for the server's address and the link code the page showed,
+// for a program that came without a ticket. Nothing is sent: the code is traded
+// for a ticket only after the user has agreed. The address is the one the user
+// reads from the page; it is shown again in the consent text.
+func askLinkCode(o Options, rd *bufio.Reader) (server, code string, err error) {
+	_, _ = fmt.Fprintln(o.Out, "\nThis program has no ticket attached. Type the address and the link code shown on the page you were sent.")
+	server = o.Server
+	if server == "" {
+		_, _ = fmt.Fprint(o.Out, "Server address (for example https://support.example.com): ")
+		line, _ := rd.ReadString('\n')
+		server = strings.TrimRight(strings.TrimSpace(line), "/")
+		if u, perr := url.Parse(server); perr != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			return "", "", errors.New("that is not a server address: use the address the page shows, starting with https://")
+		}
+	}
+	_, _ = fmt.Fprint(o.Out, "Link code (nine characters, like 7K4-MQ9-2XR): ")
+	line, _ := rd.ReadString('\n')
+	norm, ok := normalizeCode(line)
+	if !ok {
+		return "", "", errors.New("that is not a link code: it is nine letters and numbers, shown on the page")
+	}
+	return server, norm, nil
+}
+
+// codeAlphabet is the server's (it has no 0, 1, I or O).
+const codeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+// normalizeCode reads a typed code, in capitals or not, with or without dashes.
+func normalizeCode(in string) (string, bool) {
+	in = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(in)))
+	if len(in) != 9 {
+		return "", false
+	}
+	for _, r := range in {
+		if !strings.ContainsRune(codeAlphabet, r) {
+			return "", false
+		}
+	}
+	return in, true
 }
 
 // trailerLen is the length of the trailer at the end of b.

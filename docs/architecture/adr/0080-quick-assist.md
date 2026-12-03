@@ -1,6 +1,6 @@
 # ADR-0080: Quick Assist, ad-hoc support sessions
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Built, except what *Built so far* and the 2026-12-03 amendments say is untried on a real Windows computer.
 * Asked for by the owner on 2026-11-26 (binding): "one time quick assist
   agent package, we can generate a link to send to a user, or we can
   generate a permanemt link. Upon download it will run the full RMM
@@ -149,9 +149,10 @@ way to turn the session into a normal device.
   review.* When code signing lands, a trailer breaks an Authenticode
   signature, so the ticket then moves to the file name's companion: the
   user types the 9-character **link code** the page shows beside the
-  button (the same signed ticket, base32). The runner already asks for
-  that code when it finds no trailer, so this is the fallback now and the
-  main path later.
+  button, which the runner trades for the same signed ticket (amended
+  2026-12-03, below: a 9-character code cannot be the ticket itself). The
+  runner asks for the code when it finds no trailer, so this is the
+  fallback now and the main path later.
 * **Threat model, said plainly.** The runner is a program on the user's
   own computer. Anyone who can run a modified runner there already has
   code execution as that user, so **the runner's consent window protects
@@ -277,7 +278,8 @@ yet done.*
   `installflags`) hands out installers and sets `InstallFlags` in the
   `.msh` (`webserver.js:6416`); it is an installer path, and we do not use
   it either. We write our own `.msh` as the installed agent does.
-* **Which device group.** The server makes **one MeshCentral device group
+* **Which device group.** *(Amended 2026-12-03: the Quick Assist site's own
+  group is that group; see the last amendment.)* The server makes **one MeshCentral device group
   per organization named "Quick Assist"** (`CreateMesh`,
   `server/internal/meshcentral/commands.go:79`, on first use; MeshCentral
   `createmesh`, `meshuser.js:2212`), separate from the organization's
@@ -342,10 +344,10 @@ yet done.*
      children die with the runner, including when it crashes or is
      killed, and the runner holds no persistence (no service, no Run key,
      no task), so a **reboot** ends the session and nothing restarts. The
-     **idle limit** is a timer in the runner's loop: it measures its own
-     last activity (a remote session, a job, a technician request relayed
-     by the server) and ends the session at 30 minutes; the server has the
-     same timer on the session row as a second check. *Linux:* children
+     **idle limit** is the server's timer on the session row (the server is
+     the one that sees a remote session, a job or a technician request); the
+     runner is told by its next poll, with a warning five minutes before
+     (amended 2026-12-03). *Linux:* children
      are started in their own process group with `PR_SET_PDEATHSIG` and
      the runner is a foreground program, so closing the terminal ends it.
    * **A crash** leaves residue the runner cannot remove. The next run of
@@ -470,8 +472,9 @@ and `00065_quick_assist_orgs.sql` (placeholders; the integrator renumbers them),
   enrollment until moved to a normal site (then false); the Quick Assist
   nav lists `devices.site in Quick Assist sites`; `devices.origin_session_id
   uuid null` links a converted device to its session.
-* `organizations`-level Quick Assist MeshCentral group id and EasyPatch
-  link state are kept in `quick_assist_orgs(organization_id, mesh_id)`.
+* The organization's Quick Assist MeshCentral group is its Quick Assist
+  site's group (`mesh_sites`); the `quick_assist_orgs` table the first draft
+  had was dropped (amended 2026-12-03).
 * Row-level security on all three tables follows ADR-0063 and the
   organization column, as the other tenant tables do.
 * Retention: ended sessions and their devices after 30 days; links 1 year
@@ -814,13 +817,74 @@ end and faster to start*). Built on `feat/quickassist-fast`.
   the server revokes the token and the endpoint the agent made. Proven with
   Go integration tests against the engine's stand-in and runner tests with a
   fake agent; the ad-hoc agent itself has not run on Windows.
-* **Not built yet:** the 9-character link code; the stale-link revoker; the
-  settings for the bucket, caps and timings (constants in
-  `server/internal/quickassist`); the idle limit; the maximum-length
-  extension; the MeshCentral group per organization (the site's own group is
-  used, which is one per Quick Assist site); the shell fetcher for Linux. The page cannot show the hash of the file the user
+* **Not built:** the page cannot show the hash of the file the user
   downloads (the trailer differs per download); the response carries the
-  program's hash in `X-Program-Sha256`.
+  program's hash in `X-Program-Sha256`. Everything else this list once held is
+  built; see the next section.
+
+## Amended 2026-12-03 (decided in review): the rest of the list
+
+Built on `feat/quickassist-rest`. Four of the items (the stale-link revoker, the
+settings, the idle limit and the extension) were already on the integration
+line from `ws/qa-limits`; they are checked off here, with what was added.
+
+* **The link code.** Nine characters from a 32-letter alphabet with no 0, 1, I
+  or O (45 bits), shown on the link page as `ABC-DEF-GHJ`. It is the way in for
+  a program that has no ticket attached, which is what a signed program will be.
+  A 9-character code cannot hold a signature, so *"the same signed ticket,
+  base32"* in *Links* is changed: the code is a key to the server's own ticket,
+  and the runner did not ask for it before this. It is made from the link's
+  token (the page has the token in its address, so it can show the code without
+  the server keeping it), and only its hash is stored
+  (`quick_assist_links.code_hash`; links made before this have none and show no
+  code). The runner, finding no trailer, asks for the server's address and the
+  code, **shows the consent text with that address, and only after the user's
+  yes** sends `POST /qa/code` (public, unsigned). The server answers with the
+  ticket a download would have carried and uses the link as a download does: a
+  one-time link becomes used, a permanent link spends its bucket, the same audit
+  row. A wrong code, a used, revoked or paused link, a link outside the dev
+  scope and nonsense all get the same 404 and message. The per-address download
+  limit (5 an hour) is the guard against guessing. The page offers the program
+  without a ticket (`GET /qa/<token>/program`, which uses nothing up) beside the
+  normal download.
+* **The idle limit and the length limit, and the user's warning.** Both were
+  enforced by the server. The server is the one that sees activity (remote
+  sessions, jobs, the technician's actions), so the runner does not keep a
+  second timer of its own: *What runs*, item 6, is changed to say the server's
+  timer is the one. What the runner does is warn: the status answer carries
+  `endsInSeconds` and `endsFor` (`max_length` or `idle`, whichever is nearer),
+  and the runner tells its user once, five minutes before, in words that say why
+  and, for the length limit, that the technician can add time. An extension or
+  new activity re-arms the warning.
+* **Settings.** The seven limits (idle, length, retention, bucket burst and
+  refill, waiting cap, permanent-link cap) are platform settings with the
+  bounds this ADR gives, in **Settings, General**, audited.
+* **The per-organization group is the Quick Assist site's group.** The first
+  design had the server make a MeshCentral group named "Quick Assist" for each
+  organization, recorded in `quick_assist_orgs`. The Quick Assist site already
+  gives exactly that: each organization has one, made on first use, and the
+  remote service's reconciliation gives every site its own MeshCentral group
+  (named "Organization / Quick Assist", separate from the organization's other
+  site groups), joins sessions' nodes to it, sets technician rights through the
+  same per-site permissions, and removes the group with the site. A second,
+  parallel way to make groups would have to repeat all of that, so it is not
+  built, and the unused `quick_assist_orgs` table is dropped. Also not built
+  from the first design: deleting the group when its last node goes. An empty
+  group costs nothing, and the next session needs it.
+* **Linux shell fetcher.** `GET /qa/<token>/run.sh`, shown on the link page as
+  `curl -fsSL <server>/qa/<token>/run.sh | sh`. It checks it is on Linux
+  x86-64 with a terminal, downloads the runner for this link to a private
+  temporary folder (which uses the link, as the download does), runs it with the
+  terminal as its input (the script itself arrives on standard input) and
+  deletes the download when it ends. On an address that uses the server's own
+  certificate authority it pins the key as `install.sh` does and gives the
+  runner the authority's certificate. A link that cannot be used answers 404, so
+  `curl -f` fails and nothing reaches `sh`.
+* **The note about UAC and the lock screen.** The Active list and a running
+  session's details say plainly that a Quick Assist session cannot click
+  Windows UAC prompts or the lock screen, and that the user must. (Decided by
+  the owner, 2026-12-03.) The text is in one place and says nothing about
+  which remote engine is used.
 
 ## References
 
