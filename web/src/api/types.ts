@@ -1544,6 +1544,8 @@ export interface HardeningModule {
   settingsOmitted?: "in_place" | "all";
   /** Windows: a change waits for a restart. */
   restart?: boolean;
+  /** Windows' firewall and LSA protection: how far the harvest of the evidence their second step needs has come. */
+  harvest?: HardeningHarvest;
   /** What an apply or undo did to the module. */
   outcome?: string;
   outcomeReason?: string;
@@ -1552,6 +1554,18 @@ export interface HardeningModule {
   /** Null once the job is deleted. */
   jobId: string | null;
   checkedAt: string;
+}
+
+/** What the harvest has collected for a guard (ADR-0054): days covered without a gap against days needed. */
+export interface HardeningHarvest {
+  key: string;
+  state: "collecting" | "ready" | "waiting_restart" | "ended" | "limit";
+  needDays: number;
+  days: number;
+  since?: string;
+  gaps?: string[];
+  values: number;
+  found?: string[];
 }
 
 export type HardeningSettingState = "in_place" | "not_in_place" | "managed_elsewhere" | "check_only" | "not_applicable" | "reported" | "unknown";

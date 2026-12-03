@@ -113,8 +113,8 @@ func TestWindowsChangeGuard(t *testing.T) {
 	if ch, err = s.windowsChangeGuard(access.Caller{}, one, undo, HardeningConfirmation{Agreed: true}); err != nil || ch.guard != 0 {
 		t.Errorf("undo takes no guard: %+v, %v", ch, err)
 	}
-	// Tier 3: one computer, the name typed, then a step-up, which is not
-	// built yet.
+	// Tier 3: one computer, the name typed, then a step-up; a service that
+	// was given no step-up check refuses.
 	_, err = s.windowsChangeGuard(access.Caller{}, two, danger, HardeningConfirmation{Agreed: true, Typed: "X"})
 	field(err, "deviceIds")
 	_, err = s.windowsChangeGuard(access.Caller{}, one, danger, HardeningConfirmation{Agreed: true})

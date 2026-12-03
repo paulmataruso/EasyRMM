@@ -109,8 +109,11 @@ type StepUpVerifier interface {
 	VerifyStepUp(ctx context.Context) error
 }
 
-// SetStepUp gives the service the step-up check. Without one, a change of
-// tier 3 is refused.
+// SetStepUp gives the service the step-up check (the server's app wiring
+// gives it the sessions' check). Without one, a change of tier 3 is refused;
+// with it, one whose session is not stepped up is answered with
+// step_up_required (401), which the console answers by asking for the second
+// factor and sending the request again.
 func (s *Service) SetStepUp(v StepUpVerifier) { s.stepUp = v }
 
 // windowsChange is a checked apply or undo.
@@ -140,7 +143,7 @@ func (s *Service) windowsChangeGuard(c access.Caller, ids []uuid.UUID, h Hardeni
 	}
 	if ch.tier == tierDangerous {
 		if s.stepUp == nil {
-			return nil, apperr.Conflict("step_up_required", "This change can cut access to the computer and needs step-up authentication (ADR-0055), which is not available yet, so it cannot be made from here.")
+			return nil, apperr.Conflict("step_up_required", "This change can cut access to the computer and needs step-up authentication (ADR-0055), which this server was not started with, so it cannot be made from here.")
 		}
 		ch.verify = s.stepUp.VerifyStepUp
 	}
