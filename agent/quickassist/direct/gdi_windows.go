@@ -187,7 +187,7 @@ func (g *gdiCapturer) makeSurface(w, h int) error {
 	if dc == 0 {
 		return errors.New("making a drawing surface failed")
 	}
-	hdr := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w), height: -int32(h), planes: 1, bits: 32}
+	hdr := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: i32(w), height: -i32(h), planes: 1, bits: 32}
 	var bits unsafe.Pointer
 	bmp, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&hdr)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == nil {

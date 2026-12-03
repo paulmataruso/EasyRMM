@@ -78,7 +78,7 @@ type sendInputInjector struct {
 
 func newInjector() Injector { return &sendInputInjector{} }
 
-func metric(i uintptr) int { r, _, _ := procGetSystemMetrics.Call(i); return int(int32(r)) }
+func metric(i uintptr) int { r, _, _ := procGetSystemMetrics.Call(i); return int(signed32(r)) }
 
 func (s *sendInputInjector) Inject(in qadirect.Input, m qadirect.Monitor) error {
 	s.mu.Lock()
@@ -99,14 +99,14 @@ func (s *sendInputInjector) Inject(in qadirect.Input, m qadirect.Monitor) error 
 		case qadirect.InputUp:
 			flags |= buttonFlag(in.Button, false)
 		}
-		return sendMouse(mouseInput{dx: int32(nx), dy: int32(ny), flags: flags})
+		return sendMouse(mouseInput{dx: i32(nx), dy: i32(ny), flags: flags})
 	case qadirect.InputWheel:
 		var err error
 		if in.DY != 0 {
-			err = sendMouse(mouseInput{data: uint32(int32(-in.DY)), flags: mouseWheel})
+			err = sendMouse(mouseInput{data: wheelData(-in.DY), flags: mouseWheel})
 		}
 		if in.DX != 0 && err == nil {
-			err = sendMouse(mouseInput{data: uint32(int32(in.DX)), flags: mouseHWheel})
+			err = sendMouse(mouseInput{data: wheelData(in.DX), flags: mouseHWheel})
 		}
 		return err
 	case qadirect.InputKeyDown, qadirect.InputKeyUp:
@@ -121,8 +121,10 @@ func (s *sendInputInjector) Inject(in qadirect.Input, m qadirect.Monitor) error 
 			}
 			return sendKey(keybdInput{scan: k.Scan, flags: f})
 		}
-		if r, ok := Printable(in.Char); ok && r <= 0xffff {
-			return sendKey(keybdInput{scan: uint16(r), flags: keyUnicode | up})
+		if r, ok := Printable(in.Char); ok {
+			if unit, fits := utf16Unit(r); fits {
+				return sendKey(keybdInput{scan: unit, flags: keyUnicode | up})
+			}
 		}
 		return errors.New("a key the engine does not know")
 	}

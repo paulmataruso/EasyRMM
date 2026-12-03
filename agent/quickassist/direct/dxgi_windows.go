@@ -52,10 +52,10 @@ func call(o com, idx int, args ...uintptr) uint32 {
 	vtbl := *(*unsafe.Pointer)(o)
 	fn := *(*uintptr)(unsafe.Add(vtbl, idx*int(unsafe.Sizeof(uintptr(0)))))
 	r, _, _ := syscall.SyscallN(fn, append([]uintptr{uintptr(o)}, args...)...)
-	return uint32(r)
+	return lowWord32(r)
 }
 
-func failed(hr uint32) bool { return int32(hr) < 0 }
+func failed(hr uint32) bool { return hr&0x80000000 != 0 }
 
 func release(o com) {
 	if o != nil {
@@ -123,7 +123,7 @@ func newDXGI() (*dxgiCapturer, error) {
 	}
 	d := &dxgiCapturer{mons: mons}
 	if err := d.open(); err != nil {
-		d.Close()
+		_ = d.Close()
 		return nil, err
 	}
 	return d, nil
@@ -135,7 +135,7 @@ func (d *dxgiCapturer) open() error {
 	for _, driver := range []uintptr{d3dDriverHardware, d3dDriverWarp} {
 		hr, _, _ := procD3D11CreateDev.Call(0, driver, 0, d3d11BGRASupport, 0, 0, d3d11SDKVersion,
 			uintptr(unsafe.Pointer(&dev)), uintptr(unsafe.Pointer(&level)), uintptr(unsafe.Pointer(&ctx)))
-		if !failed(uint32(hr)) {
+		if !failed(lowWord32(hr)) {
 			break
 		}
 		dev, ctx = nil, nil
@@ -200,7 +200,7 @@ func (d *dxgiCapturer) openOutput(out com) (*output, error) {
 		return nil, fmt.Errorf("DuplicateOutput: %#x", hr)
 	}
 	w, h := int(desc.coords.right-desc.coords.left), int(desc.coords.bottom-desc.coords.top)
-	td := texture2DDesc{width: uint32(w), height: uint32(h), mips: 1, array: 1, format: dxgiFormatBGRA,
+	td := texture2DDesc{width: u32(int64(w)), height: u32(int64(h)), mips: 1, array: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, usage: d3d11UsageStaging, cpu: d3d11CPURead}
 	var tex com
 	if hr := call(d.device, 5, uintptr(unsafe.Pointer(&td)), 0, uintptr(unsafe.Pointer(&tex))); failed(hr) { // CreateTexture2D
