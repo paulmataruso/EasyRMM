@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -166,7 +165,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 	}
 	if a.NeedsConfirm() {
 		f := apperr.Fields{}
-		f.Check(in.Confirm == a.ConfirmText(chk.Subject), "confirm", "Confirm the action by sending "+strconv.Quote(a.ConfirmText(chk.Subject))+".")
+		f.Check(in.Confirm == a.ConfirmText(chk.Subject), "confirm", "Confirm the action by sending exactly: "+a.ConfirmText(chk.Subject))
 		if err := f.Err(); err != nil {
 			return nil, err
 		}
