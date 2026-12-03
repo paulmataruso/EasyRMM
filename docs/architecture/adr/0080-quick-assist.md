@@ -474,7 +474,7 @@ and `00065_quick_assist_orgs.sql` (placeholders; the integrator renumbers them),
   uuid null` links a converted device to its session.
 * The organization's Quick Assist MeshCentral group is its Quick Assist
   site's group (`mesh_sites`); the `quick_assist_orgs` table the first draft
-  had was dropped (amended 2026-12-03).
+  had now holds only an organization's engine choice (ADR-0095).
 * Row-level security on all three tables follows ADR-0063 and the
   organization column, as the other tenant tables do.
 * Retention: ended sessions and their devices after 30 days; links 1 year
@@ -882,7 +882,7 @@ line from `ws/qa-limits`; they are checked off here, with what was added.
   site groups), joins sessions' nodes to it, sets technician rights through the
   same per-site permissions, and removes the group with the site. A second,
   parallel way to make groups would have to repeat all of that, so it is not
-  built, and the unused `quick_assist_orgs` table is dropped. Also not built
+  built; the `quick_assist_orgs` table stays and holds the organization's engine choice (ADR-0095). Also not built
   from the first design: deleting the group when its last node goes. An empty
   group costs nothing, and the next session needs it.
 * **Linux shell fetcher.** `GET /qa/<token>/run.sh`, shown on the link page as

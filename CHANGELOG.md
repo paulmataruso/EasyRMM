@@ -242,10 +242,6 @@ All notable changes to this project are documented here. The format follows
   install-time Defender script uses the native Program Files root (patching
   engine 1.13.9).
 
-### Removed
-
-- The unused `quick_assist_orgs` table (migration 00130).
-
 ## [1.0.0-rc.13] - 2026-12-03
 
 ### Added
