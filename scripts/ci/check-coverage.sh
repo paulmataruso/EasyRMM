@@ -161,7 +161,7 @@ floors=(
   # decide who reaches MeshCentral.
   "server/internal/meshcentral             85"
   "server/internal/remote                  88"
-  "server/cmd/easyrmm-server               65"
+  "server/cmd/easyrmm-server               80"
   # Saved RDP credentials (ADR-0079): a sealed password per device, opened
   # only for the gateway, and the routes that save and delete it.
   # Quick Assist (ADR-0080): links, tickets, sessions, the runner.
