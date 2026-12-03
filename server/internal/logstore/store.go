@@ -61,7 +61,26 @@ type Store struct {
 	log   *slog.Logger
 	now   func() time.Time
 	ready atomic.Bool
+	// policies says where an organization's retention, mode and quotas are
+	// set; nil is the defaults.
+	policies PolicySource
+	// quota hears of a device or organization passing its daily limit.
+	quota QuotaReporter
+	// space says how much room the store has; nil is no check.
+	space      SpaceSource
+	spaceCache spaceCache
 }
+
+// QuotaReporter is told, after a batch is answered, that blocks were refused
+// because a device or an organization passed its daily limit. scope is
+// "device" or "organization". It is the one place that turns that into the
+// event logs.quota_reached, once a day for each organization (ADR-0060).
+type QuotaReporter interface {
+	QuotaReached(ctx context.Context, org uuid.UUID, scope string)
+}
+
+// SetQuotaReporter sets who hears of limits passed. Without it none is told.
+func (s *Store) SetQuotaReporter(q QuotaReporter) { s.quota = q }
 
 // New wraps a pool opened on the log store as easyrmm_logs_app (or a
 // superuser that assumed it, in tests).
@@ -178,7 +197,11 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	if !devscope.Allowed(d.Organization) {
 		return agentproto.CollectedAck{}, ErrNotAllowed
 	}
-	if len(b.Blocks) == 0 || len(b.Blocks) > agentproto.MaxCollectedBlocks {
+	if err := s.admit(ctx, d.Organization); err != nil {
+		return agentproto.CollectedAck{}, err
+	}
+	if len(b.Blocks) > agentproto.MaxCollectedBlocks || len(b.Changes) > agentproto.MaxCollectedChanges ||
+		(len(b.Blocks) == 0 && len(b.Changes) == 0) {
 		return agentproto.CollectedAck{}, ErrBadBatch
 	}
 	for i, blk := range b.Blocks {
@@ -187,8 +210,12 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		}
 	}
 	var ack agentproto.CollectedAck
+	var quota string
+	pol := s.policyFor(ctx, d.Organization)
+	class := pol.Class()
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		ack = agentproto.CollectedAck{}
+		quota = ""
 		var acked int64
 		// The stream's row, locked, so that two requests of one device take
 		// turns and a repeat is seen as one.
@@ -201,6 +228,13 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(compressed_data)), 0) FROM log_blocks
 			WHERE device_id = $1 AND received_at > now() - interval '24 hours'`, d.ID).Scan(&used); err != nil {
 			return err
+		}
+		var orgUsed int64
+		if pol.OrganizationDailyBytes > 0 {
+			if err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(compressed_data)), 0) FROM log_blocks
+				WHERE organization_id = $1 AND received_at > now() - interval '24 hours'`, d.Organization).Scan(&orgUsed); err != nil {
+				return err
+			}
 		}
 		now := s.now()
 		stored, refused := 0, 0
@@ -216,8 +250,15 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 				refused++
 				continue
 			}
-			if used+int64(len(blk.Data)) > DailyBytes {
+			if used+int64(len(blk.Data)) > pol.DeviceDailyBytes {
 				s.log.Warn("a device passed its daily limit of collected logs", "device_id", d.ID)
+				quota = "device"
+				refused++
+				continue
+			}
+			if pol.OrganizationDailyBytes > 0 && orgUsed+int64(len(blk.Data)) > pol.OrganizationDailyBytes {
+				s.log.Warn("an organization passed its daily limit of collected logs", "organization_id", d.Organization)
+				quota = "organization"
 				refused++
 				continue
 			}
@@ -228,11 +269,11 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			if _, err := tx.Exec(ctx, `INSERT INTO log_blocks (device_id, organization_id, site_id, seq, source, retention_class,
 					start_time, end_time, event_count, raw_bytes, codec, compressed_data, facts)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-				d.ID, d.Organization, d.Site, blk.Seq, sealed.Source, sealed.Class,
+				d.ID, d.Organization, d.Site, blk.Seq, sealed.Source, class,
 				sealed.Start, sealed.End, sealed.Count, sealed.Raw, sealed.Codec, blk.Data, factsJSON); err != nil {
 				return err
 			}
-			for _, h := range sealed.Facts.Hourly {
+			for _, h := range facts(sealed, pol) {
 				if _, err := tx.Exec(ctx, `INSERT INTO log_hourly_facts (device_id, organization_id, site_id, hour, source, level, events, bytes)
 					VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 					ON CONFLICT (device_id, hour, source, level) DO UPDATE
@@ -245,7 +286,11 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 				return err
 			}
 			used += int64(len(blk.Data))
+			orgUsed += int64(len(blk.Data))
 			stored++
+		}
+		if err := recordChanges(ctx, tx, d, b.Changes, now); err != nil {
+			return err
 		}
 		if high > acked {
 			if _, err := tx.Exec(ctx, `UPDATE log_streams SET acked_seq = $2, stored_blocks = stored_blocks + $3,
@@ -258,6 +303,9 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	})
 	if err != nil {
 		return agentproto.CollectedAck{}, fmt.Errorf("logstore: storing blocks: %w", s.unavailable(ctx, err))
+	}
+	if quota != "" && s.quota != nil {
+		s.quota.QuotaReached(context.WithoutCancel(ctx), d.Organization, quota)
 	}
 	return ack, nil
 }

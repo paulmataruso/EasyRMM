@@ -1,180 +1,185 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AuditForwarding, AuditForwardingInput } from "../../api/types";
+import type { LogSettings, SyslogDestination, SyslogDestinationInput } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView } from "../../test/fakeApi";
 import { renderApp } from "../../test/render";
+import { isPrivateHost } from "./SyslogDestinationsTab";
 
-const UNSET: AuditForwarding = {
-  configured: false,
-  enabled: false,
-  transport: "tls",
-  host: "",
-  port: 6514,
+const NEW: SyslogDestination = {
+  id: "d1",
+  name: "SIEM",
+  enabled: true,
+  transport: "tcp",
+  host: "siem.example.com",
+  port: 514,
   facility: 13,
   caCert: "",
   clientCert: "",
   clientKeySet: false,
+  carriesAudit: true,
+  carriesLogs: true,
+  logOrganizations: [],
+  logSources: [],
+  logFacility: 16,
+  logSensitive: true,
+  privateApproved: false,
   hostname: "rmm.example.com",
-  status: { lastId: 0, backlog: 1234, backlogMore: false, stored: 1234, storedMore: false, stopping: false },
+  createdAt: new Date().toISOString(),
+  status: { lastId: 0, backlog: 0, backlogMore: false, stored: 10, storedMore: false, stopping: false, gapEvents: 0 },
 };
 
-const CERT = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+const main = () => within(screen.getByRole("main"));
 
-function routes(settings: AuditForwarding = UNSET) {
+function routes(items: SyslogDestination[]) {
   return {
     ...baseRoutes(sessionView()),
-    "GET /settings/audit-forwarding": ok(settings),
+    "GET /syslog-destinations": ok({ items }),
+    "GET /syslog-destinations/organization-owned": ok({ items: [] }),
     "GET /audit": ok({ items: [] }),
   };
 }
 
-const main = () => within(screen.getByRole("main"));
-
-describe("audit forwarding settings", () => {
-  it("sets up forwarding, starting from every stored record", async () => {
+describe("syslog destinations", () => {
+  it("starts with an empty list and adds a destination that carries both", async () => {
     const user = userEvent.setup();
-    const saved: AuditForwarding = {
-      ...UNSET,
-      configured: true,
-      enabled: true,
-      transport: "udp",
-      host: "siem.example.com",
-      port: 514,
-      facility: 16,
-      updatedAt: new Date().toISOString(),
-      updatedBy: "alex@example.com",
-    };
-    const server = installFakeApi({ ...routes(), "PUT /settings/audit-forwarding": ok(saved) });
+    const server = installFakeApi({ ...routes([]), "POST /syslog-destinations": ok(NEW) });
     renderApp("/settings?tab=forwarding");
 
-    expect(await screen.findByRole("heading", { name: "Audit forwarding", level: 1 })).toBeInTheDocument();
-    expect(await main().findByText("Off")).toBeInTheDocument();
-    expect(main().getByText("rmm.example.com")).toBeInTheDocument();
-    // TLS is the default, on its own port; the client key waits for a certificate.
-    expect(main().getByLabelText(/^Transport/)).toHaveValue("tls");
-    expect(main().getByLabelText(/^Port/)).toHaveValue("6514");
-    expect(main().getByLabelText(/^Client key/)).toBeDisabled();
-    expect(main().getByLabelText(/Every record in the log \(1,234\)/)).toBeChecked();
-
+    expect(await screen.findByRole("heading", { name: "Syslog destinations", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText("No destinations yet")).toBeInTheDocument();
+    await user.click(main().getByRole("button", { name: /Add destination/ }));
+    await user.type(main().getByLabelText(/^Name/), "SIEM");
     await user.type(main().getByLabelText(/^Collector/), "siem.example.com");
-    await user.selectOptions(main().getByLabelText(/^Transport/), "udp");
-    // The port follows the transport while it is the default; TLS fields go.
+    await user.selectOptions(main().getByLabelText(/^Transport/), "tcp");
     expect(main().getByLabelText(/^Port/)).toHaveValue("514");
-    expect(main().queryByLabelText(/^CA certificate/)).not.toBeInTheDocument();
-    expect(main().getByText(/No delivery confirmation and no encryption/)).toBeInTheDocument();
-    await user.selectOptions(main().getByLabelText(/^Facility/), "16");
+    // The audit log and device logs are both on by default on the platform; UDP takes device logs away.
+    expect(main().getByLabelText(/The audit log/)).toBeChecked();
+    expect(main().getByRole("checkbox", { name: /Device logs\s*What the collector keeps/ })).toBeChecked();
     await user.click(main().getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(server.callsTo("PUT /settings/audit-forwarding")).toHaveLength(1));
-    expect(server.callsTo("PUT /settings/audit-forwarding")[0]!.body).toEqual({
-      enabled: true,
-      transport: "udp",
-      host: "siem.example.com",
-      port: 514,
-      facility: 16,
-      caCert: "",
-      clientCert: "",
-      clientKey: "",
-      startFrom: "beginning",
-    } satisfies AuditForwardingInput);
-    expect(await screen.findByText("Forwarding the audit log to siem.example.com:514.")).toBeInTheDocument();
+    await waitFor(() => expect(server.callsTo("POST /syslog-destinations")).toHaveLength(1));
+    const sent = server.callsTo("POST /syslog-destinations")[0]!.body as SyslogDestinationInput;
+    expect(sent).toMatchObject({ name: "SIEM", host: "siem.example.com", port: 514, transport: "tcp", carriesAudit: true, carriesLogs: true, logFacility: 16, logSensitive: true, startFrom: "beginning" });
   });
 
-  it("sends a test message with the form as it stands and shows the outcome", async () => {
+  it("lists a destination with its state, and shows what the server refused", async () => {
     const user = userEvent.setup();
-    let reply = ok({ ok: false, message: "Connection refused: nothing accepts TLS connections on siem:6514." });
-    const server = installFakeApi({ ...routes(), "POST /settings/audit-forwarding/test": () => reply });
+    const failing: SyslogDestination = { ...NEW, status: { ...NEW.status, lastError: "Connection refused", lastErrorAt: new Date().toISOString(), failingSince: new Date().toISOString(), gapEvents: 12, gapAt: new Date().toISOString() } };
+    installFakeApi({ ...routes([failing]), "PUT /syslog-destinations/d1": fail(422, "validation_failed", "Check the fields.", { host: "must be a host name" }) });
     renderApp("/settings?tab=forwarding");
-
-    await user.type(await screen.findByLabelText(/^Collector/), "siem");
-    await user.type(main().getByLabelText(/^CA certificate/), "x");
-    await user.click(main().getByRole("button", { name: "Send test message" }));
-    expect(await main().findByText("The test message did not go")).toBeInTheDocument();
-    expect(main().getByText(/Connection refused/)).toBeInTheDocument();
-    const body = server.callsTo("POST /settings/audit-forwarding/test")[0]!.body as AuditForwardingInput;
-    expect(body).toMatchObject({ host: "siem", transport: "tls", port: 6514, caCert: "x" });
-
-    reply = ok({ ok: true, message: "Connected over TLS, the collector's certificate checked out, and the message was sent." });
-    await user.click(main().getByRole("button", { name: "Send test message" }));
-    expect(await main().findByText("Test message sent")).toBeInTheDocument();
-
-    // Validation errors land on their fields.
-    reply = fail(422, "validation_failed", "Check the highlighted fields.", { host: "must be a host name or an IP address, without a scheme or port" });
-    await user.click(main().getByRole("button", { name: "Send test message" }));
-    expect(await main().findByText("must be a host name or an IP address, without a scheme or port")).toBeInTheDocument();
-    expect(main().getByLabelText(/^Collector/)).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("shows a failing collector and keeps the stored client key", async () => {
-    const user = userEvent.setup();
-    const failing: AuditForwarding = {
-      ...UNSET,
-      configured: true,
-      enabled: true,
-      host: "siem.example.com",
-      caCert: CERT,
-      clientCert: CERT,
-      clientKeySet: true,
-      updatedAt: new Date(Date.now() - 3600_000).toISOString(),
-      updatedBy: "alex@example.com",
-      status: {
-        lastId: 90,
-        lastSentAt: new Date(Date.now() - 600_000).toISOString(),
-        lastError: "The collector's certificate is not valid for siem.example.com.",
-        lastErrorAt: new Date(Date.now() - 30_000).toISOString(),
-        backlog: 12,
-        backlogMore: false,
-        oldestPendingAt: new Date(Date.now() - 540_000).toISOString(),
-        stored: 102,
-        storedMore: false,
-        stopping: false,
-      },
-    };
-    const server = installFakeApi({ ...routes(failing), "PUT /settings/audit-forwarding": ok(failing) });
-    renderApp("/settings?tab=forwarding");
-
-    expect(await screen.findByText("Failing")).toBeInTheDocument();
-    expect(main().getByText(failing.status.lastError!)).toBeInTheDocument();
-    expect(main().getByText(/12 records/)).toBeInTheDocument();
-    expect(main().getByText(/by alex@example\.com/)).toBeInTheDocument();
-    // Already on: no choice of where to start.
-    expect(main().queryByText("Start with")).not.toBeInTheDocument();
-    expect(main().getByLabelText(/^Client key/)).toHaveAttribute("placeholder", "Stored");
-    expect(main().getByText(/A key is stored, encrypted/)).toBeInTheDocument();
-
+    expect(await screen.findByRole("heading", { name: "Syslog destinations", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText("Failing")).toBeInTheDocument();
+    expect(main().getByText("Connection refused")).toBeInTheDocument();
+    expect(main().getByText(/12 device log events missed/)).toBeInTheDocument();
+    await user.click(main().getByRole("button", { name: "Edit SIEM" }));
+    await user.clear(main().getByLabelText(/^Collector/));
+    await user.type(main().getByLabelText(/^Collector/), "bad host");
     await user.click(main().getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(server.callsTo("PUT /settings/audit-forwarding")).toHaveLength(1));
-    expect(server.callsTo("PUT /settings/audit-forwarding")[0]!.body).toMatchObject({ clientCert: CERT, clientKey: "", startFrom: "" });
+    expect(await main().findByText("must be a host name")).toBeInTheDocument();
   });
 
-  it("says when forwarding that was turned off is still sending its last records", async () => {
-    const stopping: AuditForwarding = {
-      ...UNSET,
-      configured: true,
-      host: "siem.example.com",
-      updatedAt: new Date().toISOString(),
-      status: { ...UNSET.status, lastId: 90, backlog: 3, stopping: true },
+  it("knows a private address", () => {
+    for (const h of ["10.1.2.3", "192.168.0.9", "172.20.0.1", "127.0.0.1", "::1"]) expect(isPrivateHost(h)).toBe(true);
+    for (const h of ["8.8.8.8", "172.32.0.1", "siem.example.com", "203.0.113.9"]) expect(isPrivateHost(h)).toBe(false);
+  });
+});
+
+describe("log settings", () => {
+  it("shows what is in effect and sends only what was chosen", async () => {
+    const user = userEvent.setup();
+    const platform: LogSettings = {
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
+      storeReady: true,
     };
-    installFakeApi(routes(stopping));
-    renderApp("/settings?tab=forwarding");
-    expect(await screen.findByText("Sending its last records")).toBeInTheDocument();
-    expect(main().getByText(/3 records/)).toBeInTheDocument();
-    // Turning it back on offers where to start again.
-    await userEvent.setup().click(main().getByLabelText(/^Forward the audit log/));
-    expect(main().getByText("Start with")).toBeInTheDocument();
-  });
-
-  it("is a super administrator's setting", async () => {
-    installFakeApi({
-      ...routes(),
-      ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "user.view", "audit.view"] })),
-      "GET /audit": ok({ items: [] }),
-      "GET /users": ok({ items: [] }),
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /settings/logs": ok(platform),
+      "GET /logs/usage": ok({ items: [{ organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective }] }),
+      "GET /logs/space": ok({ measured: false, totalBytes: 0, freeBytes: 0, floorBytes: 0, storeBytes: 1 << 20, maxBytes: 0, stopped: false, ballast: "unknown", sharePastStart: false }),
+      "PUT /settings/logs": ok(platform),
     });
-    renderApp("/settings?tab=forwarding");
-    // The part is not offered; the first one the user has opens instead.
-    expect(await screen.findByRole("heading", { name: "Users", level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Audit forwarding" })).not.toBeInTheDocument();
+    renderApp("/settings?tab=log-settings");
+    expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText("Acme")).toBeInTheDocument();
+    await user.selectOptions(main().getAllByLabelText(/^Keep logs for/)[0]!, "90");
+    await user.selectOptions(main().getAllByLabelText(/^Mode/)[0]!, "forward");
+    expect(main().getByText(/logs are not searchable here/)).toBeInTheDocument();
+    await user.click(main().getAllByRole("button", { name: "Save" })[0]!);
+    await waitFor(() => expect(server.callsTo("PUT /settings/logs")).toHaveLength(1));
+    expect(server.callsTo("PUT /settings/logs")[0]!.body).toEqual({
+      retentionDays: 90, mode: "forward", deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null,
+    });
+  });
+
+  it("sets the store's size cap and an organization's share, and shows the disk", async () => {
+    const user = userEvent.setup();
+    const platform: LogSettings = {
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
+      storeReady: true,
+    };
+    const GIB = 1 << 30;
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /settings/logs": ok(platform),
+      "GET /logs/usage": ok({ items: [{ organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective }] }),
+      "GET /organizations/o1/log-settings": ok(platform),
+      "GET /logs/space": ok({
+        measured: true, totalBytes: 500 * GIB, freeBytes: 20 * GIB, floorBytes: 25 * GIB, storeBytes: 40 * GIB, maxBytes: 0, stopped: true,
+        reason: "the free space on the logs disk is below its floor", ballast: "missing", sharePastStart: true,
+      }),
+      "PUT /settings/logs": ok(platform),
+      "PUT /organizations/o1/log-settings": ok(platform),
+    });
+    renderApp("/settings?tab=log-settings");
+    expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText("The log store is not taking logs")).toBeInTheDocument();
+    expect(main().getByText(/below its floor/)).toBeInTheDocument();
+    expect(main().getByText("The ballast file is missing")).toBeInTheDocument();
+    expect(main().getByText("Floor")).toBeInTheDocument();
+    // The cap is the platform's; the share is each organization's own and the platform's default.
+    await user.type(main().getByLabelText(/^Size cap for the store/), "200");
+    await user.type(main().getAllByLabelText(/^Share of the disk/)[0]!, "40");
+    await user.click(main().getAllByRole("button", { name: "Save" })[0]!);
+    await waitFor(() => expect(server.callsTo("PUT /settings/logs")).toHaveLength(1));
+    expect(server.callsTo("PUT /settings/logs")[0]!.body).toMatchObject({ maxSizeBytes: 200 * GIB, sharePercent: 40 });
+    await user.click(await main().findByRole("button", { name: "Settings of Acme" }));
+    expect(main().getAllByLabelText(/^Size cap for the store/)).toHaveLength(1);
+    await user.type((await main().findAllByLabelText(/^Share of the disk/))[1]!, "10");
+    await user.click(main().getAllByRole("button", { name: "Save" })[1]!);
+    await waitFor(() => expect(server.callsTo("PUT /organizations/o1/log-settings")).toHaveLength(1));
+    expect(server.callsTo("PUT /organizations/o1/log-settings")[0]!.body).toMatchObject({ maxSizeBytes: null, sharePercent: 10 });
+  });
+
+  it("lists logs of an organization that is gone and deletes them only when asked", async () => {
+    const user = userEvent.setup();
+    const platform: LogSettings = {
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
+      storeReady: true,
+    };
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /settings/logs": ok(platform),
+      "GET /logs/space": ok({ measured: false, totalBytes: 0, freeBytes: 0, floorBytes: 0, storeBytes: 0, maxBytes: 0, stopped: false, ballast: "unknown", sharePastStart: false }),
+      "GET /logs/usage": ok({
+        items: [
+          { organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective },
+          { organizationId: "o9", name: "Unknown organization (0a1b2c3d)", dayBytes: 0, totalBytes: 3 << 20, blocks: 2, effective: platform.effective, orphaned: true },
+        ],
+      }),
+      "DELETE /logs/orphaned/o9": ok({ blocks: 2, events: 40 }),
+    });
+    renderApp("/settings?tab=log-settings");
+    expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText(/Orphaned: the organization is gone/)).toBeInTheDocument();
+    // Acme keeps its settings button; the orphan has none, only the deletion.
+    expect(main().getAllByRole("button", { name: /^Settings of/ })).toHaveLength(1);
+    await user.click(main().getByRole("button", { name: /Delete the orphaned logs of/ }));
+    expect(server.callsTo("DELETE /logs/orphaned/o9")).toHaveLength(0);
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(server.callsTo("DELETE /logs/orphaned/o9")).toHaveLength(1));
   });
 });

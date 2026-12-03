@@ -197,3 +197,69 @@ describe("the devices list", () => {
     await waitFor(() => expect(asked).toContain("not_applied"));
   });
 });
+
+describe("the logging switches (ADR-0060)", () => {
+  it("show as On or Off, not seconds, and are set with a checkbox", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const sw = entry({
+      key: "logs.collect",
+      title: "Collect logs into EasyRMM",
+      type: "integer",
+      min: 0,
+      max: 1,
+      default: 0,
+      inherited: { value: 0, from: null },
+      effective: { value: 0, from: null, raised: false },
+    });
+    installFakeApi({
+      ...routes(TECH, listing("device", [sw], DOC)),
+      "PUT /devices/:id/agent-settings/:key": (req: { body?: unknown }) => {
+        sent.push(req.body);
+        return ok(sw);
+      },
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=settings");
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(screen.queryByText(/seconds/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "On" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ value: 1, enforced: false }]));
+  });
+});
+
+describe("the log sources document (ADR-0060)", () => {
+  it("is edited as JSON and sent as an object", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const doc = entry({
+      key: "logs.sources",
+      title: "Log sources",
+      type: "json",
+      min: 0,
+      max: 0,
+      default: null,
+      inherited: { value: null, from: null },
+      effective: { value: null, from: null, raised: false },
+    });
+    installFakeApi({
+      ...routes(TECH, listing("device", [doc], DOC)),
+      "PUT /devices/:id/agent-settings/:key": (req: { body?: unknown }) => {
+        sent.push(req.body);
+        return ok(doc);
+      },
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=settings");
+    expect(await screen.findByText("The built-in defaults")).toBeInTheDocument();
+    const box = screen.getByLabelText("Settings (JSON)");
+    await user.click(box);
+    await user.paste("{ nope");
+    expect(screen.getByText("This is not valid JSON.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.clear(box);
+    await user.click(box);
+    await user.paste('{"sources":{"windows.wmi":{"enabled":false}}}');
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ value: { sources: { "windows.wmi": { enabled: false } } }, enforced: false }]));
+  });
+});

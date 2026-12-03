@@ -1089,22 +1089,37 @@ export interface RemoteLaunch {
   internalCa?: boolean;
 }
 
-// Audit forwarding (ADR-0023) ---------------------------------------------------------------------
+// Syslog destinations (ADR-0023, ADR-0060) ---------------------------------------------------------
 
 export type SyslogTransport = "tls" | "tcp" | "udp" | "relp" | "relps";
 
-export interface AuditForwarding {
-  configured: boolean;
+/** A destination: where it is, what it carries, and how delivery stands. The client key is never returned. */
+export interface SyslogDestination {
+  id: string;
+  name: string;
+  /** Set for an organization's own destination; the platform's has none. */
+  organizationId?: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
   port: number;
+  /** The audit log's facility. */
   facility: number;
   caCert: string;
   clientCert: string;
   clientKeySet: boolean;
-  /** Sent as each message's HOSTNAME. */
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  /** Device logs: the organizations and sources carried (empty is all), the facility, and whether sensitive fields go. */
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
+  /** A super administrator's approval of an organization's destination on a private address. */
+  privateApproved: boolean;
+  /** Sent as an audit message's HOSTNAME. */
   hostname: string;
+  createdAt: string;
   updatedAt?: string;
   updatedBy?: string;
   status: {
@@ -1112,17 +1127,25 @@ export interface AuditForwarding {
     lastSentAt?: string;
     lastError?: string;
     lastErrorAt?: string;
+    /** Since when delivery has failed without a success; 15 minutes of it raises the console alert. */
+    failingSince?: string;
     backlog: number;
     backlogMore: boolean;
     oldestPendingAt?: string;
     stored: number;
     storedMore: boolean;
-    /** Turned off, and still delivering the records up to the change that turned it off. */
+    /** Turned off, and still delivering the audit records up to the change that turned it off. */
     stopping: boolean;
+    logsLastSentAt?: string;
+    /** Where a destination without a position started, and the events it missed that the store no longer held. */
+    logsSince?: string;
+    gapEvents: number;
+    gapAt?: string;
   };
 }
 
-export interface AuditForwardingInput {
+export interface SyslogDestinationInput {
+  name: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
@@ -1131,12 +1154,72 @@ export interface AuditForwardingInput {
   caCert: string;
   clientCert: string;
   clientKey: string;
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
   startFrom: "" | "now" | "beginning";
 }
 
-export interface AuditForwardingTest {
+export interface SyslogDestinationTest {
   ok: boolean;
   message: string;
+}
+
+/** The server's log settings (ADR-0060): what is set at a scope, and what is in effect there. */
+export interface LogSettingsValues {
+  retentionDays: number | null;
+  mode: "store" | "forward" | null;
+  deviceDailyBytes: number | null;
+  organizationDailyBytes: number | null;
+  /** The whole store's size cap (the platform's only), and an organization's share of the usable disk. */
+  maxSizeBytes: number | null;
+  sharePercent: number | null;
+}
+
+export interface LogSettings {
+  set: LogSettingsValues;
+  effective: {
+    retentionDays: number;
+    mode: "store" | "forward";
+    deviceDailyBytes: number;
+    organizationDailyBytes: number;
+    /** 0: no cap. */
+    maxSizeBytes: number;
+    /** 0: twice its part of all devices. */
+    sharePercent: number;
+  };
+  updatedAt?: string;
+  /** Platform only: whether the log store can be used. */
+  storeReady?: boolean;
+}
+
+/** The log store's room (ADR-0060, Ingest stops before the disk fills). */
+export interface LogSpace {
+  /** False where the server cannot see the logs disk: only the size cap and the quotas are enforced. */
+  measured: boolean;
+  totalBytes: number;
+  freeBytes: number;
+  floorBytes: number;
+  storeBytes: number;
+  maxBytes: number;
+  stopped: boolean;
+  reason?: string;
+  ballast: "present" | "missing" | "unknown";
+  sharePastStart: boolean;
+}
+
+export interface LogUsage {
+  organizationId: string;
+  name: string;
+  dayBytes: number;
+  totalBytes: number;
+  blocks: number;
+  effective: LogSettings["effective"];
+  /** The store holds logs of it but the main database does not know it (after a restore, say). */
+  orphaned?: boolean;
 }
 
 // The mail server (ADR-0053) ---------------------------------------------------------------------
@@ -2088,14 +2171,29 @@ export type AlertKind =
   | "compliance_fix_failed"
   | "compliance_scan_stale"
   | "patching_agent_missing"
-  | "log_cleared";
+  | "log_cleared"
+  | "log";
+/** The detections a policy of kind log names (ADR-0060, Detections): the fixed set the server ships. */
+export type LogDetection =
+  | "log_cleared"
+  | "audit_policy_changed"
+  | "malware_found"
+  | "protection_off"
+  | "tamper_blocked"
+  | "privileged_group"
+  | "failed_signins"
+  | "sudo_refused"
+  | "account_created"
+  | "account_locked"
+  | "service_installed";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
 export type DiskCheck =
   "failing" | "errors" | "pending" | "wear" | "temperature";
 export type AlertSeverity = "warning" | "critical";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
-/** subject_gone: a disk missing from the device's hardware reports for 14 days. */
+/** subject_gone: a disk missing from the device's hardware reports for 14 days; expired: a log alert with no match for
+ * 7 days. */
 export type AlertResolution =
   | "cleared"
   | "manual"
@@ -2103,7 +2201,8 @@ export type AlertResolution =
   | "policy_off"
   | "policy_changed"
   | "policy_deleted"
-  | "subject_gone";
+  | "subject_gone"
+  | "expired";
 
 /** A device a policy covers whose heartbeat interval makes the policy wait longer than its minutes (ADR-0058). */
 export interface SlowDevice {
@@ -2128,8 +2227,8 @@ export interface AlertPolicy {
   name: string;
   description: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log policy its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   /** Percent for processor, memory and disk; null for offline. For disk health the count, percentage or °C its check
    * takes: null for failing, and for a temperature check that uses each drive's own limit. */
   threshold: number | null;
@@ -2149,8 +2248,8 @@ export interface AlertPolicyInput {
   name: string;
   description: string;
   kind: AlertKind;
-  /** Disk health only. */
-  checkName?: DiskCheck | null;
+  /** Disk health and log policies only. */
+  checkName?: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
@@ -2184,8 +2283,8 @@ export interface AlertEntry {
   siteName: string;
   name: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log alert its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
@@ -6044,6 +6143,8 @@ export interface CollectedLogEvent {
   fields?: Record<string, string>;
   /** Command lines and script text: sent only to holders of log.view_sensitive. */
   sensitive?: Record<string, string>;
+  /** Why EasyRMM itself made the change this event records: such an event opens no alert (ADR-0060, Detections). */
+  cause?: string;
 }
 
 /** A read of a device's collected events, newest first. */
@@ -6073,6 +6174,60 @@ export interface CollectedLogTimeline {
   buckets: CollectedLogBucket[];
 }
 
+/** An event found by a search of many devices, with where it came from (ADR-0060, Searching and viewing). */
+export interface FleetLogEvent extends CollectedLogEvent {
+  deviceId: string;
+  deviceName: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string;
+  siteName: string;
+}
+
+/** What a search of many devices asks for: every field but the range is optional. */
+export interface LogSearchQuery {
+  since: string;
+  until: string;
+  organizations?: string[];
+  sites?: string[];
+  devices?: string[];
+  sources?: string[];
+  codes?: string[];
+  levels?: Array<CollectedLogEvent["level"]>;
+  user?: string;
+  address?: string;
+  process?: string;
+  hash?: string;
+  service?: string;
+  /** Text in any field the caller may see. */
+  q?: string;
+}
+
+export type LogSearchStatus = "running" | "done" | "failed" | "canceled";
+
+/** A search of many devices: while it runs its progress, and its kept results (for an hour) a page at a time. */
+export interface LogSearch {
+  id: string;
+  status: LogSearchStatus;
+  query: LogSearchQuery;
+  startedAt: string;
+  finishedAt?: string;
+  blocksDone: number;
+  blocksTotal: number;
+  /** How far back the search got. */
+  reached?: string;
+  /** How many events are kept. */
+  total: number;
+  /** The range held more matching events than are kept: narrow the search. */
+  more: boolean;
+  /** The search stopped before covering the range. */
+  truncated: boolean;
+  items: FleetLogEvent[];
+  offset: number;
+  error?: string;
+  expiresAt?: string;
+}
+
 // Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.
 export type AgentSettingScope = "platform" | "organization" | "site" | "device";
 
@@ -6082,19 +6237,23 @@ export interface AgentSettingSource {
   name?: string;
 }
 
+/** A whole number, or for a document key its object (null while nothing is set). */
+export type AgentSettingValue = number | Record<string, unknown> | null;
+
 export interface AgentSettingEntry {
   key: string;
   title: string;
   description: string;
-  type: "integer";
+  /** A document key ("json", the log sources) holds an object, not a whole number. */
+  type: "integer" | "json";
   min: number;
   max: number;
-  default: number;
+  default: number | null;
   /** The value set at this scope; null when it inherits. */
-  set: { value: number; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
-  inherited: { value: number; from: AgentSettingSource | null };
+  set: { value: AgentSettingValue; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
+  inherited: { value: AgentSettingValue; from: AgentSettingSource | null };
   enforcedBy: AgentSettingSource | null;
-  effective: { value: number; from: AgentSettingSource | null; raised: boolean };
+  effective: { value: AgentSettingValue; from: AgentSettingSource | null; raised: boolean };
   canWrite: boolean;
   canEnforce: boolean;
   permission: string;

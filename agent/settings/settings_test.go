@@ -84,7 +84,7 @@ func (f *fixture) held() (int64, map[string]string) {
 
 func TestCapabilities(t *testing.T) {
 	c := newFixture(t).a.Capabilities()
-	if !c.Takes(agentproto.CapSettings) || c.Settings[HeartbeatKey] != 1 || len(c.Settings) != 1 {
+	if !c.Takes(agentproto.CapSettings) || c.Settings[HeartbeatKey] != 1 || c.Settings[LogsConfigureKey] != 1 || len(c.Settings) != 6 {
 		t.Errorf("capabilities: %+v", c)
 	}
 	if c.Check() != nil {
@@ -220,7 +220,7 @@ func TestRefusalsKeepTheSettingsAndAreReported(t *testing.T) {
 		"a lower version":          {f.doc(4, map[string]string{hb: "45"}), "older than"},
 		"same version, content":    {f.doc(5, map[string]string{hb: "45"}), "other content"},
 		"unknown envelope field":   {rawSigned(f.priv, `{"v":1,"deviceId":"dev-1","version":9,"issuedAt":"2027-01-01T00:00:00Z","settings":{},"extra":1}`), "malformed"},
-		"unreported key":           {f.doc(9, map[string]string{hb: "45", "logs.collect": "true"}), "key logs.collect was not reported"},
+		"unreported key":           {f.doc(9, map[string]string{hb: "45", "logs.future": "true"}), "key logs.future was not reported"},
 		"bad signature":            {&forged, "signature"},
 		"version out of range":     {f.doc(1<<53, map[string]string{hb: "45"}), "version"},
 		"damaged payload":          {&agentproto.SignedSettings{Payload: "%%%", Signature: forged.Signature}, "malformed"},
@@ -358,8 +358,8 @@ func TestADocumentThatCannotBeSavedIsNotApplied(t *testing.T) {
 // document and takes defaults for the rest.
 func TestAnOlderBuildAppliesTheKeysItKnows(t *testing.T) {
 	f := newFixture(t)
-	f.store.saved = &state.Settings{Document: *f.doc(5, map[string]string{hb: "90", "logs.collect": "true"}),
-		Applied: map[string]json.RawMessage{hb: json.RawMessage("90"), "logs.collect": json.RawMessage("true")}}
+	f.store.saved = &state.Settings{Document: *f.doc(5, map[string]string{hb: "90", "logs.future": "true"}),
+		Applied: map[string]json.RawMessage{hb: json.RawMessage("90"), "logs.future": json.RawMessage("true")}}
 	f.a.Load()
 	if r := f.a.Report(); r.Version != 5 || len(r.Problems) != 0 {
 		t.Errorf("an unknown key in a saved document: %+v", r)

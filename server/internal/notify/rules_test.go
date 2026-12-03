@@ -46,6 +46,10 @@ func TestRuleMatches(t *testing.T) {
 			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "disk_health", Check: "failing"}, false},
 		"a check of the right kind": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"wear"}} }),
 			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "disk_health", Check: "wear"}, true},
+		"a log detection": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"failed_signins"}} }),
+			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "log", Check: "failed_signins"}, true},
+		"another log detection": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"failed_signins"}} }),
+			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "log", Check: "log_cleared"}, false},
 		"checks do not filter other conditions": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"wear"}} }), subj, true},
 	} {
 		if got := tc.rule.Matches(tc.s); got != tc.want {

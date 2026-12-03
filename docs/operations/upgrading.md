@@ -167,7 +167,7 @@ SELECT public.easyrmm_audit_append(now(), 'system', NULL, 'audit restored', NULL
             'entryHash', nullif(split_part(:'saved', ':', 2), 'none')),
         'nothingDiscarded', false,
         'forwarding', (SELECT coalesce(jsonb_agg(jsonb_build_object('destination', host || ':' || port,
-            'restoredPosition', last_id)), '[]'::jsonb) FROM public.audit_forwarding)));
+            'restoredPosition', last_id)), '[]'::jsonb) FROM public.syslog_destinations WHERE carries_audit)));
 SQL
 ```
 

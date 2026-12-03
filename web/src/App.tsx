@@ -50,6 +50,7 @@ const ScriptFormPage = page(() => import("./pages/scripts/ScriptFormPage").then(
 const ScheduledTasksPage = page(() => import("./pages/scheduled/ScheduledTasksPage").then((m) => m.ScheduledTasksPage));
 const JobsPage = page(() => import("./pages/jobs/JobsPage").then((m) => m.JobsPage));
 const AlertsPage = page(() => import("./pages/alerts/AlertsPage").then((m) => m.AlertsPage));
+const LogsPage = page(() => import("./pages/logs/LogsPage").then((m) => m.LogsPage));
 const FromEasyPatchPage = page(() => import("./pages/patching/FromEasyPatch").then((m) => m.FromEasyPatchPage));
 const PatchingPage = page(() => import("./pages/patching/PatchingPage").then((m) => m.PatchingPage));
 const PatchingDevicePage = page(() => import("./pages/patching/PatchingDevicePage").then((m) => m.PatchingDevicePage));
@@ -178,6 +179,7 @@ export function App() {
         <Route path="devices/approvals" element={<ApprovalsPage />} />
         <Route path="devices/:id" element={<DeviceDetailPage />} />
         <Route path="alerts" element={<AlertsPage />} />
+        <Route path="logs" element={<LogsPage />} />
         <Route path="scheduled" element={<ScheduledTasksPage />} />
         <Route path="scripts" element={<ScriptsPage />} />
         <Route path="scripts/new" element={<ScriptFormPage />} />

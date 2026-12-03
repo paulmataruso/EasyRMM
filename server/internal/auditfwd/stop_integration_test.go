@@ -30,8 +30,8 @@ func TestStopForwarding(t *testing.T) {
 	if changed, err := StopForwarding(ctx, conn); err != nil || changed {
 		t.Fatalf("with forwarding not set up: changed=%v err=%v", changed, err)
 	}
-	if _, err := conn.Exec(ctx, `INSERT INTO audit_forwarding (id, enabled, transport, host, port, last_id, drain_until)
-		VALUES (true, true, 'tcp', 'collector.example.com', 514, 5, 9)`); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO syslog_destinations (name, enabled, transport, host, port, carries_audit, last_id, drain_until)
+		VALUES ('Audit log', true, 'tcp', 'collector.example.com', 514, true, 5, 9)`); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := StopForwarding(ctx, conn); err != nil || !changed {
@@ -39,7 +39,7 @@ func TestStopForwarding(t *testing.T) {
 	}
 	var enabled bool
 	var drain int64
-	if err := conn.QueryRow(ctx, `SELECT enabled, drain_until FROM audit_forwarding`).Scan(&enabled, &drain); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT enabled, drain_until FROM syslog_destinations`).Scan(&enabled, &drain); err != nil {
 		t.Fatal(err)
 	}
 	if enabled || drain != 0 {
@@ -47,10 +47,10 @@ func TestStopForwarding(t *testing.T) {
 	}
 	var label string
 	var id, last int64
-	if err := conn.QueryRow(ctx, `SELECT id, actor_label FROM audit_log WHERE action = 'audit_forwarding.update' ORDER BY id DESC LIMIT 1`).Scan(&id, &label); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT id, actor_label FROM audit_log WHERE action = 'syslog_destination.update' ORDER BY id DESC LIMIT 1`).Scan(&id, &label); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.QueryRow(ctx, `SELECT last_id FROM audit_forwarding`).Scan(&last); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT last_id FROM syslog_destinations`).Scan(&last); err != nil {
 		t.Fatal(err)
 	}
 	if label != "audit stop-forwarding" || id <= last {

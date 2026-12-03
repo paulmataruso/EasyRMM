@@ -21,6 +21,7 @@ A policy watches one condition on the devices it covers:
 | **Disk use** | The same, for the fullest filesystem | The same |
 | **Disk health** | One of five checks holds on a disk: see [Disk health policies](#disk-health-policies) | Two readings in a row clear it |
 | **Battery wear** | A battery has lost the policy's percentage of its design capacity; one alert for each battery. See [Hardware health](hardware-health.md#alerts) | The wear is 2 points under it, or the battery is taken out |
+| **Log detection** | A detection over the collected logs matches: a log cleared, an audit policy changed, malware found, failed sign-ins and more. See [Log detections](log-detections.md) | Never by itself: it counts further matches and resolves after 7 days with none |
 | **Hardware errors** | The computer has the policy's count of uncorrected hardware errors (memory errors the kernel counted, Windows hardware error events). On by default | The count falls under it |
 | **Disk errors rising**, **Disk wear rising**, **Battery capacity falling** | The hardware history shows a rise of at least the policy's count or points over the last 7 or 30 days. See [Degradation alerts](hardware-health.md#degradation-alerts) | The rise is no longer inside the window, or the disk or battery is gone |
 | **Remote access down** | The EasyRMM agent checks in, but MeshAgent has not been connected to MeshCentral for N minutes (3 to 1,440) | MeshCentral sees MeshAgent connected |
@@ -325,5 +326,6 @@ the record of what happened before it, so EasyRMM raises an alert for its own cl
 audit record (`eventlog.clear`) to look up in the audit log. It stays open until someone resolves it: a clear is an event, not a
 condition that clears by itself.
 
-A clear made by other means (Security event 1102 or System event 104, seen by the log collector) opens the same alert, naming the account the event
-gives. It is not a policy either, and one alert opens for each clear.
+A clear made by other means (Security event 1102 or System event 104, seen by the log collector) opens an alert too, naming the account the event
+gives, one for each clear. That one belongs to the **Log cleared** policy, one of the [log detections](log-detections.md) (on by default, critical),
+so it can be turned off, given another severity, or added for one organization.

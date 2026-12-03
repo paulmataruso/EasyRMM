@@ -214,14 +214,14 @@ func TestACollectorAcrossARestore(t *testing.T) {
 		t.Fatalf("forwarded %d, want 4", n)
 	}
 	lost := got.take(t, col, 4)
-	f.svc.closeConn()
+	f.svc.closeConns()
 
 	// The host is restored in a second cluster, and starts.
 	conn, pool := second.restoreInto(t, "aud_restore_a", dump)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rl := audit.New(pool, nil)
 	svc := New(pool, rl, f.sealer, "rmm.example.com", "1.0.0", log)
-	t.Cleanup(svc.closeConn)
+	t.Cleanup(svc.closeConns)
 	recordID, err := audit.CheckStart(context.Background(), conn, log)
 	if err != nil || recordID == 0 {
 		t.Fatalf("CheckStart: %d %v", recordID, err)
@@ -299,13 +299,13 @@ func TestAStoppedTestRestoreSendsNothing(t *testing.T) {
 	got.take(t, col, int(f.count()))
 	f.record(2)
 	dump := f.dump(t, first, dbName(t, f))
-	f.svc.closeConn()
+	f.svc.closeConns()
 
 	conn, pool := second.restoreInto(t, "aud_restore_b", dump)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rl := audit.New(pool, nil)
 	svc := New(pool, rl, f.sealer, "rmm.example.com", "1.0.0", log)
-	t.Cleanup(svc.closeConn)
+	t.Cleanup(svc.closeConns)
 
 	// The guide's order: stop forwarding, then start. Stopping makes the
 	// start-time check first, so the restore is recorded before it.
@@ -326,7 +326,7 @@ func TestAStoppedTestRestoreSendsNothing(t *testing.T) {
 		t.Fatalf("forwarded %d (%v) from a test restore", n, err)
 	}
 	col.none(t, 300*time.Millisecond)
-	s, err := svc.Get(context.Background())
+	s, err := svc.Get(context.Background(), Owner{}, f.dest)
 	if err != nil || s.Enabled {
 		t.Fatalf("settings %+v %v", s, err)
 	}

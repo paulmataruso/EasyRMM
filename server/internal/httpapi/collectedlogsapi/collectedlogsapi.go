@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/collected-logs", a.read)
 	r("GET /api/v1/devices/{id}/collected-logs/timeline", a.timeline)
 	r("GET /api/v1/devices/{id}/collected-logs/trends", a.trends)
+	a.registerSearches(mux)
 }
 
 func query(r *http.Request) (logstore.Query, error) {

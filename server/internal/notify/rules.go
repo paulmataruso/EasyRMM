@@ -15,7 +15,18 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetections"
 )
+
+// checkValues are the values of a rule's checks filter: the disk health checks
+// and the log detections (ADR-0060).
+func checkValues() []string {
+	out := []string{"failing", "errors", "pending", "wear", "temperature"}
+	for _, d := range logdetections.Defs {
+		out = append(out, d.Key)
+	}
+	return out
+}
 
 // Rule sources, and the dimensions' modes (ADR-0053, "Device alert rules").
 const (
@@ -137,7 +148,9 @@ func (r *Rule) Matches(s Subject) bool {
 	if !valueMatches(r.DeviceKinds, s.Kind) || !valueMatches(r.Severities, s.Severity) || !valueMatches(r.Conditions, s.Condition) {
 		return false
 	}
-	if s.Condition == "disk_health" && !valueMatches(r.Checks, s.Check) {
+	// The checks filter holds a disk health check or a log detection, by the
+	// alert's condition.
+	if (s.Condition == "disk_health" || s.Condition == "log") && !valueMatches(r.Checks, s.Check) {
 		return false
 	}
 	return true
@@ -225,7 +238,7 @@ func (s *Service) cleanRule(in Rule, owner uuid.UUID) (Rule, error) {
 	if in.Conditions, err = cleanValues("conditions", in.Conditions, nil); err != nil {
 		return in, err
 	}
-	if in.Checks, err = cleanValues("checks", in.Checks, []string{"failing", "errors", "pending", "wear", "temperature"}); err != nil {
+	if in.Checks, err = cleanValues("checks", in.Checks, checkValues()); err != nil {
 		return in, err
 	}
 	switch {

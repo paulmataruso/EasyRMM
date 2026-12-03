@@ -73,6 +73,7 @@ const META: Record<SectionId, { title: string; icon: ReactNode }> = {
   organizations: { title: "Organizations", icon: <Building2 className="size-4" aria-hidden /> },
   devices: { title: "Devices", icon: <Monitor className="size-4" aria-hidden /> },
   alerts: { title: "Alerts", icon: <Bell className="size-4" aria-hidden /> },
+  logs: { title: "Logs", icon: <ScrollText className="size-4" aria-hidden /> },
   scripts: { title: "Scripts", icon: <FileCode2 className="size-4" aria-hidden /> },
   jobs: { title: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> },
   patching: { title: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> },
@@ -84,6 +85,7 @@ const ALL_LABEL: Record<Exclude<SectionId, "settings" | "quickassist">, string> 
   organizations: "All organizations",
   devices: "All devices",
   alerts: "All alerts",
+  logs: "All logs",
   scripts: "All scripts",
   jobs: "All jobs",
   patching: "All organizations",
@@ -390,6 +392,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       case "alerts":
       case "scripts":
         return badges.get(key) ?? null;
+      case "logs":
       case "jobs":
       case "patching":
         return null;
@@ -1039,7 +1042,8 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "agent-settings", label: "Agent settings", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "agent-files", label: "Agent files", icon: <Fingerprint className="size-4" aria-hidden />, show: can("org.view") },
     { id: "notifications", label: "Notifications", icon: <Mail className="size-4" aria-hidden />, show: can("settings.manage") },
-    { id: "forwarding", label: "Audit forwarding", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "forwarding", label: "Syslog destinations", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "log-settings", label: "Log settings", icon: <ScrollText className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },

@@ -49,6 +49,10 @@ type Config struct {
 	// IPAccess also serves the console and remote sessions on the server's
 	// IP addresses, for when DNS is unavailable (ADR-0016).
 	IPAccess bool
+	// LogsInitial is what setup.sh chose for the log switches on a new
+	// install (EASYRMM_LOGS_INITIAL, ADR-0060): applied once, then the
+	// console owns them.
+	LogsInitial string
 	// IPAddresses are the addresses IP access answers on. Load detects the
 	// server's primary addresses when none are configured.
 	IPAddresses []netip.Addr
@@ -90,7 +94,13 @@ type Config struct {
 	// takes and shows no collected logs and nothing else changes.
 	LogsDatabaseURL          string
 	LogsDatabaseMigrationURL string
-	DatabaseMaxConns         int32
+	// LogsRootPath is where the server sees the log store's directory
+	// through a read-only mount (EASYRMM_LOGS_ROOT_PATH): its free space, the
+	// floor and the ballast are read there (ADR-0060, "Ingest stops before the
+	// disk fills"). Empty, or not a directory, and no limit but the size cap
+	// and the quotas is enforced.
+	LogsRootPath     string
+	DatabaseMaxConns int32
 
 	SecretKeys []secrets.Key // first is primary
 	DataDir    string
@@ -350,6 +360,8 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		c.TLSMode = defaultMode
 	}
 	c.IPAccess = l.boolean("EASYRMM_IP_ACCESS", true)
+	c.LogsInitial = l.str("EASYRMM_LOGS_INITIAL", "")
+	c.LogsRootPath = l.str("EASYRMM_LOGS_ROOT_PATH", "")
 	c.IPMeshPort = l.integer("EASYRMM_IP_MESH_PORT", 4443)
 	for _, raw := range splitList(l.str("EASYRMM_IP_ADDRESSES", "")) {
 		a, err := netip.ParseAddr(raw)

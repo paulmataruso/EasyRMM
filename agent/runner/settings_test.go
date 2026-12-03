@@ -175,7 +175,7 @@ func TestARefusedDocumentKeepsTheSettingsAndIsReported(t *testing.T) {
 	// For another device, then one with an unreported key.
 	for _, bad := range []string{
 		document(t, s, 6, "dev-2", map[string]string{settings.HeartbeatKey: "45"}, 0),
-		document(t, s, 6, "dev-1", map[string]string{"logs.collect": "true"}, 0),
+		document(t, s, 6, "dev-1", map[string]string{"logs.future": "true"}, 0),
 	} {
 		s.extra = bad
 		if _, err := r.beat(ctx); err != nil {

@@ -5,8 +5,16 @@ as it is written, so that the record of who did what survives even if the
 EasyRMM server does not. The design is in
 [ADR-0023](../architecture/adr/0023-audit-forwarding.md).
 
+Since ADR-0060 the audit log goes to **one list of syslog destinations**: the
+audit forwarding that was set up before is the first destination of the list,
+named "Audit log", with its position, and a destination can carry device logs as
+well (see [Collecting and configuring logs](log-collection.md#syslog-destinations)).
+Everything below applies to a destination that carries the audit log.
+
 ## Turning it on
-Super administrators find it under **Settings → Audit forwarding**.
+Super administrators find it under **Settings → Syslog destinations**: add a
+destination (or open the one named "Audit log"), and choose that it carries the
+audit log.
 
 1. Enter the collector's host name or IP address and choose the transport:
    * **TLS** (RFC 5425, port 6514): encrypted, and the collector's

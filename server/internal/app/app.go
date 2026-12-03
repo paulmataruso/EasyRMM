@@ -81,6 +81,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/keystoreapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxfwapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/logsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
@@ -110,6 +111,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 	"github.com/paulmataruso/easyrmm/server/internal/linuxfw"
 	"github.com/paulmataruso/easyrmm/server/internal/logdetect"
+	"github.com/paulmataruso/easyrmm/server/internal/logsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 	"github.com/paulmataruso/easyrmm/server/internal/mailer"
 	"github.com/paulmataruso/easyrmm/server/internal/mailserver"
@@ -275,6 +277,8 @@ type Deps struct {
 	Keystore *keystore.Service
 	// AgentSettings holds what operators set for agents (ADR-0058).
 	AgentSettings *agentsettings.Service
+	// LogSettings are the server's log settings: retention, mode, quotas.
+	LogSettings *logsettings.Service
 	// TLSTrust asks agents to verify the certificate chains the edge serves
 	// and keeps their answers (ADR-0055, slice 5b1).
 	TLSTrust *tlstrust.Service
@@ -552,6 +556,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Keystore = keystore.New(db, auditLog, ks, ring, log)
 	d.AgentSettings = agentsettings.New(db, auditLog, log)
+	if err := applyLogsInitial(ctx, cfg, d.AgentSettings, log); err != nil {
+		return nil, err
+	}
 	d.TLSTrust = tlstrust.New(db, auditLog, ring, log)
 	d.TLSTrust.SetEasyPatchHost(easyPatchHost(db, cfg.PublicURL))
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
@@ -591,6 +598,24 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// start, its schema is migrated in the background, and a store that is
 	// missing or broken only means no collected logs (ADR-0060).
 	d.LogStore = openLogStore(ctx, cfg, log)
+	// Retention, mode and quotas come from the main database's log settings;
+	// device logs are forwarded to the syslog destinations that carry them
+	// (ADR-0060).
+	d.LogSettings = logsettings.New(db, auditLog)
+	if d.LogStore != nil {
+		d.LogStore.SetPolicies(d.LogSettings)
+		d.LogStore.SetQuotaReporter(quotaReports{db: d.DB, audit: d.Audit, n: d.Notify, log: log})
+		// The size cap and the organizations' shares apply wherever the store is; the
+		// free-disk floor and the ballast need the logs root through a read-only mount.
+		root := ""
+		if logsRootVisible(cfg.LogsRootPath) {
+			root = cfg.LogsRootPath
+		}
+		d.LogStore.SetSpace(newLogSpace(d.LogSettings, d.DB, root, cfg.DataDir))
+	}
+	d.AuditFwd.SetLogs(d.LogStore)
+	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})
+	d.AuditFwd.SetEnvironment(d.Notify.Environment())
 	d.APIKeys = apikeys.New(db, auditLog, authSvc)
 	sessions.SetAPIKeys(apikeys.NewResolver(d.APIKeys))
 	return d, nil
@@ -893,7 +918,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	complianceapi.New(d.Compliance, d.ComplianceFix, d.ComplianceAssess).Register(mux)
 	postureapi.New(d.Posture).Register(mux)
 	agentlogsapi.New(d.AgentLogs).Register(mux)
-	collectedlogsapi.New(logstore.NewService(d.LogStore, d.DB)).Register(mux)
+	collectedlogsapi.New(logstore.NewService(d.LogStore, d.DB).WithAudit(d.Audit)).Register(mux)
 	modulesapi.New(d.Modules).Register(mux)
 	defenderapi.New(d.DefenderLog, d.Modules).Register(mux)
 	backupapi.New(backup.NewCards(d.DB, d.Modules)).Register(mux)
@@ -905,6 +930,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	softwareapi.New(d.Software).Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
+	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(d.TLS, string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit).Register(mux)
@@ -1138,12 +1164,21 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
 	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })
 	wg.Go(func() { deps.Posture.Run(ctx) })
-	wg.Go(func() { logdetect.New(deps.LogStore, deps.DB, log).Run(ctx) })
+	// The logs of an organization or site the main database deleted are purged
+	// from the log store a little later (ADR-0060).
+	wg.Go(func() { deps.LogSettings.RunPurges(ctx, deps.LogStore) })
+	ld := logdetect.New(deps.LogStore, deps.DB, log)
+	ld.SetNotices(deps.Notify)
+	wg.Go(func() { ld.Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })
+	// The networks, routes and names the address policy compares destinations
+	// with are read again every minute, for notifications and for the
+	// organizations' own syslog destinations.
+	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
 	wg.Go(func() { deps.Notify.Run(ctx) })

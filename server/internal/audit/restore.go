@@ -339,7 +339,7 @@ func recordRestored(ctx context.Context, tx pgx.Tx, o RestoredOptions, stored *i
 	}
 
 	forwarding := []any{}
-	rows, err := tx.Query(ctx, `SELECT host || ':' || port, last_id FROM audit_forwarding`)
+	rows, err := tx.Query(ctx, `SELECT host || ':' || port, last_id FROM syslog_destinations WHERE carries_audit`)
 	if err != nil {
 		return 0, err
 	}

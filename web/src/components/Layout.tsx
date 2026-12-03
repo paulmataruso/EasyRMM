@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
-import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, ScrollText, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
 import { useApi, useWaitingDevices } from "../api/hooks";
 import type { AlertSummary } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -84,6 +84,7 @@ const SECTION_HOME: Record<SectionId, string> = {
   organizations: "/organizations",
   devices: "/devices",
   alerts: "/alerts",
+  logs: "/logs",
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
@@ -156,6 +157,9 @@ export function AppLayout() {
       icon: <Bell className="size-4" aria-hidden />,
       count: s && s.active > 0 ? { value: s.active, label: `${s.active} active, ${s.critical} critical`, critical: s.critical > 0 } : undefined,
     });
+  }
+  if (can("log.view") && can("device.view")) {
+    nav.push({ to: "/logs", label: "Logs", icon: <ScrollText className="size-4" aria-hidden /> });
   }
   if (can("patch.view") && can("device.view")) {
     nav.push({ to: "/patching", label: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> });

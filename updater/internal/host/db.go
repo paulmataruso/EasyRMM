@@ -111,7 +111,7 @@ SELECT public.easyrmm_audit_append(now(), 'system', NULL, 'easyrmm-updater', NUL
                                                    'entryHash', encode(a.entry_hash, 'hex'))
                          FROM public.audit_log a ORDER BY a.id DESC LIMIT 1),
         'forwarding', (SELECT coalesce(jsonb_agg(jsonb_build_object('destination', host || ':' || port, 'restoredPosition', last_id)), '[]'::jsonb)
-                       FROM public.audit_forwarding)));
+                       FROM public.syslog_destinations WHERE carries_audit)));
 `, map[string]string{
 		"skip_to":   strconv.FormatInt(skipTo, 10),
 		"margin":    strconv.FormatInt(margin, 10),

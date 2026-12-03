@@ -62,6 +62,9 @@ type Event struct {
 	// Sensitive holds command lines and script text: present only for a
 	// caller with log.view_sensitive, and then searched too.
 	Sensitive map[string]string `json:"sensitive,omitempty"`
+	// Cause says why EasyRMM itself made the change this event records (a
+	// detection's match it explained): such an event opens no alert.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Result is a read.
@@ -102,10 +105,15 @@ type Timeline struct {
 type Service struct {
 	store *Store
 	main  *database.DB
+	fleet fleetState
 }
 
-// NewService reads store for callers checked against the main database.
-func NewService(store *Store, main *database.DB) *Service { return &Service{store: store, main: main} }
+// NewService reads store for callers checked against the main database. Its
+// searches of many devices share one pool of workers, and are audited when
+// WithAudit gives it where.
+func NewService(store *Store, main *database.DB) *Service {
+	return &Service{store: store, main: main, fleet: newFleetState(DefaultPool())}
+}
 
 // Available says whether logs can be read; it is false for a service built
 // over no store.
@@ -212,6 +220,7 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 	}
 	var blocks []blk
 	var sources []string
+	var why map[causeKey]string
 	truncated := false
 	err := s.db.ReadTx(ctx, scope, func(tx pgx.Tx) error {
 		args := []any{deviceID, q.Since, q.Until, q.Since.Add(-maxSpan)}
@@ -221,7 +230,7 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			cond = " AND source = ANY ($5)"
 		}
 		rows, err := tx.Query(ctx, `SELECT source, codec, start_time, end_time, compressed_data FROM log_blocks
-			WHERE device_id = $1 AND end_time >= $2 AND start_time <= $3 AND start_time >= $4`+cond+`
+			WHERE retention_class <> 'forward' AND device_id = $1 AND end_time >= $2 AND start_time <= $3 AND start_time >= $4`+cond+`
 			ORDER BY end_time DESC LIMIT `+fmt.Sprint(MaxBlocks+1), args...)
 		if err != nil {
 			return err
@@ -252,7 +261,11 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			}
 			sources = append(sources, src)
 		}
-		return srows.Err()
+		if err := srows.Err(); err != nil {
+			return err
+		}
+		why, err = causes(ctx, tx, []uuid.UUID{deviceID}, q.Since.Add(-time.Minute), q.Until)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("logstore: reading blocks: %w", s.unavailable(ctx, err))
@@ -285,7 +298,9 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			if needle != "" && !matches(e, needle, sensitive) {
 				continue
 			}
-			hits = append(hits, view(e, sensitive))
+			v := view(e, sensitive)
+			v.Cause = why[causeKey{deviceID, e.Source, e.ID, e.Time.UTC().Truncate(time.Minute).Unix()}]
+			hits = append(hits, v)
 		}
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Time.After(hits[j].Time) })

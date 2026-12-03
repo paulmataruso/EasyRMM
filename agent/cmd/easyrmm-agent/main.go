@@ -793,7 +793,8 @@ func (e *env) run(ctx context.Context) error {
 	g.Go(func() { e.watchFile(ctx, cfg) })
 	g.Go(func() { _ = w.Run(ctx) })
 	g.Go(func() { ship.Run(ctx, send) })
-	e.startCollected(ctx, &g, c)
+	e.startCollected(ctx, &g, c, sa)
+	e.startLogging(ctx, &g, sa, sendChanges(c))
 	if ship != nil && mesh != nil {
 		// MeshAgent's side of the device's log: what the agent observes of it.
 		emit := func(level, msg string, attrs map[string]string) {
@@ -1041,6 +1042,9 @@ func (e *env) removeFiles() (later bool, err error) {
 	// record for a new install (ADR-0070).
 	left := e.defenderRemove()
 	defer e.defenderKeep(left)
+	// What Configure logging changed goes back while its record is still here
+	// (ADR-0060).
+	e.loggingUndo()
 	if err := e.store.Remove(); err != nil {
 		return false, err
 	}

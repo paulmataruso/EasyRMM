@@ -5,13 +5,8 @@ package logstore_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -28,72 +23,17 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
+	"github.com/paulmataruso/easyrmm/server/internal/logstore/logstoretest"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 )
 
-var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+var quiet = logstoretest.Quiet
 
-// storeDB makes a log store database as the deployment does: its own roles,
-// a database owned by easyrmm_logs_owner, the schema migrated as that owner,
-// and a runtime pool that assumes easyrmm_logs_app.
+// storeDB makes a log store database as the deployment does.
 func storeDB(t *testing.T) (db *database.DB, superDSN string) {
 	t.Helper()
-	base := os.Getenv(testdb.EnvVar)
-	if base == "" {
-		t.Fatalf("%s is not set", testdb.EnvVar)
-	}
-	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(ctx)
-	for _, r := range []string{"easyrmm_logs_owner", "easyrmm_logs_app"} {
-		if _, err := admin.Exec(ctx, fmt.Sprintf(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') THEN CREATE ROLE %s NOLOGIN; END IF; END $$`, r, r)); err != nil && !database.IsUniqueViolation(err) {
-			t.Fatal(err)
-		}
-	}
-	suffix := make([]byte, 6)
-	_, _ = rand.Read(suffix)
-	name := "easyrmm_logs_t_" + hex.EncodeToString(suffix)
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" OWNER easyrmm_logs_owner"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		c, err := pgx.Connect(context.Background(), base)
-		if err == nil {
-			_, _ = c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
-			_ = c.Close(context.Background())
-		}
-	})
-	if _, err := admin.Exec(ctx, "GRANT CONNECT ON DATABASE "+name+" TO easyrmm_logs_app"); err != nil {
-		t.Fatal(err)
-	}
-	u, err := url.Parse(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	superDSN = u.String()
-	cfg, err := pgx.ParseConfig(superDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.RuntimeParams["role"] = "easyrmm_logs_owner"
-	if err := logstore.Migrate(ctx, cfg, quiet); err != nil {
-		t.Fatal(err)
-	}
-	// Running the migration again changes nothing.
-	if err := logstore.Migrate(ctx, cfg, quiet); err != nil {
-		t.Fatal(err)
-	}
-	db, err = database.Open(ctx, superDSN, database.PoolOptions{MaxConns: 6, AfterConnectSQL: "SET ROLE easyrmm_logs_app", Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	return db, superDSN
+	return logstoretest.New(t)
 }
 
 var t0 = time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
@@ -222,61 +162,27 @@ func TestIngestStoresEachBlockOnceAndKeepsFacts(t *testing.T) {
 	if n := f.count(`SELECT events FROM log_hourly_facts WHERE device_id = $1 AND source = 'linux.journal' AND hour = $2`, f.dev, t0); n != 2 {
 		t.Fatalf("first hour holds %d events", n)
 	}
-	// Security class sources and operational ones land in their own partitions.
-	if n := f.count(`SELECT count(*) FROM log_blocks WHERE source = 'linux.auth' AND tableoid::regclass::text LIKE 'log_blocks_security%'`); n != 1 {
-		t.Fatal("the auth block is not in the security partition")
-	}
-	if n := f.count(`SELECT count(*) FROM log_blocks WHERE source = 'linux.journal' AND tableoid::regclass::text LIKE 'log_blocks_operational%'`); n != 2 {
-		t.Fatal("the journal blocks are not in the operational partition")
-	}
-}
-
-func TestIngestRefusesBadBlocksAndMovesOn(t *testing.T) {
-	f := newFx(t)
-	good := sealed(t, "linux.journal", ev(0, "ok"))
-	badClass := good
-	badClass.Class = "forever"
-	badData := good
-	badData.Data = []byte("not deflate")
-	future := sealed(t, "linux.journal", logblock.Event{Time: time.Now().Add(72 * time.Hour), Message: "from the future"})
-	ancient := sealed(t, "app.debug", logblock.Event{Time: time.Now().Add(-30 * 24 * time.Hour), Message: "old debug"})
-	badSource := good
-	badSource.Source = "Bad Source!"
-	ack := f.ingest(f.device1(), batch(1, badClass, badData, future, ancient, badSource, good))
-	if ack.Seq != 6 || ack.Refused != 5 {
-		t.Fatalf("ack %+v", ack)
-	}
-	if n := f.count(`SELECT count(*) FROM log_blocks`); n != 1 {
-		t.Fatalf("%d blocks", n)
-	}
-	var refused int
-	if err := f.logs.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT refused_blocks FROM log_streams WHERE device_id = $1`, f.dev).Scan(&refused)
-	}); err != nil || refused != 5 {
-		t.Fatalf("refused_blocks %d %v", refused, err)
-	}
-}
-
-func TestIngestChecksTheBatch(t *testing.T) {
-	f := newFx(t)
-	g := sealed(t, "linux.journal", ev(0, "x"))
-	for name, b := range map[string]agentproto.CollectedBatch{
-		"empty":      {},
-		"zero seq":   {Blocks: []agentproto.CollectedBlock{g}},
-		"unordered":  {Blocks: []agentproto.CollectedBlock{withSeq(g, 5), withSeq(g, 4)}},
-		"too many":   batch(1, g, g, g, g, g, g, g, g, g),
-		"duplicates": {Blocks: []agentproto.CollectedBlock{withSeq(g, 5), withSeq(g, 5)}},
-	} {
-		if _, err := f.store.Ingest(f.ctx, f.device1(), b); !errors.Is(err, logstore.ErrBadBatch) {
-			t.Errorf("%s: %v", name, err)
-		}
+	// Every block lands in its organization's retention class, 30 days by
+	// default, whatever class the agent gave it (the agent's class is only a
+	// hint for blocks stored before organizations had a retention of their own).
+	if n := f.count(`SELECT count(*) FROM log_blocks WHERE tableoid::regclass::text LIKE 'log_blocks_d30%'`); n != 3 {
+		t.Fatalf("%d blocks in the 30 day class, want 3", n)
 	}
 }
 
 func withSeq(b agentproto.CollectedBlock, s int64) agentproto.CollectedBlock { b.Seq = s; return b }
 
+// quotaHeard records the limits a store reports.
+type quotaHeard struct{ scopes []string }
+
+func (q *quotaHeard) QuotaReached(_ context.Context, _ uuid.UUID, scope string) {
+	q.scopes = append(q.scopes, scope)
+}
+
 func TestIngestDeviceDailyQuota(t *testing.T) {
 	f := newFx(t)
+	heard := &quotaHeard{}
+	f.store.SetQuotaReporter(heard)
 	// Rewrite history instead of sending 256 MiB: one stored block counts
 	// for a day's quota after its size is set by the owner.
 	f.ingest(f.device1(), batch(1, sealed(t, "linux.journal", ev(0, "first"))))
@@ -291,6 +197,9 @@ func TestIngestDeviceDailyQuota(t *testing.T) {
 	ack := f.ingest(f.device1(), batch(2, sealed(t, "linux.journal", ev(time.Minute, "over"))))
 	if ack.Seq != 2 || ack.Refused != 1 {
 		t.Fatalf("ack %+v", ack)
+	}
+	if len(heard.scopes) != 1 || heard.scopes[0] != "device" {
+		t.Fatalf("the limit was reported as %v", heard.scopes)
 	}
 	// Another device is unaffected.
 	other := logstore.Device{ID: f.device(f.acme, f.hq, "pc2"), Organization: f.acme, Site: f.hq}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
@@ -15,9 +16,10 @@ import (
 
 // Sources of the Linux reader.
 const (
-	SourceJournal = "linux.journal"
-	SourceAuth    = "linux.auth"
-	SourceAudit   = "linux.audit"
+	SourceSystem = "linux.system"
+	SourceAuth   = "linux.auth"
+	SourceAudit  = "linux.audit"
+	SourceAV     = "linux.av"
 )
 
 // Journal reads systemd's journal through journalctl, which the collector
@@ -25,6 +27,10 @@ const (
 // and opens the journal's files itself, which descriptors could not do. It
 // starts no other process and passes no user input to it.
 type Journal struct {
+	// Match limits the read to one unit or syslog identifier, for a custom
+	// source (ADR-0060): the events then carry Custom as their source.
+	Match  Match
+	Custom string
 	// Command is the journalctl binary; default "journalctl".
 	Command string
 	// Run starts it, replaced by tests: it returns the output and a function
@@ -32,8 +38,18 @@ type Journal struct {
 	Run func(ctx context.Context, name string, args ...string) (io.ReadCloser, func() error, error)
 }
 
+// Match selects journal entries by unit or syslog identifier. The values are
+// checked against agentproto.ParseLogSources' patterns before they get here
+// and are passed as one argument each, never through a shell.
+type Match struct{ Unit, Identifier string }
+
 // Name implements Reader.
-func (*Journal) Name() string { return "journal" }
+func (j *Journal) Name() string {
+	if j.Custom != "" {
+		return "journal:" + j.Custom
+	}
+	return "journal"
+}
 
 // Read implements Reader. The cursor is journald's own.
 func (j *Journal) Read(ctx context.Context, cursor string, since time.Time, limit int) ([]logblock.Event, string, error) {
@@ -42,6 +58,12 @@ func (j *Journal) Read(ctx context.Context, cursor string, since time.Time, limi
 		cmd = "journalctl"
 	}
 	args := []string{"--output=json", "--no-pager", "--quiet"}
+	if j.Match.Unit != "" {
+		args = append(args, "--unit="+j.Match.Unit)
+	}
+	if j.Match.Identifier != "" {
+		args = append(args, "--identifier="+j.Match.Identifier)
+	}
 	if cursor != "" {
 		args = append(args, "--after-cursor="+cursor)
 	} else {
@@ -66,6 +88,10 @@ func (j *Journal) Read(ctx context.Context, cursor string, since time.Time, limi
 		e, cur, ok := ParseJournal(sc.Bytes())
 		if !ok {
 			continue
+		}
+		if j.Custom != "" {
+			e.Source = j.Custom
+			e.ID = e.Fields["identifier"]
 		}
 		evs = append(evs, e)
 		next = cur
@@ -134,7 +160,7 @@ func ParseJournal(line []byte) (logblock.Event, string, bool) {
 	}
 	e := logblock.Event{
 		Time:    time.UnixMicro(us).UTC(),
-		Source:  SourceJournal,
+		Source:  SourceSystem,
 		Message: str("MESSAGE"),
 		Level:   journalLevel(str("PRIORITY")),
 		Fields:  map[string]string{},
@@ -147,11 +173,25 @@ func ParseJournal(line []byte) (logblock.Event, string, bool) {
 			e.Fields[key] = v
 		}
 	}
-	if id := e.Fields["identifier"]; authIdentifiers[id] || str("SYSLOG_FACILITY") == "4" || str("SYSLOG_FACILITY") == "10" {
+	switch id := e.Fields["identifier"]; {
+	case authIdentifiers[id] || str("SYSLOG_FACILITY") == "4" || str("SYSLOG_FACILITY") == "10":
 		e.Source = SourceAuth
+		e.ID = id
+	case avUnit(e.Fields["unit"]):
+		e.Source = SourceAV
 		e.ID = id
 	}
 	return e, cursor, true
+}
+
+// avUnit says whether a systemd unit is an antivirus one: Defender for
+// Endpoint's or ClamAV's.
+func avUnit(u string) bool {
+	switch u {
+	case "mdatp.service", "clamav-daemon.service", "clamav-freshclam.service":
+		return true
+	}
+	return strings.HasPrefix(u, "clamd@") && strings.HasSuffix(u, ".service")
 }
 
 func journalLevel(p string) string {

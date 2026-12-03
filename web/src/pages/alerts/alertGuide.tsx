@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AlertEntry } from "../../api/types";
 import { Mono } from "../../components/ui";
-import { formatMinutes } from "./alertText";
+import { formatMinutes, logDetection } from "./alertText";
 
 /** A tab of the device's page, linked from an alert's card. */
 export interface DeviceTab {
@@ -196,6 +196,18 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "log": {
+      const d = logDetection(a.checkName);
+      return {
+        means: `${d?.matches ?? "A detection over the collected logs matched."} The alert counts further matches until it is resolved, and resolves by itself after 7 days with none. It carries the count and the times, never the events' contents.`,
+        next: [
+          "Open the computer's Logs tab, or the Logs page, to see the events behind it: they need the permission to view logs.",
+          "Acknowledge the alert to say someone is on it. Resolve it when it is dealt with: a new match opens a new alert.",
+          "A change EasyRMM made itself (Configure logging, a hardening run) is shown in the logs with its cause and opens no alert.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    }
     default:
       return { means: `A ${String(a.kind)} alert, a kind this console does not know.`, next: [ACKNOWLEDGE], tabs: [OVERVIEW] };
   }

@@ -6,6 +6,7 @@ import type { DeviceGroup, NotificationChannel, NotificationRule, NotificationRu
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
+import { LOG_DETECTION_KEYS, LOG_DETECTIONS } from "../alerts/alertText";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, Segmented, Spinner, TableWrap, TextField } from "../../components/ui";
 
 const RULES = "/notifications/rules";
@@ -30,6 +31,7 @@ const CONDITIONS = [
   { value: "battery_falling", label: "Battery capacity falling" },
   { value: "disk_wear_rising", label: "Disk wear rising" },
   { value: "disk_errors_rising", label: "Disk errors rising" },
+  { value: "log", label: "Log detection" },
   { value: "agent_removed", label: "Agent removed without a request" },
   { value: "patching_agent_missing", label: "EasyPatch agent missing" },
 ];
@@ -40,6 +42,7 @@ const CHECKS = [
   { value: "wear", label: "Wear" },
   { value: "temperature", label: "Temperature" },
 ];
+const DETECTIONS = LOG_DETECTION_KEYS.map((d) => ({ value: d, label: LOG_DETECTIONS[d].name }));
 
 const ANY_LIST: RuleListFilter = { mode: "any", ids: [] };
 const ANY_VALUE: RuleValueFilter = { mode: "any", values: [] };
@@ -336,8 +339,13 @@ function RuleDialog({ organizationId, rule, onClose }: { organizationId: string 
           {r.source === "alerts" && <ChoiceList label="Kind of device" options={KINDS} filter={r.deviceKinds} onChange={(f) => set("deviceKinds", f)} />}
           {r.source === "alerts" && <ChoiceList label="Severity" options={SEVERITIES} filter={r.severities} onChange={(f) => set("severities", f)} />}
           {r.source === "alerts" && <ChoiceList label="Condition" options={CONDITIONS} filter={r.conditions} onChange={(f) => set("conditions", f)} />}
-          {r.source === "alerts" && r.conditions.mode === "list" && r.conditions.values.includes("disk_health") && (
-            <ChoiceList label="Disk health checks" options={CHECKS} filter={r.checks} onChange={(f) => set("checks", f)} />
+          {r.source === "alerts" && r.conditions.mode === "list" && (r.conditions.values.includes("disk_health") || r.conditions.values.includes("log")) && (
+            <ChoiceList
+              label={r.conditions.values.includes("log") ? (r.conditions.values.includes("disk_health") ? "Disk health checks and log detections" : "Log detections") : "Disk health checks"}
+              options={[...(r.conditions.values.includes("disk_health") ? CHECKS : []), ...(r.conditions.values.includes("log") ? DETECTIONS : [])]}
+              filter={r.checks}
+              onChange={(f) => set("checks", f)}
+            />
           )}
         </div>
         <fieldset className="flex flex-col gap-3 rounded-lg border border-line p-3">

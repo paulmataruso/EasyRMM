@@ -84,7 +84,7 @@ func TestCollectorWritesBlocksAndMovesCursorsAfter(t *testing.T) {
 
 func TestCollectorGroupsSourcesAndClasses(t *testing.T) {
 	sp := newSpool(t)
-	evs := append(events(2, SourceAuth), events(3, SourceJournal)...)
+	evs := append(events(2, SourceAuth), events(3, "custom.source")...)
 	c := &Collector{Readers: []Reader{&fakeReader{name: "j", events: evs}}, Spool: sp}
 	if n := c.Pass(context.Background()); n != 2 {
 		t.Fatalf("wrote %d", n)
@@ -94,14 +94,14 @@ func TestCollectorGroupsSourcesAndClasses(t *testing.T) {
 	for _, b := range blocks {
 		classes[b.Source] = b.Class
 	}
-	if classes[SourceAuth] != logblock.ClassSecurity || classes[SourceJournal] != logblock.ClassOperational {
+	if classes[SourceAuth] != logblock.ClassSecurity || classes["custom.source"] != logblock.ClassOperational {
 		t.Fatalf("classes: %v", classes)
 	}
 }
 
 func TestCollectorRedactsTokens(t *testing.T) {
 	sp := newSpool(t)
-	e := logblock.Event{Time: time.Now(), Source: SourceJournal, Message: "enroll with ert_abcdef123456 now",
+	e := logblock.Event{Time: time.Now(), Source: "custom.source", Message: "enroll with ert_abcdef123456 now",
 		Fields: map[string]string{"password": "hunter2"}, Sensitive: map[string]string{"cmdline": "tool --password hunter2"}}
 	c := &Collector{Readers: []Reader{&fakeReader{name: "j", events: []logblock.Event{e}}}, Spool: sp}
 	c.Pass(context.Background())
@@ -115,7 +115,7 @@ func TestCollectorRedactsTokens(t *testing.T) {
 
 func TestCollectorKeepsCursorOnFailure(t *testing.T) {
 	sp := newSpool(t)
-	good := &fakeReader{name: "good", events: events(1, SourceJournal)}
+	good := &fakeReader{name: "good", events: events(1, "custom.source")}
 	bad := &fakeReader{name: "bad", err: errors.New("boom")}
 	c := &Collector{Readers: []Reader{bad, good}, Spool: sp}
 	if n := c.Pass(context.Background()); n != 1 {
@@ -128,7 +128,7 @@ func TestCollectorKeepsCursorOnFailure(t *testing.T) {
 
 func TestSpoolSequencesSurviveAWipe(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(1, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(1, "custom.source"))
 	s1, _, _ := sp.Put(b)
 	if err := sp.Ack(s1); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestSpoolSequencesSurviveAWipe(t *testing.T) {
 func TestSpoolDropsOldestOverItsSize(t *testing.T) {
 	sp := newSpool(t)
 	sp.MaxBytes = 1
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(50, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(50, "custom.source"))
 	var last int64
 	var dropped int
 	for range 4 {
@@ -171,7 +171,7 @@ func TestSpoolDropsOldestOverItsSize(t *testing.T) {
 
 func TestSpoolRemovesDamagedFiles(t *testing.T) {
 	sp := newSpool(t)
-	if err := os.WriteFile(filepath.Join(sp.Dir, name(5)), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sp.Dir, name(5, false)), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err := sp.Pending(5)
@@ -185,7 +185,7 @@ func TestSpoolRemovesDamagedFiles(t *testing.T) {
 
 func TestUploaderSendsInOrderAndDeletesWhatIsAcknowledged(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(2, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(2, "custom.source"))
 	var seqs []int64
 	for range 10 {
 		s, _, _ := sp.Put(b)
@@ -214,7 +214,7 @@ func TestUploaderSendsInOrderAndDeletesWhatIsAcknowledged(t *testing.T) {
 
 func TestUploaderKeepsBlocksWhenTheServerFails(t *testing.T) {
 	sp := newSpool(t)
-	b, _ := logblock.Seal(SourceJournal, logblock.ClassOperational, events(1, SourceJournal))
+	b, _ := logblock.Seal("custom.source", logblock.ClassOperational, events(1, "custom.source"))
 	_, _, _ = sp.Put(b)
 	u := &Uploader{Spool: sp, Send: func(context.Context, agentproto.CollectedBatch) (agentproto.CollectedAck, error) {
 		return agentproto.CollectedAck{}, ErrUnsupported
@@ -247,7 +247,7 @@ func TestParseJournal(t *testing.T) {
 		t.Fatalf("time %v", e.Time)
 	}
 	bin := `{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1","MESSAGE":[1,2,3]}`
-	if e, _, ok := ParseJournal([]byte(bin)); !ok || !strings.Contains(e.Message, "binary") || e.Source != SourceJournal {
+	if e, _, ok := ParseJournal([]byte(bin)); !ok || !strings.Contains(e.Message, "binary") || e.Source != SourceSystem {
 		t.Fatalf("binary message: %+v", e)
 	}
 	for _, bad := range []string{"", "not json", `{"MESSAGE":"x"}`} {
@@ -468,5 +468,76 @@ func TestInstallAndRemoveUnit(t *testing.T) {
 	}
 	if len(calls) != 4 {
 		t.Fatalf("calls %v", calls)
+	}
+}
+
+func TestSpoolDropsPriorityBlocksLast(t *testing.T) {
+	sp := newSpool(t)
+	sealedOf := func(source string) *logblock.Sealed {
+		b, err := logblock.Seal(source, logblock.ClassOperational, events(50, source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	sec, other := sealedOf("windows.security"), sealedOf("custom.noise")
+	// The priority block is the oldest; the others come after it.
+	first, _, _ := sp.Put(sec)
+	for range 3 {
+		_, _, _ = sp.Put(other)
+	}
+	_, size := sp.Size()
+	sp.MaxBytes = size // one block too many once the next is added
+	_, dropped, err := sp.Put(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, _ := sp.Pending(10)
+	var got []int64
+	for _, b := range blocks {
+		got = append(got, b.Seq)
+	}
+	// The oldest of the others went, not the older priority block.
+	if dropped < 1 || len(got) == 0 || got[0] != first {
+		t.Fatalf("dropped %d, kept %v (priority block %d)", dropped, got, first)
+	}
+	// With only priority blocks left, the oldest of them goes.
+	sp2 := newSpool(t)
+	a, _, _ := sp2.Put(sec)
+	sp2.MaxBytes = 1
+	b2, d, _ := sp2.Put(sec)
+	left, _ := sp2.Pending(10)
+	if d != 1 || len(left) != 1 || left[0].Seq != b2 || left[0].Seq == a {
+		t.Fatalf("dropped %d, kept %+v", d, left)
+	}
+}
+
+func TestPriorityFollowsTheOrganizationsTuning(t *testing.T) {
+	yes, no := true, false
+	p := NewPolicy(agentproto.LogSources{Sources: map[string]agentproto.LogSourceTuning{
+		"windows.security": {Priority: &no}, "windows.system": {Priority: &yes},
+	}})
+	if p.Priority("windows.security") || !p.Priority("windows.system") || !p.Priority("linux.audit") || p.Priority("windows.application") {
+		t.Fatal("the tuning decides where it speaks, the built-in set elsewhere")
+	}
+	var none *Policy
+	if !none.Priority("windows.defender") || none.Priority("linux.system") {
+		t.Fatal("no policy is the built-in set")
+	}
+}
+
+func TestPrioritySourcesAreSealedFirst(t *testing.T) {
+	yes := true
+	sp := newSpool(t)
+	c := &Collector{Spool: sp, policy: NewPolicy(agentproto.LogSources{Custom: []agentproto.CustomLogSource{
+		{Name: "custom.a", Channel: "A"}, {Name: "custom.b", Channel: "B", LogSourceTuning: agentproto.LogSourceTuning{Priority: &yes}},
+	}})}
+	evs := append(events(3, "custom.a"), events(3, "custom.b")...)
+	if _, err := c.seal(evs); err != nil {
+		t.Fatal(err)
+	}
+	blocks, _ := sp.Pending(10)
+	if len(blocks) != 2 || blocks[0].Source != "custom.b" {
+		t.Fatalf("%+v", blocks)
 	}
 }

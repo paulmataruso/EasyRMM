@@ -36,8 +36,8 @@ func TestTheGuidesStepForGoingBackAcrossThisADR(t *testing.T) {
 
 	// The newer release ran and wrote records, and forwarded some.
 	record(t, l, 3)
-	if _, err := conn.Exec(ctx, `INSERT INTO audit_forwarding (id, enabled, transport, host, port, last_id, drain_until)
-		VALUES (true, true, 'tcp', 'collector.example.com', 514, 7, 0)`); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO syslog_destinations (name, enabled, transport, host, port, carries_audit, last_id, drain_until)
+		VALUES ('Audit log', true, 'tcp', 'collector.example.com', 514, true, 7, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	saved := head(t, conn)

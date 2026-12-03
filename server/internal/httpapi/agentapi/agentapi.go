@@ -370,6 +370,10 @@ var (
 		Message: "That batch of log blocks is not valid."}
 	errLogStoreDown = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "logs_unavailable",
 		Message: "The log store is not available.", RetryAfter: time.Minute}
+	// errLogStoreFull is a store short of room (ADR-0060): the agent keeps its
+	// spool and tries again, as for a store that is down.
+	errLogStoreFull = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "logs_full",
+		Message: "The log store is not taking logs now.", RetryAfter: 5 * time.Minute}
 	errBadLogs = &httpapi.Error{Status: http.StatusBadRequest, Code: "logs_invalid",
 		Message: "The log batch is not valid."}
 	errTooFrequent = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited",
@@ -798,6 +802,8 @@ func (a *API) collectedLogs(w http.ResponseWriter, r *http.Request, d *agents.De
 		return httpapi.ErrNotFound
 	case errors.Is(err, logstore.ErrBadBatch):
 		return errBadCollected
+	case errors.Is(err, logstore.ErrFull):
+		return errLogStoreFull
 	case err != nil:
 		a.log.Warn("storing collected logs failed", "device_id", d.ID, "error", err)
 		return errLogStoreDown
