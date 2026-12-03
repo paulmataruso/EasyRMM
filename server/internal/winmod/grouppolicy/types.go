@@ -177,3 +177,21 @@ type Staged struct {
 	Index int `json:"index"`
 	Count int `json:"count"`
 }
+
+// RegEntry is one registry value of a GPO: a registry policy under a key, as Get-GPRegistryValue reports it. Value is
+// text: a binary value is hexadecimal and a multi-string value has its items joined by "|".
+type RegEntry struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+	State string `json:"state"`
+}
+
+// RegList is group_policy.reg_list's result: the policies under one key.
+type RegList struct {
+	Scope     string     `json:"scope"`
+	Key       string     `json:"key"`
+	Entries   []RegEntry `json:"entries"`
+	Truncated bool       `json:"truncated"`
+}

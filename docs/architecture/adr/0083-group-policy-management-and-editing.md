@@ -1,6 +1,7 @@
 # ADR-0083: Group Policy management and editing
 
-* Status: Proposed (2026-11-26). Design only; no code is changed by this ADR.
+* Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 in part (2026-12-03): the registry editor (policies and
+  preferences by key); the ADMX engine, search, affected counts and modeling are not built. Slices 3 to 7 are not built.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -631,3 +632,30 @@ Each is *Amended 2026-11-26 (decided in review)*: the code proved the plan wrong
    to `module_missing` on a machine without the module; their calls were written from Microsoft's pages for each cmdlet and
    the GPMC COM members (`GetDomain`, `SearchWmiFilters`, `GetGPO`, `SetWmiFilter`), and the sample outputs in the tests are
    written by hand, not captured.
+
+## Slice 2 amendments (registry editor built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+1. **The registry editor comes first, the ADMX engine second.** Slice 2 is built in parts. The first part is the editor of
+   section 3's "extra registry settings": the values under a key, by key, name, type and value, with no template. It needs no
+   new engine and no transfer of Microsoft's template files. It makes `group_policy.reg_list`, `reg_set`, `reg_remove`,
+   `pref_set` and `pref_remove`. They run the way slice 1's changes do: a backup first, the versions the page read the GPO at,
+   a typed reason, a step-up, the Default-policy name, the approval gate and an audit row with the before and after.
+2. **Policy and preference are two actions each, and nothing else is offered.** A policy is `Set-GPRegistryValue` (or
+   `-Disable`, which writes the "delete this value" marker) and `Remove-GPRegistryValue`. A preference is
+   `Set-GPPrefRegistryValue` (action Create, Replace, Update or Delete) and `Remove-GPPrefRegistryValue`. `-Additive` and
+   removing a whole key are not offered: a key is only listed, and a value is removed by name.
+3. **The current state is read with `Get-GPRegistryValue`, not from `Registry.pol`.** Section 3 plans a reader of the `.pol`
+   format over a backup copy. The editor does not need it: the cmdlet reports each value, its type and its state, and the report
+   already shows every setting. A `.pol` reader would be code nothing calls until the ADMX engine needs the "current state" of
+   a policy, so it is built with that engine.
+4. **A parameter cannot hold a line break**, so a multi-string value travels as its items joined by `|`, and an item cannot
+   hold `|`. Binary values travel as hexadecimal text.
+5. **Keys are bounded.** A key starts with `HKLM\` for a computer setting and `HKCU\` for a user setting, is at most 16 levels
+   deep and 1000 characters, and holds none of `/ < > | " * ? :`. A value name holds none of `\ / < > | " * ?`. The server
+   checks both before a job exists.
+6. **Not run on a real domain.** Every script is unproven on a controller: the cast of a DWord and a QWord, what
+   `Get-GPRegistryValue` returns for a missing key (the script reads "file not found" and "path not found" as empty and
+   anything else as a failure), and whether `-Disable` takes a value name all wait for the first run on a test domain. The
+   sample outputs in the tests are written by hand.

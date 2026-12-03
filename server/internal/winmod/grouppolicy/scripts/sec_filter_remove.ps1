@@ -305,6 +305,76 @@ function Test-AppliesToSomeone($fn_perms, [string]$fn_ExceptSid, [bool]$fn_KeepR
     }
     return $false
 }
+# Registry-based settings (ADR-0083 section 3). A computer setting is under HKLM and a user setting under HKCU; the server
+# checks this too.
+function Assert-RegistryKey([string]$fn_Scope, [string]$fn_Key) {
+    $fn_want = 'HKLM\'
+    if ($fn_Scope -eq 'user') { $fn_want = 'HKCU\' }
+    if (-not $fn_Key.StartsWith($fn_want, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'invalid_key' 'A computer setting is under HKLM and a user setting is under HKCU.'
+    }
+}
+function ConvertFrom-HexText([string]$fn_Text) {
+    $fn_bytes = New-Object byte[] ([int]($fn_Text.Length / 2))
+    for ($fn_i = 0; $fn_i -lt $fn_bytes.Length; $fn_i++) {
+        $fn_bytes[$fn_i] = [System.Convert]::ToByte($fn_Text.Substring(2 * $fn_i, 2), 16)
+    }
+    return , $fn_bytes
+}
+# The value the cmdlets take for each registry type. A multi-string arrives as its items joined by '|'.
+function ConvertTo-RegValue([string]$fn_Type, [string]$fn_Text) {
+    switch ($fn_Type) {
+        'DWord' { return [uint32]$fn_Text }
+        'QWord' { return [uint64]$fn_Text }
+        'Binary' { return , (ConvertFrom-HexText $fn_Text) }
+        'MultiString' {
+            $fn_items = New-Object System.Collections.Generic.List[string]
+            if ($fn_Text.Length -gt 0) { foreach ($fn_s in $fn_Text.Split('|')) { $fn_items.Add($fn_s) } }
+            return , $fn_items.ToArray()
+        }
+        default { return $fn_Text }
+    }
+}
+function ConvertTo-RegRow($fn_e) {
+    $fn_v = Get-Prop $fn_e 'Value'
+    $fn_type = Get-Text $fn_e 'Type'
+    $fn_shown = ''
+    if ($fn_type -eq 'Binary' -and $null -ne $fn_v) { $fn_shown = ([System.BitConverter]::ToString([byte[]]$fn_v)).Replace('-', '') }
+    elseif ($fn_type -eq 'MultiString' -and $null -ne $fn_v) { $fn_shown = (@($fn_v) -join '|') }
+    elseif ($null -ne $fn_v) { $fn_shown = [string]$fn_v }
+    if ($fn_shown.Length -gt 2000) { $fn_shown = $fn_shown.Substring(0, 2000) }
+    return [ordered]@{ key = (Get-Text $fn_e 'FullKeyPath'); name = (Get-Text $fn_e 'ValueName'); type = $fn_type; value = $fn_shown; state = (Get-Text $fn_e 'PolicyState') }
+}
+# A key or value that is not in the GPO answers with "file not found" (0x80070002) or "path not found" (0x80070003); any other
+# error, a network name that cannot be found for one, is a real failure and is not read as "empty".
+function Test-RegistryMissing($fn_err) {
+    $fn_h = [int]$fn_err.Exception.HResult
+    return ($fn_h -eq -2147024894 -or $fn_h -eq -2147024893)
+}
+function Get-RegEntry([string]$fn_Id, [string]$fn_Key, [string]$fn_Name, [bool]$fn_Preference, [string]$fn_Scope, [hashtable]$fn_c) {
+    $fn_common = $fn_c.Common
+    try {
+        if ($fn_Preference) {
+            $fn_ctx = 'Computer'
+            if ($fn_Scope -eq 'user') { $fn_ctx = 'User' }
+            $fn_e = Get-GPPrefRegistryValue -Guid $fn_Id -Context $fn_ctx -Key $fn_Key -ValueName $fn_Name @fn_common -ErrorAction Stop
+        } else {
+            $fn_e = Get-GPRegistryValue -Guid $fn_Id -Key $fn_Key -ValueName $fn_Name @fn_common -ErrorAction Stop
+        }
+    } catch {
+        if (Test-RegistryMissing $_) { return $null }
+        throw
+    }
+    return (ConvertTo-RegRow $fn_e)
+}
+function Format-RegRow($fn_row) {
+    if ($null -eq $fn_row) { return 'not configured' }
+    return (Format-Text '{0}: {1}' ([string]$fn_row.type) ([string]$fn_row.value))
+}
+# The audit's before and after maps are keyed by the setting's full path.
+function Get-RegPath([string]$fn_Key, [string]$fn_Name) {
+    return (Join-Text (Join-Text $fn_Key '\') $fn_Name)
+}
 
 try {
     Import-GroupPolicyModule
