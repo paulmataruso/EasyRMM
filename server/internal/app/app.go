@@ -294,6 +294,9 @@ type Deps struct {
 	// meshFollow keeps MeshCentral's name in step with a move's step 2; nil
 	// without remote access.
 	meshFollow *meshFollower
+	// authentikNames writes the console's names for authentik-setup; nil
+	// without Authentik.
+	authentikNames *authentikNames
 }
 
 // Build constructs the services over an open database.
@@ -976,6 +979,10 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		d.meshFollow = newMeshFollower(cfg, d, moves, log)
 		d.meshFollow.publish(d.meshFollow.url())
 	}
+	if cfg.Authentik.Enabled() && cfg.Authentik.NamesDir != "" {
+		d.authentikNames = newAuthentikNames(cfg.Authentik.NamesDir, moves, envPair, d.SSO.ConfirmDeployment, log)
+		d.authentikNames.Sync(context.Background())
+	}
 	// Agents carry no browser session: their routes skip the session and
 	// CSRF layers and authenticate every request themselves.
 	agentHandler := httpapi.Chain(agentAPI.Handler(), httpapi.SecurityHeaders(!cfg.DevInsecureCookie, ""))
@@ -1120,6 +1127,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		// A hold ends the agents' connections (restart), and so does stopping.
 		deps.AgentChannel.SetHeld(hold.Held)
 		wg.Go(func() { deps.AgentChannel.Run(ctx) })
+	}
+	if deps.authentikNames != nil {
+		wg.Go(func() { deps.authentikNames.Run(ctx) })
 	}
 	var tasks []func(context.Context) error
 	if deps.Remote != nil {

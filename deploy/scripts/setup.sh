@@ -698,6 +698,10 @@ install -d -m 0700 -o 65532 -g 65532 "$data_root/server"
 install -d -m 0700 -o 70 -g 70 "$data_root/postgres"
 install -d -m 0750 -o root -g 65532 "$data_root/tls"
 install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral-config"
+# The console's names for Authentik (ADR-0061): the server writes them and
+# authentik-setup (uid 1000) reads them. Nothing in them is secret.
+install -d -m 0755 "$data_root/authentik"
+install -d -m 0755 -o 65532 -g 65532 "$data_root/authentik/names"
 install -d -m 0755 "$data_root/meshcentral"
 for d in data files backups; do
   install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral/$d"

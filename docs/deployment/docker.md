@@ -244,19 +244,27 @@ not work with TLS offload. Authentik listens on loopback only:
 
 **Changing `EASYRMM_PUBLIC_URL`.** Edit it in `.env`, then run
 `sudo docker compose up -d` (not `docker compose restart`, which keeps the
-old settings). The `authentik-setup` service then runs again with the new
-`.env`: it finds that Authentik still uses the old URL for EasyRMM's
-redirect URI, for where an invitation's sign-up goes on to, and for the
-application's link, applies EasyRMM's blueprint again, and checks that
-Authentik then uses the new one. A changed
-`EASYRMM_AUTHENTIK_CLIENT_SECRET` is taken the same way. Authentik's worker
-does not do this by itself: it applies the blueprint again only when the
-file changes. Applying takes a minute or more; signing in at the new URL
-works once `authentik-setup` has finished:
-`sudo docker compose ps -a authentik-setup` shows `Exited (0)`. If the
-check fails, it stops with an error instead; see
-`sudo docker compose logs authentik-setup`. When `.env` changed nothing
-Authentik holds, `authentik-setup` applies nothing.
+old settings). The server then writes the new name in
+`/srv/easyrmm/authentik/names/primary`, and the `authentik-setup` service,
+which keeps running, sees it within seconds: it finds that Authentik still
+uses the old URL for EasyRMM's redirect URI, for where an invitation's
+sign-up goes on to, and for the application's link, applies EasyRMM's
+blueprint again, and checks that Authentik then uses the new one. A changed
+`EASYRMM_AUTHENTIK_CLIENT_SECRET` is taken the same way (the service is
+started again with it). Authentik's worker does not do this by itself: it
+applies the blueprint again only when the file changes. Applying takes a
+minute or more; signing in at the new URL works once `authentik-setup` has
+finished: `sudo docker compose ps authentik-setup` shows `healthy`. If the
+check fails, the service stops with an error at its start, or turns
+unhealthy later; see `sudo docker compose logs authentik-setup`. When
+nothing Authentik holds differs, `authentik-setup` applies nothing.
+
+A move to a new name from the console (Settings → Names) does the same by
+itself: from step 1 until step 5 the server also writes `old`, and Authentik
+accepts the redirect URIs of both names, so signing in works at either. The
+files are checked before use: each must be a regular file (never a link) of
+at most 512 bytes holding `https://host` or `https://host:port` and nothing
+else; a file that fails is not used, and `authentik-setup` says so in its log.
 
 ## Retention
 

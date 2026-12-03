@@ -3,10 +3,13 @@
 * Status: Proposed (2026-11-21), revised after review. Slices 1 to 8 are
   built (2026-12-03), and a move was run end to end against a local server
   and an agent in a container (`docs/notes/feat-new-name-rest.md`). What they
-  leave out is listed there: Authentik's names files and the long-running
-  `authentik-setup` (slice 6), part of slice 4's `.env` machinery (the host
-  command; the shared-ID and no-record alerts are built), SAML's names, the
-  restore drill and the checks that need the owner's host or a real browser.
+  leave out is listed there: part of slice 4's `.env` machinery (the host
+  command; the shared-ID and no-record alerts are built), SAML's names and
+  the checks that need the owner's host or a real browser. Authentik's names
+  files and the long-running `authentik-setup` (slice 6) are built and
+  proven by `scripts/e2e/authentik.sh` (2026-12-03), with the differences
+  listed in the notes; the restore drill is `scripts/drill/backup-restore.sh
+  --new-name`.
   MeshCentral's code-signing check is done: a rename keeps the agent
   certificate and makes a new signer. Not yet accepted.
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is

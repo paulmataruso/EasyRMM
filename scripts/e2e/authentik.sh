@@ -149,21 +149,23 @@ ss -ltnH | awk '{print $4}' | sort -u > "$work/listening.before"
 echo "Starting the deployment (docker compose, project $project) ..."
 up=true
 compose up -d --no-build --quiet-pull
+# authentik-setup keeps running (ADR-0061): its state and health, such as
+# "running healthy" once it has found Authentik in step with the console's names.
 setup_state() {
   local id
   id=$(compose ps -a -q authentik-setup)
-  [ -n "$id" ] && docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$id"
+  [ -n "$id" ] && docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id"
 }
 ready() {
   curl -fsS http://127.0.0.1:18081/readyz > /dev/null 2>&1 &&
     curl -fsS http://127.0.0.1:18180/health/ready > /dev/null 2>&1 &&
     curl -fsS http://127.0.0.1:18280/-/health/ready/ > /dev/null 2>&1 &&
-    [ "$(setup_state)" = "exited 0" ]
+    [ "$(setup_state)" = "running healthy" ]
 }
 # Authentik's first start migrates its database and applies its blueprints.
 for _ in $(seq 1 300); do
   ready && break
-  case $(setup_state) in "exited "[1-9]*) echo "authentik-setup failed" >&2; exit 1 ;; esac
+  case $(setup_state) in "exited "* | "restarting "* | *" unhealthy") echo "authentik-setup failed" >&2; exit 1 ;; esac
   sleep 2
 done
 ready || { echo "the deployment did not become ready (authentik-setup: $(setup_state))" >&2; exit 1; }
@@ -207,7 +209,9 @@ spki_signin=$(spki_of -servername "$signin_host")
 cat > "$work/ctl" << EOF
 #!/bin/sh
 # Runs docker compose or setup.sh in the test's deployment, as root, or sets
-# EASYRMM_PUBLIC_URL or a new EASYRMM_AUTHENTIK_CLIENT_SECRET in its .env.
+# EASYRMM_PUBLIC_URL or a new EASYRMM_AUTHENTIK_CLIENT_SECRET in its .env, or
+# writes, links or removes one of the console's names files the server keeps
+# for authentik-setup (what the server does from the first step of a move).
 set -eu
 cd "$deploy"
 sudo=""
@@ -220,7 +224,17 @@ case "\${1:-}" in
     \$sudo grep -q "^EASYRMM_AUTHENTIK_CLIENT_SECRET=." .env
     secret=\$(openssl rand -hex 32)
     exec \$sudo sed -i "s|^EASYRMM_AUTHENTIK_CLIENT_SECRET=.*|EASYRMM_AUTHENTIK_CLIENT_SECRET=\$secret|" .env ;;
-  *) echo "usage: ctl compose|setup ...|public-url|client-secret" >&2; exit 2 ;;
+  names)
+    verb=\${2:-}
+    file="$work/data/authentik/names/\${3:-}"
+    case "\${3:-}" in primary | old) ;; *) echo "usage: ctl names write|link|remove primary|old [value]" >&2; exit 2 ;; esac
+    case "\$verb" in
+      write) \$sudo rm -f "\$file" && printf '%s\n' "\${4:-}" | \$sudo tee "\$file" > /dev/null && \$sudo chmod 0644 "\$file" ;;
+      link) \$sudo ln -sfn "\${4:-}" "\$file" ;;
+      remove) \$sudo rm -f "\$file" ;;
+      *) echo "usage: ctl names write|link|remove primary|old [value]" >&2; exit 2 ;;
+    esac ;;
+  *) echo "usage: ctl compose|setup ...|public-url|client-secret|names ..." >&2; exit 2 ;;
 esac
 EOF
 chmod 0755 "$work/ctl"

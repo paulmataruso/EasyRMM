@@ -96,6 +96,17 @@ func OldNames(moves []Move, env Pair) (console, mesh []string) {
 	return console, mesh
 }
 
+// OpenFrom is the console origin the move still in force came from, while that
+// name is still served: from step 1 until step 5 or Move back. "" when there
+// is none, and when the move began where the primary is.
+func OpenFrom(moves []Move) string {
+	i := openIndex(moves)
+	if i < 0 || moves[i].RemovedAt != nil || moves[i].From.Console == moves[i].To.Console {
+		return ""
+	}
+	return moves[i].From.Console
+}
+
 // RetiredFor says whether host is a name step 5 retired, and what the primary
 // console is. The answer is the cached moves'.
 func (s *Service) RetiredFor(host string) (primary string, ok bool) {

@@ -45,6 +45,19 @@ func (s *Service) SeedConfirmed(ctx context.Context, origin string) error {
 	})
 }
 
+// ConfirmDeployment confirms origin for the provider the deployment manages
+// (Authentik), when it exists. Its redirect URIs are not registered by hand:
+// authentik-setup registers one for each console name the server writes, so
+// each of those names is one the provider takes.
+func (s *Service) ConfirmDeployment(ctx context.Context, origin string) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO sso_confirmed_names (provider_id, origin, via)
+			SELECT id, $2, 'seed' FROM identity_providers WHERE id = $1
+			ON CONFLICT (provider_id, origin) DO NOTHING`, DeploymentProviderID, origin)
+		return err
+	})
+}
+
 // Allowed says whether a sign-in through the provider may start at origin: the
 // name is confirmed for it, or the provider has none confirmed and origin is
 // the primary (a provider just set up is registered there).

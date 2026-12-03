@@ -11,9 +11,13 @@
 //   6. signing in again asks for the second factor;
 //   7. with Authentik stopped, easyrmm-server recover prints a link that signs in, once;
 //   8. EASYRMM_PUBLIC_URL and EASYRMM_AUTHENTIK_CLIENT_SECRET changed in .env and docker compose
-//      up -d: authentik-setup applies the blueprint again, Authentik sends people to the new URL
-//      and takes the new secret, and signing in there works;
-//   9. docker compose up -d with .env unchanged: authentik-setup applies nothing.
+//      up -d: the server writes the new name, authentik-setup (which keeps running) applies the
+//      blueprint again, Authentik sends people to the new URL and takes the new secret, and signing
+//      in there works;
+//   9. authentik-setup started again with nothing changed applies nothing;
+//  10. the names of a move (ADR-0061): the server's `old` file (written here, as the server does
+//      from the first step of a move) makes Authentik accept both redirect URIs, removing it
+//      leaves one, and files that are links, too long or not an origin are not used.
 //
 // Commands in the deployment (docker compose, setup.sh, the change to .env) go through
 // EASYRMM_AUTHENTIK_CTL, which the script writes. Links, passwords and keys are made for the run
@@ -219,23 +223,34 @@ function heldByAuthentik(): Held {
   return JSON.parse((line ?? "").slice("easyrmm-e2e: ".length)) as Held;
 }
 
-/** authentik-setup's state and exit code, such as "exited 0". */
-function setupState(): string {
-  return ctl("compose", "ps", "-a", "--format", "{{.State}} {{.ExitCode}}", "authentik-setup").trim();
-}
-
-/** Runs docker compose up -d, waits until authentik-setup has run, and returns what it printed. */
-async function upAndSetup(): Promise<string> {
-  const since = new Date(Date.now() - 1_000).toISOString();
-  ctl("compose", "up", "-d", "--no-build", "--quiet-pull");
-  // authentik-setup runs again, with .env as it is, once Authentik's worker is healthy.
-  await expect.poll(setupState, { message: "authentik-setup finishes", timeout: 600_000, intervals: [5_000] }).toMatch(/^exited /);
-  const printed = ctl("compose", "logs", "--no-log-prefix", "--since", since, "authentik-setup")
+/** What authentik-setup has printed since a time, its own lines only. */
+function setupLog(since: string): string {
+  return ctl("compose", "logs", "--no-log-prefix", "--since", since, "authentik-setup")
     .split("\n")
     .filter((line) => line.startsWith("authentik-setup: "))
     .join("\n");
-  expect(setupState(), printed).toBe("exited 0");
+}
+
+/** Waits until what authentik-setup printed since a time matches, and returns it. */
+async function setupPrinted(since: string, until: RegExp, message: string): Promise<string> {
+  let printed = "";
+  await expect
+    .poll(
+      () => {
+        printed = setupLog(since);
+        return until.test(printed);
+      },
+      { message, timeout: 600_000, intervals: [3_000] },
+    )
+    .toBe(true);
   return printed;
+}
+
+/** Runs docker compose up -d, waits until authentik-setup says what the test expects, and returns what it printed. */
+async function upAndSetup(until: RegExp): Promise<string> {
+  const since = new Date(Date.now() - 1_000).toISOString();
+  ctl("compose", "up", "-d", "--no-build", "--quiet-pull");
+  return setupPrinted(since, until, "authentik-setup follows the change");
 }
 
 function base32(bytes: Buffer): string {
@@ -400,7 +415,7 @@ test("8. after EASYRMM_PUBLIC_URL changes in .env, docker compose up -d moves Au
   const started = Date.now();
   ctl("public-url");
   ctl("client-secret");
-  const printed = await upAndSetup();
+  const printed = await upAndSetup(new RegExp(`applied: EasyRMM's provider, enrollment flow and application are at ${moved}`));
   const { lastApplied, ...held } = heldByAuthentik();
   expect(held).toEqual({
     redirectUris: [`${moved}/api/v1/auth/sso/callback`],
@@ -439,11 +454,48 @@ test("8. after EASYRMM_PUBLIC_URL changes in .env, docker compose up -d moves Au
   await page.context().close();
 });
 
-test("9. docker compose up -d with .env unchanged applies nothing", async () => {
+test("9. authentik-setup started again with nothing changed applies nothing", async () => {
   test.setTimeout(900_000);
   expect(appliedInTest8, "test 8 applied the blueprint").not.toBe("");
-  const printed = await upAndSetup();
-  expect(printed).toContain("authentik-setup: Authentik matches .env; nothing applied");
+  const since = new Date(Date.now() - 1_000).toISOString();
+  ctl("compose", "up", "-d", "--no-build", "--quiet-pull");
+  ctl("compose", "restart", "authentik-setup");
+  const printed = await setupPrinted(since, /Authentik matches the console's names and \.env; nothing applied/, "authentik-setup checks");
   expect(printed).not.toContain("applying the blueprint");
   expect(heldByAuthentik().lastApplied).toBe(appliedInTest8);
+});
+
+test("10. the old name of a move is accepted next to the new one, and removed with it; bad files are not used", async () => {
+  test.setTimeout(900_000);
+  const callback = (origin: string) => `${origin}/api/v1/auth/sso/callback`;
+  // What the server writes from step 1 of a move until step 5 (server/internal/app/authentiknames.go).
+  let since = new Date(Date.now() - 1_000).toISOString();
+  ctl("names", "write", "old", installed);
+  const printed = await setupPrinted(since, /and the old name \S+ is still accepted/, "the old name is accepted");
+  expect(printed).toContain("applying the blueprint");
+  expect(heldByAuthentik().redirectUris.sort()).toEqual([callback(installed), callback(moved)].sort());
+
+  // Step 5, or Move back: no old name.
+  since = new Date(Date.now() - 1_000).toISOString();
+  ctl("names", "remove", "old");
+  await setupPrinted(since, new RegExp(`application are at ${moved}$`, "m"), "the old name is dropped");
+  expect(heldByAuthentik().redirectUris).toEqual([callback(moved)]);
+
+  // A link planted among the names, a file that is too long and one that is not an origin are
+  // refused, and Authentik keeps what it holds.
+  const before = heldByAuthentik();
+  since = new Date(Date.now() - 1_000).toISOString();
+  // A link to the primary: valid content, so only the refusal of links stops it.
+  ctl("names", "link", "old", "primary");
+  await setupPrinted(since, /old is not used: it cannot be opened without following a link/, "a link is refused");
+  ctl("names", "write", "old", `https://${"a".repeat(600)}.example.com`);
+  await setupPrinted(since, /old is not used: it is longer than 512 bytes/, "a long file is refused");
+  ctl("names", "write", "old", `${installed}/path`);
+  await setupPrinted(since, /old is not used: it is not https:\/\/host or https:\/\/host:port/, "a path is refused");
+  ctl("names", "write", "primary", "http://rmm.easyrmm.test");
+  await setupPrinted(since, /primary is not used/, "a primary that is not https is refused");
+  expect(heldByAuthentik()).toEqual(before);
+  // Put the primary back, as the server's next write does, and take the bad file away.
+  ctl("names", "write", "primary", moved);
+  ctl("names", "remove", "old");
 });

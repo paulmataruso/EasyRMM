@@ -66,8 +66,9 @@ x-authentik-env: &authentik-env
   # No outposts: no Docker or Kubernetes discovery, no embedded proxy.
   AUTHENTIK_OUTPOSTS__DISCOVER: "false"
   AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST: "true"
-  # For EasyRMM's blueprint (docker/authentik/blueprints/easyrmm.yaml).
-  EASYRMM_PUBLIC_URL: ${EASYRMM_PUBLIC_URL:?missing in .env}
+  # For EasyRMM's blueprint (docker/authentik/blueprints/easyrmm.yaml). The
+  # console's names are not here: the server writes them in files, and
+  # authentik-setup puts them in the blueprint's context (ADR-0061).
   EASYRMM_AUTHENTIK_CLIENT_SECRET: ${EASYRMM_AUTHENTIK_CLIENT_SECRET:-}
 
 x-authentik-hardening: &authentik-hardening
@@ -256,6 +257,7 @@ services:
       EASYRMM_AUTHENTIK_HOSTNAME: ${EASYRMM_AUTHENTIK_HOSTNAME:-}
       EASYRMM_AUTHENTIK_ADMIN_EMAIL: ${EASYRMM_AUTHENTIK_ADMIN_EMAIL:-}
       EASYRMM_AUTHENTIK_CLIENT_SECRET: ${EASYRMM_AUTHENTIK_CLIENT_SECRET:-}
+      EASYRMM_AUTHENTIK_NAMES_DIR: ${EASYRMM_AUTHENTIK_HOSTNAME:+/var/lib/easyrmm-authentik-names}
       EASYRMM_UPDATER_REQUESTS_DIR: /run/easyrmm-updater-requests
     volumes:
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/server:/var/lib/easyrmm
@@ -263,6 +265,10 @@ services:
       # The server writes MeshCentral's configuration here (it holds the
       # shared login key); MeshCentral mounts it read-only.
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/meshcentral-config:/var/lib/easyrmm-meshcentral
+      # The console's names for Authentik's authentik-setup (ADR-0061), the one
+      # read-write path into Authentik's files; the server writes them only
+      # when Authentik is part of the deployment.
+      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/names:/var/lib/easyrmm-authentik-names
       # The updater's status (ADR-0052), root's: while its hold file exists
       # the server answers its health check and nothing else.
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/updater/status:/run/easyrmm-updater:ro
@@ -584,21 +590,31 @@ services:
     healthcheck: *authentik-healthcheck
     logging: *logging
 
-  # After every start: EasyRMM's blueprint, applied again if Authentik does
-  # not match what it makes of .env as it is now, then checked (the worker
-  # applies it only when the file changes, and .env is not in the file), the
-  # settings blueprints cannot make, and the invitation setup.sh decided, if
-  # one is pending (docker/authentik/setup.py). When one of its settings in
-  # .env changes, such as EASYRMM_PUBLIC_URL, `docker compose up -d`
-  # recreates it with the new one.
+  # Stays running (ADR-0061): EasyRMM's blueprint, applied again whenever
+  # Authentik does not match the console's names (the files the server writes
+  # in authentik/names/, read-only here) and .env's client secret, then
+  # checked (the worker applies it only when the file changes, and neither is
+  # in the file), the settings blueprints cannot make, and the invitation
+  # setup.sh decided, if one is pending (docker/authentik/setup.py). It
+  # follows a change of the names within seconds, and checks again every five
+  # minutes. Its health check is a liveness mark it writes after each round
+  # that finds Authentik in step; without one it would inherit the image's,
+  # which fails here. When its secret in .env changes, `docker compose up -d`
+  # recreates it.
   authentik-setup:
     image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
     profiles: [authentik]
     network_mode: host
-    restart: "no"
+    restart: unless-stopped
     depends_on:
       authentik-worker:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(cat /tmp/alive 2>/dev/null || echo 0) )) -lt 120"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 15m
     entrypoint: ["/bin/sh", "/easyrmm/bin/start.sh"]
     command: ["shell", "-c", "exec(open('/easyrmm/bin/setup.py').read())"]
     environment:
@@ -607,6 +623,8 @@ services:
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/data:/data
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/secrets:/easyrmm/secrets:ro
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/invitations:/easyrmm/invitations
+      # The console's names, written by the server; only read here.
+      - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/authentik/names:/easyrmm/names:ro
       - ../docker/authentik:/easyrmm/bin:ro
       - ../docker/authentik/blueprints:/blueprints/easyrmm:ro
     shm_size: 512m
