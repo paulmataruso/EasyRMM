@@ -333,8 +333,39 @@ values are only made stronger, and a setting is left if writing it would
 not do that. If Defender's running mode or Tamper Protection changes with a
 write, the write is put back. A feature is not removed while Windows waits
 for a restart. The result says *restart needed* where a change needs one.
-LSA protection and the settings of the report-only modules are still only
-reported. Removing a feature takes about a minute.
+LSA protection is written in two steps (below); the settings of the
+report-only modules are only reported. Removing a feature takes about a
+minute.
+
+#### Changes that can cut access need a second factor
+
+Changing the firewall (and the few settings marked *Can cut access*) is made
+from the console on one computer at a time. The dialog asks you to type the
+computer's name. If your session has not confirmed it is you in the last five
+minutes, the console opens its second-factor dialog and sends the request
+again when you have answered it. After the change, the computer undoes it by
+itself in 10 minutes unless the agent confirms it.
+
+#### Changes that wait for evidence: the harvest
+
+Three changes are made in two steps, because what they would stop shows only
+in what the computer does over days. The first apply writes only what is safe
+and starts the **harvest**, a scheduled task (`\EasyRMM\EasyRMM Hardening
+Harvest`, SYSTEM, every hour) that records what the computer did. Apply again
+later to take the second step. The module shows how many days are covered,
+and any gap: a log that was cleared or wrapped between two runs, or logging
+that was turned off, starts the count again. The harvest ends when the second
+step is made, when you undo, or after at most 90 days (apply again to start
+it).
+
+| Change | First apply | Second apply |
+|---|---|---|
+| A server's firewall profile that is off (option *Turn this server's firewall on, in two steps*) | Turns the profile on with inbound connections still allowed, logs allowed connections, and records the local ports that receive them | After 14 days without a gap, allows those ports and what listens now, then blocks. *I checked which ports the computer needs open* goes on sooner |
+| LSA protection (Windows 11 22H2 and later) | Turns on audit mode if it is off (it takes effect at the next restart) and records the plug-ins protection would stop | After 7 days without a gap, and only if none was found, writes `RunAsPPL` 2. It takes effect at the next restart; EasyRMM never restarts the computer |
+| The two reputation rules of attack surface reduction (with *asr-block*) | Writes per-rule exclusions for the agents' program files | Once Defender shows the exclusions in effect and every agent process has started after them (next agent update or restart), blocks |
+
+LSA protection with a UEFI lock is not written by this release: it cannot be
+undone from here. Undo takes back every step, and the harvest with it.
 
 ### What a check reports
 
