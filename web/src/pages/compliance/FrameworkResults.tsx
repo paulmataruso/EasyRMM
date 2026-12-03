@@ -50,7 +50,7 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
         {catalogOk && (
           <a
             className={cx(buttonClasses("secondary"), "mb-0.5")}
-            href={`${API_BASE}/organizations/${organizationId}/compliance/frameworks/${key}/oscal-catalog`}
+            href={`${API_BASE}/organizations/${encodeURIComponent(organizationId)}/compliance/frameworks/${encodeURIComponent(key)}/oscal-catalog`}
             download
             title="The framework's requirements, with their assessment objectives where NIST gives them, as an OSCAL catalog (JSON)."
           >

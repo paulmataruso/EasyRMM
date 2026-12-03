@@ -504,7 +504,7 @@ func (s *Service) unseal(id uuid.UUID, sealed []byte) ([]byte, error) {
 func (s *Service) test(ctx context.Context, provider, zone, overrideDomain, serverAddr string, creds []byte) TestReason {
 	prov, _, err := s.provider(provider, zone, serverAddr, creds)
 	if err != nil {
-		s.deps.Log.Warn("tlsdns: cannot build provider for test", "zone", zone, "error", err)
+		s.deps.Log.Warn("tlsdns: cannot build provider for test", "zone", oneLine(zone), "error", oneLine(err.Error()))
 		return ReasonUnknown
 	}
 
@@ -604,4 +604,9 @@ func classifyError(err error) TestReason {
 	default:
 		return ReasonUnknown
 	}
+}
+
+// oneLine keeps a value from a request out of a log entry's line structure.
+func oneLine(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 }
