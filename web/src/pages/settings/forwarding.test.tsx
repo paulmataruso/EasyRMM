@@ -89,14 +89,15 @@ describe("log settings", () => {
   it("shows what is in effect and sends only what was chosen", async () => {
     const user = userEvent.setup();
     const platform: LogSettings = {
-      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null },
-      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0 },
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
       storeReady: true,
     };
     const server = installFakeApi({
       ...baseRoutes(sessionView()),
       "GET /settings/logs": ok(platform),
       "GET /logs/usage": ok({ items: [{ organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective }] }),
+      "GET /logs/space": ok({ measured: false, totalBytes: 0, freeBytes: 0, floorBytes: 0, storeBytes: 1 << 20, maxBytes: 0, stopped: false, ballast: "unknown", sharePastStart: false }),
       "PUT /settings/logs": ok(platform),
     });
     renderApp("/settings?tab=log-settings");
@@ -107,6 +108,48 @@ describe("log settings", () => {
     expect(main().getByText(/logs are not searchable here/)).toBeInTheDocument();
     await user.click(main().getAllByRole("button", { name: "Save" })[0]!);
     await waitFor(() => expect(server.callsTo("PUT /settings/logs")).toHaveLength(1));
-    expect(server.callsTo("PUT /settings/logs")[0]!.body).toEqual({ retentionDays: 90, mode: "forward", deviceDailyBytes: null, organizationDailyBytes: null });
+    expect(server.callsTo("PUT /settings/logs")[0]!.body).toEqual({
+      retentionDays: 90, mode: "forward", deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null,
+    });
+  });
+
+  it("sets the store's size cap and an organization's share, and shows the disk", async () => {
+    const user = userEvent.setup();
+    const platform: LogSettings = {
+      set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
+      effective: { retentionDays: 30, mode: "store", deviceDailyBytes: 256 << 20, organizationDailyBytes: 0, maxSizeBytes: 0, sharePercent: 0 },
+      storeReady: true,
+    };
+    const GIB = 1 << 30;
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /settings/logs": ok(platform),
+      "GET /logs/usage": ok({ items: [{ organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective }] }),
+      "GET /organizations/o1/log-settings": ok(platform),
+      "GET /logs/space": ok({
+        measured: true, totalBytes: 500 * GIB, freeBytes: 20 * GIB, floorBytes: 25 * GIB, storeBytes: 40 * GIB, maxBytes: 0, stopped: true,
+        reason: "the free space on the logs disk is below its floor", ballast: "missing", sharePastStart: true,
+      }),
+      "PUT /settings/logs": ok(platform),
+      "PUT /organizations/o1/log-settings": ok(platform),
+    });
+    renderApp("/settings?tab=log-settings");
+    expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
+    expect(await main().findByText("The log store is not taking logs")).toBeInTheDocument();
+    expect(main().getByText(/below its floor/)).toBeInTheDocument();
+    expect(main().getByText("The ballast file is missing")).toBeInTheDocument();
+    expect(main().getByText("Floor")).toBeInTheDocument();
+    // The cap is the platform's; the share is each organization's own and the platform's default.
+    await user.type(main().getByLabelText(/^Size cap for the store/), "200");
+    await user.type(main().getAllByLabelText(/^Share of the disk/)[0]!, "40");
+    await user.click(main().getAllByRole("button", { name: "Save" })[0]!);
+    await waitFor(() => expect(server.callsTo("PUT /settings/logs")).toHaveLength(1));
+    expect(server.callsTo("PUT /settings/logs")[0]!.body).toMatchObject({ maxSizeBytes: 200 * GIB, sharePercent: 40 });
+    await user.click(await main().findByRole("button", { name: "Settings of Acme" }));
+    expect(main().getAllByLabelText(/^Size cap for the store/)).toHaveLength(1);
+    await user.type((await main().findAllByLabelText(/^Share of the disk/))[1]!, "10");
+    await user.click(main().getAllByRole("button", { name: "Save" })[1]!);
+    await waitFor(() => expect(server.callsTo("PUT /organizations/o1/log-settings")).toHaveLength(1));
+    expect(server.callsTo("PUT /organizations/o1/log-settings")[0]!.body).toMatchObject({ maxSizeBytes: null, sharePercent: 10 });
   });
 });

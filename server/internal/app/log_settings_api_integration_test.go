@@ -59,16 +59,37 @@ func TestLogSettingsAPI(t *testing.T) {
 		t.Fatalf("after leaving fields out %+v", o)
 	}
 
-	// Without a log store, usage and purging say so.
+	// The store's size cap is the platform's; an organization's share of the disk is its own.
+	wantStatus(t, admin.do("PUT", "/api/v1/settings/logs", map[string]any{"maxSizeBytes": 5}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("PUT", "/api/v1/organizations/"+acme+"/log-settings", map[string]any{"sharePercent": 101}), http.StatusUnprocessableEntity, "validation_failed")
+	var space struct {
+		Effective struct {
+			MaxSizeBytes int64 `json:"maxSizeBytes"`
+			SharePercent int   `json:"sharePercent"`
+		} `json:"effective"`
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/settings/logs", map[string]any{"retentionDays": 90, "maxSizeBytes": 50 << 30, "sharePercent": 40}, &space)
+	if space.Effective.MaxSizeBytes != 50<<30 || space.Effective.SharePercent != 40 {
+		t.Fatalf("platform cap and share %+v", space)
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+acme+"/log-settings", map[string]any{"mode": "store", "sharePercent": 10}, &space)
+	if space.Effective.SharePercent != 10 || space.Effective.MaxSizeBytes != 50<<30 {
+		t.Fatalf("organization share %+v", space)
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+acme+"/log-settings", map[string]any{"mode": "store"}, &o)
+	admin.expect(http.StatusOK, "PUT", "/api/v1/settings/logs", map[string]any{"retentionDays": 90}, &v)
+
+	// Without a log store, usage, the disk and purging say so.
 	wantStatus(t, admin.do("GET", "/api/v1/logs/usage", nil), http.StatusServiceUnavailable, "logs_unavailable")
+	wantStatus(t, admin.do("GET", "/api/v1/logs/space", nil), http.StatusServiceUnavailable, "logs_unavailable")
 	var entries struct {
 		Items []struct {
 			Action string `json:"action"`
 		} `json:"items"`
 	}
 	admin.expect(http.StatusOK, "GET", "/api/v1/audit?action=logs.settings_update", nil, &entries)
-	if len(entries.Items) != 3 {
-		t.Fatalf("settings changes audited %d times, want 3", len(entries.Items))
+	if len(entries.Items) != 7 {
+		t.Fatalf("settings changes audited %d times, want 7", len(entries.Items))
 	}
 
 	// Who may do what: an organization's administrator reads its settings

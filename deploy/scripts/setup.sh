@@ -687,6 +687,40 @@ if [[ $(id -u) -ne 0 && "$install_updater" == true ]]; then
   echo "Not running as root: the updater (easyrmm-updater) is not installed. Run setup.sh with sudo to install it." >&2
 fi
 
+# The log store's directory (ADR-0060): logs-postgres keeps its data in postgres/
+# below it, and the server mounts it read-only to read the free space of its
+# filesystem. A ballast file of 2 GiB of random data (which a compressing
+# filesystem cannot shrink) is written here when there is room for it above the
+# floor of 10 GiB or 5%; the guide's recovery deletes it to start PostgreSQL
+# again if the disk filled anyway. Best effort: a write that fails is removed,
+# and nothing here ever fails the run, an upgrade's included. Where the
+# filesystem is copy-on-write with snapshots (btrfs, ZFS), deleting the ballast
+# may free nothing.
+logs_root_prepare() {
+  local root="${EASYRMM_LOGS_ROOT:-${data_root}-logs}" need=$((2 * 1024 * 1024 * 1024)) avail total floor
+  install -d -m 0755 "$root" || return 0
+  [[ ! -s "$root/ballast" ]] || return 0
+  avail=$(df --output=avail -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')
+  total=$(df --output=size -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')
+  if [[ ! "$avail" =~ ^[0-9]+$ || ! "$total" =~ ^[0-9]+$ ]]; then
+    echo "warning: the free space of ${root} could not be read; no ballast file was written there." >&2
+    return 0
+  fi
+  floor=$((total / 100 * 5))
+  (( floor >= 10 * 1024 * 1024 * 1024 )) || floor=$((10 * 1024 * 1024 * 1024))
+  if (( avail < need + floor )); then
+    echo "warning: ${root} has too little room for its 2 GiB ballast file above the free-space floor; none was written. The next run of setup.sh tries again." >&2
+    return 0
+  fi
+  if head -c "$need" /dev/urandom >"$root/ballast.tmp" 2>/dev/null && chmod 0600 "$root/ballast.tmp" && mv "$root/ballast.tmp" "$root/ballast"; then
+    echo "Ballast file written: ${root}/ballast"
+  else
+    rm -f "$root/ballast.tmp"
+    echo "warning: the ballast file could not be written to ${root}; going on without it." >&2
+  fi
+  return 0
+}
+
 if [[ $(id -u) -ne 0 ]]; then
   echo "Not running as root: create these directories yourself:" >&2
   echo "  ${data_root}/server (owner 65532:65532, mode 700)" >&2
@@ -698,6 +732,7 @@ if [[ $(id -u) -ne 0 ]]; then
   echo "  ${data_root}/updater/status (owner root, mode 755)" >&2
   echo "  ${data_root}/secrets (owner root:65532, mode 750)" >&2
   echo "  ${keystore_dir} (owner 65531:65531, mode 700) and ${keystore_dir}/run (owner 65531:65532, mode 750)" >&2
+  echo "  ${EASYRMM_LOGS_ROOT:-${data_root}-logs} (mode 755; the log store's directory, read-only for the server)" >&2
   exit 0
 fi
 install -d -m 0755 "$data_root"
@@ -728,6 +763,7 @@ install -d -m 0700 -o 65531 -g 65531 "$keystore_dir"
 install -d -m 0750 -o 65531 -g 65532 "$keystore_dir/run"
 # Secrets kept out of .env (ADR-0053), as tls/ is: the server only reads them.
 mail_secrets_dir
+logs_root_prepare
 echo "Data directories ready under ${data_root}."
 [[ $mail_args -eq 0 ]] || mail_files
 [[ "$install_updater" != true ]] || updater_install

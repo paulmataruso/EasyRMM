@@ -17,6 +17,7 @@ import (
 type Store interface {
 	PurgeDevice(ctx context.Context, device uuid.UUID) (blocks, events int64, err error)
 	Usage(ctx context.Context) ([]logstore.OrganizationUsage, error)
+	State(ctx context.Context) logstore.SpaceState
 	Ready() bool
 }
 

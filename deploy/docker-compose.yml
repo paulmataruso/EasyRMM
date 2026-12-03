@@ -199,6 +199,7 @@ services:
       # The log store (ADR-0060); empty means collected logs are off.
       EASYRMM_LOGS_DATABASE_URL: ${EASYRMM_LOGS_DATABASE_URL:-}
       EASYRMM_LOGS_DATABASE_MIGRATION_URL: ${EASYRMM_LOGS_DATABASE_MIGRATION_URL:-}
+      EASYRMM_LOGS_ROOT_PATH: /var/lib/easyrmm-logs-root
       EASYRMM_SECRET_KEY: ${EASYRMM_SECRET_KEY:?missing in .env}
       EASYRMM_SECRET_KEY_ID: ${EASYRMM_SECRET_KEY_ID:-k1}
       EASYRMM_SECRET_KEYS_PREVIOUS: ${EASYRMM_SECRET_KEYS_PREVIOUS:-}
@@ -275,6 +276,10 @@ services:
       # The keystore's service socket (ADR-0081), nothing else of it: the
       # server holds no key and reaches the keystore only through this.
       - ${EASYRMM_KEYSTORE_DIR:-/var/lib/easyrmm-keystore}/run:/run/easyrmm-keystore:ro
+      # The log store's directory (ADR-0060), read-only: the server reads the
+      # free space of its filesystem and whether the ballast file is there. The
+      # PostgreSQL files below it are mode 700 for another user.
+      - ${EASYRMM_LOGS_ROOT:-${EASYRMM_DATA_ROOT:-/srv/easyrmm}-logs}:/var/lib/easyrmm-logs-root:ro
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

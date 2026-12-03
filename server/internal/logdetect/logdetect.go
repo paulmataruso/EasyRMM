@@ -84,6 +84,8 @@ type Worker struct {
 	now     func() time.Time
 	// down says the store's absence was already noticed.
 	down bool
+	// full says the store's lack of room was already noticed.
+	full bool
 	// lead is the lock of the one server that evaluates.
 	lead *database.Leader
 }
@@ -257,6 +259,24 @@ func (w *Worker) watchStore(ctx context.Context) {
 	}
 	if err != nil {
 		w.log.Warn("log detections: the log store notice failed", "error", err)
+	}
+	if !w.store.Ready() {
+		return
+	}
+	// A store short of room stops taking logs for everyone (ADR-0060): the
+	// computers keep their spools, and this notice says why.
+	reason := w.store.Stopped(ctx)
+	switch {
+	case reason != "" && !w.full:
+		err = w.notices.RaisePlatformNotice(ctx, NoticeIngestStopped, "log-store-space", "Collected logs are not being accepted",
+			"The log store is full: "+reason+". Computers keep their logs and send them when there is room. Settings, Logs shows the disk.")
+		w.full = err == nil
+	case reason == "" && w.full:
+		err = w.notices.ResolvePlatformNotice(ctx, NoticeIngestStopped, "log-store-space")
+		w.full = err != nil
+	}
+	if err != nil {
+		w.log.Warn("log detections: the log store space notice failed", "error", err)
 	}
 }
 

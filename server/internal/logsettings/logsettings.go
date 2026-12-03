@@ -32,6 +32,11 @@ type Values struct {
 	Mode                   *string `json:"mode"`
 	DeviceDailyBytes       *int64  `json:"deviceDailyBytes"`
 	OrganizationDailyBytes *int64  `json:"organizationDailyBytes"`
+	// MaxSizeBytes is the whole store's size cap (the platform's row only);
+	// SharePercent an organization's share of the usable space, past which it
+	// is refused first when the store is nearly full.
+	MaxSizeBytes *int64 `json:"maxSizeBytes"`
+	SharePercent *int   `json:"sharePercent"`
 }
 
 // Effective is what is in effect: every field set.
@@ -40,6 +45,8 @@ type Effective struct {
 	Mode                   string `json:"mode"`
 	DeviceDailyBytes       int64  `json:"deviceDailyBytes"`
 	OrganizationDailyBytes int64  `json:"organizationDailyBytes"` // 0: none
+	MaxSizeBytes           int64  `json:"maxSizeBytes"`           // 0: none
+	SharePercent           int    `json:"sharePercent"`           // 0: twice its part of all devices
 }
 
 // Settings is a scope's own values and what is in effect there.
@@ -75,14 +82,21 @@ func resolve(base Effective, v Values) Effective {
 	if v.OrganizationDailyBytes != nil {
 		base.OrganizationDailyBytes = *v.OrganizationDailyBytes
 	}
+	if v.MaxSizeBytes != nil {
+		base.MaxSizeBytes = *v.MaxSizeBytes
+	}
+	if v.SharePercent != nil {
+		base.SharePercent = *v.SharePercent
+	}
 	return base
 }
 
 func load(ctx context.Context, tx pgx.Tx, org *uuid.UUID) (Values, *time.Time, error) {
 	var v Values
 	var at time.Time
-	err := tx.QueryRow(ctx, `SELECT retention_days, mode, device_daily_bytes, organization_daily_bytes, updated_at
-		FROM log_settings WHERE organization_id IS NOT DISTINCT FROM $1`, org).Scan(&v.RetentionDays, &v.Mode, &v.DeviceDailyBytes, &v.OrganizationDailyBytes, &at)
+	err := tx.QueryRow(ctx, `SELECT retention_days, mode, device_daily_bytes, organization_daily_bytes, max_size_bytes, share_percent, updated_at
+		FROM log_settings WHERE organization_id IS NOT DISTINCT FROM $1`, org).Scan(&v.RetentionDays, &v.Mode, &v.DeviceDailyBytes, &v.OrganizationDailyBytes,
+		&v.MaxSizeBytes, &v.SharePercent, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, nil, nil
 	}
@@ -140,6 +154,12 @@ func check(v Values) error {
 			f.Check(*b >= 1<<20 && *b <= 1<<40, name, "must be from 1 MiB to 1 TiB a day")
 		}
 	}
+	if v.MaxSizeBytes != nil {
+		f.Check(*v.MaxSizeBytes >= 1<<30 && *v.MaxSizeBytes <= 1<<50, "maxSizeBytes", "must be from 1 GiB to 1 PiB")
+	}
+	if v.SharePercent != nil {
+		f.Check(*v.SharePercent >= 1 && *v.SharePercent <= 100, "sharePercent", "must be from 1 to 100 percent")
+	}
 	return f.Err()
 }
 
@@ -159,11 +179,11 @@ func (s *Service) Put(ctx context.Context, actor audit.Actor, org *uuid.UUID, v 
 			by = &actor.ID
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO log_settings (organization_id, retention_days, mode, device_daily_bytes, organization_daily_bytes, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO log_settings (organization_id, retention_days, mode, device_daily_bytes, organization_daily_bytes, max_size_bytes, share_percent, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (organization_id) DO UPDATE SET retention_days = $2, mode = $3, device_daily_bytes = $4,
-				organization_daily_bytes = $5, updated_at = now(), updated_by = $6`,
-			org, v.RetentionDays, v.Mode, v.DeviceDailyBytes, v.OrganizationDailyBytes, by); err != nil {
+				organization_daily_bytes = $5, max_size_bytes = $6, share_percent = $7, updated_at = now(), updated_by = $8`,
+			org, v.RetentionDays, v.Mode, v.DeviceDailyBytes, v.OrganizationDailyBytes, v.MaxSizeBytes, v.SharePercent, by); err != nil {
 			return err
 		}
 		var orgID uuid.UUID
@@ -181,4 +201,32 @@ func (s *Service) Put(ctx context.Context, actor audit.Actor, org *uuid.UUID, v 
 		return s.Platform(ctx)
 	}
 	return s.Organization(ctx, *org)
+}
+
+// MaxSize is the platform's size cap for the store, 0 for none
+// (logstore.SpaceSource).
+func (s *Service) MaxSize(ctx context.Context) (int64, error) {
+	p, err := s.Platform(ctx)
+	return p.Effective.MaxSizeBytes, err
+}
+
+// Share is the fraction of the store's usable space an organization may hold
+// before it is refused first (logstore.SpaceSource): what its settings say, else
+// twice its part of all devices, at most all of it.
+func (s *Service) Share(ctx context.Context, org uuid.UUID) (float64, error) {
+	st, err := s.Organization(ctx, org)
+	if err != nil {
+		return 0, err
+	}
+	if st.Effective.SharePercent > 0 {
+		return float64(st.Effective.SharePercent) / 100, nil
+	}
+	var mine, all int64
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE organization_id = $1), count(*) FROM devices`, org).Scan(&mine, &all)
+	})
+	if err != nil || all == 0 {
+		return 1, err
+	}
+	return min(1, float64(logstore.ShareMultiplier*mine)/float64(all)), nil
 }

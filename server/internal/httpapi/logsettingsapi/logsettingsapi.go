@@ -34,6 +34,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	handle("GET /api/v1/settings/logs", a.platform(a.getPlatform))
 	handle("PUT /api/v1/settings/logs", a.platform(a.putPlatform))
 	handle("GET /api/v1/logs/usage", a.platform(a.usage))
+	handle("GET /api/v1/logs/space", a.platform(a.space))
 	handle("GET /api/v1/organizations/{org}/log-settings", a.getOrg)
 	handle("PUT /api/v1/organizations/{org}/log-settings", a.putOrg)
 	handle("DELETE /api/v1/devices/{id}/logs/purge", a.purge)
@@ -87,6 +88,16 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[logsettings.OrganizationUsage]{Items: u})
+	return nil
+}
+
+// space is the log store's room: the disk's size and free space, the floor,
+// the size of the store and its cap, whether ingest is stopped, and the ballast.
+func (a *API) space(w http.ResponseWriter, r *http.Request) error {
+	if !a.ready() {
+		return apperr.Unavailable("logs_unavailable", "The log store is not available.")
+	}
+	httpapi.WriteJSON(w, http.StatusOK, a.store.State(r.Context()))
 	return nil
 }
 

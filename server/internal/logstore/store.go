@@ -66,6 +66,9 @@ type Store struct {
 	policies PolicySource
 	// quota hears of a device or organization passing its daily limit.
 	quota QuotaReporter
+	// space says how much room the store has; nil is no check.
+	space      SpaceSource
+	spaceCache spaceCache
 }
 
 // QuotaReporter is told, after a batch is answered, that blocks were refused
@@ -193,6 +196,9 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	}
 	if !devscope.Allowed(d.Organization) {
 		return agentproto.CollectedAck{}, ErrNotAllowed
+	}
+	if err := s.admit(ctx, d.Organization); err != nil {
+		return agentproto.CollectedAck{}, err
 	}
 	if len(b.Blocks) > agentproto.MaxCollectedBlocks || len(b.Changes) > agentproto.MaxCollectedChanges ||
 		(len(b.Blocks) == 0 && len(b.Changes) == 0) {

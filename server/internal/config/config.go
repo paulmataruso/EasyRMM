@@ -94,6 +94,12 @@ type Config struct {
 	// takes and shows no collected logs and nothing else changes.
 	LogsDatabaseURL          string
 	LogsDatabaseMigrationURL string
+	// LogsRootPath is where the server sees the log store's directory
+	// through a read-only mount (EASYRMM_LOGS_ROOT_PATH): its free space, the
+	// floor and the ballast are read there (ADR-0060, "Ingest stops before the
+	// disk fills"). Empty, or not a directory, and no limit but the size cap
+	// and the quotas is enforced.
+	LogsRootPath string
 	DatabaseMaxConns         int32
 
 	SecretKeys []secrets.Key // first is primary
@@ -355,6 +361,7 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 	}
 	c.IPAccess = l.boolean("EASYRMM_IP_ACCESS", true)
 	c.LogsInitial = l.str("EASYRMM_LOGS_INITIAL", "")
+	c.LogsRootPath = l.str("EASYRMM_LOGS_ROOT_PATH", "")
 	c.IPMeshPort = l.integer("EASYRMM_IP_MESH_PORT", 4443)
 	for _, raw := range splitList(l.str("EASYRMM_IP_ADDRESSES", "")) {
 		a, err := netip.ParseAddr(raw)

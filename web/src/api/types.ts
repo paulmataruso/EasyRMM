@@ -1133,14 +1133,41 @@ export interface LogSettingsValues {
   mode: "store" | "forward" | null;
   deviceDailyBytes: number | null;
   organizationDailyBytes: number | null;
+  /** The whole store's size cap (the platform's only), and an organization's share of the usable disk. */
+  maxSizeBytes: number | null;
+  sharePercent: number | null;
 }
 
 export interface LogSettings {
   set: LogSettingsValues;
-  effective: { retentionDays: number; mode: "store" | "forward"; deviceDailyBytes: number; organizationDailyBytes: number };
+  effective: {
+    retentionDays: number;
+    mode: "store" | "forward";
+    deviceDailyBytes: number;
+    organizationDailyBytes: number;
+    /** 0: no cap. */
+    maxSizeBytes: number;
+    /** 0: twice its part of all devices. */
+    sharePercent: number;
+  };
   updatedAt?: string;
   /** Platform only: whether the log store can be used. */
   storeReady?: boolean;
+}
+
+/** The log store's room (ADR-0060, Ingest stops before the disk fills). */
+export interface LogSpace {
+  /** False where the server cannot see the logs disk: only the size cap and the quotas are enforced. */
+  measured: boolean;
+  totalBytes: number;
+  freeBytes: number;
+  floorBytes: number;
+  storeBytes: number;
+  maxBytes: number;
+  stopped: boolean;
+  reason?: string;
+  ballast: "present" | "missing" | "unknown";
+  sharePastStart: boolean;
 }
 
 export interface LogUsage {

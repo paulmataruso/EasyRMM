@@ -594,6 +594,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if d.LogStore != nil {
 		d.LogStore.SetPolicies(d.LogSettings)
 		d.LogStore.SetQuotaReporter(quotaReports{db: d.DB, audit: d.Audit, n: d.Notify, log: log})
+		// The size cap and the organizations' shares apply wherever the store is; the
+		// free-disk floor and the ballast need the logs root through a read-only mount.
+		root := ""
+		if logsRootVisible(cfg.LogsRootPath) {
+			root = cfg.LogsRootPath
+		}
+		d.LogStore.SetSpace(newLogSpace(d.LogSettings, d.DB, root, cfg.DataDir))
 	}
 	d.AuditFwd.SetLogs(d.LogStore)
 	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})
