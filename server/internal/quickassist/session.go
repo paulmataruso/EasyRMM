@@ -277,7 +277,19 @@ type RunnerState struct {
 	// of an organization linked to EasyPatch.
 	EasyPatchToken  string `json:"easypatchToken,omitempty"`
 	EasyPatchServer string `json:"easypatchServer,omitempty"`
+	// EndsInSeconds is how long an active session has left before the server
+	// ends it, and EndsFor says why that will be: EndMaxLength (its length
+	// limit, which the technician can extend once) or EndIdle (no activity).
+	// The runner warns its user shortly before (ADR-0080).
+	EndsInSeconds int    `json:"endsInSeconds,omitempty"`
+	EndsFor       string `json:"endsFor,omitempty"`
 }
+
+// The reasons a running session ends by itself, as EndsFor and end_reason say.
+const (
+	EndMaxLength = "max_length"
+	EndIdle      = "idle"
+)
 
 // InstallOffer names what the user is asked to keep on their computer.
 type InstallOffer struct {
@@ -317,12 +329,18 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 			out.State, out.EndReason = SessionDeclined, "not_accepted"
 			changed = true
 		case out.State == SessionActive && !now.Before(expires):
-			out.State, out.EndReason = SessionEnded, "max_length"
+			out.State, out.EndReason = SessionEnded, EndMaxLength
 			changed = true
 		case out.State == SessionActive && now.Sub(active) >= lim.Idle():
-			out.State, out.EndReason = SessionEnded, "idle"
+			out.State, out.EndReason = SessionEnded, EndIdle
 			changed = true
 		default:
+			if out.State == SessionActive {
+				out.EndsInSeconds, out.EndsFor = int(expires.Sub(now).Seconds()), EndMaxLength
+				if left := int(active.Add(lim.Idle()).Sub(now).Seconds()); left < out.EndsInSeconds {
+					out.EndsInSeconds, out.EndsFor = left, EndIdle
+				}
+			}
 			if out.Install == "requested" && out.State == SessionActive {
 				out.Offer = &InstallOffer{}
 				if err := tx.QueryRow(ctx, `SELECT o.name, s.name FROM organizations o, sites s WHERE o.id = $1 AND s.organization_id = o.id AND s.kind = 'quick_assist'`, org).
@@ -1102,11 +1120,11 @@ func (s *Service) Sweep(ctx context.Context) error {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state = 'active' AND expires_at < $1 FOR UPDATE`,
-			[]any{now}, SessionEnded, "max_length", ActionEnd); err != nil {
+			[]any{now}, SessionEnded, EndMaxLength, ActionEnd); err != nil {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state = 'active' AND last_activity_at < $1 FOR UPDATE`,
-			[]any{now.Add(-lim.Idle())}, SessionEnded, "idle", ActionEnd); err != nil {
+			[]any{now.Add(-lim.Idle())}, SessionEnded, EndIdle, ActionEnd); err != nil {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state IN ('requested','active') AND last_seen_at < $1 FOR UPDATE`,

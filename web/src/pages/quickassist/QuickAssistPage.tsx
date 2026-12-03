@@ -9,7 +9,7 @@ import { useToast } from "../../components/Toast";
 import { Button, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
-import { CLEANUP_TEXT, SessionDetail } from "./SessionDetail";
+import { CLEANUP_TEXT, SessionDetail, UAC_NOTE } from "./SessionDetail";
 import { useSessionStream } from "./useSessionStream";
 
 type View = "requests" | "active" | "links" | "ended";
@@ -130,6 +130,11 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
   }
   return (
     <Card padded={false} title={plural(rows.length, view === "requests" ? "request" : "session")}>
+      {view === "active" && (
+        <p className="border-b border-border px-4 py-2 text-sm text-muted" data-testid="uac-note">
+          {UAC_NOTE}
+        </p>
+      )}
       <TableWrap>
         <table className="w-full text-sm">
           <thead>

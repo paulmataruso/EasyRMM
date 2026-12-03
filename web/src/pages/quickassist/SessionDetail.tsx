@@ -22,6 +22,13 @@ export const CLEANUP_TEXT: Record<QuickAssistSession["cleanup"], string> = {
   unconfirmed: "Not confirmed by the computer",
 };
 
+/**
+ * Said wherever a technician works in a running session (decided by the owner, 2026-12-03): the remote screen cannot
+ * answer a Windows UAC prompt or unlock a locked screen, so the person at the computer has to. Written for the
+ * technician, and engine-neutral, since any remote engine has this limit.
+ */
+export const UAC_NOTE = "A Quick Assist session cannot click Windows UAC prompts or the lock screen. If one appears, ask the user to click it on their computer.";
+
 /** Seconds with one decimal, or "" for a step with no time. */
 export function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
@@ -42,6 +49,7 @@ export function SessionDetail({ session, onClose }: { session: QuickAssistSessio
           {session.endedAt ? `Ended ${formatDateTime(session.endedAt)}. ` : ""}
           Cleanup: {CLEANUP_TEXT[session.cleanup]}.
         </p>
+        {!session.endedAt && <p className="text-muted">{UAC_NOTE}</p>}
         <table className="w-full text-sm">
           <caption className="mb-1 text-left font-medium">How the session started</caption>
           <thead>

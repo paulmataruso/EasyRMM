@@ -47,6 +47,10 @@ type QAState struct {
 	// elevated session enrolls with; empty when none is offered.
 	EasyPatchToken  string `json:"easypatchToken"`
 	EasyPatchServer string `json:"easypatchServer"`
+	// EndsInSeconds and EndsFor say when and why an active session will end
+	// by itself ("max_length" or "idle"); the runner warns shortly before.
+	EndsInSeconds int    `json:"endsInSeconds"`
+	EndsFor       string `json:"endsFor"`
 }
 
 // QAOffer names what the user is asked to keep.
@@ -81,6 +85,22 @@ func (c *Client) QAEnroll(ctx context.Context, req QAEnrollRequest) (*QAEnrollRe
 		return nil, err
 	}
 	return &out, nil
+}
+
+// QACode trades the link code from the link page for the ticket a download
+// would have carried, for a runner that came without one. Not signed.
+func (c *Client) QACode(ctx context.Context, code string) ([]byte, error) {
+	body, err := json.Marshal(map[string]string{"code": code})
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Ticket []byte `json:"ticket"`
+	}
+	if err := c.call(ctx, "POST", qaticket.PathCode, body, false, &out); err != nil {
+		return nil, err
+	}
+	return out.Ticket, nil
 }
 
 // QAStatus asks where the session stands; it also tells the server the

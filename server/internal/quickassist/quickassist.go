@@ -430,9 +430,9 @@ func (s *Service) CreateLink(ctx context.Context, c access.Caller, in CreateInpu
 				in.Name = in.Name[:maxName]
 			}
 		}
-		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING `+linkCols,
-			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now())
+		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at, code_hash)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11) RETURNING `+linkCols,
+			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now(), hashToken(LinkCode(tok)))
 		if out, err = scanLink(row, s.now()); err != nil {
 			return err
 		}
@@ -565,6 +565,8 @@ type Page struct {
 	Kind         string `json:"kind"`
 	Test         bool   `json:"test"`
 	Server       string `json:"server"`
+	// Code is the link code the page shows (empty for a link made before codes).
+	Code string `json:"code,omitempty"`
 }
 
 type linkRow struct {
@@ -572,6 +574,7 @@ type linkRow struct {
 	orgName string
 	tokens  float64
 	bucket  time.Time
+	hasCode bool
 }
 
 // lookup finds the link a token names, always hashing and always reading,
@@ -579,16 +582,26 @@ type linkRow struct {
 // ErrLinkUnavailable for every reason a link cannot be used.
 func (s *Service) lookup(ctx context.Context, tx pgx.Tx, token string, lock bool) (*linkRow, error) {
 	valid := (len(token) > 4 && len(token) < 100) && (token[:4] == PrefixOneTime || token[:4] == PrefixPermanent)
-	h := hashToken(token)
+	return s.find(ctx, tx, "l.token_hash", hashToken(token), valid, lock)
+}
+
+// lookupCode finds the link a link code names, the same way.
+func (s *Service) lookupCode(ctx context.Context, tx pgx.Tx, code string, lock bool) (*linkRow, error) {
+	norm, valid := NormalizeCode(code)
+	return s.find(ctx, tx, "l.code_hash", hashToken(norm), valid, lock)
+}
+
+// find reads the link whose column col holds hash, and checks it can be used.
+func (s *Service) find(ctx context.Context, tx pgx.Tx, col string, hash []byte, valid, lock bool) (*linkRow, error) {
 	q := `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.note, l.state, l.paused, l.test, l.expires_at, l.created_by,
-			l.created_at, l.used_at, l.last_used_at, l.download_count, o.name, l.bucket_tokens, l.bucket_at
-		FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.token_hash = $1`
+			l.created_at, l.used_at, l.last_used_at, l.download_count, o.name, l.bucket_tokens, l.bucket_at, l.code_hash IS NOT NULL
+		FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE ` + col + ` = $1`
 	if lock {
 		q += ` FOR UPDATE OF l`
 	}
 	var r linkRow
-	err := tx.QueryRow(ctx, q, h).Scan(&r.ID, &r.OrganizationID, &r.SiteID, &r.Kind, &r.Name, &r.Note, &r.State, &r.Paused, &r.Test, &r.ExpiresAt,
-		&r.CreatedBy, &r.CreatedAt, &r.UsedAt, &r.LastUsedAt, &r.DownloadCount, &r.orgName, &r.tokens, &r.bucket)
+	err := tx.QueryRow(ctx, q, hash).Scan(&r.ID, &r.OrganizationID, &r.SiteID, &r.Kind, &r.Name, &r.Note, &r.State, &r.Paused, &r.Test, &r.ExpiresAt,
+		&r.CreatedBy, &r.CreatedAt, &r.UsedAt, &r.LastUsedAt, &r.DownloadCount, &r.orgName, &r.tokens, &r.bucket, &r.hasCode)
 	if errors.Is(err, pgx.ErrNoRows) || !valid {
 		return nil, ErrLinkUnavailable
 	}
@@ -613,6 +626,9 @@ func (s *Service) Resolve(ctx context.Context, ip netip.Addr, token string) (*Pa
 			return err
 		}
 		p = &Page{Organization: r.orgName, Name: r.Name, Kind: r.Kind, Test: r.Test, Server: s.publicURL}
+		if r.hasCode {
+			p.Code = FormatCode(LinkCode(token))
+		}
 		return nil
 	})
 	return p, err
@@ -623,6 +639,18 @@ func (s *Service) Resolve(ctx context.Context, ip netip.Addr, token string) (*Pa
 // append to the runner and the link. A link over its bucket is audited as
 // throttled and answers ErrThrottled.
 func (s *Service) Download(ctx context.Context, ip netip.Addr, token string) (trailer []byte, link *Link, err error) {
+	return s.useLink(ctx, ip, func(ctx context.Context, tx pgx.Tx) (*linkRow, error) { return s.lookup(ctx, tx, token, true) })
+}
+
+// RedeemCode is a download by link code: the same use of the link, and the
+// same ticket, handed to a runner that came without one (ADR-0080).
+func (s *Service) RedeemCode(ctx context.Context, ip netip.Addr, code string) (trailer []byte, err error) {
+	trailer, _, err = s.useLink(ctx, ip, func(ctx context.Context, tx pgx.Tx) (*linkRow, error) { return s.lookupCode(ctx, tx, code, true) })
+	return trailer, err
+}
+
+// useLink finds a link with find, uses it as a download and signs its ticket.
+func (s *Service) useLink(ctx context.Context, ip netip.Addr, find func(context.Context, pgx.Tx) (*linkRow, error)) (trailer []byte, link *Link, err error) {
 	if !s.downloads.Allow(auth.LimitKey(ip)) {
 		return nil, nil, ErrRateLimited
 	}
@@ -634,7 +662,7 @@ func (s *Service) Download(ctx context.Context, ip netip.Addr, token string) (tr
 	var alertOrg uuid.UUID
 	var alertLink string
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		r, err := s.lookup(ctx, tx, token, true)
+		r, err := find(ctx, tx)
 		if err != nil {
 			return err
 		}

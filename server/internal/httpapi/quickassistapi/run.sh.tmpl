@@ -1,0 +1,56 @@
+#!/bin/sh
+# EasyRMM remote support for Linux, served by this EasyRMM server for one
+# support link. In a terminal:
+#
+#   curl -fsSL {{.Base}}/run.sh | sh
+#
+# It downloads the support program to a private temporary folder, runs it,
+# and deletes it when the session ends. The program shows what it will do and
+# asks your permission first; nothing is installed. It needs this terminal to
+# answer, so run it yourself, from a terminal you are looking at.
+set -eu
+
+fail() { echo "easyrmm: $*" >&2; exit 1; }
+
+BASE='{{.Base}}'
+{{- if .Pin}}
+PIN='{{.Pin}}'
+{{- end}}
+
+[ "$(uname -s)" = Linux ] || fail "this is for Linux; open the link in a browser on a Windows computer"
+case "$(uname -m)" in
+x86_64 | amd64) ;;
+*) fail "the support program is built for 64-bit Intel and AMD computers only (this one is $(uname -m))" ;;
+esac
+# The program asks for your permission on the terminal. The script itself comes
+# in on standard input, so the answer is read from the terminal directly.
+{ : </dev/tty; } 2>/dev/null || fail "no terminal found: the program asks for your permission, so run this from a terminal"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+chmod 700 "$TMP"
+
+fetch() {
+{{- if .Pin}}
+	command -v curl >/dev/null 2>&1 || fail "curl is required to check the server's public key"
+	curl -fsSL --proto '=https' --insecure --pinnedpubkey "$PIN" -o "$2" "$1"
+{{- else}}
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL {{if .HTTPS}}--proto '=https' {{end}}-o "$2" "$1"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q {{if .HTTPS}}--https-only {{end}}-O "$2" "$1"
+	else
+		fail "curl or wget is required"
+	fi
+{{- end}}
+}
+
+echo "easyrmm: downloading the support program from {{.Server}}"
+fetch "$BASE/download?os=linux" "$TMP/easyrmm-quick-assist" || fail "the download failed: the link may have been used or may have ended; ask your technician for a new one"
+chmod 700 "$TMP/easyrmm-quick-assist"
+{{- if .Pin}}
+fetch '{{.Server}}/api/agent/v1/ca.pem' "$TMP/ca.pem" || fail "download of the server's certificate authority failed"
+{{- end}}
+
+# No exec: the trap above removes the download when the program ends.
+"$TMP/easyrmm-quick-assist" quick-assist{{if .Pin}} --ca-file "$TMP/ca.pem"{{end}} </dev/tty

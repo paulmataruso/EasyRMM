@@ -128,7 +128,12 @@ type proc struct {
 
 func (e *e2e) start(path string, args ...string) *proc {
 	e.t.Helper()
-	cmd := exec.Command(path, append([]string{"quick-assist", "--base-dir", e.base, "--poll", "200ms"}, args...)...)
+	return e.watch(exec.Command(path, append([]string{"quick-assist", "--base-dir", e.base, "--poll", "200ms"}, args...)...))
+}
+
+// watch starts a command that is, or runs, the runner, and reads its output.
+func (e *e2e) watch(cmd *exec.Cmd) *proc {
+	e.t.Helper()
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
