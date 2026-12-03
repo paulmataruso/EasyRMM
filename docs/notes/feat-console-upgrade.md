@@ -20,3 +20,12 @@ updater carries them out (ADR-0052 feature 4b; amended, "Requests from the conso
 ## Not done
 * The rollback guards of ADR-0052 (a console rollback past a key or name change strands agents; the dialog says what is lost).
 * A real upgrade from the console on a real host with the path unit under systemd.
+
+## Job key drill (scripts/drill/job-key.sh), run 2026-12-03 on this branch (base fix/known-issues 3a9de317): FAILED at "Forgetting the compromised keys"
+* Passed: setup, step-up refusal, planned rotation, the incident rotation, the newest key cannot be forgotten, keys 1 and 2 forgotten.
+* Failed: the next job. The agent refused every job ("the job's signature does not verify with the server key this agent trusts"). Its log has no
+  "trusts a new server job key" line for the incident key (generation 3), and after the forget says "trusts only one server job key now" naming
+  generation 2, the compromised key just forgotten. So after the forget the agent trusts only key 2 while the server signs with key 3.
+* Not caused by this branch (it does not touch jobkeys or the agent); not diagnosed. The earlier run in drills.md (before the later ADR-0057 work on
+  fix/known-issues) passed. Needs its own look: how the agent follows the incident key and what the forget's trust statement carries.
+* The drill's stack was torn down (project easyrmm and its device container only). No updater drill exists besides the VM test (updater/machinetest, not run).
