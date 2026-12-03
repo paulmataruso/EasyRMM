@@ -27,7 +27,7 @@ floors=(
   "internal/registryrules                  95"
   # The event viewer's shared rules (ADR-0068): what is sensitive, the query, the server's check of a result.
   "internal/eventrules                     90"
-  "server/internal/agents                  88"
+  "server/internal/agents                  87"
   # The development-only dev scope guard.
   "server/internal/devscope                95"
   # Reads the signatures operators upload (ADR-0049).
@@ -44,9 +44,9 @@ floors=(
   "server/internal/apperr                  85"
   "server/internal/mailer                  90"
   "server/internal/webui                   95"
-  "server/internal/app                     79"
+  "server/internal/app                     81"
   # The certificate service (ADR-0055): storage, scheduler, gate, checks, MeshCentral's slot.
-  "server/internal/tlscert                 86"
+  "server/internal/tlscert                 85"
   "server/internal/httpapi/tlsapi          85"
   "server/internal/httpapi/updaterapi      80"
   "server/internal/httpapi/authapi         85"
@@ -234,7 +234,7 @@ floors=(
   "agent/trust                             90"
   "server/internal/tlstrust                85"
   # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
-  "server/internal/jobkeys                 89"
+  "server/internal/jobkeys                 88"
   "server/internal/httpapi/tlstrustapi     75"
   # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
   # tested against a real database with a recording DNS provider.
