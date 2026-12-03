@@ -97,7 +97,19 @@ func (e *directEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 		} else {
 			_, _ = fmt.Fprintf(env.Opts.Out, "The Direct engine stopped (%v). Using MeshAgent instead.\n", err)
 		}
-		_ = env.Client.QAFallback(rctx, reason)
+		// The server must hear it, or it goes on relaying the old engine: asked
+		// again a few times, since a busy server may answer "try later".
+		for i := range 4 {
+			if err := env.Client.QAFallback(rctx, reason); err == nil || rctx.Err() != nil {
+				break
+			}
+			if i < 3 {
+				select {
+				case <-rctx.Done():
+				case <-time.After(time.Second):
+				}
+			}
+		}
 		e.fallback = &meshEngine{}
 		if _, err := e.fallback.Start(rctx, env); err != nil {
 			_, _ = fmt.Fprintf(env.Opts.Out, "Remote control is not available for this session: %v\n", err)

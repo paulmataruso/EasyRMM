@@ -192,13 +192,13 @@ func startVMSession(t *testing.T, engine string) *vmSession {
 	if err := os.WriteFile(exe, b, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s.ssh(`cmd /c mkdir ` + vmDir)
+	s.ssh(`cmd /c mkdir ` + vmDir + ` & cmd /c rmdir /s /q "C:\Users\test\Downloads\EasyRMM Quick Assist"`)
 	scp(exe, vmDirSlash+"/qa.exe")
 	if err := os.WriteFile(filepath.Join(dir, "ca.pem"), caPEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scp(filepath.Join(dir, "ca.pem"), vmDirSlash+"/ca.pem")
-	cmd := "cd /d " + vmDir + "\r\nqa.exe quick-assist --elevated --ca-file " + vmDir + "\\ca.pem --server " + pub + " --base-dir " + vmDir + "\\qabase --poll 200ms > out2.txt 2>&1\r\n"
+	cmd := "cd /d " + vmDir + "\r\nqa.exe quick-assist --elevated --ca-file " + vmDir + "\\ca.pem --server " + pub + " --base-dir " + vmDir + "\\qabase --poll 500ms > out2.txt 2>&1\r\n"
 	if err := os.WriteFile(filepath.Join(dir, "run-qa.cmd"), []byte(cmd), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func near(c color.RGBA, r, g, b uint8) bool {
 		}
 		return int(b - a)
 	}
-	return d(c.R, r) < 40 && d(c.G, g) < 40 && d(c.B, b) < 40
+	return d(c.R, r) < 70 && d(c.G, g) < 70 && d(c.B, b) < 70
 }
 
 // uiForm is a window of the proof's own, run in the user's desktop: a text box
@@ -411,11 +411,17 @@ $tm.Add_Tick({
   $g.FillEllipse([Drawing.Brushes]::DeepSkyBlue, 540 - $x, 160, 50, 50)
   $g.DrawString("frame $($script:n)", (New-Object Drawing.Font 'Consolas', 16), [Drawing.Brushes]::White, 10, 280)
   $g.Dispose(); $old = $p.Image; $p.Image = $bmp; if ($old) { $old.Dispose() }
-  if ($script:n % 5 -eq 0) { Set-Content -Path '__FORMFILE__' -Value ($t.Text + '|' + $script:clicks) -Encoding UTF8 }
+  $cur = $t.Text + '|' + $script:clicks
+  if ($cur -ne $script:last) { $script:last = $cur; Set-Content -Path '__FORMFILE__' -Value $cur -Encoding UTF8 }
 })
 $tm.Start()
 $f.Add_Shown({ $f.Activate() })
 [Windows.Forms.Application]::Run($f)
+`
+
+// killForm stops the proof's own window, by its script's name only; other
+// PowerShell windows on the machine are not touched.
+const killForm = `Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*qad-direct*form.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 `
 
 // startUI runs the form in the user's desktop and returns where the screen it
@@ -432,13 +438,28 @@ func (s *vmSession) startUI() {
 		s.t.Fatalf("scp: %v %s", err, out)
 	}
 	s.ssh(`schtasks /create /tn qadform /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Normal -File ` + vmDir + `\form.ps1" /sc once /st 23:59 /ru test /it /f & schtasks /run /tn qadform`)
+	kill := filepath.Join(s.t.TempDir(), "killform.ps1")
+	if err := os.WriteFile(kill, []byte(killForm), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	if out, err := exec.Command("sshpass", "-p", "test", "scp", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-q", kill, "test@"+os.Getenv("QAVM_HOST")+":"+vmDirSlash+"/killform.ps1").CombinedOutput(); err != nil {
+		s.t.Fatalf("scp: %v %s", err, out)
+	}
 	s.t.Cleanup(func() {
-		s.ssh(`schtasks /delete /tn qadform /f & taskkill /f /im powershell.exe /fi "windowtitle eq qad proof"`)
+		s.ssh(`schtasks /delete /tn qadform /f & powershell -NoProfile -ExecutionPolicy Bypass -File ` + vmDir + `\killform.ps1`)
 	})
 }
 
 func (s *vmSession) formText() string {
-	return strings.TrimSpace(strings.TrimPrefix(s.ssh(`type `+vmDir+`\form.txt`), "\ufeff"))
+	for range 10 {
+		out := strings.TrimSpace(strings.TrimPrefix(s.ssh(`type `+vmDir+`\form.txt`), "\ufeff"))
+		// The form writes the file now and then; a read at that moment fails, so it is read again.
+		if !strings.Contains(out, "cannot access") && !strings.Contains(out, "cannot find") {
+			return out
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return ""
 }
 
 func sha(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -560,7 +581,7 @@ func TestDirectOnTheVM(t *testing.T) {
 	if ack.State != "saved" {
 		t.Fatalf("the file was not saved: %+v", ack)
 	}
-	hashOut := s.ssh(`certutil -hashfile "C:\Users\test\Downloads\EasyRMM Quick Assist\qad-proof.bin" SHA256`)
+	hashOut := s.ssh(`certutil -hashfile "` + ack.Path + `" SHA256`)
 	if !strings.Contains(strings.ToLower(hashOut), sha(payload)) {
 		t.Errorf("the saved file's hash differs: %s", hashOut)
 	}

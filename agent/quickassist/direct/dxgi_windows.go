@@ -241,13 +241,25 @@ func (d *dxgiCapturer) Grab(i int, img *Image) (bool, error) {
 	case failed(hr):
 		return false, fmt.Errorf("AcquireNextFrame: %#x", hr)
 	}
-	defer release(res)
 	defer call(o.dupl, 14) // ReleaseFrame
+	if res == nil {
+		// Only the pointer moved: there is no new desktop image.
+		return false, nil
+	}
+	defer release(res)
 	tex, err := queryInterface(res, &iidD3D11Texture2)
 	if err != nil {
 		return false, err
 	}
 	defer release(tex)
+	// A picture of another size than the staging copy (the screen changed
+	// resolution) must not be copied: the driver does not check, and the
+	// process would fault. The session ends and says why.
+	var td texture2DDesc
+	call(tex, 10, uintptr(unsafe.Pointer(&td))) // GetDesc
+	if int(td.width) != o.w || int(td.height) != o.h || td.format != dxgiFormatBGRA {
+		return false, fmt.Errorf("the screen changed to %dx%d: the sharing must start again", td.width, td.height)
+	}
 	call(d.context, 47, uintptr(o.staging), uintptr(tex)) // CopyResource
 	var m mapped
 	if hr := call(d.context, 14, uintptr(o.staging), 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&m))); failed(hr) { // Map
