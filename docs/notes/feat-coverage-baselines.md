@@ -36,4 +36,10 @@ YAML inputs are pinned by SHA-256 in the script. Then `go run ./server/cmd/packl
 - A distro filter in the scan: a Debian profile picked for a RHEL computer is not refused. Left for a later slice.
 - ANSSI-BP-028 (Etalab Open Licence 2.0) and other distros' STIGs (Ubuntu 22.04, RHEL 8) were not added.
 - Most STIG rules (audit rule per syscall, password quality, file ownership) have no EasyRMM control yet; they are marked `no_check_yet`.
+- Coverage floors, part 1 only partly done. The full `make test-integration` was not run here (the host was loaded; the `docs` test
+  binary timed out at 8 minutes on a shared machine). Measured on its own with the integration tag: `auditfwd` 86.6% against 88 (two restore
+  tests need the CI container names and failed here, so the true number is higher); I added `TestRelpSessionOpenAnswers` (RELP open/serverclose/
+  late reply/drop). `updater/cmd/easyrmm-updater` 75.5 against 75: not raised. `keystoreapi` is covered by tests in other packages
+  (`-coverpkg=./...`), so it cannot be measured alone; `docs` was not re-measured after the rc.14 coverage tests merged. No floor was changed.
+  Next step: one CI run of the integration job on this branch, then raise whatever is within a point.
 - Packs still say `review_state: none`; "pending second-person review" stays on every mapping.
