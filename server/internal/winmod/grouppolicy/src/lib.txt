@@ -457,6 +457,8 @@ function Get-EditPaths([string]$Area, [string]$Root) {
         $list.Add('Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
     } elseif ($Area -eq 'audit') {
         $list.Add('Machine/Microsoft/Windows NT/Audit/audit.csv')
+    } elseif ($Area -eq 'firewall') {
+        $list.Add('Machine/registry.pol')
     } elseif ($Area -eq 'preferences') {
         foreach ($side in @('Machine', 'User')) {
             $pref = Join-Path (Join-Path $Root $side) 'Preferences'

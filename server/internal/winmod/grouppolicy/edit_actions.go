@@ -34,7 +34,7 @@ type Edited struct {
 }
 
 var (
-	pArea     = winmod.Param{Name: "area", Type: winmod.Enum, Required: true, Values: []string{AreaSecurity, AreaAudit, AreaScripts, AreaPreferences}}
+	pArea     = winmod.Param{Name: "area", Type: winmod.Enum, Required: true, Values: []string{AreaSecurity, AreaAudit, AreaScripts, AreaPreferences, AreaFirewall}}
 	pTransfer = winmod.Param{Name: "transferId", Type: winmod.GUID, Required: true}
 )
 

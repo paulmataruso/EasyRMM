@@ -241,8 +241,10 @@ func (s *Service) EditModel(ctx context.Context, c access.Caller, device uuid.UU
 			out, err = BuildScriptsModel(br, files)
 		case AreaPreferences:
 			out, err = BuildPrefModel(br, files)
+		case AreaFirewall:
+			out, err = BuildFirewallModel(br, files)
 		default:
-			err = apperr.Invalid("area", "Choose security, audit, scripts or preferences.")
+			err = apperr.Invalid("area", "Choose security, audit, scripts, preferences or firewall.")
 		}
 		return err
 	})

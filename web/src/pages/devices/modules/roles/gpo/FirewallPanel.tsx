@@ -2,8 +2,12 @@ import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import type { EditRequest, Versions } from "./editing";
 import { failureText, useWinmodRead } from "../../winmod";
+import { Dialog } from "../../../../../components/Dialog";
+import { EditChangeDialog } from "./EditChangeDialog";
 import { GpoChangeDialog } from "./GpoChange";
+import { useEditModel } from "./SecurityPanel";
 import { MODULE } from "./gpoText";
 import type { Gpo } from "./types";
 
@@ -25,7 +29,8 @@ const PROGRAM = /^(Any|System|([A-Za-z]:|%[A-Za-z]+%)\\[^"<>|*?\r\n]{1,250})$/;
 
 const dash = (v: string) => (v === "" ? "—" : v);
 
-function RuleDialog({ device, gpo, rule, onClose }: { device: Device; gpo: Gpo; rule: FwRule | null; onClose: () => void }) {
+function RuleDialog({ device, gpo, rule, onClose, viaImport = false }: { device: Device; gpo: Gpo; rule: FwRule | null; onClose: () => void; viaImport?: boolean }) {
+  const [request, setRequest] = useState<EditRequest | null>(null);
   const [displayName, setName] = useState(rule?.displayName ?? "");
   const [direction, setDirection] = useState(rule?.direction ?? "Inbound");
   const [action, setAction] = useState(rule?.action ?? "Allow");
@@ -54,9 +59,20 @@ function RuleDialog({ device, gpo, rule, onClose }: { device: Device; gpo: Gpo; 
     ...(localPort ? { localPort } : {}), ...(remotePort ? { remotePort } : {}), ...(localAddress ? { localAddress } : {}), ...(remoteAddress ? { remoteAddress } : {}),
     ...(program ? { program } : {}), ...expect(gpo),
   };
-  return (
-    <GpoChangeDialog device={device} title={rule ? `Change the rule ${rule.displayName}` : "Add a firewall rule"} description={gpo.name} label="Save" valid={errors.length === 0}
-      onClose={onClose} op={{ action: "fw_rule_set", params, subject: `${gpo.name}: ${displayName}` }} defaultName={gpo.default ? gpo.name : undefined}>
+  const title = rule ? `Change the rule ${rule.displayName}` : "Add a firewall rule";
+  const importRequest = (): EditRequest => ({
+    gpoId: gpo.id, area: "firewall",
+    firewall: [{
+      name: rule?.name ?? "",
+      fields: {
+        displayName: displayName.trim(), description, direction, action, enabled, profile, protocol,
+        localPort: localPort || "Any", remotePort: remotePort || "Any", localAddress: localAddress || "Any", remoteAddress: remoteAddress || "Any", program: program || "Any",
+      },
+    }],
+  });
+  if (viaImport && request) return <EditChangeDialog device={device} gpo={gpo} request={request} title={title} onClose={onClose} />;
+  const form = (
+    <>
       <TextField label="Name" value={displayName} onChange={(e) => setName(e.target.value)} required />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SelectField label="Direction" value={direction} onChange={(e) => setDirection(e.target.value)}><option>Inbound</option><option>Outbound</option></SelectField>
@@ -76,7 +92,69 @@ function RuleDialog({ device, gpo, rule, onClose }: { device: Device; gpo: Gpo; 
       <TextField label="Program" value={program} onChange={(e) => setProgram(e.target.value)} placeholder="%SystemRoot%\System32\svchost.exe" />
       <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
       {errors.map((e) => <p key={e} className="text-xs text-danger">{e}</p>)}
+    </>
+  );
+  if (viaImport) {
+    return (
+      <Dialog open onClose={onClose} title={title} description={gpo.name}
+        footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={errors.length > 0} onClick={() => setRequest(importRequest())}>Review and save…</Button></>}>
+        <div className="flex flex-col gap-3">{form}</div>
+      </Dialog>
+    );
+  }
+  return (
+    <GpoChangeDialog device={device} title={title} description={gpo.name} label="Save" valid={errors.length === 0}
+      onClose={onClose} op={{ action: "fw_rule_set", params, subject: `${gpo.name}: ${displayName}` }} defaultName={gpo.default ? gpo.name : undefined}>
+      {form}
     </GpoChangeDialog>
+  );
+}
+
+interface ImportModel { versions: Versions; hasFile: boolean; rules: FwRule[]; unreadable: number }
+
+/**
+ * The firewall rules by the import route (ADR-0083 amendment 22): the rules are read from the GPO's registry policy file in a backup copy
+ * and changed there, then put in with Microsoft's Import-GPO like Security Settings. It is for a domain where the usual route, the
+ * NetSecurity session, does not work.
+ */
+function ImportRules({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
+  const { read, model } = useEditModel<ImportModel>(device, gpo, "firewall");
+  const [rule, setRule] = useState<{ r: FwRule | null } | null>(null);
+  const [remove, setRemove] = useState<FwRule | null>(null);
+  const m = model.data ?? null;
+  return (
+    <section aria-label="Rules by import" className="flex flex-col gap-2 rounded border border-line p-3">
+      <h4 className="text-sm font-semibold">Rules by import</h4>
+      <p className="text-xs text-muted">The rules are read from a backup of the GPO and put back with Microsoft&apos;s import. Use this if saving a rule the usual way fails on this domain.</p>
+      <InlineError error={read.error ?? model.error} />
+      {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
+      {!m && !read.data?.failure && <SkeletonTable columns={3} rows={3} />}
+      {m && (
+        <>
+          {m.unreadable > 0 && <Alert tone="info">{m.unreadable} rule(s) are in a form this editor cannot read. They are kept as they are.</Alert>}
+          <div className="flex justify-end">{canEdit && <Button size="sm" onClick={() => setRule({ r: null })}>Add a rule…</Button>}</div>
+          {m.rules.length === 0 ? <EmptyState compact title="No firewall rules">This GPO sets none.</EmptyState> : (
+            <TableWrap><table className="table-base">
+              <thead><tr><th scope="col">Rule</th><th scope="col">Direction</th><th scope="col">Ports and programs</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {m.rules.map((r) => (
+                  <tr key={r.name}>
+                    <td><span className="font-medium">{r.displayName}</span> {!r.enabled && <Badge tone="warn">disabled</Badge>}</td>
+                    <td><Badge tone={r.action === "Allow" ? "ok" : "danger"}>{r.action}</Badge> {r.direction}</td>
+                    <td className="break-all text-xs">{r.protocol} {dash(r.localPort)}{r.program && <div>{r.program}</div>}</td>
+                    <td className="whitespace-nowrap text-right">
+                      {canEdit && (<><Button size="sm" variant="ghost" onClick={() => setRule({ r })}>Change</Button><Button size="sm" variant="danger-ghost" onClick={() => setRemove(r)}>Remove</Button></>)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></TableWrap>
+          )}
+        </>
+      )}
+      {rule && <RuleDialog device={device} gpo={gpo} rule={rule.r} viaImport onClose={() => setRule(null)} />}
+      {remove && <EditChangeDialog device={device} gpo={gpo} title={`Remove the rule ${remove.displayName}`} request={{ gpoId: gpo.id, area: "firewall", firewall: [{ name: remove.name, remove: true, fields: {} }] }} onClose={() => setRemove(null)} />}
+    </section>
   );
 }
 
@@ -112,6 +190,7 @@ export function FirewallPanel({ device, gpo, canEdit }: { device: Device; gpo: G
   const [remove, setRemove] = useState<FwRule | null>(null);
   const [profile, setProfile] = useState<FwProfile | null>(null);
   const [match, setMatch] = useState("");
+  const [byImport, setByImport] = useState(false);
   const d = read.data?.data ?? null;
   const rules = (d?.rules ?? []).filter((r) => match.trim() === "" || `${r.displayName} ${r.group} ${r.localPort} ${r.program}`.toLowerCase().includes(match.trim().toLowerCase()));
   return (
@@ -163,6 +242,12 @@ export function FirewallPanel({ device, gpo, canEdit }: { device: Device; gpo: G
           </section>
         </>
       )}
+      {canEdit && (
+        <div>
+          <Button size="sm" variant="ghost" aria-expanded={byImport} onClick={() => setByImport((v) => !v)}>{byImport ? "Hide rules by import" : "Rules by import…"}</Button>
+        </div>
+      )}
+      {byImport && <ImportRules device={device} gpo={gpo} canEdit={canEdit} />}
       {rule && <RuleDialog device={device} gpo={gpo} rule={rule.r} onClose={() => setRule(null)} />}
       {profile && <ProfileDialog device={device} gpo={gpo} profile={profile} onClose={() => setProfile(null)} />}
       {remove && (

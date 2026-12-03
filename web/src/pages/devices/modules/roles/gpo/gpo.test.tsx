@@ -656,6 +656,33 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
   });
 
+  it("changes a firewall rule by the import route when the session route is not wanted", async () => {
+    const FW = { gpoId: BASELINE.id, truncated: false, profiles: [], rules: [] };
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true, unreadable: 0,
+      rules: [{ name: "{R1}", displayName: "Web", description: "", group: "", enabled: true, direction: "Inbound", action: "Allow", profile: "Any", protocol: "TCP", localPort: "80", remotePort: "Any", localAddress: "Any", remoteAddress: "Any", program: "" }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.fw_list": FW, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "firewall", diff: [{ file: "Machine/registry.pol", op: "+", text: "rule Web" }] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Firewall" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rules by import…" }));
+    const row = (await screen.findByText("Web")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Change the rule Web" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Action"), "Block");
+    await userEvent.click(within(editor).getByRole("button", { name: "Review and save…" }));
+    await screen.findByRole("dialog", { name: "Change the rule Web" });
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "firewall", firewall: [{ name: "{R1}", fields: { displayName: "Web", action: "Block", direction: "Inbound", protocol: "TCP", localPort: "80" } }],
+    });
+  });
+
   it("lists the items of a preference file with their targeting, and changes one through a plan", async () => {
     const UID = "{AAAAAAAA-0000-4000-8000-000000000001}";
     const FILE = "User/Preferences/Drives/Drives.xml";
