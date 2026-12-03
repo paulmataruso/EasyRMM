@@ -3103,6 +3103,7 @@ function Get-ErStaleAgents {
 #   End     a harvest key to end once the setting is written
 function Get-ErApplyExtras {
     param($Def, $Rec, $Cur, $Target, $Manifest)
+    $null = $Cur # kept for the callers argument order
     $x = @{ Skip = ''; Before = @(); After = @(); NoRules = $false; Ports = @(); End = '' }
     $id = [string]$Def.id
     if ([string]$Rec.store -eq 'firewall' -and -not $ErPlatform.Client) {

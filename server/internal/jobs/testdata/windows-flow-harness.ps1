@@ -6,6 +6,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
 param([string]$Script, [string]$Settings)
 $ErrorActionPreference = 'Stop'
 $ErSettingsJson = [IO.File]::ReadAllText($Settings)
@@ -45,6 +46,8 @@ function Set-ErRegistryData {
     $script:Reg["$Path|$Name"] = @{ Data = $Data; Kind = $Kind }
 }
 function Remove-ErRegistryData { param([string]$Path, [string]$Name) $script:Reg.Remove("$Path|$Name") }
+function Get-ErMissingKeys { param([string]$Path) return , @() }
+function Remove-ErEmptyKeys { param($Keys) }
 function Resolve-ErRegistryOwner { return $null }
 function Resolve-ErSecurityOwner { return $null }
 function Get-ErModuleGate { return $null }

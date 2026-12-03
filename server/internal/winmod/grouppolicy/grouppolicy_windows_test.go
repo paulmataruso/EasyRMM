@@ -46,7 +46,8 @@ func TestScriptsOnWindows(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: not a valid result: %v\n%s", name, err, out.String())
 		}
-		if res.OK {
+		// Reading the local policy files needs no directory, so it succeeds on any Windows.
+		if res.OK && name != "local_pol_read" {
 			t.Fatalf("%s: succeeded with no directory", name)
 		}
 		t.Logf("%s: %s", name, res.Error.Code)

@@ -259,6 +259,7 @@ describe("the tree's Run script on a site", () => {
         "GET /scripts/:id": ok(script("sc1", "Disk report")),
         "POST /job-targets/preview": ok({ ...COUNTS, devices: [{ id: "d1", name: "PC-12", site: "Head office", willRun: true }] }),
         "POST /jobs": ok(job("j9", "Disk report")),
+        "GET /jobs/:id": ok(job("j9", "Disk report")),
       }),
       "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
       "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
