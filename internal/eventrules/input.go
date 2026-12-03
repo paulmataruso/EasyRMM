@@ -153,11 +153,19 @@ type Setting struct {
 func (s Setting) Empty() bool { return s.MaxSize == nil && s.Mode == "" && s.Enabled == nil }
 
 // Check applies the bounds of every field.
-func (s Setting) Check() error {
+func (s Setting) Check() error { return s.check(false) }
+
+// CheckFor is Check for the operation the setting is for: an undo is exact.
+func (s Setting) CheckFor(op string) error { return s.check(op == OpUndo) }
+
+// check applies the bounds of every field. An undo puts back exactly what the
+// computer had, so a size is not held to the step: Windows ships logs of
+// 1,052,672 bytes.
+func (s Setting) check(exact bool) error {
 	if s.Empty() {
 		return fmt.Errorf("%w: a setting changes at least one thing", ErrInput)
 	}
-	if s.MaxSize != nil && (*s.MaxSize < MinLogSize || *s.MaxSize > MaxLogSize || *s.MaxSize%LogSizeStep != 0) {
+	if s.MaxSize != nil && (*s.MaxSize < MinLogSize || *s.MaxSize > MaxLogSize || !exact && *s.MaxSize%LogSizeStep != 0) {
 		return fmt.Errorf("%w: a size is 1 MiB to 4 GiB, in steps of 64 KiB", ErrInput)
 	}
 	switch s.Mode {
@@ -199,7 +207,7 @@ func (in Input) checkManage() error {
 	if in.Setting == nil {
 		return bad("a change takes a setting")
 	}
-	return in.Setting.Check()
+	return in.Setting.check(in.Op == OpUndo)
 }
 
 // DecodeInput reads an input strictly: one JSON object, no unknown field,

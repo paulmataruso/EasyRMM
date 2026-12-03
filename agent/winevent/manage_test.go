@@ -328,6 +328,15 @@ func TestInputRulesForChanges(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
+	// An undo puts back exactly what was there, even a size Windows ships that is not a multiple of 64 KiB.
+	odd := manageInput(eventrules.OpUndo, "Application", &eventrules.Setting{MaxSize: size(1052672)})
+	if err := odd.Check(); err != nil {
+		t.Errorf("an undo to 1,052,672 bytes: %v", err)
+	}
+	odd.Op = eventrules.OpConfigure
+	if odd.Check() == nil {
+		t.Error("a configure to 1,052,672 bytes was accepted")
+	}
 	q := eventrules.Input{V: eventrules.ManageVersion, Op: eventrules.OpQuery, Channels: []string{"System"}}
 	if q.Check() == nil {
 		t.Error("a query at version 2 was accepted")

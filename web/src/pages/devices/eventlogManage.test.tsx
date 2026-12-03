@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { EventlogEvent, EventlogRequest, EventlogResult, EventlogRun } from "../../api/types";
+import type { EventlogEvent, EventlogRequest, EventlogResult, EventlogRun, Permission } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView } from "../../test/fakeApi";
 import { device, history, inventory, metrics } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
@@ -12,10 +12,10 @@ import { MODE_TEXT, modeOf, warningsFor } from "./eventlog/ManageChannel";
 const AGENT = { version: "1.5.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-26T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
 const PC = device("d1", "PC-12", { platform: "windows", agent: AGENT, online: true });
 
-const BASE = ["org.view", "site.view", "device.view", "log.view", "eventlog.view", "job.view", "job.view_sensitive", "job.manage"];
+const BASE: Permission[] = ["org.view", "site.view", "device.view", "log.view", "eventlog.view", "job.view", "job.view_sensitive", "job.manage"];
 const TECH = sessionView({ isSuperAdmin: false, permissions: BASE });
-const MANAGER = sessionView({ isSuperAdmin: false, permissions: [...BASE, "eventlog.manage"] });
-const ORG_ADMIN = sessionView({ isSuperAdmin: false, permissions: [...BASE, "eventlog.manage", "eventlog.clear_security", "log.view_sensitive"] });
+const MANAGER = sessionView({ isSuperAdmin: false, permissions: [...BASE, "eventlog.manage"] as Permission[] });
+const ORG_ADMIN = sessionView({ isSuperAdmin: false, permissions: [...BASE, "eventlog.manage", "eventlog.clear_security", "log.view_sensitive"] as Permission[] });
 
 const CHANNELS: EventlogResult = {
   state: "reported",

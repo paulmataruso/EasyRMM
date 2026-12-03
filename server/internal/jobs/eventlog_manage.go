@@ -154,7 +154,7 @@ func (s *Service) CreateEventlogManage(ctx context.Context, c access.Caller, req
 		setting = nil
 	}
 	if setting != nil {
-		if err := setting.Check(); err != nil {
+		if err := setting.CheckFor(req.Op); err != nil {
 			return nil, apperr.Invalid("setting", strings.TrimPrefix(err.Error(), "eventrules: the event log input is not valid: "))
 		}
 		if security && (setting.Mode == eventrules.ModeArchive || setting.Mode == eventrules.ModeKeep) {

@@ -30,7 +30,7 @@ export function warningsFor(c: EventlogChannel, next: { mode: EventlogMode; enab
   if (next.mode === "archive" && modeOf(c) !== "archive") out.push("Archiving keeps every full log as a file, with no limit. Watch the free space on the computer's disk.");
   if (next.enabled && !c.enabled && (c.type === "analytic" || c.type === "debug")) out.push("Turning on an analytic or debug log clears its events and starts a trace session that uses the computer.");
   if (!next.enabled && c.enabled) out.push("A log that is turned off records nothing. Some security tools write their events to logs like this one.");
-  if (isSecurityChannel(c.name) && next.sizeMiB * MIB < (c.maxSize ?? 0)) out.push("Making the Security log smaller loses its oldest events sooner.");
+  if (isSecurityChannel(c.name) && next.sizeMiB * MIB < (c.maxSize ?? 0) - 1) out.push("Making the Security log smaller loses its oldest events sooner.");
   return out;
 }
 
@@ -47,7 +47,10 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
 }) {
   const security = isSecurityChannel(channel.name);
   const alwaysOn = ALWAYS_ON.includes(channel.name.toLowerCase());
-  const [sizeMiB, setSizeMiB] = useState(Math.max(1, Math.round((channel.maxSize ?? MIB) / MIB)));
+  // Windows ships logs of sizes that are not whole MiB (1,052,672 bytes), so the field is text and "changed" means edited.
+  const initialSize = String(Math.round(((channel.maxSize ?? MIB) / MIB) * 100) / 100);
+  const [sizeField, setSizeField] = useState(initialSize);
+  const sizeMiB = Number(sizeField);
   const [mode, setMode] = useState<EventlogMode>(modeOf(channel));
   const [enabled, setEnabled] = useState(channel.enabled);
   const [agreed, setAgreed] = useState(false);
@@ -58,11 +61,11 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
   const [last, setLast] = useState<{ runId: string; result: EventlogResult } | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
 
-  const sizeChanged = sizeMiB * MIB !== (channel.maxSize ?? 0);
+  const sizeChanged = sizeField !== initialSize;
   const changed = sizeChanged || mode !== modeOf(channel) || enabled !== channel.enabled;
   const warnings = warningsFor(channel, { mode, enabled, sizeMiB });
   const needsTyped = security && sizeChanged;
-  const sizeBad = !Number.isInteger(sizeMiB) || sizeMiB < 1 || sizeMiB > 4096;
+  const sizeBad = !Number.isFinite(sizeMiB) || sizeMiB < 1 || sizeMiB > 4096;
   const crashStops = !!crash?.set && (crash.value === 1 || crash.value === 2);
   const keepRefused = mode === "keep" && modeOf(channel) !== "keep" && crashStops && !security;
   const canClear = (channel.type === "admin" || channel.type === "operational") && channel.state !== "denied";
@@ -90,7 +93,7 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
     e.preventDefault();
     if (!changed || sizeBad || keepRefused) return;
     const setting: NonNullable<EventlogManageRequest["setting"]> = {};
-    if (sizeChanged) setting.maxSize = sizeMiB * MIB;
+    if (sizeChanged) setting.maxSize = Math.round(sizeMiB * MIB);
     if (mode !== modeOf(channel)) setting.mode = mode;
     if (enabled !== channel.enabled) setting.enabled = enabled;
     void send({ op: "configure", channel: channel.name, setting, agreed, typedDevice, typedChannel });
@@ -117,7 +120,7 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
         <form className="flex flex-col gap-3" onSubmit={apply}>
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Maximum size (MiB)" htmlFor="ev-size">
-              <Input id="ev-size" type="number" min={1} max={4096} className="w-32" value={sizeMiB} onChange={(e) => setSizeMiB(Number(e.target.value))} aria-invalid={sizeBad || undefined} />
+              <Input id="ev-size" type="number" min={1} max={4096} step="any" className="w-32" value={sizeField} onChange={(e) => setSizeField(e.target.value)} aria-invalid={sizeBad || undefined} />
             </Field>
             <Field label="When the log is full" htmlFor="ev-mode">
               <Select id="ev-mode" value={mode} onChange={(e) => setMode(e.target.value as EventlogMode)} className="w-64">
