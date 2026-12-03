@@ -196,8 +196,8 @@ func leaseHours(required bool) winmod.Param {
 }
 
 // Actions are the DHCP actions the server can run: H1 to H4 of ADR-0076
-// and the failover read. Creating, changing and breaking relationships is
-// not offered. The tier-3 rule for options 3 and 6 is two actions, not a
+// and failover: read, create, replicate and break (tier 3 where it moves
+// leases). The tier-3 rule for options 3 and 6 is two actions, not a
 // value test: option_set refuses those options and option_set_network takes
 // only them, behind a step-up, at every level. (ADR-0076 made it tier 3
 // only at server level and on a busy scope; the split is stricter.)
@@ -246,9 +246,19 @@ func Actions() []winmod.Action {
 
 	failovers := read[Failovers]("failover_list", "List the DHCP failover relationships", 60)
 	failovers.Freshness = 5 * time.Minute
+	foName := winmod.Param{Name: "name", Type: winmod.Text, Required: true, Min: 1, Max: 60, Pattern: failoverName}
+	foCreate := with(destructive(write("failover_create", "Create a DHCP failover relationship", 120, foName,
+		winmod.Param{Name: "partnerServer", Type: winmod.Text, Required: true, Max: 253},
+		winmod.Param{Name: "scopeIds", Type: winmod.Text, Required: true, Max: 500},
+		winmod.Param{Name: "mode", Type: winmod.Enum, Required: true, Values: []string{"load_balance", "hot_standby"}},
+		winmod.Param{Name: "loadBalancePercent", Type: winmod.Int, Min: 1, Max: 99},
+		winmod.Param{Name: "serverRole", Type: winmod.Enum, Values: []string{"active", "standby"}},
+		winmod.Param{Name: "reservePercent", Type: winmod.Int, Min: 0, Max: 100}), "name"), guardFailoverCreate)
+	foRemove := destructive(write("failover_remove", "Break a DHCP failover relationship", 60, foName), "name")
+	foReplicate := write("failover_replicate", "Replicate a DHCP failover relationship", 120, foName)
 
 	return []winmod.Action{
-		status, scopeList, failovers,
+		status, scopeList, failovers, foCreate, foRemove, foReplicate,
 		with(read[Scope]("scope_get", "Read a DHCP scope", 60, scopeParam()), guardScope),
 		with(read[Exclusions]("exclusion_list", "List the exclusion ranges", 30, scopeParam()), guardScope),
 		with(read[Reservations]("reservation_list", "List the reservations", 30, scopeParam()), guardScope),
