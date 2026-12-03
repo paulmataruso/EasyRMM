@@ -207,6 +207,19 @@
    "retrieved_at": "2026-12-03",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "complianceascode-content",
+   "title": "ComplianceAsCode/content, STIG control files for Ubuntu 24.04 (V1R6) and RHEL 9 (V2R10)",
+   "publisher": "ComplianceAsCode project",
+   "url": "https://github.com/ComplianceAsCode/content",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "licence_spdx": "BSD-3-Clause",
+   "licence_note": "BSD 3-Clause: the copyright notice and licence text must go with copies. Used only to see which rule names each DISA STIG id is about; none of its rule text, check or fix is carried.",
+   "attribution": "ComplianceAsCode/content, Copyright (c) 2012-2017 Red Hat, Inc. and contributors, BSD 3-Clause License (https://github.com/ComplianceAsCode/content/blob/master/LICENSE)",
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "none"
   }
  ]
 }
