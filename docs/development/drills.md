@@ -23,6 +23,7 @@ sudo scripts/drill/backup-restore.sh /tmp/easyrmm-drill
 sudo scripts/drill/backup-restore.sh --authentik /tmp/easyrmm-drill-authentik
 sudo scripts/drill/backup-restore.sh --in-place /tmp/easyrmm-drill-in-place
 sudo scripts/drill/backup-restore.sh --authentik --in-place /tmp/easyrmm-drill-both
+sudo scripts/drill/backup-restore.sh --new-name /tmp/easyrmm-drill-new-name
 ```
 
 1. It deploys a source host and gives it real state: first-run setup, an
@@ -75,6 +76,24 @@ makes the same checks. It then checks that:
   `--authentik`, the Authentik user. The agent, which ran a job on the
   restored deployment, runs another on the one put back.
 
+With `--new-name` ([ADR-0061](../architecture/adr/0061-moving-to-a-new-name.md),
+"A restore by hand"; not with `--authentik` or `--in-place`), the drill
+checks what a restore costs after a move. Pebble, a certificate authority
+for tests, runs in two containers on ports 19410 to 19413, and the server
+reaches it through `.env` and a Compose override the drill writes
+(`docker-compose.override.yml`, which is not part of the backup, so the
+drill writes it again on the new host). After the backup, and so before the
+name exists, the drill adds the name `rmm.drill.test` from the console API
+(both certificates ordered from Pebble), has a browser sign in at it and
+confirm it, and takes step 1; the agent follows to the name. The host is
+lost and the backup restored onto the same version, which has no name and no
+move. The agent can no longer reach its server at the name, and after its
+**real hour** of failed requests falls back to its previous address. The
+drill waits for that (up to 100 minutes) and then checks that the agent
+reached the restored server on `https://127.0.0.2` with its device key, that
+the restored server's primary name is that address and that a new job runs.
+It takes about 80 minutes, most of it the wait.
+
 It prints each step to `report.txt` in the working directory, with the
 stack's output in `compose.log`.
 
@@ -92,6 +111,7 @@ drill checks MeshCentral's identity in every case.
 | 2026-11-21 | Plain, with the guide's Authentik steps | Passed twice: the backup had no Authentik files, and the restore, with `tar --numeric-owner`, passed every check. Two attempts in between failed after the restore, on a host loaded by other work (a load average of 16 to 150 on 16 cores): the device list ran into PostgreSQL's statement timeout, with even `DISCARD ALL` taking 35 seconds in the second. The run after them, with the load back under 15, passed |
 | 2026-11-21 | `--in-place` | Passed in 3.5 minutes. The data root (2,232 entries, PostgreSQL's data among them) and `.env` were set aside, and were unchanged after the restore, entry by entry and file by file. The restored deployment passed the plain variant's checks. After the guide's way back, the deployment put back passed them too, with the site made after the backup back and the agent running a job on it |
 | 2026-11-21 | `--authentik --in-place` | Passed in 14 minutes. As `--in-place`, with 4,004 entries set aside and unchanged, and with Authentik's checks after the restore and again after the way back: the same user, subject, authenticator app and signing key both times, and the Authentik user made after the backup gone after the restore and back after the way back |
+| 2026-12-03 | `--new-name` | Passed in 77 minutes. The agent, which followed step 1 to `rmm.drill.test`, fell back to `https://127.0.0.2` about an hour after the host was lost (last seen 21:13 for a loss at about 20:11) and ran a job; the first runs found that the drill needed `EASYRMM_IP_ADDRESSES` (an added name must point at an address of the server, and 127.0.0.2 is on no interface) and that an added name is served with the server's own authority's certificate until it is trusted |
 | 2026-11-21 | Plain and `--authentik`, after the restore steps and checks became shared with `--in-place` | Both passed, in 2 and 9 minutes, with every check as before |
 
 ## Load and soak

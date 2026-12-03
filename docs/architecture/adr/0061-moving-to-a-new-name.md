@@ -523,7 +523,7 @@ they follow.
   until then.
 * **Authentik** (amends [ADR-0044](0044-authentik-when-chosen.md)):
   * **The server writes the console's names** into
-    `<data root>/authentik/names/`, one file each: `primary` and, from
+    `<data root>/authentik-names/`, one file each: `primary` and, from
     step 1 until step 5, `old`, rewritten at each start and each change.
     The directory is mounted read-write into the server and read-only into
     `authentik-setup` alone: never into Authentik's server or worker, and
