@@ -4280,6 +4280,50 @@ export interface KeystoreInitResponse {
   version: number;
 }
 
+/** How one escrowed protector stands after the keystore was restored (ADR-0081, amended 2026-12-03). */
+export type EscrowCheckResult =
+  /** The restored keystore opens it. */
+  | "fine"
+  /** Not settled yet. */
+  | "checking"
+  /** It does not open: the device must escrow it again. */
+  | "again"
+  /** The device was asked to escrow it again and has not yet. */
+  | "waiting"
+  /** The organization's key cannot be opened (a key version is missing): escrowing again cannot help. */
+  | "lost";
+
+/** A protector of a device that is not fine. It holds no key, ciphertext or fingerprint. */
+export interface EscrowCheckProtector {
+  volume: string;
+  protector: string;
+  kind: "bitlocker" | "luks";
+  result: Exclude<EscrowCheckResult, "fine">;
+}
+
+/** One device's escrow after a restore. */
+export interface EscrowCheckDevice {
+  deviceId: string;
+  device: string;
+  organizationId: string;
+  organization: string;
+  /** How many of its protectors are fine. */
+  fine: number;
+  protectors: EscrowCheckProtector[];
+}
+
+/** GET /api/v1/keystore/escrow-check. `run` is absent until escrow was first checked again. */
+export interface EscrowCheckReport {
+  run?: { startedAt: string; startedBy: string; reason: "restore" | "requested"; finishedAt?: string };
+  fine: number;
+  checking: number;
+  again: number;
+  waiting: number;
+  lost: number;
+  devices: EscrowCheckDevice[];
+  truncated: boolean;
+}
+
 /** A two-person request to read a key (ADR-0081, slice 2). It never holds a key. */
 export interface RecoveryKeyRequest {
   id: string;
