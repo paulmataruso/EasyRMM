@@ -71,7 +71,7 @@ func TestComposeEnvironment(t *testing.T) {
 			cert:  "https://127.0.0.1:18444",
 			extra: []string{"auth.example.com"},
 			ak: Authentik{Hostname: "auth.example.com", AdminEmail: "admin@example.com", ClientSecret: strings.Repeat("c", 64),
-				Upstream: DefaultAuthentikUpstream},
+				Upstream: DefaultAuthentikUpstream, NamesDir: "/var/lib/easyrmm-authentik-names"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

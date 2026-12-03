@@ -257,7 +257,7 @@ services:
       EASYRMM_AUTHENTIK_HOSTNAME: ${EASYRMM_AUTHENTIK_HOSTNAME:-}
       EASYRMM_AUTHENTIK_ADMIN_EMAIL: ${EASYRMM_AUTHENTIK_ADMIN_EMAIL:-}
       EASYRMM_AUTHENTIK_CLIENT_SECRET: ${EASYRMM_AUTHENTIK_CLIENT_SECRET:-}
-      EASYRMM_AUTHENTIK_NAMES_DIR: ${EASYRMM_AUTHENTIK_HOSTNAME:+/var/lib/easyrmm-authentik-names}
+      EASYRMM_AUTHENTIK_NAMES_DIR: /var/lib/easyrmm-authentik-names
       EASYRMM_UPDATER_REQUESTS_DIR: /run/easyrmm-updater-requests
     volumes:
       - ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/server:/var/lib/easyrmm
