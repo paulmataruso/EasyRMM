@@ -655,6 +655,8 @@ export interface PatchingAgentCheck {
 export interface PackageGap {
   platform: string;
   arch: string;
+  /** deb or rpm for a Linux gap that only that family feels. */
+  format?: "deb" | "rpm";
   devices: number;
   without: number;
   message: string;
@@ -1991,7 +1993,8 @@ export interface SoftwareDevice {
  * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
- * are alerts of no policy too (ADR-0078, ADR-0082). */
+ * are alerts of no policy too (ADR-0078, ADR-0082), as is patching_agent_missing: a device that stays without its
+ * EasyPatch agent (ADR-0096). */
 export type AlertKind =
   | "offline"
   | "cpu"
@@ -2004,7 +2007,8 @@ export type AlertKind =
   | "agent_silent"
   | "repair_failed"
   | "compliance_fix_failed"
-  | "compliance_scan_stale";
+  | "compliance_scan_stale"
+  | "patching_agent_missing";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
 export type DiskCheck =

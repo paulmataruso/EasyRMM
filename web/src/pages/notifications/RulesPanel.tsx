@@ -28,6 +28,7 @@ const CONDITIONS = [
   { value: "battery", label: "Battery wear" },
   { value: "hardware_errors", label: "Hardware errors" },
   { value: "agent_removed", label: "Agent removed without a request" },
+  { value: "patching_agent_missing", label: "EasyPatch agent missing" },
 ];
 const CHECKS = [
   { value: "failing", label: "Failing" },

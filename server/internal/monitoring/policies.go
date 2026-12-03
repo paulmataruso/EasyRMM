@@ -47,6 +47,10 @@ const (
 	// alerts service opens and resolves them.
 	KindComplianceFixFailed = "compliance_fix_failed"
 	KindComplianceScanStale = "compliance_scan_stale"
+	// KindPatchingAgentMissing is the alert of a device that stays without its
+	// EasyPatch agent past a grace period (ADR-0096). It belongs to no policy;
+	// the patching service opens and resolves it.
+	KindPatchingAgentMissing = "patching_agent_missing"
 )
 
 // Disk health checks (Policy.CheckName).

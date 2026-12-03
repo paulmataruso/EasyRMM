@@ -144,6 +144,17 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "patching_agent_missing":
+      return {
+        means: "This computer has stayed without a linked EasyPatch agent for longer than the grace period, so it gets no patching. The alert's details say where the install stands.",
+        next: [
+          "Open the computer's page and press Repair: it queues the install, or checks the link again.",
+          "Where the details say automatic installs are off, turn them on for the organization, or install the agent by hand.",
+          "If the details say the engine has no package, the warning on the console names the platform; update the patching engine.",
+          "It resolves once the EasyPatch agent is linked.",
+        ],
+        tabs: [OVERVIEW],
+      };
     default:
       return { means: `A ${String(a.kind)} alert, a kind this console does not know.`, next: [ACKNOWLEDGE], tabs: [OVERVIEW] };
   }

@@ -18,6 +18,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   repair_failed: "Repair failed",
   compliance_fix_failed: "Compliance fix failed",
   compliance_scan_stale: "Compliance results out of date",
+  patching_agent_missing: "EasyPatch agent missing",
 };
 
 export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "remote_down", "agent_silent"];
@@ -74,6 +75,8 @@ export function conditionText(c: Condition): string {
       return "A compliance fix was made and the control still does not meet";
     case "compliance_scan_stale":
       return "A computer's newest compliance result is past the organization's freshness window";
+    case "patching_agent_missing":
+      return "A device has stayed without its linked EasyPatch agent past the grace period";
     default:
       // A kind a newer server knows.
       return String(c.kind);
@@ -106,6 +109,7 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "agent_silent") return `Silent ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "repair_failed") return "Repair failed";
   if (a.kind === "compliance_fix_failed") return "Fix failed";
+  if (a.kind === "patching_agent_missing") return `Missing ${formatDuration(a.lastValue * 3600)}`;
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
   if (a.kind === "battery") return `${v}% worn`;
   if (a.kind === "hardware_errors") return plural(v, "error");
