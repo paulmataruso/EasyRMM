@@ -14,6 +14,14 @@ const (
 
 func at(sec int) time.Time { return time.Date(2026, 11, 28, 10, 0, sec, 0, time.UTC) }
 
+// The updater's rollback takes this lock before it reads the move generation
+// (ADR-0052); updater/internal/host repeats the number and tests it the same.
+func TestMoveLockIsTheOneTheUpdaterTakes(t *testing.T) {
+	if moveLock != 121364726246774 {
+		t.Fatalf("the name move's advisory lock is %d; change updater/internal/host (moveLock) with it", moveLock)
+	}
+}
+
 func TestPrimaryAndTarget(t *testing.T) {
 	if _, ok := Primary(nil); ok {
 		t.Fatal("a primary with no move")

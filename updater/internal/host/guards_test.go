@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,79 @@ func TestRollbackGuardsTreatWhatCannotBeReadAsUnknown(t *testing.T) {
 	h.docker.guards = "1|0|0"
 	if err := h.u.Rollback(ctx, "x", false, false); err != nil {
 		t.Errorf("an unknown record and nothing changed: %v", err)
+	}
+}
+
+func TestRollbackWaitsForOtherServersToBeHeld(t *testing.T) {
+	ctx := context.Background()
+	// A server that reports held on the third look: the rollback waits and goes ahead.
+	h := upgraded(t, "5|0|0")
+	h.u.guardWait, h.u.guardPoll = time.Second, time.Millisecond
+	h.docker.notHeld = []int{2, 1, 0}
+	if err := h.u.Rollback(ctx, "root on the host", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if h.docker.polls != 3 {
+		t.Errorf("looked %d times, want 3", h.docker.polls)
+	}
+	// One that never does: refused after the wait, nothing stopped, hold removed.
+	h = upgraded(t, "5|0|0")
+	h.u.guardWait, h.u.guardPoll = 5*time.Millisecond, time.Millisecond
+	h.docker.notHeld = []int{1}
+	stops := h.docker.called("compose stop")
+	err := h.u.Rollback(ctx, "root on the host", false, false)
+	if err == nil || !strings.Contains(err.Error(), "another server") || h.docker.called("compose stop") != stops ||
+		h.statusDir().Held() || h.state().Running != "v1.1.0" {
+		t.Fatalf("%v, held %v, state %+v", err, h.statusDir().Held(), h.state())
+	}
+	// --strand-agents overrides it.
+	if err := h.u.Rollback(ctx, "root on the host", false, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRollbackCountsServersAgainInsideTheLocks(t *testing.T) {
+	ctx := context.Background()
+	// Held when the wait looked, but one started and is not held at the locked read.
+	h := upgraded(t, "5|0|0")
+	h.docker.lockedNotHeld = 1
+	err := h.u.Rollback(ctx, "x", false, false)
+	if err == nil || !strings.Contains(err.Error(), "another server") || h.state().Running != "v1.1.0" || h.statusDir().Held() {
+		t.Fatalf("%v", err)
+	}
+	// A database that does not record instances (-1) is not refused.
+	h = upgraded(t, "5|0|0")
+	h.docker.lockedNotHeld = -1
+	h.docker.notHeld = []int{-1}
+	if err := h.u.Rollback(ctx, "x", false, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheAdvisoryLocksAreTheServers(t *testing.T) {
+	if ringLock != 5354571373020271175 || moveLock != 121364726246774 {
+		t.Fatalf("ringLock %d, moveLock %d: the server's tests pin the same numbers", ringLock, moveLock)
+	}
+}
+
+func TestTheLockedReadTakesTheRingLockThenTheMoveLock(t *testing.T) {
+	h := upgraded(t, "5|0|0")
+	if err := h.u.Rollback(context.Background(), "x", false, false); err != nil {
+		t.Fatal(err)
+	}
+	var locked []string
+	for _, sql := range h.docker.psql {
+		if strings.Contains(sql, "pg_advisory_xact_lock") {
+			locked = append(locked, sql)
+		}
+	}
+	if len(locked) != 1 {
+		t.Fatalf("%d locked reads, want 1", len(locked))
+	}
+	sql := locked[0]
+	ring, move := strconv.FormatInt(ringLock, 10), strconv.FormatInt(moveLock, 10)
+	i, j := strings.Index(sql, ring), strings.Index(sql, move)
+	if i < 0 || j < i || strings.Index(sql, "lock_timeout") > i || strings.Index(sql, "tls.internal_ca.generation") < j {
+		t.Errorf("the locked read: %q", sql)
 	}
 }

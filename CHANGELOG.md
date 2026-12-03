@@ -400,6 +400,13 @@ All notable changes to this project are documented here. The format follows
   to a job key, name or certificate authority made after the backup; the
   host's `easyrmm-updater rollback --strand-agents` overrides it and records
   what it strands.
+- **A rollback waits for other servers and takes the database's locks**
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)). Once the
+  updater holds the server it waits up to 30 seconds for every other server
+  sharing the database (seen in the last two minutes) to report that it is
+  held, and refuses while one, or a server from before the job key ring, is
+  not. It then reads the guards' values inside the job key ring's and the
+  name move's locks, so a change under way cannot slip past them.
 
 - **One Repair button everywhere**
   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
