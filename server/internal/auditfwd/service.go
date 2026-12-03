@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/server/internal/addrpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -64,6 +65,9 @@ type Service struct {
 	logs    LogSource
 	notices Notices
 	now     func() time.Time
+	// environment is the address policy's view of the server's networks, for
+	// organizations' destinations.
+	environment *addrpolicy.Environment
 
 	mu      sync.Mutex
 	conns   map[uuid.UUID]*destConn
@@ -83,6 +87,10 @@ func New(db *database.DB, auditLog *audit.Logger, sealer *secrets.Sealer, hostna
 	return &Service{db: db, audit: auditLog, sealer: sealer, hostname: hostname, version: version, log: log,
 		now: time.Now, conns: map[uuid.UUID]*destConn{}, failing: map[uuid.UUID]string{}}
 }
+
+// SetEnvironment gives the organization policy its view of the server's own
+// networks, addresses and names (ADR-0053).
+func (s *Service) SetEnvironment(e *addrpolicy.Environment) { s.environment = e }
 
 // SetNotices has failing destinations raise console alerts.
 func (s *Service) SetNotices(n Notices) { s.notices = n }
@@ -206,6 +214,7 @@ type row struct {
 	logSources                    []string
 	logFacility                   int
 	logSensitive, privateApproved bool
+	approvedPrefixes              []string
 	lastID, drainUntil            int64
 	posKind                       string
 	posXID, posID                 int64
@@ -223,7 +232,7 @@ type row struct {
 
 const rowColumns = `d.id, d.organization_id, d.name, d.enabled, d.transport, d.host, d.port, d.facility, d.ca_cert, d.client_cert,
 	d.client_key_sealed, d.carries_audit, d.carries_logs, d.log_organizations, d.log_sources, d.log_facility, d.log_sensitive,
-	d.private_approved, d.last_id, d.drain_until, d.logs_pos_kind, d.logs_pos_xid, d.logs_pos_id, d.logs_store, d.logs_since,
+	d.private_approved, d.approved_prefixes, d.last_id, d.drain_until, d.logs_pos_kind, d.logs_pos_xid, d.logs_pos_id, d.logs_store, d.logs_since,
 	d.logs_gap_events, d.logs_gap_at, d.last_sent_at, d.logs_last_sent_at, d.last_error, d.last_error_at, d.failing_since,
 	d.failing_alerted, d.created_at, d.updated_at, u.email`
 
@@ -231,7 +240,7 @@ func scanRow(r pgx.Row) (*row, error) {
 	var x row
 	err := r.Scan(&x.id, &x.org, &x.name, &x.enabled, &x.transport, &x.host, &x.port, &x.facility, &x.caCert, &x.clientCert,
 		&x.sealedKey, &x.carriesAudit, &x.carriesLogs, &x.logOrgs, &x.logSources, &x.logFacility, &x.logSensitive,
-		&x.privateApproved, &x.lastID, &x.drainUntil, &x.posKind, &x.posXID, &x.posID, &x.logsStore, &x.logsSince,
+		&x.privateApproved, &x.approvedPrefixes, &x.lastID, &x.drainUntil, &x.posKind, &x.posXID, &x.posID, &x.logsStore, &x.logsSince,
 		&x.gapEvents, &x.gapAt, &x.lastSentAt, &x.logsLastSentAt, &x.lastError, &x.lastErrorAt, &x.failingSince,
 		&x.failingAlerted, &x.createdAt, &x.updatedAt, &x.updatedBy)
 	return &x, err
@@ -240,8 +249,7 @@ func scanRow(r pgx.Row) (*row, error) {
 const rowFrom = ` FROM syslog_destinations d LEFT JOIN users u ON u.id = d.updated_by`
 
 func (r *row) destination(sealer *secrets.Sealer) (Destination, error) {
-	d := Destination{Transport: r.transport, Host: r.host, Port: r.port, CACert: r.caCert, ClientCert: r.clientCert,
-		RefusePrivate: r.org != nil && !r.privateApproved}
+	d := Destination{Transport: r.transport, Host: r.host, Port: r.port, CACert: r.caCert, ClientCert: r.clientCert}
 	if r.sealedKey != "" {
 		key, err := sealer.Open(r.sealedKey, keyAD)
 		if err != nil {
@@ -507,7 +515,7 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, o Owner, in Inp
 		if err != nil {
 			return err
 		}
-		if err := s.guardAddress(o, d, false); err != nil {
+		if err := s.guardAddress(o, d, nil); err != nil {
 			return err
 		}
 		sealed := ""
@@ -611,7 +619,11 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, o Owner, id uui
 		moved := stored.transport != in.Transport || stored.host != in.Host || stored.port != in.Port ||
 			stored.caCert != in.CACert || stored.clientCert != in.ClientCert || in.ClientKey != ""
 		// An approval covers the address it was given for.
-		if err := s.guardAddress(o, d, stored.privateApproved && !moved); err != nil {
+		var covered []string
+		if stored.privateApproved && !moved {
+			covered = stored.approvedPrefixes
+		}
+		if err := s.guardAddress(o, d, covered); err != nil {
 			return err
 		}
 		sealed := ""
@@ -642,17 +654,19 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, o Owner, id uui
 			sens = *in.LogSensitive
 		}
 		approved := stored.privateApproved && !moved
+		prefixes := orEmpty(covered)
 		if _, err := tx.Exec(ctx, `
 			UPDATE syslog_destinations SET name = $2, enabled = $3, transport = $4, host = $5, port = $6, facility = $7,
 				ca_cert = $8, client_cert = $9, client_key_sealed = $10, carries_audit = $11, carries_logs = $12,
 				log_organizations = $13, log_sources = $14, log_facility = $15, log_sensitive = $16, private_approved = $17,
 				last_id = $18, updated_at = now(), updated_by = $19,
 				last_error = CASE WHEN $20 THEN '' ELSE last_error END,
-				last_error_at = CASE WHEN $20 THEN NULL ELSE last_error_at END
+				last_error_at = CASE WHEN $20 THEN NULL ELSE last_error_at END,
+				approved_prefixes = $21
 			WHERE id = $1`,
 			id, in.Name, in.Enabled, in.Transport, in.Host, in.Port, in.Facility, in.CACert, in.ClientCert, sealed,
 			in.CarriesAudit, in.CarriesLogs, orEmptyIDs(in.LogOrganizations), orEmpty(in.LogSources), in.LogFacility, sens, approved,
-			lastID, updatedBy, moved); err != nil {
+			lastID, updatedBy, moved, prefixes); err != nil {
 			return mapNameConflict(err)
 		}
 		// A destination that starts carrying device logs, or moves, starts at
@@ -700,12 +714,25 @@ func (s *Service) Approve(ctx context.Context, actor audit.Actor, id uuid.UUID, 
 			return apperr.NotFound()
 		}
 		org = *r.org
-		if _, err := tx.Exec(ctx, `UPDATE syslog_destinations SET private_approved = $2, updated_at = now() WHERE id = $1`, id, approved); err != nil {
+		covered := []string{}
+		if approved {
+			if covered, err = resolveApproval(r.host); err != nil {
+				return err
+			}
+			a, perr := netip.ParseAddr(r.host)
+			if perr == nil {
+				env := s.env()
+				if why := addrpolicy.Refuse(&env, addrpolicy.Organization, a, []netip.Prefix{netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())}); why != "" {
+					return apperr.Invalid("host", "No approval can allow "+a.String()+": "+why)
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE syslog_destinations SET private_approved = $2, approved_prefixes = $3, updated_at = now() WHERE id = $1`, id, approved, covered); err != nil {
 			return err
 		}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: actor, Action: "syslog_destination.approve_private", TargetType: "syslog_destination", TargetID: id.String(),
-			OrganizationID: org, Outcome: audit.Success, Details: map[string]any{"approved": approved, "host": r.host, "port": r.port},
+			OrganizationID: org, Outcome: audit.Success, Details: map[string]any{"approved": approved, "host": r.host, "port": r.port, "addresses": covered},
 		})
 	})
 	if err != nil {
@@ -778,11 +805,14 @@ func (s *Service) Test(ctx context.Context, actor audit.Actor, o Owner, id uuid.
 	if err != nil {
 		return TestResult{}, err
 	}
-	approved := stored != nil && stored.privateApproved && stored.host == d.Host && stored.port == d.Port
-	if err := s.guardAddress(o, d, approved); err != nil {
+	var covered []string
+	if stored != nil && stored.privateApproved && stored.host == d.Host && stored.port == d.Port {
+		covered = stored.approvedPrefixes
+	}
+	if err := s.guardAddress(o, d, covered); err != nil {
 		return TestResult{}, err
 	}
-	d.RefusePrivate = !o.Platform() && !approved
+	d.Strict = s.strict(!o.Platform(), covered)
 	facility := in.Facility
 	if !in.CarriesAudit {
 		facility = in.LogFacility
@@ -935,7 +965,7 @@ func (s *Service) forwardAudit(ctx context.Context, id uuid.UUID) (int, error) {
 		if len(batch) == 0 {
 			return nil
 		}
-		d, err := r.destination(s.sealer)
+		d, err := s.destinationOf(r)
 		var cn *conn
 		if err == nil {
 			cn, err = s.connect(ctx, id, d, r.updatedAt.String())
@@ -1073,4 +1103,19 @@ func readAfter(ctx context.Context, tx pgx.Tx, after int64, limit int) ([]stored
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// destinationOf is a stored destination as it is dialled: an organization's
+// under ADR-0053's organization policy, with the addresses a super
+// administrator approved.
+func (s *Service) destinationOf(r *row) (Destination, error) {
+	d, err := r.destination(s.sealer)
+	if r.org != nil {
+		var covered []string
+		if r.privateApproved {
+			covered = r.approvedPrefixes
+		}
+		d.Strict = s.strict(true, covered)
+	}
+	return d, err
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/paulmataruso/easyrmm/server/internal/addrpolicy"
 )
 
 // Transports.
@@ -46,10 +48,26 @@ type Destination struct {
 	CACert     string // PEM; empty trusts the system's certificate authorities
 	ClientCert string // PEM; for collectors that require a client certificate
 	ClientKey  []byte // PEM
-	// RefusePrivate refuses private, loopback and unspecified addresses, as
-	// ADR-0053's organization policy does for an organization's own
-	// destination until a super administrator approves it.
-	RefusePrivate bool
+	// Strict is ADR-0053's organization policy, for an organization's own
+	// destination: private and local networks, the server itself and the
+	// deployment's names are refused unless a super administrator approved
+	// the address. Nil is a platform destination, which keeps netguard's rule.
+	Strict *addrpolicy.Policy
+}
+
+// refusedName refuses, for an organization's destination, a host that is one
+// of the deployment's own names.
+func (d Destination) refusedName() error {
+	if d.Strict == nil {
+		return nil
+	}
+	host := strings.TrimSuffix(d.Host, ".")
+	for _, n := range d.Strict.Env.Names {
+		if strings.EqualFold(host, n) {
+			return fmt.Errorf("%w: EasyRMM does not connect to %s: it is one of this deployment's own names", addrpolicy.ErrRefused, d.Host)
+		}
+	}
+	return nil
 }
 
 // Address is host:port.
@@ -84,7 +102,10 @@ type conn struct {
 
 func dial(ctx context.Context, d Destination) (*conn, error) {
 	// No link-local or cloud metadata addresses (netguard).
-	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second, Control: control(d.RefusePrivate)}
+	if err := d.refusedName(); err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second, Control: control(d.Strict)}
 	switch d.Transport {
 	case UDP:
 		nc, err := dialer.DialContext(ctx, "udp", d.Address())

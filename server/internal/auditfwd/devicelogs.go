@@ -188,7 +188,7 @@ func (s *Service) forwardLogsTo(ctx context.Context, id uuid.UUID) (int, error) 
 		if err != nil {
 			return err
 		}
-		d, err := r.destination(s.sealer)
+		d, err := s.destinationOf(r)
 		var cn *conn
 		if err == nil {
 			cn, err = s.connect(ctx, id, d, r.updatedAt.String())

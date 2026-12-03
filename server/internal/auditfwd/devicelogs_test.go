@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
+	"github.com/paulmataruso/easyrmm/server/internal/addrpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/logstore"
 )
 
@@ -64,30 +65,69 @@ func TestLogSeverityAndHelpers(t *testing.T) {
 	}
 }
 
-func TestPrivateAddressesAreRefusedForAnOrganizationsDestination(t *testing.T) {
-	for addr, private := range map[string]bool{"10.0.0.1": true, "127.0.0.1": true, "192.168.1.1": true, "::1": true, "0.0.0.0": true, "8.8.8.8": false, "203.0.113.9": false} {
-		if privateAddr(netip.MustParseAddr(addr)) != private {
-			t.Errorf("%s: private is %v", addr, !private)
+func TestTheOrganizationPolicyHoldsAnOrganizationsDestinationBack(t *testing.T) {
+	s := &Service{}
+	strict := s.strict(true, nil)
+	for addr, why := range map[string]string{
+		"10.0.0.1": "approved", "192.168.1.1": "approved", "100.64.0.9": "approved", "127.0.0.1": "no destination", "::1": "no destination",
+		"0.0.0.0": "no destination", "169.254.169.254": "", "8.8.8.8": "ok", "203.0.113.9": "no destination",
+	} {
+		err := control(strict)("tcp", addr+":514", nil)
+		switch why {
+		case "ok":
+			if err != nil {
+				t.Errorf("%s: %v", addr, err)
+			}
+		case "approved":
+			if err == nil || !addrpolicy.NeedsApproval(err) {
+				t.Errorf("%s: want the refusal an approval cures, got %v", addr, err)
+			}
+		default:
+			if err == nil {
+				t.Errorf("%s was allowed", addr)
+			}
 		}
 	}
-	if err := control(false)("tcp", "127.0.0.1:514", nil); err != nil {
+	// An approval covers the addresses it names and no others.
+	approved := s.strict(true, []string{"10.0.0.1"})
+	if err := control(approved)("tcp", "10.0.0.1:514", nil); err != nil {
+		t.Errorf("an approved address: %v", err)
+	}
+	if err := control(approved)("tcp", "10.0.0.2:514", nil); err == nil {
+		t.Error("an address next to the approved one")
+	}
+	// The platform's own destination may be on loopback and private networks, never on metadata.
+	if err := control(nil)("tcp", "127.0.0.1:514", nil); err != nil {
 		t.Errorf("the platform's own destination on loopback: %v", err)
 	}
-	if err := control(true)("tcp", "127.0.0.1:514", nil); err == nil || !strings.Contains(err.Error(), "private address") {
-		t.Errorf("an organization's on loopback: %v", err)
-	}
-	if err := control(true)("tcp", "8.8.8.8:514", nil); err != nil {
-		t.Errorf("a public address: %v", err)
-	}
-	if err := control(false)("tcp", "169.254.169.254:80", nil); err == nil {
+	if err := control(nil)("tcp", "169.254.169.254:80", nil); err == nil {
 		t.Error("cloud metadata was allowed")
 	}
-	s := &Service{}
-	if err := s.guardAddress(Owner{Organization: uuid.New()}, Destination{Host: "169.254.169.254"}, false); err == nil {
-		t.Error("an organization's destination on the metadata address")
+	// The server's own addresses, networks and names are the server's.
+	env := addrpolicy.NewEnvironment(func() []string { return []string{"rmm.example.com"} }, []netip.Addr{netip.MustParseAddr("198.18.0.0")})
+	s.SetEnvironment(env)
+	if err := (Destination{Host: "RMM.example.com.", Strict: s.strict(true, nil)}).refusedName(); err == nil {
+		t.Error("the deployment's own name")
 	}
-	if err := s.guardAddress(Owner{}, Destination{Host: "169.254.169.254"}, false); err != nil {
+	if err := (Destination{Host: "siem.example.com", Strict: s.strict(true, nil)}).refusedName(); err != nil {
+		t.Errorf("another name: %v", err)
+	}
+	if err := (Destination{Host: "rmm.example.com"}).refusedName(); err != nil {
+		t.Errorf("the platform's: %v", err)
+	}
+	// At setup: what no approval could allow is refused, what one could is stored.
+	org := Owner{Organization: uuid.New()}
+	for host, refuse := range map[string]bool{"169.254.169.254": true, "127.0.0.1": true, "10.1.2.3": false, "8.8.8.8": false, "siem.example.com": false} {
+		err := s.guardAddress(org, Destination{Host: host}, nil)
+		if (err != nil) != refuse {
+			t.Errorf("%s: refused is %v, want %v (%v)", host, err != nil, refuse, err)
+		}
+	}
+	if err := s.guardAddress(Owner{}, Destination{Host: "169.254.169.254"}, nil); err != nil {
 		t.Errorf("the platform's is judged at dial: %v", err)
+	}
+	if got, err := resolveApproval("10.1.2.3"); err != nil || len(got) != 1 || got[0] != "10.1.2.3" {
+		t.Errorf("an approval of an address covers it: %v %v", got, err)
 	}
 	if o := (Owner{}); !o.Platform() || o.arg() != nil {
 		t.Error("the platform owner")

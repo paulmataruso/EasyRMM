@@ -62,7 +62,7 @@ func TestDestinationsOfOneOwnerAreInvisibleToAnother(t *testing.T) {
 	org := f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	other := f.id(`INSERT INTO organizations (name) VALUES ('Globex') RETURNING id`)
 	mine, theirs := Owner{Organization: org}, Owner{Organization: other}
-	in := Input{Name: "Own", Enabled: false, Transport: TCP, Host: "203.0.113.9", Port: 514, CarriesAudit: true}
+	in := Input{Name: "Own", Enabled: false, Transport: TCP, Host: "10.1.2.3", Port: 514, CarriesAudit: true}
 	d, err := f.svc.Create(f.ctx, f.admin, mine, in)
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +100,13 @@ func TestDestinationsOfOneOwnerAreInvisibleToAnother(t *testing.T) {
 	a, err := f.svc.Approve(f.ctx, f.admin, d.ID, true)
 	if err != nil || !a.PrivateApproved {
 		t.Fatalf("approve: %+v %v", a, err)
+	}
+	// The approval names the address it covers; an address no approval could allow cannot be approved.
+	var covered []string
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT approved_prefixes FROM syslog_destinations WHERE id = $1`, d.ID).Scan(&covered)
+	}); err != nil || len(covered) != 1 || covered[0] != "10.1.2.3" {
+		t.Fatalf("approved %v %v", covered, err)
 	}
 	in.Port = 515
 	if u, err := f.svc.Update(f.ctx, f.admin, mine, d.ID, in); err != nil || u.PrivateApproved {

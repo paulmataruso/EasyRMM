@@ -135,7 +135,10 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	wantStatus(t, org.do("GET", "/api/v1/syslog-destinations/"+d.ID, nil), http.StatusForbidden, "forbidden")
 	base := "/api/v1/organizations/" + acme + "/syslog-destinations"
 	var od dest
-	own := map[string]any{"name": "Acme SIEM", "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": port, "carriesAudit": true}
+	// ADR-0053's organization policy: the server's own address and loopback are never an
+	// organization's destination, whatever an approval says.
+	wantStatus(t, org.do("POST", base, map[string]any{"name": "Loopback", "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": port}), http.StatusUnprocessableEntity, "")
+	own := map[string]any{"name": "Acme SIEM", "enabled": true, "transport": "tcp", "host": "10.77.0.5", "port": port, "carriesAudit": true}
 	org.expect(http.StatusCreated, "POST", base, own, &od)
 	if od.CarriesAudit || !od.CarriesLogs {
 		t.Fatalf("an organization's destination carries the audit log: %+v", od)
@@ -143,8 +146,8 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	// Its own destination is its own: the platform's is not found there.
 	wantStatus(t, org.do("GET", base+"/"+d.ID, nil), http.StatusNotFound, "")
 	// A private address is not dialled until a super administrator approves it.
-	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "127.0.0.1", "port": port, "name": "Acme SIEM"}, &res)
-	if res.OK || !strings.Contains(res.Message, "private address") {
+	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
+	if res.OK || !strings.Contains(res.Message, "has not approved") {
 		t.Fatalf("a private address before approval: %+v", res)
 	}
 	wantStatus(t, org.do("POST", "/api/v1/syslog-destinations/"+od.ID+"/approve-private", map[string]any{"approved": true}), http.StatusForbidden, "forbidden")
@@ -157,8 +160,9 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	if !od.Approved {
 		t.Fatalf("approved %+v", od)
 	}
-	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "127.0.0.1", "port": port, "name": "Acme SIEM"}, &res)
-	if !res.OK {
+	// Approved, it is dialled (and nothing answers at that address), not refused by the policy.
+	org.expect(http.StatusOK, "POST", base+"/test", map[string]any{"id": od.ID, "transport": "tcp", "host": "10.77.0.5", "port": port, "name": "Acme SIEM"}, &res)
+	if strings.Contains(res.Message, "has not approved") {
 		t.Fatalf("after approval: %+v", res)
 	}
 	// Moving it somewhere else takes the approval away.

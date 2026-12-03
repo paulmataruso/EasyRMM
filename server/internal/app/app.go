@@ -597,6 +597,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.AuditFwd.SetLogs(d.LogStore)
 	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})
+	d.AuditFwd.SetEnvironment(d.Notify.Environment())
 	d.APIKeys = apikeys.New(db, auditLog, authSvc)
 	sessions.SetAPIKeys(apikeys.NewResolver(d.APIKeys))
 	return d, nil
@@ -1126,6 +1127,10 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })
+	// The networks, routes and names the address policy compares destinations
+	// with are read again every minute, for notifications and for the
+	// organizations' own syslog destinations.
+	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
 	wg.Go(func() { deps.Notify.Run(ctx) })
