@@ -20,7 +20,7 @@ $maxRows = 300
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Get-Text {

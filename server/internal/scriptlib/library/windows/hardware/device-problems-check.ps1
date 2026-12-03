@@ -13,11 +13,27 @@ Exit code 0: no device has a problem (disabled devices aside). Exit code 1: at l
 param()
 
 $ErrorActionPreference = 'Stop'
+
+function Get-Bounded {
+    # The instances of a CIM class, asked for on a second thread and waited for no longer than the limit. A broken
+    # WMI repository can leave a question unanswered for ever; then the script says so and fails, instead of
+    # waiting for its whole timeout. An error (a class that is missing) is raised to the caller as usual.
+    param([string]$ClassName, [string]$Namespace = 'root\cimv2', [string]$Filter = '', [int]$Seconds = 90)
+    $shell = [powershell]::Create()
+    [void]$shell.AddCommand('Get-CimInstance').AddParameter('Namespace', $Namespace).AddParameter('ClassName', $ClassName).AddParameter('ErrorAction', 'Stop')
+    if ($Filter -ne '') { [void]$shell.AddParameter('Filter', $Filter) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        Write-Output ('Result: Windows did not answer in {0} seconds when asked for {1}, so this could not be read. Its management service (WMI) may be damaged.' -f $Seconds, $ClassName)
+        exit 1
+    }
+    try { $shell.EndInvoke($pending) } finally { $shell.Dispose() }
+}
 $maxRows = 200
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 # Device Manager's problem codes, in plain words.
@@ -65,7 +81,7 @@ $meanings = @{
 # Not faults: somebody turned the device off (22), or it is simply not plugged in (45).
 $harmless = 22, 45
 
-$devices = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0')
+$devices = @(Get-Bounded -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0')
 $rows = @($devices | ForEach-Object {
         $code = [int]$_.ConfigManagerErrorCode
         $name = ("$($_.Name)").Trim()

@@ -15,16 +15,43 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Invoke-Native {
-    param([string]$File, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $lines = @(& $File @Arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $previous }
-    $script:NativeExit = $LASTEXITCODE
-    $lines
+    # Runs a program and gives back its output lines and, in $script:NativeExit, its exit code. The wait is bounded:
+    # a question is stopped after $Seconds and the script ends with a Result line; a change (-Change) is left running,
+    # because stopping an installer half-way is worse than waiting for it, and the script says so.
+    param([string]$File, [string[]]$Arguments, [int]$Seconds = 120, [switch]$Change)
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $File
+    $info.Arguments = (@($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    # winget writes UTF-8 whatever the console's code page is: read it as that.
+    $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $info.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+    $process = [System.Diagnostics.Process]::Start($info)
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(1000 * $Seconds)) {
+        $what = ($Arguments | Select-Object -First 1)
+        if ($Change) {
+            Write-Output ('Result: winget had not finished "{0}" after {1} minutes and was left running. Look at the computer; the outcome is not known.' -f $what, [math]::Round($Seconds / 60))
+        } else {
+            try { $process.Kill() } catch { $null = $_ }
+            Write-Output ('Result: winget did not answer "{0}" in {1} seconds and was stopped. Nothing was changed; the winget source or the network may be unreachable.' -f $what, $Seconds)
+        }
+        exit 1
+    }
+    $process.WaitForExit()
+    $script:NativeExit = $process.ExitCode
+    [void]$out.Wait(10000)
+    [void]$err.Wait(10000)
+    $text = $out.Result + "`n" + $err.Result
+    @($text -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -ne '' } | ForEach-Object { "$_" })
 }
 
 function Find-Winget {
@@ -75,20 +102,8 @@ function ConvertTo-PlainLine {
 $script:BlockCharacters = [char[]](0x2580..0x259f)
 
 function Invoke-Winget {
-    param([string[]]$Arguments)
-    # winget writes UTF-8 whatever the console's code page is: read it as that.
-    $encoding = $null
-    try {
-        $encoding = [Console]::OutputEncoding
-        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-    } catch {
-        $encoding = $null
-    }
-    try {
-        $lines = Invoke-Native $script:Winget $Arguments
-    } finally {
-        if ($null -ne $encoding) { [Console]::OutputEncoding = $encoding }
-    }
+    param([string[]]$Arguments, [int]$Seconds = 120, [switch]$Change)
+    $lines = Invoke-Native $script:Winget $Arguments $Seconds -Change:$Change
     foreach ($line in $lines) {
         # A progress display rewrites its line: what was written last is what counts.
         $last = ($line -split "`r")[-1]
@@ -137,7 +152,7 @@ Write-Output ('Version: {0}' -f ($versionLines -join ' '))
 Write-Output ('Program: {0}' -f $script:Winget)
 Write-Output ''
 
-$lines = @(Invoke-Winget @('upgrade', '--source', 'winget', '--accept-source-agreements', '--disable-interactivity'))
+$lines = @(Invoke-Winget @('upgrade', '--source', 'winget', '--accept-source-agreements', '--disable-interactivity') -Seconds 400)
 $exit = $script:NativeExit
 
 # winget prints a header, a line of dashes and a row for each package, in columns padded with spaces. The words are in

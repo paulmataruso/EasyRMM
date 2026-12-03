@@ -23,7 +23,7 @@ $maxWaitMinutes = 25
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 function Get-Text {
@@ -230,10 +230,12 @@ if ($program.For -eq 'machine') {
     Write-Output ('Installed:  for the user {0} only' -f $program.For)
 }
 
-# EasyRMM's own agents are not removed from within a job that one of them runs.
-if ($program.Name -match '^(EasyRMM|EasyPatch)\b') {
+# EasyRMM's own agents (the EasyRMM Agent, the EasyPatch agent and the remote-access Mesh agent) are not removed from
+# within a job that one of them runs.
+$ownText = '{0} {1} {2} {3}' -f $program.Name, $program.Publisher, $program.Command, $program.Quiet
+if ($program.Name -match '(?i)^(EasyRMM|EasyPatch)' -or $program.Publisher -match '(?i)^(EasyRMM|EasyPatch)' -or $program.Name -match '(?i)^Mesh ?(Central |Agent)' -or $ownText -match '(?i)(EasyRMM|EasyPatch|MeshAgent|Mesh Agent)') {
     Write-Output ''
-    Write-Output ('Result: nothing was uninstalled: {0} is part of EasyRMM itself; remove the agent from the EasyRMM console.' -f $program.Name)
+    Write-Output ('Result: nothing was uninstalled: {0} is part of EasyRMM itself and is not removed by a script; remove the agent from the EasyRMM console.' -f $program.Name)
     exit 1
 }
 # A program in a user's own registry is uninstalled by that user: its command is the user's to write, and this script

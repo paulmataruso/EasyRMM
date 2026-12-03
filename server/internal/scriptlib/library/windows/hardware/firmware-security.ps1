@@ -13,6 +13,22 @@ param()
 
 $ErrorActionPreference = 'Stop'
 
+function Get-Bounded {
+    # The instances of a CIM class, asked for on a second thread and waited for no longer than the limit. A broken
+    # WMI repository can leave a question unanswered for ever; then the script says so and fails, instead of
+    # waiting for its whole timeout. An error (a class that is missing) is raised to the caller as usual.
+    param([string]$ClassName, [string]$Namespace = 'root\cimv2', [string]$Filter = '', [int]$Seconds = 90)
+    $shell = [powershell]::Create()
+    [void]$shell.AddCommand('Get-CimInstance').AddParameter('Namespace', $Namespace).AddParameter('ClassName', $ClassName).AddParameter('ErrorAction', 'Stop')
+    if ($Filter -ne '') { [void]$shell.AddParameter('Filter', $Filter) }
+    $pending = $shell.BeginInvoke()
+    if (-not $pending.AsyncWaitHandle.WaitOne(1000 * $Seconds)) {
+        Write-Output ('Result: Windows did not answer in {0} seconds when asked for {1}, so this could not be read. Its management service (WMI) may be damaged.' -f $Seconds, $ClassName)
+        exit 1
+    }
+    try { $shell.EndInvoke($pending) } finally { $shell.Dispose() }
+}
+
 function Write-Pair {
     param([string]$Name, $Value)
     Write-Output ('{0,-18} {1}' -f ($Name + ':'), $Value)
@@ -52,7 +68,7 @@ if ($firmware -eq 'legacy BIOS') {
 # A computer that answers the Secure Boot question at all has UEFI.
 if ($firmware -eq 'not reported' -and ($secureBoot -eq 'on' -or $secureBoot -eq 'off')) { $firmware = 'UEFI' }
 
-$bios = @(Get-CimInstance -ClassName Win32_BIOS -ErrorAction SilentlyContinue)
+$bios = @(try { Get-Bounded -ClassName Win32_BIOS } catch { @() })
 Write-Output '== Firmware =='
 Write-Pair 'Type' $firmware
 if ($bios.Count -gt 0) {
@@ -71,7 +87,7 @@ $tpmMakers = @{
 }
 $tpm = $null
 try {
-    $tpm = @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction Stop) | Select-Object -First 1
+    $tpm = @(Get-Bounded -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm) | Select-Object -First 1
 } catch {
     $tpm = $null
 }
@@ -111,7 +127,7 @@ $serviceNames = @{
 }
 $guard = $null
 try {
-    $guard = @(Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop) | Select-Object -First 1
+    $guard = @(Get-Bounded -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard) | Select-Object -First 1
 } catch {
     $guard = $null
 }
