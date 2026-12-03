@@ -194,6 +194,19 @@
    "retrieved_at": "2026-12-03",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "cyber-essentials",
+   "title": "Cyber Essentials requirements for IT infrastructure",
+   "publisher": "National Cyber Security Centre (delivered by IASME)",
+   "url": "https://www.ncsc.gov.uk/cyberessentials/overview",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only the five technical control themes, broken into short items in EasyRMM's own words; the requirements document's text is not used and the item numbers are EasyRMM's. Held for review until the scheme owners' terms on referring to the requirements are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
   }
  ]
 }

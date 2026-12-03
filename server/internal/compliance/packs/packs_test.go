@@ -121,7 +121,7 @@ func TestNoRestrictedContentInACommercialBuild(t *testing.T) {
 		}
 	}
 	// What a release would carry: everything the check accepts. The packs waiting for review are the only ones out.
-	for _, name := range []string{"cis-xref", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative"} {
+	for _, name := range []string{"cis-xref", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative"} {
 		if !errsHave(commercial, "packs/"+name+".json") {
 			t.Errorf("%s is not held: %v", name, commercial)
 		}
@@ -294,7 +294,7 @@ func TestSatisfiesMappingsAreFew(t *testing.T) {
 			t.Errorf("%s is organisational but a control satisfies it", r.ReqID)
 		}
 	}
-	for _, name := range []string{"stig-windows-11", "stig-windows-server-2025", "nist-800-53r5", "nist-csf-2", "hipaa-security", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cis-xref"} {
+	for _, name := range []string{"stig-windows-11", "stig-windows-server-2025", "nist-800-53r5", "nist-csf-2", "hipaa-security", "gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative", "cis-xref"} {
 		for _, m := range pack(t, name).Mappings {
 			if m.Relation != compliance.RelRelated {
 				t.Errorf("%s maps %s as %s; generated and indicative mappings are related only", name, m.ReqID, m.Relation)
@@ -304,7 +304,7 @@ func TestSatisfiesMappingsAreFew(t *testing.T) {
 }
 
 func TestIndicativeAndCISWording(t *testing.T) {
-	for _, name := range []string{"gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative"} {
+	for _, name := range []string{"gdpr-indicative", "soc2-tsc-indicative", "pci-dss-4-indicative", "iso-27001-2022-indicative", "essential-eight-indicative", "cyber-essentials-indicative"} {
 		f := pack(t, name)
 		if !strings.Contains(f.Framework.Title, "indicative mapping by EasyRMM, not an audit criterion") {
 			t.Errorf("%s title: %q", name, f.Framework.Title)

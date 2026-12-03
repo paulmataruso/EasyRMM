@@ -52,6 +52,16 @@
    "sha256": "a89e207258bac7ec4fd026608f8bc11d966ed03533fc4867c74fcf61ee5c0bcc"
   },
   {
+   "path": "packs/cyber-essentials-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "cyber-essentials",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "dd4b722d06da723ad563ed18d05a2632b91e4a82702d1745a91e3f60c65fee97"
+  },
+  {
    "path": "packs/essential-eight-indicative.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -199,7 +209,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "2b61b0d1f3ea1df291423a3735c2b6b5066c1ce99337d93879054a1b4212e7f9"
+   "sha256": "3eb8c35d9a7600a0eea2cffcfd429656fad6db7ea3e107a14265fc5d33cc5e65"
   }
  ]
 }
