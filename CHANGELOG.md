@@ -160,7 +160,77 @@ All notable changes to this project are documented here. The format follows
   shows the eight largest IDs over 30 days. Super administrators get a notice
   at 80 % of the files limit. **Log cleared** is a new critical alert for a
   clear made through EasyRMM and for clears made outside it (Security 1102,
-  System 104) seen in collected logs. Proven on the Windows 11 test computer.
+  System 104) seen in collected logs; it belongs to the shared *Log cleared*
+  detection policy (see Log detections below), so it can be turned off or
+  adjusted. Proven on the Windows 11 test computer.
+- **Log collection: Configure logging, sources, forwarding and limits**
+  ([guide](docs/operations/log-collection.md),
+  [ADR-0060](docs/architecture/adr/0060-collecting-logs.md); migrations in
+  the 00145 to 00151 range and log store 90622 to 90625). **Configure
+  logging** raises a Windows computer's audit policy (30 subcategories),
+  command lines in process events, script block logging and log sizes, and on
+  Linux makes the journal persistent, installs auditd where missing and
+  writes `60-easyrmm-logs.rules`. Values are only raised, owners (Group
+  Policy, a baseline) win, every change is recorded and put back on undo. The
+  collector gets read access to each collected channel without any group, and
+  the two PowerShell logs lose other readers' read right. Four agent settings
+  (`logs.configure`, `logs.collect`, `logs.command_lines`,
+  `logs.domain_controllers`) show as On/Off checkboxes on every Agent
+  settings page; nothing is configured or collected until the server sends a
+  value. `setup.sh --no-collect-logs` and `--no-configure-logging` only set
+  the first value. System, Application, PowerShell 7, Sysmon, RDP and WMI
+  channels and `linux.system`, `linux.av`, `linux.audit` sources are
+  collected with default filters; **`logs.sources`** tunes them, adds up to
+  ten custom sources and extra sensitive fields. The Windows install card
+  proposes a one-day approval token and says why. Priority sources are sealed
+  first and dropped last when the spool is full.
+- **Log forwarding, retention and limits**
+  ([guide](docs/operations/log-collection.md),
+  [audit forwarding](docs/operations/audit-forwarding.md)). **Syslog
+  destinations** replace audit forwarding (new page; the old routes are
+  retired) and also forward device logs in order, with gaps shown and audited
+  and a notice after 15 minutes of failure. An organization can have its own
+  destinations (its **Logs** tab) for its own devices; addresses follow
+  ADR-0053's address policy, approvals name the addresses they cover, and the
+  server itself, loopback and reserved ranges are never a destination.
+  Settings, **Log settings** sets retention (7 to 365 days, 30 default),
+  forward-only mode and daily limits for a device and an organization, with
+  usage per organization; `logs.quota_reached` is audited and noticed once a
+  day. A device's logs can be purged from its **Collected logs** tab
+  (`logs.purged`). The store stops before the disk fills (free-space floor,
+  size cap, an organization's share past 90 %, `503 logs_full` to agents, a
+  notice, a **Disk** card and a ballast file that `setup.sh` writes). Logs of
+  a deleted organization or site are purged ten minutes later; orphaned logs
+  are shown to super administrators and purged on request. A notice,
+  *Collected logs are not being stored*, shows while the log store does not
+  answer.
+- **Log detections**
+  ([guide](docs/operations/log-detections.md),
+  [ADR-0060](docs/architecture/adr/0060-collecting-logs.md)). Eleven built-in
+  detections over the collected logs (log cleared, audit policy changed,
+  malware found, protection turned off, Tamper Protection blocked a change,
+  privileged group changed, failed sign-ins, sudo refused, account created,
+  account locked out, service installed) are alert policies of a new kind,
+  **Log detection**, on or off by default as the ADR's table says. Failed
+  sign-ins count by the events' own times (20 in 10 minutes by default). An
+  alert counts further matches and resolves itself after 7 days with none.
+  Policies are added in the console like any other, and notification rules
+  can filter on the condition and the detection. EasyRMM's own changes open
+  no alert: audit policy changes made by Configure logging, a hardening run
+  of `audit` or `defender`, and Group Policy audit changes EasyRMM made in
+  the last three hours are marked with their cause, shown as **Made by
+  EasyRMM**. After a rollback the evaluator evaluates again the matches whose
+  alerts the restored database lost, marks those alerts replayed and notifies
+  nobody again; one server evaluates at a time.
+- **The Logs page**
+  ([guide](docs/operations/logs-page.md)). Search every computer you may
+  read by time, organization, site, device, source, level, codes, user,
+  address, process, file hash, service or task and text, with the tree on the
+  left and summary lines for the Windows event IDs the console knows.
+  Searches over 10 seconds run in the background, are listed in **Your
+  searches** with progress and kept an hour (two at once for each person).
+  CSV and JSON lines export of up to 100,000 events is audited and
+  formula-safe.
 - **Hardware health: history, degradation alerts, power supplies and drive
   self-tests**
   ([guide](docs/operations/hardware-health.md),
@@ -217,8 +287,18 @@ All notable changes to this project are documented here. The format follows
   appliances will not be baselined or managed in this project; network-device
   baselines are removed from the roadmap and the compliance requirement plan.
 
+- **ADR-0060 no longer promises counts while collection is off.** Turning
+  collection off removes the collector, so there is nothing to count; the
+  ADR's amendments record this and the built logs design.
+- **The event viewer's log-cleared worker and table are folded into the log
+  detections evaluator.** One table now holds every detection's matches, kept
+  30 days after they are handled; a log cleared still opens an alert for each
+  clear and names who cleared it.
+
 ### Fixed
 
+- The address policy's view of the computer (interfaces, routes, names) is
+  refreshed every minute; it was read once at start.
 - Found on a real domain controller: a Group Policy object's sites are read correctly, the registry editor's key list answers for a key that does not exist, the Print Server role is detected from the installed role service (not from a running spooler), and a DHCP server's authorization is read from Active Directory.
 - **A secret typed for a masked registry value was kept in clear in the
   change's input.** It now moves into the masked store when the change is
