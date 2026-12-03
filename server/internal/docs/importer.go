@@ -176,8 +176,8 @@ func (s *Service) importRun(ctx context.Context, c access.Caller, org uuid.UUID,
 			outcome, err := apply(ctx, sp, row)
 			if err != nil {
 				_ = sp.Rollback(ctx)
-				if database := databaseError(err); database != nil {
-					return database
+				if ctx.Err() != nil {
+					return ctx.Err()
 				}
 				if len(res.Errors) < maxImportErrors {
 					col, msg := errorsOf(err)
@@ -216,24 +216,6 @@ func (s *Service) importRun(ctx context.Context, c access.Caller, org uuid.UUID,
 		res.Applied = false
 	}
 	return res, nil
-}
-
-// databaseError is set for a failure that is not about the row's data: the
-// connection, a timeout or a canceled request. Those stop the import.
-func databaseError(err error) error {
-	var ae *apperr.Error
-	if errors.As(err, &ae) {
-		return nil
-	}
-	var pg interface{ SQLState() string }
-	if errors.As(err, &pg) {
-		switch pg.SQLState() {
-		case "23505", "23503", "23514", "22001", "22P02":
-			return nil
-		}
-		return err
-	}
-	return err
 }
 
 // ---------------------------------------------------------------------------
