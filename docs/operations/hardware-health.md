@@ -1,12 +1,13 @@
 # Hardware health beyond disks
 
 Besides [disk health](disk-health.md), the EasyRMM agent reads a computer's
-memory modules, batteries, hardware errors, temperatures, fans and software
-RAID arrays, every 30 minutes, in the same report as the disks. The server
-judges what it read; the console shows it on the device's **Hardware** tab,
-below the Disks card. The design is in
-[ADR-0065](../architecture/adr/0065-hardware-health.md) (slices 2 to 5, and
-the software RAID part of slice 8).
+memory modules, batteries, hardware errors, temperatures, fans, power supplies,
+management controller and software RAID arrays, every 30 minutes, in the same
+report as the disks. The server judges what it read; the console shows it on
+the device's **Hardware** tab, below the Disks card, and the **Devices** list
+has a **Hardware** column and filter beside **Disk health**. The design is in
+[ADR-0065](../architecture/adr/0065-hardware-health.md) (slices 2 to 8, as the
+amendments of 2026-12-03 say).
 
 The states are the disks': *Healthy*, *Warning*, *Failing*, *Unknown*,
 *Unsupported*, *Unavailable*, and *Reported* for what is shown and not
@@ -22,13 +23,37 @@ reach the host's hardware).
 | **Memory modules and motherboard** | SMBIOS tables from `/sys/firmware/dmi/tables/DMI`: slot, size, type, speed, maker, part number, ECC setting, motherboard | The same tables from `GetSystemFirmwareTable` |
 | **Hardware errors** | The kernel's EDAC counters for each memory controller and DIMM (corrected and uncorrected errors since the computer started) | WHEA events of the System log in the last 7 days, counted by level through the Event Log API. Windows has no per-module counters |
 | **Batteries** | `/sys/class/power_supply`: design and full-charge capacity, cycle count, charge, status | The battery class driver's IOCTLs: design and full-charge capacity, cycle count, charge, status |
-| **Temperatures and fans** | `hwmon` temperatures and fans (with their own limits and fault flags), thermal zones where `hwmon` shows none, Intel's throttle counters | **Unavailable**: processor temperatures and fan speeds need a kernel driver, which EasyRMM does not install |
+| **Temperatures and fans** | `hwmon` temperatures and fans (with their own limits and fault flags), thermal zones where `hwmon` shows none, Intel's throttle counters, and on a server the temperatures and fans of the management controller (IPMI, below) | A graphics card's temperature from its display driver (`D3DKMTQueryAdapterInfo`), where the driver gives one. Processor temperatures and fan speeds are **Unavailable**: they need a kernel driver, which EasyRMM does not install, or an interface Microsoft does not document |
+| **Power supplies** | SMBIOS type 39: each supply's location, maker, model, rated watts and the status the firmware keeps; on a server with an IPMI device, also the controller's power supply sensors, read now | The SMBIOS records, from `GetSystemFirmwareTable` |
+| **Management controller** | The kernel's IPMI device (`/dev/ipmi0`, from the `ipmi_devintf` driver), asked in-band with no password and no network: the controller's maker and firmware, its sensors. SMBIOS says whether it offers Redfish to the computer | Only whether SMBIOS lists a Redfish host interface. Windows' IPMI interface is a WMI provider, which EasyRMM does not use |
 | **Software RAID** | `/proc/mdstat`: each md array's members, state and rebuild progress | Not read |
 
 Nothing here installs a driver or runs a vendor tool, and no WMI or
 PowerShell is used. Where the system exposes nothing, the card says
 *Unavailable* with the reason (`no_edac`, `no_sensors`, `no_driver`,
-`no_smbios`), not an empty list.
+`no_smbios`, `no_ipmi`, `needs_credentials`), not an empty list.
+
+**A power supply's status from the firmware is as the firmware last set it**
+and need not follow a failure while the computer runs. The card says where
+each status comes from: *Firmware (SMBIOS)* or *Management controller, read
+now*. A server that shows a supply only from the firmware is not proof that
+the supply is fine.
+
+**EasyRMM reads the management controller from inside the computer only.**
+It does not log in to a controller over the network, so it keeps and needs no
+controller password. Redfish, where the controller offers it to the computer
+through its host interface, needs credentials EasyRMM does not have: the card
+says *Unavailable: the controller offers Redfish to this computer, which needs
+credentials EasyRMM does not have*. Vendors' tools (Dell's iDRAC Service
+Module, HPE's Agentless Management Service, Lenovo's XClarity) are not read.
+
+**smartctl** is used on Linux, where an operator has installed it, for disks
+EasyRMM's own readers cannot reach (behind a USB bridge, or a SAS, SCSI or
+SATA adapter that does not pass ATA commands): the same facts and the same
+rules, with the route shown as *smartctl*. EasyRMM never installs it, never
+asks it about a disk that was read, and only runs it read-only (`-i -H -A`)
+and without waking a sleeping disk. A SAS or SCSI disk's own health pages are
+not read through it yet.
 
 ## Rules
 
@@ -43,6 +68,7 @@ and can change without an agent update.
 | Temperature | At or over the sensor's own high limit | At or over its critical limit |
 | Fan | — | The fan controller reports the fan as faulty |
 | Software RAID array | Rebuilding or reshaping | Inactive, or members missing |
+| Power supply | Non-critical status, or not connected to mains power | Critical status, or (management controller) a failure or lost input |
 
 * **Wear** is the share of the design capacity the battery can no longer
   hold: `100 × (1 − full charge ÷ design capacity)`. A battery whose
@@ -70,16 +96,45 @@ under the threshold, or when the battery is taken out. A hardware errors
 alert resolves when the count falls under the threshold, which on Linux
 happens when the computer restarts, since the kernel's counters start again.
 
+## History and trends
+
+The server keeps a history of the numbers worth a chart: a battery's wear, a
+memory controller's and the Windows events' uncorrected error counts, and up
+to 16 temperatures of a computer. Each reading adds at most one sample an hour
+for each. They are kept at full resolution for `EASYRMM_METRICS_RETENTION` (7
+days), then thinned to one a day (the day's worst state and its highest
+number) for `EASYRMM_HARDWARE_RETENTION` (730 days), as disk readings are.
+Choose **History** beside a battery, a temperature or a memory controller to
+see the last 30 days as a chart, with a sentence ("Wear rose 3 points in 30
+days"). The API is `GET /api/v1/devices/{id}/hardware-health/history?kind=&key=&days=`.
+
+## Reading now
+
+**Read now** on the Hardware tab asks the device's agent to read at once,
+instead of at its next half hour. It needs the right to edit the device, is
+recorded in the audit log (`device.hardware_read`), and is allowed once in 5
+minutes for a device; the answer to the device's next heartbeat (within a
+minute or two) carries the request once. A disk that timed out in the last 24
+hours is still left alone until then.
+
 ## What is not read yet
 
-* **Power supplies**, fans and temperatures of servers' management
-  controllers (IPMI, Redfish), and vendors' tools: ADR-0065 slice 8.
-* **Processor and GPU temperatures on Windows**: no kernel driver is
-  installed, and the documented GPU interface has not been tried from a
-  service.
-* **Disks behind a hardware RAID controller**, through the controller's
-  tools or `smartctl`: slice 8.
-* **History and trend charts** of these facts (slice 6), and on-demand
-  reads and self-tests (slice 7). Only the latest reading is kept.
-* Real hardware faults have been tested with fixtures only; see the
-  notes of the change that added this page.
+* **Redfish over the network, vendors' tools** (Dell, HPE, Lenovo) and
+  **Windows' IPMI** (a WMI provider): not read. Each needs a decision of its
+  own (credentials, or a second exception to the no-WMI rule).
+* **Processor temperatures and fans on Windows**: no kernel driver is
+  installed, and no documented interface gives them to a service. A graphics
+  card's temperature is read, where its driver gives one.
+* **Disks behind a hardware RAID controller**, through the controller's own
+  tools: not read. `smartctl`, where installed, reads USB bridges and some
+  adapters, not a RAID controller's volume.
+* **Drive self-tests** (SMART short and extended, NVMe device self-test,
+  `chkdsk /scan`, the Windows memory test): they write to the drive, so they
+  need a signed job, a permission of their own and a record, which are not
+  built yet.
+* **Degradation alerts** (a rate of wear, sectors reallocated since the last
+  reading) and the *Device health* report columns: the history is there for
+  them; the alerts are not built yet.
+* Real hardware faults have been tested with fixtures only, and the IPMI
+  reader has not run against a real controller; see the notes of the change
+  that added this page.

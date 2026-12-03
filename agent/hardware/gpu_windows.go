@@ -34,10 +34,10 @@ const (
 
 // d3dkmtAdapterInfo is D3DKMT_ADAPTERINFO.
 type d3dkmtAdapterInfo struct {
-	handle       uint32
-	luid         [8]byte
-	numSources   uint32
-	preciseHints uint32
+	handle uint32
+	_      [8]byte // the adapter's LUID
+	_      uint32  // the number of video present sources
+	_      uint32  // the precise present regions hint
 }
 
 // d3dkmtEnumAdapters2 is D3DKMT_ENUMADAPTERS2.
@@ -88,7 +88,7 @@ func readGPUs() ([]agentproto.Sensor, error) {
 		return nil, fmt.Errorf("D3DKMTEnumAdapters2: status 0x%x, %d adapters", st, e.num)
 	}
 	list := make([]d3dkmtAdapterInfo, min(int(e.num), maxGPUAdapters))
-	e.num = uint32(len(list))
+	e.num = uint32(len(list)) //nolint:gosec // at most maxGPUAdapters
 	e.adapters = &list[0]
 	if st, _, _ := procD3DKMTEnumAdapters2.Call(uintptr(unsafe.Pointer(&e))); st != 0 {
 		return nil, fmt.Errorf("D3DKMTEnumAdapters2: status 0x%x", st)
@@ -113,7 +113,7 @@ func readGPUs() ([]agentproto.Sensor, error) {
 			}
 		}
 		closing := struct{ handle uint32 }{h}
-		procD3DKMTCloseAdapter.Call(uintptr(unsafe.Pointer(&closing)))
+		_, _, _ = procD3DKMTCloseAdapter.Call(uintptr(unsafe.Pointer(&closing)))
 	}
 	return out, nil
 }

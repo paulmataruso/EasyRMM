@@ -1,9 +1,48 @@
 # ADR-0065: Hardware diagnostics and health monitoring
 
 * Status: Accepted (2026-11-21, after an independent review); slice 1
-  implemented in PR #86; slices 2 to 5 and the software RAID part of
-  slice 8 implemented on `feat/hardware-health` (see the amendment of
-  2026-12-03), the later slices not yet.
+  implemented in PR #86; slices 2 to 7 (history and read now, without the
+  self-tests and the degradation alerts) and slice 8 in part (software
+  RAID, power supplies, in-band IPMI, `smartctl`) implemented on
+  `feat/hardware-health` (see the amendments of 2026-12-03), the rest not yet.
+* Amended 2026-12-03, decided in review while slices 5 to 8 were finished:
+  * **History (slice 6)**: `device_hardware_item_samples`, one row a
+    thing at most once in 55 minutes, for a battery's wear, the memory
+    controllers' and WHEA's uncorrected counts and up to 16 temperatures;
+    thinned and kept as `device_disk_health_samples` are (`EASYRMM_METRICS_RETENTION`,
+    then one a day for `EASYRMM_HARDWARE_RETENTION`). The console draws the last
+    30 days with `TimeChart`. Degradation alerts and the report columns are
+    not built.
+  * **Read now (slice 7)**: `POST /devices/{id}/hardware-health/read`
+    (device.edit, audited, one in 5 minutes) stores a request in
+    `device_hardware_read_requests`; the next heartbeat answer carries
+    `readHardware` once and the agent's hardware loop reads at once. Drive
+    self-tests are **not built**: they write to a drive, so they need a signed
+    job, a permission and a record that this slice did not add.
+  * **Power supplies and the management controller (slice 8)**: SMBIOS type
+    39 (a supply's location, maker, model, rated watts in watts, status; the
+    serial number is never read) on both systems; on Linux, the kernel's IPMI
+    device (`/dev/ipmi0`) asked in-band for Get Device ID, the sensor data
+    record repository and sensor readings (read-only; temperatures, fans and
+    power supply sensors), with no password and no network. The firmware's
+    supply status is as the firmware last set it, which the console says.
+    Redfish: only SMBIOS type 42 is read, to say that the controller offers
+    Redfish to the computer, which needs credentials EasyRMM does not have;
+    **Redfish over the network, Windows' IPMI (WMI) and vendors' tools are not
+    built**, and each needs its own decision.
+  * **`smartctl` (slice 8)**: on Linux, where an operator installed it, for
+    disks the readers cannot reach (USB bridge, SCSI/SAS/SATA adapters),
+    run read-only and without waking a disk; ATA and NVMe answers only, with
+    the same rules; never installed by EasyRMM.
+  * **Windows temperatures (slice 5)**: a GPU's temperature from
+    `D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERPERFDATA)`, never 0 where the
+    driver gives none; processor temperatures stay *Unavailable*. The call
+    path ran on a Windows 11 virtual machine (the Microsoft Basic Display
+    Adapter answers `STATUS_INVALID_PARAMETER`, so no temperature); it has not
+    run against a display driver that fills the structure.
+  * The `battery`, `hardware_errors` and `disk_health` alerts reach the
+    automation engine's alert hook; the Devices list has a **Hardware**
+    column and filter (`hardwareHealth`).
 * Amended 2026-12-03, decided in review while slices 2 to 5 were built:
   these slices share one table, `device_hardware_items` (latest row per
   thing, and one row per kind for the kind's own state), instead of

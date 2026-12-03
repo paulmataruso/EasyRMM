@@ -19,13 +19,6 @@ import (
 // wheaWindow is how far back the events are counted.
 const wheaWindow = 7 * 24 * time.Hour
 
-// wheaMaxEvents bounds how many events one reading counts: a flood of
-// corrected errors need not be read to the end to be a flood.
-const wheaMaxEvents = 5000
-
-// wheaQuery is the XPath the System log is asked for.
-const wheaQuery = `*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= 604800000]]]`
-
 // wheaEvent is the part of an event's XML that is read.
 type wheaEvent struct {
 	ID    int

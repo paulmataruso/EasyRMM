@@ -110,7 +110,7 @@ func (d *ipmiDevice) do(netfn, cmd byte, data []byte) ([]byte, error) {
 	var pin runtime.Pinner
 	defer pin.Unpin()
 	addr := &ipmiAddr{addrType: ipmiSystemInterfaceAddrType, channel: ipmiBMCChannel}
-	req := &ipmiReq{addr: addr, addrLen: uint32(unsafe.Sizeof(*addr)), msgid: id, msg: ipmiMsg{netfn: netfn, cmd: cmd, dataLen: uint16(len(data))}}
+	req := &ipmiReq{addr: addr, addrLen: uint32(unsafe.Sizeof(*addr)), msgid: id, msg: ipmiMsg{netfn: netfn, cmd: cmd, dataLen: uint16(len(data))}} //nolint:gosec // at most ipmiMaxData, checked above
 	pin.Pin(addr)
 	pin.Pin(req)
 	if len(data) > 0 {
@@ -127,7 +127,7 @@ func (d *ipmiDevice) do(netfn, cmd byte, data []byte) ([]byte, error) {
 		if left <= 0 {
 			return nil, errors.New("IPMI: the controller did not answer in time")
 		}
-		fds := []unix.PollFd{{Fd: int32(d.fd), Events: unix.POLLIN}}
+		fds := []unix.PollFd{{Fd: int32(d.fd), Events: unix.POLLIN}} //nolint:gosec // a file descriptor
 		if n, err := unix.Poll(fds, int(left.Milliseconds())); err != nil && !errors.Is(err, unix.EINTR) {
 			return nil, fmt.Errorf("IPMI poll: %w", err)
 		} else if n <= 0 {
@@ -136,7 +136,7 @@ func (d *ipmiDevice) do(netfn, cmd byte, data []byte) ([]byte, error) {
 		from := &ipmiAddr{}
 		buf := make([]byte, ipmiMaxData)
 		rcv := &ipmiRecv{addr: (*byte)(unsafe.Pointer(from)), addrLen: uint32(unsafe.Sizeof(*from)), //nolint:gosec // the kernel's address buffer
-			msg: ipmiMsg{dataLen: uint16(len(buf)), data: &buf[0]}}
+			msg: ipmiMsg{dataLen: uint16(len(buf)), data: &buf[0]}} //nolint:gosec // ipmiMaxData, 272
 		pin.Pin(from)
 		pin.Pin(rcv)
 		pin.Pin(&buf[0])

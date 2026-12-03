@@ -145,11 +145,11 @@ func readSDRs(c ipmiConn, deadline time.Time) ([][]byte, error) {
 			if len(rec) == 0 {
 				count = 5
 			} else if left := want - len(rec); left < sdrChunk {
-				count = byte(left)
+				count = byte(left) //nolint:gosec // left is under sdrChunk, 16
 			}
 			var resp []byte
 			for try := 0; ; try++ {
-				resp, err = c.do(netfnStorage, cmdGetSDR, []byte{lo, hi, byte(id), byte(id >> 8), byte(len(rec)), count})
+				resp, err = c.do(netfnStorage, cmdGetSDR, []byte{lo, hi, byte(id), byte(id >> 8), byte(len(rec)), count}) //nolint:gosec // the id's two bytes, and a record shorter than 256
 				var ie *ipmiError
 				if errors.As(err, &ie) && ie.code == ccReservationLost && try < 2 {
 					if lo, hi, err = reserve(); err != nil {
@@ -268,7 +268,7 @@ func (s sdr) convert(raw byte) (float64, bool) {
 			x = -float64(^raw)
 		}
 	case 2: // two's complement
-		x = float64(int8(raw))
+		x = float64(int8(raw)) //nolint:gosec // two's complement is what the byte is
 	case 3: // no analog reading
 		return 0, false
 	}

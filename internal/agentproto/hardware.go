@@ -121,7 +121,7 @@ const (
 	ReasonNoIPMI = "no_ipmi"
 	// The management controller offers Redfish over its host interface,
 	// which needs credentials EasyRMM does not have (unavailable).
-	ReasonNeedsCredentials = "needs_credentials"
+	ReasonNeedsCredentials = "needs_credentials" //nolint:gosec // a reason code, not a credential
 	// SMBIOS could not be read (unavailable).
 	ReasonNoSMBIOS = "no_smbios"
 	// Set by the server: a healthy disk not read for over 2 hours

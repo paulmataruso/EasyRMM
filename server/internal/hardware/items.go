@@ -420,9 +420,10 @@ func judgeSensor(s agentproto.Sensor) Item {
 		key = kind + ":" + chip + "/" + name
 	}
 	hi := int64(1 << 62)
-	if kind == agentproto.SensorTemperature {
+	switch kind {
+	case agentproto.SensorTemperature:
 		hi = 150
-	} else if kind == agentproto.SensorFan {
+	case agentproto.SensorFan:
 		hi = 100000
 	}
 	lo := int64(0)
@@ -546,9 +547,10 @@ func judgeSupply(p agentproto.PowerSupply) Item {
 		}
 	}
 	if p.Unplugged && p.Status != agentproto.SupplyNotPresent {
-		if it.State == StateHealthy {
+		switch it.State {
+		case StateHealthy:
 			it.State, it.Detail = StateWarning, "The power supply is not connected to mains power."
-		} else if it.State == StateWarning {
+		case StateWarning:
 			it.Detail += " It is not connected to mains power."
 		}
 	}
