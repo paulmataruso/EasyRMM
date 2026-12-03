@@ -70,3 +70,14 @@ func TestRunScriptForms(t *testing.T) {
 		}
 	}
 }
+
+func TestPageShowsHashes(t *testing.T) {
+	var b bytes.Buffer
+	err := pageTmpl.Execute(&b, pageData{OK: true, Organization: "Acme", Path: "/qa/x", Programs: []program{{Label: "Windows amd64", SHA256: "deadbeef", Size: 5}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "deadbeef") || !strings.Contains(b.String(), "Windows amd64") {
+		t.Error("the page does not show the SHA-256")
+	}
+}

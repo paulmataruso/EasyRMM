@@ -385,6 +385,7 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
 .note.warn{background:#fdf1df;color:#7c4a03;border-left-color:#b45309}
 .note.test{background:#fde8e8;color:#8b1a1a;border-left-color:#c62828}
 .btns{display:flex;gap:.75rem;flex-wrap:wrap}
+.sums{margin-top:1rem;font-size:.8rem}.sum code{word-break:break-all;font-size:.75rem}
 .btn{display:inline-flex;align-items:center;gap:.5rem;padding:.65rem 1.25rem;border-radius:8px;font-size:.9rem;font-weight:500;text-decoration:none;transition:background .15s,box-shadow .15s}
 .btn-primary{background:#2563eb;color:#fff;border:none}
 .btn-primary:hover{background:#1d4ed8;box-shadow:0 2px 8px rgba(37,99,235,.25)}
@@ -432,6 +433,9 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
     <a class="btn btn-primary" href="{{.Path}}/download?os=windows"><svg viewBox="0 0 24 24"><path d="M3 5.548l7.066-.966v6.825H3V5.548zm0 12.904l7.066.966v-6.825H3v5.859zm7.945 1.086L21 21V12.593H10.945v6.945zM10.945 4.462V11.407H21V3l-10.055 1.462z"/></svg>Windows</a>
     <a class="btn btn-secondary" href="{{.Path}}/download?os=linux"><svg viewBox="0 0 24 24"><path d="M12.504 2c-.404.008-.793.168-1.128.45-.568.48-.9 1.258-1.025 2.088a5.252 5.252 0 00-.047 1.26c-.395.326-.724.726-.977 1.166a5.14 5.14 0 00-.563 1.467c-.125.585-.16 1.173-.085 1.68-.49.422-.855.978-1.09 1.593-.234.613-.34 1.274-.32 1.943a4.44 4.44 0 00.335 1.624c-.386.46-.645 1.03-.778 1.63a4.724 4.724 0 00-.043 1.864c.09.616.3 1.198.615 1.683.316.488.743.878 1.244 1.117a3.1 3.1 0 001.555.287c.516-.024.998-.16 1.43-.38a3.9 3.9 0 001.11-.89c.42.233.886.388 1.367.455.48.067.976.044 1.448-.07.472-.113.912-.316 1.29-.594.267.3.57.564.907.776.337.21.705.37 1.09.47a3.1 3.1 0 001.556.025c.508-.125.964-.386 1.335-.748a3.4 3.4 0 00.838-1.372c.185-.54.253-1.117.198-1.695a4.5 4.5 0 00-.428-1.597 3.8 3.8 0 00.447-.965c.138-.49.17-1.007.096-1.52a3.74 3.74 0 00-.524-1.428 4.22 4.22 0 00-1.055-1.11 5.14 5.14 0 00.03-1.08 4.3 4.3 0 00-.316-1.26 4.1 4.1 0 00-.7-1.1 3.6 3.6 0 00-1.028-.82 5.4 5.4 0 00-.23-1.388 4.14 4.14 0 00-.627-1.195A2.63 2.63 0 0014.14 2.2a2.1 2.1 0 00-.637-.178A2.2 2.2 0 0012.504 2z"/></svg>Linux</a>
   </div>
+  <p class="info">On Linux you can also run <code>curl -fsSL {{.Server}}{{.Path}}/run.sh | sh</code> in a terminal.</p>
+  {{if .Programs}}<div class="sums"><p class="info">To check the download, compare its SHA-256 with the one for your computer. Your file is this program followed by a short ticket, so check only the first bytes as long as the size shown (for example <code>head -c SIZE file | sha256sum</code>).</p>
+  {{range .Programs}}<p class="sum"><span>{{.Label}}</span> <code>{{.SHA256}}</code> <span>({{.Size}} bytes)</span></p>{{end}}</div>{{end}}
 </div>
   <p class="info" style="margin-top:1.25rem">On Linux you can also run this in a terminal: <code class="cmd">curl -fsSL {{.Server}}{{.Path}}/run.sh | sh</code></p>
 </div>
@@ -448,6 +452,14 @@ type pageData struct {
 	Organization, Name, Server, Path string
 	Test                             bool
 	Code                             string
+	// Programs are the runners this server can hand out, each with the
+	// SHA-256 of the program the user downloads.
+	Programs []program
+}
+
+type program struct {
+	Label, SHA256 string
+	Size          int64
 }
 
 func secureHeaders(w http.ResponseWriter) {
@@ -471,8 +483,26 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return err
 	}
-	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok, Code: p.Code})
+	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok, Code: p.Code, Programs: a.programs()})
 }
+
+// programs lists the runners the server has, with their SHA-256, for the page.
+func (a *API) programs() []program {
+	if a.builds == nil {
+		return nil
+	}
+	var out []program
+	for _, os := range []string{"windows", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			if b, ok := a.builds.For(os, arch); ok && b.SHA256 != "" {
+				out = append(out, program{Label: osLabel[os] + " " + arch, SHA256: b.SHA256, Size: b.Size})
+			}
+		}
+	}
+	return out
+}
+
+var osLabel = map[string]string{"windows": "Windows", "linux": "Linux"}
 
 func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	if a.builds == nil {
@@ -536,7 +566,14 @@ func (a *API) build(r *http.Request) (string, agents.Build, error) {
 	if goos != "windows" && goos != "linux" {
 		return "", agents.Build{}, httpapi.BadRequest("Choose windows or linux.")
 	}
-	b, ok := a.builds.For(goos, "amd64")
+	goarch := r.URL.Query().Get("arch")
+	if goarch == "" {
+		goarch = "amd64"
+	}
+	if goarch != "amd64" && goarch != "arm64" {
+		return "", agents.Build{}, httpapi.BadRequest("Choose amd64 or arm64.")
+	}
+	b, ok := a.builds.For(goos, goarch)
 	if !ok {
 		return "", agents.Build{}, httpapi.ErrNotFound
 	}

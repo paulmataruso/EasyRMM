@@ -1411,6 +1411,9 @@ WN25-00-000250; `laps` WN11-SO-000280, WN25-00-000020.
   aren't generated if Smart App Control is enabled", nor "when a kernel
   debugger is attached and enabled"), unless the option `lsa-unaudited` is
   given.
+* **Undo removes keys apply created.** Apply records which keys on a registry path did not exist; undo deletes those that are empty after the value is put back (2026-12-03). Records made before this change name none, so their empty keys stay.
+* **Kernel debugger.** Apply refuses this module while boot debugging is on (`bcdedit` shows `debug Yes`), since Windows then logs no 3065 or 3066, unless
+  `lsa-unaudited` is given (2026-12-03).
 * **Takes effect at the next restart.** The check reports *waiting for a
   restart* until Windows logs that LSASS started as a protected process
   (WinInit event 12). Undo before that restart removes the value; W2

@@ -181,6 +181,20 @@ public sealed class UninstallAgentTests
         Assert.Matches(new Regex("%preun\\s+if \\[ \"\\$1\" -eq 0 \\]; then(?s:.*)/opt/easypatch/easypatch-agent unenroll --reason \"Agent uninstalled\" >/dev/null \\|\\| :"), spec);
     }
 
+    [Fact]
+    public void The_msi_removes_the_data_and_program_folders_on_a_real_removal_only_and_takes_its_program_files_path_from_the_64_bit_root()
+    {
+        var wxs = File.ReadAllText(Path.Combine(RepositoryRoot(), "agent", "Installer", "Package.wxs"));
+        Assert.Contains("<Custom Action=\"RemoveAgentFolders\" After=\"RemoveFiles\" Condition=\"REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE\"", wxs, StringComparison.Ordinal);
+        var action = Regex.Match(wxs, "<CustomAction Id=\"RemoveAgentFolders\"[^>]*>", RegexOptions.Singleline).Value;
+        Assert.Contains("Return=\"ignore\"", action, StringComparison.Ordinal);
+        Assert.Contains("[DATAFOLDER].", action, StringComparison.Ordinal);
+        Assert.Contains("[INSTALLFOLDER].", action, StringComparison.Ordinal);
+        Assert.Contains("[ProgramFilesFolder]EasyPatch Agent", action, StringComparison.Ordinal);
+        // A 32-bit process would see Program Files (x86) as %ProgramFiles%; the install-time script uses the native root.
+        Assert.Contains("$env:ProgramW6432 'EasyPatch Agent'", wxs, StringComparison.Ordinal);
+    }
+
     private static string RepositoryRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

@@ -214,6 +214,12 @@ agent is gone when the engine no longer shows its endpoint as active. If it
 is not gone within 7 days, or is too old to uninstall itself, EasyRMM
 revokes the endpoint, and the engine stops serving it.
 
+A removal leaves nothing of the EasyPatch agent on a Windows computer: its
+data folder (`C:\ProgramData\EasyPatch`: state, outbox, logs, update logs)
+and its program folder are deleted. One file stays on purpose: the log of the
+removal itself, because Windows Installer has it open until the removal ends.
+It is the only record on the computer of why a removal failed or finished.
+
 ## When a device is not linked
 
 EasyRMM links a device only when everything agrees, and otherwise says why

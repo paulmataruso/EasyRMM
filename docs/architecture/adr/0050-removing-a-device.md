@@ -66,6 +66,12 @@ for ever.
   the engine sends the agent an uninstall job, and revokes the endpoint if
   the agent has not gone after the grace period. A cancelled removal
   leaves patching untouched.
+  On Windows the MSI's removal (never an upgrade) also deletes the agent's
+  data folder (`%ProgramData%\EasyPatch`: state, outbox, logs, update logs,
+  work and bundle folders), its program folder, and any folder of the same
+  name under Program Files (x86). The one thing kept on purpose is the
+  removal's own `msiexec` log, which is open until the removal ends
+  (2026-12-03, ADR-0056).
 * **MeshCentral's node is removed** when the device is deleted, after its
   MeshAgent was, so it does not come back as discovered. A connected
   MeshAgent is first asked to uninstall itself, up to three times a minute

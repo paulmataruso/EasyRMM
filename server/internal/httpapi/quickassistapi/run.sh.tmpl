@@ -19,8 +19,9 @@ PIN='{{.Pin}}'
 
 [ "$(uname -s)" = Linux ] || fail "this is for Linux; open the link in a browser on a Windows computer"
 case "$(uname -m)" in
-x86_64 | amd64) ;;
-*) fail "the support program is built for 64-bit Intel and AMD computers only (this one is $(uname -m))" ;;
+x86_64 | amd64) ARCH=amd64 ;;
+aarch64 | arm64) ARCH=arm64 ;;
+*) fail "the support program is built for 64-bit Intel, AMD and Arm computers only (this one is $(uname -m))" ;;
 esac
 # The program asks for your permission on the terminal. The script itself comes
 # in on standard input, so the answer is read from the terminal directly.
@@ -46,7 +47,7 @@ fetch() {
 }
 
 echo "easyrmm: downloading the support program from {{.Server}}"
-fetch "$BASE/download?os=linux" "$TMP/easyrmm-quick-assist" || fail "the download failed: the link may have been used or may have ended; ask your technician for a new one"
+fetch "$BASE/download?os=linux&arch=$ARCH" "$TMP/easyrmm-quick-assist" || fail "the download failed: the link may have been used or may have ended; ask your technician for a new one"
 chmod 700 "$TMP/easyrmm-quick-assist"
 {{- if .Pin}}
 fetch '{{.Server}}/api/agent/v1/ca.pem' "$TMP/ca.pem" || fail "download of the server's certificate authority failed"
