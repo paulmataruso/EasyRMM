@@ -66,6 +66,9 @@ type Updater struct {
 
 	// held is the lock file while the updater holds its lock.
 	held *os.File
+	// lockPoll is how often a console request looks at a held lock; zero
+	// is the default (tests shorten it).
+	lockPoll time.Duration
 }
 
 // DefaultBundleDir is where the updater unpacks new versions.
@@ -107,7 +110,7 @@ func (u *Updater) lock() (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, errors.New("the updater's lock is held: another attempt runs, or setup.sh (easyrmm-updater status)")
+		return nil, errLockHeld
 	}
 	u.held = f
 	return func() {

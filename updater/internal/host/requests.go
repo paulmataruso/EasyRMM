@@ -19,9 +19,9 @@ import (
 // is one regular file named *.json, owned by the directory's owner (the
 // server's user), of at most maxRequestBytes, opened without following links.
 // The updater removes every entry it looks at; names that end in .tmp are the
-// server still writing and are left. Only the replacement of the engine's
-// credentials is acted on; an upgrade or rollback request the server may file
-// is removed with a warning, since feature 4b of ADR-0052 is not built.
+// server still writing and are left. The requests acted on are the
+// replacement of the engine's credentials and, ADR-0052's feature 4b, an
+// upgrade, a rollback and a fresh look at the channel (requests_console.go).
 
 // maxRequestBytes bounds a request; staleTemp is how long a temporary file
 // may stay before the updater removes it, so that the path unit stops
@@ -74,14 +74,27 @@ func (u *Updater) ProcessRequests(ctx context.Context) error {
 			continue
 		}
 		data, why := readRequest(path, owner.Uid)
-		if rerr := os.RemoveAll(path); rerr != nil {
-			u.Log.Error("could not remove a request", "name", name, "error", rerr)
+		consumed := false
+		consume := func() {
+			if consumed {
+				return
+			}
+			consumed = true
+			if rerr := os.RemoveAll(path); rerr != nil {
+				u.Log.Error("could not remove a request", "name", name, "error", rerr)
+			}
 		}
 		if why != nil {
+			consume()
 			u.Log.Warn("ignored an entry of the requests directory", "name", name, "why", why)
 			continue
 		}
-		if err := u.handleRequest(ctx, data); err != nil {
+		err := u.handleRequest(ctx, data, consume)
+		if ctx.Err() == nil {
+			// A request that waits for the lock when the updater is stopped stays.
+			consume()
+		}
+		if err != nil {
 			u.Log.Error("a request failed", "name", name, "error", err)
 			if first == nil {
 				first = err
@@ -122,18 +135,26 @@ func readRequest(path string, uid uint32) ([]byte, error) {
 	return b, nil
 }
 
-func (u *Updater) handleRequest(ctx context.Context, data []byte) error {
+// handleRequest acts on one request. consume removes its file: the engine's
+// request is removed at once; the console's upgrade and rollback wait for
+// the lock first, so a request that cannot run yet survives (a restart of
+// the host included) and the path unit runs the updater again.
+func (u *Updater) handleRequest(ctx context.Context, data []byte, consume func()) error {
 	var k requestKind
 	if err := json.Unmarshal(data, &k); err != nil {
 		return fmt.Errorf("a request that is not JSON: %w", err)
 	}
-	if k.Action != EngineAction {
-		u.Log.Warn("a request the updater does not act on", "action", k.Action)
-		return nil
+	switch k.Action {
+	case EngineAction:
+		consume()
+		var req EngineRequest
+		if err := json.Unmarshal(data, &req); err != nil {
+			return err
+		}
+		return u.ReplaceEngineCredentials(ctx, req)
+	case ActionUpgrade, ActionRollback, ActionCheck:
+		return u.handleConsoleRequest(ctx, data, consume)
 	}
-	var req EngineRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return err
-	}
-	return u.ReplaceEngineCredentials(ctx, req)
+	u.Log.Warn("a request the updater does not act on", "action", k.Action)
+	return nil
 }

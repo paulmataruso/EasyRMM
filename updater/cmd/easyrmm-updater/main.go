@@ -44,7 +44,7 @@ const usage = `usage: easyrmm-updater [--config FILE] COMMAND
   check               what the channel offers, its newest version verified; changes nothing
   upgrade [VERSION]   upgrade to VERSION, or to the newest the channel offers
   rollback [--yes]    roll the last confirmed upgrade back (within 24 hours)
-  requests            carry out what the console asked for (replacing the patching engine's credentials)
+  requests            carry out what the console asked for (an upgrade, a rollback, a look at the channel, replacing the patching engine's credentials)
   version             the updater's version
 
   upgrade and rollback take --deployment-repaired: after an attempt whose
@@ -190,11 +190,16 @@ func (c *command) run(ctx context.Context, u *host.Updater, e env, log *slog.Log
 		return 0
 	case "upgrade":
 		req := host.Request{Version: c.version, Automatic: c.automatic, By: by(), Repaired: c.repaired}
-		if c.automatic {
-			req.By = "automatic"
-		}
 		ctx, stop := stopSignals(ctx, log)
 		defer stop()
+		if c.automatic {
+			req.By = "automatic"
+			// The console's list of releases is kept fresh by the hourly run,
+			// whether or not automatic upgrades are on.
+			if err := u.RefreshReleases(ctx); err != nil {
+				log.Warn("could not refresh the list of releases", "error", err)
+			}
+		}
 		if err := u.Upgrade(ctx, req); err != nil {
 			log.Error("upgrade", "error", err)
 			return 1
