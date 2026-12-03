@@ -113,6 +113,7 @@ const ACTIONS: Record<string, string> = {
   "script.create": "Added script",
   "script.update": "Changed script",
   "script.delete": "Deleted script",
+  "script.builtin_sync": "Brought the built-in scripts up to this version",
   "device.script_run": "Ran script",
   "device.software_action": "Software action",
   "device.maintenance_action": "Maintenance action",
@@ -144,6 +145,10 @@ const ACTIONS: Record<string, string> = {
   "registry.refused_on_device": "Registry path refused on the device",
   "eventlog.query": "Read event logs",
   "eventlog.export": "Exported event log events",
+  "eventlog.configure": "Changed an event log's settings",
+  "eventlog.configure_result": "Event log settings changed on the computer",
+  "eventlog.clear": "Cleared an event log",
+  "eventlog.clear_result": "Event log cleared on the computer",
   "eventlog.refused": "Event log request refused",
   "eventlog.refused_on_device": "Event log result refused on the device",
   "job.arguments_view": "Viewed job arguments",
@@ -252,6 +257,14 @@ export function auditTarget(e: AuditEntry): string {
   if (name) return name;
   if (typeof d.script === "string" && typeof d.device === "string") return `${d.script} on ${d.device}`;
   if (typeof d.script === "string" && e.targetType === "job") return d.script;
+  // A start of the server brought the built-in scripts up to its version (ADR-0094); the keys are in the details.
+  if (e.action === "script.builtin_sync") {
+    const n = (key: string) => (typeof d[key] === "number" ? d[key] : 0);
+    const scripts = `${n("added")} added, ${n("updated")} updated, ${n("removed")} removed`;
+    // The scheduled tasks it moved to a changed script's new text, and those it left without their script.
+    const tasks = [n("repinned") ? `${n("repinned")} scheduled ${n("repinned") === 1 ? "task" : "tasks"} moved to the new text` : "", n("orphaned") ? `${n("orphaned")} left without a script` : ""].filter(Boolean);
+    return tasks.length ? `${scripts}; ${tasks.join(", ")}` : scripts;
+  }
   if (e.action === "patch.alert_acknowledge" && typeof d.alerts === "number") {
     const n = d.alerts === 1 ? "1 alert" : `${d.alerts.toLocaleString()} alerts`;
     return typeof d.device === "string" ? `${n} on ${d.device}` : `${n} of the organization`;

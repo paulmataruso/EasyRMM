@@ -18,8 +18,8 @@ enforce that higher roles are strict supersets of lower ones.
 | `org.view`, `site.view`, `device.view`, `script.view`, `job.view`, `software.view`, `patch.view`, `monitoring.view`, `alert.view`, `report.view`, `doc.view`, `automation.view` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `device.edit`, `device.remote_desktop`, `device.rdp_credentials.save`, `device.terminal`, `device.files`, `doc.manage`, `log.view`, `eventlog.view` | | ✓ | ✓ | ✓ | ✓ |
 | `script.run`, `job.manage`, `job.view_sensitive`, `software.manage`, `patch.manage`, `alert.manage` | | ✓ | ✓ | ✓ | ✓ |
-| `site.manage`, `device.retire`, `device.harden`, `device.configure`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
-| `org.manage`, `user.manage`, `patch.configure`, `log.view_sensitive`, `automation.manage` | | | | ✓ | ✓ |
+| `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
+| `org.manage`, `user.manage`, `patch.configure`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
 | `org.create`, `settings.manage` | | | | | ✓ |
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
@@ -48,6 +48,11 @@ channel but Security and without sensitive fields; reading a result needs `job.v
 ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)). `log.view_sensitive` (ADR-0060's) opens the Security log and the sensitive fields
 (command lines, scripts, service and task definitions) in that tab: it is held from Organization Administrator up and **only from an
 organization-wide grant**, never from a site's. A query that asked for sensitive data is read again only by someone who still holds it.
+
+`eventlog.manage` (Site Administrator and up, at their sites) changes a channel's size, retention and on/off setting and clears it, for every channel but
+Security; `eventlog.clear_security` (Organization Administrator and up, **only from an organization-wide grant**) does the same for the Security log.
+Each change needs a step-up, the computer's name typed for a clear, and is recorded ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)).
+Reading the result of a change needs `job.view_sensitive` as well.
 
 `log.view` reads a device's agent logs: the records of the EasyRMM agent,
 the EasyPatch agent and MeshAgent. It is held from Technician up, not by

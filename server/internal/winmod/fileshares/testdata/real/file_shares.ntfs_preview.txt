@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"path":"D:\\Shares\\Finance","items":12,"atLeast":false},"error":null}

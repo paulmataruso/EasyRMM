@@ -40,7 +40,7 @@ needs systemd.
 * **Never a second agent, never a move.** A device whose EasyPatch agent is
   enrolled is left alone, whatever server it is enrolled with. EasyRMM never
   uses `--force`, so it never moves an endpoint from another EasyPatch
-  server. *Amended by ADR-0069: an agent that stopped working is repaired in
+  server. *Amended by ADR-0096: a device without a linked EasyPatch agent is shown, and Repair queues this install for it.* *Amended by ADR-0069: an agent that stopped working is repaired in
   place, by a restart or by reinstalling the package of the version it has
   (`msiexec /fa`, `apt-get install --reinstall`, `dnf reinstall`), which
   never runs this install path and keeps the enrollment. The EasyPatch agent

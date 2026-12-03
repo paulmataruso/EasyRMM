@@ -33,6 +33,8 @@ func TestHTTPJobKeyRotation(t *testing.T) {
 		Rotation *struct {
 			Generation  int64     `json:"generation"`
 			MayFinishAt time.Time `json:"mayFinishAt"`
+			Total       *int      `json:"devicesTotal"`
+			Reporting   *int      `json:"devicesReporting"`
 		} `json:"rotation"`
 	}
 	admin.expect(http.StatusOK, "GET", base, nil, &st)
@@ -58,6 +60,9 @@ func TestHTTPJobKeyRotation(t *testing.T) {
 	admin.expect(http.StatusOK, "GET", base, nil, &st)
 	if len(st.Keys) != 2 || st.Rotation == nil || st.Floor != st.Keys[0].Generation || st.Rotation.Generation != st.Keys[1].Generation {
 		t.Fatalf("after rotate: %+v", st)
+	}
+	if st.Rotation.Total == nil || st.Rotation.Reporting == nil {
+		t.Fatalf("the rotation has no agent counts: %+v", st.Rotation)
 	}
 	if !st.Rotation.MayFinishAt.After(time.Now().Add(23 * time.Hour)) {
 		t.Fatalf("may finish at %v", st.Rotation.MayFinishAt)

@@ -131,6 +131,10 @@ type Patching interface {
 	CompanionResult(ctx context.Context, jobID string) (done, ok bool, message, diagnostics string, err error)
 	// CancelCompanion cancels a job that did not run in time.
 	CancelCompanion(ctx context.Context, jobID string)
+	// EnsureAgent is the Repair step for a device without a linked EasyPatch
+	// agent: it queues the install, or has the link checked again (action
+	// "install" or "relink"); ok says it started, message why not.
+	EnsureAgent(ctx context.Context, c access.Caller, deviceID uuid.UUID) (action string, ok bool, message string, err error)
 }
 
 // MeshLink says whether EasyRMM's own connection to MeshCentral is up and

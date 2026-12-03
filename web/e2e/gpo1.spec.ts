@@ -192,6 +192,6 @@ test("every setting of a GPO is shown read-only from its report", async () => {
   await page.getByRole("radio", { name: "GPOs" }).click();
   await page.getByRole("row", { name: /Workstation baseline/ }).getByRole("button", { name: "Settings" }).click();
   await expect(page.getByText("Turn off Windows Defender Antivirus")).toBeVisible();
-  await expect(page.getByText("Read-only", { exact: true })).toBeVisible();
+  await expect(page.getByText("This list is read-only", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Edit|Save)/ })).toHaveCount(0);
 });

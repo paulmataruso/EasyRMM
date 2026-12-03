@@ -1,7 +1,10 @@
 import { useId, useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import type { CompliancePack, FrameworkStatus } from "../../api/types";
-import { Alert, Badge, EmptyState, ErrorState, Field, Select, Spinner, TableWrap } from "../../components/ui";
+import { API_BASE } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
+import { Alert, Badge, buttonClasses, cx, EmptyState, ErrorState, Field, Select, Spinner, TableWrap } from "../../components/ui";
+import { ScoreLine } from "./ScoreLine";
 import { REQUIREMENT_STATUS } from "./complianceText";
 
 /**
@@ -18,6 +21,9 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
   const path = deviceId ? `/devices/${deviceId}/compliance/frameworks/${key}` : `/organizations/${organizationId}/compliance/frameworks/${key}`;
   const status = useApi<FrameworkStatus>(key ? path : null, undefined, { refetchInterval: 60_000 });
   const [only, setOnly] = useState(true);
+  const { canAt } = useAuth();
+  // Only a framework of public documents that EasyRMM ships is a catalog, and only for who may export.
+  const catalogOk = !deviceId && canAt("compliance.export", { organizationId }) && frameworks.find((f) => f.framework === key)?.licenceClass === "PUBLIC_DOMAIN";
 
   if (packs.isPending) return <Spinner />;
   if (packs.isError) return <ErrorState error={packs.error} onRetry={() => void packs.refetch()} compact />;
@@ -41,6 +47,16 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
           <input type="checkbox" className="size-4 accent-accent" checked={only} onChange={(e) => setOnly(e.target.checked)} />
           Only requirements a scan checked
         </label>
+        {catalogOk && (
+          <a
+            className={cx(buttonClasses("secondary"), "mb-0.5")}
+            href={`${API_BASE}/organizations/${encodeURIComponent(organizationId)}/compliance/frameworks/${encodeURIComponent(key)}/oscal-catalog`}
+            download
+            title="The framework's requirements, with their assessment objectives where NIST gives them, as an OSCAL catalog (JSON)."
+          >
+            Download OSCAL catalog
+          </a>
+        )}
       </div>
       {status.isPending ? (
         <Spinner />
@@ -54,6 +70,7 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
               show, and are not assessed here.
               {s.scanId === null ? " No scan has finished yet." : ""}
             </p>
+            <ScoreLine score={s.score} scope={`the controls ${s.title} relates to`} />
             <div className="flex flex-wrap gap-2 text-sm">
               {(Object.keys(REQUIREMENT_STATUS) as (keyof typeof REQUIREMENT_STATUS)[]).map((k) => (
                 <Badge key={k} tone={REQUIREMENT_STATUS[k].tone}>

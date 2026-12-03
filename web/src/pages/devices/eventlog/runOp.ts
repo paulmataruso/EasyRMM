@@ -1,9 +1,11 @@
 import { api, ApiError } from "../../../api/client";
-import type { EventlogRequest, EventlogResult, EventlogRun } from "../../../api/types";
+import type { EventlogManageRequest, EventlogRequest, EventlogResult, EventlogRun } from "../../../api/types";
 
 /** How often a run is asked about, and how long one is waited for: the run's own limits are 2 minutes queued and 60 seconds running. */
 const EVERY_MS = 600;
 const GIVE_UP_MS = 190_000;
+/** A clear is queued for up to 15 minutes and runs for up to 10. */
+const GIVE_UP_CLEAR_MS = 25 * 60_000;
 
 export interface Started {
   run: EventlogRun;
@@ -17,7 +19,17 @@ export interface Started {
  */
 export async function startOp(deviceId: string, request: EventlogRequest, signal?: AbortSignal): Promise<Started> {
   const run = await api.post<EventlogRun>(`/devices/${deviceId}/eventlog`, request);
-  const result = (async () => {
+  return { run, result: follow(run, GIVE_UP_MS, signal) };
+}
+
+/** Starts one change of a log (its settings, an undo, or a clear) and follows it. A clear saves the log first, so it is waited for longer. */
+export async function startManage(deviceId: string, request: EventlogManageRequest, signal?: AbortSignal): Promise<Started> {
+  const run = await api.post<EventlogRun>(`/devices/${deviceId}/eventlog/manage`, request);
+  return { run, result: follow(run, request.op === "clear" ? GIVE_UP_CLEAR_MS : GIVE_UP_MS, signal) };
+}
+
+function follow(run: EventlogRun, giveUpMs: number, signal?: AbortSignal): Promise<EventlogResult> {
+  return (async () => {
     const started = Date.now();
     for (;;) {
       if (signal?.aborted) throw new DOMException("aborted", "AbortError");
@@ -26,11 +38,10 @@ export async function startOp(deviceId: string, request: EventlogRequest, signal
       } catch (e) {
         if (!(e instanceof ApiError) || e.code !== "run_open") throw e;
       }
-      if (Date.now() - started > GIVE_UP_MS) throw new Error("The device did not answer in time.");
+      if (Date.now() - started > giveUpMs) throw new Error("The device did not answer in time.");
       await new Promise((r) => setTimeout(r, EVERY_MS));
     }
   })();
-  return { run, result };
 }
 
 /** Cancels a run that is still open, as when a person leaves the tab; a run that has ended answers an error nobody needs. */

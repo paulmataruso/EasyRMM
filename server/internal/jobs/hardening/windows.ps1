@@ -914,6 +914,17 @@ function Test-ErSmartScreen {
     return Test-ErValue $d $Module $shown (Test-ErWant $d $shown) (Get-ErWantText $d)
 }
 
+# Whether a rule is wanted in block mode: the standard protection rules, and
+# any rule the operator names with asr-block. The WMI persistence rule stays
+# in audit where the Configuration Manager client is installed.
+function Get-ErAsrBlock {
+    param($Def)
+    $block = [bool]$Def.block
+    if ($Def.rule -eq 'e6db77e5-3df2-4cf1-b95a-636979351e5b' -and $ErPolicy.ConfigMgr) { $block = $false }
+    if ($ErOptions['asr-block'] -and @($ErOptions['asr-block']) -contains [string]$Def.rule) { $block = $true }
+    return $block
+}
+
 function Test-ErAsrSetting {
     param($Def, $Module)
     $pref = Get-ErMpPreference
@@ -923,9 +934,7 @@ function Test-ErAsrSetting {
     $i = [array]::IndexOf($ids, [string]$Def.rule)
     $v = $(if ($i -ge 0 -and $i -lt $actions.Count) { [int]$actions[$i] } else { 5 })
     $names = @{ 0 = 'off'; 1 = 'block'; 2 = 'audit'; 5 = 'not configured'; 6 = 'warn' }
-    $block = [bool]$Def.block
-    if ($Def.rule -eq 'e6db77e5-3df2-4cf1-b95a-636979351e5b' -and $ErPolicy.ConfigMgr) { $block = $false }
-    if ($ErOptions['asr-block'] -and @($ErOptions['asr-block']) -contains [string]$Def.rule) { $block = $true }
+    $block = Get-ErAsrBlock $Def
     $ok = $(if ($block) { $v -eq 1 } else { @(1, 2, 6) -contains $v })
     $want = $(if ($block) { 'block' } else { 'audit' })
     $path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR\Rules'
@@ -2063,7 +2072,8 @@ function Invoke-ErModule {
 # Apply, undo and the guard (ADR-0054, W2). The record is the manifest:
 #   modules.<name> = { intent, done, settings.<id> = { kind, path, name,
 #     before = {exists, kind, data}, target, after = {exists, kind, data}, at } }
-# Only registry settings are written in this release.
+# A record names its store (registry, secedit, smb, firewall, mp, asr,
+# feature, service or rdp); firewall records also list the rules apply added.
 
 $ErReportOnly = @('audit', 'device-guard', 'bitlocker', 'laps', 'rights', 'time', 'app-control', 'office', 'dc')
 $ErTaskName = 'EasyRMM Hardening Rollback'
@@ -2108,7 +2118,7 @@ function Save-ErManifest {
     $tmp = $dest + '.new'
     $json = $Manifest | ConvertTo-Json -Depth 10
     [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
-    if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($tmp, $dest, $null) } else { [IO.File]::Move($tmp, $dest) }
+    if (Test-Path -LiteralPath $dest) { [IO.File]::Replace($tmp, $dest, [NullString]::Value) } else { [IO.File]::Move($tmp, $dest) }
 }
 
 # Keep-ErCopy: the script's copy, for undo on the computer itself and the
@@ -2165,7 +2175,8 @@ function ConvertTo-ErValueRecord {
 # The stores apply writes. A record (in the manifest, and as built from a
 # setting) names one: registry (path, name), secedit (key: a value of the
 # security policy's System Access) or smb (side, property: a value of the
-# SMB server's or client's configuration). Reads return Exists, Data, Kind
+# SMB server's or client's configuration), and the stores below: firewall,
+# mp, asr, feature, service and rdp. Reads return Exists, Data, Kind
 # and Error as Get-ErRegistryValue does.
 function Read-ErStore {
     param($Rec)
@@ -2187,6 +2198,12 @@ function Read-ErStore {
                 return @{ Exists = $false; Data = $null; Kind = ''; Error = "SMB's configuration could not be read: $($_.Exception.Message)" }
             }
         }
+        'firewall' { return Read-ErFirewall $Rec }
+        'mp' { return Read-ErMp $Rec }
+        'asr' { return Read-ErAsr $Rec }
+        'feature' { return Read-ErFeature $Rec }
+        'service' { return Read-ErService $Rec }
+        'rdp' { return Read-ErRdp $Rec }
     }
     return @{ Exists = $false; Data = $null; Kind = ''; Error = 'unknown store' }
 }
@@ -2212,6 +2229,215 @@ function Set-ErSmbValue {
     if ($Side -eq 'server') { Set-SmbServerConfiguration @a } else { Set-SmbClientConfiguration @a }
 }
 
+# ---------------------------------------------------------------------------
+# The stores beyond the registry, the security policy and SMB (ADR-0054,
+# W2): the firewall's local store, Defender's preferences and attack surface
+# reduction rules (the cmdlets the Defender module uses, ADR-0074), Windows
+# features, Remote Desktop's settings and a service. Each read gives what
+# the store holds exactly, so that undo can put it back as it was: a value
+# that was absent stays absent.
+
+$ErFirewallKeys = @{ Domain = 'DomainProfile'; Private = 'StandardProfile'; Public = 'PublicProfile' }
+$ErFirewallBase = 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy'
+$ErRdpKey = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+$ErRuleGroup = 'EasyRMM hardening'
+$script:ErRestartNeeded = $false
+
+# Where the firewall's local store keeps one property of a profile, and how
+# its number reads in the cmdlet's words.
+function Get-ErFirewallLocation {
+    param([string]$FwProfile, [string]$Property)
+    $p = $ErFirewallBase + '\' + $ErFirewallKeys[$FwProfile]
+    switch ($Property) {
+        'Enabled' { return @{ Path = $p; Name = 'EnableFirewall'; Words = @{ '1' = 'True'; '0' = 'False' } } }
+        'DefaultInboundAction' { return @{ Path = $p; Name = 'DefaultInboundAction'; Words = @{ '1' = 'Block'; '0' = 'Allow' } } }
+        'LogBlocked' { return @{ Path = $p + '\Logging'; Name = 'LogDroppedPackets'; Words = @{ '1' = 'True'; '0' = 'False' } } }
+        'LogMaxSizeKilobytes' { return @{ Path = $p + '\Logging'; Name = 'LogFileSize'; Words = $null } }
+    }
+    throw "The firewall's local store has no place for $Property."
+}
+
+function Read-ErFirewall {
+    param($Rec)
+    $loc = Get-ErFirewallLocation $Rec.profile $Rec.property
+    $r = Get-ErRegistryValue $loc.Path $loc.Name
+    if ($r.Error -or -not $r.Exists) { return $r }
+    $d = [string]$r.Data
+    if ($loc.Words) {
+        if (-not $loc.Words.ContainsKey($d)) { return @{ Exists = $false; Data = $null; Kind = ''; Error = "$($loc.Name) holds $d, which this script does not know." } }
+        $d = $loc.Words[$d]
+    }
+    return @{ Exists = $true; Data = $d; Kind = 'Firewall'; Error = '' }
+}
+
+function Set-ErFirewallValue {
+    param([string]$FwProfile, [string]$Property, $Data)
+    $a = @{ Name = $FwProfile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+    if ($Property -eq 'LogMaxSizeKilobytes') { $a[$Property] = [uint64]$Data } else { $a[$Property] = [string]$Data }
+    Set-NetFirewallProfile @a
+}
+
+# A value that was not configured goes back to not configured: the cmdlet
+# takes that for the local store, and removes the value.
+function Clear-ErFirewallValue {
+    param([string]$FwProfile, [string]$Property)
+    $a = @{ Name = $FwProfile; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+    $a[$Property] = 'NotConfigured'
+    try { Set-NetFirewallProfile @a } catch { $null = $_ }
+    $loc = Get-ErFirewallLocation $FwProfile $Property
+    if ((Get-ErRegistryValue $loc.Path $loc.Name).Exists) { Remove-ErRegistryData $loc.Path $loc.Name }
+}
+
+function Read-ErMp {
+    param($Rec)
+    $null = $ErCache.Remove('mppref')
+    $p = Get-ErMpPreference
+    if ($null -eq $p) { return @{ Exists = $false; Data = $null; Kind = ''; Error = 'Microsoft Defender did not report its preferences.' } }
+    $v = $p.([string]$Rec.property)
+    if ($null -eq $v) { return @{ Exists = $false; Data = $null; Kind = ''; Error = "Microsoft Defender has no preference $($Rec.property)." } }
+    return @{ Exists = $true; Data = [string]$v; Kind = 'Mp'; Error = '' }
+}
+
+function Set-ErMpValue {
+    param([string]$Property, $Data)
+    $a = @{ ErrorAction = 'Stop' }
+    if (@('True', 'False') -contains [string]$Data) { $a[$Property] = ([string]$Data -eq 'True') } else { $a[$Property] = [int]$Data }
+    Set-MpPreference @a
+}
+
+function Read-ErAsr {
+    param($Rec)
+    $null = $ErCache.Remove('mppref')
+    $pref = Get-ErMpPreference
+    if ($null -eq $pref) { return @{ Exists = $false; Data = $null; Kind = ''; Error = 'Microsoft Defender did not report its preferences.' } }
+    $ids = @($pref.AttackSurfaceReductionRules_Ids | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $actions = @($pref.AttackSurfaceReductionRules_Actions)
+    $i = [array]::IndexOf($ids, ([string]$Rec.rule).ToLowerInvariant())
+    if ($i -ge 0 -and $i -lt $actions.Count) { return @{ Exists = $true; Data = [string][int]$actions[$i]; Kind = 'Asr'; Error = '' } }
+    return @{ Exists = $false; Data = $null; Kind = ''; Error = '' }
+}
+
+# One rule at a time, never the whole list.
+function Set-ErAsrValue {
+    param([string]$Rule, $Data)
+    Add-MpPreference -AttackSurfaceReductionRules_Ids $Rule -AttackSurfaceReductionRules_Actions ([int]$Data) -ErrorAction Stop
+}
+
+function Remove-ErAsrRule {
+    param([string]$Rule)
+    Remove-MpPreference -AttackSurfaceReductionRules_Ids $Rule -ErrorAction Stop
+}
+
+function Read-ErFeature {
+    param($Rec)
+    $null = $ErCache.Remove('features')
+    try { $f = Get-ErFeatures } catch {
+        return @{ Exists = $false; Data = $null; Kind = ''; Error = "Windows' features could not be read: $($_.Exception.Message)" }
+    }
+    if (-not $f.ContainsKey([string]$Rec.name)) { return @{ Exists = $false; Data = $null; Kind = ''; Error = "This Windows does not offer the feature $($Rec.name)." } }
+    return @{ Exists = $true; Data = [string]$f[[string]$Rec.name]; Kind = 'Feature'; Error = '' }
+}
+
+# A feature is disabled without -Remove, so its files stay and undo can add
+# it back without installation media.
+function Set-ErFeatureValue {
+    param([string]$Name, $Data)
+    $on = ([string]$Data -eq 'True')
+    if ($ErPlatform.Client) {
+        if ($on) { $r = Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop }
+        else { $r = Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop }
+        if ($r.RestartNeeded) { $script:ErRestartNeeded = $true }
+    } else {
+        if ($on) { $r = Install-WindowsFeature -Name $Name -ErrorAction Stop } else { $r = Uninstall-WindowsFeature -Name $Name -ErrorAction Stop }
+        if (-not $r.Success) { throw "Windows did not change the feature $Name." }
+        if ([string]$r.RestartNeeded -ne 'No') { $script:ErRestartNeeded = $true }
+    }
+}
+
+# Whether Windows waits for a restart, in the places Configuration Manager
+# reads for it.
+function Test-ErRestartPending {
+    foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired',
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) {
+        if (Test-Path -LiteralPath $k) { return $true }
+    }
+    $r = Get-ErRegistryValue 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' 'PendingFileRenameOperations'
+    return [bool]$r.Exists
+}
+
+function Read-ErService {
+    param($Rec)
+    $s = Get-ErServiceState ([string]$Rec.name)
+    if (-not $s.Read) { return @{ Exists = $false; Data = $null; Kind = ''; Error = "The service $($Rec.name) could not be read: $($s.Error)" } }
+    if (-not $s.Installed) { return @{ Exists = $false; Data = $null; Kind = ''; Error = "The service $($Rec.name) is not installed." } }
+    return @{ Exists = $true; Data = "$($s.Status),$($s.StartType)"; Kind = 'Service'; Error = '' }
+}
+
+function Set-ErServiceValue {
+    param([string]$Name, $Data)
+    $parts = ([string]$Data).Split(',')
+    if ($parts[1] -eq 'Disabled') {
+        Stop-Service -Name $Name -Force -ErrorAction Stop
+        Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
+        return
+    }
+    Set-Service -Name $Name -StartupType $parts[1] -ErrorAction Stop
+    if ($parts[0] -eq 'Running') { Start-Service -Name $Name -ErrorAction Stop }
+}
+
+function Read-ErRdp {
+    param($Rec)
+    return Get-ErRegistryValue $ErRdpKey ([string]$Rec.name)
+}
+
+# Remote Desktop's provider writes the value; it takes effect for new
+# connections.
+function Set-ErRdpValue {
+    param([string]$Name, $Data)
+    $ts = Get-CimInstance -Namespace 'root\cimv2\TerminalServices' -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-Tcp'" -ErrorAction Stop -OperationTimeoutSec 30
+    if (-not $ts) { throw 'Remote Desktop''s settings were not found.' }
+    if ($Name -eq 'UserAuthentication') { $method = 'SetUserAuthenticationRequired'; $arg = 'UserAuthenticationRequired' }
+    else { $method = 'SetEncryptionLevel'; $arg = 'MinEncryptionLevel' }
+    $r = Invoke-CimMethod -InputObject $ts -MethodName $method -Arguments @{ $arg = [uint32]$Data } -ErrorAction Stop
+    if ($null -ne $r.ReturnValue -and [int]$r.ReturnValue -ne 0) { throw "Remote Desktop's provider answered $($r.ReturnValue)." }
+}
+
+# The ports something listens on outside loopback, and the rules that
+# allow them on a profile that is turned on or set to block: by protocol
+# and port, never by program (ADR-0054, Firewall). Returns the rule names
+# that do not exist yet: the ones this apply owns.
+function Get-ErRuleSpecs {
+    param([string]$FwProfile)
+    $specs = @()
+    $loop = @('127.0.0.1', '::1', '::ffff:127.0.0.1')
+    $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
+    $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
+    foreach ($port in $tcp) { $specs += @{ name = "EasyRMM hardening $FwProfile TCP $port"; protocol = 'TCP'; port = $port } }
+    foreach ($port in $udp) { $specs += @{ name = "EasyRMM hardening $FwProfile UDP $port"; protocol = 'UDP'; port = $port } }
+    $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv4 echo"; protocol = 'ICMPv4'; port = 8 }
+    $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv6 echo"; protocol = 'ICMPv6'; port = 128 }
+    $fresh = @()
+    foreach ($s in $specs) {
+        if (-not (Get-NetFirewallRule -Name $s.name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)) { $fresh += $s }
+    }
+    return $fresh
+}
+
+function Add-ErRule {
+    param([string]$FwProfile, $Spec)
+    $a = @{ Name = $Spec.name; DisplayName = $Spec.name; Group = $ErRuleGroup; Direction = 'Inbound'; Action = 'Allow'
+        Profile = $FwProfile; Protocol = $Spec.protocol; PolicyStore = 'PersistentStore'; ErrorAction = 'Stop' }
+    if ($Spec.protocol -like 'ICMP*') { $a.IcmpType = [string]$Spec.port } else { $a.LocalPort = [string]$Spec.port }
+    [void](New-NetFirewallRule @a)
+}
+
+function Remove-ErRules {
+    param($Rec)
+    foreach ($n in @($Rec.rules)) {
+        if ($n) { Remove-NetFirewallRule -Name ([string]$n) -PolicyStore PersistentStore -ErrorAction SilentlyContinue }
+    }
+}
+
 # Write-ErStore: a value; Restore-ErStore: what the record held before.
 function Write-ErStore {
     param($Rec, $Data, [string]$Kind = 'DWord')
@@ -2219,12 +2445,25 @@ function Write-ErStore {
         'registry' { Set-ErRegistryData $Rec.path $Rec.name $Kind $Data }
         'secedit' { Set-ErSecurityValue $Rec.key $Data }
         'smb' { Set-ErSmbValue $Rec.side $Rec.property $Data }
+        'firewall' { Set-ErFirewallValue $Rec.profile $Rec.property $Data }
+        'mp' { Set-ErMpValue $Rec.property $Data }
+        'asr' { Set-ErAsrValue $Rec.rule $Data }
+        'feature' { Set-ErFeatureValue $Rec.name $Data }
+        'service' { Set-ErServiceValue $Rec.name $Data }
+        'rdp' { Set-ErRdpValue $Rec.name $Data }
     }
 }
 
 function Restore-ErStore {
     param($Rec, $Before)
-    if ([string]$Rec.store -eq 'registry' -and -not $Before.exists) { Remove-ErRegistryData $Rec.path $Rec.name; return }
+    if (-not $Before.exists) {
+        switch ([string]$Rec.store) {
+            'registry' { Remove-ErRegistryData $Rec.path $Rec.name; return }
+            'rdp' { Remove-ErRegistryData $ErRdpKey $Rec.name; return }
+            'firewall' { Clear-ErFirewallValue $Rec.profile $Rec.property; return }
+            'asr' { Remove-ErAsrRule $Rec.rule; return }
+        }
+    }
     Write-ErStore $Rec $Before.data $Before.kind
 }
 
@@ -2246,8 +2485,96 @@ function Get-ErStoreRecord {
         'schannel' { return @{ store = 'registry'; path = [string]$Def.path; name = 'Enabled' } }
         'secedit' { return @{ store = 'secedit'; key = [string]$Def.key } }
         'smb' { return @{ store = 'smb'; side = [string]$Def.side; property = [string]$Def.property } }
+        'smartscreen' { return @{ store = 'registry'; path = [string]$Def.path; name = [string]$Def.name } }
+        'firewall' { return @{ store = 'firewall'; profile = [string]$Def.profile; property = [string]$Def.property } }
+        'defender' { return @{ store = 'mp'; property = [string]$Def.property } }
+        'asr' { return @{ store = 'asr'; rule = [string]$Def.rule } }
+        'feature' {
+            $name = $(if ($ErPlatform.Client) { $Def.feature.client } else { $Def.feature.server })
+            if ($name) { return @{ store = 'feature'; name = [string]$name } }
+        }
+        'custom' {
+            switch ([string]$Def.id) {
+                'uac-on' { return @{ store = 'registry'; path = [string]$Def.path; name = [string]$Def.name } }
+                'rdp-nla' { return @{ store = 'rdp'; name = 'UserAuthentication' } }
+                'rdp-encryption' { return @{ store = 'rdp'; name = 'MinEncryptionLevel' } }
+                'printing-spooler' { return @{ store = 'service'; name = 'Spooler' } }
+            }
+        }
     }
     return $null
+}
+
+# Settings whose value is written only as a restart takes it up.
+$ErRestartIds = @('uac-on')
+
+# Defender's running mode and Tamper Protection, as one text.
+function Get-ErMpRunState {
+    $null = $ErCache.Remove('mpstatus')
+    $st = (Get-ErMpStatus).Status
+    if ($null -eq $st) { return 'unknown' }
+    return "$($st.AMRunningMode)|$($st.IsTamperProtected)"
+}
+
+# The folders of EasyRMM's own agents that are on this computer and not yet
+# in Defender's attack surface reduction exclusions: a rule is turned on to
+# block only when there are none, as the Defender module requires.
+function Get-ErUncoveredFolders {
+    $pf = [string](Get-ErRegistryValue 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion' 'ProgramFilesDir').Data
+    $pd = Join-Path ([string]$env:SystemDrive + '\') 'ProgramData'
+    $need = @("$pf\EasyRMM\Agent", "$pf\EasyRMM\MeshAgent", "$pf\EasyPatch Agent", "$pd\EasyRMM\Agent", "$pd\EasyPatch")
+    $pref = Get-ErMpPreference
+    $listed = @($pref.AttackSurfaceReductionOnlyExclusions | ForEach-Object { ([string]$_).TrimEnd('\').ToLowerInvariant() })
+    return @($need | Where-Object { (Test-Path -LiteralPath $_) -and $listed -notcontains $_.TrimEnd('\').ToLowerInvariant() })
+}
+
+# Why a setting is left though it is not in place and no owner holds it, or
+# '' where it is written. Only what is stronger than the value now is ever
+# written: a protection is never turned off or weakened here (ADR-0074).
+function Get-ErApplyRefusal {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Def')]
+    param($Def, $Rec, $Current, $Target)
+    switch ([string]$Rec.store) {
+        'mp' {
+            $p = [string]$Rec.property
+            $t = [string]$Target
+            $c = [string]$Current.Data
+            $stronger = $false
+            if ($p -like 'Disable*') { $stronger = ($t -eq 'False' -and $c -eq 'True') }
+            elseif (@('PUAProtection', 'EnableNetworkProtection') -contains $p) { $stronger = ($t -eq '1' -and $c -ne '1') }
+            elseif ($c -match '^\d+$' -and $t -match '^\d+$') { $stronger = ([int]$t -gt [int]$c) }
+            if (-not $stronger) { return "Left: $p would not be made stronger by writing $t (it is $c); a protection is never weakened here." }
+        }
+        'asr' {
+            $st = (Get-ErMpStatus).Status
+            if ($null -eq $st -or -not $st.RealTimeProtectionEnabled) { return 'Left: attack surface reduction needs real-time protection on.' }
+            $t = [string]$Target
+            $c = $(if ($Current.Exists) { [string]$Current.Data } else { '' })
+            if ($t -eq '2' -and $c -eq '1') { return 'Left: the rule already blocks; it is not weakened to audit.' }
+            $reputation = @('01443614-cd74-433a-b99e-2ecdc07bfc25', 'c1db55ab-c21a-4637-bb3f-a12568109d35')
+            if ($t -eq '1' -and $reputation -contains ([string]$Rec.rule).ToLowerInvariant()) {
+                return 'Left: this rule judges files by reputation and stays in audit until per-rule exclusions for the agents are in place (ADR-0054).'
+            }
+            if ($t -eq '1' -and @(Get-ErUncoveredFolders).Count -gt 0) {
+                return 'Left: EasyRMM''s own folders are not all excluded from attack surface reduction yet, so blocking could stop the agents.'
+            }
+        }
+        'feature' {
+            if (Test-ErRestartPending) { return 'Left: Windows waits for a restart; a feature is removed after it.' }
+        }
+        'firewall' {
+            if ($Rec.property -eq 'Enabled' -and -not $ErPlatform.Client) {
+                return 'Left: a server profile that is off is turned on in two steps with the harvest of its traffic, which this release does not have.'
+            }
+        }
+        'rdp' {
+            if ($Rec.name -eq 'UserAuthentication') {
+                $ts = Get-CimInstance -Namespace 'root\cimv2\TerminalServices' -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-Tcp'" -ErrorAction SilentlyContinue
+                if ($ts -and [string]$ts.SecurityLayer -eq '0') { return 'Left: the security layer is RDP Security Layer, with which network level authentication cannot work.' }
+            }
+        }
+    }
+    return ''
 }
 
 # What apply writes for a setting, from what it holds now.
@@ -2255,6 +2582,15 @@ function Get-ErTarget {
     param($Def, $Current)
     $d = $Def.data
     if ([string]$Def.kind -eq 'schannel') { return 0 }
+    if ([string]$Def.kind -eq 'asr') { return $(if (Get-ErAsrBlock $Def) { 1 } else { 2 }) }
+    if ([string]$Def.kind -eq 'feature') { return 'False' }
+    if ([string]$Def.id -eq 'defender-smartscreen') { return 1 }
+    switch ([string]$Def.id) {
+        'uac-on' { return 1 }
+        'rdp-nla' { return 1 }
+        'rdp-encryption' { return 3 }
+        'printing-spooler' { return 'Stopped,Disabled' }
+    }
     switch ([string]$Def.want) {
         'eq' { return $d }
         'min' { return $d }
@@ -2323,7 +2659,7 @@ function Invoke-ErApply {
         $rec = Get-ErStoreRecord $d
         if ($null -eq $rec) {
             $skipped++
-            Add-ErSettingOutcome $pre $s.id 'skipped' "This release only checks settings of kind $($d.kind) (ADR-0054, W2): each needs its machine test before it is written."
+            Add-ErSettingOutcome $pre $s.id 'skipped' 'EasyRMM only reports this setting; it has no safe way to write it (ADR-0054).'
             continue
         }
         if ($lockoutHeld -and [string]$d.id -like 'accounts-lockout-*') {
@@ -2348,7 +2684,31 @@ function Invoke-ErApply {
             Add-ErSettingOutcome $pre $s.id 'skipped' 'What to write is not defined for this setting.'
             continue
         }
+        $why = Get-ErApplyRefusal $d $rec $cur $target
+        if ($why) {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' $why
+            continue
+        }
         $rec.kind = $rec.store
+        # A profile turned on, or set to block, first allows what listens
+        # on this computer (the rules this apply adds are its own).
+        if ($rec.store -eq 'firewall' -and @('Enabled', 'DefaultInboundAction') -contains $rec.property) {
+            try {
+                $specs = @(Get-ErRuleSpecs $rec.profile)
+            } catch {
+                $skipped++
+                Add-ErSettingOutcome $pre $s.id 'failed' ('The ports this computer listens on could not be read, so no rule could allow them: ' + $_.Exception.Message)
+                continue
+            }
+            if ($specs.Count -gt 300) {
+                $skipped++
+                Add-ErSettingOutcome $pre $s.id 'skipped' 'Left: this computer listens on too many ports to allow them one by one.'
+                continue
+            }
+            $rec.rules = @($specs | ForEach-Object { $_.name })
+            $rec.specs = $specs
+        }
         $plans += @{ id = [string]$d.id; rec = $rec; cur = $cur; target = $target; vkind = $(if ($target -is [string]) { 'String' } else { 'DWord' }) }
     }
     $mod = $pre
@@ -2359,7 +2719,7 @@ function Invoke-ErApply {
         if ($had -and $had.settings) { foreach ($k in $had.settings.Keys) { $entry.settings[$k] = $had.settings[$k] } }
         foreach ($p in $plans) {
             $r = @{}
-            foreach ($k in $p.rec.Keys) { $r[$k] = $p.rec[$k] }
+            foreach ($k in $p.rec.Keys) { if ($k -ne 'specs') { $r[$k] = $p.rec[$k] } }
             $r.before = ConvertTo-ErValueRecord $p.cur
             $r.target = $p.target
             $r.vkind = $p.vkind
@@ -2369,10 +2729,14 @@ function Invoke-ErApply {
         }
         $Manifest.modules[$Name] = $entry
         Save-ErManifest $Manifest
+        $script:ErRestartNeeded = $false
+        $statusBefore = ''
+        if ($Name -eq 'defender' -or $Name -eq 'asr') { $statusBefore = Get-ErMpRunState }
         foreach ($p in $plans) {
             $rec = $entry.settings[$p.id]
             $note = ''
             try {
+                foreach ($sp in @($p.rec.specs)) { if ($sp) { Add-ErRule $rec.profile $sp } }
                 Write-ErStore $rec $p.target $p.vkind
                 $back = Read-ErStore $rec
                 if ($back.Exists -and "$($back.Data)" -eq "$($p.target)") {
@@ -2386,13 +2750,27 @@ function Invoke-ErApply {
                 $note = 'Writing failed: ' + $_.Exception.Message
             }
             try { Restore-ErStore $rec $rec.before } catch { $note += ' It could not be put back: ' + $_.Exception.Message }
+            try { Remove-ErRules $rec } catch { $note += ' Its rules could not be removed: ' + $_.Exception.Message }
             $entry.settings.Remove($p.id)
             $p.failed = $note
+        }
+        # Defender must run as it did, and Tamper Protection stay as it was:
+        # otherwise what this module wrote is put back.
+        $written = @($plans | Where-Object { -not $_.failed })
+        if ($statusBefore -and $written.Count -gt 0 -and (Get-ErMpRunState) -ne $statusBefore) {
+            foreach ($p in $written) {
+                $rec = $entry.settings[$p.id]
+                $note = 'Defender''s running mode or Tamper Protection changed with this write; it was put back.'
+                try { Restore-ErStore $rec $rec.before } catch { $note += ' It could not be put back: ' + $_.Exception.Message }
+                $entry.settings.Remove($p.id)
+                [void]$Changed.Remove($p.id)
+                $p.failed = $note
+            }
         }
         $entry.done = $Now
         if ($entry.settings.Count -eq 0) { $Manifest.modules.Remove($Name) }
         Save-ErManifest $Manifest
-        $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client')
+        $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client'), $ErCache.Remove('fw'), $ErCache.Remove('mppref'), $ErCache.Remove('mpstatus'), $ErCache.Remove('features')
         $mod = Invoke-ErModule $Name $Only
         foreach ($p in $plans) {
             if ($p.failed) {
@@ -2404,8 +2782,10 @@ function Invoke-ErApply {
         foreach ($s in @($pre.settings)) {
             if ($s.outcome -and -not ($plans | Where-Object { $_.id -eq $s.id })) { Add-ErSettingOutcome $mod $s.id $s.outcome $s.note }
         }
-        # A change that waits for a restart (Schannel's protocols).
-        if ($Name -eq 'tls' -and @($plans | Where-Object { -not $_.failed }).Count -gt 0) { $mod.restart = $true }
+        # A change that waits for a restart (Schannel's protocols, UAC, a
+        # feature Windows says needs one).
+        $stood = @($plans | Where-Object { -not $_.failed })
+        if ($stood.Count -gt 0 -and ($Name -eq 'tls' -or $script:ErRestartNeeded -or @($stood | Where-Object { $ErRestartIds -contains $_.id }).Count -gt 0)) { $mod.restart = $true }
     } else {
         foreach ($s in @($pre.settings)) {
             if ($s.state -eq 'in_place' -and -not $s.outcome) { $s.outcome = 'unchanged' }
@@ -2428,7 +2808,8 @@ function Invoke-ErApply {
 # Get-ErLeave: whether undo leaves a value because an owner the reader
 # cannot read may write it again (ADR-0054, Before anything changes), and
 # a note where it restores one that an owner may set again.
-#   Store   registry or secedit (or smb, which no owner but an MDM sets)
+#   Store   registry, secedit, firewall, mp, asr or rdp (policy can set them)
+#           or smb, feature or service (which no owner but an MDM sets)
 #   returns @{ Leave = $bool; Why = text }
 function Get-ErLeave {
     param([string]$Store, [string]$Path)
@@ -2439,12 +2820,17 @@ function Get-ErLeave {
     if ($r -contains 'mdm' -or $r -contains 'osconfig' -or $r -contains 'unreadable') {
         return @{ Leave = $true; Why = 'An owner this script cannot read (' + (($r | Where-Object { @('mdm', 'osconfig', 'unreadable') -contains $_ }) -join ', ') + ') may write it.' }
     }
+    # Defender for Endpoint's security settings management holds Defender's,
+    # attack surface reduction's and the firewall's values.
+    if ($r -contains 'defender_for_endpoint' -and @('mp', 'asr', 'firewall') -contains $Store) {
+        return @{ Leave = $true; Why = 'Defender for Endpoint may write it.' }
+    }
     if ($Store -eq 'registry' -and $r -contains 'group_policy_preferences') {
         return @{ Leave = $true; Why = 'A Group Policy preference item may set it.' }
     }
     # Group Policy with its record turned off: every value it can set, the
     # registry policy values and the security policy.
-    if ($r -contains 'group_policy_record_off' -and ($Store -eq 'secedit' -or ($Store -eq 'registry' -and $Path -match '\\Policies\\'))) {
+    if ($r -contains 'group_policy_record_off' -and (@('secedit', 'firewall', 'mp', 'asr', 'rdp') -contains $Store -or ($Store -eq 'registry' -and $Path -match '\\Policies\\'))) {
         return @{ Leave = $true; Why = 'Group Policy, whose record is turned off, may write it.' }
     }
     # DSC and Azure machine configuration: nothing is left; the owner may
@@ -2464,6 +2850,7 @@ function Invoke-ErUndo {
     }
     $ids = @($e.settings.Keys | Where-Object { $Only.Count -eq 0 -or $Only -contains $_ } | Sort-Object)
     if ($ids.Count -eq 0) { return Set-ErOutcome $mod 'nothing_to_undo' 'EasyRMM has no record of applying these settings.' }
+    $script:ErRestartNeeded = $false
     $restored = @()
     $left = @()
     $failed = @()
@@ -2485,6 +2872,7 @@ function Invoke-ErUndo {
                     Restore-ErStore $rec $rec.before
                     $back = Read-ErStore $rec
                     if (Test-ErValueIs $back $rec.before) {
+                        Remove-ErRules $rec
                         $restored += $id
                         $e.settings.Remove($id)
                         Add-ErSettingOutcome $mod $id 'restored' $lv.Why $null $Now
@@ -2499,6 +2887,7 @@ function Invoke-ErUndo {
             }
         } elseif (Test-ErValueIs $cur $rec.before) {
             # Still, or again, as it was: nothing to put back.
+            Remove-ErRules $rec
             $e.settings.Remove($id)
             Add-ErSettingOutcome $mod $id 'unchanged' 'Already as it was before EasyRMM changed it.'
             $restored += $id
@@ -2512,11 +2901,12 @@ function Invoke-ErUndo {
     }
     if ($e.settings.Count -eq 0) { $Manifest.modules.Remove($Name) }
     Save-ErManifest $Manifest
-    $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client')
+    $null = $ErCache.Remove('smb-server'), $ErCache.Remove('smb-client'), $ErCache.Remove('fw'), $ErCache.Remove('mppref'), $ErCache.Remove('mpstatus'), $ErCache.Remove('features')
     $fresh = Invoke-ErModule $Name $Only
     foreach ($s in @($mod.settings)) { if ($s.outcome) { Add-ErSettingOutcome $fresh $s.id $s.outcome $s.note } }
     $mod = $fresh
     $mod.recorded = [bool]$Manifest.modules.ContainsKey($Name)
+    if ($script:ErRestartNeeded -or @($restored | Where-Object { $ErRestartIds -contains $_ }).Count -gt 0) { $mod.restart = $true }
     $mod.done = @($restored | Select-Object -First 50)
     if ($failed.Count -gt 0 -and $restored.Count -eq 0) { return Set-ErOutcome $mod 'failed' "$($failed.Count) setting(s) could not be put back." }
     if ($left.Count -gt 0 -or $failed.Count -gt 0) { return Set-ErOutcome $mod 'partly_undone' "$($left.Count + $failed.Count) setting(s) were left; each says why." }
@@ -2659,7 +3049,7 @@ try {
         }
     }
     $ErPolicy = Get-ErPolicyContext $ErWork
-    $ErCannotTell = @(Get-ErComputerReasons $ErPolicy)
+    $ErCannotTell = @() + (Get-ErComputerReasons $ErPolicy)
     if ($ErPolicy.GpPreferences) { $ErCannotTell += 'group_policy_preferences' }
     if (@($ErPlatform.Unread).Count -gt 0 -and $ErCannotTell -notcontains 'unreadable') { $ErCannotTell += 'unreadable' }
     $modules = @()

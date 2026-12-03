@@ -27,6 +27,19 @@
    "review_state": "none"
   },
   {
+   "id": "nist-800-171a",
+   "title": "NIST SP 800-171A, Assessing Security Requirements for Controlled Unclassified Information (June 2018)",
+   "publisher": "NIST",
+   "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171A.pdf",
+   "licence_class": "PUBLIC_DOMAIN",
+   "licence_spdx": null,
+   "licence_note": "A work of the U.S. government. The assessment objectives are NIST's text, read from the PDF by scripts/compliance/extract-171a.py. NIST withdrew the publication on 2024-05-14 in favor of 171A Revision 3, which assesses Revision 3 of SP 800-171; SP 800-171 Revision 2 and CMMC still use these objectives.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": "21bf3acc43f4284f723639b82eb71e3ce597fa3610f7e9dcf5e8484e22bc0f71",
+   "review_state": "none"
+  },
+  {
    "id": "dod-sprs-methodology",
    "title": "DoD Assessment Methodology (SPRS scoring)",
    "publisher": "U.S. Department of Defense",
@@ -59,7 +72,7 @@
    "url": "https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final",
    "licence_class": "PUBLIC_DOMAIN",
    "licence_spdx": null,
-   "licence_note": "NIST publications are works of the U.S. government. Control ids and titles only.",
+   "licence_note": "NIST publications are works of the U.S. government. Control ids and NIST's titles; the moderate baseline list is from NIST's OSCAL profile of SP 800-53B.",
    "attribution": null,
    "retrieved_at": "2026-11-26",
    "sha256": null,
@@ -72,7 +85,7 @@
    "url": "https://www.nist.gov/cyberframework",
    "licence_class": "PUBLIC_DOMAIN",
    "licence_spdx": null,
-   "licence_note": "NIST publications are works of the U.S. government. Category ids with EasyRMM's own titles.",
+   "licence_note": "NIST publications are works of the U.S. government. Subcategory ids with EasyRMM's own short titles.",
    "attribution": null,
    "retrieved_at": "2026-11-26",
    "sha256": null,
@@ -124,11 +137,11 @@
    "url": "https://www.aicpa-cima.com/",
    "licence_class": "ORIGINAL",
    "licence_spdx": null,
-   "licence_note": "Only criterion ids with EasyRMM's own titles; AICPA's text is not used.",
+   "licence_note": "Only criterion numbers with EasyRMM's own short wording; AICPA's criteria and points of focus are copyrighted and none of their text is used. Held for review until AICPA's terms on referring to the criteria are read.",
    "attribution": null,
    "retrieved_at": "2026-11-26",
    "sha256": null,
-   "review_state": "none"
+   "review_state": "needed"
   },
   {
    "id": "cis-xref",

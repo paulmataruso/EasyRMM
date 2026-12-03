@@ -7,8 +7,72 @@ import type { Job, PatchStatus, RunStatus, Script, Shell } from "../../api/types
 import { useAuth } from "../../auth/AuthContext";
 import { CopyButton } from "../../components/Copy";
 import { Alert, Badge, buttonClasses, cx, Dot, Field, Input, Select } from "../../components/ui";
-import { jobState, RUN_STATUS, STATUS_ORDER } from "./scriptText";
+import { descriptionParagraphs, jobState, RUN_STATUS, STATUS_ORDER } from "./scriptText";
 import { selfPatching } from "./selfPatching";
+
+/** "Built-in" beside the name of a script that comes with EasyRMM (ADR-0094), wherever a script is named. */
+export function BuiltinBadge({ className }: { className?: string }) {
+  return (
+    <Badge tone="info" title="Comes with EasyRMM and is updated with it. Duplicate it to make your own version." className={className}>
+      Built-in
+    </Badge>
+  );
+}
+
+/**
+ * A script's description with its paragraphs and line breaks. A built-in script's is several short paragraphs and a
+ * list of its arguments; a person's own may be written the same way. A paragraph whose first line ends in a colon is a
+ * list of the lines after it, and a line of that list that starts with an option ("-Days <number>: …") shows the
+ * option as it is typed.
+ */
+export function ScriptDescription({ text, className }: { text: string; className?: string }) {
+  const paragraphs = descriptionParagraphs(text);
+  if (paragraphs.length === 0) return null;
+  return (
+    <div className={cx("space-y-2 text-sm break-words", className)}>
+      {paragraphs.map((lines, i) => {
+        const [first = "", ...rest] = lines;
+        if (rest.length === 0 || !first.endsWith(":")) {
+          return (
+            <p key={i} className="whitespace-pre-line">
+              {lines.join("\n")}
+            </p>
+          );
+        }
+        return (
+          <div key={i}>
+            <p>{first}</p>
+            <ul className="mt-1 space-y-1">
+              {rest.map((line, n) => (
+                <li key={n} className="pl-4 -indent-4">
+                  <DescriptionItem line={line} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A line of a list in a description: an option's line ("-Days <number of days>: How far back to look.") shows the option
+ * and what to type for it in the code font. The colon that ends them is the first one after the value's closing bracket.
+ */
+function DescriptionItem({ line }: { line: string }) {
+  const first = line.indexOf(": ");
+  const open = line.indexOf("<");
+  const close = open >= 0 && open < first ? line.indexOf(">", open) : -1;
+  const colon = close >= 0 ? line.indexOf(": ", close) : first;
+  if (!line.startsWith("-") || colon < 0) return <>{line}</>;
+  return (
+    <>
+      <code className="font-mono text-xs text-fg">{line.slice(0, colon)}</code>
+      {line.slice(colon)}
+    </>
+  );
+}
 
 export function RunStatusBadge({ status, cancelRequested = false }: { status: RunStatus; cancelRequested?: boolean }) {
   const s = RUN_STATUS[status] ?? { label: status, tone: "neutral" as const, title: "" };

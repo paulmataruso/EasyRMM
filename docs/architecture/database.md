@@ -423,6 +423,7 @@ rules, and disk health alerts with one alert per disk (ADR-0065).
 |---|---|
 | `device_disk_health` | The latest reading of each disk a device reported, keyed by device and `disk_key`. The reading's own `state` (`healthy`, `warning`, `failing`, `unknown`, `unsupported`, `unavailable`), `reason` code and `detail`, when the agent read it and when the server received it; `protocol`, `route`, the judged `facts` and ATA `attributes` (JSON arrays) from the latest reading that read the disk (`facts_at`), so a sleeping disk keeps its last values; `judged_level`, `judged_reason`, `judged_detail` and `judged_at` from the last reading that read the drive's verdict, which later readings that could not tell do not overwrite; `missing_since`, set by a report that leaves the disk out and cleared by one that lists it. `unstable`: the identity comes from the name, for want of a serial. Read through the device's row-level security; written at platform scope by the agent API and the evaluator. Goes with its device |
 | `device_disk_health_samples` | One row per disk and reading: the state, whether the verdict was read (`judged`), temperature and the drive's limit, wear, reallocated, media error, pending, uncorrectable and drive error counts, and power-on hours. BRIN index on the time. Readings older than `EASYRMM_METRICS_RETENTION` are thinned hourly to one `daily` row per disk and UTC day (the day's worst state, highest temperature, last counts and wear), kept for `EASYRMM_HARDWARE_RETENTION` (730 days by default). Samples outlive a disk's row when it is gone, until their retention; they go with their device |
+| `device_hardware_items` | The latest hardware beyond disks a device reported (ADR-0065, slices 2 to 5): one row per kind for the kind's own state (`item_key` `''`: `memory`, `board`, `battery`, `memory_errors`, `whea`, `sensor`, `raid`) and one per thing in it (`memory_module`, a battery, a memory controller or DIMM, a sensor, a RAID array). `state` is a disk's plus `reported`, `reason`, `detail`, the console's `facts` (JSON object) and `metric`, the number the `battery` (wear in percent) and `hardware_errors` (uncorrected errors) alert kinds watch. A report replaces the rows of the kinds it carries. Read through the device's row-level security; written at platform scope by the agent API. Goes with its device |
 | `agent_log_records` | An agent's log records (ADR-0069): the device, the agent's sequence number (unique per device from 0; -1 marks a record the server wrote to say that records were dropped or refused), source (`agent`, `easypatch`, `meshagent`), the agent's time, the time received, level, message and attributes as JSON. Indexed by device and id (the console's cursor) and by the time received, which retention counts. Read through the device's row-level security; written and deleted by the server only. Deleted in batches of 5,000 past `EASYRMM_AGENT_LOG_RETENTION_DAYS` |
 | `agent_log_days` | How many records a device stored on a UTC day (the cap is 200,000) and how many it was refused |
 | `agent_log_verbose` | Verbose logging on a device or a device group until a time; ends by itself and is deleted a day later. Visible to the tenants of its organization and site |
@@ -615,6 +616,29 @@ and `script_sha256` are nullable now, required only for script steps.
 be offline until `until_at`. Monitoring suppresses offline, remote-down and agent-silent alerts
 for it until then. One row per device (primary key `device_id`), cascades with the device. RLS
 lets both the system scope and the device's own scope read and write.
+
+## Built-in scripts (migration 00121, ADR-0094)
+
+The scripts that ship with EasyRMM are rows of `scripts`, written by the server when it starts
+(`jobs.SyncBuiltinScripts`, under an advisory lock, as the system scope), so everything that takes
+a script takes them too. No new table, policy or grant.
+
+| Column or index | Purpose |
+|---|---|
+| `scripts.builtin_key` | A built-in script's permanent key (`win.disk.space-check`), unique where set; `NULL` for an installation's own scripts. A row with a key is at the shared level (`scripts_builtin_shared`). Only the server's start writes it: the API neither reads it in nor changes it, and the service refuses every change to such a row. The row keeps its id for as long as the library has the key, so `script_favorites` and tasks that name it stay with it; a key the library no longer has is deleted (`jobs.script_id` goes `NULL`, the job keeps its copy) |
+| `scripts.category` | The section a script is listed under, `''` for none, at most 60 characters. The service holds it to the library's fixed list (`scriptlib.Categories`), for built-in scripts and for an installation's own. Changing it is an edit: `scripts_touch` now fires on it too |
+| `scripts_name_key` | Now `WHERE builtin_key IS NULL`: a name is unique at its level among an installation's own scripts. Two built-in scripts share a name when one is for Windows and one for Linux, and a built-in script's name never collides with one an installation uses |
+
+Down deletes the built-in scripts (nothing would tell them from the installation's own without the
+key) and restores the old index and trigger; the next start with the migration applied writes them
+again.
+
+`automations.script_id` has no foreign key to `scripts`, so a scheduled task outlives its script: a
+task whose built-in script a later version removes stays, and says that its script no longer exists
+(`Task.ScriptMissing`, `schedule.MissingScript`). When the sync replaces a built-in script's text
+it sets `automations.script_sha256` to the new text's hash, in the same transaction, for every
+active or paused task that named the script and held the old text's hash; a task that held any
+other hash was out of step before and is left so.
 
 ## Backups
 

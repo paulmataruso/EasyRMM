@@ -6,6 +6,204 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.13] - 2026-12-03
+
+### Added
+
+- **A library of built-in scripts**
+  ([guide](docs/operations/scripts-and-jobs.md#the-built-in-library),
+  [ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)).
+  EasyRMM now comes with 211 scripts for everyday administration (169 for
+  Windows in 15 categories, 42 for Linux in 11; the
+  [catalog](docs/operations/script-library.md) lists them all), listed on the
+  Scripts page with your own and marked **Built-in**. Each was written for
+  EasyRMM, runs as the agent does (SYSTEM or root, no prompts), says what it
+  found on a last `Result:` line and exits 1 when something needs a look;
+  a script that changes something has a dry run, and none downloads code,
+  turns protection off, reads secrets, clears logs or changes disks. Every
+  Windows script ran on a Windows 11 computer and every Linux script on
+  Debian 13 and Rocky Linux 9 before release. They are starred and
+  run like any other shared script, from a script's page, a device's page
+  and the tree's **Run script** menu. Nobody can edit or delete one;
+  **Duplicate**, new on every script's page, opens the new-script form
+  filled in with the script's text, shell, timeout, description and
+  category, to save as a script of your own. The server brings the built-in
+  scripts in line with its version each time it starts, keeping each
+  script's stars and every job's own copy of what it ran, and records what
+  it added, updated and removed in the audit log (`script.builtin_sync`).
+  A scheduled task that runs a built-in script keeps running across an
+  upgrade that changes the script: the upgrade moves the task's pin to the
+  new text (a task already flagged **Script changed** stays flagged).
+- **One way to choose a script, in groups, narrowed by typing**
+  ([guide](docs/operations/scripts-and-jobs.md#choosing-a-script)). The Run
+  dialog on a device's page, a scheduled task's form and an automation's
+  **Run script** step now list scripts in groups (your favourites, then by
+  category, then those without one), with a field to narrow the list by
+  typing, and say of the chosen script what it does and takes. The
+  scheduled-task form and the automation step offered an organization's own
+  scripts only; they now offer the shared ones too, built-in or your own.
+- **Filters and categories on the Scripts page.** Beside the search and the
+  library, the list narrows by **Source** (built-in or yours), **Category**
+  and **Platform** (Windows or Linux, from the shell), and the filters are
+  part of the page's address. A script of your own can be given a category
+  from the same list. A script's description is shown with its paragraphs
+  and line breaks on its page and in the Run dialog, and a list of
+  arguments as a list. In the API a script has `builtin` and `category`,
+  `GET /api/v1/scripts` takes `?source=builtin|custom` and
+  `?category=<name>`, `GET /api/v1/script-categories` lists the categories,
+  and changing or deleting a built-in script answers `409 builtin_script`
+  (migration 00121).
+- **Automations: device triggers now fire**
+  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)).
+  `device_added` (enrollment, an approved request), `device_removed`
+  (removal, a confirmed uninstall), `device_offline` (an agent missed three
+  check-ins, announced once) and `device_online` (the first check-in after an
+  offline announcement) start workflows. The "Not firing yet" warning in the
+  builder is gone; each device trigger says when it starts. Quick Assist
+  devices, MeshCentral-only devices and duplicate-device merges raise none
+  (migration 00122).
+- **Quick Assist: each session's Details show the time of every step of its
+  start**, to measure the wait from Allow to a usable session
+  ([ADR-0080](docs/architecture/adr/0080-quick-assist.md); migration 00123).
+- **Both agents on every device**
+  ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md)).
+  Each device shows whether it has its EasyPatch agent, linked to it (linked,
+  not linked, installing, install failed, missing, not applicable), on its
+  page and as a *Patching agent* column and a *Both agents* filter on the
+  Devices list. The one **Repair** button also installs a missing EasyPatch
+  agent or has its link checked again. A warning across the console appears
+  when the patching engine has no agent package for a platform and processor
+  that devices run. An install that succeeded but left no agent is queued
+  again an hour later; a manual install no longer accepts a Quick Assist
+  computer.
+- **Hardware health beyond disks**
+  ([guide](docs/operations/hardware-health.md),
+  [ADR-0065](docs/architecture/adr/0065-hardware-health.md), migration
+  00125). The agent now reports memory modules and the motherboard, batteries
+  (wear, cycles, charge), memory error counters (Linux), Windows hardware
+  error events, temperatures, fans, throttle counters and Linux software RAID
+  arrays. The server judges them and shows them on the device's Hardware
+  tab, with two alert kinds: `hardware_errors` (on by default) and `battery`
+  (off). Only the latest reading is kept. Module and board details, without
+  serial numbers, now reach the server. Only a virtual machine's reader has
+  run on real systems; nothing has read a failing battery or ECC error.
+- **Slack and Microsoft Teams notification channels**
+  ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md),
+  migration 00124). Add, edit, test, turn off, delete, share and approve them
+  like the other channels, for the platform or one organization. Slack gets a
+  Block Kit message and Teams an Adaptive Card (Workflows webhook). The
+  address is a secret: sealed, never shown again. Retired Office 365
+  connector addresses are refused with a sentence that says so.
+- **Settings > Job key** (super administrators): the key ring, the rotation
+  under way with how many agents report the new key, and Start, Finish,
+  Forget, Recover and Replace lost, each behind the console's step-up
+  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)).
+- **Linux hardening can be applied and undone from the console**, on the
+  device's Hardening tab, laid out like the Windows tab
+  ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
+- **A device's suppressed alerts are listed on its page**, each with
+  **Allow again**.
+- **Windows hardening applies and undoes more**
+  ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)):
+  the firewall's logging, state and default inbound action, Defender
+  preferences and SmartScreen, attack surface reduction rules, Windows
+  features, and four custom settings (UAC, Remote Desktop's NLA and
+  encryption level, the Print Spooler). They were report-only. Undo restores
+  the exact before-state; Defender and attack surface reduction are only
+  made stronger. Run on the Windows 11 test computer only.
+- **Server roles, completed**
+  ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)). DNS:
+  forwarders, scavenging, zone-transfer policy, replication scope, cache
+  clear, zone reload and service restart. DHCP: failover shown, created,
+  broken and replicated. File shares: per-share NTFS entries (add or remove,
+  behind a second factor, one edit at a time per computer) and FSRM quotas
+  and templates. Print: default sides, paper size and colour, and renaming a
+  printer. The certificate authority check gains ESC5. New alert kinds with
+  default policies: `dns_zone_deleted`, `dns_forwarders_changed`,
+  `share_changed`, `fsrm_quota_high`, `ca_certificate_revoked` and
+  `print_spooler_errors`. Read paths ran on a real domain controller; every
+  change path is proven by tests only.
+- **Compliance: more framework packs**
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)). NIST SP
+  800-53 Rev. 5 (177 base controls), the NIST Cybersecurity Framework 2.0
+  (106 subcategories) and SOC 2 (38 criteria, held for review like GDPR and
+  CIS). The 297 assessment objectives of NIST SP 800-171A are in the 800-171
+  and CMMC Level 2 packs. OSCAL moves to 1.2.3, with **Download OSCAL
+  catalog**. **Keeping records** sets how long results are kept (6 years by
+  default); older results can be removed after a confirmation and a step-up,
+  and the removal is audited. The security score shows on the organization,
+  site, device and framework.
+- **Event logs: change and clear**
+  ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md), migration
+  00126). On the Event logs tab, the Manage card changes a Windows log's size,
+  full behaviour and on/off state, undoes a change, and clears a log (saved
+  to a file on the computer first, kept 30 days; the log's name is typed).
+  Needs `eventlog.manage`; the Security log needs `eventlog.clear_security`.
+  Every change asks for step-up and is recorded.
+- **Group Policy: edit registry-based settings**
+  ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+  A GPO's Settings lists the values under a registry key and sets, changes or
+  returns to Not Configured a policy, and sets or removes a preference, using
+  Microsoft's `Set-GPRegistryValue` family only. Each change backs up the
+  GPO, refuses if the GPO changed since it was read, asks for a reason and a
+  second factor, goes to a second administrator for a Default policy or a
+  GPO linked at the domain root, the Domain Controllers OU or a site, and
+  records before and after. Never run on a real domain.
+- **Scripts: a Favourites only filter** beside Source, Category and Platform,
+  kept in the address (`?favorite=true`).
+- **Quick Assist: a session's MeshAgent must carry the session's tag.** A node
+  that claims a session it does not belong to is refused and audited
+  (`quickassist.session.node_refused`), never removed. When a session's
+  MeshAgent disconnects or reconnects, the console is told at once and the
+  session says "Remote tools disconnected".
+
+### Changed
+
+- **A script's name is unique among your own scripts only.** A built-in
+  script may have the name of one of yours, and two built-in scripts share a
+  name when one is for Windows and one for Linux; the list shows each
+  script's shell.
+- **A scheduled task whose script is gone says so.** A task outlives the
+  script it runs. It used to be flagged *Script changed*, with an offer to
+  run "its current version"; it now says **Script no longer exists**, in the
+  list, in its form and in each failed run, and asks for another script. A
+  task has `scriptMissing` in the API.
+- **Automations: a run waiting in a delay survives a server restart.** It is
+  stored as a `waiting` execution and resumed within a minute of its time, on
+  one server only; a delay can end up to a minute late. History shows such
+  runs as "waiting". There is no "create ticket" action, and none is offered:
+  EasyRMM has no ticket system (the ADR now says so; mail to a PSA's inbox is
+  the **Send email** action).
+- **Quick Assist: an ended session leaves the Active list at once** and shows
+  under Ended while the computer cleans up; the console is told by a
+  WebSocket push instead of waiting for its 3-second request. The runner asks
+  every second, not every 20, while it waits for the technician, and looks
+  for MeshAgent's id every 250 ms.
+
+### Fixed
+
+- **Test debts paid.** Coverage floors lowered to ship earlier candidates are
+  raised again (reports, sign-in with SAML and OIDC, inventory, alerts, TLS and
+  DNS challenges, the engine connector, the agent client, event rules, server
+  commands), each with tests of real behaviour. Three flaky tests no longer
+  fail under load (certificate renewal, the Windows event reader, the console's
+  Directory tab). The DNS challenge settings take a provider hook so they are
+  tested without a network.
+
+- **A filter changed right after another could undo the first.** On pages
+  that keep their filters in the address, a second change made before the
+  page had shown the first was built on the address from before both.
+- **MeshCentral's database no longer grows without bound.** History expires
+  after 1 to 7 days (`dbExpire`), and a users list from an agent is
+  de-duplicated (and ignored if over 500 different names) by a start-script
+  preload. One node on a real host had grown a 97 MB database from a
+  single record. Existing data shrinks on the first restart after the
+  upgrade. See [remote access](docs/operations/remote-access.md).
+- **The first check-ins after the patching engine started failed with HTTP
+  500.** Every agent request with a body failed until something else had used
+  the engine's JSON options; the first check-in after a host upgrade now
+  succeeds (patching engine 1.13.8).
+
 ## [1.0.0-rc.12] - 2026-12-02
 
 ### Fixed

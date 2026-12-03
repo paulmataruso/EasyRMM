@@ -415,10 +415,8 @@ test("Reports list the device's compliance and the install; a monthly report is 
   await make.getByLabel("Month").selectOption(String(now.getUTCMonth() + 1));
   await make.getByRole("button", { name: "Make report" }).click();
   await expect(make).toBeHidden({ timeout: 60_000 });
-  // An engine before 1.13.0 lists a report made on the month's last day (UTC) as the whole month, without "so far".
-  const monthEndsToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).getUTCDate() === 1;
   const rows = main.getByRole("table", { name: "Monthly patch reports" }).getByRole("row");
-  const report = monthEndsToday ? rows.filter({ hasText: ORG }).first() : rows.filter({ hasText: "so far" });
+  const report = rows.filter({ hasText: "so far" });
   await expect(report).toContainText(ORG);
   const [pdf] = await Promise.all([page.waitForEvent("download"), report.getByRole("link", { name: /^Download the / }).click()]);
   expect(readFileSync(await pdf.path()).subarray(0, 5).toString()).toBe("%PDF-");

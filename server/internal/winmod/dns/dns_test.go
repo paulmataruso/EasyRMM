@@ -50,7 +50,7 @@ func TestCatalogPinsAndScripts(t *testing.T) {
 // step-up), what changes the server, and what only reads.
 func TestTiers(t *testing.T) {
 	c := catalog(t)
-	tier3 := []string{"dns.record_remove_all", "dns.zone_remove", "dns.zone_allow_nonsecure"}
+	tier3 := []string{"dns.record_remove_all", "dns.zone_remove", "dns.zone_allow_nonsecure", "dns.zone_set_scope", "dns.service_restart"}
 	for _, a := range c.Actions() {
 		switch {
 		case slices.Contains(tier3, a.Name):

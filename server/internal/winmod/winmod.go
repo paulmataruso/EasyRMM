@@ -125,6 +125,15 @@ type Action struct {
 	// step-up; so does a Credential action (a password reset).
 	Destructive bool
 	Credential  bool
+	// OneAtATime names a group of actions of which only one may be queued or
+	// running on a computer at a time (a long change that must not overlap
+	// another, such as an NTFS rewrite). A second request is refused with
+	// "busy" until the first ends.
+	OneAtATime string
+	// AuditFromResult names fields of a successful result's data that are
+	// copied into the result's audit row (an old value kept for a manual
+	// restore). Only text and numbers are copied, each cut at 4,000 characters.
+	AuditFromResult []string
 	// Check, when set, is the module's own check of the parameters after
 	// the generic ones passed: the values in their canonical forms, by name.
 	// It returns an *apperr.Error (an invalid field, or a conflict).

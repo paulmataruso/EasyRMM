@@ -5,6 +5,15 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.8] - 2026-12-03
+
+Released with EasyRMM 1.0.0-rc.13.
+
+### Fixed
+
+- After the engine started, agent check-ins (and every other agent request with a body) failed with HTTP 500 until
+  something else had used the engine's JSON options. The first check-in after a host upgrade now succeeds.
+
 ## [1.13.7] - 2026-12-02
 
 Released with EasyRMM 1.0.0-rc.12. No changes to the engine or its agents.

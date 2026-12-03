@@ -320,7 +320,11 @@ func (s *Service) enqueueDigest(ctx context.Context, tx pgx.Tx, ch chInfo, charg
 		VALUES ($1, $2, $3, 'digest', $4, $5, $6, $7, $8, $9) RETURNING id`, ch.owner, charged, ch.id, EventDigest, subj, aboutOf(about), msg, s.stamp(), s.now()).Scan(&id); err != nil {
 		return err
 	}
-	for _, r := range ch.recipients {
+	rs := ch.recipients
+	if isChat(ch.kind) {
+		rs = []string{webhookRecipient}
+	}
+	for _, r := range rs {
 		if _, err := tx.Exec(ctx, `INSERT INTO notification_delivery_recipients (delivery_id, recipient) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, r); err != nil {
 			return err
 		}

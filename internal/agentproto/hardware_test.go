@@ -118,7 +118,7 @@ func mustJSON(t *testing.T, v any) []byte {
 func TestHardwareReportDecodesUnknownFacts(t *testing.T) {
 	var r HardwareReport
 	err := json.Unmarshal([]byte(`{"disks":[{"name":"sda","state":"read","protocol":"ata","futureFact":{"state":"read","value":1},
-		"smartStatus":{"state":"read","value":0},"attributes":[{"id":5,"flags":51,"value":100,"worst":100,"threshold":10,"raw":0}]}],"batteries":[]}`), &r)
+		"smartStatus":{"state":"read","value":0},"attributes":[{"id":5,"flags":51,"value":100,"worst":100,"threshold":10,"raw":0}]}],"powerSupplies":[]}`), &r)
 	if err != nil || len(r.Disks) != 1 || r.Disks[0].SMARTStatus.Value == nil || *r.Disks[0].Attributes[0].Threshold != 10 {
 		t.Fatalf("%+v %v", r, err)
 	}

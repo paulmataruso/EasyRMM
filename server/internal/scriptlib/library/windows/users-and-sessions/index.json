@@ -1,0 +1,212 @@
+[
+  {
+    "key": "win.users.local-accounts",
+    "file": "local-accounts.ps1",
+    "name": "Local user accounts",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the computer's local user accounts: whether each is enabled, when it last signed in, when its password was set and when that expires. The built-in Administrator and Guest are marked, as are accounts that are locked out, expired or allowed an empty password.",
+    "notes": "No password is shown. A domain controller has no local accounts, and the script says so. The last sign-in is what this computer recorded itself: a sign-in with a domain or Microsoft Entra account is not in it."
+  },
+  {
+    "key": "win.users.local-administrators",
+    "file": "local-administrators.ps1",
+    "name": "Local administrators",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the members of the computer's local administrators group: each member's name, whether it is a user or a group, whether it is local or comes from a domain or Microsoft Entra, and for local users whether the account is enabled. Useful to see who can administer the computer.",
+    "notes": "A member whose account was deleted, or whose domain or Microsoft Entra cannot be asked, is shown by its SID instead of failing the listing. The members of a group that is a member are not listed. On a domain controller the group is the domain's built-in administrators group."
+  },
+  {
+    "key": "win.users.signed-in",
+    "file": "signed-in.ps1",
+    "name": "Who is signed in",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Shows every session a user is signed in to: the user, whether the session is active or disconnected, whether it is locked, how long it has been idle, since when the user is signed in and from which computer. Useful before a restart or a remote session.",
+    "notes": "The sessions are asked of Windows' session manager directly, which works on every edition and in every language; the quser command is not used. Windows does not record idle time for every session: it is then shown as not known."
+  },
+  {
+    "key": "win.users.sign-in-history",
+    "file": "sign-in-history.ps1",
+    "name": "Sign-in history",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the sign-ins, sign-outs, disconnects and reconnects of the last days, newest first, with the user and the address each came from, and sums them up by user. Useful to see who used a computer and when, at its own screen or over Remote Desktop.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number from 1 to 90",
+        "default": "7",
+        "description": "How many days to look back."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 1000",
+        "default": "100",
+        "description": "The most events to list, counted from the newest."
+      }
+    ],
+    "notes": "The history comes from the session manager's own log, which Windows keeps without any audit policy. The log is small and overwrites its oldest entries, so on a busy Remote Desktop server it may not reach back as far as asked: the script says how far it goes. Locking and unlocking a session, and sign-ins over the network to shared folders, are not in this log."
+  },
+  {
+    "key": "win.users.profiles",
+    "file": "profiles.ps1",
+    "name": "User profiles",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "read",
+    "summary": "Lists every user profile on the computer: whose it is, its folder, whether it is loaded now, when it was last loaded and last used, and whether Windows marks it temporary, roaming or corrupted. Useful to find the profiles of people who have left, and profiles that fail to load.",
+    "arguments": [
+      {
+        "name": "WithSizes",
+        "switch": true,
+        "description": "Also measures each profile's folder. This reads the size of every file and can take up to 30 minutes on a computer with large profiles."
+      }
+    ],
+    "notes": "Windows' own \"last used\" time is not reliable: updates, antivirus scans and backups move it too, so do not delete a profile by it alone. The time a profile was last loaded is the better sign. With -WithSizes the script stops measuring after 25 minutes and says which profiles it did not finish; files that are only in the cloud (OneDrive placeholders) are not counted."
+  },
+  {
+    "key": "win.users.sign-out-user",
+    "file": "sign-out-user.ps1",
+    "name": "Sign a user out",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Signs a named user out of the computer, or every user whose session is disconnected. Useful to free a computer or a Remote Desktop server of sessions that were left behind, or before a profile is repaired. Unsaved work in those sessions is lost.",
+    "changes": "the sessions of the named user, or every disconnected session, are signed out and their programs closed without being asked to save, so unsaved work is lost; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "UserName",
+        "value": "a user name, or DOMAIN\\name",
+        "description": "The user to sign out, from every session they have. One of -UserName and -Disconnected is required."
+      },
+      {
+        "name": "Disconnected",
+        "switch": true,
+        "description": "Signs out every disconnected session. Together with -UserName, only that user's disconnected sessions."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which sessions the script would sign out."
+      }
+    ],
+    "notes": "Run it with -WhatIf first to see whom it would sign out. When nobody matching is signed in, the script says so and succeeds. It waits up to two minutes for the sessions to end and fails when one is still there."
+  },
+  {
+    "key": "win.users.send-message",
+    "file": "send-message.ps1",
+    "name": "Show a message to signed-in users",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Shows a message box with your text on the screen of every signed-in user. Useful to warn people before a restart or maintenance. The box closes by itself after the time given, or when the user clicks OK.",
+    "changes": "a message box appears on the screen of every signed-in user and closes by itself after the time given; nothing on the computer is changed",
+    "arguments": [
+      {
+        "name": "Message",
+        "value": "the text, at most 255 characters",
+        "required": true,
+        "description": "The text to show."
+      },
+      {
+        "name": "Seconds",
+        "value": "a number from 5 to 3600",
+        "default": "60",
+        "description": "How long the message stays on the screen when the user does not close it."
+      }
+    ],
+    "notes": "The script does not wait for the users and cannot tell whether anyone read the message. A disconnected session has no screen and gets no message. When nobody is signed in, the script says so and succeeds. It works on every edition of Windows, including Home."
+  },
+  {
+    "key": "win.users.disable-local-account",
+    "file": "disable-local-account.ps1",
+    "name": "Disable a local account",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Disables a local user account, so that nobody can sign in with it. Useful when someone has left, or an account is no longer needed but its files should stay.",
+    "changes": "the named local account is disabled; its password, group memberships, profile and files are kept, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "UserName",
+        "value": "the name of a local account",
+        "required": true,
+        "description": "The account to disable, as the Local user accounts script lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The script refuses when the account is the only enabled local administrator of a computer that is not in a domain, since nobody could administer the computer afterwards; a computer joined to Microsoft Entra only counts as not in a domain. A session the account has open stays open until it is signed out. An account that is disabled already is not a failure; a name that no local account has is, and the script then lists the accounts. Domain accounts are not handled."
+  },
+  {
+    "key": "win.users.enable-local-account",
+    "file": "enable-local-account.ps1",
+    "name": "Enable a local account",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 120,
+    "effect": "change",
+    "summary": "Enables a local user account that is disabled, so that it can be signed in with again. It warns when the account has no password, is expired, or is the built-in Administrator.",
+    "changes": "the named local account is enabled; its password, group memberships and files are not touched, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "UserName",
+        "value": "the name of a local account",
+        "required": true,
+        "description": "The account to enable, as the Local user accounts script lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The script refuses the built-in Guest account: enabling it lets anyone use the computer without a password. It sets no password: an account that never had one must be given one by other means. An account that is enabled already is not a failure; a name that no local account has is, and the script then lists the accounts. Domain accounts are not handled."
+  },
+  {
+    "key": "win.users.remove-local-administrator",
+    "file": "remove-local-administrator.ps1",
+    "name": "Remove a member from the local administrators",
+    "category": "Users and sessions",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Takes a user or group out of the computer's local administrators group. Useful to take administrator rights from a user's everyday account, or to clear out a member that is left over and shown only by its SID.",
+    "changes": "the named member is removed from the local administrators group; the account itself, its other group memberships and its files are kept, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Member",
+        "value": "a name, DOMAIN\\name or a SID",
+        "required": true,
+        "description": "The member to remove, as the Local administrators script lists it. A member that has no name any more is given by its SID."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The script refuses the built-in Administrator, and it refuses when the member is the only enabled local administrator of a computer that is not in a domain, since nobody could administer the computer afterwards; a computer joined to Microsoft Entra only counts as not in a domain. A user who is signed in keeps administrator rights until signing out. Someone who is not a member is not a failure. It does not run on a domain controller, whose administrators group is the domain's."
+  }
+]

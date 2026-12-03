@@ -1,10 +1,9 @@
 # ADR-0056: Packages for the agent: DEB, RPM and MSI
 
-* Status: Proposed (2026-11-21). Slice 0 implemented (PR #61, merged
-  2026-11-21, with the two tests it lacked added in PR #68, see
-  [below](#the-state-folder-is-protected-before-anything-reads-it)). Slice
-  1 implemented on `ws/pkg1` (2026-11-26, not merged; amended below);
-  slices 2 to 7 not implemented.
+* Status: Accepted (2026-11-21, revised after review and a second check; first
+  Proposed). Slice 0 (PR #61), slice 1 (the enrollment file), slice 2 (the
+  installer in the heartbeat) and the DEB, RPM and MSI packages (slices 3 to
+  6) are implemented. Not built: slice 7, the operator's signed MSI.
 * Revised after an independent review (2026-11-21), and again after a
   second check (2026-11-21). Decided in review, not by the owner: tokens
   for deployment tools and their ceilings, *Uninstalled*, RPM signatures,

@@ -1,6 +1,12 @@
 # ADR-0061: Moving EasyRMM to a new name
 
-* Status: Proposed (2026-11-21), revised after review. Not implemented.
+* Status: Proposed (2026-11-21), revised after review. Implemented: slice 1
+  (the address check, `set-server`, install again and the fall-back), slices 3
+  and 4 (MeshAgent follows MeshCentral's name; the signed move of agents,
+  `name_moves`) and the console's **Names** page. Not built: slice 2 (the
+  EasyPatch agent's `set-server`; needs a .NET SDK) and slices 5 to 8
+  (MeshCentral's move, sign-in and browsers, passkeys on the new name,
+  removing the old name).
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is
   trusted and reachable, 5b3; agent trust, 5b1; MeshCentral's name; `tls
   reset`; and its section "Step-up authentication", the one definition

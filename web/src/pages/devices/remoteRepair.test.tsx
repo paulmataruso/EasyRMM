@@ -76,6 +76,7 @@ const plan = (extra: Partial<RepairPlan> = {}): RepairPlan => ({
   repairs: [{ target: "meshagent", carriedBy: "easyrmm-agent" }],
   later: null,
   running: null,
+  installPatching: false,
   summary: "The EasyRMM agent will restart MeshAgent and, if that does not bring it back, put its program and settings back, keeping its identity.",
   ...extra,
 });

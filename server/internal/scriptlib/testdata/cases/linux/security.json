@@ -1,0 +1,8 @@
+[
+  {"key": "linux.security.firewall-status", "file": "security/firewall-status.sh", "expect": [0], "timeoutSeconds": 60, "run": "always", "note": "A test container has no firewall; firewalld, ufw, nftables and iptables were each tested by hand in a container."},
+  {"key": "linux.security.firewall-status", "file": "security/firewall-status.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 60, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.security.ssh-settings-check", "file": "security/ssh-settings-check.sh", "expect": [0], "timeoutSeconds": 60, "run": "always", "note": "Debian 13 and Rocky Linux 9 let root sign in with a key only, which passes; the failing settings were tested by hand in a container."},
+  {"key": "linux.security.ssh-settings-check", "file": "security/ssh-settings-check.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 60, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.security.mandatory-access-control", "file": "security/mandatory-access-control.sh", "expect": [0], "timeoutSeconds": 60, "run": "always", "note": "A container has the kernel of the computer it runs on, so what it reports of SELinux and AppArmor is that computer's; the script always exits 0."},
+  {"key": "linux.security.mandatory-access-control", "file": "security/mandatory-access-control.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 60, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."}
+]

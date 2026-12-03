@@ -1,0 +1,18 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    Assert-RegistryKey ([string]$p.scope) ([string]$p.key)
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $old = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $false ([string]$p.scope) $c
+    if ($null -eq $old) { Stop-With 'not_found' 'That registry policy is not set in this GPO.' }
+    $backup = Save-GpoBackup $g 'reg_remove' $c
+    [void](Remove-GPRegistryValue -Guid ([string]$p.id) -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common)
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $path = Get-RegPath ([string]$p.key) ([string]$p.valueName)
+    Write-Changed (Format-Text 'Returned the registry policy {0} in {1} to Not Configured.' ([string]$p.valueName) ([string]$g.DisplayName)) ([ordered]@{ $path = (Format-RegRow $old) }) ([ordered]@{ $path = 'not configured' }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

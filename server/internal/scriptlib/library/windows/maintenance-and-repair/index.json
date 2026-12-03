@@ -1,0 +1,206 @@
+[
+  {
+    "key": "win.repair.system-file-check",
+    "file": "system-file-check.ps1",
+    "name": "System file check",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 3600,
+    "effect": "change",
+    "summary": "Runs the System File Checker (sfc /scannow): it compares every protected Windows system file with the good copy in the component store and replaces the ones that are damaged or missing. Useful when Windows itself misbehaves: crashes, features that do not start, updates that fail.",
+    "changes": "Windows system files that are damaged or missing are replaced with good copies from the component store; nothing else is touched, and a restart is needed only when a repair has to wait for one, which the result says",
+    "notes": "It takes 5 to 30 minutes and keeps the disk busy. It does not run while Windows waits for a restart to finish updates. When it cannot repair a file, the component store itself is damaged: run \"Repair the component store\", then this check again."
+  },
+  {
+    "key": "win.repair.component-store-check",
+    "file": "component-store-check.ps1",
+    "name": "Component store check",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 3600,
+    "effect": "check",
+    "summary": "Checks the health of the Windows component store (DISM /ScanHealth), which updates and repairs take their files from. Useful when updates fail to install or the System File Checker cannot repair a file.",
+    "failsWhen": "the component store is damaged, repairable or not, or the check could not run",
+    "notes": "It takes 5 to 30 minutes and keeps the disk busy. Windows notes what the scan found, which is the only thing it writes."
+  },
+  {
+    "key": "win.repair.component-store-repair",
+    "file": "component-store-repair.ps1",
+    "name": "Repair the component store",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 7200,
+    "effect": "change",
+    "summary": "Repairs the Windows component store (DISM /RestoreHealth): damaged files in it are replaced with good copies. Useful after the component store check found it repairable, or when the System File Checker could not repair a file.",
+    "changes": "damaged files in the Windows component store are replaced, with copies that Windows may fetch from Windows Update or the update server the computer is set to; nothing else is touched, and a restart is needed only when the result says so",
+    "notes": "It takes 10 to 60 minutes. The computer must reach Windows Update, or its own update server, when good copies have to be fetched. Run the System File Checker afterwards: it repairs Windows' files from the store that is then whole."
+  },
+  {
+    "key": "win.repair.component-store-cleanup",
+    "file": "component-store-cleanup.ps1",
+    "name": "Clean up the component store",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 7200,
+    "effect": "change",
+    "summary": "Removes from the Windows component store (the WinSxS folder) the versions of components that newer updates have replaced, and reports the free disk space before and after. Useful to win back space on the Windows drive after many updates.",
+    "changes": "components in the Windows component store that newer updates have replaced are removed, so that updates which were replaced can no longer be uninstalled; nothing else is touched and no restart is made",
+    "notes": "It takes 5 to 60 minutes and keeps the disk busy. It does not run while Windows waits for a restart to finish updates. It does not use /ResetBase, which would make every installed update permanent."
+  },
+  {
+    "key": "win.repair.reset-windows-update",
+    "file": "reset-windows-update.ps1",
+    "name": "Reset Windows Update's components",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Sets Windows Update's download store (SoftwareDistribution) and its catalog store (catroot2) aside, so that Windows builds both anew. Useful when updates keep failing to download or install, or the search for updates never ends.",
+    "changes": "the services Windows Update, BITS, Update Orchestrator and Cryptographic Services are stopped where they run, the folders SoftwareDistribution and catroot2 are renamed with a date, the folders an earlier run renamed are deleted, and the services are started again; no update is installed or removed and no restart is made",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would stop, set aside and delete."
+      }
+    ],
+    "notes": "The updates that are installed stay installed. The update history view starts empty, downloads that were under way start over, and the next search for updates takes longer than usual. It refuses while Windows waits for a restart to finish updates. The folders set aside stay beside the new ones, as SoftwareDistribution.easyrmm-<date> and catroot2.easyrmm-<date>, until the next run of this script deletes them."
+  },
+  {
+    "key": "win.repair.wmi-repository-check",
+    "file": "wmi-repository-check.ps1",
+    "name": "WMI repository check",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "check",
+    "summary": "Checks that WMI (Windows Management Instrumentation) works: its service runs, it answers a handful of queries in good time, and Windows finds its repository consistent. Useful when inventory, monitoring or management tools get no answer from a computer.",
+    "failsWhen": "the WMI service does not run, a test query fails, comes back empty or gets no answer within 45 seconds, or the repository is not consistent or cannot be verified",
+    "notes": "It repairs nothing, and it does not wait for a WMI that hangs: it says so within a minute. A WMI that does not answer usually does again after a restart; a repository that is not consistent is rebuilt with winmgmt /salvagerepository, which is for a person to decide."
+  },
+  {
+    "key": "win.repair.clear-browser-caches",
+    "file": "clear-browser-caches.ps1",
+    "name": "Clear browser caches",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Clears the cache folders of Google Chrome, Microsoft Edge and Mozilla Firefox in every user's profile and reports the space that freed. Useful when pages show old content or do not load right, or to win back disk space.",
+    "changes": "the files in the cache folders of Chrome, Edge and Firefox are deleted in every user's profile; cookies, history, saved passwords, open tabs and settings are not touched, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which caches the script would clear, and how large they are."
+      }
+    ],
+    "notes": "A browser that is running for a user is skipped for that user, since it keeps its cache open; Edge often runs unseen to start faster. The browsers fetch again what they need, so pages load a little slower at first. Only the browsers' usual folders are looked at: a cache moved elsewhere is not found, and one that is a link is left alone."
+  },
+  {
+    "key": "win.repair.clear-teams-cache",
+    "file": "clear-teams-cache.ps1",
+    "name": "Clear the Microsoft Teams cache",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "change",
+    "summary": "Clears the cache of Microsoft Teams in every user's profile, for the new Teams and for classic Teams. Useful when Teams does not start, shows old content, or does not show messages, pictures or status as it should.",
+    "changes": "the cache of the new Microsoft Teams and of classic Teams is deleted in every user's profile, and with CloseTeams a running Teams is closed first; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "CloseTeams",
+        "switch": true,
+        "description": "Closes Teams for a user who has it running, then clears the cache; without it such a user is skipped."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which caches the script would clear, and how large they are."
+      }
+    ],
+    "notes": "Teams builds its cache again when it starts, and a user may have to sign in to Teams again. Background pictures a user added to the new Teams are kept, and so are Teams' logs. A Teams that was closed is not started again: the user starts it. Calls and meetings end when Teams is closed."
+  },
+  {
+    "key": "win.repair.resync-clock",
+    "file": "resync-clock.ps1",
+    "name": "Synchronize the clock now",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Makes Windows synchronize its clock with its time source now, and shows how far off the clock was before and after, and which source it follows. Useful when a computer's clock is wrong: sign-ins, certificates and alerts depend on it.",
+    "changes": "the Windows Time service is started if it is stopped, and left running, and the clock is set from its time source; the service's start type and its time source are not changed, nothing else is touched and no restart is needed",
+    "notes": "It fails when the Windows Time service is disabled or set not to synchronize, which it does not change, or when no time source answers. Windows closes a small gap little by little, so the offset right afterwards need not be zero."
+  },
+  {
+    "key": "win.repair.create-restore-point",
+    "file": "create-restore-point.ps1",
+    "name": "Create a restore point",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "change",
+    "summary": "Creates a System Restore point on client Windows, to go back to if a change that follows goes wrong: a driver, an installation, a setting.",
+    "changes": "a restore point is created, which takes some of the space set aside for shadow copies of the system drive; nothing else is touched, System Protection is not turned on where it is off, and no restart is needed",
+    "requires": "Client Windows with System Protection turned on for the system drive.",
+    "arguments": [
+      {
+        "name": "Description",
+        "value": "a name of up to 64 letters, digits, spaces and . , _ ( ) # + : -",
+        "default": "EasyRMM",
+        "description": "The name the restore point is listed under."
+      }
+    ],
+    "notes": "Windows makes one restore point in 24 hours at most, unless it is set otherwise: when a newer one exists, none is created and the result names the one there is. Windows Server has no System Restore, which the script says without failing."
+  },
+  {
+    "key": "win.repair.office-quick-repair",
+    "file": "office-quick-repair.ps1",
+    "name": "Repair Microsoft 365 Apps",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 3600,
+    "effect": "change",
+    "summary": "Runs Office's own quick repair for Microsoft 365 Apps and other Click-to-Run editions of Office, without a window. Useful when Word, Excel, Outlook or another Office program crashes, does not start or misses features.",
+    "changes": "the installed Office files are checked and damaged ones replaced from what is on the computer; with CloseApps the Office programs that are open are closed without saving; documents, settings and the licence stay, nothing else is touched and no restart is made",
+    "dryRun": true,
+    "requires": "Microsoft 365 Apps or another Click-to-Run edition of Office; where there is none the script says so without failing.",
+    "arguments": [
+      {
+        "name": "CloseApps",
+        "switch": true,
+        "description": "Closes the Office programs that are open, without saving, instead of refusing while they are open."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what is installed and what the script would run."
+      }
+    ],
+    "notes": "A quick repair needs no internet connection and takes a few minutes. It does not fix everything: the online repair, which downloads Office again, is started from Windows' list of installed apps."
+  },
+  {
+    "key": "win.repair.rebuild-search-index",
+    "file": "rebuild-search-index.ps1",
+    "name": "Rebuild the Windows Search index",
+    "category": "Maintenance and repair",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "change",
+    "summary": "Makes Windows Search throw its index away and build it anew. Useful when searching in the Start menu, File Explorer or Outlook finds nothing or misses files that are there.",
+    "changes": "the Windows Search service is stopped, its index is marked to be built anew and the service is started again, which then indexes everything again; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Until the new index is built, which takes hours on a computer with many files or a large mailbox, searching finds less. Where the Windows Search service is absent or disabled there is nothing to rebuild, which the script says without failing."
+  }
+]

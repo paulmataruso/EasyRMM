@@ -46,6 +46,9 @@ type platform struct {
 	// disk before any command (Windows; Linux, a disk runtime-suspended).
 	openNVMe func(path string) (nvmeDevice, error)
 	openATA  func(path string, wake bool) (ataDevice, error)
+	// extras reads what is not a disk: SMBIOS, batteries, error counters,
+	// sensors and software RAID (extras.go). nil reads none.
+	extras func(root, virtualization string, rep *agentproto.HardwareReport)
 }
 
 // ataRegisters are the device's registers after a command.

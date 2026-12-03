@@ -25,9 +25,9 @@ func TestCatalogLint(t *testing.T) {
 	if got, want := len(c.Actions()), len(scriptFiles(t)); got != want {
 		t.Errorf("%d actions for %d scripts", got, want)
 	}
-	tier3 := map[string]bool{"share_remove": true}
+	tier3 := map[string]bool{"share_remove": true, "ntfs_ace_set": true, "ntfs_ace_remove": true}
 	tier2 := []string{"share_create", "share_set", "share_grant", "share_revoke", "share_block",
-		"share_unblock", "session_close", "openfile_close"}
+		"share_unblock", "session_close", "openfile_close", "quota_set", "quota_remove"}
 	for _, a := range c.Actions() {
 		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {
 			t.Errorf("%s: pin does not match", a.Name)
@@ -66,15 +66,18 @@ func TestCatalogLint(t *testing.T) {
 	if a, _ := c.Lookup("file_shares.share_remove"); !a.NeedsStepUp() {
 		t.Error("share_remove needs a step-up")
 	}
-	// No NTFS or quota action exists (slices F4 and F5 are not built).
+	// The NTFS edits are the two tier 3 actions; no other script writes an ACL.
 	for _, a := range c.Actions() {
-		if strings.Contains(a.Name, "ntfs") || strings.Contains(a.Name, "quota") {
-			t.Errorf("%s: not built", a.Name)
+		isEdit := a.Name == "file_shares.ntfs_ace_set" || a.Name == "file_shares.ntfs_ace_remove"
+		if strings.Contains(a.Script, "Set-Acl") != isEdit {
+			t.Errorf("%s: Set-Acl is for the two NTFS edits only", a.Name)
 		}
-	}
-	// A script never touches the files of a share, or NTFS.
-	for _, a := range c.Actions() {
-		for _, banned := range []string{"Set-Acl", "icacls", "takeown", "Remove-Item", "Set-SmbServerConfiguration"} {
+		if isEdit && (a.Timeout != 2*60*60 || !strings.Contains(a.Script, "Test-KeepsCoreAccess") || !strings.Contains(a.Script, "Measure-Tree")) {
+			t.Errorf("%s: needs the 2-hour limit, the lock-out check and the tree bound", a.Name)
+		}
+		// Never (ADR-0076): the owner, inheritance, SDDL text, recursion by us, takeown, icacls, deleting files.
+		for _, banned := range []string{"icacls", "takeown", "Remove-Item", "Set-SmbServerConfiguration", "SetOwner", "SetAccessRuleProtection",
+			"SetSecurityDescriptorSddlForm", "SetSecurityDescriptorBinaryForm", "Get-ChildItem -Recurse", "-Recurse"} {
 			if strings.Contains(a.Script, banned) {
 				t.Errorf("%s: names %s", a.Name, banned)
 			}

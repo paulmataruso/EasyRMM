@@ -1,0 +1,25 @@
+[
+  {
+    "key": "linux.hardware.inventory",
+    "file": "hardware-inventory.sh",
+    "name": "Hardware inventory",
+    "category": "Hardware",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "read",
+    "summary": "Lists the computer's hardware: maker, model, serial number and firmware, the processor, the memory, the disks with size, model and serial number, and the network adapters with MAC address and speed. Useful for an asset record or before ordering parts.",
+    "notes": "The memory modules are listed one by one only where dmidecode is installed. A virtual machine reports what its host presents, and a container reports its host's hardware."
+  },
+  {
+    "key": "linux.hardware.disk-health-check",
+    "file": "disk-health-check.sh",
+    "name": "Disk health check",
+    "category": "Hardware",
+    "shell": "bash",
+    "timeoutSeconds": 600,
+    "effect": "check",
+    "summary": "Shows the health verdict that each disk gives of itself (SMART), where smartmontools is installed, and the state of every software RAID array. Useful for finding a disk that is about to fail before it does.",
+    "failsWhen": "a disk fails its SMART verdict, or a software RAID array is degraded or inactive",
+    "notes": "Without smartmontools only software RAID is checked; nothing is installed. Virtual disks and disks behind some RAID controllers give no SMART verdict, which is not a failure. A disk that sleeps is not woken. A disk can fail without warning: a passed verdict is no promise."
+  }
+]

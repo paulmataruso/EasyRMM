@@ -1,128 +1,512 @@
 {
  "pack": {
   "key": "soc2-tsc-indicative",
-  "version": "2026.1",
+  "version": "2026.2",
   "kind": "framework",
-  "title": "SOC 2 trust services criteria, security (indicative)",
+  "title": "SOC 2 trust services criteria: security, availability and confidentiality (indicative)",
   "licence_class": "ORIGINAL",
   "source_id": "aicpa-tsc",
-  "review_state": "none"
+  "review_state": "needed"
  },
  "framework": {
   "key": "soc2-tsc-indicative",
   "version": "2017",
-  "title": "SOC 2 security criteria: indicative mapping by EasyRMM, not an audit criterion",
+  "title": "SOC 2 criteria, security, availability and confidentiality: indicative mapping by EasyRMM, not an audit criterion",
   "publisher": "EasyRMM",
   "source_id": "aicpa-tsc",
   "text_policy": "ids_and_own_titles"
  },
  "requirements": [
   {
-   "req_id": "CC6.1",
+   "req_id": "CC1.1",
    "parent_id": null,
-   "title_own": "Logical access controls",
+   "title_own": "Integrity and ethical values are shown",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC1"
+   }
+  },
+  {
+   "req_id": "CC1.2",
+   "parent_id": null,
+   "title_own": "The board oversees security",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC1"
+   }
+  },
+  {
+   "req_id": "CC1.3",
+   "parent_id": null,
+   "title_own": "Structures, reporting lines and authority are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC1"
+   }
+  },
+  {
+   "req_id": "CC1.4",
+   "parent_id": null,
+   "title_own": "Staff are hired and kept for their competence",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC1"
+   }
+  },
+  {
+   "req_id": "CC1.5",
+   "parent_id": null,
+   "title_own": "People are held to account for their duties",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC1"
+   }
+  },
+  {
+   "req_id": "CC2.1",
+   "parent_id": null,
+   "title_own": "Good information supports internal control",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC2"
+   }
+  },
+  {
+   "req_id": "CC2.2",
+   "parent_id": null,
+   "title_own": "Control information is shared inside",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC2"
+   }
+  },
+  {
+   "req_id": "CC2.3",
+   "parent_id": null,
+   "title_own": "Control information is shared with outsiders",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC2"
+   }
+  },
+  {
+   "req_id": "CC3.1",
+   "parent_id": null,
+   "title_own": "Objectives are clear enough to assess risk",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC3"
+   }
+  },
+  {
+   "req_id": "CC3.2",
+   "parent_id": null,
+   "title_own": "Risks to objectives are found and analysed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC3"
+   }
+  },
+  {
+   "req_id": "CC3.3",
+   "parent_id": null,
+   "title_own": "Fraud risk is considered",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC3"
+   }
+  },
+  {
+   "req_id": "CC3.4",
+   "parent_id": null,
+   "title_own": "Significant changes are assessed for their risk",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC3"
+   }
+  },
+  {
+   "req_id": "CC4.1",
+   "parent_id": null,
+   "title_own": "Controls are checked on an ongoing basis and separately",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC4"
+   }
+  },
+  {
+   "req_id": "CC4.2",
+   "parent_id": null,
+   "title_own": "Control weaknesses are reported and fixed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC4"
+   }
+  },
+  {
+   "req_id": "CC5.1",
+   "parent_id": null,
+   "title_own": "Control activities reduce risk to an acceptable level",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC5"
+   }
+  },
+  {
+   "req_id": "CC5.2",
+   "parent_id": null,
+   "title_own": "General technology controls are chosen",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC5"
+   }
+  },
+  {
+   "req_id": "CC5.3",
+   "parent_id": null,
+   "title_own": "Controls are set by policy and procedure",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC5"
+   }
+  },
+  {
+   "req_id": "CC6.1",
+   "parent_id": null,
+   "title_own": "Logical access to systems and data is restricted",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC6.2",
    "parent_id": null,
-   "title_own": "Registering and authorising users",
+   "title_own": "Users are registered and credentials issued",
    "text_full": null,
    "class": "organisational",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC6.3",
    "parent_id": null,
-   "title_own": "Role-based access and removal",
+   "title_own": "Access is granted, changed and removed by role",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC6"
+   }
+  },
+  {
+   "req_id": "CC6.4",
+   "parent_id": null,
+   "title_own": "Physical access is restricted",
    "text_full": null,
    "class": "organisational",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC6"
+   }
+  },
+  {
+   "req_id": "CC6.5",
+   "parent_id": null,
+   "title_own": "Assets are disposed of securely",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC6.6",
    "parent_id": null,
-   "title_own": "Protection against outside threats",
+   "title_own": "Systems are protected from outside threats",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC6.7",
    "parent_id": null,
-   "title_own": "Restricting data movement",
+   "title_own": "Data sent, moved or removed is protected",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC6.8",
    "parent_id": null,
-   "title_own": "Preventing and detecting unauthorised software",
+   "title_own": "Unauthorized or malicious software is prevented and found",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC6"
    }
   },
   {
    "req_id": "CC7.1",
    "parent_id": null,
-   "title_own": "Detecting configuration changes and vulnerabilities",
+   "title_own": "Configuration changes and new weak points are found",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC7"
    }
   },
   {
    "req_id": "CC7.2",
    "parent_id": null,
-   "title_own": "Monitoring for anomalies",
+   "title_own": "Systems are watched for unusual activity",
    "text_full": null,
    "class": "partly",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC7"
+   }
+  },
+  {
+   "req_id": "CC7.3",
+   "parent_id": null,
+   "title_own": "Security events are evaluated",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC7"
+   }
+  },
+  {
+   "req_id": "CC7.4",
+   "parent_id": null,
+   "title_own": "Security incidents are responded to",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC7"
+   }
+  },
+  {
+   "req_id": "CC7.5",
+   "parent_id": null,
+   "title_own": "Incidents are recovered from",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC7"
    }
   },
   {
    "req_id": "CC8.1",
    "parent_id": null,
-   "title_own": "Change management",
+   "title_own": "Changes are authorized, tested and approved",
    "text_full": null,
    "class": "organisational",
    "weight": null,
    "flags": {
-    "indicative": true
+    "indicative": true,
+    "series": "CC8"
+   }
+  },
+  {
+   "req_id": "CC9.1",
+   "parent_id": null,
+   "title_own": "Business disruption risk is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC9"
+   }
+  },
+  {
+   "req_id": "CC9.2",
+   "parent_id": null,
+   "title_own": "Vendor and partner risk is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "CC9"
+   }
+  },
+  {
+   "req_id": "A1.1",
+   "parent_id": null,
+   "title_own": "Capacity is managed and watched",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "A1"
+   }
+  },
+  {
+   "req_id": "A1.2",
+   "parent_id": null,
+   "title_own": "Environmental protection, backup and recovery are in place",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "A1"
+   }
+  },
+  {
+   "req_id": "A1.3",
+   "parent_id": null,
+   "title_own": "Recovery plans are tested",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "A1"
+   }
+  },
+  {
+   "req_id": "C1.1",
+   "parent_id": null,
+   "title_own": "Confidential information is identified and protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "C1"
+   }
+  },
+  {
+   "req_id": "C1.2",
+   "parent_id": null,
+   "title_own": "Confidential information is disposed of",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "indicative": true,
+    "series": "C1"
    }
   }
  ],
  "objectives": [],
  "mappings": [
   {
-   "req_id": "CC6.1",
+   "req_id": "CC5.2",
    "control_ids": [
-    "linux.luks.root-encrypted",
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
     "linux.permissions.etc-cron-d",
     "linux.permissions.etc-cron-daily",
     "linux.permissions.etc-cron-hourly",
@@ -135,6 +519,46 @@
     "linux.permissions.etc-shadow",
     "linux.permissions.etc-ssh-sshd-config",
     "linux.permissions.grub-cfg",
+    "linux.selinux-apparmor.enforcing",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.app-control.enforced",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.office.internet-macros",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.plaintext",
+    "win.smb.server-smb1"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Hardening configuration settings); related only."
+  },
+  {
+   "req_id": "CC6.1",
+   "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "linux.luks.root-encrypted",
     "linux.ssh.ciphers",
     "linux.ssh.client-alive-count-max",
     "linux.ssh.client-alive-interval",
@@ -143,6 +567,7 @@
     "linux.ssh.kex",
     "linux.ssh.login-grace-time",
     "linux.ssh.macs",
+    "linux.ssh.max-sessions",
     "linux.ssh.password-authentication",
     "linux.ssh.permit-empty-passwords",
     "linux.ssh.permit-root-login",
@@ -172,7 +597,83 @@
     "win.bitlocker.preboot-pin",
     "win.bitlocker.protected",
     "win.bitlocker.recovery-password",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.kdc-default-types",
+    "win.dc.kerberos-types",
+    "win.dc.krbtgt-age",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
+    "win.dc.schema-admins",
+    "win.dc.stale-accounts",
     "win.laps.managed",
+    "win.lsa-protection.running",
+    "win.lsa-protection.value",
+    "win.ntlm.audit-incoming",
+    "win.ntlm.client-session",
+    "win.ntlm.level",
+    "win.ntlm.no-lm-hash",
+    "win.ntlm.null-fallback",
+    "win.ntlm.server-session",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla",
+    "win.rdp.password-saving",
+    "win.rdp.secure-rpc",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
+    "win.uac.builtin-admin",
+    "win.uac.consent-admin",
+    "win.uac.deny-user-elevation",
+    "win.uac.installer-detection",
+    "win.uac.installer-elevated",
+    "win.uac.on",
+    "win.uac.secure-uia",
+    "win.uac.token-filter",
+    "win.uac.virtualization",
+    "win.wdigest.logon-credential",
+    "win.winrm.client-basic",
+    "win.winrm.client-digest",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-basic",
+    "win.winrm.service-runas",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Password, credential and lockout settings; Privilege and elevation settings; Account hygiene settings and more); related only."
+  },
+  {
+   "req_id": "CC6.3",
+   "control_ids": [
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
     "win.uac.builtin-admin",
     "win.uac.consent-admin",
     "win.uac.deny-user-elevation",
@@ -184,7 +685,7 @@
     "win.uac.virtualization"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Privilege and elevation settings); related only."
   },
   {
    "req_id": "CC6.6",
@@ -206,6 +707,44 @@
     "linux.host-firewall.default-deny",
     "linux.host-firewall.enabled",
     "linux.host-firewall.running",
+    "linux.kernel-modules.cramfs",
+    "linux.kernel-modules.dccp",
+    "linux.kernel-modules.freevxfs",
+    "linux.kernel-modules.hfs",
+    "linux.kernel-modules.hfsplus",
+    "linux.kernel-modules.jffs2",
+    "linux.kernel-modules.rds",
+    "linux.kernel-modules.sctp",
+    "linux.kernel-modules.tipc",
+    "linux.services.finger",
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh",
+    "linux.services.talk",
+    "linux.services.telnet",
+    "linux.services.ypserv",
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
     "win.firewall.domain-enabled",
     "win.firewall.domain-inbound",
     "win.firewall.domain-log-dropped",
@@ -218,6 +757,21 @@
     "win.firewall.public-inbound",
     "win.firewall.public-log-dropped",
     "win.firewall.public-log-size",
+    "win.mobile-code.script-host",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.powershell.v2",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla",
+    "win.rdp.password-saving",
+    "win.rdp.secure-rpc",
     "win.smb.client-smb1",
     "win.smb.feature",
     "win.smb.plaintext",
@@ -230,12 +784,16 @@
     "win.winrm.service-unencrypted"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Host firewall and intrusion-blocking settings; Unneeded feature and service settings; Remote access settings); related only."
   },
   {
    "req_id": "CC6.7",
    "control_ids": [
     "linux.luks.root-encrypted",
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
     "linux.usb-storage.kept-from-loading",
     "win.autoplay.all-drives",
     "win.autoplay.autorun",
@@ -244,6 +802,14 @@
     "win.bitlocker.preboot-pin",
     "win.bitlocker.protected",
     "win.bitlocker.recovery-password",
+    "win.rdp.encryption",
+    "win.removable.deny-execute",
+    "win.removable.deny-write",
+    "win.smb-signing.client-enabled",
+    "win.smb-signing.client-required",
+    "win.smb-signing.guest",
+    "win.smb-signing.server-enabled",
+    "win.smb-signing.server-required",
     "win.tls.ssl2-client",
     "win.tls.ssl2-server",
     "win.tls.ssl3-client",
@@ -254,15 +820,12 @@
     "win.tls.tls11-server"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Encryption-in-transit settings; Removable media settings; Disk encryption settings); related only."
   },
   {
    "req_id": "CC6.8",
    "control_ids": [
-    "linux.integrity.aide-baseline",
-    "linux.integrity.aide-daily",
-    "linux.integrity.aide-excludes",
-    "linux.integrity.aide-installed",
+    "win.app-control.enforced",
     "win.asr.adobe-child",
     "win.asr.email-executable",
     "win.asr.lsass",
@@ -289,40 +852,94 @@
     "win.defender.signature-age",
     "win.defender.smartscreen",
     "win.defender.smartscreen-level",
-    "win.features.fax-server",
-    "win.features.ftp-server",
-    "win.features.pnrp",
-    "win.features.simple-tcp",
-    "win.features.telnet",
-    "win.features.tftp"
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Malware protection settings; Software execution control settings); related only."
   },
   {
    "req_id": "CC7.1",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
     "linux.auto-updates.enabled",
     "linux.integrity.aide-baseline",
     "linux.integrity.aide-daily",
     "linux.integrity.aide-excludes",
     "linux.integrity.aide-installed",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories"
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-log-martians",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-log-martians",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies",
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.permissions.etc-cron-d",
+    "linux.permissions.etc-cron-daily",
+    "linux.permissions.etc-cron-hourly",
+    "linux.permissions.etc-cron-monthly",
+    "linux.permissions.etc-cron-weekly",
+    "linux.permissions.etc-crontab",
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config",
+    "linux.permissions.grub-cfg",
+    "linux.selinux-apparmor.enforcing",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.app-control.enforced",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.defender.signature-age",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.office.internet-macros",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.plaintext",
+    "win.smb.server-smb1"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Hardening configuration settings; Update settings; Software and file integrity settings); related only."
   },
   {
    "req_id": "CC7.2",
@@ -346,6 +963,22 @@
     "linux.fail2ban.running",
     "linux.fail2ban.sshd-jail",
     "linux.fail2ban.trusted-ranges",
+    "win.asr.adobe-child",
+    "win.asr.email-executable",
+    "win.asr.lsass",
+    "win.asr.obfuscated-scripts",
+    "win.asr.office-child",
+    "win.asr.office-comms-child",
+    "win.asr.office-executable",
+    "win.asr.office-injection",
+    "win.asr.office-macro-api",
+    "win.asr.prevalence",
+    "win.asr.psexec-wmi",
+    "win.asr.ransomware",
+    "win.asr.script-downloads",
+    "win.asr.usb-untrusted",
+    "win.asr.vulnerable-drivers",
+    "win.asr.wmi-persistence",
     "win.audit.command-lines",
     "win.audit.legacy-overridden",
     "win.audit.log-sizes",
@@ -359,19 +992,41 @@
     "win.defender.realtime",
     "win.defender.signature-age",
     "win.defender.smartscreen",
-    "win.defender.smartscreen-level"
+    "win.defender.smartscreen-level",
+    "win.firewall.domain-log-dropped",
+    "win.firewall.domain-log-size",
+    "win.firewall.private-log-dropped",
+    "win.firewall.private-log-size",
+    "win.firewall.public-log-dropped",
+    "win.firewall.public-log-size",
+    "win.powershell.script-block-logging"
    ],
    "relation": "related",
-   "note": "Indicative mapping by EasyRMM, not an audit criterion."
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Audit logging settings; Firewall logging and intrusion-blocking settings; Malware protection settings); related only."
+  },
+  {
+   "req_id": "A1.2",
+   "control_ids": [
+    "win.dc.backup",
+    "win.dc.replication",
+    "win.dc.sysvol"
+   ],
+   "relation": "related",
+   "note": "Indicative mapping by EasyRMM, not an audit criterion. Settings on the computer that bear on this criterion (Directory backup and replication checks); related only."
   }
  ],
  "mapping_defaults": {
   "licence_class": "ORIGINAL",
   "provenance": {
    "author": "EasyRMM",
-   "authored_on": "2026-11-26",
-   "method": "mapping written by EasyRMM from the framework's public requirement and the setting's vendor documentation; related mappings are generated from the module tables in controls/related.json",
-   "sources": [],
+   "authored_on": "2026-12-03",
+   "method": "Criterion numbers are referred to by number only. The short titles are EasyRMM's own words, not AICPA's criteria or points of focus, and nothing is quoted. Mappings were written by EasyRMM from the criterion's general purpose and the setting's vendor documentation. A criterion with no mapping is organisational. Every mapping is related only. Held for review: AICPA's terms on referring to its criteria are unread.",
+   "sources": [
+    {
+     "source_id": "aicpa-tsc",
+     "locator": "criterion numbers CC1.1 to CC9.2, A1.1 to A1.3 and C1.1 to C1.2 (2017 trust services criteria, revised points of focus 2022)"
+    }
+   ],
    "derived_from_content": false,
    "reviewer": "pending second-person review",
    "licence_class": "ORIGINAL"

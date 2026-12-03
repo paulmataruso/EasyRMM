@@ -1,0 +1,87 @@
+[
+  {
+    "key": "linux.logs.recent-errors",
+    "file": "recent-errors.sh",
+    "name": "Recent errors in the journal",
+    "category": "Logs and diagnostics",
+    "shell": "bash",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists what logged errors lately, from the systemd journal: each unit or program with the number of its error entries, when the latest was, and what it said. Useful as the first look at a computer that misbehaves: it shows where to read on.",
+    "arguments": [
+      {
+        "name": "Hours",
+        "value": "a number from 1 to 720",
+        "default": "24",
+        "description": "How far back to look."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 100",
+        "default": "25",
+        "description": "How many units or programs to list, those with the most entries first."
+      }
+    ],
+    "notes": "It counts entries of the priority error and worse. At most the latest 100000 are read. A computer without the systemd journal is said to have none."
+  },
+  {
+    "key": "linux.logs.kernel-errors-check",
+    "file": "kernel-errors-check.sh",
+    "name": "Kernel errors check",
+    "category": "Logs and diagnostics",
+    "shell": "bash",
+    "timeoutSeconds": 300,
+    "effect": "check",
+    "summary": "Looks through the kernel's log for the signs of real trouble: processes killed for lack of memory, disk input and output errors, file system errors, hardware errors (machine checks, memory) and kernel faults. It shows the latest lines of each kind.",
+    "failsWhen": "the kernel's log of the period has an out-of-memory kill, a disk, file system or hardware error, or a kernel fault",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number from 1 to 90",
+        "default": "7",
+        "description": "How far back to look."
+      }
+    ],
+    "notes": "It reads the kernel's messages from the systemd journal. Without a journal it reads the kernel's own buffer, which only reaches back to the last start. It matches a fixed list of the kernel's messages, which is in the script; a clean result does not prove that the hardware is sound. A container reads its host's kernel log."
+  },
+  {
+    "key": "linux.logs.search",
+    "file": "search-journal.sh",
+    "name": "Search the journal",
+    "category": "Logs and diagnostics",
+    "shell": "bash",
+    "timeoutSeconds": 600,
+    "effect": "read",
+    "summary": "Searches the systemd journal and shows the latest lines that match: by a text, by a unit, by priority, or any of them together. Useful for reading what a service logged, or for finding when a message first appeared.",
+    "arguments": [
+      {
+        "name": "Text",
+        "value": "a text of up to 200 characters",
+        "description": "The text to look for, in any case of letters. It is matched as it is, not as a pattern."
+      },
+      {
+        "name": "Unit",
+        "value": "a unit's name, such as ssh.service",
+        "description": "Only entries of this systemd unit."
+      },
+      {
+        "name": "Hours",
+        "value": "a number from 1 to 8760",
+        "default": "24",
+        "description": "How far back to look."
+      },
+      {
+        "name": "Priority",
+        "value": "err, warning or info",
+        "description": "Only entries of this priority and worse."
+      },
+      {
+        "name": "Top",
+        "value": "a number from 1 to 1000",
+        "default": "100",
+        "description": "How many of the latest matching lines to show."
+      }
+    ],
+    "notes": "Without any argument it shows the latest 100 lines of the last 24 hours. Lines longer than 1000 characters are cut. Logs can hold what users typed, so read the output with that in mind."
+  }
+]

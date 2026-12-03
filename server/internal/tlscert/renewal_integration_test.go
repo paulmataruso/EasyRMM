@@ -45,8 +45,12 @@ func TestRenewalFollowsTheARIWindow(t *testing.T) {
 	if second.Failures != 0 || !second.FailingSince.IsZero() {
 		t.Fatal("a success left failures behind")
 	}
-	// The renewed certificate got a new key.
-	if len(f.svc.Storage().locks) != 0 {
-		t.Fatal("a lock was left held")
-	}
+	// CertMagic's maintenance takes a lock while it checks the new certificate, so one held at this
+	// instant is not a leak. A leak is one that is never given back.
+	st := f.svc.Storage()
+	f.until(f.svc, "every lock to be given back", 30*time.Second, func() bool {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		return len(st.locks) == 0
+	})
 }

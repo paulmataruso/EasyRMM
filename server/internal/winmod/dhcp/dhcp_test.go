@@ -47,6 +47,10 @@ func TestTiers(t *testing.T) {
 	tier3 := map[string]bool{"dhcp.scope_deactivate": true, "dhcp.scope_remove": true, "dhcp.scope_range_set": true, "dhcp.option_set_network": true}
 	for _, a := range catalog(t).Actions() {
 		switch {
+		case a.Name == "dhcp.failover_create" || a.Name == "dhcp.failover_remove":
+			if !a.Destructive || a.Subject != "name" || a.Permission != "dhcp.manage" {
+				t.Errorf("%s must be destructive on its relationship name", a.Name)
+			}
 		case tier3[a.Name]:
 			if !a.Destructive || a.Subject != "scopeId" || a.Permission != "dhcp.manage" {
 				t.Errorf("%s must be destructive on its scope", a.Name)

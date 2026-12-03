@@ -1,0 +1,275 @@
+[
+  {
+    "key": "win.software.installed",
+    "file": "installed-software.ps1",
+    "name": "Installed software",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the programs installed on the computer with version, publisher and install date, for the machine and for each signed-in user, and whether each is 32- or 64-bit. It is the list that Installed apps shows, without system components and updates.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "text the program's name contains",
+        "default": "every program",
+        "description": "Lists only the programs whose name contains this text, in any case."
+      }
+    ],
+    "notes": "Programs installed only for a user who is not signed in are not listed; the output names those users. Store apps have their own script."
+  },
+  {
+    "key": "win.software.store-apps",
+    "file": "store-apps.ps1",
+    "name": "Store apps",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the Store apps installed for any user with version, publisher and how many users have each, and then the apps that every new user gets. Frameworks and the apps that are part of Windows itself are counted, not listed.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "text the app's name contains",
+        "default": "every app",
+        "description": "Lists only the apps whose package name contains this text, in any case."
+      }
+    ],
+    "notes": "The names are package names, such as Microsoft.BingNews: the name that Remove a Store app for every user takes."
+  },
+  {
+    "key": "win.software.winget-upgrades",
+    "file": "winget-upgrades.ps1",
+    "name": "Software updates from winget",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 600,
+    "effect": "read",
+    "summary": "Lists the programs that winget, the Windows package manager, could upgrade: name, package ID, installed version and the newer version. Nothing is installed.",
+    "requires": "App Installer (winget), which Windows 10, Windows 11 and Windows Server 2025 have, and internet access to the winget source. Without winget the script says so and ends well.",
+    "notes": "As the SYSTEM account, winget sees the programs installed for the whole machine, not those a user installed only for themselves. The package ID it shows is what Upgrade a package with winget takes."
+  },
+  {
+    "key": "win.software.winget-install",
+    "file": "winget-install.ps1",
+    "name": "Install a package with winget",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Installs one package from the winget source by its exact package ID, silently and for every user of the computer. A package that is already installed is left alone, and that counts as success.",
+    "changes": "the package is downloaded from its publisher and installed for the whole machine, with the package's and the source's agreements accepted; nothing is restarted, and the result says so when the installer wants a restart",
+    "dryRun": true,
+    "requires": "App Installer (winget), which Windows 10, Windows 11 and Windows Server 2025 have, and internet access.",
+    "arguments": [
+      {
+        "name": "Id",
+        "value": "the exact package ID, such as 7zip.7zip",
+        "required": true,
+        "description": "The package's ID in the winget source, exactly as winget shows it, capitals included."
+      },
+      {
+        "name": "Version",
+        "value": "a version the source has, such as 24.08",
+        "default": "the newest version",
+        "description": "Installs this version and no other."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Looks the package up and only says what the script would do."
+      }
+    ],
+    "notes": "A package that only installs for one user cannot be installed this way: the script says so and fails. If the package is installed in another version than the one asked for, nothing is changed and the run fails."
+  },
+  {
+    "key": "win.software.winget-upgrade",
+    "file": "winget-upgrade.ps1",
+    "name": "Upgrade a package with winget",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Upgrades one installed program to the newest version the winget source has, by its exact package ID, silently. A program that is at the newest version already is left alone, and that counts as success.",
+    "changes": "the one package is downloaded from its publisher and upgraded, with the package's and the source's agreements accepted; no other program is touched and nothing is restarted, and the result says so when the installer wants a restart",
+    "dryRun": true,
+    "requires": "App Installer (winget), which Windows 10, Windows 11 and Windows Server 2025 have, and internet access.",
+    "arguments": [
+      {
+        "name": "Id",
+        "value": "the exact package ID, such as 7zip.7zip",
+        "required": true,
+        "description": "The package's ID exactly as Software updates from winget shows it, capitals included."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says from which version to which the script would upgrade."
+      }
+    ],
+    "notes": "There is deliberately no way to upgrade everything at once. A program that is running may have to be closed first: the result says so. As the SYSTEM account, winget does not see what a user installed only for themselves."
+  },
+  {
+    "key": "win.software.winget-uninstall",
+    "file": "winget-uninstall.ps1",
+    "name": "Uninstall a package with winget",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Uninstalls one program by its exact winget package ID, silently, and checks afterwards that winget no longer lists it. A package that is not installed counts as success, as long as the winget source knows the ID.",
+    "changes": "the one program is uninstalled with its own uninstaller; what that leaves behind (settings, user data) is up to the program, and nothing is restarted",
+    "dryRun": true,
+    "requires": "App Installer (winget), which Windows 10, Windows 11 and Windows Server 2025 have, and internet access to the winget source.",
+    "arguments": [
+      {
+        "name": "Id",
+        "value": "the exact package ID, such as 7zip.7zip",
+        "required": true,
+        "description": "The package's ID in the winget source, exactly as winget shows it, capitals included."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which version the script would uninstall."
+      }
+    ],
+    "notes": "As the SYSTEM account, winget does not see what a user installed only for themselves. For a program that winget does not know, use Uninstall a program."
+  },
+  {
+    "key": "win.software.uninstall",
+    "file": "uninstall-program.ps1",
+    "name": "Uninstall a program",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 1800,
+    "effect": "change",
+    "summary": "Uninstalls one program, named exactly as Installed software lists it, without asking anything, and checks afterwards that it is gone from the list. When no program or more than one has the name, nothing is uninstalled and the candidates are listed.",
+    "changes": "the one program is uninstalled: a Windows Installer package with msiexec (quiet, no restart), any other program with the quiet uninstall command it registered; nothing is restarted, and the result says so when a restart is needed to finish",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the program's exact name",
+        "required": true,
+        "description": "The name exactly as Installed software lists it, in any case."
+      },
+      {
+        "name": "Version",
+        "value": "the program's exact version",
+        "default": "any version, when only one program has the name",
+        "description": "Tells two installed versions of the same name apart."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which program the script would uninstall and with which command."
+      }
+    ],
+    "notes": "Refused, with the reason: a program that registered no quiet uninstall command (its uninstaller would wait for a person), a program installed for one user only (it has to be uninstalled as that user), and EasyRMM's own agents. Store apps are removed with Remove a Store app for every user."
+  },
+  {
+    "key": "win.software.runtimes",
+    "file": "runtimes.ps1",
+    "name": "Runtimes installed",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the runtimes that programs depend on, with version and place: .NET Framework, .NET runtimes and SDKs, Visual C++ redistributables, Java of any vendor, PowerShell 7 and Python. Useful before installing a program that needs one, and to find runtimes that are out of date.",
+    "notes": "Java and the Visual C++ redistributables are found by what their installers registered, so a copy that was only unpacked into a folder is not listed. A Python installed for a user is listed while that user is signed in."
+  },
+  {
+    "key": "win.software.office-version",
+    "file": "office-version.ps1",
+    "name": "Microsoft 365 Apps and Office version",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Shows which Microsoft 365 Apps or Office is installed: the products, the version, 32- or 64-bit, the update channel by its name and whether updates are on. Editions of Office that were installed with Windows Installer (MSI) are listed too.",
+    "notes": "On a computer without Office the script says so and ends well. The version is the build number, such as 16.0.17328.20184."
+  },
+  {
+    "key": "win.software.office-update",
+    "file": "office-update.ps1",
+    "name": "Update Microsoft 365 Apps now",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Asks Microsoft 365 Apps (Office Click-to-Run) to look for an update now and install it silently in the background, instead of waiting for its schedule. The script does not wait for the update to finish.",
+    "changes": "Office downloads and installs the newest version of its update channel; open Office programs stay open and the update is finished when they are closed, unless -CloseApps is given; no restart is needed",
+    "dryRun": true,
+    "requires": "Microsoft 365 Apps or Office installed by Click-to-Run, with updates turned on. Without it the script says so and ends well.",
+    "arguments": [
+      {
+        "name": "CloseApps",
+        "switch": true,
+        "description": "Closes open Office programs so that the update can finish at once; unsaved work in them can be lost."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would ask Office to do."
+      }
+    ],
+    "notes": "Run Microsoft 365 Apps and Office version some minutes later to see the new version. Where a policy or the Office configuration turns updates off, nothing is asked for and the run fails."
+  },
+  {
+    "key": "win.software.browser-extensions",
+    "file": "browser-extensions.ps1",
+    "name": "Browser extensions of every user",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists the Chrome and Edge extensions and the Firefox add-ons in every browser profile of every Windows profile, with name, version and ID, and the extensions that a policy forces in. Useful to find an unwanted or risky extension across users.",
+    "notes": "It reads the extension folders and add-on lists only, no browsing data, and it does not say whether a Chrome or Edge extension is turned on. An ExtensionSettings policy is named when it is set, not read."
+  },
+  {
+    "key": "win.software.recently-changed",
+    "file": "recently-changed.ps1",
+    "name": "Software installed or removed recently",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Lists what Windows Installer installed, updated and removed in the last days, with the account that did it, and the installed programs whose install date is in the period. Useful when a computer started to misbehave and the question is what changed.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number of days from 1 to 365",
+        "default": "30",
+        "description": "How far back to look."
+      }
+    ],
+    "notes": "Windows Installer only logs MSI packages, and only as far back as the Application event log reaches; the output says when the log is shorter than the period. A program whose installer records no date is not placed in time. Store apps are not covered."
+  },
+  {
+    "key": "win.software.remove-store-app",
+    "file": "remove-store-app.ps1",
+    "name": "Remove a Store app for every user",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 900,
+    "effect": "change",
+    "summary": "Removes one Store app, by its exact package name, for every user of the computer and from the apps that new users get, and checks afterwards that it is gone. When no app has the name, nothing is removed and the apps with that text in their name are listed.",
+    "changes": "the app is removed for every user who has it, with the data they have in it, and it is no longer provisioned for new users; nothing else is touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the exact package name, such as Microsoft.BingNews",
+        "required": true,
+        "description": "The app's package name exactly as Store apps lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would remove, and for how many users."
+      }
+    ],
+    "notes": "Refused, with the reason: frameworks that other apps need, apps that Windows marks as part of itself or as not removable, and the Store and App Installer themselves. A removed app comes back only when somebody installs it again from the Store."
+  }
+]

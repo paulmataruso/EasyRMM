@@ -60,6 +60,25 @@ type Score struct {
 	Reasons []Reason `json:"reasons"`
 }
 
+// ScoreView is a Score without its reasons, for screens that show many computers at once (the compliance
+// summaries and a framework's roll-up). It is the same figure: only the list of reasons is left out.
+type ScoreView struct {
+	Word          string `json:"word"`
+	Percent       *int   `json:"percent"`
+	Passing       int    `json:"passingWeight"`
+	Applicable    int    `json:"applicableWeight"`
+	Meeting       int    `json:"meeting"`
+	Failing       int    `json:"failing"`
+	CannotTell    int    `json:"cannotTell"`
+	NotApplicable int    `json:"notApplicable"`
+}
+
+// View is the score without its reasons.
+func (s Score) View() ScoreView {
+	return ScoreView{Word: s.Word, Percent: s.Percent, Passing: s.Passing, Applicable: s.Applicable, Meeting: s.Meeting,
+		Failing: s.Failing, CannotTell: s.CannotTell, NotApplicable: s.NotApplicable}
+}
+
 // ScoreOf weighs the items at now. A freshness window of zero means results
 // never go stale. A weight below 1 counts as 1.
 func ScoreOf(items []Item, now time.Time, fresh time.Duration) Score {

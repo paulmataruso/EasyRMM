@@ -172,6 +172,7 @@ func (r *Reader) Read(ctx context.Context) agentproto.HardwareReport {
 		})
 	}
 	wg.Wait()
+	r.readExtras(st.Virtualization, &report)
 
 	r.mu.Lock()
 	for k, m := range r.memory {

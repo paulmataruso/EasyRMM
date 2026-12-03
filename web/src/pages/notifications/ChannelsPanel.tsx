@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Eye, FlaskConical, KeyRound, Plus, Share2, ShieldCheck, Trash2 } from "lucide-react";
+import { Bell, Eye, FlaskConical, KeyRound, Pencil, Plus, Share2, ShieldCheck, Trash2 } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
 import type {
@@ -22,6 +22,8 @@ const CHANNELS = "/notifications/channels";
 const NOTICES = "/notices";
 const DELIVERIES = "/notifications/deliveries";
 
+const KIND_LABEL: Record<NotificationKind, string> = { email: "Email", webhook: "Webhook", slack: "Slack", teams: "Microsoft Teams" };
+
 const STATE: Record<string, { label: string; tone: "ok" | "danger" | "warn" | "neutral" }> = {
   sending: { label: "Sending", tone: "ok" },
   failing: { label: "Failing", tone: "danger" },
@@ -31,7 +33,7 @@ const STATE: Record<string, { label: string; tone: "ok" | "danger" | "warn" | "n
 
 /**
  * Notification channels (ADR-0053): an organization's own, with the platform channels shared with it, or, with no
- * organization, the platform's and every organization's for a super administrator. Email and generic webhooks.
+ * organization, the platform's and every organization's for a super administrator. Email, generic webhooks, Slack and Teams.
  * What is shown of a shared platform channel is its name and kind only.
  */
 export function ChannelsPanel({ organizationId }: { organizationId: string | null }) {
@@ -66,7 +68,7 @@ export function ChannelsPanel({ organizationId }: { organizationId: string | nul
           </div>
         ) : q.data.channels.length === 0 ? (
           <EmptyState title="No notification channels" compact icon={<Bell className="size-5" aria-hidden />}>
-            A channel is where EasyRMM sends its notifications: an email to a list of people, or a signed webhook for another system.
+            A channel is where EasyRMM sends its notifications: an email to a list of people, a message in Slack or Microsoft Teams, or a signed webhook for another system.
           </EmptyState>
         ) : (
           <TableWrap className="rounded-none border-0">
@@ -133,6 +135,7 @@ function ChannelRow({ channel: c, ownerLabel }: { channel: NotificationChannel; 
   const [deleting, setDeleting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<NotificationTestResult | null>(null);
   const readOnly = c.shared;
   // A platform channel is a super administrator's; an organization's own is its administrators'.
@@ -170,7 +173,7 @@ function ChannelRow({ channel: c, ownerLabel }: { channel: NotificationChannel; 
         <td className="px-4 py-2 align-top">
           <div className="font-medium text-fg">{c.name}</div>
           <div className="text-xs text-muted">
-            {c.kind === "email" ? "Email" : "Webhook"}
+            {KIND_LABEL[c.kind]}
             {c.shared && " · shared by the platform"}
           </div>
         </td>
@@ -202,12 +205,17 @@ function ChannelRow({ channel: c, ownerLabel }: { channel: NotificationChannel; 
                 Show secret
               </Button>
             )}
+            {manage && (
+              <Button size="sm" icon={<Pencil className="size-3.5" aria-hidden />} onClick={() => setEditing(true)} aria-label={`Edit ${c.name}`}>
+                Edit
+              </Button>
+            )}
             {manage && c.approval?.state === "requested" && isSuperAdmin && (
               <Button size="sm" variant="primary" icon={<ShieldCheck className="size-3.5" aria-hidden />} onClick={() => setApproving(true)} aria-label={`Approve ${c.name}`}>
                 Approve
               </Button>
             )}
-            {manage && !c.platform && c.kind === "webhook" && !c.approval && (
+            {manage && !c.platform && c.kind !== "email" && !c.approval && (
               <Button size="sm" loading={ask.isPending} onClick={() => ask.mutate()} aria-label={`Ask for approval of ${c.name}`} title="For a destination on a private network">
                 Ask for approval
               </Button>
@@ -243,6 +251,7 @@ function ChannelRow({ channel: c, ownerLabel }: { channel: NotificationChannel; 
         </tr>
       )}
       {secrets && <SecretsDialog channel={c} secrets={secrets} onClose={() => setSecrets(null)} />}
+      {editing && <EditChannelDialog channel={c} onClose={() => setEditing(false)} />}
       {sharing && <ShareDialog channel={c} onClose={() => setSharing(false)} />}
       {approving && c.approval && <ApproveDialog channel={c} onClose={() => setApproving(false)} />}
       <ConfirmDialog open={deleting} onClose={() => setDeleting(false)} onConfirm={() => del.mutate()} title={`Delete ${c.name}?`} confirmLabel="Delete channel" tone="danger" loading={del.isPending} error={del.error}>
@@ -361,6 +370,19 @@ function ApproveDialog({ channel, onClose }: { channel: NotificationChannel; onC
   );
 }
 
+const ADDRESS_EXAMPLE: Record<NotificationKind, string> = {
+  email: "",
+  webhook: "https://hooks.example.com/easyrmm",
+  slack: "https://hooks.slack.com/services/T000/B000/xxxx",
+  teams: "https://prod-00.westus.logic.azure.com:443/workflows/...",
+};
+const ADDRESS_HINT: Record<NotificationKind, string> = {
+  email: "",
+  webhook: "HTTPS only. Redirects are not followed. The address is stored sealed.",
+  slack: "An incoming webhook address from your Slack app. It is a secret: it is stored sealed and never shown again.",
+  teams: "A Workflows address (\"Post to a channel when a webhook request is received\"). The old Office 365 connector addresses no longer work. It is a secret: it is stored sealed and never shown again.",
+};
+
 function ChannelDialog({ organizationId, onClose }: { organizationId: string | null; onClose: () => void }) {
   const toast = useToast();
   const [kind, setKind] = useState<NotificationKind>("email");
@@ -380,7 +402,7 @@ function ChannelDialog({ organizationId, onClose }: { organizationId: string | n
     if (kind === "email") input.recipients = recipients.split(/[\s,;]+/).filter(Boolean);
     else {
       input.url = url;
-      if (authority.trim()) input.trustedAuthority = authority;
+      if (kind === "webhook" && authority.trim()) input.trustedAuthority = authority;
     }
     create.mutate(input);
   };
@@ -396,14 +418,18 @@ function ChannelDialog({ organizationId, onClose }: { organizationId: string | n
         <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as NotificationKind)}>
           <option value="email">Email</option>
           <option value="webhook">Webhook (signed JSON)</option>
+          <option value="slack">Slack</option>
+          <option value="teams">Microsoft Teams</option>
         </SelectField>
         <TextField label="Name" required value={name} maxLength={100} onChange={(e) => setName(e.target.value)} error={fieldError(create.error, "name")} />
         {kind === "email" ? (
           <TextareaField label="Recipients" required value={recipients} onChange={(e) => setRecipients(e.target.value)} hint="One to 20 addresses, separated by commas or lines." error={fieldError(create.error, "recipients")} />
         ) : (
           <>
-            <TextField label="Web address" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hooks.example.com/easyrmm" hint="HTTPS only. Redirects are not followed. The address is stored sealed." error={fieldError(create.error, "url")} />
-            <TextareaField label="Certificate authority to trust (optional)" value={authority} onChange={(e) => setAuthority(e.target.value)} hint="PEM, for a receiver with a private certificate. A self-signed certificate is its own authority." error={fieldError(create.error, "trustedAuthority")} />
+            <TextField label="Web address" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder={ADDRESS_EXAMPLE[kind]} hint={ADDRESS_HINT[kind]} error={fieldError(create.error, "url")} />
+            {kind === "webhook" && (
+              <TextareaField label="Certificate authority to trust (optional)" value={authority} onChange={(e) => setAuthority(e.target.value)} hint="PEM, for a receiver with a private certificate. A self-signed certificate is its own authority." error={fieldError(create.error, "trustedAuthority")} />
+            )}
           </>
         )}
         <InlineError error={create.error} fields={["name", "recipients", "url", "trustedAuthority", "kind"]} />
@@ -514,5 +540,65 @@ function DeliveryLog({ organizationId }: { organizationId: string | null }) {
         </TableWrap>
       )}
     </Card>
+  );
+}
+
+/** Rename a channel, change its recipients, or replace its address. A Slack or Teams address is never shown, only replaced. */
+function EditChannelDialog({ channel, onClose }: { channel: NotificationChannel; onClose: () => void }) {
+  const toast = useToast();
+  const [name, setName] = useState(channel.name);
+  const [recipients, setRecipients] = useState((channel.recipients ?? []).join("\n"));
+  const [url, setUrl] = useState("");
+  const [authority, setAuthority] = useState("");
+  const save = useApiMutation((input: NotificationChannelInput) => api.put(`${CHANNELS}/${channel.id}`, input), {
+    invalidate: [CHANNELS, "/audit"],
+    onSuccess: () => {
+      toast.success("Channel saved.");
+      onClose();
+    },
+  });
+  const submit = () => {
+    const input: NotificationChannelInput = { name };
+    if (channel.kind === "email") input.recipients = recipients.split(/[\s,;]+/).filter(Boolean);
+    if (channel.kind !== "email" && url.trim()) input.url = url;
+    if (channel.kind === "webhook" && authority.trim()) input.trustedAuthority = authority;
+    save.mutate(input);
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Edit ${channel.name}`}>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <TextField label="Name" required value={name} maxLength={100} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, "name")} />
+        {channel.kind === "email" ? (
+          <TextareaField label="Recipients" required value={recipients} onChange={(e) => setRecipients(e.target.value)} hint="One to 20 addresses, separated by commas or lines." error={fieldError(save.error, "recipients")} />
+        ) : (
+          <>
+            <TextField
+              label="New web address"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder={ADDRESS_EXAMPLE[channel.kind]}
+              hint={`Leave empty to keep the address now in use${channel.host ? ` (at ${channel.host})` : ""}. ${ADDRESS_HINT[channel.kind]}`}
+              error={fieldError(save.error, "url")}
+            />
+            {channel.kind === "webhook" && (
+              <TextareaField label="New certificate authority (optional)" value={authority} onChange={(e) => setAuthority(e.target.value)} hint="PEM. Leave empty to keep the one in use." error={fieldError(save.error, "trustedAuthority")} />
+            )}
+          </>
+        )}
+        <InlineError error={save.error} fields={["name", "recipients", "url", "trustedAuthority"]} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={save.isPending}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

@@ -184,6 +184,13 @@ func TestScoreOf(t *testing.T) {
 			t.Fatalf("%+v", s)
 		}
 	})
+	t.Run("the view is the same figure without the reasons", func(t *testing.T) {
+		s := rollup.ScoreOf([]rollup.Item{ok("a", 3, "in_place", 0), ok("b", 1, "failed", 0), ok("c", 1, "unknown", 0)}, now, fresh)
+		v := s.View()
+		if v.Word != s.Word || *v.Percent != *s.Percent || v.Passing != 3 || v.Applicable != 5 || v.Meeting != 1 || v.Failing != 1 || v.CannotTell != 1 || len(s.Reasons) != 2 {
+			t.Fatalf("%+v %+v", v, s)
+		}
+	})
 	t.Run("managed elsewhere takes the owner's word", func(t *testing.T) {
 		yes := true
 		it := rollup.Item{ID: "m", Weight: 1, Result: rollup.Result{State: "managed_elsewhere", CheckedAt: now, Owner: &rollup.Owner{Name: "Group Policy", Meets: &yes}}}
