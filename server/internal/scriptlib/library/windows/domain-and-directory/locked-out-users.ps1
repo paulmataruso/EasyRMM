@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 # The directory keeps these times as a count of 100-nanosecond steps since 1601; nothing or 0 is "never".

@@ -27,7 +27,7 @@ if ($WhatIfPreference) {
 
 function Write-Table {
     param($Rows)
-    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim() -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
+    ($Rows | Format-Table -AutoSize | Out-String -Width 250).Trim("`r", "`n") -split "\r?\n" | ForEach-Object { $_.TrimEnd() }
 }
 
 # Windows keeps a small folder of settings for a printer with a newer (type 4) driver, under spool\V4Dirs. When that
