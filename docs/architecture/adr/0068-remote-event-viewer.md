@@ -1,9 +1,9 @@
 # ADR-0068: Remote Windows event viewer and event log management
 
 * Status: Accepted (2026-11-21, after an independent review). Slice 1
-  (on-demand queries for one device, with the admin overview of key events) is
-  implemented. Not built: presets and saved searches, the combined view with
-  ADR-0060, channel settings, files, clearing.
+  (on demand) and slices 4 and 6 (channel settings, clearing; without the
+  file upload) are built; slices 2, 3 and 5 are not. See
+  [Amendments](#amendments).
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
@@ -1754,3 +1754,36 @@ it ships:
   cannot leave its XPath string or the element. An unregistered provider
   makes `EvtOpenPublisherMetadata` fail with `ERROR_FILE_NOT_FOUND`, which is
   "not found".
+* Amended 2026-12-03 (decided in review): slices 4 and 6 are built as the
+  decisions above say, with these differences.
+  * **Input version 2** (`builtin.eventlog.v2`) adds `configure`, `undo` and
+    `clear`; the agent lists both versions and the server sends version 2 only
+    for those. The kind is `eventlog_manage`; its input and result are kept as
+    other changes' are (the configured output retention), and it is read by
+    holders of `eventlog.manage` with `job.view_sensitive`.
+  * **Undo is exact.** It sets back the three values the change reported, and
+    a size is not held to the 64 KiB step (Windows ships logs of 1,052,672
+    bytes); a new size is rounded up to the step by the server.
+  * **Change lock** is one open change per computer, refused with `409
+    change_open`; nothing else takes it yet.
+  * **Typed names** (the computer's and the log's) are asked for a clear and
+    for *any* size change of the Security log, since the server does not know
+    the current size; the agent shrinks the Security log only when the server
+    marked the input `confirmed`.
+  * **Records**: `eventlog.configure` and `eventlog.clear` when the change is
+    created (what was asked, that the session stepped up and the names
+    matched); `eventlog.configure_result` and `eventlog.clear_result`, by the
+    system, when the computer reports (values before and after,
+    `CrashOnAuditFail`, the backup's name, size and SHA-256).
+  * **Not built**: the upload of the backup (slice 5's files; it stays on
+    the computer for 30 days, which the agent prunes at the next change),
+    ADR-0060's *Log cleared* detection naming the `eventlog.clear` record,
+    free-space display and the owner of a setting (Group Policy) in the
+    console. Slices 2 (presets, counts, saved searches, export), 3 and 5 are
+    not built.
+  * **Proven on a real computer** (Windows 11 test VM, test binary): a
+    configure and an undo of an Operational log back to its exact before-state;
+    the refusals of the Security log's modes and shrink and of turning off
+    Application; a clear of a classic log made for the test, with its backup
+    file (5 events readable in it, SHA-256 matching, access list SYSTEM,
+    Administrators and `NT SERVICE\EventLog` only) and Windows' event 104.

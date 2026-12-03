@@ -53,6 +53,8 @@ export type Permission =
   | "registry.edit"
   | "eventlog.view"
   | "log.view_sensitive"
+  | "eventlog.manage"
+  | "eventlog.clear_security"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -5211,7 +5213,7 @@ export interface RegistryResult {
 
 // The event viewer (ADR-0068, slice 1).
 
-export type EventlogOp = "channels" | "query" | "event" | "provider";
+export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear";
 
 export interface EventlogIdRange {
   from: number;
@@ -5365,6 +5367,56 @@ export interface EventlogResult {
   events?: EventlogEvent[];
   end?: EventlogEnd;
   errors?: { code: string; channel?: string; message: string }[];
+  /** What a configure or undo reported, and what a clear reported (ADR-0068, slices 4 and 6). */
+  change?: EventlogChange;
+  cleared?: EventlogCleared;
+}
+
+export type EventlogMode = "overwrite" | "archive" | "keep";
+
+/** A channel's setting as a change read it. */
+export interface EventlogChannelState {
+  enabled: boolean;
+  /** Bytes. */
+  maxSize: number;
+  mode: EventlogMode | "";
+  type?: string;
+}
+
+export interface EventlogChange {
+  channel: string;
+  before: EventlogChannelState;
+  after: EventlogChannelState;
+  /** False when nothing was changed; `note` says why. */
+  applied: boolean;
+  crash?: { value: number; set: boolean };
+  note?: string;
+}
+
+export interface EventlogCleared {
+  channel: string;
+  countBefore: number;
+  sizeBefore: number;
+  backup?: string;
+  backupSize?: number;
+  backupSha256?: string;
+  cleared: boolean;
+  countAfter: number;
+  note?: string;
+}
+
+/** What the console asks for to change a log: its size, retention or on/off setting, an undo, or a clear. */
+export interface EventlogManageRequest {
+  op: "configure" | "undo" | "clear";
+  channel: string;
+  setting?: { maxSize?: number; mode?: EventlogMode; enabled?: boolean };
+  /** The configure an undo puts back. */
+  previousRunId?: string;
+  /** The person read the warnings. */
+  agreed: boolean;
+  /** Typed to confirm a clear, or a change of the Security log's size. */
+  typedDevice?: string;
+  typedChannel?: string;
 }
 
 /** One chain's verification on a device (ADR-0055, slice 5b1). */

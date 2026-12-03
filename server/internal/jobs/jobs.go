@@ -713,7 +713,7 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall:
 	default:
 		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
@@ -735,7 +735,7 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 			  AND ($3 = '' OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running')) = ($3 = 'open'))
 			  AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.organization_id = $5))
 			  AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.site_id = $6))
-			  AND ($7 = '' OR j.kind = $7 OR ($7 = 'registry' AND j.kind IN ('registry_query', 'registry_change')) OR ($7 = 'eventlog' AND j.kind = 'eventlog_query'))
+			  AND ($7 = '' OR j.kind = $7 OR ($7 = 'registry' AND j.kind IN ('registry_query', 'registry_change')) OR ($7 = 'eventlog' AND j.kind IN ('eventlog_query', 'eventlog_manage')))
 			  AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM job_runs r JOIN devices rd ON rd.id = r.device_id
 			        WHERE r.job_id = j.id AND rd.device_group_id = $8))
 			  AND (NOT j.hidden OR $9)
@@ -875,7 +875,7 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindLinuxFirewall:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall:
 	default:
 		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog or linux_firewall.")
 	}
