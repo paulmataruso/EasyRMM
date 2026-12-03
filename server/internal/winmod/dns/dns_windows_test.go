@@ -21,7 +21,7 @@ func TestScriptsOnWindows(t *testing.T) {
 	var others []winmod.Action
 	var audit *winmod.Action
 	for _, a := range Actions() {
-		if a.Name == "audit_events" {
+		if a.Name == "dns.audit_events" {
 			audit = &a
 			continue
 		}
@@ -31,7 +31,7 @@ func TestScriptsOnWindows(t *testing.T) {
 	if audit == nil {
 		t.Fatal("audit_events is not in the catalog")
 	}
-	t.Run("audit_events", func(t *testing.T) {
+	t.Run("dns.audit_events", func(t *testing.T) {
 		if res := rolekittest.Run(t, *audit, `{}`); !res.OK {
 			t.Fatalf("audit_events: want an answer without the DNS audit log, got %+v", res)
 		}
