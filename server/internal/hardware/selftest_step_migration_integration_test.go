@@ -14,7 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/migrations"
 )
 
-// The self-test step of a scheduled task (00137) goes down and up again; going
+// The self-test step of a scheduled task (00136) goes down and up again; going
 // down removes the tasks that have it, which the older constraint would refuse.
 func TestSelfTestStepMigrationGoesDownAndUp(t *testing.T) {
 	inst := testdb.New(t)
@@ -57,13 +57,13 @@ func TestSelfTestStepMigrationGoesDownAndUp(t *testing.T) {
 		VALUES ($1, 'Drive tests', '{"kind":"daily","at":"03:00"}', 'selftest', '{"action":"short"}', '{}', 'UTC', $2, 'active')`, org, owner); err != nil {
 		t.Fatalf("a self-test task: %v", err)
 	}
-	if _, err := provider.ApplyVersion(ctx, 137, false); err != nil {
+	if _, err := provider.ApplyVersion(ctx, 136, false); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 	if count(allowed) != 0 || count(`SELECT count(*) FROM automations WHERE step_kind = 'selftest'`) != 0 {
 		t.Error("the step kind or its tasks stay after going down")
 	}
-	if _, err := provider.ApplyVersion(ctx, 137, true); err != nil {
+	if _, err := provider.ApplyVersion(ctx, 136, true); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	if count(allowed) != 1 {

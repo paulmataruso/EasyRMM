@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
 - **Quick Assist: a second remote engine, Direct**
   ([guide](docs/operations/quick-assist-engines.md),
   [ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md);
-  migrations 00131 and 00132). For Windows and Linux with X11, the runner
+  migrations 00130 and 00131). For Windows and Linux with X11, the runner
   itself captures the screen, sends the changed parts over a WebSocket the
   server relays and takes the technician's mouse and keyboard; no second
   program is downloaded and no port is opened. The console shows it in a
@@ -74,7 +74,7 @@ All notable changes to this project are documented here. The format follows
 - **The registry editor can change the registry**
   ([guide](docs/operations/registry-editor.md),
   [ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md);
-  migrations 00140 to 00142). Holders of `registry.edit` create keys, create
+  migrations 00139 to 00141). Holders of `registry.edit` create keys, create
   and change values of every editable type and delete values and keys. The
   agent refuses a stale change, backs up first, reads the result back and
   reports before and after; the **Changes** card undoes a change from its
@@ -87,7 +87,7 @@ All notable changes to this project are documented here. The format follows
   sets the value, and the tree has a right-click menu.
 - **One change on many devices: job targets by organization, site or group**
   ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md);
-  migration 00143). The server resolves the selection into the devices you
+  migration 00142). The server resolves the selection into the devices you
   may run on, counts those left out by reason (permission, level, no agent,
   other platform, old or silent agent, Quick Assist, development scope) and
   refuses a job whose typed number is not the number that would run
@@ -101,7 +101,7 @@ All notable changes to this project are documented here. The format follows
   and Preferences**
   ([guide](docs/operations/group-policy.md),
   [ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md);
-  migrations 00138 and 00139). A GPO's Settings now show every
+  migrations 00137 and 00138). A GPO's Settings now show every
   administrative-template setting as the Group Policy Management Editor does
   (from the controller's own template files, copied and only read; search and
   configured-only) and edit it as Not configured, Enabled with options or
@@ -148,7 +148,7 @@ All notable changes to this project are documented here. The format follows
 - **Event logs: search, files and trends**
   ([guide](docs/operations/event-log-search.md),
   [ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md); migration
-  00133 and one in the log store). Presets for common diagnostics (checked
+  00132 and one in the log store). Presets for common diagnostics (checked
   against Microsoft Learn), your own saved searches, counts by provider, event
   ID, level and time, archived logs listed and searched, and export of the
   events shown as CSV or JSON lines. A file of the whole filter made on the
@@ -164,8 +164,8 @@ All notable changes to this project are documented here. The format follows
 - **Hardware health: history, degradation alerts, power supplies and drive
   self-tests**
   ([guide](docs/operations/hardware-health.md),
-  [ADR-0065](docs/architecture/adr/0065-hardware-health.md); migrations 00134
-  to 00137). History and trend charts (one sample an hour) and three alert
+  [ADR-0065](docs/architecture/adr/0065-hardware-health.md); migrations 00133
+  to 00136). History and trend charts (one sample an hour) and three alert
   kinds from them: **Disk errors rising** (on), **Disk wear rising** and
   **Battery capacity falling** (off). Power supplies, the management
   controller read in-band through Linux's IPMI device, `smartctl` for disks
@@ -194,10 +194,10 @@ All notable changes to this project are documented here. The format follows
   right-click menu sets Server, Workstation or Work it out.
 - **Slack and Teams: one alert each.** A notification rule's **single
   alerts** option sends each alert to its Slack and Teams channels as its own
-  message instead of in a digest (migration 00144).
+  message instead of in a digest (migration 00143).
 - **An alert for a missing patching agent**
   ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md);
-  migration 00145). `patching_agent_missing` opens when a device stays
+  migration 00144). `patching_agent_missing` opens when a device stays
   without a linked EasyPatch agent for 4 hours, and rules can pick it. The
   package warning now says whether the `.deb` or the `.rpm` is missing.
 

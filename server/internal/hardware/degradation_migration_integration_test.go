@@ -14,7 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/migrations"
 )
 
-// The degradation policies (00135) and the self-test job kind (00136) go down
+// The degradation policies (00134) and the self-test job kind (00135) go down
 // and up again.
 func TestDegradationAndSelfTestMigrationsGoDownAndUp(t *testing.T) {
 	inst := testdb.New(t)
@@ -48,7 +48,7 @@ func TestDegradationAndSelfTestMigrationsGoDownAndUp(t *testing.T) {
 	if count(policies) != 3 || count(enabled) != 1 || count(kind) != 1 {
 		t.Fatal("the policies and the kind are not there after the migrations")
 	}
-	for _, v := range []int64{136, 135} {
+	for _, v := range []int64{135, 134} {
 		if _, err := provider.ApplyVersion(ctx, v, false); err != nil {
 			t.Fatalf("down %d: %v", v, err)
 		}
@@ -56,7 +56,7 @@ func TestDegradationAndSelfTestMigrationsGoDownAndUp(t *testing.T) {
 	if count(policies) != 0 || count(kind) != 0 {
 		t.Error("the policies or the kind stay after going down")
 	}
-	for _, v := range []int64{135, 136} {
+	for _, v := range []int64{134, 135} {
 		if _, err := provider.ApplyVersion(ctx, v, true); err != nil {
 			t.Fatalf("up %d: %v", v, err)
 		}

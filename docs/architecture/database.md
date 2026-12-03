@@ -612,7 +612,7 @@ action.
 
 Automation steps (`automations.step_kind`) gain `software`, `restart`, `shutdown` and `service`;
 `automations.step` (JSONB) holds what the step needs (a package, a service name). `script_id`
-and `script_sha256` are nullable now, required only for script steps. Migration `00137` adds the
+and `script_sha256` are nullable now, required only for script steps. Migration `00136` adds the
 step `selftest` (`step` = `{action: "short" or "extended", platform}`): a drive self-test on each
 disk of the devices the task reaches (ADR-0065, slice 7).
 

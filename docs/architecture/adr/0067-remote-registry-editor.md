@@ -1736,7 +1736,7 @@ something not built, this is what was built.
 not built, except bulk changes, which wait for ADR-0064's targets (its slice 4 is
 not on main: `jobs.go` still takes `DeviceIDs` only).
 
-* **The masked store** (`registry_masked_values`, migration 00141). The agent
+* **The masked store** (`registry_masked_values`, migration 00140). The agent
   keeps a masked value's data in its backup lines (`masked: true` and `data`;
   in a deleted key's tree too) and never anywhere else. When the result arrives
   the server moves each such value into the store, in the same transaction, and
@@ -1837,7 +1837,7 @@ not on main: `jobs.go` still takes `DeviceIDs` only).
   created, the data a person typed for a masked value is moved into
   `registry_masked_values` and the stored input holds a `dataRef`, as an undo's
   input does; the delivery puts the data into the signed payload only
-  (`detachMasked`, `easyrmm_registry_masked_put`, migration 00142). The function
+  (`detachMasked`, `easyrmm_registry_masked_put`, migration 00141). The function
   takes data only for a registry change created in the same transaction, with one
   run that has not started, and takes the organization, site and device from that
   run. A test (`TestMaskedSecretTypedForAChangeIsNeverKeptInClear`) searches every
