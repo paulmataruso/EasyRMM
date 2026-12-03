@@ -14,6 +14,7 @@ import { MoveDialog } from "../../nav/MoveDialog";
 import { endDrag, startDrag } from "../../nav/move";
 import { DiskHealthCell } from "./DeviceDisks";
 import { deviceDiskHealth, DISK_FILTERS } from "./diskHealthText";
+import { HardwareHealthCell } from "./DeviceHardwareHealth";
 import { HardeningCell } from "./hardeningParts";
 import { PostureCell } from "./PosturePanel";
 import { POSTURE_FILTERS } from "./postureText";
@@ -39,11 +40,12 @@ export function DevicesPage() {
   const status = url.get("status");
   const hardening = url.get("hardening");
   const diskHealth = url.get("diskHealth");
+  const hardwareHealth = url.get("hardwareHealth");
   const compliance = url.get("compliance");
   const posture = url.get("posture");
   const settings = url.get("settings");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || compliance || posture || settings);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings);
 
   const params = {
     q: search || undefined,
@@ -53,6 +55,7 @@ export function DevicesPage() {
     status: status || undefined,
     hardening: hardening || undefined,
     diskHealth: diskHealth || undefined,
+    hardwareHealth: hardwareHealth || undefined,
     compliance: compliance || undefined,
     posture: posture || undefined,
     settings: settings || undefined,
@@ -100,6 +103,7 @@ export function DevicesPage() {
   // it filters or sorts by it.
   // Security posture (ADR-0082) shows when the list has a device it covers, or when it filters by it.
   const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
+  const showHardwareHealth = Boolean(hardwareHealth) || list.items.some((d) => d.hardwareHealth !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
 
   return (
@@ -121,6 +125,7 @@ export function DevicesPage() {
         <SettingsSelect value={settings} onChange={(v) => url.set({ settings: v })} />
         <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
+        <HardwareHealthSelect value={hardwareHealth} onChange={(v) => url.set({ hardwareHealth: v })} />
         {can("compliance.view") && <ComplianceSelect value={compliance} onChange={(v) => url.set({ compliance: v })} />}
         {picked.length > 0 && (
           <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(picked)}>
@@ -185,6 +190,7 @@ export function DevicesPage() {
                         <SortButton sort={sort} onChange={(next) => url.set({ sort: next })} />
                       </th>
                     )}
+                    {showHardwareHealth && <th className="hidden lg:table-cell">Hardware</th>}
                     {showPosture && <th className="hidden lg:table-cell">Security</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
                     {canMove && (
@@ -244,6 +250,11 @@ export function DevicesPage() {
                       {showDiskHealth && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <DiskHealthCell device={d} />
+                        </td>
+                      )}
+                      {showHardwareHealth && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <HardwareHealthCell device={d} />
                         </td>
                       )}
                       {showPosture && (
@@ -366,6 +377,24 @@ function DiskHealthSelect({ value, onChange }: { value: string; onChange: (v: st
     <Field label="Disk health" htmlFor={id} className="min-w-40">
       <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Any disk health</option>
+        {DISK_FILTERS.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** Devices by the health of the rest of their hardware (ADR-0065): batteries, memory errors, sensors, power supplies, RAID.
+ * Unavailable and Unsupported find a device with any item in that state. */
+function HardwareHealthSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="Hardware health" htmlFor={id} className="min-w-40">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any hardware health</option>
         {DISK_FILTERS.map((f) => (
           <option key={f.value} value={f.value}>
             {f.label}

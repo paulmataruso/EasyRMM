@@ -12,6 +12,8 @@ const HW_REASONS: Record<string, string> = {
   no_driver: "it needs a kernel driver that EasyRMM does not install",
   no_sensors: "the system shows no sensors of this kind",
   no_smbios: "the firmware's SMBIOS table could not be read",
+  no_ipmi: "no IPMI device: the driver is not loaded, or the computer has no management controller",
+  needs_credentials: "the controller offers Redfish to this computer, which needs credentials EasyRMM does not have",
   container: "the agent runs in a container and cannot reach the host's hardware",
   virtual_machine: "a virtual machine has no hardware of its own to read",
   not_exposed: "the operating system does not show this",
@@ -108,4 +110,43 @@ export function counterText(facts: Record<string, unknown>): string {
   const ce = factOf(facts, "corrected");
   const ue = factOf(facts, "uncorrected");
   return `${factText(ce)} corrected, ${factText(ue)} uncorrected`;
+}
+
+const SUPPLY_STATUS: Record<string, string> = {
+  ok: "OK",
+  non_critical: "Non-critical",
+  critical: "Critical",
+  not_present: "Not present",
+  unknown: "Unknown",
+};
+
+/** A power supply's status as its source says it. */
+export function supplyStatusText(status: unknown): string {
+  return typeof status === "string" && Object.hasOwn(SUPPLY_STATUS, status) ? (SUPPLY_STATUS[status] as string) : "Unknown";
+}
+
+/** Where a power supply's status comes from, in words the card's footnote also uses. */
+export function supplySourceText(source: unknown): string {
+  return source === "ipmi" ? "Management controller, read now" : "Firmware (SMBIOS), as the firmware last set it";
+}
+
+/** The unit a thing's history is in. */
+export function metricUnit(item: Pick<HardwareItem, "kind" | "facts">): string {
+  if (item.kind === "battery") return "%";
+  if (item.kind === "sensor") return item.facts.sensor === "fan" ? " RPM" : " °C";
+  return "";
+}
+
+/** What a history says in a sentence: "Wear rose 3 points in 30 days", "Between 40 and 71 °C in 30 days". */
+export function trendText(kind: HardwareKind, points: { metric: number }[], change: number, days: number): string {
+  if (points.length < 2) return "Not enough readings yet to show a trend.";
+  const span = `in ${days} ${days === 1 ? "day" : "days"}`;
+  if (kind === "sensor") {
+    const values = points.map((p) => p.metric);
+    return `Between ${Math.round(Math.min(...values))} and ${Math.round(Math.max(...values))} °C ${span}.`;
+  }
+  const what = kind === "battery" ? "Wear" : "The count";
+  const unit = kind === "battery" ? (Math.abs(change) === 1 ? " point" : " points") : "";
+  if (change === 0) return `${what} did not change ${span}.`;
+  return `${what} ${change > 0 ? "rose" : "fell"} ${Math.abs(Math.round(change * 10) / 10).toLocaleString()}${unit} ${span}.`;
 }

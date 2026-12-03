@@ -537,6 +537,9 @@ export interface Device {
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
   diskHealth: DiskHealthSummary | null;
+  /** The rest of its hardware (batteries, memory errors, sensors, power supplies, RAID), summed up as the disks are; null
+   * while its agent has reported none (ADR-0065). */
+  hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
 }
@@ -1794,7 +1797,24 @@ export interface DiskAlert {
 }
 
 /** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
-export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid";
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller";
+
+/** One sample of a thing's history (GET /devices/{id}/hardware-health/history): a battery's wear in percent, an error
+ * count or a temperature in °C or a fan's RPM. */
+export interface HardwarePoint {
+  at: string;
+  state: FactState;
+  metric: number;
+}
+
+/** A thing's history, oldest first, and the change from its first number to its latest (0 with fewer than two). */
+export interface HardwareTrend {
+  kind: HardwareKind;
+  key: string;
+  days: number;
+  points: HardwarePoint[];
+  change: number;
+}
 
 /**
  * One row of a device's hardware beyond its disks. state is a disk's: healthy, warning, failing, unknown, unsupported,

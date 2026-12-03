@@ -185,17 +185,27 @@ export interface DeviceDiskHealth {
  * reported.
  */
 export function deviceDiskHealth(s: DiskHealthSummary | null): DeviceDiskHealth {
-  if (!s) return { label: "Not reported", tone: "neutral", title: "The device's agent has reported no disk health.", rank: NOT_REPORTED_RANK };
+  return summarize(s, "disk", "The device's agent has reported no disk health.");
+}
+
+/** The same label for the rest of a device's hardware (batteries, memory errors, sensors, power supplies, RAID), which
+ * counts "items" where the disks' counts disks. */
+export function deviceHardwareHealth(s: DiskHealthSummary | null): DeviceDiskHealth {
+  return summarize(s, "item", "The device's agent has reported no hardware health beyond its disks.");
+}
+
+function summarize(s: DiskHealthSummary | null, noun: string, notReported: string): DeviceDiskHealth {
+  if (!s) return { label: "Not reported", tone: "neutral", title: notReported, rank: NOT_REPORTED_RANK };
   const n = (state: DiskState) => s.states[state] ?? 0;
   const title = RANK.filter((st) => n(st) > 0)
-    .map((st) => `${plural(n(st), "disk")} ${STATES[st].label.toLowerCase()}`)
+    .map((st) => `${plural(n(st), noun)} ${STATES[st].label.toLowerCase()}`)
     .join(", ");
   const head = stateWords(s.label);
   const rank = RANK.indexOf(s.label);
   const parts = [head.label];
-  if (s.label === "unavailable" || s.label === "unsupported") parts.push(plural(n(s.label), "disk"));
+  if (s.label === "unavailable" || s.label === "unsupported") parts.push(plural(n(s.label), noun));
   for (const other of ["unavailable", "unsupported"] as const) {
-    if (other !== s.label && n(other) > 0) parts.push(`${plural(n(other), "disk")} ${other}`);
+    if (other !== s.label && n(other) > 0) parts.push(`${plural(n(other), noun)} ${other}`);
   }
   return { label: parts.join(", "), tone: head.tone, title, rank: rank < 0 ? RANK.length : rank };
 }

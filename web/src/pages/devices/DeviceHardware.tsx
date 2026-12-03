@@ -15,7 +15,7 @@ const none = <span className="text-muted">Not reported</span>;
 const or = (v: string | number | null | undefined): ReactNode => (v === "" || v === 0 || v === null || v === undefined ? none : v);
 
 /** What the agent last reported about the machine: hardware, storage with each disk's health, filesystems and network. */
-export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name"> }) {
+export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name" | "organizationId" | "siteId"> }) {
   const inv = data.inventory;
   if (!inv) {
     return (
@@ -55,7 +55,7 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       </div>
       {inv.os.id === "windows" && <PowerShellCard installs={inv.powerShell} />}
       <DisksCard device={device} disks={inv.disks} />
-      <HardwareHealthCards deviceId={device.id} />
+      <HardwareHealthCards device={device} />
       {inv.os.id === "windows" && <RecoveryKeysCard deviceId={device.id} deviceName={device.name} />}
       {inv.os.id !== "windows" && (
         <RecoveryKeysCard deviceId={device.id} hideWhenEmpty />
