@@ -6,6 +6,7 @@ var pins = map[string]string{
 	"exclusion_add":        "ca4ab6fae3c5e9567aaa78fdb630ce18e674aaf5055a2e99a6c8f4b6230a8b45",
 	"exclusion_list":       "58fc854c23bb7b1cf012017f03327c2eb214dc1d44c50d576db12a637dc7ca63",
 	"exclusion_remove":     "e06a09d787b1fb16ae530d299432df6d232f9efb8d8eb815fea200bc0f6c4437",
+	"failover_list":        "3dbad7c3f592a3cee62ae5c29bbb6fa53ecf9d0e6f6ae67328b8dc1753cc54ca",
 	"lease_list":           "e82161c8662e20e36cffe5667381e064ff1e860730533cab9cc50b8e77890421",
 	"lease_remove":         "d9b473752f8438eb69ebd3d13173fb3e24e017f52c868246c5212a66ce8aeabf",
 	"lease_to_reservation": "153b2ef20da6adde8332fc90c2547b48cdca4eeb9aa22d8594c9215280be2360",

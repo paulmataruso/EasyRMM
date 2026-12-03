@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type {
   Device,
+  DhcpFailover,
   DhcpLease,
   DhcpLeaseList,
   DhcpOption,
@@ -27,7 +28,7 @@ import {
   ReservationDialog,
   SimpleConfirm,
 } from "./DhcpDialogs";
-import { leaseText, rangeText } from "./dhcpText";
+import { failoverMode, leaseText, rangeText } from "./dhcpText";
 
 type Dialog =
   | { kind: "createScope" }
@@ -58,6 +59,7 @@ export function DhcpView({ device }: { device: Device }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<DhcpStatus>(device.id, "dhcp.status", {});
   const scopes = useWinmodRead<DhcpScopeList>(device.id, "dhcp.scope_list", {});
+  const failover = useWinmodRead<{ relationships: DhcpFailover[] }>(device.id, "dhcp.failover_list", {});
   const sel = scopeId ?? "";
   const on = (p: Panel) => scopeId !== null && panel === p;
   const reservations = useWinmodRead<{ reservations: DhcpReservation[] }>(device.id, "dhcp.reservation_list", { scopeId: sel }, on("reservations"));
@@ -121,6 +123,37 @@ export function DhcpView({ device }: { device: Device }) {
               <Mono className="mt-1 block break-all">{AUTHORIZE}</Mono>
             </Alert>
           )}
+        </Card>
+      )}
+      {failover.data?.data && failover.data.data.relationships.length > 0 && (
+        <Card title="Failover" padded={false}>
+          <TableWrap className="rounded-none border-0">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th scope="col">Relationship</th>
+                  <th scope="col">Mode</th>
+                  <th scope="col">State</th>
+                  <th scope="col" className="hidden sm:table-cell">Partner</th>
+                  <th scope="col" className="hidden md:table-cell">Scopes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failover.data.data.relationships.map((f) => (
+                  <tr key={f.name}>
+                    <td className="font-medium">{f.name}</td>
+                    <td>{failoverMode(f)}</td>
+                    <td><Badge tone={f.state === "Normal" ? "ok" : "warn"}>{f.state || "—"}</Badge></td>
+                    <td className="hidden sm:table-cell">{f.partnerServer || "—"}</td>
+                    <td className="hidden md:table-cell">{f.scopeIds.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          <p className="border-t border-line px-4 py-2 text-xs text-muted">
+            Scopes in a relationship cannot be removed here. Create or break a relationship in the DHCP console on the server.
+          </p>
         </Card>
       )}
       {list && (
