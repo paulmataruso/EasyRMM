@@ -113,6 +113,7 @@ const ACTIONS: Record<string, string> = {
   "script.create": "Added script",
   "script.update": "Changed script",
   "script.delete": "Deleted script",
+  "script.builtin_sync": "Brought the built-in scripts up to this version",
   "device.script_run": "Ran script",
   "device.software_action": "Software action",
   "device.maintenance_action": "Maintenance action",
@@ -256,6 +257,14 @@ export function auditTarget(e: AuditEntry): string {
   if (name) return name;
   if (typeof d.script === "string" && typeof d.device === "string") return `${d.script} on ${d.device}`;
   if (typeof d.script === "string" && e.targetType === "job") return d.script;
+  // A start of the server brought the built-in scripts up to its version (ADR-0094); the keys are in the details.
+  if (e.action === "script.builtin_sync") {
+    const n = (key: string) => (typeof d[key] === "number" ? d[key] : 0);
+    const scripts = `${n("added")} added, ${n("updated")} updated, ${n("removed")} removed`;
+    // The scheduled tasks it moved to a changed script's new text, and those it left without their script.
+    const tasks = [n("repinned") ? `${n("repinned")} scheduled ${n("repinned") === 1 ? "task" : "tasks"} moved to the new text` : "", n("orphaned") ? `${n("orphaned")} left without a script` : ""].filter(Boolean);
+    return tasks.length ? `${scripts}; ${tasks.join(", ")}` : scripts;
+  }
   if (e.action === "patch.alert_acknowledge" && typeof d.alerts === "number") {
     const n = d.alerts === 1 ? "1 alert" : `${d.alerts.toLocaleString()} alerts`;
     return typeof d.device === "string" ? `${n} on ${d.device}` : `${n} of the organization`;

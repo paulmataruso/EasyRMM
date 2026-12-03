@@ -142,6 +142,16 @@ func (r *Ring) Progress() (Key, bool) {
 	return k, open
 }
 
+// Reporting counts the enrolled devices and those whose report already has the
+// open rotation's key: how far the rotation has come across the agents.
+func (r *Ring) Reporting(ctx context.Context, k Key) (reporting, total int, err error) {
+	err = r.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		reporting, total, err = countReporting(ctx, tx, k.Public)
+		return err
+	})
+	return
+}
+
 // change runs fn in one transaction that takes the ring's advisory lock and
 // then, inside it, checks again that the updater does not hold the server and
 // has no upgrade under way and, when older is true, that no server older than

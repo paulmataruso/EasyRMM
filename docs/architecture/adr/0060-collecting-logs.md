@@ -1,8 +1,12 @@
 # ADR-0060: Collecting logs
 
-* Status: Proposed (2026-11-21). Slice 0 (Windows jobs inside their job
-  object) implemented on 2026-11-27; slices 1 to 10 not implemented. Revised six times the
-  same day after an independent review and five checks.
+* Status: Accepted (2026-11-21, revised six times the same day after an
+  independent review and five checks; first Proposed). Implemented: slice 0
+  (Windows jobs inside their job object), the measuring script (1), the log
+  store and Linux sign-ins (2) and the Windows Security collector with the
+  **Collected Logs** tab (3). Not built: slices 4 to 10 (configuring logging,
+  the other sources, forwarding, organizations' retention, detections, the
+  Logs page, organizations' own destinations).
 * Builds on: [ADR-0002](0002-postgresql-rls-tenant-isolation.md)
   (row-level security), [ADR-0009](0009-agent-protocol.md) (the agent
   protocol, with its section "Evolving the protocol" from pull request

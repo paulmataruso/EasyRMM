@@ -1,6 +1,6 @@
 # ADR-0086: NTP and LAPS Modules
 
-**Status:** Accepted  
+**Status:** Accepted; implemented (checked 2026-12-03)  
 **Date:** 2026-11-27
 
 ## Context

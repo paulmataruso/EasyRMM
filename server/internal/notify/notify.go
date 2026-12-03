@@ -24,11 +24,20 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 )
 
-// Channel kinds this slice sends. Slack and Teams come with slice 5.
+// Channel kinds (ADR-0053).
 const (
 	KindEmail   = "email"
 	KindWebhook = "webhook"
+	KindSlack   = "slack"
+	KindTeams   = "teams"
 )
+
+// usesURL says whether a kind of channel is sent to a web address.
+func usesURL(kind string) bool { return kind == KindWebhook || kind == KindSlack || kind == KindTeams }
+
+// isChat says whether a kind is a chat channel: read by people, so it gets
+// digests like email, and its address is a secret that is never shown again.
+func isChat(kind string) bool { return kind == KindSlack || kind == KindTeams }
 
 // Delivery kinds, and statuses.
 const (
@@ -117,6 +126,10 @@ type Service struct {
 	// testWait is how long Test waits for the outcome.
 	testWait   time.Duration
 	consoleURL string
+	// anyChatHost lets tests send Slack and Teams to a local receiver.
+	anyChatHost bool
+	// chatCA is a certificate authority tests trust for those receivers.
+	chatCA string
 
 	tmu        sync.Mutex
 	transports map[uuid.UUID]*transport

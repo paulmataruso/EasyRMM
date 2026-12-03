@@ -70,6 +70,7 @@ var modifies = map[string]bool{
 	"gpo_rename": true, "gpo_delete": true, "gpo_status": true, "sec_filter_add": true, "sec_filter_remove": true,
 	"wmi_set": true, "gpo_restore": true, "link_add": true, "link_remove": true, "link_order": true,
 	"link_enabled": true, "link_enforced": true,
+	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true,
 }
 
 var (
@@ -204,8 +205,8 @@ func Actions() []winmod.Action {
 	block := write("inheritance_block", "Block or allow inheritance", 120, rbac.PermGPOLink, []winmod.Param{
 		pTarget, {Name: "blocked", Type: winmod.Bool, Required: true}, pReason, pExpectC, pExpectU, pConfirmName, pApproval})
 
-	return []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
-		restore, linkAdd, linkRemove, linkOrder, linkEnabled, linkEnforced, block}
+	return append(registryActions(), []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
+		restore, linkAdd, linkRemove, linkOrder, linkEnabled, linkEnforced, block}...)
 }
 
 // ClassifyTarget says what a link target's distinguished name is: "domain" (the domain root, all DC= parts),

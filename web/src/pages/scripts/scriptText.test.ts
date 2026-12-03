@@ -3,6 +3,9 @@ import type { JobRun } from "../../api/types";
 import { counts, device, jobRun, script } from "../../test/fixtures";
 import {
   cannotRunReason,
+  copyName,
+  descriptionParagraphs,
+  descriptionSummary,
   fallbackText,
   formatBytes,
   formatElapsed,
@@ -10,16 +13,53 @@ import {
   installName,
   isOpen,
   jobState,
+  LIMITS,
   parseArgs,
   programNote,
   programText,
   runElapsed,
   scriptCovers,
+  scriptOnPlatform,
   scriptScope,
+  SHELLS,
   utf8Length,
 } from "./scriptText";
 
 describe("script text", () => {
+  it("tells a script's platform from its shell, as a device's Run script menu does", () => {
+    const linux = device("d1", "WEB-01", { platform: "linux", canRunScripts: true, agent: { version: "1", arch: "amd64", sha256: "", online: true, lastSeenAt: "", enrolledAt: "", update: null, accepts: ["job.pwsh"], powerShell7: true } });
+    const windows = { ...linux, platform: "windows" as const };
+    expect(SHELLS.filter((shell) => scriptOnPlatform({ shell }, "windows"))).toEqual(["powershell", "pwsh", "cmd"]);
+    expect(SHELLS.filter((shell) => scriptOnPlatform({ shell }, "linux"))).toEqual(["bash", "sh", "python3"]);
+    // The same answer as the rule that offers a script on a device.
+    for (const shell of SHELLS) {
+      expect(scriptOnPlatform({ shell }, "windows")).toBe(cannotRunReason(windows, shell) === null);
+      expect(scriptOnPlatform({ shell }, "linux")).toBe(cannotRunReason(linux, shell) === null);
+    }
+  });
+
+  it("takes a description apart into its summary, paragraphs and lines", () => {
+    const text = "Lists every volume.\n\nRead-only: it changes nothing.\n \nArguments:\n-Days <number>: How far back.\n  -WhatIf: Only says.  \n\n\n";
+    expect(descriptionSummary(text)).toBe("Lists every volume.");
+    expect(descriptionSummary("  One line.  ")).toBe("One line.");
+    expect(descriptionSummary("")).toBe("");
+    expect(descriptionParagraphs(text)).toEqual([["Lists every volume."], ["Read-only: it changes nothing."], ["Arguments:", "-Days <number>: How far back.", "-WhatIf: Only says."]]);
+    expect(descriptionParagraphs(" \n\n ")).toEqual([]);
+  });
+
+  it("names a duplicate after its script, within the name's limit", () => {
+    expect(copyName("Disk space check")).toBe("Copy of Disk space check");
+    const long = copyName("x".repeat(LIMITS.name));
+    expect(long).toBe(`Copy of ${"x".repeat(LIMITS.name - 8)}`);
+    expect([...long]).toHaveLength(LIMITS.name);
+    // The server counts characters, so a name of astral characters is cut between them, not inside one.
+    const emoji = copyName("🖨".repeat(LIMITS.name));
+    expect([...emoji]).toHaveLength(LIMITS.name);
+    expect(emoji.endsWith("🖨")).toBe(true);
+    // A cut that lands after a space leaves none at the end.
+    expect(copyName(`${"y".repeat(LIMITS.name - 9)} tail`)).toBe(`Copy of ${"y".repeat(LIMITS.name - 9)}`);
+  });
+
   it("says where a script runs and whether it covers a device", () => {
     const shared = script("a", "A");
     const acme = script("b", "B", { level: "organization", organizationId: "o1", organizationName: "Northwind Traders" });

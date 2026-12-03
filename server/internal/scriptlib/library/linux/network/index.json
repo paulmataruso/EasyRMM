@@ -1,0 +1,140 @@
+[
+  {
+    "key": "linux.network.configuration",
+    "file": "network-configuration.sh",
+    "name": "Network configuration",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Shows the network interfaces with their state, MAC address and addresses, the default routes, the DNS servers in use (also those behind systemd-resolved), the search domains, and the computer's host name and full name. Useful as the first look at a connection problem.",
+    "notes": "IPv6 link-local addresses and the address-less interfaces of containers are left out."
+  },
+  {
+    "key": "linux.network.connectivity-check",
+    "file": "connectivity-check.sh",
+    "name": "Internet connectivity check",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Tests the way to the internet in three steps: whether there is a default route, whether a name resolves, and whether a TCP connection to port 443 of it opens, over IPv4 and over IPv6. Each step that fails says where the fault is: routing, DNS or a firewall.",
+    "failsWhen": "the name does not resolve, or no connection to port 443 of it opens",
+    "arguments": [
+      {
+        "name": "Target",
+        "value": "a host name or an address",
+        "default": "example.com",
+        "description": "The server to reach. Name one of your own to test the way to it."
+      }
+    ],
+    "notes": "It connects directly, not through a web proxy, opens the connection and closes it again without sending anything."
+  },
+  {
+    "key": "linux.network.listening-ports",
+    "file": "listening-ports.sh",
+    "name": "Listening ports",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 60,
+    "effect": "read",
+    "summary": "Lists the TCP and UDP ports this computer listens on: protocol, port, address, whether the address can be reached from the network or only from the computer itself, and the program behind it. Useful for seeing what a computer offers to others, and what holds a port.",
+    "notes": "A port that is open to the network may still be blocked by a firewall; this script does not read the firewall."
+  },
+  {
+    "key": "linux.network.dns-lookup",
+    "file": "dns-lookup.sh",
+    "name": "DNS lookup",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Looks a name up in DNS, as this computer sees it or at a server you name, and shows the records that come back. Useful for checking that a record is what it should be from where the computer stands.",
+    "failsWhen": "the name does not exist, has no record of the asked type, or no DNS server answers",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "a host name, or an address for a PTR lookup",
+        "required": true,
+        "description": "The name to look up."
+      },
+      {
+        "name": "Type",
+        "value": "A, AAAA, CNAME, MX, TXT, NS, SRV, PTR or SOA",
+        "default": "A",
+        "description": "The kind of record to ask for. PTR with an address gives the name of that address."
+      },
+      {
+        "name": "Server",
+        "value": "a DNS server's name or address",
+        "description": "The DNS server to ask instead of the ones this computer uses."
+      }
+    ],
+    "notes": "It uses dig, or host where dig is not installed. Where neither is installed it uses the system's own name lookup, which only finds addresses, also reads /etc/hosts and cannot ask a named server; it then says what it could not look up."
+  },
+  {
+    "key": "linux.network.test-port",
+    "file": "test-port.sh",
+    "name": "Test a TCP port",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Tests whether a TCP port of another computer accepts a connection from this one, and says how the attempt ended: accepted, refused, or no answer. Useful for telling a service that is down from a firewall in the way.",
+    "failsWhen": "the name does not resolve, or the port does not accept the connection",
+    "arguments": [
+      {
+        "name": "Host",
+        "value": "a host name or an address",
+        "required": true,
+        "description": "The computer to connect to."
+      },
+      {
+        "name": "Port",
+        "value": "a number from 1 to 65535",
+        "required": true,
+        "description": "The TCP port to test."
+      },
+      {
+        "name": "TimeoutSeconds",
+        "value": "a number from 1 to 60",
+        "default": "5",
+        "description": "How long to wait for an answer."
+      }
+    ],
+    "notes": "It opens the connection and closes it again without sending anything. It tests TCP only: a UDP port cannot be tested this way."
+  },
+  {
+    "key": "linux.network.tls-certificate-check",
+    "file": "tls-certificate-check.sh",
+    "name": "TLS certificate of a server",
+    "category": "Network",
+    "shell": "bash",
+    "timeoutSeconds": 120,
+    "effect": "check",
+    "summary": "Fetches the TLS certificate that a server presents to this computer and shows its subject, the names it is for, its issuer, until when it is valid and how many days are left. Useful for catching a certificate before it expires, and for seeing why this computer does not trust a server.",
+    "failsWhen": "the certificate has expired or expires within the limit, is not for the name, does not verify against the authorities this computer trusts, or cannot be fetched",
+    "requires": "The openssl command, which nearly every Linux installation has.",
+    "arguments": [
+      {
+        "name": "Host",
+        "value": "a host name or an address",
+        "required": true,
+        "description": "The server whose certificate to check."
+      },
+      {
+        "name": "Port",
+        "value": "a number from 1 to 65535",
+        "default": "443",
+        "description": "The port that speaks TLS."
+      },
+      {
+        "name": "MinDays",
+        "value": "a number from 0 to 3650",
+        "default": "14",
+        "description": "The fewest days the certificate must still be valid for."
+      }
+    ],
+    "notes": "It checks services that speak TLS from the first byte (HTTPS, LDAPS, IMAPS), not ones that start in plain text and switch to TLS (STARTTLS on ports 25 or 587). A certificate from a private authority verifies only where this computer trusts that authority."
+  }
+]

@@ -11,6 +11,8 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   memory: "Memory use",
   disk: "Disk use",
   disk_health: "Disk health",
+  battery: "Battery wear",
+  hardware_errors: "Hardware errors",
   remote_down: "Remote access down",
   agent_silent: "EasyRMM agent silent",
   repair_failed: "Repair failed",
@@ -19,7 +21,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   log_cleared: "Log cleared",
 };
 
-export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "remote_down", "agent_silent"];
+export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "remote_down", "agent_silent"];
 
 /** A disk health policy's checks, in words. */
 export const CHECK_NAMES: Record<DiskCheck, string> = {
@@ -59,6 +61,10 @@ export function conditionText(c: Condition): string {
       return `A disk ${c.threshold ?? 0}% full or more for ${span}`;
     case "disk_health":
       return diskCondition(c, span);
+    case "battery":
+      return `A battery that has lost ${c.threshold ?? 0}% or more of its design capacity`;
+    case "hardware_errors":
+      return `${(c.threshold ?? 0).toLocaleString()} or more uncorrected hardware errors`;
     case "remote_down":
       return `MeshAgent not connected to MeshCentral for ${span}, while the EasyRMM agent checks in`;
     case "agent_silent":
@@ -105,6 +111,8 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "compliance_fix_failed") return "Fix failed";
   if (a.kind === "log_cleared") return "Cleared";
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
+  if (a.kind === "battery") return `${v}% worn`;
+  if (a.kind === "hardware_errors") return plural(v, "error");
   if (a.kind !== "disk_health") return `${v}%`;
   switch (a.checkName) {
     case "failing":
@@ -203,7 +211,7 @@ export function AlertFlashToggle() {
 
 /** A disk alert's disk and what holds on it: "PhysicalDrive1 · Samsung SSD 870 EVO 1TB", "Pending sectors 8". */
 export function DiskSubject({ alert: a, className }: { alert: Pick<AlertEntry, "kind" | "subjectLabel" | "detail">; className?: string }) {
-  if (a.kind !== "disk_health" || (!a.subjectLabel && !a.detail)) return null;
+  if ((a.kind !== "disk_health" && a.kind !== "battery" && a.kind !== "hardware_errors") || (!a.subjectLabel && !a.detail)) return null;
   return (
     <p className={className}>
       {a.subjectLabel && <span className="block text-xs font-medium text-fg">{a.subjectLabel}</span>}

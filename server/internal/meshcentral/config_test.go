@@ -49,6 +49,13 @@ func TestRenderConfig(t *testing.T) {
 	if d["newAccounts"] != false || d["guestDeviceSharing"] != false || d["certUrl"] != "https://127.0.0.1:443" || d["lockAgentDownload"] != true {
 		t.Errorf("domain = %v", d)
 	}
+	// MeshCentral's history expires after days, not its defaults of weeks
+	// (its database grows without bound otherwise).
+	if e, _ := s["dbExpire"].(map[string]any); e["events"] != float64(DBExpireEvents) ||
+		e["powerevents"] != float64(DBExpirePowerEvents) || e["statsevents"] != float64(DBExpireStatsEvents) ||
+		DBExpireEvents > 14*24*3600 || DBExpirePowerEvents > 7*24*3600 || DBExpireStatsEvents > 7*24*3600 {
+		t.Errorf("dbExpire = %v", s["dbExpire"])
+	}
 	// The web RDP client for RDP sessions, never with stored credentials;
 	// VNC and SSH stay off.
 	if d["mstsc"] != true || d["allowSavingDeviceCredentials"] != false || d["novnc"] != false || d["ssh"] != false {

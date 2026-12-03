@@ -1,8 +1,10 @@
 # ADR-0066: Customer documentation and asset records
 
-* Status: Accepted (2026-11-21, after an independent review). Slice 1,
-  PR 1 of 3 implemented: [the customer record](#the-customer-record)
-  ([guide](../../operations/customer-record.md)).
+* Status: Accepted (2026-11-21, after an independent review). Implemented:
+  slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
+  (asset records and warranty). Not built: slices 3 to 7 (attachments and
+  diagrams, restricted pages, network documentation, custom fields and CSV
+  import, credentials).
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
   [requirements of 2026-11-21](../requirements/2026-11-21-msp-features.md#4-customer-documentation-and-asset-records).

@@ -58,3 +58,5 @@ af47ea86caf246c8b9433ed9146cf7c16d14586f:server/internal/auditfwd/service_integr
 78e7d2b253cf29cc16bf57779762ca4046282aa3:easypatch/agent/EasyPatch.Agent.Tests/CompanionRepairTests.cs:private-key:286
 # Error message mentioning PEM header strings, not actual keys.
 49a645f2994f7ed7467abc6fd70cef0fcf1ce265:server/internal/m365/m365.go:private-key:219
+# A test fixture: the base64 of the words "secret-key", a TSIG key for a recording DNS provider.
+7f74240d3519a8759c39bb142b4cefd1c81e80c2:server/internal/tlsdns/service_integration_test.go:generic-api-key:103

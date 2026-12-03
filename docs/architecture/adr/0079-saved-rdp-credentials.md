@@ -1,6 +1,7 @@
 # ADR-0079: Saved RDP credentials per device
 
-* Status: Accepted (2026-11-26, after an independent review). Design only; no code is changed by this ADR.
+* Status: Accepted (2026-11-26, after an independent review). Implemented:
+  sealed per-device RDP credentials, opt-in, used through the gateway.
 * Asked for by the owner on 2026-11-26: "meshcenter needs to be able to save
   RDP creds for each device, if a user wants". Everything marked *decided in
   review* is the writer's call; everything marked *owner decision* is open.

@@ -133,6 +133,43 @@ Requirements:
 * One install at a time per device, for at most 20 minutes. An EasyRMM
   agent update waits for it.
 
+## Both agents on every device
+
+Every managed computer should have the EasyRMM agent and the EasyPatch
+agent, linked to the device ([ADR-0096](../architecture/adr/0096-both-agents-on-every-device.md)).
+EasyRMM checks this for each device:
+
+| Shown as | Meaning |
+|---|---|
+| Both agents | The EasyPatch agent is linked. |
+| Installing | An install waits for the device's next check-in, or runs now. |
+| Install failed | The last install failed; the reason is shown. |
+| Not linked | The agent is there but not linked; the reason is the one in [When a device is not linked](#when-a-device-is-not-linked). |
+| No patching agent | None, and no install under way. The reason says whether automatic installs are off. |
+| (nothing) | The device is not meant to have one: no EasyRMM agent, not Windows or Linux, an organization that is not patched, patching stopped for it, or a Quick Assist computer. |
+
+* **A device's page** shows a box with what is missing and where the install
+  stands, when it lacks the agent.
+* **The Devices list** adds a *Patching agent* column when a device lacks its
+  agent, and the **Both agents** filter shows only those devices.
+* **Repair** on the device page also puts this right. If the EasyRMM agent
+  runs and the EasyPatch agent is missing or its install failed, Repair queues
+  the install (the same as *Install EasyPatch agent…*, and it needs
+  `patch.manage`). If the agent is there but not linked, Repair has the link
+  checked again within a minute; EasyRMM never installs over an agent that
+  exists, moves its endpoint or re-enrolls it, so a link refused for a real
+  reason (another server, another machine) stays refused and says why.
+* With automatic installs on, a device whose install succeeded but that still
+  reports no EasyPatch agent an hour later is queued again.
+* **A warning across the console** for people who manage patching appears when
+  the engine has no agent package for a platform and processor that devices
+  run (for example Windows on arm64), with how many devices that is. The
+  EasyPatch agent cannot be installed there until the engine has one; see
+  **Settings → Patching → Agent packages**.
+
+Quick Assist computers have an ad hoc EasyPatch agent for the session only
+and are left out on purpose.
+
 ## Stopping patching for a device
 
 On a device's **Patches** tab, **Stop patching…** (needs `patch.manage`):

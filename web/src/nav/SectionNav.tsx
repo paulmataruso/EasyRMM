@@ -1002,6 +1002,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "names", label: "Names", icon: <Globe className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "keystore", label: "Keystore", icon: <KeyRound className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "job-key", label: "Job key", icon: <KeyRound className="size-4" aria-hidden />, show: superAdmin },
     { id: "sso", label: "Single sign-on", icon: <LogIn className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "general", label: "General", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "deployment", label: "Deployment", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },

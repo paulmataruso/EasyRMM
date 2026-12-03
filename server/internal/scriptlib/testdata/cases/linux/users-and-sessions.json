@@ -1,0 +1,14 @@
+[
+  {"key": "linux.users.accounts", "file": "users-and-sessions/user-accounts.sh", "expect": [0], "timeoutSeconds": 120, "run": "always"},
+  {"key": "linux.users.accounts", "file": "users-and-sessions/user-accounts.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 120, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.users.signed-in", "file": "users-and-sessions/who-is-signed-in.sh", "expect": [0], "timeoutSeconds": 60, "run": "always", "note": "Nobody is signed in to a test container; the paths with open sessions were tested by hand over SSH."},
+  {"key": "linux.users.signed-in", "file": "users-and-sessions/who-is-signed-in.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 60, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.users.failed-sign-ins", "file": "users-and-sessions/failed-sign-ins.sh", "expect": [0], "timeoutSeconds": 300, "run": "always", "note": "Nobody has tried to sign in to a fresh test container; the counting was tested by hand with real failed sign-ins over SSH."},
+  {"key": "linux.users.failed-sign-ins", "file": "users-and-sessions/failed-sign-ins.sh", "args": ["--hours", "720", "--top", "5"], "expect": [0], "timeoutSeconds": 300, "run": "always"},
+  {"key": "linux.users.failed-sign-ins", "file": "users-and-sessions/failed-sign-ins.sh", "args": ["--hours", "0"], "expect": [2], "timeoutSeconds": 300, "run": "always", "stderrOk": true, "note": "A number outside the range is refused on standard error."},
+  {"key": "linux.users.failed-sign-ins", "file": "users-and-sessions/failed-sign-ins.sh", "args": ["--top"], "expect": [2], "timeoutSeconds": 300, "run": "always", "stderrOk": true, "note": "An option without its value is refused on standard error."},
+  {"key": "linux.users.sudo-rights", "file": "users-and-sessions/sudo-rights.sh", "expect": [0], "timeoutSeconds": 60, "run": "always"},
+  {"key": "linux.users.sudo-rights", "file": "users-and-sessions/sudo-rights.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 60, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."},
+  {"key": "linux.users.ssh-authorized-keys", "file": "users-and-sessions/ssh-authorized-keys.sh", "expect": [0], "timeoutSeconds": 120, "run": "always", "note": "No account of a fresh test container has a key; the listing was tested by hand with keys of each kind."},
+  {"key": "linux.users.ssh-authorized-keys", "file": "users-and-sessions/ssh-authorized-keys.sh", "args": ["--bogus"], "expect": [2], "timeoutSeconds": 120, "run": "always", "stderrOk": true, "note": "An argument that is not understood is said on standard error."}
+]

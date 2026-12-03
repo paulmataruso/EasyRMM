@@ -38,6 +38,7 @@ type Workflow struct {
 // Execution states.
 const (
 	StateRunning   = "running"
+	StateWaiting   = "waiting"
 	StateCompleted = "completed"
 	StateFailed    = "failed"
 	StatePending   = "pending"

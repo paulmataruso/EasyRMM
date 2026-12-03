@@ -1,0 +1,165 @@
+[
+  {
+    "key": "win.printing.printers",
+    "file": "printers.ps1",
+    "name": "Printers, drivers and ports",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists the computer's printers with their driver, port, sharing, status and waiting jobs; the ports they print to, with address and protocol; the printer drivers installed, with type, version and maker; and the state of the print spooler.",
+    "notes": "Only the printers of the computer itself are listed. A printer that one user connected to for themselves is not among them: the script \"Printers each user has connected\" lists those. When the print spooler is not running, the script says so and lists nothing."
+  },
+  {
+    "key": "win.printing.print-queue-check",
+    "file": "print-queue-check.ps1",
+    "name": "Print queue check",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "check",
+    "summary": "Lists the print jobs waiting on every printer of the computer: printer, document, user, size, status and how long each has waited. Useful to find a queue that is stuck before the users call.",
+    "failsWhen": "a job is in error or has waited longer than the limit, or the print spooler is set to start automatically and is not running",
+    "arguments": [
+      {
+        "name": "MaxAgeMinutes",
+        "value": "a number from 1 to 10080",
+        "default": "30",
+        "description": "How long a job may wait, in minutes, before the check fails."
+      }
+    ],
+    "notes": "A computer without a printer, or with the print spooler turned off on purpose, passes the check. Jobs sent to a printer on a print server wait in that server's queue: run the check there. The names of the documents are shown, as the print queue shows them."
+  },
+  {
+    "key": "win.printing.clear-print-queue",
+    "file": "clear-print-queue.ps1",
+    "name": "Clear the print queue",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Removes the print jobs that are waiting. For one printer it removes that printer's jobs. For all printers it stops the print spooler, deletes the spool files of every waiting job and starts the spooler again, which also clears jobs that are stuck and cannot be deleted in any other way.",
+    "changes": "waiting print jobs are removed and cannot be brought back; without -PrinterName the print spooler is also stopped and started again, so nothing can print for a few seconds; printers, drivers and ports are not touched and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "PrinterName",
+        "value": "the exact name of a printer",
+        "description": "Removes only this printer's jobs and leaves the print spooler running. Without it, the jobs of every printer are removed and the spooler is restarted."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says which jobs and files the script would remove."
+      }
+    ],
+    "notes": "The users must print their documents again. Without -PrinterName the spooler is started again whatever happens while its files are deleted; a spooler that is disabled is left off. A job that is stuck while being sent to a printer may survive removal with -PrinterName: the script then fails and says to run it without. Jobs sent to a printer on a print server wait in that server's queue and are not touched here."
+  },
+  {
+    "key": "win.printing.restart-spooler",
+    "file": "restart-spooler.ps1",
+    "name": "Restart the print spooler",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "change",
+    "summary": "Restarts the print spooler, the Windows service all printing goes through, and reports its state before and after and how many jobs are waiting. Useful when printers show as offline, jobs do not move or a printer cannot be added.",
+    "changes": "the Print Spooler service is stopped and started again, or started when it was not running, so nothing can print for a few seconds; printers, drivers and ports are not touched, and no restart of the computer is needed",
+    "notes": "The script deletes no print job, but Windows does not always keep the waiting jobs over a restart of the spooler: the script says how many waited before and after. Services that need the spooler are restarted with it. A spooler that is disabled is left off, and the script says so. To remove jobs that are stuck, use \"Clear the print queue\"."
+  },
+  {
+    "key": "win.printing.remove-printer",
+    "file": "remove-printer.ps1",
+    "name": "Remove a printer",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Removes one printer from the computer, by its exact name. Useful to take away a printer that was replaced or added by mistake.",
+    "changes": "the named printer is removed, with any jobs waiting on it; its driver and its port are left in place, other printers are not touched, and no restart is needed",
+    "dryRun": true,
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "the exact name of a printer",
+        "required": true,
+        "description": "The printer to remove, as the script \"Printers, drivers and ports\" lists it."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "The name must match exactly; when no printer has it, the script fails and lists the printers. Only the printers of the computer itself can be removed: a printer that one user connected to for themselves is not seen by this script. Removing a printer that is shared takes it away from the computers that print through this one. No restart is needed, but Windows may keep a small settings folder of the printer until the next restart and show a restart as pending until then: the script says when that happens."
+  },
+  {
+    "key": "win.printing.add-network-printer",
+    "file": "add-network-printer.ps1",
+    "name": "Add a network printer",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "change",
+    "summary": "Adds a network printer for every user of the computer, printing straight to the printer's address over a standard TCP/IP port. Useful to set up the same printer on many computers once its driver is on them.",
+    "changes": "a printer with the given name is added, and a standard TCP/IP port to the address is made when there is none; no driver is installed, nothing else is touched, and no restart is needed",
+    "dryRun": true,
+    "requires": "The printer's driver, installed already.",
+    "arguments": [
+      {
+        "name": "Name",
+        "value": "a name for the printer",
+        "required": true,
+        "description": "What the printer is called on this computer. At most 220 characters, without backslash or comma."
+      },
+      {
+        "name": "Address",
+        "value": "an IP address or a host name",
+        "required": true,
+        "description": "Where the printer is on the network."
+      },
+      {
+        "name": "DriverName",
+        "value": "the exact name of an installed printer driver",
+        "required": true,
+        "description": "The driver to print with, as the script \"Printers, drivers and ports\" lists it. When it is not installed, the script fails and lists the drivers that are."
+      },
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Only says what the script would do."
+      }
+    ],
+    "notes": "Running it again with the same values changes nothing. When a different printer has the name already, the script fails and changes nothing. The port prints with the RAW protocol to port 9100, which nearly every network printer accepts. The script tries the address on port 9100 and says whether anything answered, as a hint only: a printer that is switched off is added all the same. It does not make the printer anyone's default."
+  },
+  {
+    "key": "win.printing.print-errors",
+    "file": "print-errors.ps1",
+    "name": "Print errors in the event log",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 300,
+    "effect": "read",
+    "summary": "Sums up the errors and warnings the print service recorded in the last days, grouped by event and printer, with how often each happened, when last, and what it says. Useful to see which printer or driver keeps failing.",
+    "arguments": [
+      {
+        "name": "Days",
+        "value": "a number from 1 to 90",
+        "default": "7",
+        "description": "How many days to look back."
+      }
+    ],
+    "notes": "The errors come from the print service's Admin log, and from its Operational log when that is turned on; Windows sets it up turned off. The script says when a log is empty or turned off. The text of an event is in the computer's language. An event is matched to a printer by the printers the computer has now, so an event about a printer that was removed since shows no printer."
+  },
+  {
+    "key": "win.printing.user-printers",
+    "file": "user-printers.ps1",
+    "name": "Printers each user has connected",
+    "category": "Printing",
+    "shell": "powershell",
+    "timeoutSeconds": 180,
+    "effect": "read",
+    "summary": "Lists, for each signed-in user, the network printers that user has connected and the user's default printer, and the printer connections that are made for every user of the computer. Useful because a user's own printer connections are invisible to everyone else, including the other printing scripts.",
+    "notes": "Only users who are signed in can be read: their settings are loaded then. The script names the users with a profile on the computer who are not signed in. The printers of the computer itself, which every user also has, are listed by the script \"Printers, drivers and ports\"."
+  }
+]

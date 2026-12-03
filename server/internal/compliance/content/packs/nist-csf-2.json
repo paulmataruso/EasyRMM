@@ -1,7 +1,7 @@
 {
  "pack": {
   "key": "nist-csf-2",
-  "version": "2026.1",
+  "version": "2026.2",
   "kind": "framework",
   "title": "NIST Cybersecurity Framework 2.0",
   "licence_class": "PUBLIC_DOMAIN",
@@ -11,244 +11,1403 @@
  "framework": {
   "key": "nist-csf-2",
   "version": "2.0",
-  "title": "NIST Cybersecurity Framework 2.0, categories",
+  "title": "NIST Cybersecurity Framework 2.0, the 106 subcategories",
   "publisher": "NIST",
   "source_id": "nist-csf-2",
   "text_policy": "ids_and_own_titles"
  },
  "requirements": [
   {
-   "req_id": "GV.OC",
+   "req_id": "GV.OC-01",
    "parent_id": null,
-   "title_own": "Organizational context",
+   "title_own": "Mission informs security risk decisions",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.OC",
+    "category_title": "Organizational context",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "GV.RM",
+   "req_id": "GV.OC-02",
    "parent_id": null,
-   "title_own": "Risk management strategy",
+   "title_own": "Interested parties and their needs are known",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.OC",
+    "category_title": "Organizational context",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "GV.RR",
+   "req_id": "GV.OC-03",
    "parent_id": null,
-   "title_own": "Roles, responsibilities and authorities",
+   "title_own": "Legal, regulatory and contract duties are managed",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.OC",
+    "category_title": "Organizational context",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "GV.PO",
+   "req_id": "GV.OC-04",
    "parent_id": null,
-   "title_own": "Policy",
+   "title_own": "Critical services and their needs are known",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.OC",
+    "category_title": "Organizational context",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "GV.OV",
+   "req_id": "GV.OC-05",
    "parent_id": null,
-   "title_own": "Oversight",
+   "title_own": "Outside services the organization depends on are known",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.OC",
+    "category_title": "Organizational context",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "GV.SC",
+   "req_id": "GV.RM-01",
    "parent_id": null,
-   "title_own": "Supply chain risk management",
+   "title_own": "Risk objectives are agreed by stakeholders",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "ID.AM",
+   "req_id": "GV.RM-02",
    "parent_id": null,
-   "title_own": "Asset management",
+   "title_own": "Risk appetite is stated",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "ID.RA",
+   "req_id": "GV.RM-03",
    "parent_id": null,
-   "title_own": "Risk assessment",
+   "title_own": "Security risk is part of enterprise risk management",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "ID.IM",
+   "req_id": "GV.RM-04",
    "parent_id": null,
-   "title_own": "Improvement",
+   "title_own": "Risk response choices are set",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
   },
   {
-   "req_id": "PR.AA",
+   "req_id": "GV.RM-05",
    "parent_id": null,
-   "title_own": "Identity management, authentication and access control",
+   "title_own": "Risk is communicated through set lines",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RM-06",
+   "parent_id": null,
+   "title_own": "One method to rate and rank risk is set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RM-07",
+   "parent_id": null,
+   "title_own": "Strategic opportunities are weighed with risk",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RM",
+    "category_title": "Risk management strategy",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RR-01",
+   "parent_id": null,
+   "title_own": "Leaders own security risk",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RR",
+    "category_title": "Roles and responsibilities",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RR-02",
+   "parent_id": null,
+   "title_own": "Security roles are set and shared",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RR",
+    "category_title": "Roles and responsibilities",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RR-03",
+   "parent_id": null,
+   "title_own": "Resources match the risk strategy",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RR",
+    "category_title": "Roles and responsibilities",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.RR-04",
+   "parent_id": null,
+   "title_own": "Security is part of people practices",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.RR",
+    "category_title": "Roles and responsibilities",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.PO-01",
+   "parent_id": null,
+   "title_own": "Security policy is set from the risk strategy",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.PO",
+    "category_title": "Policy",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.PO-02",
+   "parent_id": null,
+   "title_own": "Security policy is kept current",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.PO",
+    "category_title": "Policy",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.OV-01",
+   "parent_id": null,
+   "title_own": "Strategy results are reviewed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.OV",
+    "category_title": "Oversight",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.OV-02",
+   "parent_id": null,
+   "title_own": "Strategy is adjusted to cover requirements and risks",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.OV",
+    "category_title": "Oversight",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.OV-03",
+   "parent_id": null,
+   "title_own": "Security performance is reviewed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.OV",
+    "category_title": "Oversight",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-01",
+   "parent_id": null,
+   "title_own": "A supply chain risk program exists",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-02",
+   "parent_id": null,
+   "title_own": "Supplier security roles are set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-03",
+   "parent_id": null,
+   "title_own": "Supply chain risk is part of risk management",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-04",
+   "parent_id": null,
+   "title_own": "Suppliers are known and ranked",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-05",
+   "parent_id": null,
+   "title_own": "Supplier security requirements are set in contracts",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-06",
+   "parent_id": null,
+   "title_own": "Due diligence is done before buying",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-07",
+   "parent_id": null,
+   "title_own": "Supplier risks are assessed and watched",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-08",
+   "parent_id": null,
+   "title_own": "Suppliers are part of incident planning",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-09",
+   "parent_id": null,
+   "title_own": "Supply chain security is part of security programs",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "GV.SC-10",
+   "parent_id": null,
+   "title_own": "Supplier exit plans exist",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "GV.SC",
+    "category_title": "Supply chain risk management",
+    "function": "GV"
+   }
+  },
+  {
+   "req_id": "ID.AM-01",
+   "parent_id": null,
+   "title_own": "Hardware is inventoried",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "ID.AM-02",
+   "parent_id": null,
+   "title_own": "Software and services are inventoried",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "ID.AM-03",
+   "parent_id": null,
+   "title_own": "Network flows are mapped",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.AM-04",
+   "parent_id": null,
+   "title_own": "Supplier services are inventoried",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.AM-05",
+   "parent_id": null,
+   "title_own": "Assets are ranked by importance",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.AM-07",
+   "parent_id": null,
+   "title_own": "Data and its owners are inventoried",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.AM-08",
+   "parent_id": null,
+   "title_own": "Assets are managed through their life",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.AM",
+    "category_title": "Asset management",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-01",
+   "parent_id": null,
+   "title_own": "Asset vulnerabilities are found and recorded",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "ID.RA-02",
+   "parent_id": null,
+   "title_own": "Threat intelligence is received",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-03",
+   "parent_id": null,
+   "title_own": "Internal and external threats are recorded",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-04",
+   "parent_id": null,
+   "title_own": "Impacts and likelihoods are recorded",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-05",
+   "parent_id": null,
+   "title_own": "Risk is worked out from threats, weak points and impact",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-06",
+   "parent_id": null,
+   "title_own": "Risk responses are chosen and tracked",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-07",
+   "parent_id": null,
+   "title_own": "Changes and exceptions are assessed and recorded",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-08",
+   "parent_id": null,
+   "title_own": "A way to receive vulnerability reports exists",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-09",
+   "parent_id": null,
+   "title_own": "Hardware and software integrity is checked before use",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.RA-10",
+   "parent_id": null,
+   "title_own": "Critical suppliers are assessed before use",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.RA",
+    "category_title": "Risk assessment",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.IM-01",
+   "parent_id": null,
+   "title_own": "Improvements come from evaluations",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.IM",
+    "category_title": "Improvement",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.IM-02",
+   "parent_id": null,
+   "title_own": "Improvements come from tests and exercises",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.IM",
+    "category_title": "Improvement",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.IM-03",
+   "parent_id": null,
+   "title_own": "Improvements come from daily operations",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.IM",
+    "category_title": "Improvement",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "ID.IM-04",
+   "parent_id": null,
+   "title_own": "Incident and recovery plans are kept current",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "ID.IM",
+    "category_title": "Improvement",
+    "function": "ID"
+   }
+  },
+  {
+   "req_id": "PR.AA-01",
+   "parent_id": null,
+   "title_own": "Identities and credentials are managed",
    "text_full": null,
    "class": "partly",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "PR.AT",
+   "req_id": "PR.AA-02",
    "parent_id": null,
-   "title_own": "Awareness and training",
+   "title_own": "Identities are proofed and tied to credentials",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "PR.DS",
+   "req_id": "PR.AA-03",
    "parent_id": null,
-   "title_own": "Data security",
+   "title_own": "Users, services and hardware are authenticated",
    "text_full": null,
    "class": "partly",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "PR.PS",
+   "req_id": "PR.AA-04",
    "parent_id": null,
-   "title_own": "Platform security",
+   "title_own": "Identity assertions are protected",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.AA-05",
+   "parent_id": null,
+   "title_own": "Access is managed by least privilege and duty split",
    "text_full": null,
    "class": "partly",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "PR.IR",
+   "req_id": "PR.AA-06",
    "parent_id": null,
-   "title_own": "Technology infrastructure resilience",
+   "title_own": "Physical access is managed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "PR.AA",
+    "category_title": "Identity and access",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.AT-01",
+   "parent_id": null,
+   "title_own": "Staff are trained in security",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "PR.AT",
+    "category_title": "Awareness and training",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.AT-02",
+   "parent_id": null,
+   "title_own": "Privileged users are trained for their roles",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "PR.AT",
+    "category_title": "Awareness and training",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.DS-01",
+   "parent_id": null,
+   "title_own": "Data at rest is protected",
    "text_full": null,
    "class": "partly",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.DS",
+    "category_title": "Data security",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "DE.CM",
+   "req_id": "PR.DS-02",
    "parent_id": null,
-   "title_own": "Continuous monitoring",
+   "title_own": "Data in transit is protected",
    "text_full": null,
    "class": "partly",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.DS",
+    "category_title": "Data security",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "DE.AE",
+   "req_id": "PR.DS-10",
    "parent_id": null,
-   "title_own": "Adverse event analysis",
+   "title_own": "Data in use is protected",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.DS",
+    "category_title": "Data security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.DS-11",
+   "parent_id": null,
+   "title_own": "Backups are made, protected and tested",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.DS",
+    "category_title": "Data security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.PS-01",
+   "parent_id": null,
+   "title_own": "Configuration practices are set and applied",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.PS-02",
+   "parent_id": null,
+   "title_own": "Software is maintained and replaced by risk",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.PS-03",
+   "parent_id": null,
+   "title_own": "Hardware is maintained and replaced by risk",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "RS.MA",
+   "req_id": "PR.PS-04",
    "parent_id": null,
-   "title_own": "Incident management",
+   "title_own": "Log records are made and available",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.PS-05",
+   "parent_id": null,
+   "title_own": "Installing unapproved software is prevented",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.PS-06",
+   "parent_id": null,
+   "title_own": "Secure software practices are used",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.PS",
+    "category_title": "Platform security",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "RS.AN",
+   "req_id": "PR.IR-01",
    "parent_id": null,
-   "title_own": "Incident analysis",
+   "title_own": "Networks are protected from unauthorized access",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "PR.IR",
+    "category_title": "Infrastructure resilience",
+    "function": "PR"
+   }
+  },
+  {
+   "req_id": "PR.IR-02",
+   "parent_id": null,
+   "title_own": "Environmental threats are protected against",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.IR",
+    "category_title": "Infrastructure resilience",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "RS.CO",
+   "req_id": "PR.IR-03",
    "parent_id": null,
-   "title_own": "Incident response reporting and communication",
+   "title_own": "Resilience mechanisms meet normal and bad conditions",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.IR",
+    "category_title": "Infrastructure resilience",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "RS.MI",
+   "req_id": "PR.IR-04",
    "parent_id": null,
-   "title_own": "Incident mitigation",
+   "title_own": "Enough capacity keeps services available",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "PR.IR",
+    "category_title": "Infrastructure resilience",
+    "function": "PR"
+   }
   },
   {
-   "req_id": "RC.RP",
+   "req_id": "DE.CM-01",
    "parent_id": null,
-   "title_own": "Incident recovery plan execution",
+   "title_own": "Networks are watched for bad events",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "DE.CM",
+    "category_title": "Continuous monitoring",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.CM-02",
+   "parent_id": null,
+   "title_own": "The physical setting is watched for bad events",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "DE.CM",
+    "category_title": "Continuous monitoring",
+    "function": "DE"
+   }
   },
   {
-   "req_id": "RC.CO",
+   "req_id": "DE.CM-03",
    "parent_id": null,
-   "title_own": "Incident recovery communication",
+   "title_own": "Personnel activity and use of technology are watched",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "DE.CM",
+    "category_title": "Continuous monitoring",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.CM-06",
+   "parent_id": null,
+   "title_own": "Outside provider activity is watched",
    "text_full": null,
    "class": "organisational",
    "weight": null,
-   "flags": {}
+   "flags": {
+    "category": "DE.CM",
+    "category_title": "Continuous monitoring",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.CM-09",
+   "parent_id": null,
+   "title_own": "Computers, software and their data are watched",
+   "text_full": null,
+   "class": "partly",
+   "weight": null,
+   "flags": {
+    "category": "DE.CM",
+    "category_title": "Continuous monitoring",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-02",
+   "parent_id": null,
+   "title_own": "Adverse events are analysed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-03",
+   "parent_id": null,
+   "title_own": "Event information is correlated from many sources",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-04",
+   "parent_id": null,
+   "title_own": "Event impact and scope are understood",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-06",
+   "parent_id": null,
+   "title_own": "Event information goes to those who respond",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-07",
+   "parent_id": null,
+   "title_own": "Threat intelligence is added to the analysis",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "DE.AE-08",
+   "parent_id": null,
+   "title_own": "Incidents are declared on set criteria",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "DE.AE",
+    "category_title": "Adverse event analysis",
+    "function": "DE"
+   }
+  },
+  {
+   "req_id": "RS.MA-01",
+   "parent_id": null,
+   "title_own": "The response plan runs when an incident is declared",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MA",
+    "category_title": "Incident management",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MA-02",
+   "parent_id": null,
+   "title_own": "Incident reports are triaged",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MA",
+    "category_title": "Incident management",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MA-03",
+   "parent_id": null,
+   "title_own": "Incidents are sorted and ranked",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MA",
+    "category_title": "Incident management",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MA-04",
+   "parent_id": null,
+   "title_own": "Incidents are escalated when needed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MA",
+    "category_title": "Incident management",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MA-05",
+   "parent_id": null,
+   "title_own": "Criteria to start recovery are applied",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MA",
+    "category_title": "Incident management",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.AN-03",
+   "parent_id": null,
+   "title_own": "The cause of an incident is analysed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.AN",
+    "category_title": "Incident analysis",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.AN-06",
+   "parent_id": null,
+   "title_own": "Investigation steps are recorded",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.AN",
+    "category_title": "Incident analysis",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.AN-07",
+   "parent_id": null,
+   "title_own": "Incident data and metadata are collected and kept",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.AN",
+    "category_title": "Incident analysis",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.AN-08",
+   "parent_id": null,
+   "title_own": "The size of an incident is estimated",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.AN",
+    "category_title": "Incident analysis",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.CO-02",
+   "parent_id": null,
+   "title_own": "Insiders and outsiders are told of incidents",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.CO",
+    "category_title": "Incident response reporting",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.CO-03",
+   "parent_id": null,
+   "title_own": "Incident information is shared with those named",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.CO",
+    "category_title": "Incident response reporting",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MI-01",
+   "parent_id": null,
+   "title_own": "Incidents are contained",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MI",
+    "category_title": "Incident mitigation",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RS.MI-02",
+   "parent_id": null,
+   "title_own": "Incidents are eradicated",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RS.MI",
+    "category_title": "Incident mitigation",
+    "function": "RS"
+   }
+  },
+  {
+   "req_id": "RC.RP-01",
+   "parent_id": null,
+   "title_own": "The recovery plan runs after an incident",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.RP-02",
+   "parent_id": null,
+   "title_own": "Recovery actions are chosen and approved",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.RP-03",
+   "parent_id": null,
+   "title_own": "Backups and restore assets are verified before use",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.RP-04",
+   "parent_id": null,
+   "title_own": "Critical functions are set for after an incident",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.RP-05",
+   "parent_id": null,
+   "title_own": "Restored assets are checked and normal operation confirmed",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.RP-06",
+   "parent_id": null,
+   "title_own": "The end of recovery is declared and reported",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.RP",
+    "category_title": "Incident recovery plan execution",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.CO-03",
+   "parent_id": null,
+   "title_own": "Recovery progress is told to stakeholders",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.CO",
+    "category_title": "Incident recovery communication",
+    "function": "RC"
+   }
+  },
+  {
+   "req_id": "RC.CO-04",
+   "parent_id": null,
+   "title_own": "Public updates use approved methods",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "category": "RC.CO",
+    "category_title": "Incident recovery communication",
+    "function": "RC"
+   }
   }
  ],
  "objectives": [],
  "mappings": [
   {
-   "req_id": "PR.AA",
+   "req_id": "PR.AA-01",
    "control_ids": [
-    "linux.permissions.etc-cron-d",
-    "linux.permissions.etc-cron-daily",
-    "linux.permissions.etc-cron-hourly",
-    "linux.permissions.etc-cron-monthly",
-    "linux.permissions.etc-cron-weekly",
-    "linux.permissions.etc-crontab",
-    "linux.permissions.etc-group",
-    "linux.permissions.etc-gshadow",
-    "linux.permissions.etc-passwd",
-    "linux.permissions.etc-shadow",
-    "linux.permissions.etc-ssh-sshd-config",
-    "linux.permissions.grub-cfg",
-    "linux.ssh.ciphers",
-    "linux.ssh.client-alive-count-max",
-    "linux.ssh.client-alive-interval",
-    "linux.ssh.crypto-policy",
-    "linux.ssh.kbd-interactive-authentication",
-    "linux.ssh.kex",
-    "linux.ssh.login-grace-time",
-    "linux.ssh.macs",
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
     "linux.ssh.password-authentication",
     "linux.ssh.permit-empty-passwords",
-    "linux.ssh.permit-root-login",
-    "linux.ssh.x11-forwarding",
-    "linux.sudo.file-mode",
-    "linux.sudo.logfile",
-    "linux.sudo.logrotate",
-    "linux.sudo.use-pty",
     "win.accounts.blank-passwords",
     "win.accounts.complexity",
     "win.accounts.guest",
@@ -260,12 +1419,16 @@
     "win.accounts.min-age",
     "win.accounts.min-length",
     "win.accounts.reversible",
-    "win.anonymous.everyone",
-    "win.anonymous.name-lookup",
-    "win.anonymous.pipes-shares",
-    "win.anonymous.remote-sam",
-    "win.anonymous.sam",
-    "win.anonymous.shares",
+    "win.dc.kdc-default-types",
+    "win.dc.kerberos-types",
+    "win.dc.krbtgt-age",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
+    "win.dc.stale-accounts",
     "win.laps.managed",
     "win.lsa-protection.running",
     "win.lsa-protection.value",
@@ -275,6 +1438,95 @@
     "win.ntlm.no-lm-hash",
     "win.ntlm.null-fallback",
     "win.ntlm.server-session",
+    "win.wdigest.logon-credential"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Account hygiene settings; Password, credential and lockout settings); related only."
+  },
+  {
+   "req_id": "PR.AA-03",
+   "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active",
+    "linux.ssh.ciphers",
+    "linux.ssh.client-alive-count-max",
+    "linux.ssh.client-alive-interval",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kbd-interactive-authentication",
+    "linux.ssh.kex",
+    "linux.ssh.login-grace-time",
+    "linux.ssh.macs",
+    "linux.ssh.max-sessions",
+    "linux.ssh.password-authentication",
+    "linux.ssh.permit-empty-passwords",
+    "linux.ssh.permit-root-login",
+    "linux.ssh.x11-forwarding",
+    "win.accounts.blank-passwords",
+    "win.accounts.complexity",
+    "win.accounts.guest",
+    "win.accounts.history",
+    "win.accounts.lockout-duration",
+    "win.accounts.lockout-reset",
+    "win.accounts.lockout-threshold",
+    "win.accounts.max-age",
+    "win.accounts.min-age",
+    "win.accounts.min-length",
+    "win.accounts.reversible",
+    "win.dc.kdc-default-types",
+    "win.dc.kerberos-types",
+    "win.dc.krbtgt-age",
+    "win.dc.lockout-duration",
+    "win.dc.lockout-threshold",
+    "win.dc.password-complexity",
+    "win.dc.password-history",
+    "win.dc.password-length",
+    "win.dc.password-never-expires",
+    "win.laps.managed",
+    "win.lsa-protection.running",
+    "win.lsa-protection.value",
+    "win.ntlm.audit-incoming",
+    "win.ntlm.client-session",
+    "win.ntlm.level",
+    "win.ntlm.no-lm-hash",
+    "win.ntlm.null-fallback",
+    "win.ntlm.server-session",
+    "win.rdp.disconnected-limit",
+    "win.rdp.encryption",
+    "win.rdp.idle-limit",
+    "win.rdp.nla",
+    "win.rdp.password-saving",
+    "win.rdp.secure-rpc",
+    "win.wdigest.logon-credential",
+    "win.winrm.client-basic",
+    "win.winrm.client-digest",
+    "win.winrm.client-unencrypted",
+    "win.winrm.service-basic",
+    "win.winrm.service-runas",
+    "win.winrm.service-unencrypted"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Password, credential and lockout settings; Remote access settings); related only."
+  },
+  {
+   "req_id": "PR.AA-05",
+   "control_ids": [
+    "linux.ssh.permit-root-login",
+    "linux.sudo.file-mode",
+    "linux.sudo.logfile",
+    "linux.sudo.logrotate",
+    "linux.sudo.use-pty",
+    "win.dc.administrators",
+    "win.dc.domain-admins",
+    "win.dc.enterprise-admins",
+    "win.dc.schema-admins",
+    "win.rights.act-as-os",
+    "win.rights.audit-generate",
+    "win.rights.debug",
+    "win.rights.load-driver",
+    "win.rights.local-admins",
+    "win.rights.remote-logon",
+    "win.rights.security-log",
+    "win.rights.take-ownership",
     "win.uac.builtin-admin",
     "win.uac.consent-admin",
     "win.uac.deny-user-elevation",
@@ -283,29 +1535,31 @@
     "win.uac.on",
     "win.uac.secure-uia",
     "win.uac.token-filter",
-    "win.uac.virtualization",
-    "win.wdigest.logon-credential"
+    "win.uac.virtualization"
    ],
    "relation": "related",
-   "note": "The category's technical outcomes include the settings of these modules; related only."
+   "note": "Settings on the computer that bear on this outcome (Privilege and elevation settings); related only."
   },
   {
-   "req_id": "PR.DS",
+   "req_id": "PR.DS-01",
    "control_ids": [
     "linux.luks.root-encrypted",
-    "linux.shared-memory.fstab",
-    "linux.shared-memory.nodev",
-    "linux.shared-memory.noexec",
-    "linux.shared-memory.nosuid",
-    "linux.usb-storage.kept-from-loading",
     "win.bitlocker.min-pin",
     "win.bitlocker.preboot-pin",
     "win.bitlocker.protected",
-    "win.bitlocker.recovery-password",
+    "win.bitlocker.recovery-password"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Disk encryption settings); related only."
+  },
+  {
+   "req_id": "PR.DS-02",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy",
+    "linux.ssh.kex",
+    "linux.ssh.macs",
     "win.rdp.encryption",
-    "win.rdp.nla",
-    "win.rdp.password-saving",
-    "win.rdp.secure-rpc",
     "win.smb-signing.client-enabled",
     "win.smb-signing.client-required",
     "win.smb-signing.guest",
@@ -321,51 +1575,44 @@
     "win.tls.tls11-server"
    ],
    "relation": "related",
-   "note": "The category's technical outcomes include the settings of these modules; related only."
+   "note": "Settings on the computer that bear on this outcome (Encryption-in-transit settings); related only."
   },
   {
-   "req_id": "PR.PS",
+   "req_id": "PR.DS-10",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
-    "linux.auto-updates.enabled",
-    "linux.fail2ban.ban-action",
-    "linux.fail2ban.bantime",
-    "linux.fail2ban.bantime-increment",
-    "linux.fail2ban.enabled",
-    "linux.fail2ban.findtime",
-    "linux.fail2ban.installed",
-    "linux.fail2ban.maxretry",
-    "linux.fail2ban.running",
-    "linux.fail2ban.sshd-jail",
-    "linux.fail2ban.trusted-ranges",
-    "linux.firewall.ports-open",
-    "linux.firewall.rules-file",
-    "linux.firewall.table",
-    "linux.firewall.unit-enabled",
-    "linux.host-firewall.default-deny",
-    "linux.host-firewall.enabled",
-    "linux.host-firewall.running",
-    "linux.integrity.aide-baseline",
-    "linux.integrity.aide-daily",
-    "linux.integrity.aide-excludes",
-    "linux.integrity.aide-installed",
-    "linux.kernel-modules.cramfs",
-    "linux.kernel-modules.dccp",
-    "linux.kernel-modules.freevxfs",
-    "linux.kernel-modules.hfs",
-    "linux.kernel-modules.hfsplus",
-    "linux.kernel-modules.jffs2",
-    "linux.kernel-modules.rds",
-    "linux.kernel-modules.sctp",
-    "linux.kernel-modules.tipc",
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled",
+    "linux.kernel.kernel-yama-ptrace-scope",
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.mac.enabled",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev",
+    "linux.shared-memory.noexec",
+    "linux.shared-memory.nosuid",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Memory and process protection settings); related only."
+  },
+  {
+   "req_id": "PR.DS-11",
+   "control_ids": [
+    "win.dc.backup",
+    "win.dc.replication",
+    "win.dc.sysvol"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Directory backup and replication checks); related only."
+  },
+  {
+   "req_id": "PR.PS-01",
+   "control_ids": [
     "linux.kernel.fs-protected-fifos",
     "linux.kernel.fs-protected-hardlinks",
     "linux.kernel.fs-protected-regular",
@@ -389,7 +1636,6 @@
     "linux.kernel.net-ipv6-conf-all-accept-source-route",
     "linux.kernel.net-ipv6-conf-default-accept-redirects",
     "linux.kernel.net-ipv6-conf-default-accept-source-route",
-    "linux.luks.root-encrypted",
     "linux.mac.apparmor",
     "linux.mac.apparmor-profiles",
     "linux.mac.enabled",
@@ -408,53 +1654,73 @@
     "linux.permissions.etc-ssh-sshd-config",
     "linux.permissions.grub-cfg",
     "linux.selinux-apparmor.enforcing",
-    "linux.services.finger",
-    "linux.services.rexec",
-    "linux.services.rlogin",
-    "linux.services.rsh",
-    "linux.services.talk",
-    "linux.services.telnet",
-    "linux.services.ypserv",
     "linux.shared-memory.fstab",
     "linux.shared-memory.nodev",
     "linux.shared-memory.noexec",
     "linux.shared-memory.nosuid",
-    "linux.ssh.ciphers",
-    "linux.ssh.client-alive-count-max",
-    "linux.ssh.client-alive-interval",
-    "linux.ssh.crypto-policy",
-    "linux.ssh.kbd-interactive-authentication",
-    "linux.ssh.kex",
-    "linux.ssh.login-grace-time",
-    "linux.ssh.macs",
-    "linux.ssh.password-authentication",
-    "linux.ssh.permit-empty-passwords",
-    "linux.ssh.permit-root-login",
-    "linux.ssh.x11-forwarding",
-    "linux.sudo.file-mode",
-    "linux.sudo.logfile",
-    "linux.sudo.logrotate",
-    "linux.sudo.use-pty",
-    "linux.time.service-enabled",
-    "linux.time.service-running",
-    "linux.usb-storage.kept-from-loading",
-    "win.accounts.blank-passwords",
-    "win.accounts.complexity",
-    "win.accounts.guest",
-    "win.accounts.history",
-    "win.accounts.lockout-duration",
-    "win.accounts.lockout-reset",
-    "win.accounts.lockout-threshold",
-    "win.accounts.max-age",
-    "win.accounts.min-age",
-    "win.accounts.min-length",
-    "win.accounts.reversible",
-    "win.anonymous.everyone",
-    "win.anonymous.name-lookup",
-    "win.anonymous.pipes-shares",
-    "win.anonymous.remote-sam",
-    "win.anonymous.sam",
-    "win.anonymous.shares",
+    "win.app-control.enforced",
+    "win.autoplay.all-drives",
+    "win.autoplay.autorun",
+    "win.autoplay.non-volume",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.features.fax-server",
+    "win.features.ftp-server",
+    "win.features.pnrp",
+    "win.features.simple-tcp",
+    "win.features.telnet",
+    "win.features.tftp",
+    "win.name-resolution.llmnr",
+    "win.name-resolution.netbios-release",
+    "win.name-resolution.node-type",
+    "win.office.internet-macros",
+    "win.printing.driver-admins",
+    "win.printing.http-drivers",
+    "win.printing.http-printing",
+    "win.printing.spooler",
+    "win.smb.client-smb1",
+    "win.smb.feature",
+    "win.smb.plaintext",
+    "win.smb.server-smb1"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Hardening configuration settings); related only."
+  },
+  {
+   "req_id": "PR.PS-02",
+   "control_ids": [
+    "linux.auto-updates.enabled",
+    "win.defender.signature-age"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Update settings); related only."
+  },
+  {
+   "req_id": "PR.PS-04",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-pam",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.rules-ssh",
+    "linux.audit.rules-sudoers",
+    "linux.audit.rules-time",
+    "linux.audit.service",
+    "win.audit.command-lines",
+    "win.audit.legacy-overridden",
+    "win.audit.log-sizes",
+    "win.audit.subcategories",
+    "win.powershell.script-block-logging"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Audit logging settings); related only."
+  },
+  {
+   "req_id": "PR.PS-05",
+   "control_ids": [
+    "win.app-control.enforced",
     "win.asr.adobe-child",
     "win.asr.email-executable",
     "win.asr.lsass",
@@ -471,109 +1737,14 @@
     "win.asr.usb-untrusted",
     "win.asr.vulnerable-drivers",
     "win.asr.wmi-persistence",
-    "win.audit.command-lines",
-    "win.audit.legacy-overridden",
-    "win.audit.log-sizes",
-    "win.audit.subcategories",
-    "win.autoplay.all-drives",
-    "win.autoplay.autorun",
-    "win.autoplay.non-volume",
-    "win.bitlocker.min-pin",
-    "win.bitlocker.preboot-pin",
-    "win.bitlocker.protected",
-    "win.bitlocker.recovery-password",
-    "win.defender.behavior",
-    "win.defender.cloud",
-    "win.defender.cloud-block-level",
-    "win.defender.last-scan",
-    "win.defender.network-protection",
-    "win.defender.pua",
-    "win.defender.realtime",
-    "win.defender.signature-age",
-    "win.defender.smartscreen",
-    "win.defender.smartscreen-level",
-    "win.device-guard.credential-guard",
-    "win.device-guard.hvci",
-    "win.device-guard.vbs",
-    "win.features.fax-server",
-    "win.features.ftp-server",
-    "win.features.pnrp",
-    "win.features.simple-tcp",
-    "win.features.telnet",
-    "win.features.tftp",
-    "win.firewall.domain-enabled",
-    "win.firewall.domain-inbound",
-    "win.firewall.domain-log-dropped",
-    "win.firewall.domain-log-size",
-    "win.firewall.private-enabled",
-    "win.firewall.private-inbound",
-    "win.firewall.private-log-dropped",
-    "win.firewall.private-log-size",
-    "win.firewall.public-enabled",
-    "win.firewall.public-inbound",
-    "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size",
-    "win.laps.managed",
-    "win.lsa-protection.running",
-    "win.lsa-protection.value",
-    "win.name-resolution.llmnr",
-    "win.name-resolution.netbios-release",
-    "win.name-resolution.node-type",
-    "win.ntlm.audit-incoming",
-    "win.ntlm.client-session",
-    "win.ntlm.level",
-    "win.ntlm.no-lm-hash",
-    "win.ntlm.null-fallback",
-    "win.ntlm.server-session",
-    "win.powershell.script-block-logging",
-    "win.powershell.v2",
-    "win.printing.driver-admins",
-    "win.printing.http-drivers",
-    "win.printing.http-printing",
-    "win.printing.spooler",
-    "win.rdp.encryption",
-    "win.rdp.nla",
-    "win.rdp.password-saving",
-    "win.rdp.secure-rpc",
-    "win.smb-signing.client-enabled",
-    "win.smb-signing.client-required",
-    "win.smb-signing.guest",
-    "win.smb-signing.server-enabled",
-    "win.smb-signing.server-required",
-    "win.smb.client-smb1",
-    "win.smb.feature",
-    "win.smb.plaintext",
-    "win.smb.server-smb1",
-    "win.tls.ssl2-client",
-    "win.tls.ssl2-server",
-    "win.tls.ssl3-client",
-    "win.tls.ssl3-server",
-    "win.tls.tls10-client",
-    "win.tls.tls10-server",
-    "win.tls.tls11-client",
-    "win.tls.tls11-server",
-    "win.uac.builtin-admin",
-    "win.uac.consent-admin",
-    "win.uac.deny-user-elevation",
-    "win.uac.installer-detection",
-    "win.uac.installer-elevated",
-    "win.uac.on",
-    "win.uac.secure-uia",
-    "win.uac.token-filter",
-    "win.uac.virtualization",
-    "win.wdigest.logon-credential",
-    "win.winrm.client-basic",
-    "win.winrm.client-digest",
-    "win.winrm.client-unencrypted",
-    "win.winrm.service-basic",
-    "win.winrm.service-runas",
-    "win.winrm.service-unencrypted"
+    "win.mobile-code.script-host",
+    "win.office.internet-macros"
    ],
    "relation": "related",
-   "note": "The category's technical outcomes include the settings of these modules; related only."
+   "note": "Settings on the computer that bear on this outcome (Software execution control settings); related only."
   },
   {
-   "req_id": "PR.IR",
+   "req_id": "PR.IR-01",
    "control_ids": [
     "linux.fail2ban.ban-action",
     "linux.fail2ban.bantime",
@@ -603,33 +1774,14 @@
     "win.firewall.public-enabled",
     "win.firewall.public-inbound",
     "win.firewall.public-log-dropped",
-    "win.firewall.public-log-size",
-    "win.smb.client-smb1",
-    "win.smb.feature",
-    "win.smb.plaintext",
-    "win.smb.server-smb1",
-    "win.winrm.client-basic",
-    "win.winrm.client-digest",
-    "win.winrm.client-unencrypted",
-    "win.winrm.service-basic",
-    "win.winrm.service-runas",
-    "win.winrm.service-unencrypted"
+    "win.firewall.public-log-size"
    ],
    "relation": "related",
-   "note": "The category's technical outcomes include the settings of these modules; related only."
+   "note": "Settings on the computer that bear on this outcome (Host firewall and intrusion-blocking settings); related only."
   },
   {
-   "req_id": "DE.CM",
+   "req_id": "DE.CM-01",
    "control_ids": [
-    "linux.audit.rules-accounts",
-    "linux.audit.rules-kernel-modules",
-    "linux.audit.rules-mounts",
-    "linux.audit.rules-pam",
-    "linux.audit.rules-privileged-commands",
-    "linux.audit.rules-ssh",
-    "linux.audit.rules-sudoers",
-    "linux.audit.rules-time",
-    "linux.audit.service",
     "linux.fail2ban.ban-action",
     "linux.fail2ban.bantime",
     "linux.fail2ban.bantime-increment",
@@ -640,10 +1792,54 @@
     "linux.fail2ban.running",
     "linux.fail2ban.sshd-jail",
     "linux.fail2ban.trusted-ranges",
+    "win.firewall.domain-log-dropped",
+    "win.firewall.domain-log-size",
+    "win.firewall.private-log-dropped",
+    "win.firewall.private-log-size",
+    "win.firewall.public-log-dropped",
+    "win.firewall.public-log-size"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Firewall logging and intrusion-blocking settings); related only."
+  },
+  {
+   "req_id": "DE.CM-03",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-pam",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.rules-ssh",
+    "linux.audit.rules-sudoers",
+    "linux.audit.rules-time",
+    "linux.audit.service",
+    "win.audit.command-lines",
+    "win.audit.legacy-overridden",
+    "win.audit.log-sizes",
+    "win.audit.subcategories",
+    "win.powershell.script-block-logging"
+   ],
+   "relation": "related",
+   "note": "Settings on the computer that bear on this outcome (Audit logging settings); related only."
+  },
+  {
+   "req_id": "DE.CM-09",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-pam",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.rules-ssh",
+    "linux.audit.rules-sudoers",
+    "linux.audit.rules-time",
+    "linux.audit.service",
     "linux.integrity.aide-baseline",
     "linux.integrity.aide-daily",
     "linux.integrity.aide-excludes",
     "linux.integrity.aide-installed",
+    "win.app-control.enforced",
     "win.asr.adobe-child",
     "win.asr.email-executable",
     "win.asr.lsass",
@@ -673,19 +1869,28 @@
     "win.defender.realtime",
     "win.defender.signature-age",
     "win.defender.smartscreen",
-    "win.defender.smartscreen-level"
+    "win.defender.smartscreen-level",
+    "win.device-guard.credential-guard",
+    "win.device-guard.hvci",
+    "win.device-guard.vbs",
+    "win.powershell.script-block-logging"
    ],
    "relation": "related",
-   "note": "The category's technical outcomes include the settings of these modules; related only."
+   "note": "Settings on the computer that bear on this outcome (Malware protection settings; Software and file integrity settings; Audit logging settings); related only."
   }
  ],
  "mapping_defaults": {
   "licence_class": "ORIGINAL",
   "provenance": {
    "author": "EasyRMM",
-   "authored_on": "2026-11-26",
-   "method": "mapping written by EasyRMM from the framework's public requirement and the setting's vendor documentation; related mappings are generated from the module tables in controls/related.json",
-   "sources": [],
+   "authored_on": "2026-12-03",
+   "method": "Subcategory ids are NIST's; the short titles are EasyRMM's own wording. Mappings were written by EasyRMM from each outcome's public wording and the setting's vendor documentation. An outcome with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only.",
+   "sources": [
+    {
+     "source_id": "nist-csf-2",
+     "locator": "CSF 2.0 core, functions GV, ID, PR, DE, RS and RC"
+    }
+   ],
    "derived_from_content": false,
    "reviewer": "pending second-person review",
    "licence_class": "ORIGINAL"

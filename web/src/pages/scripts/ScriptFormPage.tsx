@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation, useOrganizations, useSites } from "../../api/hooks";
+import { useApi, useApiMutation, useOrganizations, useScriptCategories, useSites } from "../../api/hooks";
 import type { Script, ScriptInput, ScriptLevel, Shell } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
@@ -23,20 +23,45 @@ import {
 } from "../../components/ui";
 import { ScriptEditor } from "./ScriptEditor";
 import { SelfPatchingWarning, TimeoutField } from "./parts";
-import { fallbackText, formatBytes, LIMITS, PLATFORM_NAMES, scriptScope, SHELL_NAMES, SHELL_PLATFORM, SHELLS, utf8Length } from "./scriptText";
+import { copyName, fallbackText, formatBytes, LIMITS, PLATFORM_NAMES, scriptScope, SHELL_NAMES, SHELL_PLATFORM, SHELLS, utf8Length } from "./scriptText";
 
-const FIELDS = ["name", "description", "shell", "pwshFallback", "body", "timeoutSeconds", "organizationId", "siteId"];
+const FIELDS = ["name", "description", "shell", "pwshFallback", "body", "timeoutSeconds", "category", "organizationId", "siteId"];
 
-/** /scripts/new and /scripts/:id/edit. */
+/** /scripts/new, /scripts/new?from=<id> (Duplicate) and /scripts/:id/edit. */
 export function ScriptFormPage() {
   const { id } = useParams();
-  return id ? <EditScript id={id} /> : <ScriptForm />;
+  const [query] = useSearchParams();
+  const from = query.get("from");
+  if (id) return <EditScript id={id} />;
+  return from ? <DuplicateScript id={from} /> : <ScriptForm />;
+}
+
+/** The new-script form filled in from another script: Duplicate on a script's page. */
+function DuplicateScript({ id }: { id: string }) {
+  const source = useApi<Script>(`/scripts/${id}`);
+  if (source.isPending) return <Spinner />;
+  if (source.isError) return <ErrorState error={source.error} onRetry={() => void source.refetch()} />;
+  return <ScriptForm key={source.data.id} copyOf={source.data} />;
 }
 
 function EditScript({ id }: { id: string }) {
   const script = useApi<Script>(`/scripts/${id}`);
   if (script.isPending) return <Spinner />;
   if (script.isError) return <ErrorState error={script.error} onRetry={() => void script.refetch()} />;
+  if (script.data.builtin) {
+    return (
+      <>
+        <PageHeader title={script.data.name} breadcrumb={<Breadcrumb script={script.data} />} />
+        <Alert tone="info" title="This is a built-in script">
+          It comes with EasyRMM and is updated when EasyRMM is upgraded, so it cannot be changed.{" "}
+          <Link to={`/scripts/new?from=${script.data.id}`} className="font-medium text-accent hover:underline">
+            Duplicate it
+          </Link>{" "}
+          to make your own version.
+        </Alert>
+      </>
+    );
+  }
   if (!script.data.canEdit) {
     return (
       <>
@@ -70,26 +95,35 @@ function Breadcrumb({ script }: { script?: Script }) {
   );
 }
 
-function ScriptForm({ script }: { script?: Script }) {
+/**
+ * The form for a new script, for a change to `script`, or for a copy of `copyOf`: a new script that starts with the
+ * other's text, shell, timeout, description and category under the name "Copy of …", at a level chosen here.
+ */
+function ScriptForm({ script, copyOf }: { script?: Script; copyOf?: Script }) {
   const { session } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const orgs = useOrganizations();
+  const categories = useScriptCategories();
   const levelId = useId();
   const bodyId = useId();
   const superAdmin = session?.isSuperAdmin === true;
+  // What the form starts from.
+  const from = script ?? copyOf;
+  const startName = script ? script.name : copyOf ? copyName(copyOf.name) : "";
 
   const [level, setLevel] = useState<ScriptLevel>(superAdmin ? "shared" : "organization");
   const [organizationId, setOrganizationId] = useState("");
   const [siteId, setSiteId] = useState("");
-  const [name, setName] = useState(script?.name ?? "");
-  const [description, setDescription] = useState(script?.description ?? "");
-  const [shell, setShell] = useState<Shell>(script?.shell ?? "powershell");
-  const [fallback, setFallback] = useState(script?.pwshFallback ?? false);
+  const [name, setName] = useState(startName);
+  const [description, setDescription] = useState(from?.description ?? "");
+  const [shell, setShell] = useState<Shell>(from?.shell ?? "powershell");
+  const [fallback, setFallback] = useState(from?.pwshFallback ?? false);
   // Only a PowerShell 7 script can fall back; the setting is kept while the shell is changed back and forth.
   const pwshFallback = shell === "pwsh" && fallback;
-  const [body, setBody] = useState(script?.body ?? "");
-  const [timeoutSeconds, setTimeoutSeconds] = useState(script?.timeoutSeconds ?? LIMITS.defaultTimeout);
+  const [body, setBody] = useState(from?.body ?? "");
+  const [timeoutSeconds, setTimeoutSeconds] = useState(from?.timeoutSeconds ?? LIMITS.defaultTimeout);
+  const [category, setCategory] = useState(from?.category ?? "");
   const sites = useSites(level === "site" && organizationId ? organizationId : null);
 
   const dirty = script
@@ -98,8 +132,9 @@ function ScriptForm({ script }: { script?: Script }) {
       shell !== script.shell ||
       pwshFallback !== script.pwshFallback ||
       body !== (script.body ?? "") ||
-      timeoutSeconds !== script.timeoutSeconds
-    : name !== "" || description !== "" || body !== "";
+      timeoutSeconds !== script.timeoutSeconds ||
+      category !== script.category
+    : name !== startName || description !== (copyOf?.description ?? "") || body !== (copyOf?.body ?? "");
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -123,6 +158,7 @@ function ScriptForm({ script }: { script?: Script }) {
             pwshFallback: input.pwshFallback,
             body: input.body,
             timeoutSeconds: input.timeoutSeconds,
+            category: input.category,
           })
         : api.post<Script>("/scripts", input),
     {
@@ -194,17 +230,26 @@ function ScriptForm({ script }: { script?: Script }) {
       pwshFallback,
       body,
       timeoutSeconds,
+      category,
     });
   }
 
   const err = (field: string) => missing[field] ?? fieldError(save.error, field);
+  // The category a script already has stays on offer if this version's list no longer has it.
+  const categoryOptions = [...new Set([...categories.items, ...(from?.category ? [from.category] : [])])];
 
   return (
     <>
       <PageHeader
-        breadcrumb={<Breadcrumb script={script} />}
+        breadcrumb={<Breadcrumb script={from} />}
         title={script ? `Edit ${script.name}` : "New script"}
-        subtitle={script ? "Jobs already started keep the version they ran." : "Add a script to the library, then run it on devices."}
+        subtitle={
+          script
+            ? "Jobs already started keep the version they ran."
+            : copyOf
+              ? `A copy of ${copyOf.name}${copyOf.builtin ? ", a built-in script" : ""}. Change what you need and choose where it runs: it is saved as a script of your own, and ${copyOf.name} stays as it is.`
+              : "Add a script to the library, then run it on devices."
+        }
       />
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Card title="Details">
@@ -228,8 +273,8 @@ function ScriptForm({ script }: { script?: Script }) {
               maxLength={LIMITS.description}
               onChange={(e) => setDescription(e.target.value)}
               error={err("description")}
-              hint="What it does and what arguments it takes. Shown in the library and when running it."
-              rows={2}
+              hint="What it does and what arguments it takes. Shown in the library and when running it; blank lines part paragraphs."
+              rows={Math.min(12, Math.max(2, (from?.description ?? "").split("\n").length + 1))}
               className="md:col-span-2"
             />
             {script ? (
@@ -339,6 +384,20 @@ function ScriptForm({ script }: { script?: Script }) {
                 <option value="fallback">{fallbackText(true)}</option>
               </SelectField>
             )}
+            <SelectField
+              label="Category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              error={err("category")}
+              hint="Optional. The library lists it and can be filtered by it."
+            >
+              <option value="">None</option>
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </SelectField>
           </div>
         </Card>
 
@@ -378,7 +437,7 @@ function ScriptForm({ script }: { script?: Script }) {
 
         <InlineError error={save.error} fields={FIELDS} />
         <div className="flex justify-end gap-2">
-          <Link to={script ? `/scripts/${script.id}` : "/scripts"} className={buttonClasses("secondary")}>
+          <Link to={from ? `/scripts/${from.id}` : "/scripts"} className={buttonClasses("secondary")}>
             Cancel
           </Link>
           <Button type="submit" variant="primary" loading={save.isPending}>

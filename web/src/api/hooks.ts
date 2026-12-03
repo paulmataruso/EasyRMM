@@ -112,6 +112,14 @@ export function useDeviceAlertCounts(enabled: boolean) {
   return useList<DeviceAlertCount>(enabled ? "/alerts/devices" : null, undefined, { refetchInterval: 30_000 });
 }
 
+/**
+ * The categories a script can have (GET /script-categories), in the server's order: the built-in library's (ADR-0094),
+ * which a person's own script may carry too. The list changes only with a release, so it is asked for rarely.
+ */
+export function useScriptCategories() {
+  return useList<string>("/script-categories", undefined, { staleTime: 10 * 60_000 });
+}
+
 export function useSites(organizationId?: string | null) {
   return useList<Site>("/sites", organizationId ? { organizationId } : undefined, { staleTime: 30_000 });
 }

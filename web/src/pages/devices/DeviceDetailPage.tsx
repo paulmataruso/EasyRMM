@@ -17,6 +17,7 @@ import { cannotRunReason, isOpen } from "../scripts/scriptText";
 import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceAlertsCard } from "../alerts/DeviceAlertsCard";
+import { DeviceSuppressionsCard } from "../alerts/DeviceSuppressionsCard";
 import { SoftwarePanel } from "./DeviceSoftware";
 import { DeviceSoftwarePolicies } from "../software/DeviceSoftwarePolicies";
 import { PatchesPanel } from "./DevicePatches";
@@ -35,6 +36,7 @@ import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
+import { PatchingAgentCard } from "./patchingAgent";
 import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
@@ -204,6 +206,7 @@ export function DeviceDetailPage() {
       <RemoteRepairCard device={d} />
       <PatchingRepairCard device={d} />
       <EasyRmmRepairCard device={d} />
+      <PatchingAgentCard device={d} />
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
       {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}
@@ -377,6 +380,7 @@ export function DeviceDetailPage() {
         {side && (
           <div className="flex min-w-0 flex-col gap-5">
             {showAlerts && <DeviceAlertsCard deviceId={d.id} />}
+            {showAlerts && <DeviceSuppressionsCard deviceId={d.id} />}
             {hasAgent && <HealthCard query={inventory} online={d.online} windows={d.platform === "windows"} onShowAll={() => showTab("hardware")} />}
             {showRuns && <ScriptRuns deviceId={d.id} />}
             {showHistory && <SessionHistory deviceId={d.id} />}

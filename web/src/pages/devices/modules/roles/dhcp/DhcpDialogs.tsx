@@ -252,3 +252,105 @@ export function OptionDialog({ level, change, onClose }: { level: string; change
     </Dialog>
   );
 }
+
+/** Creates a failover relationship with a partner server. Tier 3, confirmed by the relationship's name. */
+export function FailoverCreateDialog({ scopes, change, onClose }: { scopes: DhcpScope[]; change: Change; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [partner, setPartner] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [mode, setMode] = useState("load_balance");
+  const [percent, setPercent] = useState("50");
+  const [role, setRole] = useState("active");
+  const [reserve, setReserve] = useState("5");
+  const [typed, setTyped] = useState("");
+  const pct = Number(percent);
+  const res = Number(reserve);
+  const valueOk = mode === "load_balance" ? Number.isInteger(pct) && pct >= 1 && pct <= 99 : Number.isInteger(res) && res >= 0 && res <= 100;
+  const ok = name.trim() !== "" && partner.trim() !== "" && picked.length > 0 && valueOk && typed.trim() === name.trim();
+  return (
+    <Dialog open onClose={onClose} title="New failover relationship" description="Two DHCP servers share these scopes">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            {
+              action: "dhcp.failover_create",
+              params: {
+                name: name.trim(), partnerServer: partner.trim(), scopeIds: picked.join(","), mode,
+                ...(mode === "load_balance" ? { loadBalancePercent: pct } : { serverRole: role, reservePercent: res }),
+              },
+              confirm: confirmText("dhcp.failover_create", name.trim()),
+            },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <TextField label="Relationship name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <TextField label="Partner server" value={partner} onChange={(e) => setPartner(e.target.value)} hint="Its host name or IPv4 address. It must run the DHCP Server role." required />
+        <fieldset className="flex flex-col gap-1 text-sm">
+          <legend className="mb-1 font-medium">Scopes to share</legend>
+          {scopes.map((s) => (
+            <label key={s.scopeId} className="flex items-center gap-2">
+              <input type="checkbox" checked={picked.includes(s.scopeId)} onChange={(e) => setPicked(e.target.checked ? [...picked, s.scopeId] : picked.filter((x) => x !== s.scopeId))} />
+              {s.name} ({s.scopeId})
+            </label>
+          ))}
+        </fieldset>
+        <SelectField label="Mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="load_balance">Load balance: both answer clients</option>
+          <option value="hot_standby">Hot standby: one answers, one waits</option>
+        </SelectField>
+        {mode === "load_balance" ? (
+          <TextField label="This server's share (%)" value={percent} onChange={(e) => setPercent(e.target.value)} inputMode="numeric" error={valueOk ? undefined : "Use 1 to 99."} />
+        ) : (
+          <>
+            <SelectField label="This server is" value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="active">The active server</option>
+              <option value="standby">The standby server</option>
+            </SelectField>
+            <TextField label="Addresses kept for the standby (%)" value={reserve} onChange={(e) => setReserve(e.target.value)} inputMode="numeric" error={valueOk ? undefined : "Use 0 to 100."} />
+          </>
+        )}
+        <Alert tone="warn">The scopes are copied to the partner. No shared secret is set, so the two servers do not check each other&apos;s messages. It needs a second factor. Type <strong>{name.trim() || "the name"}</strong> to confirm.</Alert>
+        <TextField label="Relationship name again" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <InlineError error={change.error} />
+        <Actions change={change} onClose={onClose} label="Create relationship" disabled={!ok} danger />
+      </form>
+    </Dialog>
+  );
+}
+
+export function FailoverBreakDialog({ name, change, onClose }: { name: string; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Break failover relationship"
+      confirmLabel="Break relationship"
+      tone="danger"
+      confirmText={name}
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dhcp.failover_remove", params: { name }, confirm: confirmText("dhcp.failover_remove", name) }, { onSuccess: onClose })}
+    >
+      End <strong>{name}</strong>? Both servers keep the scopes and each answers on its own, so addresses can be handed out twice. It needs a second factor.
+    </ConfirmDialog>
+  );
+}
+
+export function FailoverReplicateDialog({ name, change, onClose }: { name: string; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Replicate"
+      confirmLabel="Replicate now"
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dhcp.failover_replicate", params: { name } }, { onSuccess: onClose })}
+    >
+      Copy the scopes, leases and settings of <strong>{name}</strong> to the partner now?
+    </ConfirmDialog>
+  );
+}
