@@ -62,6 +62,9 @@ type Event struct {
 	// Sensitive holds command lines and script text: present only for a
 	// caller with log.view_sensitive, and then searched too.
 	Sensitive map[string]string `json:"sensitive,omitempty"`
+	// Cause says why EasyRMM itself made the change this event records (a
+	// detection's match it explained): such an event opens no alert.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Result is a read.
@@ -212,6 +215,7 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 	}
 	var blocks []blk
 	var sources []string
+	var why map[causeKey]string
 	truncated := false
 	err := s.db.ReadTx(ctx, scope, func(tx pgx.Tx) error {
 		args := []any{deviceID, q.Since, q.Until, q.Since.Add(-maxSpan)}
@@ -252,7 +256,11 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			}
 			sources = append(sources, src)
 		}
-		return srows.Err()
+		if err := srows.Err(); err != nil {
+			return err
+		}
+		why, err = causes(ctx, tx, []uuid.UUID{deviceID}, q.Since.Add(-time.Minute), q.Until)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("logstore: reading blocks: %w", s.unavailable(ctx, err))
@@ -285,7 +293,9 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			if needle != "" && !matches(e, needle, sensitive) {
 				continue
 			}
-			hits = append(hits, view(e, sensitive))
+			v := view(e, sensitive)
+			v.Cause = why[causeKey{deviceID, e.Source, e.ID, e.Time.UTC().Truncate(time.Minute).Unix()}]
+			hits = append(hits, v)
 		}
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Time.After(hits[j].Time) })

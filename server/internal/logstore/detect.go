@@ -9,34 +9,29 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/internal/logblock"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetections"
 )
 
-// eventlogProvider writes the events that say a log was cleared: Security
-// 1102 and System 104 (Microsoft Learn: event 1102, and the Eventlog
-// provider's 104). An event of another provider with the same number is not
-// a clear.
-const eventlogProvider = "Microsoft-Windows-Eventlog"
-
-// clearEvents maps a source to the ID of its log-cleared event and the log's
-// name.
-var clearEvents = map[string]struct{ id, log string }{
-	"windows.security": {"1102", "Security"},
-	"windows.system":   {"104", "System"},
-}
-
-// Detection is a log clear seen in collected events, waiting for the
-// evaluator to open its alert.
+// Detection is a match of a detection (logdetections) in collected events,
+// waiting for the evaluator.
 type Detection struct {
-	ID         int64
-	Device     uuid.UUID
-	Org, Site  uuid.UUID
-	Kind       string
-	Source     string
-	EventID    string
-	Log        string
-	Actor      string
+	ID        int64
+	Device    uuid.UUID
+	Org, Site uuid.UUID
+	// Kind is the detection's key.
+	Kind    string
+	Source  string
+	EventID string
+	// Log and Actor name the log cleared and who cleared it, for a
+	// log-cleared match only.
+	Log   string
+	Actor string
+	// Count is how many events the row stands for; OccurredAt the time of
+	// the first.
+	Count      int
 	OccurredAt time.Time
 }
 
@@ -53,29 +48,85 @@ func actorOf(f map[string]string) string {
 	return name
 }
 
-// recordEvents saves what a stored block's events say beyond the block: a row
-// for each log-cleared event, and the day's count of each event ID.
+// clearedLog names the log a log-cleared event says was cleared: the event's
+// own channel (104 names the one cleared), else the source's.
+func clearedLog(source string, e logblock.Event) string {
+	if c := e.Fields["Channel"]; c != "" {
+		return c
+	}
+	if source == "windows.system" {
+		return "System"
+	}
+	return "Security"
+}
+
+// recordEvents saves what a stored block's events say beyond the block: the
+// matches of the detections, and the day's count of each event ID. A
+// detection that alerts for each event gets a row for each; the others a row
+// for each minute, with a count, so that a storm of matches stays small.
 func recordEvents(ctx context.Context, tx pgx.Tx, d Device, source string, evs []logblock.Event) error {
 	type key struct {
 		day time.Time
 		id  string
 	}
+	type group struct {
+		kind, id string
+		minute   time.Time
+	}
+	type first struct {
+		at    time.Time
+		count int
+	}
 	counts := map[key]int64{}
-	clear, isSource := clearEvents[source]
+	groups := map[group]*first{}
 	for _, e := range evs {
 		if e.ID != "" {
 			counts[key{e.Time.UTC().Truncate(24 * time.Hour), e.ID}]++
 		}
-		if isSource && e.ID == clear.id && e.Fields["provider"] == eventlogProvider {
-			log := clear.log
-			if c := e.Fields["Channel"]; c != "" {
-				log = c
+		for _, kind := range logdetections.Matches(source, e) {
+			if def, _ := logdetections.ByKey(kind); def.Mode == logdetections.PerEvent {
+				log := ""
+				if kind == logdetections.LogCleared {
+					log = clearedLog(source, e)
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO log_detections (device_id, organization_id, site_id, kind, source, event_id, log_name, actor, occurred_at)
+					VALUES ($1, $2, $3, $4, $5, $6, left($7, 200), left($8, 200), $9)`,
+					d.ID, d.Organization, d.Site, kind, source, e.ID, log, actorOf(e.Fields), e.Time.UTC()); err != nil {
+					return err
+				}
+				continue
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO log_detections (device_id, organization_id, site_id, kind, source, event_id, log_name, actor, occurred_at)
-				VALUES ($1, $2, $3, 'log_cleared', $4, $5, left($6, 200), left($7, 200), $8)`,
-				d.ID, d.Organization, d.Site, source, e.ID, log, actorOf(e.Fields), e.Time.UTC()); err != nil {
-				return err
+			g := group{kind, e.ID, e.Time.UTC().Truncate(time.Minute)}
+			if f := groups[g]; f != nil {
+				f.count++
+				if e.Time.Before(f.at) {
+					f.at = e.Time.UTC()
+				}
+			} else {
+				groups[g] = &first{at: e.Time.UTC(), count: 1}
 			}
+		}
+	}
+	gkeys := make([]group, 0, len(groups))
+	for g := range groups {
+		gkeys = append(gkeys, g)
+	}
+	sort.Slice(gkeys, func(i, j int) bool {
+		a, b := gkeys[i], gkeys[j]
+		if !a.minute.Equal(b.minute) {
+			return a.minute.Before(b.minute)
+		}
+		if a.kind != b.kind {
+			return a.kind < b.kind
+		}
+		return a.id < b.id
+	})
+	for _, g := range gkeys {
+		f := groups[g]
+		if _, err := tx.Exec(ctx, `INSERT INTO log_detections (device_id, organization_id, site_id, kind, source, event_id, occurred_at, count)
+			VALUES ($1, $2, $3, $4, $5, left($6, 20), $7, $8)`,
+			d.ID, d.Organization, d.Site, g.kind, source, g.id, f.at, f.count); err != nil {
+			return err
 		}
 	}
 	keys := make([]key, 0, len(counts))
@@ -99,6 +150,40 @@ func recordEvents(ctx context.Context, tx pgx.Tx, d Device, source string, evs [
 	return nil
 }
 
+// ownChangeKinds are the kinds of change the agent may report.
+var ownChangeKinds = map[string]bool{agentproto.ChangeAuditPolicy: true, agentproto.ChangeAuditRules: true}
+
+// recordChanges saves the changes Configure logging says it made. A change
+// from the future, older than two days, or of a kind not known is left out:
+// the evaluator only compares them with events of a day or so.
+func recordChanges(ctx context.Context, tx pgx.Tx, d Device, changes []agentproto.CollectedChange, now time.Time) error {
+	for _, c := range changes {
+		if !ownChangeKinds[c.Kind] || c.Time.After(now.Add(MaxClockSkew)) || c.Time.Before(now.Add(-48*time.Hour)) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO log_own_changes (device_id, organization_id, site_id, kind, occurred_at, detail)
+			VALUES ($1, $2, $3, $4, $5, left($6, 300))`, d.ID, d.Organization, d.Site, c.Kind, c.Time.UTC(), c.Detail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OwnChange says whether the agent reported a change of the kind within slack
+// of at: Configure logging made it, and what changed because of it is not
+// someone else's doing.
+func (s *Store) OwnChange(ctx context.Context, device uuid.UUID, kind string, at time.Time, slack time.Duration) (bool, error) {
+	if !s.Ready() {
+		return false, ErrUnavailable
+	}
+	var found bool
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM log_own_changes WHERE device_id = $1 AND kind = $2
+			AND occurred_at BETWEEN $3 AND $4)`, device, kind, at.Add(-slack), at.Add(slack)).Scan(&found)
+	})
+	return found, err
+}
+
 // PendingDetections returns up to limit detections not yet handled, oldest
 // first.
 func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, error) {
@@ -107,7 +192,7 @@ func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, 
 	}
 	var out []Detection
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, device_id, organization_id, site_id, kind, source, event_id, log_name, actor, occurred_at
+		rows, err := tx.Query(ctx, `SELECT id, device_id, organization_id, site_id, kind, source, event_id, log_name, actor, count, occurred_at
 			FROM log_detections WHERE handled_at IS NULL ORDER BY id LIMIT $1`, limit)
 		if err != nil {
 			return err
@@ -115,7 +200,7 @@ func (s *Store) PendingDetections(ctx context.Context, limit int) ([]Detection, 
 		defer rows.Close()
 		for rows.Next() {
 			var x Detection
-			if err := rows.Scan(&x.ID, &x.Device, &x.Org, &x.Site, &x.Kind, &x.Source, &x.EventID, &x.Log, &x.Actor, &x.OccurredAt); err != nil {
+			if err := rows.Scan(&x.ID, &x.Device, &x.Org, &x.Site, &x.Kind, &x.Source, &x.EventID, &x.Log, &x.Actor, &x.Count, &x.OccurredAt); err != nil {
 				return err
 			}
 			out = append(out, x)
@@ -134,6 +219,82 @@ func (s *Store) MarkHandled(ctx context.Context, ids []int64) error {
 		_, err := tx.Exec(ctx, `UPDATE log_detections SET handled_at = now() WHERE id = ANY($1) AND handled_at IS NULL`, ids)
 		return err
 	})
+}
+
+// Explain marks detections handled because EasyRMM caused them: they open no
+// alert, and the logs show the cause.
+func (s *Store) Explain(ctx context.Context, ids []int64, cause string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE log_detections SET handled_at = now(), explained = left($2, 200) WHERE id = ANY($1) AND handled_at IS NULL`, ids, cause)
+		return err
+	})
+}
+
+// MatchCount is how many events of a detection a device logged at a time.
+type MatchCount struct {
+	At    time.Time
+	Count int
+}
+
+// MatchCounts returns the unexplained matches of one detection on a device
+// between since and until, by the events' own times, oldest first, of the rows up to ID upto: what a
+// counted detection's window is measured on, late uploads included.
+func (s *Store) MatchCounts(ctx context.Context, device uuid.UUID, kind string, since, until time.Time, upto int64) ([]MatchCount, error) {
+	if !s.Ready() {
+		return nil, ErrUnavailable
+	}
+	var out []MatchCount
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT occurred_at, count FROM log_detections
+			WHERE device_id = $1 AND kind = $2 AND explained = '' AND occurred_at BETWEEN $3 AND $4 AND id <= $5
+			ORDER BY occurred_at LIMIT 100000`, device, kind, since.UTC(), until.UTC(), upto)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c MatchCount
+			if err := rows.Scan(&c.At, &c.Count); err != nil {
+				return err
+			}
+			out = append(out, c)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// causes returns, for a device and a range, the matches EasyRMM explained, by
+// source, code and minute, so that the logs can show each event's cause.
+func causes(ctx context.Context, tx pgx.Tx, devices []uuid.UUID, since, until time.Time) (map[causeKey]string, error) {
+	rows, err := tx.Query(ctx, `SELECT device_id, source, event_id, date_trunc('minute', occurred_at), explained FROM log_detections
+		WHERE device_id = ANY($1) AND explained <> '' AND occurred_at BETWEEN $2 AND $3`, devices, since.UTC(), until.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[causeKey]string{}
+	for rows.Next() {
+		var k causeKey
+		var cause string
+		var minute time.Time
+		if err := rows.Scan(&k.device, &k.source, &k.id, &minute, &cause); err != nil {
+			return nil, err
+		}
+		k.minute = minute.Unix()
+		out[k] = cause
+	}
+	return out, rows.Err()
+}
+
+// causeKey finds an explained match among a device's events.
+type causeKey struct {
+	device     uuid.UUID
+	source, id string
+	minute     int64 // Unix seconds
 }
 
 // DayCount is how many events of one ID a device logged on a day.

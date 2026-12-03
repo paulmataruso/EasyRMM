@@ -21,6 +21,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetections"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 )
@@ -185,6 +186,11 @@ func TestSeededPolicies(t *testing.T) {
 	}
 	want := []string{"Battery worn out", "Device offline", "Disk almost full", "Disk errors", "Disk failing", "Disk sectors pending", "Disk too hot",
 		"Disk wearing out", "EasyRMM agent silent", "Hardware errors", "High memory use", "High processor use", "Remote access down"}
+	// The log detections (ADR-0060, slice 8).
+	for _, d := range logdetections.Defs {
+		want = append(want, d.Name)
+	}
+	slices.SortFunc(want, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	if got := names(list); !slices.Equal(got, want) {
 		t.Fatalf("seeded = %v", got)
 	}
@@ -193,6 +199,10 @@ func TestSeededPolicies(t *testing.T) {
 		// two remote access policies are on (ADR-0069).
 		// Hardware errors is on and Battery worn out off (ADR-0065, slices 3 and 4).
 		on := (p.Kind != KindDiskHealth && p.Kind != KindBattery) || p.Name == "Disk failing"
+		if p.Kind == KindLog {
+			def, _ := logdetections.ByKey(*p.CheckName)
+			on = def.On && p.Name == def.Name && p.Severity == def.Severity
+		}
 		if p.Level != LevelShared || p.Enabled != on || !p.CanEdit {
 			t.Errorf("%s: level %s enabled %v canEdit %v", p.Name, p.Level, p.Enabled, p.CanEdit)
 		}

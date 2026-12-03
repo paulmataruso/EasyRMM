@@ -178,7 +178,8 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	if !devscope.Allowed(d.Organization) {
 		return agentproto.CollectedAck{}, ErrNotAllowed
 	}
-	if len(b.Blocks) == 0 || len(b.Blocks) > agentproto.MaxCollectedBlocks {
+	if len(b.Blocks) > agentproto.MaxCollectedBlocks || len(b.Changes) > agentproto.MaxCollectedChanges ||
+		(len(b.Blocks) == 0 && len(b.Changes) == 0) {
 		return agentproto.CollectedAck{}, ErrBadBatch
 	}
 	for i, blk := range b.Blocks {
@@ -246,6 +247,9 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			}
 			used += int64(len(blk.Data))
 			stored++
+		}
+		if err := recordChanges(ctx, tx, d, b.Changes, now); err != nil {
+			return err
 		}
 		if high > acked {
 			if _, err := tx.Exec(ctx, `UPDATE log_streams SET acked_seq = $2, stored_blocks = stored_blocks + $3,
