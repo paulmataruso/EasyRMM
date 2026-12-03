@@ -493,11 +493,12 @@ and set once.
 
 ## Requests from the console
 
-The console asks the updater for what only root on the host can do. Today that is
-one thing: replacing the patching engine's statements key and key ring after a leak
+The console asks the updater for what only root on the host can do: an upgrade, a
+rollback, a fresh look at the channel (Settings, Updates), and replacing the patching
+engine's statements key and key ring after a leak
 ([the job key incident guide](job-key-incident.md#the-patching-engines-credentials),
 [ADR-0057](../architecture/adr/0057-rotating-the-job-key.md)). The console, which
-needs a step-up and writes an audit record, leaves a small file in
+needs a step-up for each change and writes an audit record, leaves a small file in
 `<data root>/updater/requests/` (owned by the server's user, mode 750, which
 `setup.sh` makes). `easyrmm-updater-requests.path` starts
 `easyrmm-updater-requests.service` when the directory is not empty, and that runs
@@ -505,10 +506,20 @@ needs a step-up and writes an audit record, leaves a small file in
 confirmed upgrade installs them from the new bundle. The updater reads only regular
 files named `*.json` that belong to the directory's owner and are at most 1 KiB, opened
 without following links, and removes each entry it looks at; anything else in the
-directory is removed. It acts on no other kind of request: the console's upgrade and
-rollback requests are removed with a warning in the journal (`journalctl -u
-easyrmm-updater-requests`), since upgrades and rollbacks are not asked for from the
-console yet.
+directory is removed.
+
+**Upgrade and rollback from the console.** The Updates page lists the channel's newest
+versions with their release notes, each verified as `easyrmm-updater check` verifies
+it, and has **Upgrade to vX** and, for 24 hours after an upgrade, **Roll back**. The
+updater carries them out as `easyrmm-updater upgrade vX` and `rollback --yes` do: verify,
+back up, upgrade, check, and roll back by itself when the new version does not turn
+healthy. Only one attempt runs at a time: a request that finds one running waits, its
+file stays in the requests directory, and it starts when the updater is free (also
+after the host restarts). The console asks for at most one upgrade an hour. The page
+follows the step and the result; `request.json` says when a request was refused and
+why. A rollback asked for here does not yet refuse when agents moved to a key or name
+made after the backup (the guards of ADR-0052 are not built); it loses what was
+recorded since.
 
 A replacement takes the updater's lock and refuses while an upgrade attempt is
 unfinished. It keeps a copy of `.env` in `/var/lib/easyrmm-updater/engine-credentials/`
@@ -529,6 +540,8 @@ the server and the engine's worker mount read-only at `/run/easyrmm-updater`:
 | File | What |
 |---|---|
 | `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
+| `releases.json` | What the channel offers, for the Updates page: `checked`, `channel`, `running`, `releases` (the newest six: `version`, `kind`, `relation` to the running version, `verified` and `problem`, `commit`, `notes`, `failed`, `stop`) and `error`, when the channel could not be read. Written by the hourly run, a `check` request and an upgrade |
+| `request.json` | What became of the console's last request: `id`, `action`, `version`, `by`, `state` (`waiting`, `refused`, `done`), `reason`, `at` |
 | `engine-credentials.json` | The last replacement of the patching engine's credentials: `id`, `op`, `by`, `statements`, `keyRing`, `step`, `result` (`running`, `replaced`, `failed`, `rolled-back` or `finished`), `reason`, `started`, `ended`, and `kept` (the old credentials are still on the host). No secret and no path |
 | `hold` | While it exists the server is held |
 | `agent-updates-held-until` | One RFC 3339 time: until then the engine starts no automatic agent update |

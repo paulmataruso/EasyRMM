@@ -9,8 +9,9 @@
   release. The updater is implemented (feature 4a): `easyrmm-updater`
   with its service and timer, installed by `setup.sh`; verification, the
   backup, the upgrade, the rollback and the status, as amended below
-  (2026-11-21, with the implementation). Not built: requests from the
-  console (feature 4b), the rollback guards ("Rollback guards", due
+  (2026-11-21, with the implementation). Requests from the
+  console (feature 4b) are built, amended 2026-12-03 ("Requests from the
+  console, as built"). Not built: the rollback guards ("Rollback guards", due
   before ADR-0057's slice 2 or ADR-0061's slice 4, whichever comes
   first), and the test on `main` that upgrades from the
   previous edge build with the updater ([Testing](#testing)); until it
@@ -26,6 +27,8 @@
   [ADR-0061](0061-moving-to-a-new-name.md).
 * Amended 2026-11-21: "Required upgrade stops", decided in review for
   [ADR-0061](0061-moving-to-a-new-name.md).
+* Amended 2026-12-03: "Requests from the console, as built" (feature 4b),
+  decided in review.
 
 ## Context
 An upgrade is run by hand on the server
@@ -743,6 +746,51 @@ none.*
   running server below the stop, with the server stopped and the old
   `.env`'s `EASYRMM_VERSION` below it, and with no version to be had;
   `release.yml` refusing a tag above the stop on a commit without it.
+
+### Requests from the console, as built (amended 2026-12-03)
+*Decided in review, where this ADR was silent.*
+
+* **Kinds.** `upgrade` (a version is required: the operator chose it from
+  the list), `rollback` and `check`. The updater also still acts on
+  `engine-credentials` (ADR-0057). A request carries a UUID `id`; one that
+  has none is removed without a report.
+* **One attempt at a time, and the request survives.** An upgrade or a
+  rollback request is read, validated and left in place while it waits for
+  the updater's lock (polled every 5 seconds, up to 3 hours); its file is
+  removed only once the lock is free and the attempt is about to begin. An
+  updater stopped while waiting leaves the file, and the path unit (or the
+  next start of the host) runs it again. The upgrade restarts the server,
+  but the attempt is the updater's, not the server's, so the restart does
+  not touch it. A second request is refused by the server while one waits
+  or an attempt runs.
+* **The hourly limit** counts upgrades that began less than an hour ago,
+  except one that failed at its check, which changed nothing.
+* **What the console sees.** `request.json` (`id`, `action`, `version`,
+  `by`, `state`: `waiting`, `refused` with a `reason`, or `done`; for
+  `done` the attempt, with its step and result, is in `status.json`) and
+  `releases.json` (below). The attempt's `by` reads "the console, for
+  <address>".
+* **The list of releases.** `releases.json` holds the channel's newest six
+  versions, each verified as an upgrade verifies it (`verified`,
+  `problem`, `commit`), its relation to the running version, whether it
+  failed here before, the required stop to install first, and its release
+  notes (the text of the release page, cut at 4000 characters; edge builds
+  have none). The hourly run, a `check` request and an upgrade write it;
+  when the channel cannot be read the old list stays, with the error. The
+  console shows notes as plain text.
+* **The server's part.** `POST /updater/request` needs a super
+  administrator and, for an upgrade or a rollback, a step-up (ADR-0055); it
+  writes an audit record (`updater.upgrade_requested`,
+  `updater.rollback_requested`). It refuses at once, with `409`, what the
+  page would not offer: a version that is not listed, not verified or not
+  newer, a rollback outside its 24 hours, a held server, an attempt under
+  way or a request waiting. The updater checks everything again.
+* **Not built, and a risk.** The rollback guards (above) are still not
+  built, so a rollback asked for from the console, like one on the host
+  without `--strand-agents`, does not refuse when agents moved to a key or
+  name made after the backup. The rollback dialog says that everything
+  recorded since is lost. The guards remain due before ADR-0057's slice 2
+  or ADR-0061's slice 4 relies on them.
 
 ## Testing
 * **Verification** against real published artifacts: the latest release

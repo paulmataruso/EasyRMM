@@ -253,7 +253,7 @@ type requestBody struct {
 type fileRequest struct {
 	ID      string `json:"id"`
 	Action  string `json:"action"`
-	Version string `json:"version"`
+	Version string `json:"version,omitempty"`
 	By      string `json:"by"`
 }
 
