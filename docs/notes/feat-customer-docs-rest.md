@@ -238,7 +238,7 @@ host, and no browser run (Playwright was not run).
   step-up, the record and the limits are the control.
 * **Page links are to assets only**; a device's own pages stay the pages of the
   device, so a page is not linked to a device.
-* **The coverage floors** were checked with the CI method on the packages that
-  hold them (see the report), not by a full `./...` run.
+* **The coverage floors** (docs 90, keystoreapi 85) were checked with the CI profile method (`-coverpkg` and `scripts/ci/check-coverage.sh`) on the packages that
+  hold them, not a full `./...` run: docs 90.0%, docsapi 92.8%, keystoreapi 90.9%, keystore 80.1%, keystored 81.8%.
 * `internet_connection` assets can be made on the Assets tab; the Network tab
   edits their built-in fields but does not create them.
