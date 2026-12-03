@@ -151,6 +151,19 @@ What exists, and what it means here:
   upgrade code
   ([`LinuxAgentUninstaller.cs`](../../../easypatch/agent/EasyPatch.Linux/Platform/LinuxAgentUninstaller.cs),
   [`WindowsAgentUninstaller.cs`](../../../easypatch/agent/EasyPatch.Agent/Platform/WindowsAgentUninstaller.cs)).
+  *Removal (2026-12-03).* `msiexec /x` removes only what the MSI laid
+  down, so the runtime files (state, outbox, logs, update logs) and the
+  program folder stayed. The MSI now runs a deferred action after
+  `RemoveFiles`, on a real removal and never an upgrade, that deletes the
+  data and program folders (fixed from the system folders, failures
+  ignored). The removal's own log is open until the end and stays, on
+  purpose. The package is 64-bit (`build-installer.ps1` checks the
+  Template property) and installs to `%ProgramFiles%\EasyPatch Agent`; a
+  folder under Program Files (x86) is therefore not the MSI's. The cause was
+  not proven (the test computer is gone). The install-time script now takes
+  the folder from `%ProgramW6432`, so a 32-bit process cannot make it, and
+  removal deletes a folder of that name there too. An upgrade from an older
+  package finds the product by upgrade code, wherever it was installed.
   All of that is reused. Where EasyRMM's agent differs, so does the
   design: EasyPatch's packages own the agent's executable and unit and are
   how it updates itself, each with a `.sig` from the release key that the
