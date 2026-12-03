@@ -301,7 +301,7 @@
         "description": "Only says what the script would do."
       }
     ],
-    "notes": "A computer whose DNS servers do not answer can drop out of management. So before it sets servers the script asks each one a question, and it refuses (exit code 1) when none answers; it also refuses -Automatic on an adapter with a static address, which gets no servers from DHCP. -Force overrides both. Run it with -WhatIf first."
+    "notes": "A computer whose DNS servers do not answer can drop out of management. So before it sets servers the script asks each one a question, and it refuses (exit code 1) when none answers; it also refuses -Automatic on an adapter that has a static address and DNS servers set by hand, since DHCP would give it none. -Force overrides both. Run it with -WhatIf first."
   },
   {
     "key": "win.network.hosts-file",

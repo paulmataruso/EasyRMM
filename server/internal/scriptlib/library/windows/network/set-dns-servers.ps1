@@ -156,7 +156,9 @@ if ($Servers) {
 } else {
     foreach ($adapter in $targets) {
         $ip = Get-NetIPInterface -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
-        if ($ip -and $ip.Dhcp -eq 'Disabled' -and -not $Force) {
+        # Only an adapter that has servers set by hand loses something; one that has none is left as it is.
+        $now = Get-DnsState $adapter
+        if ($ip -and $ip.Dhcp -eq 'Disabled' -and ($now.Manual4 -or $now.Manual6) -and -not $Force) {
             $refusal = 'the adapter {0} has a static address, so no DHCP server would give it DNS servers and it would be left without name resolution. -Force does it all the same' -f $adapter.Name
         }
     }

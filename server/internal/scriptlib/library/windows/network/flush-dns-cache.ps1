@@ -17,7 +17,12 @@ $before = @(Get-DnsClientCache -ErrorAction SilentlyContinue).Count
 Write-Output ('Names in the DNS cache: {0}' -f $before)
 
 if ($PSCmdlet.ShouldProcess('the DNS client cache', 'empty')) {
-    Clear-DnsClientCache
+    try {
+        Clear-DnsClientCache
+    } catch {
+        Write-Output ('Result: the DNS cache was NOT emptied: {0}' -f $_.Exception.Message)
+        exit 1
+    }
     $after = @(Get-DnsClientCache -ErrorAction SilentlyContinue).Count
     Write-Output ('Names in the DNS cache now: {0}' -f $after)
     Write-Output 'Result: the DNS cache was emptied.'
