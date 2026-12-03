@@ -226,9 +226,14 @@ type Runner struct {
 	// instruction calls.
 	Instructions InstructionLog
 	Record       agentproto.InstructionRecorder
-	// Authorities are the SHA-256 fingerprints of the certificates in the
-	// ca.pem the agent loaded, sent with the key report (ADR-0057).
-	Authorities []string
+	// Authorities returns the SHA-256 fingerprints of the certificates in the
+	// ca.pem the agent trusts now, sent with the key report (ADR-0057); it is
+	// asked at each heartbeat, since a trust instruction changes the file. Nil
+	// reports none.
+	Authorities func() []string
+	// PatchAuthority returns the authority the EasyPatch agent holds
+	// (agentproto.HeartbeatRequest.PatchAuthority); nil reports none.
+	PatchAuthority func() string
 	// Metrics measures the device for each heartbeat; nil sends none.
 	Metrics func(ctx context.Context) agentproto.Metrics
 	// Accepts is the job capabilities this build takes, sent with each
@@ -537,7 +542,12 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		// process's first heartbeat, since no answer has been seen.
 		req.Caps = append(req.Caps, r.JobKeys.Caps()...)
 		req.JobKeys = r.JobKeys.Report()
-		req.Authorities = r.Authorities
+		if r.Authorities != nil {
+			req.Authorities = r.Authorities()
+		}
+		if r.PatchAuthority != nil {
+			req.PatchAuthority = r.PatchAuthority()
+		}
 		req.KeyRefused = r.JobKeys.Refusal()
 		if r.Instructions != nil {
 			req.InstructionLog = r.Instructions.Report(r.instrFeature)

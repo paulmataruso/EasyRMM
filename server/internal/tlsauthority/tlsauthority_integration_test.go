@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -164,7 +165,11 @@ func TestTheWholeReplacement(t *testing.T) {
 	r.exec(`UPDATE devices SET agent_authorities = $1 WHERE id = $2`, []string{oldFP, st.New}, behind)
 	r.exec(`UPDATE devices SET agent_authorities = $1 WHERE id = $2`, []string{oldFP, st.New}, silent)
 	r.exec(`UPDATE devices SET agent_authorities = $1 WHERE name = 'ready'`, []string{st.New, oldFP})
-	if st, _ = r.svc.Status(r.ctx); st.Agents.Both != 3 || st.Agents.Behind() != 0 {
+	// The EasyPatch agents hold one authority each: they are counted and never stand in the way.
+	r.exec(`UPDATE devices SET patch_agent_authority = $1 WHERE id = $2`, oldFP, behind)
+	r.exec(`UPDATE devices SET patch_agent_authority = $1 WHERE id = $2`, st.New, silent)
+	r.exec(`UPDATE devices SET patch_agent_authority = 'none' WHERE name = 'ready'`)
+	if st, _ = r.svc.Status(r.ctx); st.Agents.Both != 3 || st.Agents.Behind() != 0 || st.Agents.Patch != (PatchCounts{Old: 1, New: 1}) {
 		t.Fatalf("agents: %+v", st.Agents)
 	}
 	if err := r.svc.Resend(r.ctx); err != nil || len(r.asks) != 4 {
@@ -193,10 +198,31 @@ func TestTheWholeReplacement(t *testing.T) {
 	if err != nil || st.Phase != pki.PhaseNone || st.RestartPending {
 		t.Fatalf("finish: %+v %v", st, err)
 	}
+	// Finishing asks every agent that lists the old authority to take it out, when the
+	// server's certificate verifies without it.
+	if st.Removal == nil || st.Removal.Old != oldFP || st.Removal.Remaining != 3 || st.Removal.Total != 3 {
+		t.Fatalf("the removal after finish: %+v", st.Removal)
+	}
+	last := r.asks[len(r.asks)-1]
+	if len(r.asks) != 6 || len(last.devices) != 3 || len(last.target.RemoveCerts) != 1 || last.target.RemoveCerts[0] != oldFP ||
+		len(last.target.AddCerts) != 0 || last.target.Chains[0].Purpose != agentproto.TrustTarget {
+		t.Fatalf("asked after finish: %d questions, %+v", len(r.asks), last)
+	}
 	is(t, errOf(r.svc.Finish(r.ctx, r.by)), ErrNone)
-	if got := r.actions(); got != "tls.authority_begin,tls.authority_switch,tls.authority_finish" {
+	// Asking again changes nothing else; agents that took it out stop counting.
+	r.exec(`UPDATE devices SET agent_authorities = $1 WHERE id = $2`, []string{pki.FingerprintHex(next.DER())}, behind)
+	st, err = r.svc.Remove(r.ctx, r.by)
+	if err != nil || st.Removal == nil || st.Removal.Remaining != 2 || len(r.asks) != 8 || len(r.asks[7].devices) != 2 {
+		t.Fatalf("remove: %+v %v (%d questions)", st.Removal, err, len(r.asks))
+	}
+	if got := r.actions(); got != "tls.authority_begin,tls.authority_switch,tls.authority_finish,tls.authority_remove" {
 		t.Errorf("audit %s", got)
 	}
+	// A new replacement starts clean.
+	if st, err = r.svc.Begin(r.ctx, r.by); err != nil || st.Removal != nil {
+		t.Fatalf("begin after a removal: %+v %v", st.Removal, err)
+	}
+	is(t, errOf(r.svc.Remove(r.ctx, r.by)), ErrNoRemoval)
 }
 
 func TestStrandingAgentsIsDeliberate(t *testing.T) {
@@ -248,6 +274,7 @@ func TestNotAvailableWithoutTheOwnAuthority(t *testing.T) {
 	is(t, errOf(s.Status(ctx)), ErrUnavailable)
 	is(t, errOf(s.Rollback(ctx, audit.SystemActor("t"))), ErrUnavailable)
 	is(t, s.Resend(ctx), ErrUnavailable)
+	is(t, errOf(s.Remove(ctx, audit.SystemActor("t"))), ErrUnavailable)
 	_ = time.Now
 }
 

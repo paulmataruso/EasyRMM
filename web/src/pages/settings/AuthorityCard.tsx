@@ -13,7 +13,7 @@ import { formatDateTime } from "../../lib/format";
 
 const PATH = "/settings/incident/authority";
 
-type Step = "begin" | "switch" | "strand" | "rollback" | "finish";
+type Step = "begin" | "switch" | "strand" | "rollback" | "finish" | "remove";
 
 function short(fp?: string): string {
   return fp ? fp.slice(0, 16) : "";
@@ -39,7 +39,8 @@ export function AuthorityCard() {
             switch: "The new authority is chosen. The server restarts to serve it.",
             strand: "The new authority is chosen. The server restarts to serve it.",
             rollback: "The replacement is undone.",
-            finish: "The old authority is deleted.",
+            finish: "The old authority is deleted. The agents are being asked to take it out of their trust.",
+            remove: "The agents were asked again to take the old authority out of their trust.",
           }[step],
         );
         setAsking(null);
@@ -64,6 +65,23 @@ export function AuthorityCard() {
               Make a new authority…
             </Button>
           </div>
+        )}
+        {s.phase === "none" && s.removal && (
+          <Alert tone={s.removal.remaining > 0 ? "info" : "ok"} title={s.removal.remaining > 0 ? "Taking the old authority out of the agents' trust" : "The old authority is out of every agent's trust"}>
+            <p>
+              Old authority <code>{short(s.removal.old)}</code>, deleted {formatDateTime(s.removal.at)}.{" "}
+              {s.removal.remaining > 0
+                ? `${s.removal.remaining.toLocaleString()} of ${s.removal.total.toLocaleString()} agents seen in the last 30 days still list it. Each takes it out when it is online, and only when the server's certificate verifies without it.`
+                : "No agent seen in the last 30 days lists it."}
+            </p>
+            {s.removal.remaining > 0 && (
+              <div className="mt-3">
+                <Button onClick={() => act.mutate("remove")} loading={act.isPending && act.variables === "remove"}>
+                  Ask the agents again
+                </Button>
+              </div>
+            )}
+          </Alert>
         )}
         {s.phase !== "none" && (
           <Alert tone={s.phase === "both" ? "info" : "warn"} title={s.phase === "both" ? "Agents are learning the new authority" : "The new authority is chosen"}>
@@ -91,7 +109,10 @@ export function AuthorityCard() {
             </ul>
             <p className="mt-2 text-muted">
               Agents seen in the last 30 days: {s.total.toLocaleString()}. An agent that has not reported its authorities counts as trusting the old one alone.
-              Patching agents are not counted: after the switch, repair each one from its device page.
+            </p>
+            <p className="mt-2 text-muted" aria-label="Patching agents by authority">
+              Patching agents with an authority of their own: {s.patch.old} on the old, {s.patch.new} on the new{s.patch.other > 0 ? `, ${s.patch.other} on another` : ""}. They
+              move by themselves, a few minutes after the new authority is served, when the agent beside them is online.
             </p>
             {s.restartPending && <p className="mt-2 font-medium">The server is restarting to serve what was chosen. This page reconnects by itself.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
@@ -146,8 +167,8 @@ export function AuthorityCard() {
           : "The new authority is dropped. Agents keep trusting both until they are reinstalled, which is harmless."}
       </ConfirmDialog>
       <ConfirmDialog open={asking === "finish"} onClose={() => setAsking(null)} onConfirm={() => act.mutate("finish")} title="Delete the old authority?" confirmLabel="Delete it" tone="danger" loading={act.isPending} error={act.error}>
-        The server deletes the old authority&apos;s key, and you can no longer roll back. Agents still list the old authority among those they trust until they are installed again;
-        the job key, not this authority, is what stops anyone running code on them.
+        The server deletes the old authority&apos;s key, and you can no longer roll back. Every agent is then asked to take the old authority out of the ones it trusts,
+        each only when the server&apos;s certificate verifies without it.
       </ConfirmDialog>
     </Card>
   );

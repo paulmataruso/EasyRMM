@@ -37,6 +37,7 @@ type Authority interface {
 	Switch(ctx context.Context, by audit.Actor, strand bool) (tlsauthority.Status, error)
 	Rollback(ctx context.Context, by audit.Actor) (tlsauthority.Status, error)
 	Finish(ctx context.Context, by audit.Actor) (tlsauthority.Status, error)
+	Remove(ctx context.Context, by audit.Actor) (tlsauthority.Status, error)
 }
 
 // Engine is the replacement of the patching engine's credentials through the
@@ -124,6 +125,9 @@ func (a *API) Register(mux *http.ServeMux) {
 		return a.authority.Finish(ctx, by)
 	}))
 	a.route(mux, "POST "+auth+"/resend", true, a.authorityResend)
+	a.route(mux, "POST "+auth+"/remove", true, a.authorityDo(func(ctx context.Context, by audit.Actor, _ bool) (tlsauthority.Status, error) {
+		return a.authority.Remove(ctx, by)
+	}))
 }
 
 func (a *API) remoteStatus(w http.ResponseWriter, r *http.Request) error {
@@ -158,6 +162,25 @@ type authorityView struct {
 	Agents         agentCount `json:"agents"`
 	Total          int        `json:"total"`
 	RestartPending bool       `json:"restartPending"`
+	// Patch counts the EasyPatch agents by the authority they hold; they move by
+	// themselves once the new authority is served.
+	Patch patchCount `json:"patch"`
+	// Removal is set after Finish, while the old authority is taken out of the
+	// agents' trust.
+	Removal *removalView `json:"removal,omitempty"`
+}
+
+type patchCount struct {
+	Old   int `json:"old"`
+	New   int `json:"new"`
+	Other int `json:"other"`
+}
+
+type removalView struct {
+	Old       string    `json:"old"`
+	At        time.Time `json:"at"`
+	Remaining int       `json:"remaining"`
+	Total     int       `json:"total"`
 }
 
 type agentCount struct {
@@ -170,7 +193,11 @@ type agentCount struct {
 
 func viewAuthority(s tlsauthority.Status) authorityView {
 	v := authorityView{Phase: string(s.Phase), Old: s.Old, New: s.New, Total: s.Total, RestartPending: s.RestartPending,
-		Agents: agentCount{s.Agents.OldOnly, s.Agents.Both, s.Agents.NewOnly, s.Agents.NotReporting, s.Agents.Other}}
+		Agents: agentCount{s.Agents.OldOnly, s.Agents.Both, s.Agents.NewOnly, s.Agents.NotReporting, s.Agents.Other},
+		Patch:  patchCount{s.Agents.Patch.Old, s.Agents.Patch.New, s.Agents.Patch.Other}}
+	if r := s.Removal; r != nil {
+		v.Removal = &removalView{Old: r.Old, At: r.At, Remaining: r.Remaining, Total: r.Total}
+	}
 	if !s.BeganAt.IsZero() {
 		t := s.BeganAt
 		v.BeganAt = &t

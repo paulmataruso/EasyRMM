@@ -86,6 +86,13 @@ type Installer struct {
 	Now func() time.Time
 	// Services restarts the EasyPatch agent's service for repairs.
 	Services Services
+	// CA is where the EasyPatch agent keeps its server certificate authority;
+	// nil uses this platform's (authority.go). AgentCAs returns the PEM of the
+	// authorities the EasyRMM agent trusts itself, and Probe, when set,
+	// replaces the connection that finds the root the engine is served with.
+	CA       BootstrapCA
+	AgentCAs func() []byte
+	Probe    func(ctx context.Context, serverURL string, pool *x509.CertPool) (*x509.Certificate, error)
 
 	mu        sync.Mutex
 	repairing bool

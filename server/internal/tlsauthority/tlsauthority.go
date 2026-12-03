@@ -6,12 +6,14 @@
 // trusts. Switch serves the new authority once no recently seen agent trusts
 // the old one alone, and takes effect when the server restarts. Finish deletes
 // the old authority's key. Until Finish, Rollback undoes the replacement.
-// Every step is audited, safe to repeat, and refused when the state does not
-// allow it.
+// After Finish, the agents are asked to take the old authority out of their
+// trust, each only when the server's certificate verifies without it. Every
+// step is audited, safe to repeat, and refused when the state does not allow it.
 package tlsauthority
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -38,10 +40,15 @@ var (
 	ErrNone        = apperr.Conflict("authority_none", "No replacement of the authority is under way.")
 	ErrNotSwitched = apperr.Conflict("authority_not_switched", "The new authority is not served yet. Switch to it first.")
 	ErrSwitched    = apperr.Conflict("authority_switched", "The new authority is already served.")
+	ErrNoRemoval   = apperr.Conflict("authority_no_removal", "No old authority is being taken out of the agents' trust.")
 )
 
 // errBehind is the code of the refusal that carries the counts of the agents that stand in the way.
 const errBehind = "authority_agents_behind"
+
+// NoPatchAuthority is what an agent reports for an EasyPatch agent that holds
+// no private authority of its own.
+const NoPatchAuthority = "none"
 
 // Asker is the agent trust service.
 type Asker interface {
@@ -94,6 +101,17 @@ type Counts struct {
 	NotReporting int
 	// Other trust an authority that is neither (or the system's roots alone).
 	Other int
+	// Patch counts the EasyPatch agents.
+	Patch PatchCounts
+}
+
+// PatchCounts are the EasyPatch agents seen in the last 30 days that hold a
+// private authority of their own, by the one they hold. They never stand in the
+// way of the switch: the EasyRMM agent beside each gives it the authority the
+// engine is served with, by itself, once it is served.
+type PatchCounts struct {
+	// Old hold the old authority, New the new one, Other another.
+	Old, New, Other int
 }
 
 // Behind is how many agents stand in the way of the switch.
@@ -112,6 +130,29 @@ type Status struct {
 	// RestartPending is true after a switch or rollback until the server
 	// serves the authority the database holds.
 	RestartPending bool
+	// Removal is set after Finish, while the old authority is taken out of the
+	// agents' trust; nil before that and after the next Begin.
+	Removal *Removal
+}
+
+// Removal is the old authority's removal from the agents' trust.
+type Removal struct {
+	// Old is the old authority's fingerprint.
+	Old string
+	// At is when Finish asked the agents.
+	At time.Time
+	// Remaining are the agents seen in the last 30 days that still list it, of
+	// Total seen. Agents that report no authorities are not counted: they are
+	// older builds that cannot take it out.
+	Remaining, Total int
+}
+
+// removingSetting holds the removal: {"old": fingerprint, "at": time}.
+const removingSetting = "tls.internal_ca.removing"
+
+type removalRow struct {
+	Old string    `json:"old"`
+	At  time.Time `json:"at"`
 }
 
 func (s *Service) enabled() error {
@@ -137,7 +178,14 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}); err != nil {
 		return Status{}, err
 	}
+	var err error
 	st := Status{Phase: in.Phase, BeganAt: in.BeganAt}
+	if in.Phase == pki.PhaseNone {
+		st.Removal, err = s.removal(ctx)
+		if err != nil {
+			return st, err
+		}
+	}
 	// The server in memory serves what it loaded at start.
 	st.RestartPending = in.Served != pki.FingerprintHex(s.d.Served.DER())
 	switch in.Phase {
@@ -148,9 +196,40 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	default:
 		return st, nil
 	}
-	var err error
 	st.Agents, st.Total, err = s.count(ctx, st.Old, st.New)
 	return st, err
+}
+
+// removal reads the removal after Finish and counts the agents that still list
+// the old authority; nil when there is none.
+func (s *Service) removal(ctx context.Context) (*Removal, error) {
+	var raw []byte
+	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, removingSetting).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			raw = nil
+			return nil
+		}
+		return err
+	})
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	var row removalRow
+	if err := json.Unmarshal(raw, &row); err != nil || row.Old == "" {
+		return nil, nil
+	}
+	devs, err := s.seen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := &Removal{Old: row.Old, At: row.At, Total: len(devs)}
+	for _, d := range devs {
+		if slices.Contains(d.auth, row.Old) {
+			r.Remaining++
+		}
+	}
+	return r, nil
 }
 
 type seenDevice struct {
@@ -158,13 +237,16 @@ type seenDevice struct {
 	org    uuid.UUID
 	auth   []string
 	hasRep bool
+	// patch is the authority the device's EasyPatch agent holds: a
+	// fingerprint, "none", or "" when unknown.
+	patch string
 }
 
 // seen lists the enrolled devices seen in the last 30 days.
 func (s *Service) seen(ctx context.Context) ([]seenDevice, error) {
 	var out []seenDevice
 	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, organization_id, agent_authorities FROM devices
+		rows, err := tx.Query(ctx, `SELECT id, organization_id, agent_authorities, COALESCE(patch_agent_authority, '') FROM devices
 			WHERE agent_public_key IS NOT NULL AND agent_last_seen_at > $1 ORDER BY id`, s.d.Now().Add(-tlsmove.SeenWithin))
 		if err != nil {
 			return err
@@ -173,7 +255,7 @@ func (s *Service) seen(ctx context.Context) ([]seenDevice, error) {
 		for rows.Next() {
 			var d seenDevice
 			var auth []string
-			if err := rows.Scan(&d.id, &d.org, &auth); err != nil {
+			if err := rows.Scan(&d.id, &d.org, &auth, &d.patch); err != nil {
 				return err
 			}
 			d.auth, d.hasRep = auth, auth != nil
@@ -191,6 +273,15 @@ func (s *Service) count(ctx context.Context, oldFP, newFP string) (Counts, int, 
 	}
 	var c Counts
 	for _, d := range devs {
+		switch d.patch {
+		case "", NoPatchAuthority:
+		case oldFP:
+			c.Patch.Old++
+		case newFP:
+			c.Patch.New++
+		default:
+			c.Patch.Other++
+		}
 		hasOld, hasNew := slices.Contains(d.auth, oldFP), slices.Contains(d.auth, newFP)
 		switch {
 		case !d.hasRep:
@@ -219,6 +310,9 @@ func (s *Service) Begin(ctx context.Context, by audit.Actor) (Status, error) {
 			return ErrPending
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM settings WHERE key = $1`, removingSetting); err != nil {
 			return err
 		}
 		return s.d.Audit.Write(ctx, tx, s.event(by, "tls.authority_begin", map[string]any{"old": in.Served, "new": in.Pending}))
@@ -374,12 +468,98 @@ func (s *Service) Finish(ctx context.Context, by audit.Actor) (Status, error) {
 		if err != nil {
 			return err
 		}
+		value, err := json.Marshal(removalRow{Old: in.Retired, At: s.d.Now()})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1, $2)
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, removingSetting, value); err != nil {
+			return err
+		}
 		return s.d.Audit.Write(ctx, tx, s.event(by, "tls.authority_finish", map[string]any{"deleted": in.Retired, "served": in.Served}))
 	})
 	if err != nil {
 		return st, err
 	}
+	// The agents are asked to take the old authority out of their trust. A
+	// failure to ask does not undo the finish: Remove asks again.
+	if err := s.askRemoval(ctx); err != nil {
+		s.d.Log.Warn("tlsauthority: asking the agents to remove the old authority failed", "error", err)
+	}
 	return s.Status(ctx)
+}
+
+// Remove asks the agents again to take the old authority out of their trust,
+// for those enrolled or back online since Finish. It changes nothing else and
+// is safe to repeat.
+func (s *Service) Remove(ctx context.Context, by audit.Actor) (Status, error) {
+	if err := s.enabled(); err != nil {
+		return Status{}, err
+	}
+	r, err := s.removal(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	if r == nil {
+		return Status{}, ErrNoRemoval
+	}
+	if err := s.askRemoval(ctx); err != nil {
+		return Status{}, err
+	}
+	err = s.d.DB.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return s.d.Audit.Write(ctx, tx, s.event(by, "tls.authority_remove", map[string]any{"old": r.Old, "remaining": r.Remaining}))
+	})
+	if err != nil {
+		return Status{}, err
+	}
+	return s.Status(ctx)
+}
+
+// askRemoval has every agent seen in the last 30 days that lists the old
+// authority, or has reported none, verify the server's certificate and take the
+// old authority out of its trust when that verifies without it.
+func (s *Service) askRemoval(ctx context.Context) error {
+	var row removalRow
+	var raw []byte
+	err := s.d.DB.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, removingSetting).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			raw = nil
+			return nil
+		}
+		return err
+	})
+	if err != nil || raw == nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &row); err != nil || row.Old == "" {
+		return err
+	}
+	leaf, err := s.d.Served.Certificate()
+	if err != nil {
+		return err
+	}
+	devs, err := s.seen(ctx)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for _, d := range devs {
+		if devscope.Allowed(d.org) && (!d.hasRep || slices.Contains(d.auth, row.Old)) {
+			ids = append(ids, d.id)
+		}
+	}
+	if len(ids) == 0 || s.d.Trust == nil {
+		return nil
+	}
+	chain := tlstrust.Chain{Purpose: agentproto.TrustTarget, DER: leaf.Certificate}
+	for _, host := range s.d.Hosts() {
+		t := tlstrust.Target{Origin: host, Chains: []tlstrust.Chain{chain}, RemoveCerts: []string{row.Old}}
+		if err := s.d.Trust.Ask(ctx, ids, t, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) restart() {

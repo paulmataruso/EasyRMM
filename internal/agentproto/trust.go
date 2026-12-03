@@ -65,6 +65,9 @@ const (
 	// MaxTrustAddCerts bounds the certificates an instruction adds to the
 	// agent's trust.
 	MaxTrustAddCerts = 4
+	// MaxTrustRemoveCerts bounds the certificates an instruction removes from
+	// the agent's trust.
+	MaxTrustRemoveCerts = 4
 	// MaxTrustCertBytes bounds one certificate's DER.
 	MaxTrustCertBytes = 8 << 10
 	// MaxTrustError bounds the error an agent reports for a chain.
@@ -96,8 +99,13 @@ type TrustPayload struct {
 	// AddCerts are certificates (DER, base64) to add to the agent's trust
 	// when the target chain verifies: the authority's, when the move needs
 	// it. Each must be a certificate authority's.
-	AddCerts []string     `json:"addCerts,omitempty"`
-	Chains   []TrustChain `json:"chains"`
+	AddCerts []string `json:"addCerts,omitempty"`
+	// RemoveCerts are the SHA-256 fingerprints, in lowercase hex, of
+	// certificates to take out of the agent's CA file (ADR-0057, the end of an
+	// authority's replacement). The agent does it only when every target chain
+	// verifies without them, and never leaves its CA file empty.
+	RemoveCerts []string     `json:"removeCerts,omitempty"`
+	Chains      []TrustChain `json:"chains"`
 	// EasyPatchHost is the host the device's EasyPatch agent uses, when it
 	// differs from Origin, and EasyPatchChains the chains to verify for it
 	// against the system's roots alone.
@@ -226,6 +234,22 @@ func (p TrustPayload) validate() error {
 		return bad("too many chains")
 	case len(p.AddCerts) > MaxTrustAddCerts:
 		return bad("too many certificates to add")
+	case len(p.RemoveCerts) > MaxTrustRemoveCerts:
+		return bad("too many certificates to remove")
+	}
+	for _, f := range p.RemoveCerts {
+		if !validFingerprint(f) {
+			return bad("a certificate to remove is not a SHA-256 fingerprint")
+		}
+	}
+	if len(p.RemoveCerts) > 0 {
+		target := false
+		for _, c := range p.Chains {
+			target = target || c.Purpose == TrustTarget
+		}
+		if !target {
+			return bad("certificates to remove without a target chain")
+		}
 	}
 	for _, c := range p.AddCerts {
 		if _, err := DecodeTrustCert(c); err != nil {
@@ -310,4 +334,17 @@ func TrustChainDigest(chain [][]byte) string {
 		h.Write(s[:])
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// validFingerprint reports whether s is a SHA-256 in lowercase hex.
+func validFingerprint(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }

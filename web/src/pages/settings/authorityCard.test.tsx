@@ -12,7 +12,13 @@ const QUIET: JobKeyStatus = {
   keys: [{ generation: 1, fingerprint: "1a2b 3c4d", reason: "initial", createdAt: "2026-10-01T09:00:00Z", held: true }],
   servers: [],
 };
-const NONE: AuthorityStatus = { phase: "none", agents: { oldOnly: 0, both: 0, newOnly: 0, notReporting: 0, other: 0 }, total: 0, restartPending: false };
+const NONE: AuthorityStatus = {
+  phase: "none",
+  agents: { oldOnly: 0, both: 0, newOnly: 0, notReporting: 0, other: 0 },
+  total: 0,
+  restartPending: false,
+  patch: { old: 0, new: 0, other: 0 },
+};
 const BEHIND: AuthorityStatus = {
   phase: "both",
   beganAt: "2026-12-03T09:00:00Z",
@@ -21,6 +27,7 @@ const BEHIND: AuthorityStatus = {
   agents: { oldOnly: 2, both: 5, newOnly: 0, notReporting: 1, other: 0 },
   total: 8,
   restartPending: false,
+  patch: { old: 3, new: 1, other: 0 },
 };
 const READY: AuthorityStatus = { ...BEHIND, agents: { oldOnly: 0, both: 8, newOnly: 0, notReporting: 0, other: 0 } };
 const SWITCHED: AuthorityStatus = { ...READY, phase: "switched" };
@@ -101,5 +108,33 @@ describe("The certificate authority", () => {
     renderApp("/settings?tab=job-key");
     expect(await screen.findByText(/The server is restarting/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Finish: delete the old authority…" })).toBeDisabled();
+  });
+
+  it("counts the patching agents, which move by themselves", async () => {
+    installFakeApi(routes(BEHIND));
+    renderApp("/settings?tab=job-key");
+    const line = await screen.findByLabelText("Patching agents by authority");
+    expect(line).toHaveTextContent("3 on the old, 1 on the new");
+    expect(line).toHaveTextContent("move by themselves");
+  });
+
+  it("shows the old authority being taken out of the agents' trust after the finish, and asks again", async () => {
+    const user = userEvent.setup();
+    const removal = { old: "aaaaaaaaaaaaaaaaaaaaaaaa", at: "2026-12-03T10:00:00Z", remaining: 3, total: 8 };
+    const server = installFakeApi(
+      routes({ ...NONE, removal }, { "POST /settings/incident/authority/remove": ok({ ...NONE, removal: { ...removal, remaining: 1 } }) }),
+    );
+    renderApp("/settings?tab=job-key");
+    expect(await screen.findByText("Taking the old authority out of the agents' trust")).toBeInTheDocument();
+    expect(screen.getByText(/3 of 8 agents seen in the last 30 days still list it/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ask the agents again" }));
+    await waitFor(() => expect(server.call("POST /settings/incident/authority/remove")).toBeTruthy());
+  });
+
+  it("says when no agent lists the old authority any more", async () => {
+    installFakeApi(routes({ ...NONE, removal: { old: "aaaaaaaaaaaaaaaaaaaaaaaa", at: "2026-12-03T10:00:00Z", remaining: 0, total: 8 } }));
+    renderApp("/settings?tab=job-key");
+    expect(await screen.findByText("The old authority is out of every agent's trust")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the agents again" })).not.toBeInTheDocument();
   });
 });

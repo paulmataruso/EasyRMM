@@ -6117,6 +6117,10 @@ export interface AuthorityStatus {
   total: number;
   /** The server has to restart before it serves what was just chosen. */
   restartPending: boolean;
+  /** EasyPatch agents that hold a private authority, by the one they hold. They move by themselves once the new one is served. */
+  patch: { old: number; new: number; other: number };
+  /** After Finish: the old authority is being taken out of the agents' trust. */
+  removal?: { old: string; at: string; remaining: number; total: number };
 }
 
 /** Where a device stands in the ring (ADR-0057, Console). */

@@ -69,6 +69,13 @@ func (f *fakeAuthority) Finish(context.Context, audit.Actor) (tlsauthority.Statu
 	f.calls = append(f.calls, "finish")
 	return f.st(), f.err
 }
+func (f *fakeAuthority) Remove(context.Context, audit.Actor) (tlsauthority.Status, error) {
+	f.calls = append(f.calls, "remove")
+	st := f.st()
+	st.Removal = &tlsauthority.Removal{Old: "aa", At: time.Unix(2, 0), Remaining: 4, Total: 9}
+	st.Agents.Patch = tlsauthority.PatchCounts{Old: 1, New: 2, Other: 3}
+	return st, f.err
+}
 
 func TestRemoteKeysHandlers(t *testing.T) {
 	f := &fakeRemote{st: remote.RekeyStatus{Pending: true, Connected: true}}
