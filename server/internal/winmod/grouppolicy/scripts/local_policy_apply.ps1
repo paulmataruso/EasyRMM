@@ -604,7 +604,7 @@ function Export-LocalSecurity([string]$fn_Dir, [string]$fn_Name) {
     }
     return [System.IO.File]::ReadAllBytes($fn_cfg)
 }
-# The local policy's registry-based settings (ADR-0083 section 6, amendment 33): Microsoft's IGroupPolicyObject opens the computer's own
+# The local policy's registry-based settings (ADR-0083 section 6, amendment 36): Microsoft's IGroupPolicyObject opens the computer's own
 # policy and hands out its registry key; changes are made on that key and Save writes Registry.pol and raises the version. The C# below is
 # literal text, with no value from the request in it.
 function Add-LocalPolicyType {

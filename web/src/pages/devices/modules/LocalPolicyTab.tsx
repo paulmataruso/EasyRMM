@@ -6,6 +6,7 @@ import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { Alert, Badge, Button, Card, InlineError, KeyValueList, SelectField, TableWrap, TextField, TextareaField } from "../../../components/ui";
 import { ModuleTab } from "./ModuleTab";
+import { RsopCard } from "./RsopCard";
 import { SkeletonKeyValue, SkeletonTable } from "./skeletons";
 import { failureText, useWinmodRead } from "./winmod";
 import { GpoChangeDialog } from "./roles/gpo/GpoChange";
@@ -127,6 +128,7 @@ export function LocalPolicyTab({ device }: { device: Device }) {
               <p className="mt-3 text-xs text-muted">Only the computer-wide local policy is offered; the local policies for Administrators, for non-Administrators and for one user are not.</p>
             )}
           </Card>
+          <RsopCard device={device} />
           <Card title="Security settings" padded={false}>
             <InlineError error={read.error ?? model.error} />
             {read.data?.failure && <Alert tone="warn" className="m-3">{failureText(read.data.failure)}</Alert>}

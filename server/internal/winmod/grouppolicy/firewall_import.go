@@ -12,7 +12,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/admx"
 )
 
-// The firewall through the backup-and-import route (ADR-0083 section 4, slice 4 amendment 22). ADR-0083 kept this route for a domain
+// The firewall through the backup-and-import route (ADR-0083 section 4, slice 4 amendment 35). ADR-0083 kept this route for a domain
 // where the NetSecurity GPO session fails. A GPO stores its firewall rules in its Registry.pol, under
 //
 //	Software\Policies\Microsoft\WindowsFirewall\FirewallRules

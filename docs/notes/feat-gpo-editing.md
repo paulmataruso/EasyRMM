@@ -78,8 +78,7 @@
   2147483647 and a QWord by `Set-GPRegistryValue`; whether `-Disable` takes `-ValueName` and, with none, writes the "delete all values"
   marker; whether `Remove-GPRegistryValue` of a key removes its values; the exact property names of `Get-GPRegistryValue`; the GPMC
   modeling members (`PlanningComputerSOM`, `PlanningUserSOM`, `GenerateReportToFile`) and the report's element names.
-- The fixtures in `server/internal/admx/testdata/PolicyDefinitions` are unmodified copies of three Windows Server 2025 template files
-  (Windows, W32Time, AutoPlay and their en-US language files). Remove them and the tests that read them if their licence is a concern.
+- The template fixtures are synthetic (see "Finished 2026-12-03" below); no Microsoft file is copied.
 
 ## Slice 3: proven and not proven
 - Proven: the INF, CSV and script-list engine (byte-for-byte round trip, typed edits, hostile values), the payload build (manifest, base hashes,
@@ -115,6 +114,35 @@
   what it names.
 
 ## Not done
-- Changing local registry-based policy (needs the `IGroupPolicyObject` interface verified, or another documented route).
+- Every change script on a Windows computer that is not a production controller: the new ones are `local_policy_apply` and the firewall import
+  route; the rest are listed below. The Win11 test VM is deleted, so nothing ran on a real Windows computer this round except the read-only scripts
+  on `ad-certserver`.
 - The first run on a test domain for every change script (slices 2 to 5), and the long-tail check of slice 6.
 - Not run on a real domain: `pol_read`, `policy_apply`, `gpo_affected`, `modeling`, `backup_read`, `backup_edit`, the firewall scripts.
+
+## Finished 2026-12-03 (ADR-0083 amendments 35 to 39)
+
+Changelog lines:
+- Group Policy: the firewall can be saved by a backup-and-import route (Rules by import) when the usual NetSecurity session fails on a domain.
+- Group Policy: new preference items and files can be made (Drive Maps, Printers, Files, Folders, Environment Variables, Ini Files, Shortcuts,
+  Network Shares, Services, Local Users and Groups, Data Sources, Devices, Registry, Applications), with the class identifiers and file paths of
+  Microsoft's MS-GPPREF.
+- Group Policy: a computer outside a domain can have its registry-based local policy changed from the Local policy tab.
+- Group Policy: the Local policy tab shows what applies to the computer (the GPOs, why one did not apply, the template settings in effect), read with
+  gpresult on the computer itself.
+- Fixed: the Group Policy "affected computers" count failed on a real domain controller when listing sites over WinRM.
+- The test fixtures for administrative templates are synthetic files; no Microsoft file is copied.
+
+Proven where:
+- Real controller `ad-certserver` (read-only, WinRM NTLM, Windows PowerShell 5.1): the cause of the `gpo_affected` failure (`Forest.Sites` is null on a network
+  logon; serverless LDAP to the configuration partition fails; `GetSOM` refuses a site path), the fix (nine link targets, the site's links read), and
+  `rsop_read` under strict mode (its output is the test's sample). gpresult wrote and removed one temporary file; nothing in AD, DNS, the CA or a GPO changed.
+- Tests: the firewall rule codec and edit (token round trip, refusals), the preference kinds and the add and create flow, the local policy action and its
+  audit row (PostgreSQL), the AST check (251 scripts), the 102 helper checks in PowerShell 7 (including the local operations on a stand-in key), the C#
+  of the COM interface compiled with the .NET SDK, web flows for each.
+
+Not proven (needs a Windows computer or a test domain):
+- `local_policy_apply`: that the `IGroupPolicyObject` calls work, that `GetRegistryKey`'s key takes `**del.` markers, that `Save` writes `Registry.pol`.
+- The firewall import route and new preference files on a domain: that `Import-GPO` keeps an edited `Registry.pol` rule list, and registers a preference
+  file that was not in the backup (otherwise the GPO must be saved once in GPMC).
+- Group Policy `rsop_read` for a workstation (only a controller was read); the user scope is not read at all.

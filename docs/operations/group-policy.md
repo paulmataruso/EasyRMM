@@ -80,13 +80,21 @@ In the same card, **Firewall** lists a GPO's Windows Defender Firewall rules and
 **Change** or **Remove** one, or **Change** a profile (on or off, default inbound and outbound action, logging). A change uses
 Microsoft's own GPO session for the firewall, keeps a backup of the GPO first, and is checked, approved and audited like any other change.
 
+If saving a rule that way fails on your domain, open **Rules by import**. It reads the rules from a backup of the GPO and puts the changed list back
+with Microsoft's import, with the same review, backup and checks as Security Settings. It takes the same fields. It does not offer
+connection security rules, and a rule whose text this editor cannot read is kept as it is.
+
 ## Preferences
 
 In the same card, **Preferences** lists the items of each preference file the GPO has (Drive Maps, Files, Printers, Scheduled Tasks and
 so on), each with its action and its item-level targeting. **Disable** or **Enable**, **Copy**, **Up** and **Down** (the order they
 apply in), **Remove**, and **Change**: its name, its properties as name and value, and its targeting as filters joined with AND or OR,
-each with NOT. A copy is how an item is added: it keeps Microsoft's class identifiers, then you change it. If a kind of preference has
-no file in the GPO yet, make its first item in the Group Policy Management Console; EasyRMM manages the rest. EasyRMM never writes
+each with NOT. **Add an item** makes a new one: choose the type (Drive maps, Printers, Files, Folders, Environment variables, Ini files,
+Shortcuts, Network shares, Services, Local users and groups, Data sources, Devices, Registry items or Applications), give it a name and its
+properties as name and value (the attribute names Microsoft's specification MS-GPPREF gives the kind, such as action, path and letter for a drive
+map), and its targeting. If the GPO has no file of that type yet it is made. A copy of an item is another way to add one. Scheduled Tasks and the
+other types whose settings are nested are not offered; use the Group Policy Management Console for them. If a computer does not receive an item
+whose file EasyRMM made, open the GPO in the Group Policy Management Console and save it once. EasyRMM never writes
 a password: an item that holds a stored password is flagged, cannot be changed or copied here, and can be removed.
 
 ## Areas that are not edited here
@@ -109,7 +117,13 @@ policy files.
   computer the tab is a read-only view and says so. The local policies for Administrators, for non-Administrators and for one user are
   not offered.
 - **Administrative templates of this computer**: the computer's own template files are copied (press **Load the templates**), and each
-  setting shows whether the computer's local policy files set it. They are not changed here.
+  setting shows whether the computer's local policy files set it. On a computer that is not joined to a domain, open a setting and
+  **Review and save** to change it: the change is made through Microsoft's local policy object, the policy is saved and read back, and
+  it needs a reason and your second factor like the Security settings.
+- **What applies to this computer**: the Group Policy objects that reached the computer (in the order they win), why one did not apply
+  (it could not be read, access was denied, a security or WMI filter left the computer out, or its link is disabled), how each part ran,
+  and the template settings that took effect. It is read on the computer itself with `gpresult`, for the computer's settings only (a
+  user's need that user's session). Press **Read again** to refresh it.
 
 There is no second-person approval for a local change. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
@@ -119,5 +133,5 @@ read-only.
 
 Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
 scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
-The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall scripts, `local_secedit_read`, `local_secedit_apply`, `pol_read`, `gpo_affected` and `modeling` have not run on a domain controller yet. The first run
+The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall scripts, `local_secedit_read`, `local_secedit_apply`, `local_policy_apply`, `pol_read` and `modeling` have not run on a domain controller or a test computer yet. `gpo_affected`'s site walk, `rsop_read` and the template-copy scripts have run on a real domain controller (read-only). The first run
 on a test domain, in a test OU, is still to do.

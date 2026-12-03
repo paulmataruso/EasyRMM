@@ -113,7 +113,7 @@ function RuleDialog({ device, gpo, rule, onClose, viaImport = false }: { device:
 interface ImportModel { versions: Versions; hasFile: boolean; rules: FwRule[]; unreadable: number }
 
 /**
- * The firewall rules by the import route (ADR-0083 amendment 22): the rules are read from the GPO's registry policy file in a backup copy
+ * The firewall rules by the import route (ADR-0083 amendment 35): the rules are read from the GPO's registry policy file in a backup copy
  * and changed there, then put in with Microsoft's Import-GPO like Security Settings. It is for a domain where the usual route, the
  * NetSecurity session, does not work.
  */
