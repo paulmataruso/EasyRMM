@@ -140,8 +140,8 @@ floors=(
   "server/internal/httpapi/easypatchapi    95"
   # Single sign-on: a way in that skips the password, and sometimes the
   # second factor.
-  "server/internal/sso                     55"
-  "server/internal/httpapi/ssoapi          57"
+  "server/internal/sso                     85"
+  "server/internal/httpapi/ssoapi          90"
   # The updater's hold: it decides whether the server answers anything
   # (ADR-0052).
   "server/internal/updater                 95"
