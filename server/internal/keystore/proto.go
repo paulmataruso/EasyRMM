@@ -57,6 +57,10 @@ const (
 	// OpWebRestore gives a keystore that was never set up, or one that cannot
 	// open, its KEK versions back from a recovery file and the code (OpRestore).
 	OpWebRestore = "web_restore"
+	// OpWebChangeProtection seals every KEK version again under another
+	// protection (tpm, passphrase or file) on a keystore that is open, with
+	// no restore. A passphrase keystore is given its current passphrase.
+	OpWebChangeProtection = "web_change_protection"
 	// OpWebConfirm makes a pending KEK version active on the operator's word
 	// that the recovery code and the bundle are saved, with no code typed:
 	// the keystore proved at setup that the code opens the bundle, and the
@@ -183,8 +187,10 @@ type Request struct {
 	// them; the admin socket is reached only from inside the container.
 	Mode       string `json:"mode,omitempty"`
 	Passphrase []byte `json:"passphrase,omitempty"`
-	Code       []byte `json:"code,omitempty"`
-	Bundle     string `json:"bundle,omitempty"`
+	// Current is the passphrase now in force, for a change of protection.
+	Current []byte `json:"current,omitempty"`
+	Code    []byte `json:"code,omitempty"`
+	Bundle  string `json:"bundle,omitempty"`
 	// Version names a KEK version to the console operations, which take no
 	// path.
 	Version int `json:"version,omitempty"`

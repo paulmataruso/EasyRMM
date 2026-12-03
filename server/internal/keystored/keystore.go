@@ -121,6 +121,7 @@ func Open(opts Options) (*Keystore, error) {
 	if k.prot, err = k.protectorFor(st); err != nil {
 		return nil, err
 	}
+	k.dropOrphanBlobs()
 	k.sealedSince = opts.Now()
 	k.unsealAll()
 	return k, nil
@@ -157,7 +158,20 @@ func (k *Keystore) lockAll() {
 }
 
 func (k *Keystore) blobPath(v int) string {
-	return filepath.Join(k.opts.Dir, versionFile(v)+".sealed")
+	gen := 0
+	if k.st != nil {
+		gen = k.st.BlobGen
+	}
+	return blobPathGen(k.opts.Dir, v, gen)
+}
+
+// blobPathGen is where version v's sealed key is in generation gen.
+func blobPathGen(dir string, v, gen int) string {
+	name := versionFile(v) + ".sealed"
+	if gen > 0 {
+		name += fmt.Sprintf(".g%d", gen)
+	}
+	return filepath.Join(dir, name)
 }
 
 // unsealAll opens every version the protector can open without a person and

@@ -1,6 +1,7 @@
 package keystored
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 )
@@ -98,4 +99,16 @@ func (p *passProtector) Unseal(version int, blob []byte) ([]byte, error) {
 		return nil, errors.New("keystore: the passphrase does not open the stored key")
 	}
 	return kek, nil
+}
+
+// Matches says whether the passphrase is the one that opened this keystore:
+// it derives the wrap key again and compares it with the one held. A sealed
+// protector matches nothing.
+func (p *passProtector) Matches(passphrase []byte) bool {
+	if p.key == nil {
+		return false
+	}
+	k := derive(passphrase, p.salt)
+	defer zero(k)
+	return subtle.ConstantTimeCompare(k, p.key.Bytes()) == 1
 }

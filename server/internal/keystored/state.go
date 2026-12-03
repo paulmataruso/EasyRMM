@@ -51,6 +51,11 @@ type stateFile struct {
 	RecoverySalt []byte          `json:"recoverySalt"`
 	RecoveryPub  []byte          `json:"recoveryPub"`
 	Versions     []versionRecord `json:"versions"`
+	// BlobGen names which set of sealed-key files the state refers to: 0 is
+	// kek-v<N>.sealed, N is kek-v<N>.sealed.g<N>. Changing the protection
+	// writes the next set whole and then saves this state, which is the one
+	// step that commits it (see ChangeProtection).
+	BlobGen int `json:"blobGen,omitempty"`
 }
 
 func (s *stateFile) version(v int) *versionRecord {

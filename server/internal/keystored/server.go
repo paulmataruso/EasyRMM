@@ -121,6 +121,7 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 	}
 	defer func() {
 		zero(req.Passphrase)
+		zero(req.Current)
 		zero(req.Code)
 		zero(req.File) // a recovery file may carry its code
 	}()
@@ -250,7 +251,7 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 		}
 		return keystore.Response{OK: true, Result: result}
 	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm,
-		keystore.OpWebRecoveryFile, keystore.OpWebRestore:
+		keystore.OpWebRecoveryFile, keystore.OpWebRestore, keystore.OpWebChangeProtection:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
 		}
@@ -335,6 +336,12 @@ func (s *Server) console(req *keystore.Request) keystore.Response {
 		return keystore.Response{OK: true, File: b}
 	case keystore.OpWebRestore:
 		if err := s.KS.RestoreFromConsole(req.Mode, req.Passphrase, req.Code, req.File); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
+	case keystore.OpWebChangeProtection:
+		if err := s.KS.ChangeProtection(req.Mode, req.Passphrase, req.Current); err != nil {
 			return errResp(err)
 		}
 		st := s.status()
