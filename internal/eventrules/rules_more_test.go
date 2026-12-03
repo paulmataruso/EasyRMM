@@ -45,7 +45,7 @@ func TestInputCheckEachRule(t *testing.T) {
 		{"a provider", Input{V: InputVersion, Op: OpProvider, Provider: "Microsoft-Windows-Kernel-Power"}, ""},
 
 		{"a version that is not known", q(func(in *Input) { in.V = 9 }), "version 9"},
-		{"an operation that is not known", Input{V: InputVersion, Op: "clear"}, "operation"},
+		{"an operation that is not known", Input{V: InputVersion, Op: "frobnicate"}, "operation"},
 		{"filters on a channel list", Input{V: InputVersion, Op: OpChannels, Levels: []int{1}}, "filters are for a query"},
 		{"a record on a query", q(func(in *Input) { in.Record = 4 }), "only an event read names a record"},
 		{"a provider on a query", q(func(in *Input) { in.Provider = "P" }), "only a provider read names a provider"},
