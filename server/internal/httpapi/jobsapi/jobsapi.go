@@ -81,6 +81,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/devices/{id}/eventlog", a.eventlogQuery)
 	r("GET /api/v1/job-runs/{id}/eventlog", a.eventlogResult)
 	r("POST /api/v1/devices/{id}/eventlog/manage", a.eventlogManage)
+	a.registerEventlogFiles(r)
 }
 
 func (a *API) listScripts(w http.ResponseWriter, r *http.Request) error {

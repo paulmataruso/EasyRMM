@@ -299,6 +299,7 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("POST /api/agent/v1/jobs/{run}/start", httpapi.Handle(a.signed(a.start)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/live-output", httpapi.Handle(a.signedLimit(agentproto.MaxLiveBody, a.liveOutput)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/result", httpapi.Handle(a.signedLimit(agentproto.MaxResultBody, a.result)))
+		mux.Handle("POST /api/agent/v1/jobs/{run}/files", httpapi.Handle(a.signedLimit(agentproto.MaxFileChunkBody, a.jobFile)))
 	}
 	if a.inv != nil {
 		mux.Handle("POST "+agentproto.PathInventory, httpapi.Handle(a.signedWith(agentproto.MaxInventoryBody, a.inventories, a.inventory)))
@@ -857,6 +858,28 @@ func (a *API) result(w http.ResponseWriter, r *http.Request, d *agents.Device, b
 		return err
 	}
 	if err := a.jobs.Result(r.Context(), d.ID, run, in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// jobFile keeps one chunk of a file a run hands back (ADR-0068, slice 5). The
+// body is the chunk, raw; the query says which file and which chunk.
+func (a *API) jobFile(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	run, err := uuid.Parse(r.PathValue("run"))
+	if err != nil {
+		return errRunNotFound
+	}
+	q := r.URL.Query()
+	index, e1 := strconv.Atoi(q.Get("index"))
+	total, e2 := strconv.Atoi(q.Get("total"))
+	size, e3 := strconv.ParseInt(q.Get("size"), 10, 64)
+	if e1 != nil || e2 != nil || e3 != nil {
+		return httpapi.BadRequest("The chunk's position or size is not a number.")
+	}
+	up := jobs.FileUpload{Name: q.Get("name"), Index: index, Total: total, Size: size, SHA256: q.Get("sha256")}
+	if err := a.jobs.StageFile(r.Context(), d.ID, run, up, body); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -554,9 +554,9 @@ func TestEventlogNextPageIsBuiltFromTheStoredQuery(t *testing.T) {
 	if x, ok := apperr.As(err); !ok || x.Code != "page_expired" {
 		t.Errorf("an old page: %v", err)
 	}
-	// Only a query has pages.
+	// Only a query or an export has pages.
 	_, err = e.svc.CreateEventlogQuery(e.ctx, e.tech, EventlogRequest{DeviceID: e.pc, PreviousRunID: &run.RunID, Op: "event"})
-	fieldErr(t, err, "op", "Only a query has pages")
+	fieldErr(t, err, "op", "Only a query or an export has pages")
 }
 
 func TestEventlogRefusalsAreBounded(t *testing.T) {

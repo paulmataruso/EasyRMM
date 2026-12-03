@@ -248,6 +248,12 @@ func (s *Service) storeEventlogManageResult(ctx context.Context, tx pgx.Tx, run 
 	if _, err := eventrules.CheckResult(inp, res, s.now()); err != nil {
 		return fail("The agent's result did not match the request, so it was not kept: " + err.Error() + ".")
 	}
+	// A clear's backup, when it came, is kept for download.
+	if why, err := s.attachRunFiles(ctx, tx, run, res.Files); err != nil {
+		return true, err
+	} else if why != "" {
+		return fail(why)
+	}
 	lines, err := res.Lines()
 	if err != nil {
 		return true, err
@@ -302,8 +308,46 @@ func (s *Service) recordEventlogManaged(ctx context.Context, tx pgx.Tx, run uuid
 	default:
 		return nil // an error line: the run's own status says it
 	}
-	return s.audit.Write(ctx, tx, audit.Event{
+	if err := s.audit.Write(ctx, tx, audit.Event{
 		Actor: audit.SystemActor("eventlog"), Action: action, Outcome: outcome,
 		OrganizationID: org, SiteID: site, DeviceID: device, TargetType: "job_run", TargetID: run.String(), Details: d,
-	})
+	}); err != nil {
+		return err
+	}
+	if res.Cleared != nil && res.Cleared.Cleared {
+		return s.raiseLogCleared(ctx, tx, run, device, name, asker, res.Cleared)
+	}
+	return nil
+}
+
+// raiseLogCleared opens the Log cleared alert for a clear made through
+// EasyRMM (ADR-0068, Clearing a log; ADR-0060, Detections). Windows records a
+// clear (1102 in the Security log, 104 in the System log), and a stolen
+// administrator account clearing logs through the console is what the alert
+// is for, so a clear made here is not left out as one of EasyRMM's own
+// changes: the alert names the eventlog.clear record and the person who made
+// it, and never an event. It is critical and stays open until someone
+// resolves it.
+func (s *Service) raiseLogCleared(ctx context.Context, tx pgx.Tx, run, device uuid.UUID, deviceName, asker string, cl *eventrules.Cleared) error {
+	var rec int64
+	err := tx.QueryRow(ctx, `SELECT id FROM audit_log WHERE action = 'eventlog.clear' AND target_type = 'job_run' AND target_id = $1 ORDER BY id LIMIT 1`, run.String()).Scan(&rec)
+	if errors.Is(err, pgx.ErrNoRows) {
+		rec = 0
+	} else if err != nil {
+		return err
+	}
+	detail := fmt.Sprintf("The %s log on %s was cleared through EasyRMM by %s", cl.Channel, deviceName, asker)
+	if rec > 0 {
+		detail += fmt.Sprintf(" (audit record %d, eventlog.clear)", rec)
+	}
+	detail += ". "
+	if cl.Backup != "" {
+		detail += "A backup is on the computer: " + cl.Backup + "."
+	} else {
+		detail += "No backup was kept."
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity, subject, subject_label, detail, value, last_value, opened_at)
+		VALUES (NULL, $1, 'Log cleared', 'log_cleared', NULL, 0, 'critical', $2, $3, left($4, 500), 0, 0, $5)`,
+		device, "clear:"+run.String(), cl.Channel, detail, s.now().UTC())
+	return err
 }
