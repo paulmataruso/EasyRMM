@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/config"
@@ -31,6 +32,21 @@ func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *D
 				out = append(out, net.IP(a.AsSlice()))
 			}
 			return out
+		},
+		Names: func(ctx context.Context, names []string) error {
+			d.added.Set(names)
+			if d.TLS == nil {
+				return nil
+			}
+			return d.TLS.SetExtraNames(ctx, names)
+		},
+		Configured: func(host string) bool {
+			for _, o := range cfg.Origins() {
+				if o.Console.Hostname() == host || (o.Mesh != nil && o.Mesh.Hostname() == host) {
+					return true
+				}
+			}
+			return slices.Contains(cfg.ExtraHostnames(), host)
 		},
 		OnTrust: func(console, mesh string, trusted bool) {
 			log.Info("tls: the added name pair changed trust", "console", console, "mesh", mesh, "trusted", trusted)

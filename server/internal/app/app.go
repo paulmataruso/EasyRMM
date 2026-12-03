@@ -281,6 +281,9 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// added is the name pair TLSAdd holds, as origins, for the router, the
+	// session check and the framing policy.
+	added *addedOrigins
 	// meshFollow keeps MeshCentral's name in step with a move's step 2; nil
 	// without remote access.
 	meshFollow *meshFollower
@@ -536,6 +539,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if err := d.TLSMove.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the names' sources: %w", err)
 	}
+	d.added = newAddedOrigins(cfg, d.PKI)
 	d.TLSAdd = newTLSAdd(cfg, db, auditLog, d, log)
 	if err := d.TLSAdd.Load(ctx); err != nil {
 		return nil, fmt.Errorf("reading the added name: %w", err)
@@ -918,7 +922,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		trusted = nil // nobody sits in front of us
 	}
 	app := httpapi.Chain(mux,
-		httpapi.SecurityHeaders(!cfg.DevInsecureCookie, strings.Join(frames, " ")),
+		httpapi.SecurityHeaders(!cfg.DevInsecureCookie, strings.Join(frames, " "), d.added.Meshes),
 		webui.Announce(webui.Build(files)),
 		d.Sessions.Load,
 		d.Sessions.CSRF,
@@ -959,6 +963,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		extra[a.Hostname] = authentikProxy(a.Upstream, !cfg.DevInsecureCookie, log)
 	}
 	rt := newRouter(all)
+	rt.added = d.added.All
+	d.Sessions.WithExtraOrigins(d.added.Consoles)
 	hosts := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Step 5: a name that was retired answers 421 with the way back for a
 		// computer. The well-known paths (ACME, related origins) are answered.

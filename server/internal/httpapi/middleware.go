@@ -164,28 +164,38 @@ func (*panicError) Error() string { return "handler panic" }
 // SecurityHeaders sets headers appropriate for the application origin.
 // frameOrigin, when non-empty, is the only origin the UI may embed in an
 // iframe (the MeshCentral host, for remote sessions).
-func SecurityHeaders(hsts bool, frameOrigin string) Middleware {
-	frameSrc := "'none'"
-	if frameOrigin != "" {
-		frameSrc = frameOrigin
+func SecurityHeaders(hsts bool, frameOrigin string, more ...func() []string) Middleware {
+	policy := func(frameSrc string) string {
+		if frameSrc == "" {
+			frameSrc = "'none'"
+		}
+		return strings.Join([]string{
+			"default-src 'self'",
+			"script-src 'self'",
+			"style-src 'self'",
+			"img-src 'self' data:",
+			"font-src 'self'",
+			"connect-src 'self'",
+			"frame-src " + frameSrc,
+			"frame-ancestors 'none'",
+			"form-action 'self'",
+			"base-uri 'none'",
+			"object-src 'none'",
+		}, "; ")
 	}
-	csp := strings.Join([]string{
-		"default-src 'self'",
-		"script-src 'self'",
-		"style-src 'self'",
-		"img-src 'self' data:",
-		"font-src 'self'",
-		"connect-src 'self'",
-		"frame-src " + frameSrc,
-		"frame-ancestors 'none'",
-		"form-action 'self'",
-		"base-uri 'none'",
-		"object-src 'none'",
-	}, "; ")
+	csp := policy(frameOrigin)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
-			h.Set("Content-Security-Policy", csp)
+			// Origins that change while the server runs (a name added by the
+			// console) join the framing policy at the moment of the request.
+			c := csp
+			for _, f := range more {
+				if extra := f(); len(extra) > 0 {
+					c = policy(strings.TrimSpace(frameOrigin + " " + strings.Join(extra, " ")))
+				}
+			}
+			h.Set("Content-Security-Policy", c)
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", "no-referrer")
