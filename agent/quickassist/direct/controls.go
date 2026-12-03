@@ -80,6 +80,15 @@ type Extras struct {
 	Files   FileSink
 }
 
+// Close frees what the abilities hold (connections to the display).
+func (x Extras) Close() {
+	for _, v := range []any{x.Overlay, x.Cursor, x.Clip, x.Files} {
+		if c, ok := v.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}
+}
+
 // ErrUnsupported is the answer of a system the engine is not built for; the
 // session then uses MeshAgent and says so.
 var ErrUnsupported = errors.New("the Direct engine is not built for this system")

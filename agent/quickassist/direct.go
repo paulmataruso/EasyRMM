@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/coder/websocket"
@@ -21,6 +22,8 @@ type directEngine struct {
 	cancel context.CancelFunc
 	ws     *websocket.Conn
 	done   chan struct{}
+	// closers are the connections and windows the session opened.
+	closers []io.Closer
 	// fallback is MeshAgent, started when Direct failed before it showed a
 	// picture.
 	fallback *meshEngine
@@ -58,6 +61,17 @@ func (e *directEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 	e.cancel, e.done = cancel, make(chan struct{})
 	shown := false
 	x := direct.Platform()
+	if x.Overlay == nil {
+		// Control without the "being controlled" border is not allowed.
+		x.Close()
+		_ = ws.CloseNow()
+		return Ready{}, errors.New("the \"being controlled\" border is not available on this system")
+	}
+	inj := direct.NewInjector()
+	e.closers = []io.Closer{closer(x.Close)}
+	if c, ok := inj.(io.Closer); ok {
+		e.closers = append(e.closers, c)
+	}
 	opts := direct.Options{Who: who(env), Overlay: x.Overlay, Cursor: x.Cursor, Clip: x.Clip, Files: x.Files, OnFirstFrame: func() {
 		shown = true
 		steps.DirectFirstFrameMs = since()
@@ -68,7 +82,7 @@ func (e *directEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 	}
 	go func() {
 		defer close(e.done)
-		err := direct.Run(rctx, ws, e.cap, direct.NewInjector(), opts)
+		err := direct.Run(rctx, ws, e.cap, inj, opts)
 		var sw *direct.SwitchError
 		switched := errors.As(err, &sw)
 		if rctx.Err() != nil || (shown && !switched) {
@@ -97,6 +111,9 @@ func (e *directEngine) Stop(ctx context.Context) error {
 		e.cancel()
 		_ = e.ws.CloseNow()
 		<-e.done
+	}
+	for _, c := range e.closers {
+		_ = c.Close()
 	}
 	if e.cap != nil {
 		_ = e.cap.Close()
@@ -127,3 +144,8 @@ func who(env *Env) string {
 	}
 	return "Remote support"
 }
+
+// closer makes a function an io.Closer.
+type closer func()
+
+func (f closer) Close() error { f(); return nil }
