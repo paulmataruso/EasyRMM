@@ -158,6 +158,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                     <>
                       {s.elevated ? "Full access" : "Not elevated: screen and inventory only"}
                       {s.disconnected ? ". Disconnected." : ""}
+                      {s.meshDisconnected ? ". Remote tools disconnected." : ""}
                       {s.acceptedBy && s.acceptedBy === session?.user.id ? ". You hold it." : s.acceptedBy ? ". Held by another technician." : ""}
                     </>
                   )}

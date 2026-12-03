@@ -76,6 +76,9 @@ type Service struct {
 	// them, and the refresh due when the first of them may be recorded.
 	unclaimed map[string]time.Time
 	recheck   *time.Timer
+	// qaChanged, when set, hears of a Quick Assist session whose MeshAgent
+	// connected or disconnected (ADR-0080).
+	qaChanged func(org, session uuid.UUID)
 
 	statusMu sync.Mutex
 	status   Status
@@ -116,6 +119,10 @@ func (s *Service) Changed() {
 	default:
 	}
 }
+
+// OnQuickAssistMesh sets what is told when a Quick Assist session's MeshAgent
+// connects or disconnects; it runs after the sync's transaction commits.
+func (s *Service) OnQuickAssistMesh(f func(org, session uuid.UUID)) { s.qaChanged = f }
 
 // DevicesChanged requests a device refresh soon.
 func (s *Service) DevicesChanged() {
@@ -383,13 +390,14 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 		return fmt.Errorf("listing devices: %w", err)
 	}
 	// Empty, not nil: a NULL array would match nothing in the deletes below.
-	present, sites, types, online := []string{}, []uuid.UUID{}, []int32{}, []bool{}
+	present, sites, types, online, tags := []string{}, []uuid.UUID{}, []int32{}, []bool{}, []string{}
 	for _, n := range nodes {
 		if site, ok := known[n.MeshID]; ok {
 			present = append(present, n.ID)
 			sites = append(sites, site)
 			types = append(types, int32(n.Agent.Type)) //nolint:gosec // MeshCentral agent types are small numbers
 			online = append(online, n.AgentConnected())
+			tags = append(tags, n.Agent.Tag)
 		}
 	}
 	now := s.now()
@@ -399,6 +407,7 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 		retired map[string]retiredNode
 		doomed  []retiredNode
 		moves   []nodeMove
+		qaSeen  []qaChange
 	)
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		waiting, soonest = map[string]time.Time{}, 0
@@ -451,6 +460,16 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 		}
 		pending.Close()
 		if err := pending.Err(); err != nil {
+			return err
+		}
+		// A node that claims a Quick Assist session's device with a Tag other
+		// than the session's is refused: the link is cut and the node, which
+		// may be another computer's, is left alone (ADR-0080).
+		if err := s.refuseForeignNodes(ctx, tx, present, tags); err != nil {
+			return err
+		}
+		qaSeen = qaSeen[:0]
+		if qaSeen, err = quickAssistConnections(ctx, tx, present, online); err != nil {
 			return err
 		}
 		if err := recordMeshConnections(ctx, tx, present, online); err != nil {
@@ -552,6 +571,11 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 	})
 	if err != nil {
 		return err
+	}
+	if s.qaChanged != nil {
+		for _, c := range qaSeen {
+			s.qaChanged(c.org, c.session)
+		}
 	}
 	s.moveNodes(ctx, moves, known)
 	if wait := s.removeRetired(ctx, doomed); wait > 0 && (soonest == 0 || wait < soonest) {
@@ -779,6 +803,72 @@ func recordMeshConnections(ctx context.Context, tx pgx.Tx, nodes []string, onlin
 		SELECT t.id, -1, 'meshagent', now(), split_part(t.m, '|', 1), substr(t.m, strpos(t.m, '|') + 1), '{"origin":"meshcentral"}'::jsonb
 		FROM unnest($1::uuid[], $2::text[]) AS t(id, m)`, ids, msgs); err != nil {
 		return fmt.Errorf("recording MeshAgent connection changes: %w", err)
+	}
+	return nil
+}
+
+// qaChange is a Quick Assist session whose MeshAgent connection changed.
+type qaChange struct{ org, session uuid.UUID }
+
+// quickAssistConnections finds the live Quick Assist sessions whose node is
+// connected or not, other than what their device already says.
+func quickAssistConnections(ctx context.Context, tx pgx.Tx, nodes []string, online []bool) ([]qaChange, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT s.organization_id, s.id
+		FROM devices d
+		JOIN unnest($1::text[], $2::bool[]) AS n(node, online) ON d.mesh_node_id = n.node
+		JOIN quick_assist_sessions s ON s.device_id = d.id AND s.state IN ('requested', 'active')
+		WHERE d.quick_assist AND d.remote_online IS DISTINCT FROM n.online`, nodes, online)
+	if err != nil {
+		return nil, fmt.Errorf("finding Quick Assist connection changes: %w", err)
+	}
+	defer rows.Close()
+	var out []qaChange
+	for rows.Next() {
+		var c qaChange
+		if err := rows.Scan(&c.org, &c.session); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// refuseForeignNodes unlinks Quick Assist devices whose node carries another
+// session's Tag, or none, and audits each.
+func (s *Service) refuseForeignNodes(ctx context.Context, tx pgx.Tx, nodes, tags []string) error {
+	rows, err := tx.Query(ctx, `
+		UPDATE devices d SET mesh_node_id = NULL, mesh_agent_type = NULL, remote_online = false
+		FROM unnest($1::text[], $2::text[]) AS n(node, tag), quick_assist_sessions s
+		WHERE d.mesh_node_id = n.node AND d.quick_assist AND s.device_id = d.id AND s.state IN ('requested', 'active')
+		  AND lower(btrim(n.tag)) <> replace(s.id::text, '-', '')
+		RETURNING d.id, d.organization_id, s.id`, nodes, tags)
+	if err != nil {
+		return fmt.Errorf("checking Quick Assist node tags: %w", err)
+	}
+	type refused struct{ device, org, session uuid.UUID }
+	var list []refused
+	for rows.Next() {
+		var r refused
+		if err := rows.Scan(&r.device, &r.org, &r.session); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range list {
+		if err := s.audit.Write(ctx, tx, audit.Event{
+			Actor:  audit.SystemActor("meshcentral sync"),
+			Action: "quickassist.session.node_refused", OrganizationID: r.org, DeviceID: r.device,
+			TargetType: "quick_assist_session", TargetID: r.session.String(),
+			Outcome: audit.Denied, Details: map[string]any{"reason": "tag_mismatch"},
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

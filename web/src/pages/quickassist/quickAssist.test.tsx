@@ -103,6 +103,13 @@ describe("Quick Assist", () => {
     expect(within(dialog).getByText(/The server cannot see it/)).toBeInTheDocument();
   });
 
+  it("says on an active session's row that its MeshAgent disconnected", async () => {
+    installFakeApi(routes([{ ...request, state: "active", acceptedBy: "u2", meshDisconnected: true }]));
+    renderApp("/quickassist");
+    const row = (await screen.findByText("FRONT-DESK")).closest("tr")!;
+    expect(within(row).getByText(/Remote tools disconnected/)).toBeInTheDocument();
+  });
+
   it("offers Extend only near the end of a session, once", async () => {
     const user = userEvent.setup();
     const soon = new Date(Date.now() + 10 * 60 * 1000).toISOString();

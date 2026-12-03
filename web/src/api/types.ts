@@ -4128,6 +4128,8 @@ export interface QuickAssistSession {
   cleanup: "none" | "verified" | "residue" | "unconfirmed";
   sourceIp: string;
   disconnected: boolean;
+  /** The session's MeshAgent was connected and is not now. */
+  meshDisconnected?: boolean;
   /** When the session reaches its maximum length. */
   expiresAt: string;
   /** The session was extended once; it cannot be again. */

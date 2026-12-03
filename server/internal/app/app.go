@@ -409,6 +409,21 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.QuickAssist.OnThrottled(quickAssistFlood(db, mailSvc, log))
 	if d.Mesh != nil {
 		d.QuickAssist.SetNodeRemover(d.Mesh.RemoveDevice)
+		d.QuickAssist.SetNodeTags(func(ctx context.Context, key string) (string, bool, error) {
+			nodes, err := d.Mesh.Nodes(ctx)
+			if err != nil {
+				return "", false, err
+			}
+			for _, n := range nodes {
+				if n.ID == key {
+					return n.Agent.Tag, true, nil
+				}
+			}
+			return "", false, nil
+		})
+		if d.Remote != nil {
+			d.Remote.OnQuickAssistMesh(d.QuickAssist.NotifyMesh)
+		}
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)

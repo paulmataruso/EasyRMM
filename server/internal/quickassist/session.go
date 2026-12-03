@@ -38,6 +38,8 @@ const (
 	SessionEnded     = "ended"
 	SessionLost      = "lost"
 	SessionConverted = "converted"
+	// SessionMesh is the event for a change of the session's MeshAgent connection.
+	SessionMesh = "mesh"
 )
 
 // Timings and limits (ADR-0080). MaxSessionLife, WaitingCap and Retention are
@@ -459,6 +461,8 @@ type Session struct {
 	SourceIP     string     `json:"sourceIp"`
 	// Disconnected says the runner has not been heard from for a while.
 	Disconnected bool `json:"disconnected"`
+	// MeshDisconnected says the session's MeshAgent was connected and is not now.
+	MeshDisconnected bool `json:"meshDisconnected"`
 	// ExpiresAt is when the session ends at its length limit; Extended says it was extended once.
 	ExpiresAt      time.Time `json:"expiresAt"`
 	Extended       bool      `json:"extended"`
@@ -485,7 +489,8 @@ const (
 )
 
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
-	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times`
+	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times,
+	coalesce(s.state = 'active' AND d.mesh_node_id IS NOT NULL AND NOT d.remote_online AND jsonb_exists(s.step_times, 'nodeOnline'), false)`
 
 // withSteps fills a session's Steps from its stored times and its columns.
 func (x *Session) withSteps(raw []byte) {
@@ -507,7 +512,7 @@ func (s *Service) scanSession(row pgx.Row) (*Session, error) {
 	var x Session
 	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.MeshDisconnected); err != nil {
 		return nil, err
 	}
 	x.withSteps(steps)
@@ -571,7 +576,7 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, i
 	var x Session
 	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &hash); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.MeshDisconnected, &hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, apperr.NotFound()
 		}
@@ -907,6 +912,9 @@ func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID stri
 	if err != nil {
 		return apperr.Invalid("nodeId", "That is not a MeshAgent node id.")
 	}
+	if err := s.checkNodeTag(ctx, device, key); err != nil {
+		return err
+	}
 	var org, sid uuid.UUID
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE devices SET mesh_node_id = $2 WHERE id = $1 AND quick_assist
@@ -927,6 +935,59 @@ func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID stri
 	}
 	return err
 }
+
+// NodeTags looks up the Tag MeshCentral holds for a node (the mesh client's
+// Nodes); found is false for a node it does not know yet. The app sets it
+// when remote access is on.
+type NodeTags func(ctx context.Context, nodeKey string) (tag string, found bool, err error)
+
+// SetNodeTags sets what the node cross-check reads.
+func (s *Service) SetNodeTags(f NodeTags) { s.nodeTags = f }
+
+// SessionTag is the Tag the runner puts in its MeshAgent's settings: the
+// session's id without dashes (ADR-0080).
+func SessionTag(session uuid.UUID) string { return strings.ReplaceAll(session.String(), "-", "") }
+
+// TagMatches says whether a node's Tag belongs to the session.
+func TagMatches(tag string, session uuid.UUID) bool {
+	return strings.EqualFold(strings.TrimSpace(tag), SessionTag(session))
+}
+
+// checkNodeTag refuses a node that MeshCentral already knows with a Tag other
+// than the session's, so a runner cannot name another computer's node. A node
+// MeshCentral does not know yet passes here; the remote service checks it
+// when it appears.
+func (s *Service) checkNodeTag(ctx context.Context, device uuid.UUID, key string) error {
+	if s.nodeTags == nil {
+		return nil
+	}
+	tag, found, err := s.nodeTags(ctx, key)
+	if err != nil || !found {
+		return nil //nolint:nilerr // MeshCentral cannot say; the remote service checks later
+	}
+	var sid, org uuid.UUID
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id, organization_id FROM quick_assist_sessions WHERE device_id = $1 AND state IN ('requested','active')`, device).Scan(&sid, &org)
+	})
+	if err != nil {
+		return apperr.NotFound()
+	}
+	if TagMatches(tag, sid) {
+		return nil
+	}
+	_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return s.audit.Write(ctx, tx, audit.Event{
+			Actor:  audit.Actor{Type: audit.ActorAgent, ID: device, Label: "quick assist runner"},
+			Action: ActionNodeRefused, OrganizationID: org, DeviceID: device, TargetType: "quick_assist_session", TargetID: sid.String(),
+			Outcome: audit.Denied, Details: map[string]any{"reason": "tag_mismatch"},
+		})
+	})
+	return apperr.Conflict("node_mismatch", "That node does not belong to this session.")
+}
+
+// NotifyMesh tells the console's streams that a session's MeshAgent
+// connected or disconnected. The remote service calls it.
+func (s *Service) NotifyMesh(org, session uuid.UUID) { s.notify(org, session, SessionMesh) }
 
 // MeshSteps are the runner's own times for the steps after it heard of the
 // accept, in milliseconds since then. They are the runner's clock against the
