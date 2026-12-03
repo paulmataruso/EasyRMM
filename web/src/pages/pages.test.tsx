@@ -416,7 +416,7 @@ describe("audit log", () => {
       ...baseRoutes(sessionView()),
       "GET /audit": (r) =>
         ok({ items: r.query.get("action") === "user" ? [auditEntry(2, "user.invite")] : [auditEntry(1, "organization.create", { organizationId: "o1" }), auditEntry(2, "user.invite")] }),
-      "GET /audit/verify": ok({ checked: 2 }),
+      "GET /audit/verify": ok({ checked: 2, restores: [] }),
       "GET /organizations": ok({ items: ORGS }),
     });
     renderApp("/settings?tab=audit");
@@ -464,13 +464,33 @@ describe("audit log", () => {
     installFakeApi({
       ...baseRoutes(sessionView()),
       "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
-      "GET /audit/verify": ok({ checked: 40, firstBadId: 17 }),
+      "GET /audit/verify": ok({ checked: 40, firstBadId: 17, restores: [] }),
       "GET /organizations": ok({ items: [] }),
     });
     renderApp("/settings?tab=audit");
     await user.click(await screen.findByRole("button", { name: "Verify integrity" }));
     expect(await screen.findByText("The audit log has been altered")).toBeInTheDocument();
     expect(screen.getByText(/Entry #17 does not match the chain/)).toBeInTheDocument();
+  });
+
+  it("lists the restores the log holds", async () => {
+    const user = userEvent.setup();
+    installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
+      "GET /audit/verify": ok({
+        checked: 40,
+        restores: [
+          { id: 50, occurredAt: "2026-11-20T10:00:00Z", action: "audit_log.restored", resumesAfter: { id: 40, occurredAt: "2026-11-20T09:00:00Z" }, firstAfterId: null, discarded: "yes" },
+          { id: 60, occurredAt: "2026-11-21T10:00:00Z", action: "audit_log.restored", resumesAfter: null, firstAfterId: null, discarded: "no" },
+        ],
+      }),
+      "GET /organizations": ok({ items: [] }),
+    });
+    renderApp("/settings?tab=audit");
+    await user.click(await screen.findByRole("button", { name: "Verify integrity" }));
+    expect(await screen.findByText(/Restored from a backup on .*any records written between .* are not in this log/)).toBeInTheDocument();
+    expect(screen.getByText(/Moved on .*nothing was discarded/)).toBeInTheDocument();
   });
 });
 

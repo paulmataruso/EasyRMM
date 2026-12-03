@@ -478,9 +478,21 @@ export interface AuditEntry {
   details: Record<string, unknown> | null;
 }
 
+/** A restore of the database, seen in the audit log (ADR-0062). */
+export interface AuditRestore {
+  id: number;
+  occurredAt: string;
+  action: "audit_log.restored" | "updater.rolled_back";
+  resumesAfter: { id: number; occurredAt: string } | null;
+  firstAfterId: number | null;
+  discarded: "yes" | "no" | "unknown";
+}
+
 export interface AuditVerifyResult {
   checked: number;
   firstBadId?: number;
+  /** Every restore in the whole log, whatever range was checked. */
+  restores: AuditRestore[];
 }
 
 export type Platform = "windows" | "linux" | "macos" | "other";

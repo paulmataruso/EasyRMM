@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ChevronRight, ScrollText, ShieldCheck } from "lucide-react";
 import { api, errorMessage } from "../../api/client";
 import { useList, useOrganizations } from "../../api/hooks";
-import type { AuditEntry, AuditVerifyResult } from "../../api/types";
+import type { AuditEntry, AuditRestore, AuditVerifyResult } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { OrganizationSelect } from "../../components/Filters";
 import { ACTION_GROUPS, actionLabel, auditTarget, OutcomeBadge } from "../../components/StatusBadges";
@@ -200,14 +200,38 @@ function VerifyResult({ state }: { state: Verification }) {
     );
   }
   if (!state.result) return null;
-  const { checked, firstBadId } = state.result;
-  return firstBadId === undefined ? (
-    <Alert tone="ok" className="mb-3">
-      Intact: {checked >= VERIFY_LIMIT ? `the first ${formatNumber(checked)}` : formatNumber(checked)} entries checked, none altered or removed.
-    </Alert>
-  ) : (
-    <Alert tone="danger" title="The audit log has been altered" className="mb-3">
-      Entry #{firstBadId} does not match the chain. Investigate the database before trusting entries from that point on.
-    </Alert>
+  const { checked, firstBadId, restores } = state.result;
+  return (
+    <>
+      {firstBadId === undefined ? (
+        <Alert tone="ok" className="mb-3">
+          Intact: {checked >= VERIFY_LIMIT ? `the first ${formatNumber(checked)}` : formatNumber(checked)} entries checked, none altered or removed.
+        </Alert>
+      ) : (
+        <Alert tone="danger" title="The audit log has been altered" className="mb-3">
+          Entry #{firstBadId} does not match the chain. Investigate the database before trusting entries from that point on.
+        </Alert>
+      )}
+      {restores.length > 0 && (
+        <Alert tone="warn" title="This log was restored from a backup" className="mb-3">
+          <ul className="list-disc pl-5">
+            {restores.map((r) => (
+              <li key={r.id}>{restoreText(r)}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+    </>
   );
+}
+
+/** One restore, in plain words. */
+function restoreText(r: AuditRestore): string {
+  const on = formatDateTime(r.occurredAt);
+  if (r.discarded === "no") return `Moved on ${on}; nothing was discarded.`;
+  const since = r.resumesAfter ? formatDateTime(r.resumesAfter.occurredAt) : null;
+  const range = since ? `any records written between ${since} and ${on} are not in this log` : `records written before ${on} may not be in this log`;
+  return r.discarded === "unknown"
+    ? `Restored from a backup on ${on}: ${range}, and it is not known what was discarded.`
+    : `Restored from a backup on ${on}: ${range}.`;
 }
