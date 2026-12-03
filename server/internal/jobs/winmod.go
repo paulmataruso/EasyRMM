@@ -210,7 +210,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		},
 	}
 	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions"}
-	job, err := s.create(ctx, c, []uuid.UUID{in.DeviceID}, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
 			return nil, err

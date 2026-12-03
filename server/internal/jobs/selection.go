@@ -1,0 +1,320 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+)
+
+// Job targets chosen by organization, site or device group (ADR-0064,
+// Targets). A selection is resolved in the job's transaction into the devices
+// the caller can see and the job can run on; the others are left out and
+// counted, with the reason. The caller confirms the number that will run, and
+// the job is refused if the selection resolves to another number.
+
+// Selection kinds.
+const (
+	SelOrganization = "organization"
+	SelSite         = "site"
+	SelGroup        = "group"
+)
+
+// Why a device is left out of a selection.
+const (
+	leftPermission = "permission"
+	leftOutside    = "outside"
+	leftNoAgent    = "no_agent"
+	leftPlatform   = "platform"
+	leftUnreported = "unreported"
+	leftOldAgent   = "old_agent"
+	leftQuick      = "quick_assist"
+	leftDevScope   = "dev_scope"
+)
+
+// Selection names the organization, site or device group a job is for.
+type Selection struct {
+	Kind string    `json:"kind"`
+	ID   uuid.UUID `json:"id"`
+}
+
+// LeftOut is a number of devices a selection leaves out, for one reason (and,
+// for a missing permission, one site).
+type LeftOut struct {
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
+	Site   string `json:"site,omitempty"`
+	Text   string `json:"text"`
+}
+
+// TargetCounts is what a selection resolves to, shown before running.
+type TargetCounts struct {
+	Kind     string    `json:"kind"`
+	ID       uuid.UUID `json:"id"`
+	Label    string    `json:"label"`
+	Selected int       `json:"selected"`
+	WillRun  int       `json:"willRun"`
+	LeftOut  []LeftOut `json:"leftOut"`
+	// Summary is the counts in a sentence, as the dialog shows them.
+	Summary string `json:"summary"`
+}
+
+// JobSelection is the selection a job was made from, kept with the job.
+type JobSelection struct {
+	Kind   string       `json:"kind"`
+	ID     uuid.UUID    `json:"id"`
+	Label  string       `json:"label"`
+	Counts TargetCounts `json:"counts"`
+}
+
+// refusal is why the rule leaves a device out, or "" when it can run there.
+func (r rule) refusal(c access.Caller, t target) string {
+	switch {
+	case !c.Can(r.perm, rbac.Site(t.org, t.site)):
+		return leftPermission
+	case !covers(r.org, r.site, t.org, t.site):
+		return leftOutside
+	case !t.enrolled:
+		return leftNoAgent
+	case !slices.Contains(r.platforms, t.platform):
+		return leftPlatform
+	case len(r.requires) > 0 && t.accepts == nil:
+		return leftUnreported
+	case !containsAll(t.accepts, r.requires):
+		return leftOldAgent
+	}
+	return ""
+}
+
+func (s Selection) valid() error {
+	if s.ID == uuid.Nil || !slices.Contains([]string{SelOrganization, SelSite, SelGroup}, s.Kind) {
+		return apperr.Invalid("selection", "Choose an organization, a site or a device group.")
+	}
+	return nil
+}
+
+// label reads the selection's name, or finds it does not exist or is not
+// visible.
+func (s Selection) label(ctx context.Context, tx pgx.Tx) (string, error) {
+	q := map[string]string{
+		SelOrganization: `SELECT 'Organization ' || name FROM organizations WHERE id = $1`,
+		SelSite:         `SELECT 'Site ' || name FROM sites WHERE id = $1`,
+		SelGroup:        `SELECT 'Group ' || name FROM device_groups WHERE id = $1`,
+	}[s.Kind]
+	var label string
+	err := tx.QueryRow(ctx, q, s.ID).Scan(&label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		what := map[string]string{SelOrganization: "organization", SelSite: "site", SelGroup: "device group"}[s.Kind]
+		return "", apperr.Invalid("selection", "That "+what+" does not exist or you cannot see it.")
+	}
+	return label, err
+}
+
+// resolveSelection finds the devices of a selection the caller sees, leaves
+// out those the rule refuses (counting them), and returns the rest.
+func (s *Service) resolveSelection(ctx context.Context, tx pgx.Tx, c access.Caller, sel Selection, r rule) ([]target, *TargetCounts, error) {
+	if err := sel.valid(); err != nil {
+		return nil, nil, err
+	}
+	label, err := sel.label(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	where := map[string]string{SelOrganization: "d.organization_id", SelSite: "d.site_id", SelGroup: "d.device_group_id"}[sel.Kind]
+	rows, err := tx.Query(ctx, `SELECT d.id, d.organization_id, d.site_id, d.name, d.platform, d.agent_public_key IS NOT NULL, `+acceptsNow+`,
+			d.quick_assist, si.name
+		FROM devices d JOIN sites si ON si.id = d.site_id WHERE `+where+` = $1 ORDER BY lower(d.name), d.id`, sel.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	counts := &TargetCounts{Kind: sel.Kind, ID: sel.ID, Label: label, LeftOut: []LeftOut{}}
+	var out []target
+	type key struct{ reason, site string }
+	left := map[key]int{}
+	var order []key
+	for rows.Next() {
+		var t target
+		var quick bool
+		var site string
+		if err := rows.Scan(&t.id, &t.org, &t.site, &t.name, &t.platform, &t.enrolled, &t.accepts, &quick, &site); err != nil {
+			return nil, nil, err
+		}
+		if !c.Can(rbac.PermDeviceView, rbac.Site(t.org, t.site)) {
+			continue
+		}
+		counts.Selected++
+		reason := r.refusal(c, t)
+		switch {
+		case reason != "":
+		case quick:
+			reason = leftQuick
+		case !devscope.Allowed(t.org):
+			reason = leftDevScope
+		}
+		if reason == "" {
+			out = append(out, t)
+			continue
+		}
+		k := key{reason: reason}
+		if reason == leftPermission {
+			k.site = site
+		}
+		if left[k] == 0 {
+			order = append(order, k)
+		}
+		left[k]++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	counts.WillRun = len(out)
+	for _, k := range order {
+		counts.LeftOut = append(counts.LeftOut, LeftOut{Reason: k.reason, Count: left[k], Site: k.site, Text: leftText(k.reason, left[k], k.site, r)})
+	}
+	counts.Summary = counts.summary()
+	return out, counts, nil
+}
+
+// leftText says why n devices are left out.
+func leftText(reason string, n int, site string, r rule) string {
+	are := pick(n, "is", "are")
+	switch reason {
+	case leftPermission:
+		return fmt.Sprintf("%d %s at %s, where you cannot %s", n, are, site, r.verb)
+	case leftOutside:
+		return fmt.Sprintf("%d %s outside the script's organization or site", n, are)
+	case leftNoAgent:
+		return fmt.Sprintf("%d %s no agent", n, pick(n, "has", "have"))
+	case leftPlatform:
+		os := platformName(r.platforms)
+		return fmt.Sprintf("%d %s not %s %s %s", n, are, article(os), os, pick(n, "device", "devices"))
+	case leftUnreported:
+		return fmt.Sprintf("%d %s an agent that has not said what it can do yet", n, pick(n, "has", "have"))
+	case leftOldAgent:
+		return fmt.Sprintf("%d %s an agent that cannot %s", n, pick(n, "has", "have"), r.cannotDo())
+	case leftQuick:
+		return fmt.Sprintf("%d %s Quick Assist %s", n, are, pick(n, "computer", "computers"))
+	default:
+		return fmt.Sprintf("%d %s in an organization outside the development scope", n, are)
+	}
+}
+
+// summary is "312 devices: 290 will run it; 8 are ...".
+func (t *TargetCounts) summary() string {
+	head := fmt.Sprintf("%d %s", t.Selected, pick(t.Selected, "device", "devices"))
+	if len(t.LeftOut) == 0 {
+		return head + ": all will run it."
+	}
+	parts := make([]string, len(t.LeftOut))
+	for i, l := range t.LeftOut {
+		parts[i] = l.Text
+	}
+	return fmt.Sprintf("%s: %d will run it; %s.", head, t.WillRun, strings.Join(parts, "; "))
+}
+
+// confirmed refuses a selection that resolves to another number than the
+// person confirmed, or to none, or to more than a job can hold.
+func (t *TargetCounts) confirmed(confirm int) error {
+	switch {
+	case t.WillRun == 0:
+		return apperr.Invalid("selection", "No device in this selection can take this job. "+t.Summary)
+	case t.WillRun > MaxDevices:
+		return apperr.Invalid("selection", fmt.Sprintf("This selection has %d devices; a job runs on at most %d. Choose a site or a group.", t.WillRun, MaxDevices))
+	case confirm != t.WillRun:
+		return apperr.Conflict("selection_changed", fmt.Sprintf("The selection now resolves to %d %s, not %d. %s", t.WillRun, pick(t.WillRun, "device", "devices"), confirm, t.Summary))
+	}
+	return nil
+}
+
+// useSelection resolves a selection for a job being created: it counts, checks
+// what was confirmed, and sets the spec to record the selection.
+func (s *Service) useSelection(ctx context.Context, tx pgx.Tx, c access.Caller, sel Selection, confirm int, sp *spec, r rule) ([]target, error) {
+	ts, counts, err := s.resolveSelection(ctx, tx, c, sel, r)
+	if err != nil {
+		return nil, err
+	}
+	if err := counts.confirmed(confirm); err != nil {
+		return nil, err
+	}
+	sp.selection = &JobSelection{Kind: sel.Kind, ID: sel.ID, Label: counts.Label, Counts: *counts}
+	return ts, nil
+}
+
+func (s *Service) insertSelection(ctx context.Context, tx pgx.Tx, job uuid.UUID, js *JobSelection) error {
+	b, err := json.Marshal(js.Counts)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO job_selections (job_id, kind, target_id, label, counts) VALUES ($1, $2, $3, $4, $5)`,
+		job, js.Kind, js.ID, truncateRunes(js.Label, 400), b)
+	return err
+}
+
+func (s *Service) loadSelection(ctx context.Context, tx pgx.Tx, job uuid.UUID) (*JobSelection, error) {
+	var js JobSelection
+	var counts []byte
+	err := tx.QueryRow(ctx, `SELECT kind, target_id, label, counts FROM job_selections WHERE job_id = $1`, job).Scan(&js.Kind, &js.ID, &js.Label, &counts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &js, json.Unmarshal(counts, &js.Counts)
+}
+
+// PreviewIn asks what a selection resolves to for a kind of job.
+type PreviewIn struct {
+	Selection Selection `json:"selection"`
+	// Purpose is "script" (with ScriptID) or "registry".
+	Purpose  string    `json:"purpose"`
+	ScriptID uuid.UUID `json:"scriptId"`
+}
+
+// PreviewTargets counts a selection before a job is made, without making one.
+func (s *Service) PreviewTargets(ctx context.Context, c access.Caller, in PreviewIn) (*TargetCounts, error) {
+	var out *TargetCounts
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		var r rule
+		switch in.Purpose {
+		case "script":
+			sc, err := s.getScript(ctx, tx, c, in.ScriptID, false)
+			if errors.Is(err, apperr.ErrNotFound) {
+				return apperr.Invalid("scriptId", "That script does not exist or you cannot read it.")
+			}
+			if err != nil {
+				return err
+			}
+			r = scriptRule(sc)
+		case "registry":
+			r = registryChangeRule()
+		default:
+			return apperr.Invalid("purpose", "Say what the job is for: script or registry.")
+		}
+		_, counts, err := s.resolveSelection(ctx, tx, c, in.Selection, r)
+		out = counts
+		return err
+	})
+	return out, err
+}
+
+func scriptRule(sc *Script) rule {
+	org, site := sc.level()
+	return rule{
+		perm: rbac.PermScriptRun, verb: "run scripts", org: org, site: site,
+		platforms: agentproto.ShellPlatforms(sc.Shell), runsOn: shellName(sc.Shell) + " scripts run on",
+		requires: agentproto.ShellRequires(sc.Shell), what: shellName(sc.Shell) + " scripts",
+	}
+}

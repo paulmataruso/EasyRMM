@@ -242,7 +242,7 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 	if sw.Manager == ManagerSystem {
 		r.runsOn = "Linux package managers run on"
 	}
-	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		return s.targets(ctx, tx, c, ids, r)
 	})
 }
@@ -270,7 +270,7 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 		},
 	}
 	r := rule{perm: rbac.PermSoftwareManage, verb: "manage software", platforms: []string{platform}, runsOn: "Private ." + sw.InstallerType + " packages run on"}
-	return s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err

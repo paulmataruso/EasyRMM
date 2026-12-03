@@ -210,7 +210,7 @@ func (s *Service) CreateEventlogQuery(ctx context.Context, c access.Caller, req 
 		requires: kind.needs(), what: "the event viewer", cannot: "open the event viewer"}
 	ids := []uuid.UUID{req.DeviceID}
 	var canceled bool
-	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err

@@ -189,7 +189,7 @@ func (s *Service) createQuery(ctx context.Context, c access.Caller, device uuid.
 		}
 	}
 	ids := []uuid.UUID{in.DeviceID}
-	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err

@@ -81,6 +81,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/devices/{id}/registry/change", a.registryChange)
 	r("GET /api/v1/devices/{id}/registry/changes", a.registryChanges)
 	r("POST /api/v1/job-runs/{id}/registry/undo", a.registryUndo)
+	r("POST /api/v1/job-targets/preview", a.previewTargets)
 	r("POST /api/v1/registry/bulk-change", a.registryBulkChange)
 	r("POST /api/v1/jobs/{id}/registry/undo-all", a.registryUndoAll)
 	r("POST /api/v1/registry/masked/{id}/reveal", a.registryReveal)
@@ -698,6 +699,21 @@ func (a *API) registryUndo(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// previewTargets counts what an organization, site or device group resolves
+// to for a script or a registry change, before the job is made (ADR-0064).
+func (a *API) previewTargets(w http.ResponseWriter, r *http.Request) error {
+	var in jobs.PreviewIn
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	counts, err := a.svc.PreviewTargets(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, counts)
+	return nil
+}
+
 // registryBulkChange makes one change on several devices (ADR-0067, slice 4).
 func (a *API) registryBulkChange(w http.ResponseWriter, r *http.Request) error {
 	var in jobs.RegistryBulkInput
@@ -719,12 +735,13 @@ func (a *API) registryUndoAll(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var in struct {
-		Anyway bool `json:"anyway"`
+		Anyway       bool `json:"anyway"`
+		ConfirmCount int  `json:"confirmCount"`
 	}
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	res, err := a.svc.UndoRegistryBulkChange(r.Context(), httpapi.Caller(r), id, in.Anyway)
+	res, err := a.svc.UndoRegistryBulkChange(r.Context(), httpapi.Caller(r), id, in.ConfirmCount, in.Anyway)
 	if err != nil {
 		return err
 	}

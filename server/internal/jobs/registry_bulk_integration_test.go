@@ -94,7 +94,9 @@ func TestRegistryBulkChange(t *testing.T) {
 		t.Fatalf("%s change rows for PC-12", n)
 	}
 
-	res, err := r.svc.UndoRegistryBulkChange(r.ctx, r.other, run.JobID, false)
+	_, err = r.svc.UndoRegistryBulkChange(r.ctx, r.other, run.JobID, 1, false)
+	fieldErr(t, err, "confirmCount", "Type 2")
+	res, err := r.svc.UndoRegistryBulkChange(r.ctx, r.other, run.JobID, 2, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +104,7 @@ func TestRegistryBulkChange(t *testing.T) {
 		t.Fatalf("undo on all: %+v", res)
 	}
 	r.svc.SetStepUp(stepUpStub{err: errors.New("step up required")})
-	if _, err := r.svc.UndoRegistryBulkChange(r.ctx, r.tech, run.JobID, false); err == nil {
+	if _, err := r.svc.UndoRegistryBulkChange(r.ctx, r.tech, run.JobID, 2, false); err == nil {
 		t.Fatal("undo on all without step-up")
 	}
 }

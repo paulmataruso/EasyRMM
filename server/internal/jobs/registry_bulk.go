@@ -34,10 +34,15 @@ const bulkWait = time.Hour
 // RegistryBulkInput is one change for many devices.
 type RegistryBulkInput struct {
 	DeviceIDs []uuid.UUID      `json:"deviceIds"`
+	// Selection, instead of DeviceIDs, chooses an organization, site or device
+	// group (ADR-0064, Targets); devices that cannot take the change are left
+	// out and counted.
+	Selection *Selection       `json:"selection,omitempty"`
 	Hive      string           `json:"hive"`
 	View      string           `json:"view"`
 	Items     []RegistryItemIn `json:"items"`
-	// ConfirmCount is the number of devices, typed by the person.
+	// ConfirmCount is the number of devices that will run it, typed by the
+	// person.
 	ConfirmCount int `json:"confirmCount"`
 }
 
@@ -63,7 +68,15 @@ type RegistryBulkOne struct {
 // data would sit in one input for many devices.
 func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller, in RegistryBulkInput) (*RegistryBulkRun, error) {
 	f := apperr.Fields{}
-	ids := checkDevices(f, in.DeviceIDs)
+	var ids []uuid.UUID
+	if in.Selection == nil {
+		ids = checkDevices(f, in.DeviceIDs)
+	} else {
+		f.Check(len(in.DeviceIDs) == 0, "deviceIds", "Choose devices or a selection, not both.")
+		if err := in.Selection.valid(); err != nil {
+			return nil, err
+		}
+	}
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
@@ -92,7 +105,9 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 				break
 			}
 		}
-		s.recordRegistryRefusal(ctx, c, ids[0], first, r)
+		if len(ids) > 0 {
+			s.recordRegistryRefusal(ctx, c, ids[0], first, r)
+		}
 		return nil, apperr.Invalid("path", "Refused by EasyRMM: "+r.Rule+". The registry editor never changes it.")
 	}
 	why := protectedWhy(input)
@@ -105,10 +120,8 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 		kind: KindRegistryChange, name: "Registry change", args: []string{}, timeout: int(kind.Timeout.Seconds()),
 		executor: ExecBuiltin, builtin: kind.Builtin, lane: agentproto.LaneQuick, ttl: bulkWait,
 	}
-	r := rule{perm: rbac.PermRegistryEdit, verb: "change the registry", platforms: kind.Platforms, runsOn: "The registry editor runs on",
-		requires: kind.needs(), what: "the registry editor", cannot: "change the registry"}
 	var ts []target
-	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		if s.stepUp == nil {
 			return nil, apperr.Invalid("confirmCount", "Step-up is not available, so a change cannot be made on several devices.")
 		}
@@ -116,7 +129,12 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 			return nil, err
 		}
 		var err error
-		if ts, err = s.targets(ctx, tx, c, ids, r); err != nil {
+		if in.Selection != nil {
+			ts, err = s.useSelection(ctx, tx, c, *in.Selection, in.ConfirmCount, sp, registryChangeRule())
+		} else {
+			ts, err = s.targets(ctx, tx, c, ids, registryChangeRule())
+		}
+		if err != nil {
 			return nil, err
 		}
 		if in.ConfirmCount != len(ts) {
@@ -128,8 +146,12 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 				return nil, apperr.Invalid("deviceIds", t.name+" is in an organization that is outside the development scope, where registry changes are not made.")
 			}
 		}
+		tids := make([]uuid.UUID, len(ts))
+		for i, t := range ts {
+			tids[i] = t.id
+		}
 		rows, err := tx.Query(ctx, `SELECT d.name FROM job_runs r JOIN jobs j ON j.id = r.job_id JOIN devices d ON d.id = r.device_id
-			WHERE j.kind = $1 AND r.device_id = ANY ($2) AND r.status IN ('queued', 'sent', 'running') ORDER BY lower(d.name)`, KindRegistryChange, ids)
+			WHERE j.kind = $1 AND r.device_id = ANY ($2) AND r.status IN ('queued', 'sent', 'running') ORDER BY lower(d.name)`, KindRegistryChange, tids)
 		if err != nil {
 			return nil, err
 		}
@@ -171,6 +193,13 @@ func (s *Service) CreateRegistryBulkChange(ctx context.Context, c access.Caller,
 		out.Runs = append(out.Runs, RegistryBulkOne{RunID: run.ID, DeviceID: run.DeviceID})
 	}
 	return out, nil
+}
+
+// registryChangeRule is who may change the registry on which devices.
+func registryChangeRule() rule {
+	kind := Kinds[KindRegistryChange]
+	return rule{perm: rbac.PermRegistryEdit, verb: "change the registry", platforms: kind.Platforms, runsOn: "The registry editor runs on",
+		requires: kind.needs(), what: "the registry editor", cannot: "change the registry"}
 }
 
 // listNames is up to five names, then a count.
@@ -221,9 +250,9 @@ type RegistryUndoSkip struct {
 
 // UndoRegistryBulkChange makes an undo for every device of a bulk change, each
 // from its own backup and with its own check. It needs step-up, as a bulk
-// change does. A device whose change is not undoable (it failed, was already
+// change does, and the number of devices typed. A device whose change is not undoable (it failed, was already
 // undone, its data was removed, or it changed since) is skipped and named.
-func (s *Service) UndoRegistryBulkChange(ctx context.Context, c access.Caller, jobID uuid.UUID, anyway bool) (*RegistryUndoAllResult, error) {
+func (s *Service) UndoRegistryBulkChange(ctx context.Context, c access.Caller, jobID uuid.UUID, confirm int, anyway bool) (*RegistryUndoAllResult, error) {
 	if s.stepUp == nil {
 		return nil, apperr.Invalid("confirmCount", "Step-up is not available, so a change cannot be undone on several devices.")
 	}
@@ -252,6 +281,9 @@ func (s *Service) UndoRegistryBulkChange(ctx context.Context, c access.Caller, j
 	}
 	if len(runs) == 0 {
 		return nil, apperr.NotFound()
+	}
+	if confirm != len(runs) {
+		return nil, apperr.Invalid("confirmCount", fmt.Sprintf("Type %d, the number of devices, to undo the change on all of them.", len(runs)))
 	}
 	out := &RegistryUndoAllResult{Undone: []RegistryBulkOne{}, Skipped: []RegistryUndoSkip{}}
 	for _, x := range runs {
