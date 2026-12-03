@@ -27,6 +27,8 @@ Everything about running, using and building EasyRMM. Start with the
   information, addresses, business hours, contacts and places.
 * [Files kept with a customer](operations/customer-files.md): contracts,
   diagrams and photos with an organization, site or asset; storage limits.
+* [Network documentation](operations/network-documentation.md): VLANs,
+  subnets, assigned addresses and internet connections.
 * [Patching](operations/patching.md): status, scans, installs, restarts,
   holds, policies, reports, alerts and the engine's settings.
 * [Inventory and health](operations/inventory.md)

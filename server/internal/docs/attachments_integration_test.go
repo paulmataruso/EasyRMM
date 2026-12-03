@@ -134,7 +134,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	if n := len(e.entries("doc_attachment.download")); n != 3 {
 		t.Errorf("%d download records, want 3", n)
 	}
-	for _, en := range e.entries("doc_attachment.") {
+	for _, en := range e.entries("doc_attachment") {
 		for k, v := range en.Details {
 			if s, ok := v.(string); ok && strings.Contains(s, "router") {
 				t.Errorf("%s record holds the file name in %s", en.Action, k)

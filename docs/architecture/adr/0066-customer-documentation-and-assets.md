@@ -3,9 +3,9 @@
 * Status: Accepted (2026-11-21, after an independent review). Implemented:
   slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
   (asset records and warranty) and slice 3 (attachments and diagrams, on
-  assets, sites and organizations; see its note below). Not built: slices
-  4 to 7 (restricted pages, network documentation, custom fields and CSV
-  import, credentials).
+  assets, sites and organizations; see its note below) and slice 5
+  (network documentation). Not built: slices 4, 6 and 7 (restricted pages,
+  custom fields and CSV import, credentials).
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
   [requirements of 2026-11-21](../requirements/2026-11-21-msp-features.md#4-customer-documentation-and-asset-records).
@@ -1208,6 +1208,19 @@ Slice 5. *Decided in review.*
 * **DNS information** beyond servers (registrar, zones, records) is pages
   and references; this slice adds no DNS model.
 * Discovery (SNMP, scans) is not part of this ADR.
+
+**As built (slice 5).** The routes are the three collections under the
+organization (`/vlans`, `/subnets`, `/ip-assignments`, each filtered by
+`?siteId=`; a new row names its site in the body), `PUT` to
+`/vlans/{id}`, `/subnets/{id}` and `/ip-assignments/{id}` replaces a row,
+and `GET /subnets/{id}/devices` reads the inventory. An address assignment
+names its asset by a composite key with the organization, and a trigger
+keeps an address inside its subnet. An internet connection's fields are in
+`asset_internet_connections`, set with `PUT /assets/{id}/internet-connection`
+and listed at `/organizations/{id}/internet-connections`. The `network_*`
+and `ip_assignment.*` audit records carry the VLAN number, the prefix length
+and field names. A site's deletion confirms the counts of VLANs, subnets and
+addresses with the rest.
 
 ### Custom fields and import
 Slice 6. *Decided in review.*

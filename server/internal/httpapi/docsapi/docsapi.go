@@ -32,6 +32,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/places/{id}", a.deletePlace)
 
 	a.registerAttachments(r)
+	a.registerNetwork(r)
 }
 
 func (a *API) listContacts(w http.ResponseWriter, r *http.Request) error {

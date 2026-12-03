@@ -12,6 +12,7 @@ import { ContactsTab } from "./tabs/ContactsTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
+import { NetworkTab } from "./tabs/NetworkTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
@@ -82,6 +83,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site"],
     component: FilesTab,
+  },
+  {
+    // VLANs, subnets, addresses and internet connections (ADR-0066, slice 5).
+    id: "network",
+    label: "Network",
+    permission: "doc.view",
+    levels: ["organization", "site"],
+    component: NetworkTab,
   },
   {
     id: "people",
