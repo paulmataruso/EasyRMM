@@ -160,6 +160,13 @@ func guardLocalApply(p map[string]any) error {
 	return CheckLocalDelta(b)
 }
 
+func guardLocalPolicy(p map[string]any) error {
+	scope, _ := p["scope"].(string)
+	text, _ := p["ops"].(string)
+	_, err := ParseOps(text, scope)
+	return err
+}
+
 func localActions() []winmod.Action {
 	status := read("local_status", "Read a computer's local policy facts", 60)
 	status.Decode = winmod.Typed[LocalStatus]()
@@ -172,7 +179,10 @@ func localActions() []winmod.Action {
 
 	apply := write("local_secedit_apply", "Change a computer's local security policy", 300, rbac.PermGPOManage, []winmod.Param{pInf, pInfSha, pReason})
 	apply.Decode, apply.Check = winmod.Typed[LocalApplied](), guardLocalApply
-	return []winmod.Action{status, pol, sec, apply}
+	// The registry-based local policy: planned by the same engine as a GPO's templates (PlanChange), applied through IGroupPolicyObject.
+	policy := write("local_policy_apply", "Change a setting in a computer's local registry policy", 300, rbac.PermGPOManage, []winmod.Param{pRegScope, pOps, pSetting, pReason})
+	policy.Decode, policy.Check = winmod.Typed[LocalApplied](), guardLocalPolicy
+	return []winmod.Action{status, pol, sec, apply, policy}
 }
 
 // anyWindowsFor loads a Windows device the caller may use the module on, with no role needed: the local editor and the computer's own
@@ -332,6 +342,14 @@ func polInLocal(ctx context.Context, tx pgx.Tx, device uuid.UUID) (*PolSet, erro
 
 // localAuditDetails adds to the audit row of a finished local change the settings it set.
 func localAuditDetails(params map[string]any, d map[string]any) {
+	if ops, ok := params["ops"].(string); ok {
+		// the registry policy change: the operations the setting's template planned
+		if len(ops) > 8<<10 {
+			ops = ops[:8<<10]
+		}
+		d["set"], d["scope"] = ops, params["scope"]
+		return
+	}
 	text, _ := params["inf"].(string)
 	b, err := gunzipB64(text, maxDelta)
 	if err != nil {

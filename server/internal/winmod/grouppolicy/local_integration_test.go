@@ -96,6 +96,23 @@ func TestLocalSecurityPolicyEditor(t *testing.T) {
 		t.Errorf("the local change's audit row: %d", n)
 	}
 
+	// A registry policy change (IGroupPolicyObject): the plan is the same as for a GPO, the job is local_policy_apply.
+	policy := `{"scope":"computer","ops":"[{\"op\":\"set\",\"key\":\"HKLM\\\\Software\\\\Policies\\\\Example\\\\Clock\",\"valueName\":\"Enabled\",\"type\":\"DWord\",\"value\":\"1\"}]","setting":"Enable the example clock",` + why + `}`
+	if _, err := f.jobs.RunWinmod(f.ctx, f.tech, jobsInput(pc, "local_policy_apply", policy)); err == nil {
+		t.Error("a Technician changed a computer's local registry policy")
+	}
+	if _, err := f.jobs.RunWinmod(f.ctx, f.admin, jobsInput(pc, "local_policy_apply", strings.Replace(policy, `HKLM`, `HKCU`, 1))); err == nil {
+		t.Error("a user key under a computer scope")
+	}
+	rp, err := f.jobs.RunWinmod(f.ctx, f.admin, jobsInput(pc, "local_policy_apply", policy))
+	if err != nil {
+		t.Fatalf("the registry policy change: %v", err)
+	}
+	f.finish(pc, rp, `EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"summary":"Changed the policy setting Enable the example clock in the local policy of PC1.","before":{"HKLM\\Software\\Policies\\Example\\Clock\\Enabled":"not set"},"after":{"HKLM\\Software\\Policies\\Example\\Clock\\Enabled":"DWord: 1"},"verified":true,"notes":[]},"error":null}`+"\n")
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'winmod.group_policy.local_policy_apply.change' AND details->>'verified' = 'true' AND details->>'set' LIKE '%Example%' AND details->>'scope' = 'computer'`); n != 1 {
+		t.Errorf("the local registry policy change's audit row: %d", n)
+	}
+
 	// A computer joined to a domain is not planned for.
 	joined := f.workstation("PC2")
 	r2, err := f.jobs.RunWinmod(f.ctx, f.admin, jobsInput(joined, "local_secedit_read", `{}`))

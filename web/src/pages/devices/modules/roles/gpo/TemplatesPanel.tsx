@@ -190,8 +190,8 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
         </Button>
         {extraOpen && havePol && <ExtraSettings device={device} gpo={gpo} scope={scope} at={at} can={canEdit && writable} />}
       </div>
-      {local ? <p className="text-xs text-muted">The computer's own registry-based policy is shown, not changed: the one documented way to change it is a COM interface whose layout is not verified here.</p> : !canEdit && <p className="text-xs text-muted">Changes need the Group Policy edit permission.</p>}
-      {open && <PolicyEditor device={device} gpo={gpo} policyId={open} defaultScope={scope} canEdit={canEdit && writable} onClose={() => setOpen(null)} />}
+      {!canEdit && <p className="text-xs text-muted">{local ? "Changing this computer's own policy needs the Group Policy edit permission, on a computer that is not joined to a domain." : "Changes need the Group Policy edit permission."}</p>}
+      {open && <PolicyEditor device={device} gpo={gpo} policyId={open} defaultScope={scope} canEdit={canEdit && writable} local={local} onClose={() => setOpen(null)} />}
     </div>
   );
 }

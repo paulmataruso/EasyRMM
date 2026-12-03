@@ -225,5 +225,69 @@ Check 'normal text ignores encoding, spacing, comments and order' (Get-NormalTex
 Check 'normal text sees a changed value' (Get-NormalText $utf16) ((Get-NormalText $utf8) -replace 'z=1', 'z=1')
 Check-True 'normal text differs when a value differs' ((Get-NormalText $utf16) -cne (Get-NormalText ([System.Text.Encoding]::UTF8.GetBytes("[A]`nk=w`n[B]`nz=1`n"))))
 
+# --- the local registry policy's operations (local_policy_apply.ps1), on a stand-in for the policy key IGroupPolicyObject hands out
+$localScript = Join-Path (Split-Path -Parent $Script) 'local_policy_apply.ps1'
+$localParsed = [System.Management.Automation.Language.Parser]::ParseFile($localScript, [ref]$null, [ref]$null)
+$localNames = @('Get-LocalRegText', 'Set-LocalRegValue', 'Invoke-LocalPolicyOp')
+$localDefs = @($localParsed.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $localNames -contains $_.Name })
+Check 'the local policy helpers are in the script' $localDefs.Count 3
+. ([scriptblock]::Create((($localDefs | ForEach-Object { $_.Extent.Text }) -join "`n")))
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using Microsoft.Win32;
+public class FakeKey : IDisposable
+{
+    public Dictionary<string, FakeKey> Subs = new Dictionary<string, FakeKey>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, object> Vals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, RegistryValueKind> Kinds = new Dictionary<string, RegistryValueKind>(StringComparer.OrdinalIgnoreCase);
+    FakeKey Walk(string path, bool create)
+    {
+        FakeKey k = this;
+        foreach (string part in path.Split('\\'))
+        {
+            FakeKey next;
+            if (!k.Subs.TryGetValue(part, out next)) { if (!create) return null; next = new FakeKey(); k.Subs[part] = next; }
+            k = next;
+        }
+        return k;
+    }
+    public FakeKey OpenSubKey(string path, bool writable) { return Walk(path, false); }
+    public FakeKey CreateSubKey(string path) { return Walk(path, true); }
+    public void DeleteSubKeyTree(string path, bool throwOnMissing)
+    {
+        int cut = path.LastIndexOf('\\');
+        FakeKey parent = cut < 0 ? this : Walk(path.Substring(0, cut), false);
+        if (parent != null) parent.Subs.Remove(path.Substring(cut + 1));
+    }
+    public void SetValue(string name, object value, RegistryValueKind kind) { Vals[name] = value; Kinds[name] = kind; }
+    public string[] GetValueNames() { return new List<string>(Vals.Keys).ToArray(); }
+    public RegistryValueKind GetValueKind(string name) { return Kinds[name]; }
+    public object GetValue(string name, object def, RegistryValueOptions options) { return Vals[name]; }
+    public void DeleteValue(string name, bool throwOnMissing) { Vals.Remove(name); Kinds.Remove(name); }
+    public void Dispose() { }
+}
+'@
+$fake = New-Object FakeKey
+$setOp = '{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"N","type":"DWord","value":"4294967295"}' | ConvertFrom-Json
+Invoke-LocalPolicyOp $fake $setOp
+Check 'a DWord set reads back as written' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'N') 'DWord: 4294967295'
+Invoke-LocalPolicyOp $fake ('{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"S","type":"MultiString","value":"a|b"}' | ConvertFrom-Json)
+Check 'a multi-string set' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'S') 'MultiString: a|b'
+Invoke-LocalPolicyOp $fake ('{"op":"set","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"B","type":"Binary","value":"AB01"}' | ConvertFrom-Json)
+Check 'a binary set' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'B') 'Binary: AB01'
+Invoke-LocalPolicyOp $fake ('{"op":"disable","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"N"}' | ConvertFrom-Json)
+Check 'a disabled value writes the **del. marker' (Get-LocalRegText $fake 'Software\Policies\Test\A' '**del.N') 'String:  '
+Invoke-LocalPolicyOp $fake ('{"op":"disable","key":"HKLM\\Software\\Policies\\Test\\A","valueName":""}' | ConvertFrom-Json)
+Check 'a disabled key writes the **delvals. marker' (Get-LocalRegText $fake 'Software\Policies\Test\A' '**delvals.') 'String:  '
+Invoke-LocalPolicyOp $fake ('{"op":"remove","key":"HKLM\\Software\\Policies\\Test\\A","valueName":"S"}' | ConvertFrom-Json)
+Check 'a removed value is gone' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'S') 'not set'
+Invoke-LocalPolicyOp $fake ('{"op":"remove","key":"HKLM\\Software\\Nothing","valueName":"S"}' | ConvertFrom-Json)
+Check 'removing from a key that is not there is not an error' (Get-LocalRegText $fake 'Software\Nothing' 'S') 'not set'
+Invoke-LocalPolicyOp $fake ('{"op":"removeKey","key":"HKLM\\Software\\Policies\\Test\\A","valueName":""}' | ConvertFrom-Json)
+Check 'a removed key is gone' (Get-LocalRegText $fake 'Software\Policies\Test\A' 'B') 'not set'
+$stopped = Get-Stop { Invoke-LocalPolicyOp $fake ('{"op":"nonsense","key":"HKLM\\Software\\X","valueName":"S"}' | ConvertFrom-Json) }
+Check 'an unknown operation stops' $stopped.code 'invalid_ops'
+
 if ($failed -gt 0) { Write-Host "$failed of $ran checks failed."; exit 1 }
 Write-Host "$ran helper checks passed."

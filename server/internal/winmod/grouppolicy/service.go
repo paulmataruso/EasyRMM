@@ -359,7 +359,7 @@ func (s *Service) Hook(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 		if backupNote != "" {
 			d["backupNote"] = backupNote
 		}
-		if short == "local_secedit_apply" {
+		if short == "local_secedit_apply" || short == "local_policy_apply" {
 			var la LocalApplied
 			if json.Unmarshal(ev.Result.Data, &la) == nil {
 				d["verified"], d["notes"] = la.Verified, la.Notes

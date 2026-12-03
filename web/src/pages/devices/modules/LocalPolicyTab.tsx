@@ -151,7 +151,7 @@ export function LocalPolicyTab({ device }: { device: Device }) {
               </div>
             )}
           </Card>
-          <TemplatesPanel device={device} gpo={LOCAL} writable={false} canEdit={false} local />
+          <TemplatesPanel device={device} gpo={LOCAL} writable={!joined} canEdit={canEdit} local />
         </>
       )}
       {open && <SettingDialog device={device} setting={open} onClose={() => setOpen(null)} />}

@@ -69,13 +69,15 @@ function ElementField({ e, value, onChange }: { e: Element; value: unknown; onCh
  * shows them, and sends them as one change that keeps a backup of the GPO, needs a reason and a second factor, and goes to a
  * second person where the GPO reaches many computers.
  */
-export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onClose }: {
+export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onClose, local = false }: {
   device: Device;
   gpo: Gpo;
   policyId: string;
   defaultScope: Scope;
   canEdit: boolean;
   onClose: () => void;
+  /** The computer's own policy: changed through its local policy object, with no GPO versions or default-policy confirmation. */
+  local?: boolean;
 }) {
   const detail = useApi<PolicyDetail>(`/devices/${device.id}/gpo/admx/policy`, { id: policyId, gpoId: gpo.id });
   const d = detail.data ?? null;
@@ -121,10 +123,12 @@ export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onC
         description={gpo.name}
         label="Save"
         onClose={() => setPlan(null)}
-        op={{ action: "policy_apply", params: { id: gpo.id, scope, ops: plan.opsText, setting: plan.setting, ...expect(gpo) }, subject: `${gpo.name}: ${p.display}` }}
+        op={local
+          ? { action: "local_policy_apply", params: { scope, ops: plan.opsText, setting: plan.setting }, subject: `${device.name}: ${p.display}` }
+          : { action: "policy_apply", params: { id: gpo.id, scope, ops: plan.opsText, setting: plan.setting, ...expect(gpo) }, subject: `${gpo.name}: ${p.display}` }}
         defaultName={gpo.default ? gpo.name : undefined}
       >
-        <p className="text-sm">These registry changes are made in the GPO, by Microsoft&apos;s Group Policy commands:</p>
+        <p className="text-sm">{local ? "These registry changes are made in this computer's local policy, through Microsoft's local policy object:" : "These registry changes are made in the GPO, by Microsoft's Group Policy commands:"}</p>
         <ul className="max-h-48 overflow-auto rounded border border-line p-2 text-xs">
           {plan.ops.map((o, i) => (
             <li key={i} className="break-all">
