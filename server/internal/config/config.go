@@ -99,8 +99,8 @@ type Config struct {
 	// floor and the ballast are read there (ADR-0060, "Ingest stops before the
 	// disk fills"). Empty, or not a directory, and no limit but the size cap
 	// and the quotas is enforced.
-	LogsRootPath string
-	DatabaseMaxConns         int32
+	LogsRootPath     string
+	DatabaseMaxConns int32
 
 	SecretKeys []secrets.Key // first is primary
 	DataDir    string
