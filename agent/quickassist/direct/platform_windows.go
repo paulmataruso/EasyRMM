@@ -13,3 +13,8 @@ func NewCapturer() (Capturer, error) {
 
 // NewInjector is the platform's input injection.
 func NewInjector() Injector { return newInjector() }
+
+// Platform says what this system provides besides capture and input.
+func Platform() Extras {
+	return Extras{Overlay: NewOverlay(), Cursor: NewCursorSource(), Clip: NewClipboard(), Files: FolderSink{Dir: DefaultFolder()}}
+}

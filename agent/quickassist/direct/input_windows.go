@@ -90,6 +90,11 @@ func (s *sendInputInjector) Inject(in qadirect.Input, m qadirect.Monitor) error 
 		if vw < 2 || vh < 2 {
 			return errors.New("no virtual screen")
 		}
+		// The bar the user holds the switches on cannot be clicked by the
+		// technician; only the person at the computer can.
+		if in.Type != qadirect.InputMove && insideProtected(clamp(in.X, 0, m.W-1)+m.X, clamp(in.Y, 0, m.H-1)+m.Y) {
+			return errors.New("the user's own controls are not for the technician")
+		}
 		x := clamp(in.X, 0, m.W-1) + m.X - vx
 		y := clamp(in.Y, 0, m.H-1) + m.Y - vy
 		nx, ny := x*65535/(vw-1), y*65535/(vh-1)

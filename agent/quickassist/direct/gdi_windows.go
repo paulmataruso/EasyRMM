@@ -27,6 +27,7 @@ var (
 	procGetUserObjectInfo     = user32.NewProc("GetUserObjectInformationW")
 	procSetProcessDPIAwareCtx = user32.NewProc("SetProcessDpiAwarenessContext")
 	procSetProcessDPIAware    = user32.NewProc("SetProcessDPIAware")
+	procGetDpiForMonitor      = windows.NewLazySystemDLL("shcore.dll").NewProc("GetDpiForMonitor")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
@@ -83,10 +84,10 @@ func monitors() ([]qadirect.Monitor, error) {
 	makeDPIAware()
 	var out []qadirect.Monitor
 	cb := syscall.NewCallback(func(h, _, _, _ uintptr) uintptr {
-		mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		mi := monitorInfo{size: u32(int64(unsafe.Sizeof(monitorInfo{})))}
 		if r, _, _ := procGetMonitorInfoW.Call(h, uintptr(unsafe.Pointer(&mi))); r != 0 {
 			out = append(out, qadirect.Monitor{X: int(mi.monitor.left), Y: int(mi.monitor.top),
-				W: int(mi.monitor.right - mi.monitor.left), H: int(mi.monitor.bottom - mi.monitor.top), Primary: mi.flags&1 != 0})
+				W: int(mi.monitor.right - mi.monitor.left), H: int(mi.monitor.bottom - mi.monitor.top), Primary: mi.flags&1 != 0, Scale: displayScale(h)})
 		}
 		return 1
 	})
@@ -107,6 +108,20 @@ func monitors() ([]qadirect.Monitor, error) {
 		out[i].ID = i
 	}
 	return out, nil
+}
+
+// displayScale is the screen's scaling in percent (100, 125, 150 ...), from
+// its effective DPI.
+func displayScale(h uintptr) int {
+	if procGetDpiForMonitor.Find() != nil {
+		return 100
+	}
+	var dx, dy uint32
+	const effectiveDPI = 0
+	if r, _, _ := procGetDpiForMonitor.Call(h, effectiveDPI, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r != 0 || dx == 0 {
+		return 100
+	}
+	return int(dx) * 100 / 96
 }
 
 // secureDesktop says the input desktop is not the user's: the computer shows a
@@ -187,7 +202,7 @@ func (g *gdiCapturer) makeSurface(w, h int) error {
 	if dc == 0 {
 		return errors.New("making a drawing surface failed")
 	}
-	hdr := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: i32(w), height: -i32(h), planes: 1, bits: 32}
+	hdr := bitmapInfoHeader{size: u32(int64(unsafe.Sizeof(bitmapInfoHeader{}))), width: i32(w), height: -i32(h), planes: 1, bits: 32}
 	var bits unsafe.Pointer
 	bmp, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&hdr)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == nil {

@@ -200,6 +200,10 @@ type ViewerControl struct {
 	// absent leaves the choice as it is, and until one is made all screens
 	// are sent.
 	Monitor *int `json:"monitor,omitempty"`
+	// ClipGet asks for what the user's clipboard holds, once. The runner
+	// answers only while the user allows the clipboard; it never sends the
+	// clipboard unasked.
+	ClipGet bool `json:"clipGet,omitempty"`
 	// Switch asks the runner to end this engine and continue the session with
 	// the named one ("meshagent").
 	Switch string `json:"switch,omitempty"`

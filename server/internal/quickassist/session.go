@@ -1108,6 +1108,9 @@ func (s *Service) FallbackToMesh(ctx context.Context, device uuid.UUID, reason s
 		})
 	})
 	if err == nil {
+		// The stream of an engine that is no longer the session's ends now, so
+		// the console drops its viewer and follows the session to MeshAgent.
+		s.relay.closeSession(sid, "The session continues with MeshAgent.")
 		s.notify(org, sid, SessionActive)
 	}
 	return err

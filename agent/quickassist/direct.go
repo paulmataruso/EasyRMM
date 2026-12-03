@@ -2,6 +2,7 @@ package quickassist
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -56,20 +57,33 @@ func (e *directEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	e.cancel, e.done = cancel, make(chan struct{})
 	shown := false
+	x := direct.Platform()
+	opts := direct.Options{Who: who(env), Overlay: x.Overlay, Cursor: x.Cursor, Clip: x.Clip, Files: x.Files, OnFirstFrame: func() {
+		shown = true
+		steps.DirectFirstFrameMs = since()
+		_ = env.Client.QAEngine(rctx, steps)
+	}}
+	if !env.Opts.NoMesh {
+		opts.Engines = []string{EngineMesh}
+	}
 	go func() {
 		defer close(e.done)
-		err := direct.Run(rctx, ws, e.cap, direct.NewInjector(), direct.Options{OnFirstFrame: func() {
-			shown = true
-			steps.DirectFirstFrameMs = since()
-			_ = env.Client.QAEngine(rctx, steps)
-		}})
-		if rctx.Err() != nil || shown {
+		err := direct.Run(rctx, ws, e.cap, direct.NewInjector(), opts)
+		var sw *direct.SwitchError
+		switched := errors.As(err, &sw)
+		if rctx.Err() != nil || (shown && !switched) {
 			return
 		}
-		// Direct failed before it showed anything: MeshAgent takes over, and
-		// the session row says why.
-		_, _ = fmt.Fprintf(env.Opts.Out, "The Direct engine stopped (%v). Using MeshAgent instead.\n", err)
-		_ = env.Client.QAFallback(rctx, fmt.Sprintf("direct stopped before its first picture (%v)", err))
+		// Either Direct failed before it showed anything, or the technician
+		// asked for MeshAgent: MeshAgent takes over, and the session row says why.
+		reason := fmt.Sprintf("direct stopped before its first picture (%v)", err)
+		if switched {
+			reason = "the technician chose to try MeshAgent"
+			_, _ = fmt.Fprintln(env.Opts.Out, "The technician switched this session to MeshAgent.")
+		} else {
+			_, _ = fmt.Fprintf(env.Opts.Out, "The Direct engine stopped (%v). Using MeshAgent instead.\n", err)
+		}
+		_ = env.Client.QAFallback(rctx, reason)
 		e.fallback = &meshEngine{}
 		if _, err := e.fallback.Start(rctx, env); err != nil {
 			_, _ = fmt.Fprintf(env.Opts.Out, "Remote control is not available for this session: %v\n", err)
@@ -101,4 +115,15 @@ func (e *directEngine) Cleanup(ctx context.Context) []client.QACheck {
 	return nil
 }
 
-func (*directEngine) Caps() Capabilities { return Capabilities{Monitors: true, Input: true} }
+func (*directEngine) Caps() Capabilities {
+	return Capabilities{Monitors: true, Input: true, Clipboard: true, Files: true}
+}
+
+// who is named on the border: the organization whose technician controls the
+// computer.
+func who(env *Env) string {
+	if env.Res != nil && env.Res.Organization != "" {
+		return env.Res.Organization + " support"
+	}
+	return "Remote support"
+}

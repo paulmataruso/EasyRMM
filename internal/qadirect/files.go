@@ -177,6 +177,9 @@ func (m *Meter) ViewerMessage(msg []byte) (*Done, error) {
 	case FileEnd:
 		delete(m.open, id)
 		m.FileBytes += f.got
+		if f.got != f.size {
+			return nil, fmt.Errorf("%w: %d bytes arrived, the file said %d", ErrFile, f.got, f.size)
+		}
 		return &Done{Name: f.name, Bytes: f.got}, nil
 	case FileAbort:
 		delete(m.open, id)

@@ -297,25 +297,41 @@ func TestRunSaysWhenTheSecureDesktopIsOn(t *testing.T) {
 	start(t, c, cap, nil, nil)
 	c.in <- viewerMsg(qadirect.ViewerControl{Refresh: true})
 	c.waitFor(t, qadirect.TypeFrame, 1)
+	c.waitFor(t, qadirect.TypeControl, 1) // the state a viewer that attaches is told
 	cap.set(func() { cap.secure = true })
-	c.waitFor(t, qadirect.TypeControl, 1)
-	var ctl qadirect.Control
+	waitControl(t, c, func(x qadirect.Control) bool { return x.Secure })
+	cap.set(func() { cap.secure = false })
+	waitControl(t, c, func(x qadirect.Control) bool { return !x.Secure && lastControl(c).Secure == false })
+}
+
+func lastControl(c *fakeConn) (ctl qadirect.Control) {
 	for _, m := range c.messages() {
 		if m[0] == qadirect.TypeControl {
+			ctl = qadirect.Control{}
 			_ = json.Unmarshal(m[1:], &ctl)
 		}
 	}
-	if !ctl.Secure {
-		t.Fatalf("%+v", ctl)
+	return ctl
+}
+
+// waitControl waits until the latest control message satisfies ok.
+func waitControl(t *testing.T, c *fakeConn, ok func(qadirect.Control) bool) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for !ok(lastControl(c)) {
+		select {
+		case <-c.got:
+		case <-deadline:
+			t.Fatalf("the control state never came: %+v", lastControl(c))
+		}
 	}
-	cap.set(func() { cap.secure = false })
-	c.waitFor(t, qadirect.TypeControl, 2)
 }
 
 func TestRunInjectsInputAndIgnoresNonsense(t *testing.T) {
 	c, cap, inj := newFakeConn(), &fakeCapturer{}, &fakeInjector{}
 	start(t, c, cap, inj, nil)
 	c.waitFor(t, qadirect.TypeHello, 1)
+	c.in <- viewerMsg(qadirect.ViewerControl{Refresh: true})
 	c.in <- append([]byte{qadirect.TypeInput}, []byte(`{"t":"kd","code":"KeyA"}`)...)
 	c.in <- append([]byte{qadirect.TypeInput}, []byte(`{"t":"mv","m":7,"x":1}`)...) // no such monitor
 	c.in <- append([]byte{qadirect.TypeInput}, []byte(`not json`)...)

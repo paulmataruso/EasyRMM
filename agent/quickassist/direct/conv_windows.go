@@ -2,7 +2,10 @@
 
 package direct
 
-import "math"
+import (
+	"math"
+	"unsafe"
+)
 
 // Checked conversions for the Windows API boundary: every value that goes in
 // or out of a call is brought into the range of its target type here, so no
@@ -44,6 +47,10 @@ func signed32(r uintptr) int32 {
 	}
 	return i32(int(v))
 }
+
+// ptr is the address a Windows call returned in a register, as a pointer; it
+// is for memory the system owns, such as a locked global block.
+func ptr(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
 
 // utf16Unit is a character that fits one UTF-16 unit.
 func utf16Unit(r rune) (uint16, bool) {
