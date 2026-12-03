@@ -58,8 +58,8 @@ func TestItemChecks(t *testing.T) {
 			t.Errorf("bad item %d passes: %+v", i, it)
 		}
 	}
-	if !EditableType(1) || !EditableType(11) || EditableType(0) || EditableType(6) {
-		t.Error("the editable types are the six")
+	if !EditableType(1) || !EditableType(11) || !EditableType(0) || EditableType(6) || EditableType(8) {
+		t.Error("the editable types are the six and REG_NONE, which an import writes")
 	}
 	if len(DataSHA256(nil)) != 64 {
 		t.Error("a hex SHA-256")

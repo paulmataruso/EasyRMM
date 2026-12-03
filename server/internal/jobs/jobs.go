@@ -351,6 +351,9 @@ type spec struct {
 	// job requires what its kind's table entry says instead of a shell's.
 	executor, builtin, lane string
 	input                   json.RawMessage
+	// sizeInput, when set, is the input as it will be signed, for the size
+	// bound, where the stored input holds references the delivery expands.
+	sizeInput json.RawMessage
 	// requires are capabilities the job needs besides its kind's: the
 	// registry editor's prepare needs the write version of its builtin.
 	requires []string
@@ -494,6 +497,9 @@ func (s *Service) signedSize(sp *spec, params []byte, now, expires time.Time) (i
 		V: agentproto.JobPayloadVersion, RunID: id, JobID: id, DeviceID: id, Shell: sp.shell, Script: sp.body, Args: sp.args,
 		TimeoutSeconds: sp.timeout, IssuedAt: now.UTC(), ExpiresAt: expires.UTC(), PwshFallback: sp.pwshFallback,
 		Params: params, Input: sp.input,
+	}
+	if len(sp.sizeInput) > 0 {
+		p.Input = sp.sizeInput
 	}
 	if sp.executor == ExecBuiltin {
 		p.Executor, p.Builtin, p.Lane = sp.executor, sp.builtin, sp.lane

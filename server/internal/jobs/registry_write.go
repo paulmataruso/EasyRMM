@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -212,12 +213,12 @@ func (s *Service) CreateRegistryChange(ctx context.Context, c access.Caller, in 
 	if err := input.Check(); err != nil {
 		return nil, apperr.Invalid("input", strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: "))
 	}
-	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName, nil)
+	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName, nil, nil)
 }
 
 // createChange is the shared end of a change and an undo: refusals, step-up,
 // the signed input, the run.
-func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid.UUID, input agentproto.RegistryInput, confirmName string, imp *importAudit) (*RegistryChangeRun, error) {
+func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid.UUID, input agentproto.RegistryInput, confirmName string, imp *importAudit, sizeInput []byte) (*RegistryChangeRun, error) {
 	kind := Kinds[KindRegistryChange]
 	if r := input.Refused(); r != nil {
 		first := input
@@ -231,10 +232,14 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 		return nil, apperr.Invalid("path", "Refused by EasyRMM: "+r.Rule+". The registry editor never changes it.")
 	}
 	why := protectedWhy(input)
-	needsStepUp := false
+	protectedKey := false
 	for _, w := range why {
-		needsStepUp = needsStepUp || w != ""
+		protectedKey = protectedKey || w != ""
 	}
+	// Putting back a masked value needs step-up, as showing it does; its
+	// data goes into the signed payload without being shown.
+	maskedBack := hasMaskedRefs(input)
+	needsStepUp := protectedKey || maskedBack
 	sp := &spec{
 		kind: KindRegistryChange, name: "Registry change", args: []string{}, timeout: int(kind.Timeout.Seconds()),
 		executor: ExecBuiltin, builtin: kind.Builtin, lane: agentproto.LaneQuick, ttl: kind.WaitDefault, auditAction: kind.AuditAction,
@@ -268,10 +273,12 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 			if err := s.stepUp.VerifyStepUp(ctx); err != nil {
 				return nil, err
 			}
-			if !strings.EqualFold(strings.TrimSpace(confirmName), t.name) {
-				return nil, apperr.Invalid("confirmName", "Type the device's name, "+t.name+", to change a protected key.")
+			if protectedKey {
+				if !strings.EqualFold(strings.TrimSpace(confirmName), t.name) {
+					return nil, apperr.Invalid("confirmName", "Type the device's name, "+t.name+", to change a protected key.")
+				}
+				in.ProtectedConfirmed, protected = true, true
 			}
-			in.ProtectedConfirmed, protected = true, true
 		}
 		body, err := json.Marshal(in)
 		if err != nil {
@@ -280,7 +287,10 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 		if len(body) > agentproto.MaxInputBytes {
 			return nil, apperr.Invalid("input", "The change is too large.")
 		}
-		sp.input, sp.details = body, changeAudit(in, why, protected, t.name)
+		sp.input, sp.sizeInput, sp.details = body, sizeInput, changeAudit(in, why, protected, t.name)
+		if maskedBack {
+			sp.details["steppedUp"] = true
+		}
 		if imp != nil {
 			sp.auditAction, sp.details = "registry.import", imp.details(t.name, in, protected)
 		}
@@ -296,72 +306,36 @@ func (s *Service) createChange(ctx context.Context, c access.Caller, device uuid
 }
 
 // undoItems builds the items that put back what a change did, from its
-// stored result: the items that were made, last first. Each expects the state
-// the change left, unless anyway.
+// stored result: the items that were made and not already put back by the
+// run itself (an import that failed), last first. Each expects the state the
+// change left, unless anyway; a masked value's data is a reference that the
+// delivery expands.
 func undoItems(inp agentproto.RegistryInput, res *agentproto.RegistryResult, anyway bool) ([]agentproto.RegItem, error) {
 	backups := map[int]agentproto.RegBackup{}
 	for _, b := range res.Backups {
 		backups[b.I] = b
 	}
+	rolledBack := map[int]bool{}
+	for _, r := range res.Rollbacks {
+		if r.OK {
+			rolledBack[r.I] = true
+		}
+	}
 	var out []agentproto.RegItem
 	for _, o := range res.Outcomes {
-		if !o.OK || o.Code == agentproto.OutUnchanged || o.I < 0 || o.I >= len(inp.Items) {
-			continue // nothing was made, so nothing is put back
+		if !o.OK || o.Code == agentproto.OutUnchanged || rolledBack[o.I] || o.I < 0 || o.I >= len(inp.Items) {
+			continue // nothing was made, or it is already put back
 		}
-		it, b := inp.Items[o.I], backups[o.I]
-		if b.Action != it.Action {
-			return nil, errors.New("a backup does not belong to its item")
-		}
-		var u agentproto.RegItem
-		u.Path = it.Path
-		switch it.Action {
-		case agentproto.ActCreateKey:
-			u.Action = agentproto.ActRemoveCreate
-		case agentproto.ActRestoreKey:
-			u.Action = agentproto.ActDeleteKey
-		case agentproto.ActDeleteKey, agentproto.ActRemoveCreate:
-			if !b.Existed || len(b.Tree) == 0 {
-				return nil, errors.New("a deleted key's backup is missing")
-			}
-			u.Action, u.Tree = agentproto.ActRestoreKey, b.Tree
-			for _, k := range b.Tree {
-				for _, v := range k.Values {
-					if v.Masked {
-						return nil, errors.New("a deleted key held a masked value, whose data is not kept, so it cannot be put back")
-					}
-				}
-			}
-		case agentproto.ActSetValue, agentproto.ActDeleteValue:
-			u.Name = it.Name
-			if b.Masked {
-				return nil, errors.New("a masked value's data is not kept, so it cannot be put back")
-			}
-			var after *agentproto.RegExpect
-			if o.After != nil {
-				switch {
-				case !o.After.Existed:
-					after = &agentproto.RegExpect{Absent: true}
-				case o.After.SHA256 != "":
-					after = &agentproto.RegExpect{Type: o.After.Type, SHA256: o.After.SHA256}
-				}
-			}
-			if b.Existed {
-				u.Action, u.Type, u.Data = agentproto.ActSetValue, b.Type, b.Data
-			} else {
-				u.Action = agentproto.ActDeleteValue
-			}
-			if !anyway {
-				u.Expect = after
-			}
+		u, err := agentproto.InverseItem(inp.Items[o.I], backups[o.I], o.After, anyway)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, u)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("the change made nothing to put back")
 	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
+	slices.Reverse(out)
 	return out, nil
 }
 
@@ -431,7 +405,24 @@ func (s *Service) CreateRegistryUndo(ctx context.Context, c access.Caller, runID
 	if err := input.Check(); err != nil {
 		return nil, apperr.Conflict("undo_unavailable", "This change cannot be undone: "+strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: ")+".")
 	}
-	return s.createChange(ctx, c, device, input, confirmName, nil)
+	var sizeInput []byte
+	if hasMaskedRefs(input) {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			var xerr error
+			sizeInput, xerr = expandMasked(ctx, tx, raw)
+			return xerr
+		}); err != nil {
+			if errors.Is(err, errMaskedGone) {
+				return nil, apperr.Conflict("undo_unavailable", "This change cannot be undone: a masked value's data is no longer kept.")
+			}
+			return nil, err
+		}
+	}
+	return s.createChange(ctx, c, device, input, confirmName, nil, sizeInput)
 }
 
 // RegistryChangeRow is one item of the device's Changes list.
@@ -548,7 +539,7 @@ func checkChangeResult(in agentproto.RegistryInput, res *agentproto.RegistryResu
 		return errors.New("it holds lines a write does not")
 	}
 	if in.Op == agentproto.RegOpPrepare {
-		if len(res.Backups)+len(res.Outcomes) > 0 {
+		if len(res.Backups)+len(res.Outcomes)+len(res.Rollbacks) > 0 {
 			return errors.New("a prepare makes no change")
 		}
 		return nil
@@ -574,10 +565,22 @@ func checkChangeResult(in agentproto.RegistryInput, res *agentproto.RegistryResu
 		}
 		backed[b.I] = true
 	}
+	made := map[int]bool{}
 	for _, o := range res.Outcomes {
 		if o.OK && o.Code != agentproto.OutUnchanged && !backed[o.I] {
 			return errors.New("an item was changed with no backup")
 		}
+		made[o.I] = o.OK && o.Code != agentproto.OutUnchanged
+	}
+	if len(res.Rollbacks) > 0 && !in.StopOnError {
+		return errors.New("a change that does not stop on error puts nothing back")
+	}
+	rolled := map[int]bool{}
+	for _, r := range res.Rollbacks {
+		if !made[r.I] || rolled[r.I] {
+			return errors.New("a rollback is for an item that was not made, or for one twice")
+		}
+		rolled[r.I] = true
 	}
 	return nil
 }
@@ -597,6 +600,14 @@ func (s *Service) storeChange(ctx context.Context, tx pgx.Tx, run uuid.UUID, inp
 	backups := map[int]agentproto.RegBackup{}
 	for _, b := range res.Backups {
 		backups[b.I] = b
+	}
+	rolledBack, rollbackFailed := map[int]bool{}, map[int]string{}
+	for _, r := range res.Rollbacks {
+		if r.OK {
+			rolledBack[r.I] = true
+		} else {
+			rollbackFailed[r.I] = r.Message
+		}
 	}
 	var undoes *uuid.UUID
 	if u, err := uuid.Parse(inp.Undoes); err == nil {
@@ -621,22 +632,30 @@ func (s *Service) storeChange(ctx context.Context, tx pgx.Tx, run uuid.UUID, inp
 			t, sz := int(o.After.Type), o.After.Size
 			at, as = &t, &sz
 		}
+		// An item the run put back is not a change that stands: it is shown as
+		// rolled back, and Undo is not offered for it.
+		ok, code, message := o.OK, o.Code, o.Message
+		if rolledBack[o.I] {
+			ok, code, message = false, agentproto.OutRolledBack, "It was made, then put back because a later item was not made."
+		} else if m, failed := rollbackFailed[o.I]; failed {
+			message = strings.TrimSpace(message + " " + m)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO registry_changes (organization_id, site_id, device_id, job_id, run_id, item_index, hive, view, path, value_name,
 				action, ok, code, message, existed_before, before_type, before_size, after_type, after_size, protected, undoes_run_id, created_by, created_by_label)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 			ON CONFLICT (run_id, item_index) DO NOTHING`,
-			org, site, device, job, run, o.I, inp.Hive, inp.View, it.Path, it.Name, it.Action, o.OK, truncateRunes(o.Code, 32), truncateRunes(o.Message, 1000),
+			org, site, device, job, run, o.I, inp.Hive, inp.View, it.Path, it.Name, it.Action, ok, truncateRunes(code, 32), truncateRunes(message, 1000),
 			existed, bt, bs, at, as, why[o.I] != "", undoes, by, truncateRunes(asker, 320)); err != nil {
 			return err
 		}
-		if o.OK {
+		if ok {
 			made++
 		} else {
 			failed++
 		}
 		if len(audited) < 20 {
 			m := map[string]any{"item": o.I, "action": it.Action, "path": cutRunes(strings.Join(it.Path, `\`), registryrules.MaxPathChars),
-				"outcome": o.Code, "ok": o.OK}
+				"outcome": code, "ok": ok}
 			if it.Name != nil {
 				m["valueName"] = cutRunes(*it.Name, 1024)
 			}
@@ -673,4 +692,26 @@ func (s *Service) storeChange(ctx context.Context, tx pgx.Tx, run uuid.UUID, inp
 		Actor: audit.SystemActor("registry"), Action: "registry.change_result", Outcome: outcome,
 		OrganizationID: org, SiteID: site, DeviceID: device, TargetType: "job_run", TargetID: run.String(), Details: d,
 	})
+}
+
+// checkPreviewResult checks a preview result against its input: at most one
+// line for each item, each of a known state, and nothing a preview does not
+// hold.
+func checkPreviewResult(in agentproto.RegistryInput, res *agentproto.RegistryResult) error {
+	if len(res.Subkeys)+len(res.Values)+len(res.Matches)+len(res.XKeys)+len(res.Backups)+len(res.Outcomes)+len(res.Rollbacks) > 0 || res.Key != nil || res.Prep != nil {
+		return errors.New("it holds lines a preview does not")
+	}
+	seen := map[int]bool{}
+	for _, d := range res.Diffs {
+		if d.I < 0 || d.I >= len(in.Preview) || seen[d.I] {
+			return errors.New("a line is for no item, or for one twice")
+		}
+		seen[d.I] = true
+		switch d.State {
+		case agentproto.DiffAdded, agentproto.DiffChanged, agentproto.DiffDeleted, agentproto.DiffUnchanged, agentproto.DiffUnknown, agentproto.DiffRefused:
+		default:
+			return errors.New("a line has a state that is not known")
+		}
+	}
+	return nil
 }

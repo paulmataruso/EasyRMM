@@ -9,6 +9,7 @@ package registry
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,6 +95,11 @@ type Options struct {
 	Now          func() time.Time
 	ListBudget   time.Duration
 	SearchBudget time.Duration
+	// Owners asks the one ownership reader of ADR-0054 who sets values (a
+	// prepare's owner warning); nil where there is none to ask. Manifest
+	// reads Windows hardening's manifest, for the other warning.
+	Owners   OwnerReader
+	Manifest func() ([]byte, error)
 }
 
 // Run reads the registry as the input asks and writes its result lines to
@@ -113,7 +119,7 @@ func Run(in agentproto.RegistryInput, be Backend, out io.Writer, o Options) erro
 	e.view = registryrules.View(in.View)
 	e.start = o.Now()
 	budget := o.ListBudget
-	if in.Op == agentproto.RegOpSearch || in.Op == agentproto.RegOpExport || in.Op == agentproto.RegOpChange {
+	if in.Op == agentproto.RegOpSearch || in.Op == agentproto.RegOpExport || in.Op == agentproto.RegOpChange || in.Op == agentproto.RegOpPreview {
 		budget = o.SearchBudget
 	}
 	e.deadline = e.start.Add(budget)
@@ -184,8 +190,14 @@ type engine struct {
 	checked map[string]bool
 
 	end agentproto.RegEnd
-	// lastOK is whether the last item was made.
-	lastOK bool
+	// lastOK is whether the last item was made; lastMade, that it changed
+	// something (an ensured key that was there changed nothing).
+	lastOK, lastMade bool
+	// backups and afters are what each item's backup and read-back said, kept
+	// for rolling back a failed import.
+	backups map[int]agentproto.RegBackup
+	afters  map[int]*agentproto.RegAfter
+	rolling bool
 }
 
 func (e *engine) expired() bool { return !e.o.Now().Before(e.deadline) }
@@ -217,6 +229,9 @@ func (e *engine) run() error {
 	if r := registryrules.CheckWith(registryrules.Hive(in.Hive), e.view, in.Path, e.extra); r != nil {
 		return e.fail(&failure{code: agentproto.ErrCodeRefused, msg: "Refused by EasyRMM: " + r.Rule + ".", refusal: r})
 	}
+	if in.Unresolved() {
+		return e.fail(&failure{code: agentproto.ErrCodeFailed, msg: "The input holds a reference to masked data that the server did not put in it."})
+	}
 	if in.Op == agentproto.RegOpChange {
 		// Each item walks to its own key; a failing result file is the only
 		// error that ends the run.
@@ -224,6 +239,12 @@ func (e *engine) run() error {
 			return err
 		}
 		return nil
+	}
+	if in.Op == agentproto.RegOpPreview {
+		if err := e.preview(); err != nil {
+			return err
+		}
+		return e.finish(true)
 	}
 	if in.Op == agentproto.RegOpPrepare {
 		err := e.prepare()
@@ -246,6 +267,8 @@ func (e *engine) run() error {
 		err = e.list(k)
 	case agentproto.RegOpValue:
 		err = e.value(k)
+	case agentproto.RegOpReveal:
+		err = e.reveal(k)
 	case agentproto.RegOpSearch:
 		err = e.search(k)
 	case agentproto.RegOpExport:
@@ -657,6 +680,33 @@ func (e *engine) valueLine(k Key, name string, alone bool) agentproto.RegValue {
 		limit = agentproto.RegValueReadBytes
 	}
 	return agentproto.EncodeRegValue(name, typ, data, false, alone, limit)
+}
+
+// reveal sends a masked value's data whole, once, for the server to keep apart
+// in the masked store; nothing else shows it (ADR-0067, Masked values).
+func (e *engine) reveal(k Key) error {
+	name := *e.in.ValueName
+	typ, size, err := k.ValueInfo(name)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return &failure{code: agentproto.ErrCodeNotFound, msg: "The value is not there: it may have been removed since it was listed."}
+		}
+		return mapErr(err, "the value")
+	}
+	if !registryrules.IsMasked(name, typ) {
+		return &failure{code: agentproto.ErrCodeFailed, msg: "That value is not masked, so there is nothing to reveal: read it."}
+	}
+	if size > agentproto.RegValueReadBytes {
+		return &failure{code: agentproto.ErrCodeFailed, msg: "The value is too large to reveal."}
+	}
+	_, data, err := k.ReadValue(name)
+	if err != nil {
+		return mapErr(err, "the value")
+	}
+	v := agentproto.EncodeRegValue(name, typ, nil, true, false, 0)
+	v.Size = len(data)
+	v.Base64 = base64.StdEncoding.EncodeToString(data)
+	return e.w.put(v)
 }
 
 // value writes the one value a value read asks for.

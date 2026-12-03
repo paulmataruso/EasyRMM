@@ -441,20 +441,39 @@ func deliveryInputs(ctx context.Context, tx pgx.Tx, device uuid.UUID, runs []uui
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	compact := map[uuid.UUID][]byte{}
 	for rows.Next() {
 		var id uuid.UUID
 		var in []byte
 		if err := rows.Scan(&id, &in); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		var buf bytes.Buffer
 		if err := json.Compact(&buf, in); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		out[id.String()] = buf.Bytes()
+		compact[id] = buf.Bytes()
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, in := range compact {
+		// An undo holds references to masked data; the signed payload holds
+		// the data (ADR-0067). Data that is gone leaves the run without its
+		// input, which is refused as any input no longer kept.
+		expanded, err := expandMasked(ctx, tx, in)
+		if errors.Is(err, errMaskedGone) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id.String()] = expanded
+	}
+	return out, nil
 }
 
 // deliveryArgs reads the arguments of the runs just delivered, by run.

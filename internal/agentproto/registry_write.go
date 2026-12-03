@@ -19,6 +19,13 @@ import (
 const (
 	RegOpPrepare = "prepare"
 	RegOpChange  = "change"
+	// RegOpReveal reads one masked value whole, for the masked store: the
+	// agent sends its data once, the server keeps it apart and the console
+	// asks for it through a function that records the reveal.
+	RegOpReveal = "reveal"
+	// RegOpPreview compares what an import would do with what the computer
+	// holds, item by item, and changes nothing.
+	RegOpPreview = "preview"
 )
 
 // Actions of a change item.
@@ -46,6 +53,11 @@ const (
 	LineBackup  = "backup"
 	LineOutcome = "outcome"
 	LinePrep    = "prep"
+	// LineDiff is one item of a preview: what the import would do to it.
+	LineDiff = "diff"
+	// LineRollback follows an item that was made and then put back, because
+	// a later item of an import was not made.
+	LineRollback = "rollback"
 )
 
 // Codes of an outcome.
@@ -61,6 +73,9 @@ const (
 	OutFailed       = "failed"
 	OutSkipped      = "skipped"
 	OutRestored     = "restored"
+	// OutRolledBack is an item that was made and put back again by the run
+	// itself, after a later item of an import failed.
+	OutRolledBack = "rolled_back"
 	// OutUnchanged is an ensured key that was already there: made, with
 	// nothing to back up and nothing to undo.
 	OutUnchanged = "unchanged"
@@ -81,8 +96,11 @@ type RegTreeValue struct {
 	Name string `json:"name"`
 	Type uint32 `json:"type"`
 	Data string `json:"data"`
-	// Masked says the value's data was not kept.
-	Masked bool `json:"masked,omitempty"`
+	// Masked says the value's data is a masked value's. The agent sends it
+	// in Data; the server moves it into the masked store and keeps Ref.
+	// A masked value with neither was not kept (an older agent).
+	Masked bool   `json:"masked,omitempty"`
+	Ref    string `json:"ref,omitempty"`
 }
 
 // RegTreeKey is one key of a backed up subtree: its path under the deleted
@@ -102,6 +120,10 @@ type RegItem struct {
 	Type   uint32     `json:"type,omitempty"`
 	Data   string     `json:"data,omitempty"`
 	Expect *RegExpect `json:"expect,omitempty"`
+	// DataRef names a masked value's data in the masked store: an undo holds
+	// it in place of the data, and the claim puts the data in the signed
+	// payload. The agent refuses an item that still has one.
+	DataRef string `json:"dataRef,omitempty"`
 	// Tree is the subtree a restore puts back.
 	Tree []RegTreeKey `json:"tree,omitempty"`
 	// Ensure makes a create_key that finds the key there, and a delete that
@@ -114,7 +136,7 @@ type RegItem struct {
 func EditableType(t uint32) bool {
 	switch t {
 	case registryrules.TypeSZ, registryrules.TypeExpandSZ, registryrules.TypeMultiSZ, registryrules.TypeDWord,
-		registryrules.TypeQWord, registryrules.TypeBinary:
+		registryrules.TypeQWord, registryrules.TypeBinary, registryrules.TypeNone:
 		return true
 	}
 	return false
@@ -144,7 +166,7 @@ func CheckData(typ uint32, data []byte) error {
 		if len(data) != 8 {
 			return errors.New("a REG_QWORD is 8 bytes")
 		}
-	case registryrules.TypeBinary:
+	case registryrules.TypeBinary, registryrules.TypeNone:
 	default:
 		return fmt.Errorf("type %d is not one the editor writes", typ)
 	}
@@ -199,6 +221,12 @@ func (it RegItem) Check() error {
 		if !EditableType(it.Type) {
 			return bad("type %d is not one the editor writes", it.Type)
 		}
+		if it.DataRef != "" {
+			if it.Data != "" || len(it.DataRef) > 36 {
+				return bad("a masked value's data is given by its reference or by itself, not both")
+			}
+			break
+		}
 		data, err := it.ItemData()
 		if err != nil {
 			return bad("the data is not base64")
@@ -208,6 +236,9 @@ func (it RegItem) Check() error {
 		}
 	default:
 		return bad("action %q is not known", it.Action)
+	}
+	if it.DataRef != "" && it.Action != ActSetValue {
+		return bad("only a set carries a data reference")
 	}
 	if it.Ensure && it.Action != ActCreateKey && it.Action != ActDeleteValue && it.Action != ActDeleteKey {
 		return bad("only a key creation or a delete is ensured")
@@ -244,18 +275,21 @@ func (it RegItem) Check() error {
 // its type and data, or that it did not exist; for a deleted key, its
 // subtree; for a created key, that it did not exist.
 type RegBackup struct {
-	T       string       `json:"t"`
-	I       int          `json:"i"`
-	Action  string       `json:"action"`
-	Path    []string     `json:"path"`
-	Name    *string      `json:"name,omitempty"`
-	Existed bool         `json:"existed"`
-	Type    uint32       `json:"type,omitempty"`
-	Size    int          `json:"size,omitempty"`
-	Masked  bool         `json:"masked,omitempty"`
-	Data    string       `json:"data,omitempty"`
-	Tree    []RegTreeKey `json:"tree,omitempty"`
-	Kernel  string       `json:"kernel,omitempty"`
+	T       string   `json:"t"`
+	I       int      `json:"i"`
+	Action  string   `json:"action"`
+	Path    []string `json:"path"`
+	Name    *string  `json:"name,omitempty"`
+	Existed bool     `json:"existed"`
+	Type    uint32   `json:"type,omitempty"`
+	Size    int      `json:"size,omitempty"`
+	Masked  bool     `json:"masked,omitempty"`
+	Data    string   `json:"data,omitempty"`
+	// Ref names a masked value's data in the masked store, put there by the
+	// server in place of Data.
+	Ref    string       `json:"ref,omitempty"`
+	Tree   []RegTreeKey `json:"tree,omitempty"`
+	Kernel string       `json:"kernel,omitempty"`
 }
 
 // RegAfter is what the agent read back after an item.
@@ -298,4 +332,117 @@ type RegPrep struct {
 	Bytes     int    `json:"bytes,omitempty"`
 	// Undeletable says why the key cannot be deleted and backed up.
 	Undeletable string `json:"undeletable,omitempty"`
+	// Owner says who sets the value (or the values under the key) besides
+	// EasyRMM: Group Policy and the like, from the one reader of ADR-0054.
+	// Nil where the reader was not asked (not under HKLM).
+	Owner *RegOwner `json:"owner,omitempty"`
+	// Hardening names the Windows hardening module whose manifest lists the
+	// value (or a value under the key); changing it leaves hardening's undo
+	// for it.
+	Hardening string `json:"hardening,omitempty"`
+}
+
+// RegOwner is the reader's answer for the values a prepare touches.
+type RegOwner struct {
+	// Result is owner, none or cannot_tell (winpolicy's three results), for
+	// the worst answer among the values asked about.
+	Result string `json:"result"`
+	Owner  string `json:"owner,omitempty"`
+	Policy string `json:"policy,omitempty"`
+	// Reasons are winpolicy's fixed codes for a cannot_tell.
+	Reasons []string `json:"reasons,omitempty"`
+	// Note says why the reader could not run, or that it ran short.
+	Note string `json:"note,omitempty"`
+	// Asked is how many values the reader was asked about; Owned how many
+	// have an owner.
+	Asked int `json:"asked,omitempty"`
+	Owned int `json:"owned,omitempty"`
+}
+
+// RegRollback is written after an item made earlier is put back because a
+// later item of an import was not made.
+type RegRollback struct {
+	T       string `json:"t"`
+	I       int    `json:"i"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message,omitempty"`
+}
+
+// States of a previewed item.
+const (
+	DiffAdded     = "added"
+	DiffChanged   = "changed"
+	DiffDeleted   = "deleted"
+	DiffUnchanged = "unchanged"
+	// DiffUnknown is an item the agent could not compare; the message says why.
+	DiffUnknown = "unknown"
+	DiffRefused = "refused"
+)
+
+// RegPreviewItem is one operation of an import, as a preview compares it: the
+// action, where, and for a set the type and the SHA-256 of the data it would
+// write, never the data.
+type RegPreviewItem struct {
+	Action string   `json:"action"`
+	Path   []string `json:"path"`
+	Name   *string  `json:"name,omitempty"`
+	Type   uint32   `json:"type,omitempty"`
+	SHA256 string   `json:"sha256,omitempty"`
+}
+
+// Check applies the rules of an item of a preview.
+func (it RegPreviewItem) Check() error {
+	bad := func(format string, a ...any) error {
+		return fmt.Errorf("%w: %s", ErrRegistryInput, fmt.Sprintf(format, a...))
+	}
+	if err := registryrules.ValidateNames(it.Path); err != nil {
+		return bad("%v", err)
+	}
+	value := it.Action == ActSetValue || it.Action == ActDeleteValue
+	switch it.Action {
+	case ActCreateKey, ActDeleteKey:
+		if len(it.Path) == 0 {
+			return bad("a key is previewed below a hive")
+		}
+	case ActSetValue, ActDeleteValue:
+	default:
+		return bad("action %q is not one a preview takes", it.Action)
+	}
+	if value != (it.Name != nil) {
+		return bad("only a value action names a value")
+	}
+	if it.Name != nil {
+		if err := registryrules.ValidateValueName(*it.Name); err != nil {
+			return bad("%v", err)
+		}
+	}
+	if it.Action == ActSetValue {
+		if !EditableType(it.Type) {
+			return bad("type %d is not one the editor writes", it.Type)
+		}
+		if len(it.SHA256) != 64 {
+			return bad("a set carries the SHA-256 of its data")
+		}
+	} else if it.Type != 0 || it.SHA256 != "" {
+		return bad("only a set carries a type and a hash")
+	}
+	return nil
+}
+
+// RegDiff is a preview's line for one item.
+type RegDiff struct {
+	T       string `json:"t"`
+	I       int    `json:"i"`
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
+	// Type and Size are what a value holds now.
+	Type      uint32 `json:"type,omitempty"`
+	Size      int    `json:"size,omitempty"`
+	Protected bool   `json:"protected,omitempty"`
+	Why       string `json:"why,omitempty"`
+	// Owner is the reader's answer for a value under HKLM when it is an owner
+	// or cannot tell; Policy names the owner's policy.
+	Owner     string `json:"owner,omitempty"`
+	Policy    string `json:"policy,omitempty"`
+	Hardening string `json:"hardening,omitempty"`
 }

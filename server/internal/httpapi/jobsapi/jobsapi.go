@@ -79,6 +79,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/devices/{id}/registry/change", a.registryChange)
 	r("GET /api/v1/devices/{id}/registry/changes", a.registryChanges)
 	r("POST /api/v1/job-runs/{id}/registry/undo", a.registryUndo)
+	r("POST /api/v1/registry/masked/{id}/reveal", a.registryReveal)
+	r("POST /api/v1/jobs/{id}/registry/remove-data", a.registryRemoveData)
 	r("POST /api/v1/devices/{id}/registry/import/preview", a.registryImportPreview)
 	r("POST /api/v1/devices/{id}/registry/import", a.registryImport)
 	r("GET /api/v1/job-runs/{id}/result", a.runResult)
@@ -679,6 +681,37 @@ func (a *API) registryUndo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, run)
+	return nil
+}
+
+// registryReveal shows one masked value kept apart, to a holder of
+// registry.view whose session stepped up; recorded as registry.reveal.
+func (a *API) registryReveal(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	v, err := a.svc.RevealMasked(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// registryRemoveData removes a registry change's data (its input, results and
+// masked values), by someone other than its author.
+func (a *API) registryRemoveData(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.RemoveRegistryChangeData(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

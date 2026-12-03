@@ -320,13 +320,13 @@ func TestKeyExpectationUsesTheLastWriteTime(t *testing.T) {
 	}
 }
 
-func TestMaskedValuesAreBackedUpWithoutTheirData(t *testing.T) {
+func TestMaskedValuesAreBackedUpForTheMaskedStore(t *testing.T) {
 	f := newWritable()
 	k := f.add(registryrules.HKLM, "SOFTWARE", "Vendor", "App")
 	k.set("ApiToken", registryrules.TypeSZ, str("s3cret"))
 	res := change(t, f, false, agentproto.RegItem{Action: agentproto.ActSetValue, Path: []string{"SOFTWARE", "Vendor", "App"}, Name: sp("ApiToken"), Type: registryrules.TypeSZ, Data: b64(str("new"))})
 	b := res.Backups[0]
-	if !res.Outcomes[0].OK || !b.Masked || b.Data != "" || b.Size == 0 || !res.Outcomes[0].After.Masked || res.Outcomes[0].After.Data != "" {
+	if !res.Outcomes[0].OK || !b.Masked || b.Data != b64(str("s3cret")) || b.Size == 0 || !res.Outcomes[0].After.Masked || res.Outcomes[0].After.Data != "" {
 		t.Fatalf("%+v %+v", b, res.Outcomes[0])
 	}
 	if v := k.vals["ApiToken"]; string(v.data) != string(str("new")) {

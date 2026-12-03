@@ -1,8 +1,10 @@
 package registry
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -71,9 +73,12 @@ func (e *engine) protectedReason(path []string, k Key, deleting bool) string {
 
 // walkPlan describes a subtree of keys to delete or restore.
 type treeWalk struct {
-	keys  []agentproto.RegTreeKey
-	bytes int
-	vals  int
+	// wantOwners makes the walk collect the values for the ownership reader.
+	wantOwners bool
+	owners     []ownerRef
+	keys       []agentproto.RegTreeKey
+	bytes      int
+	vals       int
 	// problem is why the subtree cannot be backed up whole.
 	problem string
 }
@@ -115,11 +120,14 @@ func (e *engine) walkTree(k Key, rel []string, w *treeWalk) {
 			w.problem = "cannot be read whole: a value has a name that cannot be kept"
 			return
 		}
-		v := agentproto.RegTreeValue{Name: n, Type: typ}
+		// A masked value's data goes in the backup too: the server moves it
+		// into the masked store before it keeps the result (ADR-0067).
+		v := agentproto.RegTreeValue{Name: n, Type: typ, Data: base64.StdEncoding.EncodeToString(data)}
 		if registryrules.IsMasked(n, typ) {
 			v.Masked = true
-		} else {
-			v.Data = base64.StdEncoding.EncodeToString(data)
+		}
+		if w.wantOwners && len(w.owners) < maxOwnerValues {
+			w.owners = append(w.owners, ownerRef{rel: slices.Clone(rel), name: n})
 		}
 		w.bytes += len(n) + len(v.Data) + 24
 		w.vals++
@@ -200,12 +208,18 @@ func (e *engine) prepare() error {
 	if err != nil {
 		var f *failure
 		if errors.As(err, &f) && f.code == agentproto.ErrCodeNotFound {
+			// A value under a key that is not there can still be one a policy
+			// will set.
+			if in.ValueName != nil {
+				e.warn(&p, e.typedHKLM(), e.valueRefs(e.typedHKLM(), in.ValueName), in.ValueName)
+			}
 			return e.w.put(p)
 		}
 		return err
 	}
 	defer k.Close()
 	p.Exists = true
+	base := hklmPath(k.Kernel())
 	if why := e.protectedReason(in.Path, k, false); why != "" {
 		p.Protected, p.Why = true, why
 	}
@@ -231,20 +245,35 @@ func (e *engine) prepare() error {
 				}
 			}
 		}
+		e.warn(&p, base, e.valueRefs(base, in.ValueName), in.ValueName)
 		return e.w.put(p)
 	}
-	var w treeWalk
+	w := treeWalk{wantOwners: base != ""}
 	e.walkTree(k, nil, &w)
 	p.Keys, p.Values, p.Bytes, p.Undeletable = len(w.keys), w.vals, w.bytes, w.problem
 	if why := e.protectedReason(in.Path, k, true); why != "" {
 		p.Protected, p.Why = true, why
 	}
+	var values []OwnerValue
+	for _, o := range w.owners {
+		values = append(values, OwnerValue{Path: strings.Join(append([]string{base}, o.rel...), "\\"), Name: o.name})
+	}
+	e.warn(&p, base, values, nil)
 	return e.w.put(p)
+}
+
+// valueRefs is the one value a value prepare asks the reader about.
+func (e *engine) valueRefs(base string, name *string) []OwnerValue {
+	if base == "" || name == nil {
+		return nil
+	}
+	return []OwnerValue{{Path: base, Name: *name}}
 }
 
 // change makes the items of the input in order.
 func (e *engine) change() error {
 	stopped := false
+	var made []int
 	for i, it := range e.in.Items {
 		if stopped {
 			if err := e.outcome(i, false, agentproto.OutSkipped, "Not made: an earlier item was not made, and this change stops there.", nil, ""); err != nil {
@@ -261,13 +290,75 @@ func (e *engine) change() error {
 		if err := e.item(i, it); err != nil {
 			return err
 		}
+		if e.lastMade {
+			made = append(made, i)
+		}
 		stopped = e.in.StopOnError && !e.lastOK
+	}
+	if stopped {
+		if err := e.rollback(made); err != nil {
+			return err
+		}
 	}
 	return e.finish(true)
 }
 
+// rollback puts back, last first, the items an import made before one was not
+// made (ADR-0067, Import). Each is reversed from the backup kept in memory
+// through the same checks as any item, expecting what the import left; the
+// run's own flag lets it remove a key it created, which is protected to
+// delete. Each is reported on a rollback line; an item that cannot be put back
+// stays made, and says so.
+func (e *engine) rollback(made []int) error {
+	real := e.w
+	defer func() { e.w = real }()
+	e.rolling = true
+	defer func() { e.rolling = false }()
+	for j := len(made) - 1; j >= 0; j-- {
+		i := made[j]
+		ok, msg := false, ""
+		inv, err := agentproto.InverseItem(e.in.Items[i], e.backups[i], e.afters[i], false)
+		if err != nil {
+			msg = "It could not be put back: " + err.Error() + "."
+		} else {
+			var buf bytes.Buffer
+			e.w = &lineWriter{w: bufio.NewWriter(&buf), max: agentproto.MaxResultFile}
+			ierr := e.item(i, inv)
+			_ = e.w.flush()
+			e.w = real
+			if ierr != nil {
+				return ierr
+			}
+			ok, msg = lastOutcome(buf.Bytes())
+			if !ok {
+				msg = "It could not be put back: " + msg
+			}
+		}
+		if err := e.w.put(agentproto.RegRollback{T: agentproto.LineRollback, I: i, OK: ok, Message: msg}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lastOutcome reads the outcome an item wrote into a buffer.
+func lastOutcome(b []byte) (ok bool, msg string) {
+	for _, l := range agentproto.SplitResultLines(b) {
+		var o agentproto.RegOutcome
+		if json.Unmarshal(l, &o) == nil && o.T == agentproto.LineOutcome {
+			return o.OK, o.Message
+		}
+	}
+	return false, "no outcome was written"
+}
+
 func (e *engine) outcome(i int, ok bool, code, msg string, after *agentproto.RegAfter, kernel string) error {
 	e.lastOK = ok
+	if e.afters == nil {
+		e.afters = map[int]*agentproto.RegAfter{}
+	}
+	e.afters[i] = after
+	e.lastMade = ok && code != agentproto.OutUnchanged
 	return e.w.put(agentproto.RegOutcome{T: agentproto.LineOutcome, I: i, OK: ok, Code: code, Message: msg, After: after, Kernel: agentproto.SafeText(kernel)})
 }
 
@@ -275,6 +366,14 @@ func (e *engine) outcome(i int, ok bool, code, msg string, after *agentproto.Reg
 // line is in the result file, whatever happens to the process.
 func (e *engine) backup(b agentproto.RegBackup) error {
 	b.T = agentproto.LineBackup
+	if e.backups == nil {
+		e.backups = map[int]agentproto.RegBackup{}
+	}
+	// Kept in memory as well, so that a failed import can put back what it
+	// made without the server.
+	if !e.rolling {
+		e.backups[b.I] = b
+	}
 	if err := e.w.put(b); err != nil {
 		return err
 	}
@@ -291,7 +390,7 @@ func (e *engine) item(i int, it agentproto.RegItem) error {
 		return e.outcome(i, false, agentproto.OutRefused, "Refused by EasyRMM: "+r.Rule+".", nil, "")
 	}
 	deleting := it.Action == agentproto.ActDeleteKey || it.Action == agentproto.ActRemoveCreate
-	if why := e.protectedReason(it.Path, nil, deleting); why != "" && !e.in.ProtectedConfirmed {
+	if why := e.protectedReason(it.Path, nil, deleting); why != "" && !e.in.ProtectedConfirmed && !e.rolling {
 		return e.outcome(i, false, agentproto.OutProtected, "This key is protected ("+why+"): it needs step-up and the device's name typed.", nil, "")
 	}
 	// The key the item acts on: the parent of a key created or deleted, the
@@ -314,7 +413,7 @@ func (e *engine) item(i int, it agentproto.RegItem) error {
 	// The kernel's name shows where the write lands.
 	landing := k.Kernel()
 	// A key being deleted is checked through its own handle, in deleteKey.
-	if why := e.protectedReason(it.Path, k, false); !deleting && why != "" && !e.in.ProtectedConfirmed {
+	if why := e.protectedReason(it.Path, k, false); !deleting && why != "" && !e.in.ProtectedConfirmed && !e.rolling {
 		return e.outcome(i, false, agentproto.OutProtected, "This key is protected ("+why+"): it needs step-up and the device's name typed.", nil, landing)
 	}
 	switch it.Action {
@@ -407,10 +506,9 @@ func (e *engine) valueBackup(i int, it agentproto.RegItem, found bool, typ uint3
 	b := agentproto.RegBackup{I: i, Action: it.Action, Path: nonNil(it.Path), Name: it.Name, Existed: found, Kernel: agentproto.SafeText(kernel)}
 	if found {
 		b.Type, b.Size = typ, len(data)
+		b.Data = base64.StdEncoding.EncodeToString(data)
 		if registryrules.IsMasked(*it.Name, typ) {
 			b.Masked = true
-		} else {
-			b.Data = base64.StdEncoding.EncodeToString(data)
 		}
 	}
 	return b
@@ -555,7 +653,7 @@ func (e *engine) deleteKey(i int, it agentproto.RegItem, parent Key) error {
 	if f := e.kernelRefusal(target); f != nil {
 		return e.outcome(i, false, agentproto.OutRefused, f.msg, nil, kernel)
 	}
-	if why := e.protectedReason(it.Path, target, true); why != "" && !e.in.ProtectedConfirmed {
+	if why := e.protectedReason(it.Path, target, true); why != "" && !e.in.ProtectedConfirmed && !e.rolling {
 		return e.outcome(i, false, agentproto.OutProtected, "This key is protected ("+why+"): it needs step-up and the device's name typed.", nil, kernel)
 	}
 	info, err := target.Info()

@@ -42,6 +42,29 @@ type RegistryImportPreview struct {
 	More          int         `json:"more"`
 	// Protected lists why the keys the file touches need step-up, once each.
 	Protected []string `json:"protected"`
+	// DiffRunID is the read that compares every operation with the computer
+	// (added, changed, deleted, unchanged); the console reads its result.
+	// Empty when the comparison cannot be made, with DiffNote saying why.
+	DiffRunID *uuid.UUID `json:"diffRunId,omitempty"`
+	DiffNote  string     `json:"diffNote,omitempty"`
+}
+
+// previewItems are the operations of a file as a preview compares them: where
+// and what, and for a set the SHA-256 of the data, never the data.
+func previewItems(plan *ImportPlan) ([]agentproto.RegPreviewItem, error) {
+	out := make([]agentproto.RegPreviewItem, 0, len(plan.Items))
+	for _, it := range plan.Items {
+		p := agentproto.RegPreviewItem{Action: it.Action, Path: it.Path, Name: it.Name}
+		if it.Action == agentproto.ActSetValue {
+			data, err := it.ItemData()
+			if err != nil {
+				return nil, err
+			}
+			p.Type, p.SHA256 = it.Type, agentproto.DataSHA256(data)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // importAudit is what the record of an import holds: counts by operation, the
@@ -123,6 +146,31 @@ func (s *Service) PreviewRegistryImport(ctx context.Context, c access.Caller, in
 			p.Protected = append(p.Protected, w)
 		}
 	}
+	items, err := previewItems(plan)
+	if err != nil {
+		return nil, err
+	}
+	diff := agentproto.RegistryInput{V: agentproto.RegistryWriteVersion, Op: agentproto.RegOpPreview, Hive: plan.Hive, View: input.View, Path: []string{},
+		Preview: items, Rules: registryrules.Version}
+	if err := diff.Check(); err != nil {
+		return nil, apperr.Invalid("file", strings.TrimPrefix(err.Error(), "agentproto: the registry input is not valid: "))
+	}
+	// The comparison is a read of the computer by the person who previews: if
+	// it cannot be made (the agent is too old, the computer is offline) the
+	// preview still lists the operations and says so.
+	run, err := s.createQuery(ctx, c, in.DeviceID, diff)
+	var ae *apperr.Error
+	switch {
+	case err == nil:
+		p.DiffRunID = &run.RunID
+	case errors.As(err, &ae) && ae.Kind != apperr.KindForbidden && ae.Kind != apperr.KindNotFound:
+		p.DiffNote = ae.Message
+		for _, m := range ae.Fields {
+			p.DiffNote = m
+		}
+	default:
+		return nil, err
+	}
 	return p, nil
 }
 
@@ -134,5 +182,5 @@ func (s *Service) CreateRegistryImport(ctx context.Context, c access.Caller, in 
 	if err != nil {
 		return nil, err
 	}
-	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName, &importAudit{plan: plan, bytes: size})
+	return s.createChange(ctx, c, in.DeviceID, input, in.ConfirmName, &importAudit{plan: plan, bytes: size}, nil)
 }

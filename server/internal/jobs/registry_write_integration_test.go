@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 )
@@ -186,8 +188,10 @@ func TestRegistryChangeResultAndUndo(t *testing.T) {
 	backups := []agentproto.RegBackup{
 		{I: 0, Action: "set_value", Path: app, Name: sPtr("Level"), Existed: true, Type: 4, Size: 4, Data: b64s(old)},
 		{I: 1, Action: "create_key", Path: append(append([]string{}, app...), "Sub")},
-		// The agent forgot to mask the secret: the server drops its data.
-		{I: 2, Action: "set_value", Path: app, Name: sPtr("ApiToken"), Existed: true, Type: 1, Size: 6, Data: b64s([]byte("old-secret-marker"))},
+		// A masked value's backup carries its data: the server moves it into the
+		// masked store and keeps a reference (an agent that did not mark it
+		// masked is masked here too).
+		{I: 2, Action: "set_value", Path: app, Name: sPtr("ApiToken"), Existed: true, Type: 1, Size: 36, Data: b64s(utf16z("old-secret-marker"))},
 		{I: 3, Action: "delete_value", Path: app, Name: sPtr("Gone"), Existed: true, Type: 3, Size: 4, Data: b64s(goneData)},
 	}
 	outcomes := []agentproto.RegOutcome{
@@ -252,8 +256,8 @@ func TestRegistryChangeResultAndUndo(t *testing.T) {
 		t.Fatalf("view %+v", view)
 	}
 	for _, b := range view.Backups {
-		if b.Name != nil && *b.Name == "ApiToken" && (b.Data != "" || !b.Masked) {
-			t.Errorf("a masked backup keeps data: %+v", b)
+		if b.Name != nil && *b.Name == "ApiToken" && (b.Data != "" || !b.Masked || b.Ref == "") {
+			t.Errorf("a masked backup keeps data, or has no reference: %+v", b)
 		}
 	}
 	if n := r.str(`SELECT count(*)::text FROM audit_log WHERE action = 'registry.change_view'`); n != "1" {
@@ -276,11 +280,44 @@ func TestRegistryChangeResultAndUndo(t *testing.T) {
 	}
 	forbidden(t, func() error { _, err := r.svc.ListRegistryChanges(r.ctx, r.reader, r.pc, 50); return err }())
 
-	// Undo: the masked value cannot be put back, so the whole undo is refused.
-	_, err = r.svc.CreateRegistryUndo(r.ctx, r.tech, run.RunID, false, "")
-	if e, ok := apperr.As(err); !ok || e.Code != "undo_unavailable" || !strings.Contains(e.Message, "masked") {
+	// The masked data is in the store, not in the result, the input or any record.
+	if n := r.ownerStr(`SELECT count(*)::text FROM registry_masked_values WHERE run_id = $1 AND value_name = 'ApiToken' AND octet_length(data) = 36`, run.RunID); n != "1" {
+		t.Errorf("the masked backup is in the store %s times", n)
+	}
+	if n := r.ownerStr(`SELECT count(*)::text FROM job_runs WHERE id = $1 AND result::text LIKE '%secret%'`, run.RunID); n != "0" {
+		t.Errorf("masked data in the result: %s", n)
+	}
+	// Undoing a change with a masked value needs step-up, and the undo's stored
+	// input holds a reference, never the data; the delivery puts the data in.
+	r.svc.SetStepUp(stepUpStub{err: errors.New("step up required")})
+	if _, err := r.svc.CreateRegistryUndo(r.ctx, r.tech, run.RunID, true, ""); err == nil {
+		t.Fatal("an undo of a masked value without step-up")
+	}
+	r.svc.SetStepUp(stepUpStub{})
+	if _, err := r.svc.CreateRegistryUndo(r.ctx, r.tech, run.RunID, true, ""); err != nil {
 		t.Fatalf("undo with a masked value: %v", err)
 	}
+	if n := r.str(`SELECT count(*)::text FROM audit_log WHERE action = 'registry.change' AND details::text LIKE '%secret-marker%'`); n != "0" {
+		t.Errorf("masked data in the record of the undo: %s", n)
+	}
+	if n := r.ownerStr(`SELECT count(*)::text FROM job_inputs WHERE input::text LIKE '%dataRef%'`); n != "1" {
+		t.Errorf("the undo's stored input holds the reference: %s", n)
+	}
+	for _, p := range r.deliver() {
+		if in, err := agentproto.DecodeRegistryInput(p.Input); err == nil && in.Undoes == run.RunID.String() {
+			var got string
+			for _, it := range in.Items {
+				if it.Name != nil && *it.Name == "ApiToken" {
+					got = it.Data
+				}
+			}
+			if got != b64s(utf16z("old-secret-marker")) || in.Unresolved() {
+				t.Errorf("the delivered undo: %+v", in)
+			}
+		}
+	}
+	// The device's change lock: that undo is done with, so the next change is sent.
+	r.exec(`UPDATE job_runs SET status = 'failed', error = 'test', finished_at = now() WHERE status = 'sent'`)
 
 	// Without the masked item the undo works, and it expects what the change left.
 	run2, err := r.svc.CreateRegistryChange(r.ctx, r.tech, RegistryChangeInput{DeviceID: r.pc, Hive: "HKLM", Items: items[:2]})
@@ -423,4 +460,28 @@ func TestRegistryPrepareAndTheChangeLock(t *testing.T) {
 	if e, ok := apperr.As(err); !ok || e.Code != "changes_open" {
 		t.Errorf("a fourth open change: %v", err)
 	}
+}
+
+// utf16z is text as a REG_SZ holds it: UTF-16 little endian with its NUL.
+func utf16z(s string) []byte {
+	var out []byte
+	for _, c := range s {
+		out = append(out, byte(c), byte(c>>8))
+	}
+	return append(out, 0, 0)
+}
+
+// ownerStr reads with the owner's role, which can read the masked store's data.
+func (r *registryFixture) ownerStr(sql string, args ...any) string {
+	r.t.Helper()
+	c, err := pgx.Connect(r.ctx, r.super)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = c.Close(r.ctx) }()
+	var s string
+	if err := c.QueryRow(r.ctx, sql, args...).Scan(&s); err != nil {
+		r.t.Fatal(err)
+	}
+	return s
 }

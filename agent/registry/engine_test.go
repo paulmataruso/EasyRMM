@@ -163,7 +163,7 @@ func (k *fkey) Close()                     {}
 func run(t *testing.T, f *fake, in agentproto.RegistryInput, o Options) (*agentproto.RegistryResult, []byte) {
 	t.Helper()
 	in.V, in.Rules = 1, 1
-	if in.Op == "change" || in.Op == "prepare" {
+	if in.Op == "change" || in.Op == "prepare" || in.Op == "reveal" || in.Op == "preview" {
 		in.V = agentproto.RegistryWriteVersion
 	}
 	if in.View == "" {

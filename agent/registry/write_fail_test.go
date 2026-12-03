@@ -68,7 +68,7 @@ func TestWriteFailuresAreReportedNotHidden(t *testing.T) {
 	if o := change(t, f, false, setItem(missing, "v", 1)).Outcomes[0]; o.Code != agentproto.OutNotFound {
 		t.Errorf("a missing key: %+v", o)
 	}
-	k.set("odd", registryrules.TypeNone, []byte{1})
+	k.set("odd", registryrules.TypeResourceList, []byte{1})
 	if o := change(t, f, false, setItem(p, "odd", 1)).Outcomes[0]; o.Code != agentproto.OutRefused || len(res.Refused) != 0 {
 		t.Errorf("a value of a type the editor does not change: %+v", o)
 	}
@@ -151,10 +151,11 @@ func TestDeleteKeyEdgeCases(t *testing.T) {
 		t.Errorf("a name that cannot be kept: %+v", o)
 	}
 	delete(key.vals, "bad\x00name")
-	// A masked value in the subtree is backed up without its data.
+	// A masked value in the subtree is marked, and its data goes to the server
+	// in the backup, which moves it into the masked store.
 	key.set("Password", 1, str("pw"))
 	res = change(t, f, true, del)
-	if !res.Outcomes[0].OK || !res.Backups[0].Tree[0].Values[0].Masked || res.Backups[0].Tree[0].Values[0].Data != "" {
+	if !res.Outcomes[0].OK || !res.Backups[0].Tree[0].Values[0].Masked || res.Backups[0].Tree[0].Values[0].Data != b64(str("pw")) {
 		t.Errorf("a masked value in a subtree: %+v", res.Backups)
 	}
 	// The key is gone: deleting it again is not found.

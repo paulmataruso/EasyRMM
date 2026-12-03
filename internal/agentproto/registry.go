@@ -93,9 +93,31 @@ type RegistryInput struct {
 	ProtectedConfirmed bool `json:"protectedConfirmed,omitempty"`
 	// Undoes is the run a change undoes, for the record; the agent ignores it.
 	Undoes string `json:"undoes,omitempty"`
+	// Preview are the operations of an import a preview compares with the
+	// computer (version 2, op "preview").
+	Preview []RegPreviewItem `json:"preview,omitempty"`
 	// StopOnError makes the agent stop at the first item that is not made and
 	// skip the rest (an import: what was made is undone from its backups).
 	StopOnError bool `json:"stopOnError,omitempty"`
+}
+
+// Unresolved says the input still holds a reference to masked data: the
+// server puts the data in at delivery, and the agent runs nothing that has
+// one left.
+func (in RegistryInput) Unresolved() bool {
+	for _, it := range in.Items {
+		if it.DataRef != "" {
+			return true
+		}
+		for _, k := range it.Tree {
+			for _, v := range k.Values {
+				if v.Ref != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // ErrRegistryInput is an input the registry builtin does not accept.
@@ -126,11 +148,11 @@ func (in RegistryInput) Check() error {
 	if in.V != RegistryInputVersion && in.V != RegistryWriteVersion {
 		return bad("version %d is not known", in.V)
 	}
-	if (in.Op == RegOpPrepare || in.Op == RegOpChange) != (in.V == RegistryWriteVersion) {
+	if (in.Op == RegOpPrepare || in.Op == RegOpChange || in.Op == RegOpReveal || in.Op == RegOpPreview) != (in.V == RegistryWriteVersion) {
 		return bad("the writes are input version %d and the reads version %d", RegistryWriteVersion, RegistryInputVersion)
 	}
 	switch in.Op {
-	case RegOpList, RegOpValue, RegOpSearch, RegOpExport, RegOpPrepare, RegOpChange:
+	case RegOpList, RegOpValue, RegOpSearch, RegOpExport, RegOpPrepare, RegOpChange, RegOpReveal, RegOpPreview:
 	default:
 		return bad("operation %q is not known", in.Op)
 	}
@@ -140,7 +162,7 @@ func (in RegistryInput) Check() error {
 	if err := registryrules.ValidateNames(in.Path); err != nil {
 		return bad("%v", err)
 	}
-	if in.Op == RegOpValue {
+	if in.Op == RegOpValue || in.Op == RegOpReveal {
 		if in.ValueName == nil {
 			return bad("a value read names the value")
 		}
@@ -170,6 +192,21 @@ func (in RegistryInput) Check() error {
 		}
 	} else if len(in.Items) > 0 || in.ProtectedConfirmed || in.Undoes != "" || in.StopOnError {
 		return bad("only a change carries items")
+	}
+	if in.Op == RegOpPreview {
+		if len(in.Path) != 0 || in.ValueName != nil {
+			return bad("a preview names its keys in its items")
+		}
+		if len(in.Preview) == 0 || len(in.Preview) > RegMaxItems {
+			return bad("a preview holds 1 to %d items", RegMaxItems)
+		}
+		for _, it := range in.Preview {
+			if err := it.Check(); err != nil {
+				return err
+			}
+		}
+	} else if len(in.Preview) > 0 {
+		return bad("only a preview carries preview items")
 	}
 	if len(in.Undoes) > 36 {
 		return bad("the undone run is a UUID")
@@ -299,6 +336,9 @@ type RegValue struct {
 	Type    uint32 `json:"type"`
 	Size    int    `json:"size"`
 	Masked  bool   `json:"masked,omitempty"`
+	// Ref names the data of a revealed masked value in the masked store; the
+	// server puts it there when the result arrives.
+	Ref string `json:"ref,omitempty"`
 	// NoData says the value is larger than a page shows, so its data is not
 	// in this line; a value read gets it.
 	NoData bool `json:"noData,omitempty"`
@@ -424,6 +464,10 @@ type RegistryResult struct {
 	Prep     *RegPrep
 	Backups  []RegBackup
 	Outcomes []RegOutcome
+	// Rollbacks are the items an import put back after a later one failed.
+	Rollbacks []RegRollback
+	// Diffs are a preview's items.
+	Diffs    []RegDiff
 	End      *RegEnd
 	rawLines int
 }
@@ -588,6 +632,16 @@ func ParseRegistryLines(lines [][]byte) (*RegistryResult, error) {
 			var o RegOutcome
 			if err = strictLine(line, &o); err == nil {
 				r.Outcomes = append(r.Outcomes, o)
+			}
+		case LineDiff:
+			var d RegDiff
+			if err = strictLine(line, &d); err == nil {
+				r.Diffs = append(r.Diffs, d)
+			}
+		case LineRollback:
+			var b RegRollback
+			if err = strictLine(line, &b); err == nil {
+				r.Rollbacks = append(r.Rollbacks, b)
 			}
 		case LineEnd:
 			var e RegEnd
