@@ -270,6 +270,55 @@ All notable changes to this project are documented here. The format follows
   migration 00144). `patching_agent_missing` opens when a device stays
   without a linked EasyPatch agent for 4 hours, and rules can pick it. The
   package warning now says whether the `.deb` or the `.rpm` is missing.
+- **Customer documentation: pages, files, network records, custom fields
+  and credentials**
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159).
+  - **Documentation pages**
+    ([guide](docs/operations/documentation-pages.md)). Pages in Markdown or
+    plain text at an organization, a site and a device, on a new
+    **Documentation** tab at each. Every save is a version (a person's saves
+    within ten minutes are one), a save names the version it was made from
+    and a stale one is refused with both texts shown. History with a diff,
+    restore, redaction (one version or all earlier ones of chosen pages), a
+    30-day trash, move between an organization and its sites, a warning on
+    lines that look like passwords, keys and tokens, files hung off a page,
+    search over pages, custom field values and credential names with
+    excerpts, and an Organization Administrator's export of an
+    organization's documentation as a ZIP.
+  - **Restricted pages.** A Site Administrator or above marks a page
+    restricted; row-level security hides it, its versions, files and search
+    terms from everyone else, and each read of it is recorded. New permission
+    `doc.view_restricted`.
+  - **Files kept with a customer**
+    ([guide](docs/operations/customer-files.md)). Contracts, diagrams and
+    photos can be attached to an asset, a site or an organization: PDF,
+    pictures, Office, OpenDocument, Visio, draw.io and text files up to
+    25 MiB, checked by ending and by contents. Files are served only as
+    downloads, get a thumbnail when they are PNG, JPEG or GIF, and go to a
+    30-day trash. Each organization has a quota (1 GiB) and the server a
+    limit (20 GiB), both changed on the Files tab by Super Administrators;
+    at 80% and 100% of a quota the administrators get an email (the server's
+    limit goes to the Super Administrators).
+  - **Network documentation**
+    ([guide](docs/operations/network-documentation.md)). VLANs, subnets
+    (gateway, DNS, static or DHCP with range and server), assigned addresses
+    and the provider, circuit, speed, static addresses and contract end of
+    internet connections, on a new **Network** tab at organization and site.
+    A subnet shows the managed devices that report an address in it.
+  - **Custom fields and CSV import**
+    ([guide](docs/operations/custom-fields-and-import.md)). Shared and
+    per-organization custom fields (text, number, date, yes or no, choice,
+    web address) on organizations, sites, contacts and assets, searchable.
+    Contacts and assets import and export as CSV, with a dry run,
+    row-by-row problems and nothing kept if any row is in error.
+  - **Credentials**
+    ([guide](docs/operations/credentials.md)). Logins, licence keys and
+    Wi-Fi keys at an organization or a site, on a **Credentials** tab, their
+    secrets sealed in the keystore under a key pair of its own for each
+    organization. Showing or copying one needs a second factor and a
+    reason, is limited (20 in ten minutes a person, 200 an hour an
+    organization, with a notice to administrators) and is recorded. New
+    permission `doc.credential_reveal` (Technician and above).
 
 ### Changed
 
@@ -294,6 +343,10 @@ All notable changes to this project are documented here. The format follows
   detections evaluator.** One table now holds every detection's matches, kept
   30 days after they are handled; a log cleared still opens an alert for each
   clear and names who cleared it.
+- **Custom field values are set through each record's own `PATCH`; the old
+  `PUT /custom-field-values` route is gone** (upgrade note for API users;
+  `GET` stays). Deleting a site or an organization now confirms its files,
+  VLANs, subnets, addresses and pages with the rest of its documentation.
 
 ### Fixed
 

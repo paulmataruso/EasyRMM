@@ -79,7 +79,7 @@ const (
 	// PermDocCredentialReveal reads a stored credential's username and
 	// secret (ADR-0066, slice 7), with step-up and an audit record each
 	// time: Technicians and above.
-	PermDocCredentialReveal Permission = "doc.credential_reveal"
+	PermDocCredentialReveal Permission = "doc.credential_reveal" //nolint:gosec // a permission name, not a credential
 	// PermLogView reads a device's agent logs (ADR-0069). It is not a view
 	// permission: logs can hold user names, paths and host names, so
 	// Technicians and above hold it, Read-Only does not.

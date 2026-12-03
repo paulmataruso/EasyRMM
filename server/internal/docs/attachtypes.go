@@ -268,7 +268,7 @@ func scale(img image.Image, side int) image.Image {
 			// RGBA() is premultiplied; NRGBA is not.
 			i := dst.PixOffset(x, y)
 			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] =
-				uint8(r*255/a), uint8(g*255/a), uint8(bl*255/a), uint8(a/n>>8)
+				uint8(r*255/a), uint8(g*255/a), uint8(bl*255/a), uint8(a/n>>8) //nolint:gosec // each value is scaled to at most 255
 		}
 	}
 	return dst

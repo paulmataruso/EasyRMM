@@ -140,7 +140,7 @@ func TestDocumentationRouteErrors(t *testing.T) {
 		{"GET", "/api/v1/custom-field-values?subject=organization:" + nothing, ""},
 	} {
 		r := send(rt.method, rt.path, rt.body, true)
-		if r.status < 400 && !(rt.method == "GET" && rt.path == "/api/v1/attachments") {
+		if r.status < 400 && (rt.method != "GET" || rt.path != "/api/v1/attachments") {
 			t.Errorf("%s %s: %d %s", rt.method, rt.path, r.status, r.body)
 		}
 		if r.status >= 500 {

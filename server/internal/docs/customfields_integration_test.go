@@ -35,7 +35,7 @@ func TestCustomFieldDefinitions(t *testing.T) {
 	other := e.caller(rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: e.globex})
 
 	// A shared definition is the platform's: only settings.manage makes one.
-	shared, err := e.svc.CreateField(e.ctx, root, nil, docs.FieldDefInput{Subject: "asset", Label: "Cost centre", Key: "cost_centre", Type: "text", AssetKinds: []string{"laptop"}})
+	shared, err := e.svc.CreateField(e.ctx, root, nil, docs.FieldDefInput{Subject: "asset", Label: "Cost center", Key: "cost_center", Type: "text", AssetKinds: []string{"laptop"}})
 	if err != nil || !shared.Shared || !shared.CanManage {
 		t.Fatalf("shared = %+v %v", shared, err)
 	}
@@ -70,7 +70,7 @@ func TestCustomFieldDefinitions(t *testing.T) {
 	if _, err := e.svc.CreateField(e.ctx, admin, &e.acme, docs.FieldDefInput{Subject: "contact", Label: "Again", Key: "birthday", Type: "text"}); !isConflict(err, "key_in_use") {
 		t.Errorf("duplicate key: %v", err)
 	}
-	if _, err := e.svc.CreateField(e.ctx, admin, &e.acme, docs.FieldDefInput{Subject: "asset", Label: "Mine", Key: "cost_centre", Type: "text"}); !isConflict(err, "key_in_use") {
+	if _, err := e.svc.CreateField(e.ctx, admin, &e.acme, docs.FieldDefInput{Subject: "asset", Label: "Mine", Key: "cost_center", Type: "text"}); !isConflict(err, "key_in_use") {
 		t.Errorf("a shared key reused: %v", err)
 	}
 	if _, err := e.svc.CreateField(e.ctx, root, nil, docs.FieldDefInput{Subject: "contact", Label: "Shared birthday", Key: "birthday", Type: "text"}); !isConflict(err, "key_in_use") {
@@ -112,7 +112,7 @@ func TestCustomFieldDefinitions(t *testing.T) {
 	}
 	for _, en := range e.entries("custom_field") {
 		for k, v := range en.Details {
-			if s, _ := v.(string); strings.Contains(s, "Gold") || strings.Contains(s, "Birth") || strings.Contains(s, "centre") {
+			if s, _ := v.(string); strings.Contains(s, "Gold") || strings.Contains(s, "Birth") || strings.Contains(s, "center") {
 				t.Errorf("%s holds a label in %s", en.Action, k)
 			}
 		}
@@ -132,7 +132,7 @@ func TestCustomFieldValues(t *testing.T) {
 		}
 		return *d
 	}
-	mk(nil, docs.FieldDefInput{Subject: "asset", Label: "Cost centre", Key: "cost_centre", Type: "text", AssetKinds: []string{"laptop"}})
+	mk(nil, docs.FieldDefInput{Subject: "asset", Label: "Cost center", Key: "cost_center", Type: "text", AssetKinds: []string{"laptop"}})
 	mk(&e.acme, docs.FieldDefInput{Subject: "asset", Label: "Rack units", Key: "rack_units", Type: "number"})
 	mk(&e.acme, docs.FieldDefInput{Subject: "site", Label: "Opened", Key: "opened", Type: "date"})
 	mk(&e.acme, docs.FieldDefInput{Subject: "site", Label: "Wi-Fi portal", Key: "portal", Type: "url"})
@@ -178,7 +178,7 @@ func TestCustomFieldValues(t *testing.T) {
 		}
 	}
 	// Clearing removes the value; an unknown key is refused.
-	vals, err = e.setValues(admin, "site", e.hq, map[string]*string{"alarm": nil})
+	_, err = e.setValues(admin, "site", e.hq, map[string]*string{"alarm": nil})
 	if err != nil || e.count(`SELECT count(*) FROM custom_field_values WHERE site_id IS NOT NULL`) != 2 {
 		t.Errorf("clearing: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestCustomFieldValues(t *testing.T) {
 	if len(av) != 2 || len(rv) != 1 || rv[0].Key != "rack_units" {
 		t.Errorf("asset fields: laptop %d, router %d (%+v)", len(av), len(rv), rv)
 	}
-	if _, err := e.setValues(admin, "asset", router, map[string]*string{"cost_centre": pt("A1")}); err == nil {
+	if _, err := e.setValues(admin, "asset", router, map[string]*string{"cost_center": pt("A1")}); err == nil {
 		t.Error("a laptop's field was set on a router")
 	}
 	num, err := e.setValues(admin, "asset", router, map[string]*string{"rack_units": pt(" 04.50 ")})

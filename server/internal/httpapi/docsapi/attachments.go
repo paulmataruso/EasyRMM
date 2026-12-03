@@ -189,7 +189,7 @@ func (a *API) thumbnail(w http.ResponseWriter, r *http.Request) error {
 	fileHeaders(w, "image/png")
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) //nolint:gosec // a PNG the server rendered, sent as an image with nosniff
 	return nil
 }
 

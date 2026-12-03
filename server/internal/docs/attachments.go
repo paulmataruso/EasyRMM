@@ -324,7 +324,7 @@ func storageLimit(ctx context.Context, tx pgx.Tx) (int64, error) {
 	}
 	var n int64
 	if json.Unmarshal(raw, &n) != nil || n < 0 {
-		return DefaultStorageLimit, nil
+		return DefaultStorageLimit, nil //nolint:nilerr // a stored value that does not parse falls back to the default
 	}
 	return n, nil
 }

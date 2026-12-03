@@ -279,7 +279,7 @@ func TestImportAssets(t *testing.T) {
 			t.Errorf("%q: %+v", in, res)
 		}
 	}
-	if _, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte("site,colour\nHQ,red\n"), true); err == nil {
+	if _, err := e.svc.ImportAssets(e.ctx, admin, e.acme, []byte("site,color\nHQ,red\n"), true); err == nil {
 		t.Error("an unknown column was accepted")
 	}
 	tech := e.caller(rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: e.acme})

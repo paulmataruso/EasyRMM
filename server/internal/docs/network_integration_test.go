@@ -144,7 +144,7 @@ func TestNetworkDocumentation(t *testing.T) {
 	if len(subs) != 2 || subs[0].Assigned+subs[1].Assigned != 1 {
 		t.Errorf("subnets = %+v", subs)
 	}
-	e.svc.CreateSubnet(e.ctx, admin, e.acme, docs.SubnetInput{SiteID: e.branch, CIDR: "10.7.0.0/24", Addressing: "static"})
+	_, _ = e.svc.CreateSubnet(e.ctx, admin, e.acme, docs.SubnetInput{SiteID: e.branch, CIDR: "10.7.0.0/24", Addressing: "static"})
 	all, _ := e.svc.ListSubnets(e.ctx, admin, e.acme, nil)
 	one, _ := e.svc.ListSubnets(e.ctx, admin, e.acme, &e.branch)
 	if len(all) != 3 || len(one) != 1 {
@@ -262,14 +262,14 @@ func TestInternetConnections(t *testing.T) {
 	ro := e.caller(rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: e.acme})
 	su := e.super()
 	var link, router uuid.UUID
-	if err := su.QueryRow(e.ctx, `INSERT INTO assets (organization_id, site_id, kind, name) VALUES ($1, $2, 'internet_connection', 'Fibre line') RETURNING id`, e.acme, e.hq).Scan(&link); err != nil {
+	if err := su.QueryRow(e.ctx, `INSERT INTO assets (organization_id, site_id, kind, name) VALUES ($1, $2, 'internet_connection', 'Fiber line') RETURNING id`, e.acme, e.hq).Scan(&link); err != nil {
 		t.Fatal(err)
 	}
 	router = e.asset(e.hq, e.acme)
 
 	// Every internet connection is listed, with or without fields.
 	list, err := e.svc.ListConnections(e.ctx, admin, e.acme, nil)
-	if err != nil || len(list) != 1 || list[0].AssetName != "Fibre line" || list[0].Provider != "" || len(list[0].StaticAddresses) != 0 {
+	if err != nil || len(list) != 1 || list[0].AssetName != "Fiber line" || list[0].Provider != "" || len(list[0].StaticAddresses) != 0 {
 		t.Fatalf("connections = %+v %v", list, err)
 	}
 	down, up := int64(500_000), int64(100_000)
