@@ -26,6 +26,24 @@ function Get-Utc($t) {
     return ([datetime]$t).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 }
 
+# Whether this server is on the authorized list in AD. Get-DhcpServerSetting.IsAuthorized says true on a server the list does
+# not hold (seen on a real domain controller), so the list itself is read: the server is authorized when an entry names its
+# host name or one of its addresses. When the list cannot be read the answer is unknown (null), not a guess.
+function Get-AuthorizedInDc {
+    try { $list = @(Get-DhcpServerInDC -ErrorAction Stop) } catch { return $null }
+    $short = ([string]$env:COMPUTERNAME).ToLowerInvariant()
+    $mine = @()
+    foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) { $mine += [string]$a.IPAddress }
+    foreach ($e in $list) {
+        $dns = ([string](Get-Prop $e 'DnsName')).ToLowerInvariant()
+        if ($dns -eq $short -or $dns.StartsWith($short + '.')) { return $true }
+        $ip = $null
+        if ($null -ne (Get-Prop $e 'IPAddress')) { $ip = $e.IPAddress.IPAddressToString }
+        if ($ip -and ($mine -contains $ip)) { return $true }
+    }
+    return $false
+}
+
 try {
     if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
         Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
@@ -46,7 +64,7 @@ try {
         $s = Get-DhcpServerSetting
         $joined = [bool](Get-Prop $s 'IsDomainJoined')
         $data.domainJoined = $joined
-        if ($joined) { $data.authorized = [bool](Get-Prop $s 'IsAuthorized') }
+        if ($joined) { $data.authorized = Get-AuthorizedInDc }
         $data.conflictDetectionAttempts = [int](Get-Prop $s 'ConflictDetectionAttempts')
         $data.bindings = @(Get-DhcpServerv4Binding | ForEach-Object {
             [ordered]@{ interface = [string]$_.InterfaceAlias; address = $_.IPAddress.IPAddressToString; enabled = [bool]$_.BindingState }

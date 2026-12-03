@@ -51,17 +51,12 @@ func Read(ctx context.Context) (Inputs, error) {
 	in.CAConfigured = regHasSubKey(`SYSTEM\CurrentControlSet\Services\CertSvc\Configuration`)
 	in.DHCPParameters = regKeyExists(`SYSTEM\CurrentControlSet\Services\DHCPServer\Parameters`)
 	// The shares the server holds are the values of one key; administrative
-	// shares (C$, ADMIN$) and IPC$ are not stored there, and Print$ is
-	// told apart for the print role.
+	// shares (C$, ADMIN$) and IPC$ are not stored there.
 	for _, share := range regValueNames(`SYSTEM\CurrentControlSet\Services\LanmanServer\Shares`) {
-		switch {
-		case strings.EqualFold(share, "Print$"):
-			in.PrintShared = true
-		case !strings.HasSuffix(share, "$"):
+		if !strings.HasSuffix(share, "$") {
 			in.Shares++
 		}
 	}
-	in.PrintShared, in.PrintQueue = printerState()
 	in.GroupPolicyModule = groupPolicyModuleInstalled()
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
@@ -134,39 +129,6 @@ func regValueNames(path string) []string {
 	defer func() { _ = k.Close() }()
 	names, _ := k.ReadValueNames(-1)
 	return names
-}
-
-// printerShared is the PRINTER_ATTRIBUTE_SHARED bit of a printer's
-// Attributes value.
-const printerShared = 0x8
-
-// printerState reads the printer queues: whether one is shared, and whether
-// one is on a real port. It is only a guess at what an admin set up, so a
-// queue that cannot be read is skipped.
-func printerState() (shared, queue bool) {
-	const path = `SYSTEM\CurrentControlSet\Control\Print\Printers`
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.ENUMERATE_SUB_KEYS)
-	if err != nil {
-		return false, false
-	}
-	defer func() { _ = k.Close() }()
-	names, _ := k.ReadSubKeyNames(-1)
-	for _, n := range names {
-		p, err := registry.OpenKey(registry.LOCAL_MACHINE, path+`\`+n, registry.QUERY_VALUE)
-		if err != nil {
-			continue
-		}
-		v, _, aerr := p.GetIntegerValue("Attributes")
-		port, _, perr := p.GetStringValue("Port")
-		_ = p.Close()
-		if aerr == nil && v&printerShared != 0 {
-			shared = true
-		}
-		if perr == nil && realPrintPort(port) {
-			queue = true
-		}
-	}
-	return shared, queue
 }
 
 const defenderScript = `$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | Select-Object -First 1 AMRunningMode,AMProductVersion | ConvertTo-Json -Compress`

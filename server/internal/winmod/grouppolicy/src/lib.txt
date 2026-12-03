@@ -381,11 +381,18 @@ function ConvertTo-RegRow($e) {
     if ($shown.Length -gt 2000) { $shown = $shown.Substring(0, 2000) }
     return [ordered]@{ key = (Get-Text $e 'FullKeyPath'); name = (Get-Text $e 'ValueName'); type = $type; value = $shown; state = (Get-Text $e 'PolicyState') }
 }
-# A key or value that is not in the GPO answers with "file not found" (0x80070002) or "path not found" (0x80070003); any other
-# error, a network name that cannot be found for one, is a real failure and is not read as "empty".
+# A key or value that is not in the GPO answers with "file not found" (0x80070002), "path not found" (0x80070003) or, from
+# Get-GPRegistryValue on a real domain, an ArgumentException (0x80070057) whose parameter is the key path ("registry setting was
+# not found"). A GPO that does not exist raises the same HRESULT for the parameter Guid, so the parameter name tells them apart
+# (it is not translated). Any other error, a network name that cannot be found for one, is a real failure, not "empty".
 function Test-RegistryMissing($err) {
     $h = [int]$err.Exception.HResult
-    return ($h -eq -2147024894 -or $h -eq -2147024893)
+    if ($h -eq -2147024894 -or $h -eq -2147024893) { return $true }
+    if ($h -eq -2147024809) {
+        $n = [string]$err.Exception.ParamName
+        return ($n -eq 'keyPath' -or $n -eq 'valueName')
+    }
+    return $false
 }
 function Get-RegEntry([string]$Id, [string]$Key, [string]$Name, [bool]$Preference, [string]$Scope, [hashtable]$c) {
     $common = $c.Common

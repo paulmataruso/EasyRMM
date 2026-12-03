@@ -113,7 +113,7 @@ The owner expects "full management from the GUI". Honestly, per role:
 | `dns` | `dns` | `DNS` service and a server `ProductType` | `DnsServer` |
 | `dhcp` | `dhcp` | `DHCPServer` service on a server; `state: "unconfigured"` offers only a note | `DhcpServer` |
 | `file_shares` | `file_server` | at least one non-administrative share | `SmbShare`, `SmbWitness` not used; `FileServerResourceManager` only for quotas |
-| `print` | `print_server` | server `ProductType` and a shared printer | `PrintManagement`, plus CIM `Win32_Printer` for queue pause |
+| `print` | `print_server` | server `ProductType` and the Spooler running (a fresh server has no printer yet; rc.14) | `PrintManagement`, plus CIM `Win32_Printer` for queue pause |
 
 Offered also needs the toggle and the view permission, else 404
 (ADR-0073). The role `state` the agent reports adds `stopped` (service
