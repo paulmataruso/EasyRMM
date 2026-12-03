@@ -32,6 +32,8 @@ const (
 	KindWHEA         = "whea"
 	KindSensor       = "sensor"
 	KindRAID         = "raid"
+	KindPSU          = "psu"
+	KindController   = "controller"
 )
 
 // Rules of the table, in numbers. Decided in review (nothing here was
@@ -220,6 +222,30 @@ func judgeItems(rep *agentproto.HardwareReport) (items []Item, kinds []string) {
 			}
 		}
 		add(KindRAID, its...)
+	}
+	if p := rep.Power; p != nil {
+		sec := sectionItem(KindPSU, p.Section, nil)
+		its := []Item{sec}
+		if readSection(sec) {
+			seen := map[string]int{}
+			for i, x := range p.Supplies {
+				if i == agentproto.MaxSupplies {
+					break
+				}
+				it := judgeSupply(x)
+				seen[it.Key]++
+				if n := seen[it.Key]; n > 1 {
+					it.Key = fmt.Sprintf("%s#%d", it.Key, n)
+				}
+				its = append(its, it)
+			}
+		}
+		add(KindPSU, its...)
+	}
+	if c := rep.Controller; c != nil {
+		add(KindController, sectionItem(KindController, c.Section, map[string]any{
+			"ipmi": c.IPMI, "firmware": txt(c.Firmware), "vendor": txt(c.Vendor), "redfishHostInterface": c.RedfishHostInterface,
+		}))
 	}
 	return items, kinds
 }
@@ -415,6 +441,11 @@ func judgeSensor(s agentproto.Sensor) Item {
 		}
 	}
 	v, ok := factValue(s.Value, lo, hi)
+	if ok && kind != agentproto.SensorThrottle {
+		// The history's number (slice 6); no alert watches a sensor's metric.
+		m := float64(v)
+		it.Metric = &m
+	}
 	switch {
 	case kind == agentproto.SensorThrottle:
 		it.State = StateReported
@@ -468,6 +499,58 @@ func judgeArray(a agentproto.RAIDArray) Item {
 		it.State, it.Detail = StateWarning, "The array is rebuilding."
 	default:
 		it.State = StateHealthy
+	}
+	return it
+}
+
+// supplySources are where a power supply's reading came from.
+var supplySources = map[string]string{agentproto.SourceSMBIOS: "smbios", agentproto.SourceIPMI: "ipmi"}
+
+// judgeSupply judges one power supply by the status its source gives: a
+// critical one is failing, a non-critical one, or one that is not connected
+// to mains power, a warning, an OK one healthy. An empty bay is reported, not
+// judged; a status the source did not give is unknown. A firmware's status
+// (SMBIOS) is as old as the firmware's last update of it, which the console
+// says; the controller's (IPMI) is read now.
+func judgeSupply(p agentproto.PowerSupply) Item {
+	name := txt(p.Name)
+	if name == "" {
+		name = "power supply"
+	}
+	source := supplySources[p.Source]
+	if source == "" {
+		source = "smbios"
+	}
+	it := Item{Kind: KindPSU, Key: source + ":" + name, Label: name, Facts: map[string]any{
+		"source": source, "manufacturer": txt(p.Manufacturer), "model": txt(p.Model), "maxWatts": clampInt(p.MaxWatts),
+		"status": p.Status, "unplugged": p.Unplugged,
+	}}
+	switch p.Status {
+	case agentproto.SupplyCritical:
+		it.State, it.Detail = StateFailing, "The power supply reports a critical status."
+	case agentproto.SupplyNonCrit:
+		it.State, it.Detail = StateWarning, "The power supply reports a non-critical status."
+	case agentproto.SupplyOK:
+		it.State = StateHealthy
+	case agentproto.SupplyNotPresent:
+		it.State = StateReported
+		it.Facts["unplugged"] = false
+	default:
+		it.State, it.Reason = StateUnknown, agentproto.ReasonNotValid
+		it.Facts["status"] = agentproto.SupplyUnknown
+	}
+	if what := txt(p.Detail); what != "" {
+		it.Facts["detail"] = what
+		if it.Detail != "" {
+			it.Detail = "The power supply reports: " + what + "."
+		}
+	}
+	if p.Unplugged && p.Status != agentproto.SupplyNotPresent {
+		if it.State == StateHealthy {
+			it.State, it.Detail = StateWarning, "The power supply is not connected to mains power."
+		} else if it.State == StateWarning {
+			it.Detail += " It is not connected to mains power."
+		}
 	}
 	return it
 }

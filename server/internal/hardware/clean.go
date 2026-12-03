@@ -68,7 +68,7 @@ func cleanFact(f *agentproto.Fact, lo, hi int64) {
 }
 
 // routes are the ways a disk may have answered (DiskHealth.Route).
-var routes = map[string]bool{"device": true, "adapter": true, "ata": true, "nvme": true, "sg": true}
+var routes = map[string]bool{"device": true, "adapter": true, "ata": true, "nvme": true, "sg": true, "smartctl": true}
 
 // maxClockSkew is how far a reading's time may be from the server's before
 // the server takes its own: the agent's clock is only shown.

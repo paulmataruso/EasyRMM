@@ -300,6 +300,10 @@ type HeartbeatResponse struct {
 	// RescanRoles asks the agent to detect its roles again at once
 	// (ADR-0073).
 	RescanRoles bool `json:"rescanRoles,omitempty"`
+	// ReadHardware asks the agent to read the device's hardware at once and
+	// send the report, instead of at its next turn (ADR-0065, slice 7). It
+	// is sent once for each request a person made, at most one in 5 minutes.
+	ReadHardware bool `json:"readHardware,omitempty"`
 	// Escrow gives the agent its organization's recovery-key escrow public
 	// key (ADR-0081), only to an agent that announced CapEscrow.
 	Escrow *SignedEscrowKey `json:"escrow,omitempty"`

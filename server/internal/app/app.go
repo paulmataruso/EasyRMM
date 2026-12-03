@@ -403,6 +403,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
 	d.Hardware = hardware.New(db, cfg.MetricsRetention, cfg.HardwareRetention, log)
+	d.Hardware.SetAudit(auditLog)
 	d.AgentLogs = agentlogs.New(db, auditLog, cfg.AgentLogRetentionDays, log)
 	d.Modules = modules.New(db, auditLog, log)
 	d.Agents.SetRoleStore(d.Modules)
