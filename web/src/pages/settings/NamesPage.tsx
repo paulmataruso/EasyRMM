@@ -471,6 +471,18 @@ export function NamesPage() {
                   ))}
                 </ul>
               )}
+              <div data-testid="removal-installs">
+                <p>Install commands you handed out earlier name the old address and stop working at this step, for computers that are not enrolled yet too. Get new ones from:</p>
+                <ul className="list-disc pl-5">
+                  <li>
+                    <a className="text-accent underline" href="/devices/add">
+                      Add devices
+                    </a>{" "}
+                    (the command and the installer for each site now use {s.primary.console})
+                  </li>
+                  <li>Scripts, Group Policy, Intune and package files made from an earlier command: make them again from the page above.</li>
+                </ul>
+              </div>
               <p className="text-muted">
                 After this the old name answers with an error that says how to move a computer by hand, and Move back is gone. A computer that never moved
                 needs <code>easyrmm-agent set-server</code> with the new address. EasyPatch agents left on the old name could be given jobs by whoever holds the

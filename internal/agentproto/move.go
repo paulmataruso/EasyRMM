@@ -79,6 +79,13 @@ type MoveReport struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ConfirmationRefused says whether an agent's report of why it did not move
+// is that the address answered with a confirmation that does not verify, or is
+// for another address: the report the server raises a notice for.
+func ConfirmationRefused(msg string) bool {
+	return strings.Contains(msg, ErrAddressSignature.Error()) || strings.Contains(msg, ErrAddressMismatch.Error())
+}
+
 const addressSigContext = "EASYRMM-ADDRESS-SIG-V1\n"
 
 // Errors from VerifyAddress.

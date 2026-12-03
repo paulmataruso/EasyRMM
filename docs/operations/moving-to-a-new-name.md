@@ -71,7 +71,11 @@ The step waits for:
 
 **Remove anyway** (it asks you to confirm it is you) takes the step over that list.
 
-IP addresses are never removed: they stay served while IP access is on, so a computer that never moved keeps its EasyRMM agent. Commands you handed out earlier (install scripts, Group Policy, Intune, packages) name the old address and stop working at this step. Replace them before it.
+IP addresses are never removed: they stay served while IP access is on, so a computer that never moved keeps its EasyRMM agent. Commands you handed out earlier (install scripts, Group Policy, Intune, packages) name the old address and stop working at this step. Replace them before it; the step's card on the page says where to get new ones.
+
+The old name's certificate is no longer renewed after this step, unless a security key is still registered under that name (the name's passkey document needs it). The name is still answered, so a browser that comes to it is told where the console went, until the certificate runs out.
+
+If a computer reports that the new address's confirmation did not verify, every super administrator gets a notice: the new name reaches another party from that computer. The computer stays where it was, and the audit log shows `device.address_refuse`.
 
 ## Move back
 

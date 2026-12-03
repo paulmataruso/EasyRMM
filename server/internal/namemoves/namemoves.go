@@ -493,7 +493,7 @@ func (s *Service) Failures(ctx context.Context, since time.Time, primary string)
 		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (a.device_id) a.device_id, d.name,
 				coalesce(a.details->>'error', ''), a.occurred_at
 			FROM audit_log a JOIN devices d ON d.id = a.device_id
-			WHERE a.action = 'device.address_change_failed' AND a.occurred_at >= $1
+			WHERE a.action IN ('device.address_change_failed', 'device.address_refuse') AND a.occurred_at >= $1
 			  AND d.agent_uninstalled_at IS NULL AND d.agent_last_origin IS DISTINCT FROM $2
 			ORDER BY a.device_id, a.occurred_at DESC`, since, primary)
 		if err != nil {

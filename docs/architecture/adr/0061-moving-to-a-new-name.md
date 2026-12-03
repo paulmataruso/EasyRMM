@@ -10,6 +10,10 @@
   proven by `scripts/e2e/authentik.sh` (2026-12-03), with the differences
   listed in the notes; the restore drill is `scripts/drill/backup-restore.sh
   --new-name`.
+  Also built (2026-12-04): step 5 stops renewing the old name's certificate
+  (kept while a key is registered under it), the list of install commands to
+  replace on step 5's card, and the notice and `device.address_refuse` for a
+  confirmation that does not verify.
   MeshCentral's code-signing check is done: a rename keeps the agent
   certificate and makes a new signer. Not yet accepted.
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is

@@ -128,6 +128,7 @@ const ACTIONS: Record<string, string> = {
   "device.removal_failed": "Agent could not remove itself",
   "device.address_change": "Agent changed server address",
   "device.address_change_failed": "Agent could not change server address",
+  "device.address_refuse": "Agent did not trust a new server address",
   "device.remove": "Removed device",
   "device.retired_cleanup": "Removed agent of a removed device",
   "device.left_behind_settled": "Settled remote access left on a removed device",
