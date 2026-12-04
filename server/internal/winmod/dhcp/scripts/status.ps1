@@ -31,7 +31,7 @@ function Get-Utc($t) {
 # host name or one of its addresses. When the list cannot be read the answer is unknown (null), not a guess.
 function Get-AuthorizedInDc {
     try { $list = @(Get-DhcpServerInDC -ErrorAction Stop) } catch { return $null }
-    $short = ([string]$env:COMPUTERNAME).ToLowerInvariant()
+    $short = ([string][System.Environment]::MachineName).ToLowerInvariant()
     $mine = @()
     foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) { $mine += [string]$a.IPAddress }
     foreach ($e in $list) {
