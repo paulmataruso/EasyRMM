@@ -226,6 +226,9 @@ type Item struct {
 	Secret bool `json:"secret"`
 	// Collection is the name of the folder collection the item is in, if any.
 	Collection string `json:"collection"`
+	// Nested is what the Properties element holds besides attributes (a scheduled task's triggers, a TaskV2's whole task, the
+	// Internet Settings' values): elements, in order. It is empty for a type whose properties are attributes only.
+	Nested []XML `json:"nested,omitempty"`
 }
 
 // Filter is an item-level targeting filter: a kind (the element's name, from the specification's list), the AND or OR that joins it to the
@@ -277,6 +280,9 @@ func (f *File) Items() []Item {
 		p := n.Child("Properties")
 		it.Props = append([]Attr(nil), p.Attrs...)
 		it.Action, _ = p.Get("action")
+		for _, c := range p.Children {
+			it.Nested = append(it.Nested, readXML(c))
+		}
 		for _, a := range append(append([]Attr(nil), n.Attrs...), p.Attrs...) {
 			if secretAttr(a.Name) && a.Value != "" {
 				it.Secret = true

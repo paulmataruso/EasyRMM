@@ -119,6 +119,10 @@ type PrefOp struct {
 	Delta    int           `json:"delta,omitempty"`
 	// Kind is the inner element of an "add" (Drive, SharedPrinter, ...): a new item, with the class identifiers of MS-GPPREF.
 	Kind string `json:"kind,omitempty"`
+	// Nested is the elements inside the item's Properties (a task's triggers, a TaskV2's task); on an "update" a non-nil list replaces
+	// them. ItemAttrs sets attributes of the item itself (image, desc, userContext, removePolicy, bypassErrors).
+	Nested    *[]gpp.XML `json:"nested,omitempty"`
+	ItemAttrs []gpp.Attr `json:"itemAttrs,omitempty"`
 }
 
 // PrefFileEdit is the changes to one preference file, named by its path under the GPO's tree.
@@ -505,6 +509,9 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 			switch op.Op {
 			case "update":
 				err = f.Update(op.UID, op.Name, op.Set, op.Unset, op.Disabled, op.Filters)
+				if err == nil && (op.Nested != nil || len(op.ItemAttrs) > 0) {
+					err = updateNested(f, op)
+				}
 			case "remove":
 				err = f.Remove(op.UID)
 			case "duplicate":
@@ -516,7 +523,11 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 				if op.Filters != nil {
 					fl = *op.Filters
 				}
-				err = f.Add(op.Kind, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name, op.Set, op.Disabled != nil && *op.Disabled, fl)
+				var nested []gpp.XML
+				if op.Nested != nil {
+					nested = *op.Nested
+				}
+				err = f.AddNested(op.Kind, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name, op.ItemAttrs, op.Set, nested, op.Disabled != nil && *op.Disabled, fl)
 			default:
 				err = fmt.Errorf("a change is update, remove, duplicate, move or add")
 			}
@@ -527,6 +538,20 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 		set.put(fe.File, f.Bytes())
 	}
 	return nil
+}
+
+// updateNested applies the nested part of an "update": a new tree for the Properties element (when one is sent) and the item's own
+// attributes. A request that sends only attributes keeps the tree the item has.
+func updateNested(f *gpp.File, op PrefOp) error {
+	if op.Nested != nil {
+		return f.SetNested(op.UID, op.ItemAttrs, *op.Nested)
+	}
+	for _, it := range f.Items() {
+		if strings.EqualFold(it.UID, op.UID) {
+			return f.SetNested(op.UID, op.ItemAttrs, it.Nested)
+		}
+	}
+	return fmt.Errorf("the file has no item %s", op.UID)
 }
 
 // newPrefFile starts a preference file that is not in the GPO: only for a type of MS-GPPREF's table, at the path the specification names

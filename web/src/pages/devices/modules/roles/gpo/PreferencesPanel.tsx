@@ -7,12 +7,13 @@ import { failureText } from "../../winmod";
 import { EditChangeDialog } from "./EditChangeDialog";
 import type { EditRequest, Versions } from "./editing";
 import { useEditModel } from "./SecurityPanel";
+import { NESTED_STARTS, NestedEditor, xmlError, type Xml } from "./NestedXml";
 import type { Gpo } from "./types";
 
 interface Attr { name: string; value: string }
 export interface Filter { kind: string; bool: string; not: boolean; attrs: Attr[]; children?: Filter[] }
 export interface PrefItem {
-  uid: string; name: string; kind: string; action: string; disabled: boolean; props: Attr[]; filters: Filter[]; secret: boolean; collection: string;
+  uid: string; name: string; kind: string; action: string; disabled: boolean; props: Attr[]; filters: Filter[]; secret: boolean; collection: string; nested?: Xml[];
 }
 interface PrefFile { file: string; side: string; group: string; items: PrefItem[] }
 interface PrefKind { key: string; label: string; dir: string; file: string; items: { name: string; clsid: string }[]; userOnly?: boolean }
@@ -104,14 +105,16 @@ function ItemDialog({ file, item, device, gpo, onClose }: { file: string; item: 
   const [name, setName] = useState(item.name);
   const [props, setProps] = useState<Attr[]>(item.props);
   const [filters, setFilters] = useState<Filter[]>(item.filters);
+  const [nested, setNested] = useState<Xml[]>(item.nested ?? []);
+  const hasNested = (item.nested?.length ?? 0) > 0 || Boolean(NESTED_STARTS[item.kind]);
   const [request, setRequest] = useState<EditRequest | null>(null);
-  const err = attrError(props) ?? filterError(filters) ?? (name.trim() === "" ? "Give the item a name." : undefined);
+  const err = attrError(props) ?? filterError(filters) ?? (hasNested ? xmlError(nested) : undefined) ?? (name.trim() === "" ? "Give the item a name." : undefined);
   function review() {
     const names = new Set(props.map((p) => p.name));
     const unset = item.props.map((p) => p.name).filter((n) => !names.has(n));
     setRequest({
       gpoId: gpo.id, area: "preferences",
-      preferences: [{ file, ops: [{ op: "update", uid: item.uid, name, set: props, unset, filters: clean(filters) }] }],
+      preferences: [{ file, ops: [{ op: "update", uid: item.uid, name, set: props, unset, filters: clean(filters), ...(hasNested ? { nested } : {}) }] }],
     });
   }
   if (request) return <EditChangeDialog device={device} gpo={gpo} request={request} title={`Preference ${item.name}`} onClose={onClose} />;
@@ -121,6 +124,7 @@ function ItemDialog({ file, item, device, gpo, onClose }: { file: string; item: 
       <div className="flex flex-col gap-3">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <section aria-label="Properties"><h4 className="mb-1 text-sm font-semibold">Properties</h4><AttrRows label="Property" attrs={props} onChange={setProps} /></section>
+        {hasNested && <NestedEditor kind={item.kind} value={nested} onChange={setNested} />}
         <section aria-label="Item-level targeting"><h4 className="mb-1 text-sm font-semibold">Item-level targeting</h4>
           {filters.length === 0 && <p className="mb-1 text-xs text-muted">No filter: the item applies to everyone the GPO applies to.</p>}
           <FilterEditor filters={filters} onChange={setFilters} />
@@ -144,18 +148,19 @@ function NewItemDialog({ kinds, device, gpo, onClose }: { kinds: PrefKind[]; dev
   const [name, setName] = useState("");
   const [props, setProps] = useState<Attr[]>([{ name: "action", value: "U" }]);
   const [filters, setFilters] = useState<Filter[]>([]);
+  const [nested, setNested] = useState<Xml[]>([]);
   const [request, setRequest] = useState<EditRequest | null>(null);
   if (!kind) return null;
   const effectiveSide = kind.userOnly ? "User" : side;
   const element = kind.items.some((i) => i.name === inner) ? inner : kind.items[0]!.name;
-  const err = attrError(props) ?? filterError(filters) ?? (name.trim() === "" ? "Give the item a name." : undefined);
+  const err = attrError(props) ?? filterError(filters) ?? xmlError(nested) ?? (name.trim() === "" ? "Give the item a name." : undefined);
   const title = `Add ${name.trim() || "a preference item"}`;
   if (request) return <EditChangeDialog device={device} gpo={gpo} request={request} title={title} onClose={onClose} />;
   return (
     <Dialog open onClose={onClose} title="Add a preference item" description={gpo.name} size="lg"
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={Boolean(err)} onClick={() => setRequest({
         gpoId: gpo.id, area: "preferences",
-        preferences: [{ file: `${effectiveSide}/Preferences/${kind.dir}/${kind.file}`, create: kind.key, ops: [{ op: "add", kind: element, name: name.trim(), set: props, filters: clean(filters) }] }],
+        preferences: [{ file: `${effectiveSide}/Preferences/${kind.dir}/${kind.file}`, create: kind.key, ops: [{ op: "add", kind: element, name: name.trim(), set: props, filters: clean(filters), ...(nested.length > 0 ? { nested } : {}) }] }],
       })}>Review and save…</Button></>}>
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -167,11 +172,12 @@ function NewItemDialog({ kinds, device, gpo, onClose }: { kinds: PrefKind[]; dev
         </div>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <section aria-label="Properties"><h4 className="mb-1 text-sm font-semibold">Properties</h4><AttrRows label="Property" attrs={props} onChange={setProps} /></section>
+        <NestedEditor key={element} kind={element} value={nested} onChange={setNested} />
         <section aria-label="Item-level targeting"><h4 className="mb-1 text-sm font-semibold">Item-level targeting</h4><FilterEditor filters={filters} onChange={setFilters} /></section>
         {err && <p className="text-xs text-danger">{err}</p>}
         <Alert tone="info">
           The properties are the attributes Microsoft&apos;s specification names for the kind, such as action, path or letter for a drive map. No password can be written here.
-          {" "}A file the GPO does not have yet is made. Drive maps apply to users only.
+          {" "}A file the GPO does not have yet is made. Drive maps, folder options, Internet settings, the Start menu and regional options apply to users only.
         </Alert>
       </div>
     </Dialog>
