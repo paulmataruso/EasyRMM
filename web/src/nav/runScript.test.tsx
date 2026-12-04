@@ -88,7 +88,7 @@ describe("Run script in a device's menu", () => {
     // One way to the run's page (the card's own), and the output can be copied or downloaded as anywhere else.
     expect(within(card).getAllByRole("link", { name: /Open the run.s page/ })).toHaveLength(1);
     expect(within(card).getByRole("link", { name: /Open the run.s page/ })).toHaveAttribute("href", "/jobs/j9/runs/r9");
-    expect(within(card).getByRole("link", { name: "Download standard output" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Download standard output" })).toBeInTheDocument();
     // No toast beside it, and the page has not changed.
     expect(screen.queryByText(/Started Disk usage/)).not.toBeInTheDocument();
     expect(location()).toBe("/devices");
