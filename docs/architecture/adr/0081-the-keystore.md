@@ -625,8 +625,9 @@ Amended 2026-11-26 (decided in review, while building slice 1):
   without echo, never from arguments or the environment. Init shows the
   recovery code once, asks for it typed again and verifies the version-1 bundle
   before it ends; a keystore whose recovery is not verified wraps nothing
-  (`recovery_not_verified`). The generated six-word passphrase is not built; a
-  passphrase of at least 16 characters is typed twice.
+  (`recovery_not_verified`). A passphrase of at least 16 characters is typed
+  twice (the generated six-word passphrase came later, see the amendment of
+  2026-12-04).
 * **One image, two programs.** The keystore container runs the server image's
   second binary (`/usr/local/bin/easyrmm-keystore`, entrypoint and healthcheck
   set in the compose file), so a release pulls and verifies one image, the
@@ -1160,6 +1161,33 @@ Amended 2026-12-03 (ADR-0066 slice 7, rotation and export of credentials):
 * **Messages stay within 64 KiB**, so the server splits a batch by size; each
   batch makes the keystore derive the key again, and the passphrase is held by
   the server only for the request.
+
+Amended 2026-12-04 (decided in review, final wave, package P8):
+
+* **A generated six-word passphrase.** Six words are chosen uniformly with
+  `crypto/rand` from the EFF large list for passphrases (7,776 words, about 77
+  bits; CC BY 3.0 US, (c) Electronic Frontier Foundation), joined by hyphens,
+  so at least 23 characters and never under the 16 the keystore asks for. The
+  list is embedded from `server/internal/keystore/wordlist/` and credited in
+  `THIRD_PARTY_NOTICES.md`. The host command offers it as `--generate` on `init`
+  and `restore` (shown once, typed back to prove it was written down); the
+  console's setup, restore and change-protection forms offer **Generate six
+  words for me** through `POST /api/v1/keystore/passphrase` (platform settings
+  right, nothing stored or audited, since it is random words and no secret yet).
+  Typing one's own passphrase stays the default.
+* **A partial restore.** `easyrmm-keystore restore --versions 2,3` brings back
+  only those versions and `--partial` every version a bundle can be found for
+  (the file's, else the keystore's own). It stays a host command, since the
+  server is down when it is needed. The versions left out are recorded in the
+  state file as `lost`; a new KEK version never takes a lost number; the
+  keystore's status carries `lostVersions`; and the console's keystore page
+  names those versions and, from the organization keys the database says they
+  wrap, the organizations whose key reads are off (`kekUsage[].missing`,
+  `.orgs`). A later `restore --file` with a recovery file that has a lost
+  version brings it back into the open keystore under the protection in force,
+  after the recovery code is checked against the keystore's own. Without
+  `--versions` or `--partial` a restore still refuses unless every version
+  comes back. Proven in tests only.
 
 ## References
 

@@ -1235,7 +1235,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { deps.Remote.Run(ctx) })
 		wg.Go(func() { deps.Gateway.Run(ctx) })
 		wg.Go(func() { deps.RemoteKeys.Run(ctx) })
-		tasks = append(tasks, deps.Remote.CleanupGrants)
+		tasks = append(tasks, deps.Remote.CleanupGrants, deps.RDPCreds.Reseal)
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}

@@ -27,12 +27,17 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 )
 
-// Scopes of a credential. Only the personal scope is offered so far; the
-// shared level (ADR-0079 slice 4) is not built and its rows are refused.
+// Scopes of a credential: one person's own (the default), or the shared one
+// of a device (ADR-0079 slice 4), which an organization administrator must have
+// turned on.
 const (
 	ScopeUser   = "user"
 	ScopeDevice = "device"
 )
+
+// unusedAfter is how long a shared credential may go unused before the list
+// flags it (ADR-0079 section 7). It is flagged, never deleted.
+const unusedAfter = 180 * 24 * time.Hour
 
 // Limits on what a credential holds.
 const (
@@ -50,6 +55,13 @@ const (
 	ActionUsed      = "rdp_credential.used"
 	ActionUseDenied = "rdp_credential.use_denied"
 	ActionPurged    = "rdp_credential.purged"
+	// ActionSharedEnabled and ActionSharedDisabled record an organization
+	// administrator's switch of the shared level.
+	ActionSharedEnabled  = "rdp_credential.shared_enabled"
+	ActionSharedDisabled = "rdp_credential.shared_disabled"
+	// ActionResealed records saved passwords sealed again under the primary
+	// key after the secrets key was rotated; it counts them and names none.
+	ActionResealed = "rdp_credential.resealed"
 )
 
 // Credential is what the API shows of a saved credential: never the password.
@@ -62,11 +74,17 @@ type Credential struct {
 	Username   string     `json:"username"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	// Unused says a shared credential has not been used for 180 days (never,
+	// for 180 days since it was saved): it is flagged for its managers to
+	// delete, not deleted.
+	Unused bool `json:"unused,omitempty"`
 }
 
 // SaveInput is a credential to save or replace. Password is the caller's
-// byte slice; Save zeroes it.
+// byte slice; Save zeroes it. Scope is ScopeUser (or empty) for the caller's
+// own credential and ScopeDevice for the device's shared one.
 type SaveInput struct {
+	Scope    string
 	Label    string
 	Domain   string
 	Username string
@@ -145,6 +163,120 @@ func (s *Service) requireSave(c access.Caller, d *deviceRow) error {
 	return nil
 }
 
+// requireShared is requireSave for the shared level: the permission that
+// manages it, and the organization's switch.
+func (s *Service) requireShared(ctx context.Context, c access.Caller, d *deviceRow) error {
+	site := rbac.Site(d.org, d.site)
+	if err := c.Require(rbac.PermRemoteDesktop, site); err != nil {
+		return err
+	}
+	if err := c.Require(rbac.PermRDPCredentialsManageShared, site); err != nil {
+		return err
+	}
+	if !devscope.Allowed(d.org) {
+		return apperr.Forbidden()
+	}
+	if d.platform != "windows" {
+		return apperr.Invalid("device", "Saved RDP credentials are offered for Windows computers only.")
+	}
+	on, err := s.SharedEnabled(ctx, d.org)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return apperr.Invalid("scope", "Shared credentials are turned off for this organization. An organization administrator turns them on in the organization's settings.")
+	}
+	return nil
+}
+
+// SharedEnabled says whether the shared level is on for an organization. It is
+// off until an organization administrator turns it on.
+func (s *Service) SharedEnabled(ctx context.Context, org uuid.UUID) (bool, error) {
+	on := false
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT shared_enabled FROM rdp_org_settings WHERE organization_id = $1`, org).Scan(&on)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return on, err
+}
+
+// SharedSetting is SharedEnabled for a person who may see the organization.
+func (s *Service) SharedSetting(ctx context.Context, c access.Caller, org uuid.UUID) (bool, error) {
+	if !c.Can(rbac.PermOrgView, rbac.Org(org)) {
+		return false, apperr.NotFound()
+	}
+	return s.SharedEnabled(ctx, org)
+}
+
+// SetShared turns the shared level on or off for an organization. The caller
+// must manage the organization (an organization administrator) and has passed
+// step-up (the API's job). Turning it off keeps the shared credentials and
+// stops their use at once; turning it on again brings them back.
+func (s *Service) SetShared(ctx context.Context, c access.Caller, org uuid.UUID, enabled bool) error {
+	if c.Principal == nil {
+		return apperr.Forbidden()
+	}
+	if err := c.Require(rbac.PermOrgManage, rbac.Org(org)); err != nil {
+		return err
+	}
+	action := ActionSharedDisabled
+	if enabled {
+		action = ActionSharedEnabled
+	}
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var name string
+		err := tx.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, org).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO rdp_org_settings (organization_id, shared_enabled, updated_by) VALUES ($1, $2, $3)
+			ON CONFLICT (organization_id) DO UPDATE SET shared_enabled = EXCLUDED.shared_enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+			org, enabled, c.Principal.UserID); err != nil {
+			return err
+		}
+		return s.audit.Write(ctx, tx, audit.Event{
+			Actor: c.Actor, Action: action, OrganizationID: org, TargetType: "organization", TargetID: org.String(),
+			Outcome: audit.Success, Details: map[string]any{"organization": name},
+		})
+	})
+}
+
+// Capabilities says what the caller may do with a device's saved credentials,
+// for the console to offer only what works. Nothing in it is a secret.
+type Capabilities struct {
+	// SharedEnabled is the organization's switch.
+	SharedEnabled bool `json:"sharedEnabled"`
+	// CanManageShared: the caller may save, replace and delete the shared one.
+	CanManageShared bool `json:"canManageShared"`
+	// CanUseShared: the caller may start a session with it.
+	CanUseShared bool `json:"canUseShared"`
+}
+
+// Capabilities returns the caller's rights on a device's saved credentials.
+func (s *Service) Capabilities(ctx context.Context, c access.Caller, deviceID uuid.UUID) (Capabilities, error) {
+	d, err := s.device(ctx, c, deviceID)
+	if err != nil {
+		return Capabilities{}, err
+	}
+	on, err := s.SharedEnabled(ctx, d.org)
+	if err != nil {
+		return Capabilities{}, err
+	}
+	site := rbac.Site(d.org, d.site)
+	ok := on && d.platform == "windows" && devscope.Allowed(d.org) && c.Can(rbac.PermRemoteDesktop, site)
+	return Capabilities{
+		SharedEnabled:   on,
+		CanManageShared: ok && c.Can(rbac.PermRDPCredentialsManageShared, site),
+		CanUseShared:    ok && (c.Can(rbac.PermRDPCredentialsUse, site) || c.Can(rbac.PermRDPCredentialsManageShared, site)),
+	}, nil
+}
+
 func (in *SaveInput) validate() error {
 	f := apperr.Fields{}
 	f.Check(len(in.Label) <= maxLabel && utf8.ValidString(in.Label), "label", "Use at most 100 characters.")
@@ -167,7 +299,17 @@ func (s *Service) Save(ctx context.Context, c access.Caller, deviceID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireSave(c, d); err != nil {
+	scope := in.Scope
+	switch scope {
+	case "", ScopeUser:
+		scope = ScopeUser
+		err = s.requireSave(c, d)
+	case ScopeDevice:
+		err = s.requireShared(ctx, c, d)
+	default:
+		return nil, apperr.Invalid("scope", "Choose a personal or a shared credential.")
+	}
+	if err != nil {
 		s.denied(ctx, c, d, "save", err)
 		return nil, err
 	}
@@ -177,19 +319,24 @@ func (s *Service) Save(ctx context.Context, c access.Caller, deviceID uuid.UUID,
 	if in.Label == "" {
 		in.Label = in.Username
 	}
-	user := c.Principal.UserID
+	// The personal scope belongs to the caller; the shared one to nobody.
+	var owner *uuid.UUID
+	if scope == ScopeUser {
+		u := c.Principal.UserID
+		owner = &u
+	}
 	var out Credential
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		id, replaced := uuid.New(), false
-		err := tx.QueryRow(ctx, `SELECT id FROM device_rdp_credentials WHERE device_id = $1 AND scope = 'user' AND user_id = $2 FOR UPDATE`,
-			d.id, user).Scan(&id)
+		err := tx.QueryRow(ctx, `SELECT id FROM device_rdp_credentials WHERE device_id = $1 AND scope = $2 AND user_id IS NOT DISTINCT FROM $3 FOR UPDATE`,
+			d.id, scope, owner).Scan(&id)
 		switch {
 		case err == nil:
 			replaced = true
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
-		sealed, err := s.sealer.Seal(in.Password, associatedData(id, d.id, ScopeUser, &user))
+		sealed, err := s.sealer.Seal(in.Password, associatedData(id, d.id, scope, owner))
 		if err != nil {
 			return fmt.Errorf("rdpcreds: sealing: %w", err)
 		}
@@ -201,8 +348,8 @@ func (s *Service) Save(ctx context.Context, c access.Caller, deviceID uuid.UUID,
 				Scan(&out.ID, &out.DeviceID, &out.Scope, &out.Label, &out.Domain, &out.Username, &out.CreatedAt, &out.LastUsedAt)
 		} else {
 			err = tx.QueryRow(ctx, `INSERT INTO device_rdp_credentials (id, device_id, organization_id, scope, user_id, label, domain, username, sealed_password, created_by)
-					VALUES ($1, $2, $3, 'user', $4, $5, $6, $7, $8, $4) RETURNING `+cols,
-				id, d.id, d.org, user, in.Label, in.Domain, in.Username, sealed).
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+cols,
+				id, d.id, d.org, scope, owner, in.Label, in.Domain, in.Username, sealed, c.Principal.UserID).
 				Scan(&out.ID, &out.DeviceID, &out.Scope, &out.Label, &out.Domain, &out.Username, &out.CreatedAt, &out.LastUsedAt)
 		}
 		if err != nil {
@@ -220,8 +367,9 @@ func (s *Service) Save(ctx context.Context, c access.Caller, deviceID uuid.UUID,
 	return &out, nil
 }
 
-// List returns the caller's own credentials for a device (the personal scope
-// is all there is so far), without passwords.
+// List returns the credentials the caller may choose for a device, without
+// passwords: their own, and the device's shared one where the organization has
+// it on and the caller may use it.
 func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID) ([]Credential, error) {
 	d, err := s.device(ctx, c, deviceID)
 	if err != nil {
@@ -230,11 +378,15 @@ func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID)
 	if !c.Can(rbac.PermRemoteDesktop, rbac.Site(d.org, d.site)) || !devscope.Allowed(d.org) || d.platform != "windows" {
 		return []Credential{}, nil
 	}
+	caps, err := s.Capabilities(ctx, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
 	out := []Credential{}
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, device_id, scope, label, domain, username, created_at, last_used_at
-			FROM device_rdp_credentials WHERE device_id = $1 AND scope = 'user' AND user_id = $2 ORDER BY label, id`,
-			d.id, c.Principal.UserID)
+			FROM device_rdp_credentials WHERE device_id = $1 AND (scope = 'user' AND user_id = $2 OR scope = 'device' AND $3) ORDER BY scope DESC, label, id`,
+			d.id, c.Principal.UserID, caps.CanUseShared)
 		if err != nil {
 			return err
 		}
@@ -244,6 +396,13 @@ func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID)
 			if err := rows.Scan(&cr.ID, &cr.DeviceID, &cr.Scope, &cr.Label, &cr.Domain, &cr.Username, &cr.CreatedAt, &cr.LastUsedAt); err != nil {
 				return err
 			}
+			if cr.Scope == ScopeDevice {
+				last := cr.CreatedAt
+				if cr.LastUsedAt != nil {
+					last = *cr.LastUsedAt
+				}
+				cr.Unused = s.now().Sub(last) >= unusedAfter
+			}
 			out = append(out, cr)
 		}
 		return rows.Err()
@@ -251,19 +410,39 @@ func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID)
 	return out, err
 }
 
-// Delete removes the caller's own credential. The caller has passed step-up.
+// Delete removes the caller's own credential, or the device's shared one for
+// a person who manages it. The caller has passed step-up.
 func (s *Service) Delete(ctx context.Context, c access.Caller, deviceID, id uuid.UUID) error {
 	d, err := s.device(ctx, c, deviceID)
 	if err != nil {
 		return err
 	}
-	if err := s.requireSave(c, d); err != nil {
+	var scope string
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT scope FROM device_rdp_credentials WHERE id = $1 AND device_id = $2`, id, d.id).Scan(&scope)
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		scope = ScopeUser // the delete below finds nothing of the caller's and says so
+	case err != nil:
+		return err
+	}
+	if scope == ScopeDevice {
+		// The switch being off does not stop a manager from removing what is there.
+		err = c.Require(rbac.PermRDPCredentialsManageShared, rbac.Site(d.org, d.site))
+		if err == nil {
+			err = c.Require(rbac.PermRemoteDesktop, rbac.Site(d.org, d.site))
+		}
+	} else {
+		err = s.requireSave(c, d)
+	}
+	if err != nil {
 		s.denied(ctx, c, d, "delete", err)
 		return err
 	}
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var cr Credential
-		err := tx.QueryRow(ctx, `DELETE FROM device_rdp_credentials WHERE id = $1 AND device_id = $2 AND scope = 'user' AND user_id = $3
+		err := tx.QueryRow(ctx, `DELETE FROM device_rdp_credentials WHERE id = $1 AND device_id = $2 AND (scope = 'device' OR user_id = $3)
 			RETURNING id, device_id, scope, label, domain, username, created_at, last_used_at`, id, d.id, c.Principal.UserID).
 			Scan(&cr.ID, &cr.DeviceID, &cr.Scope, &cr.Label, &cr.Domain, &cr.Username, &cr.CreatedAt, &cr.LastUsedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -349,17 +528,24 @@ func (s *Service) OpenForSession(ctx context.Context, u Use) (*Opened, error) {
 	switch {
 	case cr.DeviceID != u.Device || orgID != u.Organization:
 		reason = "credential is for another device"
-	case cr.Scope != ScopeUser:
-		reason = "shared credentials are not enabled"
-	case owner == nil || *owner != u.User:
+	case cr.Scope == ScopeUser && (owner == nil || *owner != u.User):
 		reason = "credential belongs to another person"
 	case !devscope.Allowed(orgID):
 		reason = "organization is outside the dev scope"
 	}
+	if reason == "" && cr.Scope == ScopeDevice {
+		on, err := s.SharedEnabled(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		if !on {
+			reason = "shared credentials are turned off for the organization"
+		}
+	}
 	if reason != "" {
 		return nil, s.refuse(ctx, u, d, &cr, reason)
 	}
-	if reason, err = s.mayUse(ctx, u); err != nil {
+	if reason, err = s.mayUse(ctx, u, cr.Scope); err != nil {
 		return nil, err
 	}
 	if reason != "" {
@@ -385,7 +571,7 @@ func (s *Service) OpenForSession(ctx context.Context, u Use) (*Opened, error) {
 }
 
 // mayUse checks the person and the session: it returns why not, or "".
-func (s *Service) mayUse(ctx context.Context, u Use) (string, error) {
+func (s *Service) mayUse(ctx context.Context, u Use, scope string) (string, error) {
 	var status string
 	var steppedUp *time.Time
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -407,6 +593,10 @@ func (s *Service) mayUse(ctx context.Context, u Use) (string, error) {
 	}
 	if !p.Can(rbac.PermRemoteDesktop, rbac.Site(u.Organization, u.Site)) {
 		return "person no longer holds remote desktop", nil
+	}
+	if scope == ScopeDevice && !p.Can(rbac.PermRDPCredentialsUse, rbac.Site(u.Organization, u.Site)) &&
+		!p.Can(rbac.PermRDPCredentialsManageShared, rbac.Site(u.Organization, u.Site)) {
+		return "person may not use shared credentials", nil
 	}
 	now := s.now()
 	if steppedUp == nil || steppedUp.After(now) || now.Sub(*steppedUp) >= auth.StepUpWindow {

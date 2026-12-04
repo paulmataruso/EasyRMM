@@ -52,6 +52,29 @@ hour, ends as failed. Nothing is repaired on a device being removed.
 Each request and each end is in the audit log (*Asked to reconnect remote access*,
 *Repair ended*).
 
+## Saved RDP credentials, and the shared one
+
+A technician can save a Remote Desktop login for a Windows computer, for
+themselves only, from the **Saved credential** button on the RDP page. They sign
+in with it by choosing it; the password is never shown again, to anyone. Saving
+and the first use in a session ask for a second factor, and every use is in the
+audit log.
+
+An organization can also allow **one shared credential per computer**, which
+every technician there can sign in with and nobody can read. It is off until an
+organization administrator turns it on under **Organizations → (the
+organization) → Remote access** (a second factor is asked). Then a site
+administrator saves it from the same dialog, under *Shared by your
+organization*. Where a person has their own credential and a shared one, their
+own is chosen first. Turning the switch off keeps the shared credentials and
+stops their use at once. A shared credential nobody has used for 180 days is
+flagged in that dialog; it is never deleted for you. Moving a computer to
+another organization deletes all its saved credentials.
+
+After you rotate `EASYRMM_SECRET_KEY`, the server seals the saved passwords
+again under the new key within the hour, so the old key can then be removed
+from `EASYRMM_SECRET_KEYS_PREVIOUS`.
+
 ## Repair patching agent
 
 With the Repair button, for those who hold `device.edit`, while the EasyRMM agent

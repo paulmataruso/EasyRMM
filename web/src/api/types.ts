@@ -1083,9 +1083,21 @@ export interface RdpCredential {
   username: string;
   createdAt: string;
   lastUsedAt: string | null;
+  /** A shared credential nobody has used for 180 days: flagged for its managers, never deleted. */
+  unused?: boolean;
+}
+
+/** GET /devices/:id/rdp-credentials: the credentials the caller may choose, and what they may do with the shared one. */
+export interface RdpCredentialList {
+  credentials: RdpCredential[];
+  sharedEnabled?: boolean;
+  canManageShared?: boolean;
+  canUseShared?: boolean;
 }
 
 export interface RdpCredentialInput {
+  /** "user" (the default) is the caller's own; "device" is the computer's shared credential. */
+  scope?: "user" | "device";
   label: string;
   domain: string;
   username: string;

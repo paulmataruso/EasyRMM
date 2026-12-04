@@ -3,7 +3,7 @@ import { Link, NavLink, useParams } from "react-router";
 import { ArrowLeft, KeyRound, Maximize, Minimize, MonitorOff, RotateCw, ShieldOff, ShieldQuestionMark, Unplug } from "lucide-react";
 import { api, ApiError, errorMessage } from "../../api/client";
 import { useApi } from "../../api/hooks";
-import type { Device, RdpCredential, RemoteKind, RemoteLaunch } from "../../api/types";
+import type { Device, RdpCredentialList, RemoteKind, RemoteLaunch } from "../../api/types";
 import { REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { Button, buttonClasses, cx, Dot, Spinner } from "../../components/ui";
 import { allowedKinds } from "./remote";
@@ -36,7 +36,7 @@ export function RemoteSessionPage() {
   // RDP signs in with a credential saved for the device or with what is typed in the session (ADR-0079). The saved
   // ones are read first; when there are none, or the read fails, the session opens as it always did.
   const rdp = kind === "rdp";
-  const saved = useApi<{ credentials: RdpCredential[] }>(rdp ? rdpCredentialsPath(id) : null);
+  const saved = useApi<RdpCredentialList>(rdp ? rdpCredentialsPath(id) : null);
   const savedList = saved.data?.credentials ?? [];
   const [picked, setPicked] = useState<RdpChoice | null>(null);
   const [manage, setManage] = useState(false);
@@ -196,6 +196,7 @@ export function RemoteSessionPage() {
           deviceId={id}
           deviceName={d?.name ?? "this device"}
           credentials={savedList}
+          canManageShared={saved.data?.canManageShared === true}
           onChanged={() => void saved.refetch()}
           onUse={(credential) => {
             setManage(false);
