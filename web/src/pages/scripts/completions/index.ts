@@ -4,6 +4,7 @@ import { CMD_COMPLETIONS } from "./cmd";
 import { POWERSHELL_COMPLETIONS } from "./powershell";
 import { PYTHON_COMPLETIONS } from "./python";
 import { SH_COMPLETIONS } from "./sh";
+import { scriptNames } from "./names";
 import type { CompletionItem, CompletionType } from "./types";
 
 export type { CompletionItem, CompletionType } from "./types";
@@ -22,13 +23,13 @@ export const COMPLETIONS: Record<Shell, CompletionItem[]> = {
 const WORD: Record<Shell, RegExp> = {
   powershell: /[$\w:\-{}]*$/,
   pwsh: /[$\w:\-{}]*$/,
-  bash: /[$\w\-.]*$/,
-  sh: /[$\w\-.]*$/,
+  bash: /[${\w\-.]*$/,
+  sh: /[${\w\-.]*$/,
   cmd: /[%\w\-~.]*$/,
   python3: /[\w.]*$/,
 };
 
-const RANK: Record<CompletionType, number> = { snippet: 0, command: 1, variable: 2 };
+const RANK: Record<CompletionType, number> = { snippet: 0, local: 1, command: 2, variable: 3 };
 const MAX_RESULTS = 50;
 /** Typing opens the list from this many characters; Ctrl+Space opens it from none. */
 export const MIN_TYPED = 2;
@@ -39,10 +40,12 @@ export interface Suggestions {
   items: CompletionItem[];
 }
 
-/** Every completion that starts with the word, best first. */
-function matches(shell: Shell, word: string): CompletionItem[] {
+/** Every completion that starts with the word, best first: the word lists and the script's own names. */
+function matches(shell: Shell, text: string, word: string, from: number): CompletionItem[] {
   const needle = word.toLowerCase();
-  return COMPLETIONS[shell]
+  const list = COMPLETIONS[shell];
+  const known = new Set(list.map((c) => c.label.toLowerCase()));
+  return [...list, ...scriptNames(shell, text, from, from + word.length, known)]
     .filter((c) => c.label.toLowerCase().startsWith(needle) && c.label.length > word.length)
     .sort((a, b) => RANK[a.type] - RANK[b.type] || a.label.length - b.label.length || a.label.localeCompare(b.label));
 }
@@ -56,7 +59,7 @@ function wordBefore(shell: Shell, text: string, caret: number) {
 export function suggest(shell: Shell, text: string, caret: number, explicit = false): Suggestions {
   const { word, from } = wordBefore(shell, text, caret);
   if (word.length < (explicit ? 0 : MIN_TYPED)) return { from, items: [] };
-  return { from, items: matches(shell, word).slice(0, MAX_RESULTS) };
+  return { from, items: matches(shell, text, word, from).slice(0, MAX_RESULTS) };
 }
 
 /** What Tab does on the word before the caret. */
@@ -73,7 +76,7 @@ export type TabResult =
 export function completeOnTab(shell: Shell, text: string, caret: number): TabResult {
   const { word, from } = wordBefore(shell, text, caret);
   if (word === "") return { kind: "none" };
-  const found = matches(shell, word);
+  const found = matches(shell, text, word, from);
   const first = found[0];
   if (!first) return { kind: "none" };
   if (found.length === 1) return { kind: "one", from, item: first };

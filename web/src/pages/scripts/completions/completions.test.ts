@@ -151,3 +151,56 @@ describe("indentEdit", () => {
     expect(indentEdit("a\nb", 0, 2, false).value).toBe("    a\nb");
   });
 });
+
+describe("names from the script itself", () => {
+  const labels = (shell: Parameters<typeof suggest>[0], text: string) => suggest(shell, text, text.length).items.map((c) => c.label);
+
+  it("completes PowerShell variables and functions", () => {
+    const body = "$diskTotal = 1\nfunction Get-DiskReport { }\n";
+    expect(labels("powershell", body + "$disk")).toContain("$diskTotal");
+    expect(labels("pwsh", body + "Get-DiskR")).toContain("Get-DiskReport");
+  });
+
+  it("completes bash and sh assignments, ${name}, functions and the function keyword", () => {
+    const body = "backup_dir=/tmp\nexport LOGFILE=x\ncleanup() { :; }\nfunction rotate_logs { :; }\n";
+    for (const sh of ["bash", "sh"] as const) {
+      expect(labels(sh, body + "backup")).toContain("backup_dir");
+      expect(labels(sh, body + "$backup")).toContain("$backup_dir");
+      expect(labels(sh, body + "${LOG")).toContain("${LOGFILE}");
+      expect(labels(sh, body + "clean")).toContain("cleanup");
+      expect(labels(sh, body + "rotate_")).toContain("rotate_logs");
+    }
+  });
+
+  it("completes cmd variables and labels", () => {
+    const body = "set BACKUPDIR=C:\\x\nset /a count=1\n:cleanup_step\n";
+    expect(labels("cmd", body + "%BACKU")).toContain("%BACKUPDIR%");
+    expect(labels("cmd", body + "goto clean")).toContain("cleanup_step");
+    expect(labels("cmd", body + "clean")).toContain("cleanup_step");
+    expect(labels("cmd", body + "coun")).toContain("count");
+  });
+
+  it("completes Python defs, classes, assignments and imports", () => {
+    const body = "class DiskReport:\n    pass\ndef collect_disks():\n    pass\ntotal_bytes: int = 0\n";
+    expect(labels("python3", body + "Disk")).toContain("DiskReport");
+    expect(labels("python3", body + "collect_")).toContain("collect_disks");
+    expect(labels("python3", body + "total_")).toContain("total_bytes");
+    expect(labels("python3", "import numpy as npy\nnp")).toContain("npy");
+    expect(labels("python3", "from os import getcwd as where\nwh")).toContain("where");
+  });
+
+  it("never suggests the word being typed, and ranks names before the word lists", () => {
+    expect(labels("bash", "zzname=1\nzzn")).toContain("zzname");
+    expect(labels("bash", "zzn")).toEqual([]);
+    expect(labels("powershell", "$zq")).toEqual([]);
+    const items = suggest("python3", "printer_count = 1\npr", 20).items;
+    expect(items[0]?.label).toBe("printer_count");
+    expect(items[0]?.type).toBe("local");
+    expect(items.map((c) => c.label)).toContain("print");
+  });
+
+  it("leaves a name the word list has to the list", () => {
+    const items = suggest("powershell", "$PSVersionTable\n$PS", 19).items;
+    expect(items.filter((c) => c.label === "$PSVersionTable")).toHaveLength(1);
+  });
+});

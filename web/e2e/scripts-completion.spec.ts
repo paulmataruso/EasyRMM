@@ -2,15 +2,36 @@
 // Shift+Tab outdents, Escape then Tab leaves the editor, and python3 and sh have lists of their own. Nothing is saved.
 
 import { expect, test, type Page } from "@playwright/test";
-import { nextCode } from "./authenticator";
+import { readFileSync } from "node:fs";
+import { enrollAuthenticator, nextCode } from "./authenticator";
 
 const ADMIN = { email: "alex@example.com", password: "harbor lantern quietly 42" };
 
 let page: Page;
 test.describe.configure({ mode: "serial" });
+// Self-contained: on a server nobody has set up yet this creates the administrator; where console.spec.ts already did,
+// it signs in as that administrator.
 test.beforeAll(async ({ browser }) => {
   page = await (await browser.newContext()).newPage();
-  await page.goto("/login");
+  await page.goto("/organizations");
+  await page.waitForURL(/\/(setup|login)$/);
+  if (/\/setup$/.test(page.url())) {
+    const token = readFileSync(new URL("./.run/data/setup-token", import.meta.url), "utf8").trim();
+    await page.getByLabel(/^Setup token/).fill(token);
+    await page.getByLabel(/^First organization/).fill("Completion Test");
+    await page.getByLabel(/^Your name/).fill("Alex Rivera");
+    await page.getByLabel(/^Email/).fill(ADMIN.email);
+    await page.getByLabel(/^Password/).fill(ADMIN.password);
+    await page.getByLabel(/^Confirm password/).fill(ADMIN.password);
+    await page.getByRole("button", { name: "Create administrator" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel(/^Password/).fill(ADMIN.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/login\/mfa-setup$/);
+    await enrollAuthenticator(page, ADMIN.email);
+    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    return;
+  }
   await page.getByLabel(/^Email/).fill(ADMIN.email);
   await page.getByLabel(/^Password/).fill(ADMIN.password);
   await page.getByRole("button", { name: "Sign in" }).click();

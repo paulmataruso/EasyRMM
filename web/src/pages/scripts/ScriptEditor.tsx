@@ -8,6 +8,7 @@ const ICONS: Record<CompletionType, { glyph: string; name: string }> = {
   command: { glyph: "ƒ", name: "Command" },
   variable: { glyph: "$", name: "Variable" },
   snippet: { glyph: "{}", name: "Snippet" },
+  local: { glyph: "•", name: "In this script" },
 };
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & {

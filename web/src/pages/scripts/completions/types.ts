@@ -1,4 +1,4 @@
-export type CompletionType = "command" | "variable" | "snippet";
+export type CompletionType = "command" | "variable" | "snippet" | "local";
 
 export interface CompletionItem {
   /** What the dropdown shows and what the typed text is matched against. */
