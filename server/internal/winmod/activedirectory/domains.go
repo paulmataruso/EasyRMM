@@ -150,6 +150,58 @@ func worst(checks []Check) string {
 	return w
 }
 
+// domainRow is one enrolled controller as the domains query reads it.
+type domainRow struct {
+	id, site       uuid.UUID
+	name           string
+	seen           *time.Time
+	interval       int
+	status, health []byte
+	statusAt       *time.Time
+}
+
+// load reads an organization's controllers and the pins of its domains.
+func load(ctx context.Context, tx pgx.Tx, org uuid.UUID) ([]domainRow, map[string]uuid.UUID, error) {
+	var rows []domainRow
+	pins := map[string]uuid.UUID{}
+	r, err := tx.Query(ctx, `
+		SELECT d.id, d.site_id, d.name, d.agent_last_seen_at, d.agent_heartbeat_seconds, st.data, st.taken_at, h.data
+		FROM devices d
+		LEFT JOIN windows_module_snapshots st ON st.device_id = d.id AND st.action = 'active_directory.status' AND st.params_hash = ''
+		LEFT JOIN windows_module_snapshots h  ON h.device_id = d.id AND h.action = 'active_directory.health_read' AND h.params_hash = ''
+		WHERE d.organization_id = $1 AND d.platform = 'windows' AND d.roles @> '[{"name":"ad_ds"}]'
+		ORDER BY d.name, d.id`, org)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer r.Close()
+	for r.Next() {
+		var x domainRow
+		if err := r.Scan(&x.id, &x.site, &x.name, &x.seen, &x.interval, &x.status, &x.statusAt, &x.health); err != nil {
+			return nil, nil, err
+		}
+		rows = append(rows, x)
+	}
+	if err := r.Err(); err != nil {
+		return nil, nil, err
+	}
+	r.Close()
+	p, err := tx.Query(ctx, `SELECT domain_sid, preferred_device_id FROM ad_domains WHERE organization_id = $1 AND preferred_device_id IS NOT NULL`, org)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer p.Close()
+	for p.Next() {
+		var sid string
+		var dev uuid.UUID
+		if err := p.Scan(&sid, &dev); err != nil {
+			return nil, nil, err
+		}
+		pins[sid] = dev
+	}
+	return rows, pins, p.Err()
+}
+
 // Read returns the domains an organization's enrolled controllers belong to.
 // It needs ad.view; a controller counts only where the module is on and the
 // caller may view it at the controller's site. It reads stored snapshots and
@@ -158,63 +210,43 @@ func (s *Service) Read(ctx context.Context, c access.Caller, org uuid.UUID) (*Do
 	if !c.CanInOrg(rbac.PermADView, org) {
 		return nil, apperr.NotFound()
 	}
-	out := &Domains{Domains: []Domain{}}
-	type row struct {
-		id, site       uuid.UUID
-		name           string
-		seen           *time.Time
-		interval       int
-		status, health []byte
-		statusAt       *time.Time
-	}
-	var rows []row
-	pins := map[string]uuid.UUID{}
-	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		r, err := tx.Query(ctx, `
-			SELECT d.id, d.site_id, d.name, d.agent_last_seen_at, d.agent_heartbeat_seconds, st.data, st.taken_at, h.data
-			FROM devices d
-			LEFT JOIN windows_module_snapshots st ON st.device_id = d.id AND st.action = 'active_directory.status' AND st.params_hash = ''
-			LEFT JOIN windows_module_snapshots h  ON h.device_id = d.id AND h.action = 'active_directory.health_read' AND h.params_hash = ''
-			WHERE d.organization_id = $1 AND d.platform = 'windows' AND d.roles @> '[{"name":"ad_ds"}]'
-			ORDER BY d.name, d.id`, org)
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		for r.Next() {
-			var x row
-			if err := r.Scan(&x.id, &x.site, &x.name, &x.seen, &x.interval, &x.status, &x.statusAt, &x.health); err != nil {
-				return err
-			}
-			rows = append(rows, x)
-		}
-		if err := r.Err(); err != nil {
-			return err
-		}
-		p, err := tx.Query(ctx, `SELECT domain_sid, preferred_device_id FROM ad_domains WHERE organization_id = $1 AND preferred_device_id IS NOT NULL`, org)
-		if err != nil {
-			return err
-		}
-		defer p.Close()
-		for p.Next() {
-			var sid string
-			var dev uuid.UUID
-			if err := p.Scan(&sid, &dev); err != nil {
-				return err
-			}
-			pins[sid] = dev
-		}
-		return p.Err()
+	var rows []domainRow
+	var pins map[string]uuid.UUID
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) {
+		rows, pins, err = load(ctx, tx, org)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("activedirectory: reading the domains: %w", err)
 	}
+	return s.assemble(ctx, org, rows, pins, func(site uuid.UUID) bool { return c.Can(rbac.PermADView, rbac.Site(org, site)) }), nil
+}
+
+// domainOf is the domain with the given SID, as the card shows it, for the
+// server's own check (no caller): controllers count where the module is on.
+func (s *Service) domainOf(ctx context.Context, tx pgx.Tx, org uuid.UUID, sid string) (*Domain, error) {
+	rows, pins, err := load(ctx, tx, org)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range s.assemble(ctx, org, rows, pins, func(uuid.UUID) bool { return true }).Domains {
+		if d.SID == sid {
+			return &d, nil
+		}
+	}
+	return nil, nil
+}
+
+// assemble groups the controllers into domains and chooses one controller for
+// each. visible says whether a controller's site counts for the asker.
+func (s *Service) assemble(ctx context.Context, org uuid.UUID, rows []domainRow, pins map[string]uuid.UUID, visible func(site uuid.UUID) bool) *Domains {
+	out := &Domains{Domains: []Domain{}}
 	now := s.now()
 	healths := map[uuid.UUID]*Health{}
 	byDomain := map[string]*Domain{}
 	var order []string
 	for _, x := range rows {
-		if !c.Can(rbac.PermADView, rbac.Site(org, x.site)) || !s.mods.Allowed(ctx, org, x.site, modules.ActiveDirectory) {
+		if !visible(x.site) || !s.mods.Allowed(ctx, org, x.site, modules.ActiveDirectory) {
 			continue
 		}
 		out.Enabled = true
@@ -264,7 +296,7 @@ func (s *Service) Read(ctx context.Context, c access.Caller, org uuid.UUID) (*Do
 		}
 		out.Domains = append(out.Domains, *d)
 	}
-	return out, nil
+	return out
 }
 
 // Pin sets, or with a nil device clears, the controller an organization

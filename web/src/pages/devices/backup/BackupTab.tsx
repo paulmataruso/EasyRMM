@@ -25,14 +25,12 @@ import {
   VolumeDialog,
   DiskDialog,
 } from "./BackupDialogs";
-import { outcomeMessage, runBackup, useBackupRead, type Outcome } from "./winmod";
+import { hresult, outcomeMessage, runBackup, useBackupRead, type Outcome } from "./winmod";
+import { BackupEventsPanel } from "./BackupEvents";
 
 const KIND_LABEL: Record<string, string> = { volume: "Local volume", disk: "Whole disk", network: "Network share" };
 
-/** A result code of Windows (HRESULT) as Windows writes it. */
-export function hresult(v: number | null): string {
-  return v === null ? "—" : `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
-}
+export { hresult };
 
 type Dialog = null | "policy" | "volume" | "share" | "disk" | "restore" | "prune" | "remove" | "stop-restore" | "vss" | "install";
 
@@ -138,11 +136,11 @@ export function BackupTab({ device }: { device: Device }) {
           <PolicyPanel st={st} canManage={canManage && online} canDestroy={canDestroy && online} onDialog={setDialog} />
           <TargetsPanel device={device} st={st} canManage={canManage && online} canDestroy={canDestroy && online} canSensitive={canSensitive} onDialog={setDialog} />
           <VersionsPanel st={st} canManage={canManage && online} canDestroy={canDestroy && online} onDialog={setDialog} />
+          <BackupEventsPanel deviceId={device.id} />
           <Card title="Not shown here">
             <p className="text-sm text-muted">
               Restoring a volume, the system state or a whole server, and browsing inside a backup, are not offered
-              from the console: run them from the recovery console on the server. Windows&apos; backup event log is not
-              read yet, so a failure shows when the next status read sees it.
+              from the console: run them from the recovery console on the server.
             </p>
           </Card>
         </>
@@ -441,6 +439,7 @@ function DesktopCard({ device }: { device: Device }) {
           <p className="text-muted">Servers running Windows Server Backup are managed in full.</p>
         </div>
       </Card>
+      <BackupEventsPanel deviceId={device.id} />
     </ModuleTab>
   );
 }

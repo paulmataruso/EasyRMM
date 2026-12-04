@@ -4354,6 +4354,26 @@ export interface BackupStatus {
   job: BackupJob | null;
 }
 
+/** One backup event: when, what and the error code; never the event's text (ADR-0077 section 6). */
+export interface BackupEvent {
+  /** "wsb" (Windows Server Backup's log) or "file_history". */
+  product: "wsb" | "file_history";
+  id: number;
+  at: string;
+  /** Windows' level: 1 critical, 2 error, 3 warning, 4 information. */
+  level: number;
+  hresult: number | null;
+}
+
+/** windows_backup.events: the events of the last week, newest first. */
+export interface BackupEvents {
+  workstation: boolean;
+  windowDays: number;
+  wsbAvailable: boolean;
+  fileHistoryAvailable: boolean;
+  events: BackupEvent[];
+}
+
 export interface BackupSensitive {
   targets: { path: string; label: string; kind: string }[];
   include: string[];
@@ -6794,12 +6814,25 @@ export interface LinuxFirewallDriftItem {
   error?: string;
 }
 
+/** A rule EasyRMM added that the template no longer holds; `kept` says why it must stay, empty when it may go. */
+export interface LinuxFirewallExtraRule {
+  key: string;
+  raw: string;
+  kept: string;
+}
+
 export interface LinuxFirewallDrift {
   status: "in_sync" | "drifted";
   missing: number;
   items: LinuxFirewallDriftItem[];
   extras: string[];
   checkedAt: string;
+  /** The last preview of the extras, or what a removal left. */
+  extraRules: LinuxFirewallExtraRule[];
+  /** When the preview was made; null once anything else ran. */
+  previewedAt: string | null;
+  /** A removal that has not been kept puts its rules back at this time. */
+  revertDeadline: string | null;
 }
 
 export interface LinuxFirewallState {

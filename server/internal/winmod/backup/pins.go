@@ -3,6 +3,7 @@ package backup
 // pins are the SHA-256 of each action's assembled script (see Script).
 var pins = map[string]string{
 	"disks":                   "10ced7003d5882401d3758efbf647b1b10c02ed7e7bdb0aa077bff546bfa36c3",
+	"events":                  "5389dd22120f4d8e451392c5bdebfc38118c47eceeb140eb1df016fe208641be",
 	"feature_install":         "f768edd5b186831a65bd7202cd33a4948bbabb857321c5b2c6673dc50439e1d7",
 	"job":                     "688d05dc190bcbffb8ff3db8552513ec954bf72244dfe6830653aeae90a49902",
 	"policy_remove":           "30d6a42ccfb15b721f4cec6aae863e7ea5cfd6b854e1b4c58ae07cd924d8a579",

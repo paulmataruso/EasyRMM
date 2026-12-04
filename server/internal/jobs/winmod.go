@@ -82,6 +82,15 @@ type ApprovalGate interface {
 	CheckWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, org, device uuid.UUID, a winmod.Action, params json.RawMessage) error
 }
 
+// PlacementGate decides, while it creates a winmod job, whether the computer is the right one for the change:
+// Active Directory refuses a change sent to a controller that is not the one chosen for its domain (ADR-0075 section 3).
+type PlacementGate interface {
+	CheckPlacement(ctx context.Context, org, device uuid.UUID, a winmod.Action) error
+}
+
+// SetPlacement gives the service the placement gate.
+func (s *Service) SetPlacement(g PlacementGate) { s.placement = g }
+
 // SetApprovals gives the service the approval gate.
 func (s *Service) SetApprovals(g ApprovalGate) { s.approvals = g }
 
@@ -242,6 +251,20 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			}
 			if a.SubjectIsDeviceName && !strings.EqualFold(strings.TrimSpace(chk.Subject), strings.TrimSpace(t.name)) {
 				return nil, apperr.Invalid("confirm", "The name typed is not the computer's name.")
+			}
+			if s.placement != nil {
+				if err := s.placement.CheckPlacement(ctx, t.org, t.id, a); err != nil {
+					return nil, err
+				}
+			}
+			if a.Guard != nil {
+				var plain map[string]any
+				if err := json.Unmarshal(chk.Params, &plain); err != nil {
+					return nil, err
+				}
+				if err := a.Guard(snapshotLookup(ctx, tx, t.id, time.Now()), plain); err != nil {
+					return nil, err
+				}
 			}
 			if a.OneAtATime != "" {
 				if err := s.checkOneAtATime(ctx, tx, t.id, a); err != nil {
@@ -587,8 +610,28 @@ func (s *Service) checkOneAtATime(ctx context.Context, tx pgx.Tx, device uuid.UU
 		device, KindWinmod, names).Scan(&busy); err != nil {
 		return err
 	}
+	if busy && a.BusyCode != "" {
+		return apperr.Conflict(a.BusyCode, a.BusyMessage)
+	}
 	if busy {
 		return apperr.Conflict("busy", "Another change of this kind is still running on this computer. Wait for it to finish; a large folder can take hours.")
 	}
 	return nil
+}
+
+// snapshotLookup reads a device's stored snapshot of a read action that takes
+// no parameters, for an action's Guard.
+func snapshotLookup(ctx context.Context, tx pgx.Tx, device uuid.UUID, now time.Time) winmod.SnapshotLookup {
+	return func(action string, maxAge time.Duration) (json.RawMessage, bool) {
+		var taken time.Time
+		var data []byte
+		if err := tx.QueryRow(ctx, `SELECT taken_at, data FROM windows_module_snapshots
+			WHERE device_id = $1 AND action = $2 AND params_hash = ''`, device, action).Scan(&taken, &data); err != nil {
+			return nil, false
+		}
+		if now.Sub(taken) > maxAge {
+			return nil, false
+		}
+		return data, true
+	}
 }

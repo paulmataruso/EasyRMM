@@ -237,8 +237,9 @@ type Deps struct {
 	// Monitoring evaluates alert policies and keeps alerts (ADR-0019).
 	Monitoring *monitoring.Service
 	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
-	ModSnap     *modsnap.Service
-	GroupPolicy *grouppolicy.Service
+	ModSnap         *modsnap.Service
+	GroupPolicy     *grouppolicy.Service
+	ActiveDirectory *activedirectory.Service
 	// DefenderLog stores the Defender events agents send (ADR-0074).
 	DefenderLog *defenderlog.Store
 	// Recovery repairs agents that stopped working (ADR-0069).
@@ -486,6 +487,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return nil, err
 	}
 	d.Jobs.SetWinmod(catalog, d.Modules, sealer)
+	d.ActiveDirectory = activedirectory.New(db, d.Modules, auditLog)
+	d.Jobs.SetPlacement(d.ActiveDirectory)
 	// Group Policy (ADR-0083): its backups, approvals and the gate that checks them.
 	d.GroupPolicy = gpowire.New(db, auditLog, d.Modules, catalog, d.Jobs)
 	d.Monitoring = monitoring.New(db, auditLog, cfg.AlertRetention, cfg.MetricsRetention, log)
@@ -969,7 +972,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
-	linuxfwapi.New(d.LinuxFirewall).Register(mux)
+	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
@@ -981,7 +984,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	modulesapi.New(d.Modules).Register(mux)
 	defenderapi.New(d.DefenderLog, d.Modules).Register(mux)
 	backupapi.New(backup.NewCards(d.DB, d.Modules)).Register(mux)
-	adapi.New(activedirectory.New(d.DB, d.Modules, d.Audit)).Register(mux)
+	adapi.New(d.ActiveDirectory).Register(mux)
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
 	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)

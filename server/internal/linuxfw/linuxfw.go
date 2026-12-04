@@ -62,6 +62,18 @@ var actions = []string{ActionStatus, ActionRules, ActionRuleAdd, ActionRuleRemov
 const (
 	ModeCheck = "check"
 	ModeApply = "apply"
+	// ModePreview lists the rules EasyRMM added that the template no longer
+	// holds (the extras of a drift check) and which of them must stay; it
+	// changes nothing.
+	ModePreview = "preview"
+	// ModePrune removes the previewed rules that may go, after saving the
+	// rules, and puts them back by itself after RevertSeconds unless ModeKeep
+	// arrives first. It adds nothing.
+	ModePrune = "prune"
+	// ModeKeep cancels the revert of a prune and makes the rules permanent.
+	ModeKeep = "keep"
+	// RevertSeconds is how long a prune waits for ModeKeep.
+	RevertSeconds = 90
 )
 
 // Backends are the firewalls EasyRMM manages.
@@ -199,6 +211,10 @@ type Params struct {
 	// not stored with the job (the template is read again).
 	Backend  string `json:"-"`
 	Template []Rule `json:"-"`
+	// Keys and RevertToken are for a prune: the previewed rules to remove, and the
+	// name of this removal's revert.
+	Keys        []string `json:"-"`
+	RevertToken string   `json:"-"`
 }
 
 // payload is the part of Params a job keeps.
@@ -226,6 +242,12 @@ func (p Params) Args(timeout int) []string {
 		for _, r := range p.Template {
 			a = append(a, "t-rule="+r.word())
 		}
+		if p.Mode == ModePrune {
+			for _, k := range p.Keys {
+				a = append(a, "x-key="+k)
+			}
+			a = append(a, "revert-token="+p.RevertToken, "revert-after="+strconv.Itoa(RevertSeconds))
+		}
 	}
 	return append(a, "time-limit="+strconv.Itoa(timeout))
 }
@@ -243,7 +265,14 @@ func (p *Params) Check(f apperr.Fields) {
 	case ActionRuleRemove:
 		f.Check(validRuleID(p.RuleID), "ruleId", "Give the id of a rule from the list.")
 	case ActionTemplateApply:
-		f.Check(p.Mode == ModeCheck || p.Mode == ModeApply, "mode", "Choose check or apply.")
+		f.Check(slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune, ModeKeep}, p.Mode), "mode", "Choose check, apply, preview, prune or keep.")
+		if p.Mode == ModePrune {
+			f.Check(len(p.Keys) > 0 && len(p.Keys) <= maxTemplateRules, "keys", "Choose the rules to remove from the preview.")
+			for _, k := range p.Keys {
+				f.Check(ruleKey.MatchString(k), "keys", "A rule to remove is named by its key from the preview.")
+			}
+			f.Check(revertToken.MatchString(p.RevertToken), "revertToken", "A removal needs a revert token.")
+		}
 		f.Check(len(p.Template) <= maxTemplateRules, "template", "A template has at most 64 rules.")
 	}
 }
@@ -285,11 +314,28 @@ type DriftItem struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// TemplateResult is the comparison a template_apply run made.
+// ExtraRule is a rule EasyRMM added that the template no longer holds: its key,
+// the rule as the firewall prints it, and, when it must stay, why (loopback,
+// established connections, SSH, a current SSH session).
+type ExtraRule struct {
+	Key  string `json:"key"`
+	Raw  string `json:"raw"`
+	Kept string `json:"kept"`
+}
+
+var (
+	ruleKey     = regexp.MustCompile(`^[0-9a-f]{12}$`)
+	revertToken = regexp.MustCompile(`^[0-9a-f-]{8,40}$`)
+)
+
+// TemplateResult is the comparison a template_apply run made. ExtraRules is
+// set by a preview and a prune; RevertSeconds by a prune that removed something.
 type TemplateResult struct {
-	Mode   string      `json:"mode"`
-	Items  []DriftItem `json:"items"`
-	Extras []string    `json:"extras"`
+	Mode          string      `json:"mode"`
+	Items         []DriftItem `json:"items"`
+	Extras        []string    `json:"extras"`
+	ExtraRules    []ExtraRule `json:"extraRules"`
+	RevertSeconds int         `json:"revertSeconds"`
 }
 
 // Result is what the script reports.
@@ -342,7 +388,7 @@ func ParseResult(stdout string) (*Result, error) {
 		return nil, errors.New("its result names an unknown firewall")
 	case r.Rules != nil && len(*r.Rules) > maxStoredRules, len(r.Chains) > maxStoredRules, len(r.Profiles) > 1000:
 		return nil, errors.New("its result lists too many rules")
-	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || r.Template.Mode != ModeCheck && r.Template.Mode != ModeApply):
+	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || !slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune}, r.Template.Mode)):
 		return nil, errors.New("its template result is not valid")
 	}
 	if r.Rules != nil {
@@ -363,6 +409,12 @@ type Drift struct {
 	Items     []DriftItem `json:"items"`
 	Extras    []string    `json:"extras"`
 	CheckedAt time.Time   `json:"checkedAt"`
+	// ExtraRules is the last preview (or what a prune left), PreviewedAt when it was
+	// made (empty once anything else ran), and RevertDeadline when a removal that
+	// has not been kept puts its rules back.
+	ExtraRules     []ExtraRule `json:"extraRules"`
+	PreviewedAt    *time.Time  `json:"previewedAt"`
+	RevertDeadline *time.Time  `json:"revertDeadline"`
 }
 
 // compare sums up a template comparison.
@@ -576,8 +628,9 @@ func (s *Service) Status(ctx context.Context, c access.Caller, deviceID uuid.UUI
 		}
 		st.Template = t
 		dr := &Drift{}
-		err = tx.QueryRow(ctx, `SELECT status, missing, items, extras, checked_at FROM linux_firewall_drift
-			WHERE device_id = $1 AND template_id = $2`, deviceID, *tmpl).Scan(&dr.Status, &dr.Missing, &dr.Items, &dr.Extras, &dr.CheckedAt)
+		err = tx.QueryRow(ctx, `SELECT status, missing, items, extras, checked_at, extra_rules, previewed_at, revert_deadline FROM linux_firewall_drift
+			WHERE device_id = $1 AND template_id = $2`, deviceID, *tmpl).
+			Scan(&dr.Status, &dr.Missing, &dr.Items, &dr.Extras, &dr.CheckedAt, &dr.ExtraRules, &dr.PreviewedAt, &dr.RevertDeadline)
 		if err == nil {
 			st.Drift = dr
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -626,12 +679,23 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	case ActionRuleRemove:
 		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove rule"
 	case ActionTemplateApply:
-		if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
-			return nil, err
+		if p.Mode != ModeKeep {
+			if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
+				return nil, err
+			}
 		}
 		label, timeout = "Firewall: check template", readTimeout
+		if p.Mode == ModePreview {
+			label = "Firewall: preview the extra rules"
+		}
 		if p.Mode == ModeApply {
 			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: apply template"
+		}
+		if p.Mode == ModePrune {
+			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove extra rules"
+		}
+		if p.Mode == ModeKeep {
+			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: keep the change"
 		}
 	}
 	details := map[string]any{"action": p.Action, "mode": p.Mode}
@@ -644,11 +708,56 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	if p.TemplateID != uuid.Nil {
 		details["templateId"] = p.TemplateID.String()
 	}
+	if p.Mode == ModePrune {
+		details["keys"], details["revertSeconds"] = p.Keys, RevertSeconds
+	}
 	return s.jobs.CreateNativeJob(ctx, c, deviceID, jobs.NativeJob{
 		Kind: jobs.KindLinuxFirewall, Name: label, Shell: agentproto.ShellBash, Body: script, Args: p.Args(timeout),
 		Timeout: timeout, Payload: p.payload(), Perm: perm, Verb: verb, Platform: "linux",
 		AuditAction: "device.linux_firewall", Details: details,
 	})
+}
+
+// Prune removes the rules a preview listed, and only those that may go. It needs
+// the computer's name typed (confirm), a preview of the last hour that lists
+// every key sent as a rule that may be removed, and device.harden; the API asks
+// for a step-up first. The rules come back by themselves after RevertSeconds
+// unless Keep follows.
+func (s *Service) Prune(ctx context.Context, c access.Caller, deviceID uuid.UUID, confirm string, keys []string) (*jobs.Job, error) {
+	d, err := s.device(ctx, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirm), strings.TrimSpace(d.Name)) {
+		return nil, apperr.Invalid("confirm", "Type the computer's name to confirm.")
+	}
+	var previewed *time.Time
+	var listed []ExtraRule
+	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT previewed_at, extra_rules FROM linux_firewall_drift WHERE device_id = $1`, deviceID).Scan(&previewed, &listed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if previewed == nil || time.Since(*previewed) > time.Hour {
+		return nil, apperr.Conflict("preview_required", "Preview the rules first: nothing is removed that was not shown.")
+	}
+	removable := map[string]bool{}
+	for _, e := range listed {
+		if e.Kept == "" {
+			removable[e.Key] = true
+		}
+	}
+	for _, k := range keys {
+		if !removable[k] {
+			return nil, apperr.Invalid("keys", "A rule is not in the preview, or must stay.")
+		}
+	}
+	return s.Start(ctx, c, deviceID, Params{Action: ActionTemplateApply, Mode: ModePrune, Keys: keys, RevertToken: uuid.NewString()})
 }
 
 // fillTemplate reads the device's assigned template into p.
@@ -775,18 +884,35 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 		r.Job, r.StartedAt); err != nil {
 		return err
 	}
+	if p.Action == ActionTemplateApply && p.Mode == ModeKeep {
+		_, err = tx.Exec(ctx, `UPDATE linux_firewall_drift SET revert_deadline = NULL WHERE device_id = $1`, r.Device)
+		return err
+	}
 	if res.Template == nil || p.TemplateID == uuid.Nil {
 		return nil
 	}
 	status, missing := compare(res.Template)
+	// A preview is what the removal is judged against; anything else makes it stale.
+	// A removal that took something away has a deadline, until the change is kept.
+	var previewed, deadline *time.Time
+	if res.Template.Mode == ModePreview {
+		previewed = &r.StartedAt
+	}
+	if res.Template.Mode == ModePrune && res.Template.RevertSeconds > 0 {
+		d := r.StartedAt.Add(time.Duration(res.Template.RevertSeconds) * time.Second)
+		deadline = &d
+	}
+	extraRules, _ := json.Marshal(nonNil(res.Template.ExtraRules))
 	items, _ := json.Marshal(nonNil(res.Template.Items))
 	extras, _ := json.Marshal(nonNil(res.Template.Extras))
-	_, err = tx.Exec(ctx, `INSERT INTO linux_firewall_drift (device_id, template_id, status, missing, items, extras, job_id, checked_at)
-		SELECT $1::uuid, t.id, $3::text, $4::int, $5::jsonb, $6::jsonb, $7::uuid, $8::timestamptz FROM linux_firewall_templates t WHERE t.id = $2
+	_, err = tx.Exec(ctx, `INSERT INTO linux_firewall_drift (device_id, template_id, status, missing, items, extras, job_id, checked_at, extra_rules, previewed_at, revert_deadline)
+		SELECT $1::uuid, t.id, $3::text, $4::int, $5::jsonb, $6::jsonb, $7::uuid, $8::timestamptz, $9::jsonb, $10::timestamptz, $11::timestamptz
+		FROM linux_firewall_templates t WHERE t.id = $2
 		ON CONFLICT (device_id) DO UPDATE SET template_id = EXCLUDED.template_id, status = EXCLUDED.status, missing = EXCLUDED.missing,
-			items = EXCLUDED.items, extras = EXCLUDED.extras, job_id = EXCLUDED.job_id, checked_at = EXCLUDED.checked_at
+			items = EXCLUDED.items, extras = EXCLUDED.extras, job_id = EXCLUDED.job_id, checked_at = EXCLUDED.checked_at,
+			extra_rules = EXCLUDED.extra_rules, previewed_at = EXCLUDED.previewed_at, revert_deadline = EXCLUDED.revert_deadline
 		WHERE linux_firewall_drift.checked_at <= EXCLUDED.checked_at`,
-		r.Device, p.TemplateID, status, missing, items, extras, r.Job, r.StartedAt)
+		r.Device, p.TemplateID, status, missing, items, extras, r.Job, r.StartedAt, extraRules, previewed, deadline)
 	return err
 }
 

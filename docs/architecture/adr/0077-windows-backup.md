@@ -818,3 +818,40 @@ Read on 2026-11-26 unless marked otherwise:
 * **`Add-WBBackupTarget` for a disk asks whether to format it** and, with no console (`-NonInteractive`), failed; `-Force` answers it. A disk target takes the disk over: its volume letter goes away and the volume is hidden until the policy is removed, as Windows says, so a target that was a volume (F:) is not found as one afterwards.
 * Run and right: policy set and remove, volume, network (a share on the computer, with a credential) and disk targets, a backup run, jobs and versions, a file restore to a new folder and over the original, VSS full on and off, a prune of the older version, and the refusals (stop and stop recovery with nothing running, a policy needed first). Windows Server Backup lists no size for a version, so `sizeBytes` is always `null`.
 * Not run: bare-metal recovery and system state in a backup run, a backup from a policy to a remote share of another computer (SYSTEM reads the share as the computer account, so `online` of a network target may be false for a share only the stored credential can open).
+
+## Amended 2026-12-04 (decided in review): backup events, `backup_not_installed` and the workstation File History rules
+
+This amendment was written as a design first and then built (branch `feat/defender-backup-roles`). It replaces the first build's list of what waits for the event reader, and it changes how section 6's events reach the server.
+
+### The design (reviewed before it was built)
+
+**Where the events come from.** Not from a bookmarked reader with its own table and heartbeat batch, as section 6 describes. The repository's other modules (DNS, Print, file sharing, certificate authority: ADR-0076, section on event alerts) already read a log through a **scheduled snapshot read** that a script answers, and this module does the same, so that one mechanism, one retention rule and one set of tests serve every module. The cost is the delay (at most an hour after a failure, the read's own schedule) and that nothing is deduplicated or stored beyond the snapshot: the read covers a window, and the alert follows the window. A failure that would need the minute is not served; the status read had the same delay already.
+
+**One new read, `windows_backup.events`** (tier 0, `backup.view`, a snapshot read: fresh for 5 minutes, read hourly while the module is on). It runs on a server and on a desktop whose File History service runs (role state `present`). It reads the last **7 days** of:
+
+* Windows Server Backup's log (`Microsoft-Windows-Backup`), ids 4 (success), 5 and 19 (failure) and 49 (target not found): the ids of section 6, *still to confirm on a real run*;
+* File History's two logs (`Microsoft-Windows-FileHistory-Engine/BackupLog` and `Microsoft-Windows-FileHistory-Core/WHC`), **errors and critical events only** (a level filter, no id list, because the ids are not documented).
+
+It returns, for at most 100 events, newest first: the product (`wsb` or `file_history`), the id, the time, Windows' level and the error code when the event carries one. **Never the event's text**: it holds paths and user names, and a snapshot is readable by everyone who may view the device. It also says whether the computer is a desktop (product type 1) and whether each log is on. A log that is off or absent is "not available", and nothing is judged from it.
+
+**Three alert kinds** (section 6 had seven; two of the three below are new in kind, one finishes a listed one):
+
+| Kind | Source | Holds while | Class |
+|---|---|---|---|
+| `backup_not_installed` | `backup.status` (`installed: false`) | the server does not have the feature | server |
+| `backup_event_failed` | `backup.events` | a failure event (5 or 19) in the last **24 hours** with no success (4) after it | server |
+| `file_history_failed` | `backup.events` | an error or critical event in File History's logs within the 7 days read | workstation |
+
+*Class* is told by the read itself (`workstation`), not by a policy field: a kind returns "not applicable" for the other class, which resolves its alert, so section 6's `AppliesTo` and `deviceClass` are **not** added. This keeps ADR-0073's policy model as it is.
+
+**The workstation rules, and what they are not.** File History is per user and its configuration stays out of scope (section 5), so a desktop gets one rule: `file_history_failed`, which says that File History logged an error this week. It resolves after seven quiet days (section 6's own number). The other workstation rules of section 6 are **not built**: `backup_overdue` for desktops (14 days) and the held-until-a-success rule need File History's last success, and no success event id is documented; they wait for a run on a real desktop with File History on (R11).
+
+**Defaults.** All three are **off**: a server backed up by another product would alert on `backup_not_installed`; `backup_event_failed` is the same failure as `backup_failed` seen between two status reads, so it would open twice by default; and a laptop away from its drive logs File History errors that are normal (section 6's reasoning, kept).
+
+**`backup_not_installed`** needs the status read to run on a server without the feature. The scheduled sweep reads only role states `present` and `passive`; an action may now name more (`ScheduleStates`), and `backup.status` names `not_installed`. The status script already answers `installed: false` there. The other status rules return "not applicable" for such a server, as before.
+
+**The Events panel** is a card on the Backup tab for a server and, below the explanation, for a desktop. It lists the time, what happened (in words, not ids) and the error code. It says "no backup events in the last 7 days" for a quiet week and that the logs are off when they are.
+
+### Built, and proven where
+
+Built as designed. Proven: the script on a real Windows Server 2025 domain controller and on a real domain-joined Windows 11 computer (read-only, 2026-12-04; both logs exist and held no events, so the output is `events: []`, kept in `testdata/real`), the alert rules and the sweep on PostgreSQL, the panel by vitest. **Not proven:** the parse of a real event (the logs held none), the ids 4, 5, 19 and 49, and File History's level filter on a computer where File History runs.

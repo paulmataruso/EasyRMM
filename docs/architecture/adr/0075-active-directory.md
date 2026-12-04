@@ -1032,3 +1032,9 @@ Read on 2026-11-26 unless marked *not re-read*:
 ## Amendments from the roles depth pass (2026-12-03)
 
 * **`user_set` takes `upn` and the account expiry.** `accountExpires` (a date, `yyyy-MM-dd`) sets the day the account stops working, at the start of that day; `noExpiry: true` removes the expiry; the two together are refused. The edit dialog has the sign-in name and an expiry date field. `user_create` already took `upn`. `user_create` takes `accountExpires` too (the create dialog has the date).
+
+## Amended 2026-12-04 (decided in review): the server refuses a change to a controller that is not the chosen one
+
+Section 3's rule, "writes go to the chosen controller", was kept only by the view (item 12 of *Amendments from the first build*). It is now also the server's. For every action of the module that changes something, the jobs service asks the module, while it creates the job, whether the computer is the controller the server chose for its domain (the same choice the domain card shows: pinned, then PDC emulator, then the latest heartbeat, healthy before unknown before unhealthy). If it is not, the request is refused with `409 not_chosen_controller`, naming the chosen controller, and no job exists. A read is served by any controller and is not checked.
+
+Where the server cannot tell, it does not refuse: a controller whose status has not been read yet (it belongs to no known domain), and a domain where no controller qualifies, are left to the script, which addresses the computer it runs on. The check reads the stored status and health snapshots, so it is as current as the card; a pin made a moment ago holds at once, a controller that went offline since is passed over at the next request (failover is for the next request, section 3). Verified on PostgreSQL with two controllers of one domain: the non-chosen one is refused and makes no job, the chosen one runs, a read runs on either, and pinning the other moves the choice.

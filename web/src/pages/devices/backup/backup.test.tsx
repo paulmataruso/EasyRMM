@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { BackupStatus, DeviceRole, DeviceRoles, Permission } from "../../../api/types";
+import type { BackupEvents, BackupStatus, DeviceRole, DeviceRoles, Permission } from "../../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView } from "../../../test/fakeApi";
 import { device, history, inventory, metrics } from "../../../test/fixtures";
 import { renderApp } from "../../../test/render";
@@ -136,5 +136,40 @@ describe("the Backup tab", () => {
     await screen.findByText("Healthy");
     await userEvent.click(screen.getByRole("button", { name: /Run now/ }));
     await screen.findByText(/running another operation/);
+  });
+
+  const EVENTS: BackupEvents = {
+    workstation: false, windowDays: 7, wsbAvailable: true, fileHistoryAvailable: false,
+    events: [
+      { product: "wsb", id: 5, at: "2026-11-26T20:00:00Z", level: 2, hresult: 2155348001 },
+      { product: "wsb", id: 4, at: "2026-11-25T21:00:00Z", level: 4, hresult: null },
+    ],
+  };
+
+  it("lists a server's backup events with the error code, and no text of an event", async () => {
+    installFakeApi(routes(TECH, roles([ROLE]), { status: { ok: true, data: STATUS }, events: { ok: true, data: EVENTS } }));
+    renderApp("/devices/d1?tab=backup");
+    const panel = (await screen.findByText("Events")).closest("section, div") as HTMLElement;
+    await within(panel.parentElement as HTMLElement).findByText("Backup failed");
+    expect(screen.getByText("Backup succeeded")).toBeInTheDocument();
+    expect(screen.getByText("0x80780021")).toBeInTheDocument();
+    expect(screen.getByText(/Only the time and the error code are kept/)).toBeInTheDocument();
+  });
+
+  it("shows a desktop's File History errors under the explanation, and says when nothing happened", async () => {
+    const desktop: BackupEvents = {
+      workstation: true, windowDays: 7, wsbAvailable: true, fileHistoryAvailable: true,
+      events: [{ product: "file_history", id: 201, at: "2026-11-26T20:00:00Z", level: 2, hresult: null }],
+    };
+    installFakeApi(routes(TECH, roles([ROLE]), { status: { ok: false, failure: { code: "not_offered", message: "x" } }, events: { ok: true, data: desktop } }));
+    renderApp("/devices/d1?tab=backup");
+    await screen.findByText("What Windows allows on a desktop");
+    expect(await screen.findByText("File History: error")).toBeInTheDocument();
+  });
+
+  it("says no events in a quiet week", async () => {
+    installFakeApi(routes(TECH, roles([ROLE]), { status: { ok: true, data: STATUS }, events: { ok: true, data: { ...EVENTS, events: [] } } }));
+    renderApp("/devices/d1?tab=backup");
+    expect(await screen.findByText(/No backup events in the last 7 days/)).toBeInTheDocument();
   });
 });
