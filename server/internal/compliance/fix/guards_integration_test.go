@@ -56,10 +56,7 @@ func TestTypedAgreementLiftsAGuardItemByItem(t *testing.T) {
 	if got := f.str(`SELECT details->'liftedGuards'->>0 FROM audit_log WHERE action = 'compliance.fix.agreed' ORDER BY occurred_at DESC LIMIT 1`); got != "lockout_exposed" {
 		t.Errorf("the audit event: %q", got)
 	}
-
-	// An item agreed to without a lift carries none.
-	out, err = f.fix.Apply(f.ctx, admin, f.acme, fix.ApplyInput{ItemIDs: []uuid.UUID{auto.ID}, Agreement: agree})
-	if err != nil || len(out[0].LiftedGuards) != 0 {
-		t.Fatalf("%+v, %v", out, err)
+	if got := f.item(admin, autorun).LiftedGuards; len(got) != 0 {
+		t.Errorf("an item that lifted nothing carries %v", got)
 	}
 }

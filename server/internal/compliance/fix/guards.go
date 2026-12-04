@@ -121,6 +121,9 @@ func checkLifts(items []loaded, lifts map[string][]string, a Agreement) error {
 
 func normalizeLifts(keys []string) []string {
 	out := slices.Clone(keys)
+	if out == nil {
+		out = []string{}
+	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }

@@ -38,6 +38,14 @@ func Bundle(r *report.Report) ([]byte, error) {
 	if err != nil && !errors.Is(err, oscal.ErrNoItems) {
 		return nil, err
 	}
+	plan, err := oscal.Plan(r)
+	if err != nil {
+		return nil, err
+	}
+	results, err := oscal.Results(r)
+	if err != nil {
+		return nil, err
+	}
 	req, err := Requirements(r)
 	if err != nil {
 		return nil, err
@@ -50,7 +58,7 @@ func Bundle(r *report.Report) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := []File{{"ssp.oscal.json", ssp}, {"requirements.csv", req}, {"poam.csv", pc}, {"report.pdf", PDF(r)}, {"score.json", score}}
+	files := []File{{"ssp.oscal.json", ssp}, {oscal.PlanFileName, plan}, {"assessment-results.oscal.json", results}, {"requirements.csv", req}, {"poam.csv", pc}, {"report.pdf", PDF(r)}, {"score.json", score}}
 	if poam != nil {
 		files = append(files, File{"poam.oscal.json", poam})
 	}

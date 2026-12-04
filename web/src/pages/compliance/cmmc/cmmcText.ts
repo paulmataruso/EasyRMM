@@ -52,6 +52,7 @@ export const EXPORTS: { format: string; label: string; hint: string }[] = [
   { format: "pdf", label: "Report (PDF)", hint: "Score range, scope, requirements, plan of action and the system security plan." },
   { format: "oscal-ssp", label: "System security plan (OSCAL JSON)", hint: "NIST OSCAL 1.2.3." },
   { format: "oscal-poam", label: "Plan of action (OSCAL JSON)", hint: "NIST OSCAL 1.2.3. Needs at least one item." },
+  { format: "oscal-ap", label: "Assessment plan (OSCAL JSON)", hint: "NIST OSCAL 1.2.3. The requirements to assess and the scope; the results file imports it." },
   { format: "oscal-results", label: "Assessment results (OSCAL JSON)", hint: "NIST OSCAL 1.2.3. One finding for each objective that has a determination." },
   { format: "requirements-csv", label: "Requirements (CSV)", hint: "One row per requirement." },
   { format: "poam-csv", label: "Plan of action (CSV)", hint: "One row per item." },

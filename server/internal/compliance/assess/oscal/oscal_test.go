@@ -23,6 +23,7 @@ var pinned = map[string]string{
 	"testdata/oscal_catalog_schema.json":            "ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2",
 	"testdata/oscal_profile_schema.json":            "7c5ff5a92683b6a80ce6a3474dea04e0ea8680a4ecb60702ffa08ebfc677e6cb",
 	"testdata/oscal_assessment_results_schema.json": "4034e2032332dbf597e59e0646ec16c2c31df992962490371e91f47b219ff42c",
+	"testdata/oscal_assessment_plan_schema.json":    "ea687b9d0ab1d84c9cb11ee0a5e22b17956fe892ee93f5acca937bef81d23ea2",
 }
 
 func validate(t *testing.T, schemaFile string, doc []byte) {

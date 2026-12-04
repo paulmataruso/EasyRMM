@@ -92,7 +92,7 @@ func TestBundleListsEachFileWithItsHash(t *testing.T) {
 	var man struct {
 		Files []ManifestEntry `json:"files"`
 	}
-	if err := json.Unmarshal(files["MANIFEST.json"], &man); err != nil || len(man.Files) != 6 {
+	if err := json.Unmarshal(files["MANIFEST.json"], &man); err != nil || len(man.Files) != 8 {
 		t.Fatalf("manifest: %v %+v", err, man)
 	}
 	for _, e := range man.Files {
