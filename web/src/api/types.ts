@@ -4543,6 +4543,19 @@ export interface OrgKeyInfo {
   createdAt: string;
   retired: number;
   toMove: number;
+  /** The retired keys, each with whether it may be destroyed yet. */
+  retiredKeys?: RetiredEscrowKey[];
+}
+
+/** A retired escrow key: kept until its records have moved and 30 days have passed, then it can be destroyed. */
+export interface RetiredEscrowKey {
+  id: string;
+  version: number;
+  retiredAt?: string;
+  drainedAt?: string;
+  records: number;
+  destroyableAfter?: string;
+  destroyable: boolean;
 }
 
 /** One KEK version, metadata only. */

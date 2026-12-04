@@ -40,6 +40,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/organizations/{id}/keystore-settings", a.settings)
 	r("PUT /api/v1/organizations/{id}/keystore-settings", a.setSettings)
 	r("POST /api/v1/organizations/{id}/keystore/rotate-key", a.rotateKey)
+	r("POST /api/v1/organizations/{id}/keystore/retired-keys/{keyId}/destroy", a.destroyRetiredKey)
 	// Setting the keystore up and keeping it, from the console (ADR-0081,
 	// amended 2026-11-30). The service asks for a step-up and audits each.
 	r("POST /api/v1/keystore/init", a.setUp)
@@ -76,6 +77,27 @@ func (a *API) rotateKey(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, out)
+	return nil
+}
+
+// destroyRetiredKey destroys a retired escrow key once nothing needs it.
+func (a *API) destroyRetiredKey(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	keyID, err := uuid.Parse(r.PathValue("keyId"))
+	if err != nil {
+		return apperr.NotFound()
+	}
+	if err := a.svc.DestroyRetiredKey(r.Context(), httpapi.Caller(r), id, keyID); err != nil {
+		return err
+	}
+	out, err := a.svc.SettingsOf(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

@@ -214,6 +214,8 @@ type OrgKeyInfo struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	Retired    int       `json:"retired"`
 	ToMove     int       `json:"toMove"`
+	// RetiredKeys are the retired keys, with whether each may be destroyed.
+	RetiredKeys []RetiredKey `json:"retiredKeys"`
 }
 
 func (s *Service) approvers(ctx context.Context, org uuid.UUID) (int, error) {
@@ -267,6 +269,10 @@ func (s *Service) orgKeyInfo(ctx context.Context, org uuid.UUID) (*OrgKeyInfo, e
 	if !found {
 		return nil, err
 	}
+	if err != nil {
+		return &k, err
+	}
+	k.RetiredKeys, err = s.retiredKeys(ctx, org)
 	return &k, err
 }
 

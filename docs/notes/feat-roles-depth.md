@@ -25,7 +25,8 @@ Not done: nothing else found missing in these five roles. Active Directory is AD
   * **TPM and PIN in `enable`** (`protector: tpm_pin`, `pin` as a secret parameter, the agent refuses early when the computer's policy does not allow a startup PIN). Tests only: agent unit tests against a WMI stand-in, and the server-to-agent integration test (secret sealed, delivered once, PIN in no audit or job row). The domain Win11 VM (172.16.0.74) has no TPM (`Get-Tpm`: TpmPresent False), so nothing was run there and no PIN protector was added.
   * **Destroy an old KEK version** (`POST /keystore/versions/{n}/destroy`, recovery code, step-up, audit, 30-day retention, refused while keys use it). Proven by unit tests of the keystore, integration tests (real keystore on a real socket, real database) and console tests; not on a real computer (it is a server feature).
   * **Console KEK rotation request**: already built ("Make a new key version"); nothing to add.
-  * Not built: the host command `easyrmm-keystore destroy-version`, and destroying a retired organization key after retention.
+  * **Destroy a retired organization escrow key** (`POST /organizations/{id}/keystore/retired-keys/{keyId}/destroy`): console button on the organization's Recovery keys tab, step-up, audit, refused while a record needs the key and for 30 days after it drained. Integration test on a real database and keystore; console test. Not on a real computer.
+  * Not built, by decision: the host command `easyrmm-keystore destroy-version` (console only). TPM+PIN stays tests-only; no vTPM was added to the VM (it needs a vCenter key provider).
 * Group Policy skipped (another branch).
 
 ## Needs a second test DC (tests only)

@@ -705,6 +705,33 @@ describe("an organization's Recovery keys tab", () => {
     await waitFor(() => expect(server.call("POST /organizations/:id/keystore/rotate-key").path).toBe("/organizations/o1/keystore/rotate-key"));
   });
 
+  it("destroys a retired escrow key once it may be, and says why not before", async () => {
+    const user = userEvent.setup();
+    const key = {
+      version: 3, kekVersion: 2, createdAt: "2026-11-01T10:00:00Z", retired: 2, toMove: 0,
+      retiredKeys: [
+        { id: "k1", version: 1, records: 0, drainedAt: "2026-09-01T10:00:00Z", destroyableAfter: "2026-10-01T10:00:00Z", destroyable: true },
+        { id: "k2", version: 2, records: 0, drainedAt: "2026-11-20T10:00:00Z", destroyableAfter: "2026-12-20T10:00:00Z", destroyable: false },
+      ],
+    };
+    const after = { ...key, retired: 1, retiredKeys: [key.retiredKeys[1]!] };
+    const server = installFakeApi(
+      routes(ORG_ADMIN, {
+        "GET /organizations/:id/keystore-settings": ok({ twoPerson: false, luksEscrow: false, approvers: 1, key } satisfies KeystoreOrgSettings),
+        "POST /organizations/:id/keystore/retired-keys/:keyId/destroy": ok({ twoPerson: false, luksEscrow: false, approvers: 1, key: after }),
+      }),
+    );
+    renderApp("/organizations/o1?tab=recovery-keys");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByRole("button", { name: "Destroy old key v2" })).toBeDisabled();
+    expect(main.getByText(/Kept until .*in case a backup needs it/)).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Destroy old key v1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Destroy old escrow key v1?" });
+    expect(server.callsTo("POST /organizations/:id/keystore/retired-keys/:keyId/destroy")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Destroy key" }));
+    await waitFor(() => expect(server.call("POST /organizations/:id/keystore/retired-keys/:keyId/destroy").path).toBe("/organizations/o1/keystore/retired-keys/k1/destroy"));
+  });
+
   it("says the key is made at the first escrow when there is none yet", async () => {
     installFakeApi(routes(ORG_ADMIN));
     renderApp("/organizations/o1?tab=recovery-keys");
