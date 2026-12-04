@@ -1,0 +1,30 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $sid = [string]$p.trustee
+    $level = [string]$p.level
+    $t = Resolve-Trustee $sid $c
+    $perms = @(Get-GPPermission -Guid ([string]$p.id) -All @common)
+    $was = Get-TrusteeLevel $perms $sid
+    if ((Test-KeepsFullControl $sid) -and $level -ne 'GpoEditDeleteModifySecurity') {
+        Stop-With 'protected_trustee' 'SYSTEM, Domain Admins and Enterprise Admins keep full control of a GPO. Change another principal.'
+    }
+    if ($level -ne 'GpoEditDeleteModifySecurity' -and -not (Test-SomeoneElseOwns $perms $sid)) {
+        Stop-With 'no_owner' 'That would leave nobody who can edit this GPO and change its permissions. Give another principal full control first.'
+    }
+    $keep = ($level -eq 'GpoRead' -or $level -eq 'GpoApply')
+    if (-not (Test-AppliesToSomeone $perms $sid $keep)) {
+        Stop-With 'no_reader' 'That would leave no principal with Read or Apply on this GPO, and it would stop applying to computers and users. Add a group that can read it first.'
+    }
+    $vb = Get-Versions $g
+    $backup = Save-GpoBackup $g 'a delegation change' $c
+    [void](Set-GPPermission -Guid ([string]$p.id) -TargetName ([string]$t.Name) -TargetType ([string]$t.Type) -PermissionLevel $level -Replace @common)
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $now = Get-TrusteeLevel @(Get-GPPermission -Guid ([string]$p.id) -All @common) $sid
+    Write-Changed (Format-Text 'Set {0} to {1} on the GPO.' ([string]$t.Name) $level) ([ordered]@{ permission = $was }) ([ordered]@{ permission = $now }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

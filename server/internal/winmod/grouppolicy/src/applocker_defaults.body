@@ -1,0 +1,54 @@
+try {
+    Import-GroupPolicyModule
+    Import-AppLockerModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $ldap = Get-GpoLdap $g $c
+    $text = Get-DomainPolicyText $ldap
+    Assert-PolicyUnchanged $text
+    $vb = Get-Versions $g
+    $doc = ConvertTo-PolicyDocument $text
+    $type = [string]$p.collection
+    $rc = Get-RuleCollection $doc $type $true
+    # Microsoft's default rules by path: everyone may run what is in the Windows and Program Files folders, Administrators may run everything.
+    $paths = @()
+    if ($type -eq 'Exe' -or $type -eq 'Dll' -or $type -eq 'Script') {
+        $paths += , @('(Default Rule) All files located in the Program Files folder', '%PROGRAMFILES%\*', 'S-1-1-0')
+        $paths += , @('(Default Rule) All files located in the Windows folder', '%WINDIR%\*', 'S-1-1-0')
+    } elseif ($type -eq 'Msi') {
+        $paths += , @('(Default Rule) All Windows Installer files in %systemdrive%\Windows\Installer', '%WINDIR%\Installer\*', 'S-1-1-0')
+    } else {
+        Stop-With 'not_supported' 'There are no default rules by path for this collection. Add a rule for the packaged apps you allow.'
+    }
+    $paths += , @('(Default Rule) All files', '*', 'S-1-5-32-544')
+    $beforeText = Get-PolicySummary $doc
+    $added = 0
+    foreach ($d in $paths) {
+        $have = $false
+        foreach ($r in @($rc.ChildNodes)) {
+            if ($r.NodeType -eq 'Element' -and [string]$r.GetAttribute('Name') -ceq [string]$d[0] -and [string]$r.GetAttribute('UserOrGroupSid') -ceq [string]$d[2]) { $have = $true }
+        }
+        if ($have) { continue }
+        $rule = New-RuleElement $doc 'path' ([guid]::NewGuid().ToString())
+        $rule.SetAttribute('Name', [string]$d[0])
+        $rule.SetAttribute('Description', '')
+        $rule.SetAttribute('UserOrGroupSid', [string]$d[2])
+        $rule.SetAttribute('Action', 'Allow')
+        $conds = $doc.CreateElement('Conditions')
+        $e = $doc.CreateElement('FilePathCondition')
+        $e.SetAttribute('Path', [string]$d[1])
+        [void]$conds.AppendChild($e)
+        [void]$rule.AppendChild($conds)
+        [void]$rc.AppendChild($rule)
+        $added++
+    }
+    if ($added -eq 0) { Stop-With 'conflict' 'The collection already has the default rules.' }
+    $backup = Save-GpoBackup $g 'an AppLocker change' $c
+    Save-DomainPolicy $doc $ldap
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $nowDoc = ConvertTo-PolicyDocument (Get-DomainPolicyText $ldap)
+    Write-Changed (Format-Text 'Added the default {0} rules to {1}.' $type ([string]$g.DisplayName)) ([ordered]@{ summary = $beforeText }) ([ordered]@{ summary = (Get-PolicySummary $nowDoc) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

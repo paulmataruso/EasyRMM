@@ -1,0 +1,14 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $store = Get-PolicyStore $g $c
+    $rows = @(Get-IpsecRows $store '')
+    $cut = $false
+    if ($rows.Count -gt 200) { $rows = @($rows[0..199]); $cut = $true }
+    Write-Result $true ([ordered]@{ gpoId = ([string]$g.Id).ToLowerInvariant(); rules = @($rows); truncated = $cut }) $null $null
+} catch {
+    Stop-ForError $_
+}

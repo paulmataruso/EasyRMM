@@ -7,7 +7,7 @@ import { SkeletonKeyValue, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodRead } from "../../winmod";
 import {
   BackupNowDialog, CopyGpoDialog, DeleteGpoDialog, LinkAddDialog, LinkEditDialog, LinkRemoveDialog, RenameGpoDialog, SecurityAddDialog,
-  SecurityRemoveDialog, StatusDialog, WmiDialog, type LinkEdit,
+  PermRemoveDialog, PermSetDialog, SecurityRemoveDialog, StatusDialog, WmiDialog, type LinkEdit,
 } from "./GpoDialogs";
 import { AffectedSection } from "./AffectedSection";
 import { MODULE, STATUS_LABEL, versionText } from "./gpoText";
@@ -15,8 +15,8 @@ import { SettingsTree } from "./SettingsTree";
 import type { Gpo, GpoDetail, GpoReport, LinkTree, Trustee, WmiFilters } from "./types";
 
 type Open =
-  | { k: "copy" | "rename" | "delete" | "status" | "wmi" | "backup" | "secAdd" | "linkAdd" }
-  | { k: "secRemove"; t: Trustee }
+  | { k: "copy" | "rename" | "delete" | "status" | "wmi" | "backup" | "secAdd" | "permAdd" | "linkAdd" }
+  | { k: "secRemove" | "permEdit" | "permRemove"; t: Trustee }
   | { k: "linkRemove"; target: string }
   | { k: "linkEdit"; target: string; edit: LinkEdit; link: { order: number; enabled: boolean; enforced: boolean } };
 
@@ -125,18 +125,27 @@ export function GpoDetailDialog({
               <h3 className="mb-1 text-sm font-semibold">Delegation</h3>
               <TableWrap>
                 <table className="table-base">
-                  <thead><tr><th scope="col">Name</th><th scope="col">Permission</th><th scope="col">Inherited</th></tr></thead>
+                  <thead><tr><th scope="col">Name</th><th scope="col">Permission</th><th scope="col">Inherited</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     {(d?.trustees ?? []).map((t) => (
                       <tr key={`${t.sid}-${t.permission}-${t.denied}`}>
                         <td>{t.name}</td>
                         <td>{t.denied ? "Deny " : ""}{t.permission}</td>
                         <td>{t.inherited ? "Yes" : "No"}</td>
+                        <td className="whitespace-nowrap text-right">
+                          {can && perms.manage && !t.inherited && !t.denied && (
+                            <>
+                              <Button size="sm" variant="ghost" onClick={() => setOpen({ k: "permEdit", t })}>Change</Button>
+                              <Button size="sm" variant="danger-ghost" onClick={() => setOpen({ k: "permRemove", t })}>Remove</Button>
+                            </>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </TableWrap>
+              {can && perms.manage && <Button size="sm" className="mt-1" onClick={() => setOpen({ k: "permAdd" })}>Add a permission…</Button>}
             </section>
             <section aria-label="Settings">
               <h3 className="mb-1 text-sm font-semibold">Settings</h3>
@@ -156,6 +165,9 @@ export function GpoDetailDialog({
         {open?.k === "wmi" && <WmiDialog device={device} gpo={g} filters={(wmi.data?.data?.filters ?? []).map((f) => f.name)} onClose={close} />}
         {open?.k === "backup" && <BackupNowDialog device={device} gpo={g} onClose={close} />}
         {open?.k === "secAdd" && <SecurityAddDialog device={device} gpo={g} onClose={close} />}
+        {open?.k === "permAdd" && <PermSetDialog device={device} gpo={g} trustee={null} onClose={close} />}
+        {open?.k === "permEdit" && <PermSetDialog device={device} gpo={g} trustee={open.t} onClose={close} />}
+        {open?.k === "permRemove" && <PermRemoveDialog device={device} gpo={g} trustee={open.t} onClose={close} />}
         {open?.k === "secRemove" && <SecurityRemoveDialog device={device} gpo={g} trustee={open.t} onClose={close} />}
         {open?.k === "linkAdd" && <LinkAddDialog device={device} gpo={g} targets={tree.data?.data?.targets ?? []} onClose={close} />}
         {open?.k === "linkRemove" && <LinkRemoveDialog device={device} gpo={g} target={open.target} onClose={close} />}

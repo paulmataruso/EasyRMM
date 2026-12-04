@@ -1,0 +1,38 @@
+try {
+    Import-GroupPolicyModule
+    Import-AppLockerModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $ldap = Get-GpoLdap $g $c
+    $text = Get-DomainPolicyText $ldap
+    Assert-PolicyUnchanged $text
+    $vb = Get-Versions $g
+    $doc = ConvertTo-PolicyDocument $text
+    $rc = Get-RuleCollection $doc ([string]$p.collection) $false
+    $rule = $null
+    if ($null -ne $rc) {
+        foreach ($r in @($rc.ChildNodes)) {
+            if ($r.NodeType -eq 'Element' -and ([string]$r.GetAttribute('Id')).Equals([string]$p.ruleId, 'OrdinalIgnoreCase')) { $rule = $r }
+        }
+    }
+    if ($null -eq $rule) { Stop-With 'not_found' 'The policy has no rule of that identifier.' }
+    $row = ConvertTo-RuleRow $rule ([string]$p.collection)
+    $name = [string]$row.name
+    # A collection that is enforced needs an Allow rule for Administrators, or it blocks everything.
+    if ([string]$rc.GetAttribute('EnforcementMode') -eq 'Enabled') {
+        $left = $false
+        foreach ($r in @($rc.ChildNodes)) {
+            if ($r.NodeType -eq 'Element' -and -not [object]::ReferenceEquals($r, $rule) -and [string]$r.GetAttribute('Action') -eq 'Allow' -and [string]$r.GetAttribute('UserOrGroupSid') -eq 'S-1-5-32-544') { $left = $true }
+        }
+        if (-not $left) { Stop-With 'would_block_all' 'The collection is enforced, and this is its last Allow rule for Administrators. Without one, everything in the collection is blocked. Set the collection to audit first, or add another rule.' }
+    }
+    [void]$rc.RemoveChild($rule)
+    $backup = Save-GpoBackup $g 'an AppLocker change' $c
+    Save-DomainPolicy $doc $ldap
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $nowDoc = ConvertTo-PolicyDocument (Get-DomainPolicyText $ldap)
+    Write-Changed (Format-Text 'Removed the AppLocker rule {0} from {1}.' $name ([string]$g.DisplayName)) ([ordered]@{ rule = (Join-Text (Join-Text ([string]$row.action) ' ') (Join-Text ([string]$row.kind) (Join-Text ' ' ([string]$row.condition)))) }) ([ordered]@{ rule = 'not there'; summary = (Get-PolicySummary $nowDoc) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}
