@@ -58,7 +58,12 @@ const (
 )
 
 // CredentialKinds are the kinds of credential.
-var CredentialKinds = []string{"login", "licence_key", "wifi_key", "other"}
+var CredentialKinds = []string{"login", "licence_key", "wifi_key", "bmc", "other"}
+
+// KindBMC is the kind of a management controller's account (ADR-0098). Besides
+// the reveal every credential has, it is opened for the site's BMC reader job
+// (ReadForReader) and for nothing else.
+const KindBMC = "bmc"
 
 // Credential is a credential's record. The secret is never in it; the user
 // name is empty for a caller without doc.credential_reveal.
@@ -326,7 +331,7 @@ func checkCredential(name, kind, username, url, notes *string) error {
 		f.Check(utf8.RuneCountInString(*name) <= MaxCredentialName, "name", "Use at most 200 characters.")
 	}
 	if kind != nil {
-		f.Check(slices.Contains(CredentialKinds, *kind), "kind", "Choose a login, a licence key, a Wi-Fi key or other.")
+		f.Check(slices.Contains(CredentialKinds, *kind), "kind", "Choose a login, a licence key, a Wi-Fi key, a controller account or other.")
 	}
 	if username != nil {
 		*username = docs.CleanLine(*username)
@@ -631,6 +636,13 @@ func (s *Service) DeleteCredential(ctx context.Context, c access.Caller, id uuid
 		return err
 	}
 	return s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		var used int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM bmcs WHERE credential_id = $1`, id).Scan(&used); err != nil {
+			return err
+		}
+		if used > 0 {
+			return apperr.Conflict("credential_in_use", "A controller in a site's BMC list uses this account. Remove the controller or give it another account first.")
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM credentials WHERE id = $1`, id); err != nil {
 			return err
 		}
