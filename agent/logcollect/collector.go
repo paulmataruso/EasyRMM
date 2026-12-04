@@ -36,6 +36,8 @@ type Collector struct {
 	Now              func() time.Time
 	// policy is the organization's source settings, read before each pass.
 	policy *Policy
+	// stats is the collector's account of itself, written to the spool.
+	stats *stats
 }
 
 func (c *Collector) log() *slog.Logger {
@@ -75,6 +77,14 @@ func (c *Collector) Pass(ctx context.Context) int {
 		c.policy = p
 	}
 	c.Spool.Priority = c.policy.Priority
+	if c.stats == nil {
+		c.stats = newStats()
+	}
+	defer func() {
+		if err := c.Spool.WriteStatus(c.stats.snapshot(c.now())); err != nil {
+			c.log().Warn("the collector's status could not be written", "error", err)
+		}
+	}()
 	cursors := c.Spool.LoadCursors()
 	written := 0
 	for _, r := range append(append([]Reader{}, c.Readers...), c.policy.Readers()...) {
@@ -83,6 +93,7 @@ func (c *Collector) Pass(ctx context.Context) int {
 			evs, next, err := r.Read(ctx, cur, c.now().Add(-lookback), batch)
 			if err != nil {
 				c.log().Warn("a log reader failed", "reader", r.Name(), "error", err)
+				c.stats.failed(r.Name())
 				break
 			}
 			n, err := c.seal(evs)
@@ -133,6 +144,10 @@ func (c *Collector) seal(evs []logblock.Event) (int, error) {
 		_, dropped, err := c.Spool.Put(b)
 		if err != nil {
 			return n, err
+		}
+		if c.stats != nil {
+			c.stats.sealed(b, c.now())
+			c.stats.dropped += int64(dropped)
 		}
 		if dropped > 0 {
 			c.log().Warn("the spool is full: the oldest blocks were dropped", "dropped", dropped)

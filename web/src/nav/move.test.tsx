@@ -131,6 +131,20 @@ describe("moving devices from the tree", () => {
     expect(within(picker).queryByRole("radio", { name: /Warehouse/ })).not.toBeInTheDocument();
   });
 
+  it("offers to delete the earlier collected logs after seven days, only for a move to another organization", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes({ "POST /devices/move": ok({ moved: 1, unchanged: 0, otherOrganization: 1, canceledRuns: 0, logPurgesRequested: 1 }) }));
+    const tree = await treeAt("/devices");
+    drag(await within(tree).findByRole("treeitem", { name: "PACK-01, online" }), await within(tree).findByRole("treeitem", { name: /^Contoso Dental Group/ }));
+    const picker = await screen.findByRole("dialog", { name: "Move PACK-01 to…" });
+    expect(within(picker).queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(within(picker).getByRole("radio", { name: /Main clinic, no group/ }));
+    await user.click(within(picker).getByRole("checkbox", { name: /Delete its earlier collected logs after 7 days/ }));
+    await user.click(within(picker).getByRole("button", { name: /^Move to/ }));
+    await waitFor(() => expect(server.call("POST /devices/move").body).toEqual({ deviceIds: ["d3"], siteId: "s3", groupId: null, purgeOldLogs: true }));
+    expect(await screen.findByText(/deleted in 7 days unless you cancel/)).toBeInTheDocument();
+  });
+
   it("does not offer moving without device.edit", async () => {
     installFakeApi(routes({}, ["org.view", "site.view", "device.view"]));
     const tree = await treeAt("/devices");

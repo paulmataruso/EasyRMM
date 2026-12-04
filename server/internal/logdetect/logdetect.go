@@ -182,9 +182,11 @@ func (w *Worker) Once(ctx context.Context) error {
 // that nobody is told again about events received before the rollback. A store
 // that is another one (a new identity) starts the position over. A store
 // restored from an older backup is behind the position: the position follows
-// it, and what it brings back unhandled is evaluated again, which can count a
-// match twice into an alert that exists and never opens a log-cleared alert
-// twice (those are told apart by their events).
+// it, and the matches it holds that its backup had not yet handled are marked
+// handled without being evaluated: the evaluator's position is above them, so
+// they were counted into alerts that still exist, and counting them again would
+// raise those alerts' counts twice. A match received after the restore has a
+// number above the new position and is evaluated as usual.
 func (w *Worker) checkRollback(ctx context.Context) error {
 	ident, err := w.store.Identity(ctx)
 	if err != nil {
@@ -198,7 +200,7 @@ func (w *Worker) checkRollback(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var replay bool
+	var replay, behind bool
 	var pos int64
 	err = w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var have string
@@ -216,11 +218,20 @@ func (w *Worker) checkRollback(ctx context.Context) error {
 		case handled > pos:
 			replay = true
 		case pos > maxID:
-			_, err = tx.Exec(ctx, `UPDATE log_evaluator SET position = $1, updated_at = now()`, maxID)
-			return err
+			behind = true
 		}
 		return nil
 	})
+	if err == nil && behind {
+		// The matches first, then the position: a failure leaves the position
+		// above the store, and the next pass does both again.
+		if _, err = w.store.MarkHandledUpTo(ctx, maxID); err == nil {
+			err = w.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `UPDATE log_evaluator SET position = $1, updated_at = now() WHERE position > $1`, maxID)
+				return err
+			})
+		}
+	}
 	if err != nil || !replay {
 		return err
 	}

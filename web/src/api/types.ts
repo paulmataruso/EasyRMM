@@ -5856,6 +5856,8 @@ export interface EventlogChannel {
   oldest?: string;
   full?: boolean;
   state?: "denied";
+  /** Settings of this log that Group Policy sets: a change here is put back at the next refresh. */
+  policy?: ("maxSize" | "retention" | "autoBackup")[];
 }
 
 export interface EventlogDatum {
@@ -5951,7 +5953,7 @@ export interface EventlogResult {
   /** The computer's clock when it ran. */
   clock?: string;
   arch?: string;
-  crash?: { value: number; set: boolean };
+  crash?: { value: number; set: boolean; /** Free bytes on the volume that holds the logs. */ free?: number };
   channels?: EventlogChannel[];
   pos?: EventlogPos[];
   provider?: { name: string; guid?: string };
@@ -6250,6 +6252,17 @@ export interface CollectedLogBucket {
   level: string;
   events: number;
   bytes: number;
+}
+
+/** How logging stands on a device (ADR-0060, Status): the last run of Configure logging and the authentication log's file source. */
+export interface CollectedLogStatus {
+  reportedAt?: string;
+  configure?: { mode: "configured" | "undone"; at: string; items: { id: string; status: string; detail?: string }[] };
+  file?: { state: "reading" | "not_needed" | "missing"; detail?: string };
+  /** The collector's own account: each source's newest event and how late it was written, reader failures (gaps), and blocks dropped for want of room. */
+  sources?: { source: string; lastEvent: string; delaySeconds: number; events: number }[];
+  readers?: { reader: string; failures: number }[];
+  dropped?: number;
 }
 
 export interface CollectedLogTimeline {

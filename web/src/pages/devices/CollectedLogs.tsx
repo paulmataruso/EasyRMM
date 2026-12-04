@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { History } from "lucide-react";
 import { api, ApiError, errorMessage } from "../../api/client";
-import type { CollectedLogEvent, CollectedLogPage, CollectedLogTimeline, Device } from "../../api/types";
-import { Alert, Button, Card, cx, EmptyState, Input, Select, Spinner } from "../../components/ui";
+import type { CollectedLogEvent, CollectedLogPage, CollectedLogStatus, CollectedLogTimeline, Device } from "../../api/types";
+import { Alert, Badge, Button, Card, cx, EmptyState, Input, Select, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { PurgeCollectedLogs } from "./PurgeCollectedLogs";
-import { COLLECTED_SPANS, collectedSourceName, DEFAULT_COLLECTED_SPAN, timelineBars, type TimelineBar } from "./collectedLogsText";
+import { COLLECTED_SPANS, collectedSourceName, CONFIGURE_STATUS, DEFAULT_COLLECTED_SPAN, FILE_SOURCE_TEXT, timelineBars, type TimelineBar } from "./collectedLogsText";
 import { LogEventRow } from "./LogEventRow";
 
 const PAGE = 200;
@@ -149,6 +149,7 @@ export function CollectedLogsPanel({ device, onOpenOnComputer }: {
         </Button>
       </form>
 
+      <LoggingStatus base={base} />
       <Timeline bars={bars} focus={focus} onFocus={setFocus} />
       {device.platform === "windows" && <Trends base={base} />}
 
@@ -287,5 +288,98 @@ function Trends({ base }: { base: string }) {
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * How logging stands on the computer (ADR-0060, Status): what the last run of Configure logging did with each setting, and on
+ * Linux whether the authentication log's file is read. Folded away; nothing shows for a computer that has not reported.
+ */
+function LoggingStatus({ base }: { base: string }) {
+  const [status, setStatus] = useState<CollectedLogStatus | null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    api
+      .get<CollectedLogStatus>(`${base}/status`, undefined, ctl.signal)
+      .then(setStatus)
+      .catch(() => setStatus(null));
+    return () => ctl.abort();
+  }, [base]);
+  if (!status?.configure && !status?.file && !status?.sources?.length && !status?.readers?.length && !status?.dropped) return null;
+  const items = status.configure?.items ?? [];
+  const problems = items.filter((i) => i.status === "failed").length;
+  const file = status.file ? FILE_SOURCE_TEXT[status.file.state] : undefined;
+  return (
+    <details className="border-b border-line px-3 py-2 text-xs" aria-label="Logging status">
+      <summary className="cursor-pointer text-subtle">
+        Logging status
+        {status.configure && ` · Configure logging ${status.configure.mode === "configured" ? "ran" : "was undone"} ${formatDateTime(status.configure.at)}`}
+        {problems > 0 && ` · ${problems} failed`}
+        {(status.dropped ?? 0) > 0 && ` · ${status.dropped} blocks dropped`}
+        {(status.readers ?? []).some((r) => r.failures > 0) && " · gaps"}
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        {status.file && (
+          <p>
+            <span className="text-muted">Authentication log file: </span>
+            <Badge tone={file?.tone ?? "neutral"}>{file?.label ?? status.file.state}</Badge>
+            {status.file.detail && <span className="ml-2 text-muted">{status.file.detail}</span>}
+          </p>
+        )}
+        {(status.sources?.length ?? 0) > 0 && (
+          <table className="w-full text-left" aria-label="Sources">
+            <thead className="text-muted">
+              <tr>
+                <th className="py-1 pr-2 font-medium">Source</th>
+                <th className="py-1 pr-2 font-medium">Newest event</th>
+                <th className="py-1 pr-2 font-medium">Written after</th>
+                <th className="py-1 text-right font-medium">Events</th>
+              </tr>
+            </thead>
+            <tbody>
+              {status.sources?.map((s) => (
+                <tr key={s.source} className="border-t border-line">
+                  <td className="py-1 pr-2">{collectedSourceName(s.source)}</td>
+                  <td className="py-1 pr-2">{formatDateTime(s.lastEvent)}</td>
+                  <td className="py-1 pr-2">{s.delaySeconds < 60 ? "under a minute" : `${Math.round(s.delaySeconds / 60)} min`}</td>
+                  <td className="py-1 text-right tabular-nums">{s.events.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {(status.readers ?? []).filter((r) => r.failures > 0).map((r) => (
+          <p key={r.reader} className="text-warn">
+            Gaps: the {r.reader} reader could not read in {r.failures} passes. It reads again from where it stopped.
+          </p>
+        ))}
+        {(status.dropped ?? 0) > 0 && <p className="text-warn">{status.dropped} blocks were dropped because the collector&apos;s spool was full: the computer could not send fast enough.</p>}
+        {items.length > 0 && (
+          <table className="w-full text-left" aria-label="Configure logging settings">
+            <thead className="text-muted">
+              <tr>
+                <th className="py-1 pr-2 font-medium">Setting</th>
+                <th className="py-1 pr-2 font-medium">Outcome</th>
+                <th className="py-1 font-medium">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i, n) => {
+                const s = CONFIGURE_STATUS[i.status];
+                return (
+                  <tr key={`${i.id}/${n}`} className="border-t border-line">
+                    <td className="py-1 pr-2 break-all">{i.id}</td>
+                    <td className="py-1 pr-2">
+                      <Badge tone={s?.tone ?? "neutral"}>{s?.label ?? i.status}</Badge>
+                    </td>
+                    <td className="py-1 text-muted">{i.detail}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </details>
   );
 }

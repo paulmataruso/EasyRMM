@@ -29,6 +29,7 @@ type fx struct {
 	ctx       context.Context
 	main      *database.DB
 	store     *logstore.Store
+	superDSN  string
 	w         *Worker
 	org, site uuid.UUID
 	dev       uuid.UUID
@@ -38,8 +39,8 @@ type fx struct {
 func newFx(t *testing.T) *fx {
 	t.Helper()
 	inst := testdb.New(t)
-	logs, _ := logstoretest.New(t)
-	f := &fx{t: t, ctx: context.Background(), main: inst.DB}
+	logs, dsn := logstoretest.New(t)
+	f := &fx{t: t, ctx: context.Background(), main: inst.DB, superDSN: dsn}
 	f.store = logstore.New(logs, logstoretest.Quiet)
 	f.w = New(f.store, inst.DB, logstoretest.Quiet)
 	f.org = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
@@ -454,5 +455,48 @@ func TestAlertsLostInARollbackAreOpenedAgainMarked(t *testing.T) {
 		return tx.QueryRow(f.ctx, `SELECT position FROM log_evaluator`).Scan(&pos)
 	}); err != nil || pos >= 1000000 {
 		t.Fatalf("position %d, %v", pos, err)
+	}
+}
+
+// A log store restored from an older backup holds matches its backup had not
+// handled, which the main database counted into alerts that still exist: they
+// are not counted again (ADR-0060, Detections, the rollback).
+func TestAStoreRestoredFromAnOlderBackupDoesNotCountTwice(t *testing.T) {
+	f := newFx(t)
+	t.Cleanup(f.w.Close)
+	f.ingest("windows.security", win(t0, "4728", map[string]string{"TargetSid": "S-1-5-32-544"}))
+	f.ingest("windows.security", win(t0.Add(time.Minute), "4732", map[string]string{"TargetSid": "S-1-5-32-544"}))
+	f.once()
+	f.ingest("windows.security", win(t0.Add(2*time.Minute), "4732", map[string]string{"TargetSid": "S-1-5-32-544"}))
+	f.once()
+	got := f.alerts()
+	if len(got) != 1 || got[0].last != 3 {
+		t.Fatalf("before the restore: %+v", got)
+	}
+	// The store is restored from a backup made after the first two matches
+	// arrived and before they were handled: the third is gone, the two are
+	// unhandled again, and the evaluator's position is above them.
+	conn, err := pgx.Connect(f.ctx, f.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(f.ctx) }()
+	for _, q := range []string{
+		`DELETE FROM log_detections WHERE id = (SELECT max(id) FROM log_detections)`,
+		`UPDATE log_detections SET handled_at = NULL`,
+	} {
+		if _, err := conn.Exec(f.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.once()
+	if got = f.alerts(); len(got) != 1 || got[0].last != 3 {
+		t.Fatalf("the two matches were counted again: %+v", got)
+	}
+	// A match received after the restore counts as usual.
+	f.ingest("windows.security", win(t0.Add(3*time.Minute), "4732", map[string]string{"TargetSid": "S-1-5-32-544"}))
+	f.once()
+	if got = f.alerts(); len(got) != 1 || got[0].last != 4 {
+		t.Fatalf("a new match: %+v", got)
 	}
 }

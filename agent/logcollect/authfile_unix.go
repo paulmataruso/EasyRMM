@@ -14,6 +14,18 @@ var authLogs = [][]string{
 	{"/var/log/secure"},
 }
 
+// HaveAuthFile says whether one of the authentication log's files exists.
+func HaveAuthFile() bool {
+	for _, set := range authLogs {
+		for _, p := range set {
+			if _, err := os.Stat(p); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // AuthFiles opens the authentication log's files read-only, for the agent to
 // pass to the collector; the files are readable by root and adm only. With
 // keeps false (the journal keeps messages) it passes none.

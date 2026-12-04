@@ -161,6 +161,29 @@ export function Counts({ deviceId, request, onFilter, offline }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EventlogResult | null>(null);
+  const [trend, setTrend] = useState<{ label: string; summary: EventlogSummary } | null>(null);
+  const [trendBusy, setTrendBusy] = useState<string | null>(null);
+
+  /**
+   * The trend of one event ID in logs that are not collected: the same filters, narrowed to that provider and ID, over
+   * 30 days, by the day. It reaches back as far as the computer's own log does (ADR-0068, Counts).
+   */
+  const showTrend = async (g: { provider: string; id: number; level: number }) => {
+    const key = `${g.provider}/${g.id}/${g.level}`;
+    setTrendBusy(key);
+    setError(null);
+    try {
+      const req = { ...request(), providers: [g.provider], ids: [{ from: g.id }], excludeIds: [], levels: [g.level], time: { last: "30d" as const } };
+      const { result: r } = await startOp(deviceId, req);
+      const done = await r;
+      if (done.state !== "reported" || !done.summary) throw new Error(done.reason || STATE_TEXT[done.state]);
+      setTrend({ label: `${g.provider} ${g.id}`, summary: done.summary });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setTrendBusy(null);
+    }
+  };
 
   const count = async () => {
     setBusy(true);
@@ -209,6 +232,9 @@ export function Counts({ deviceId, request, onFilter, offline }: {
                     <th className="px-2 py-1.5 font-medium">Event ID</th>
                     <th className="px-2 py-1.5 font-medium">Level</th>
                     <th className="px-2 py-1.5 text-right font-medium">Events</th>
+                    <th className="px-2 py-1.5 font-medium">
+                      <span className="sr-only">Trend</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -224,12 +250,29 @@ export function Counts({ deviceId, request, onFilter, offline }: {
                         <Badge tone={levelTone(g.level)}>{levelName({ level: g.level })}</Badge>
                       </td>
                       <td className="px-2 py-1.5 text-right">{g.count.toLocaleString()}</td>
+                      <td className="px-2 py-1.5">
+                        <Button size="sm" variant="ghost" aria-label={`Show the trend of ${g.provider} ${g.id}`} loading={trendBusy === `${g.provider}/${g.id}/${g.level}`} disabled={offline || trendBusy !== null} onClick={() => void showTrend(g)}>
+                          Trend
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </TableWrap>
             {(s.omitted ?? 0) > 0 && <p className="text-xs text-muted">{s.omitted} smaller groups are not shown.</p>}
+            {trend && (
+              <div className="flex flex-col gap-1" aria-label={`Trend of ${trend.label}`}>
+                <p className="text-xs text-muted">
+                  <strong className="text-fg">{trend.label}</strong>: {trend.summary.total.toLocaleString()} events in the last 30 days, by the {trend.summary.bucket}. Only what the computer&apos;s log still holds is counted.
+                </p>
+                <div className="flex h-12 items-end gap-px" role="img" aria-label={`Events of ${trend.label} by the ${trend.summary.bucket}`}>
+                  {trend.summary.buckets.map((b) => (
+                    <span key={b.start} className="min-w-px flex-1 bg-accent/60" style={{ height: `${(b.count / Math.max(1, ...trend.summary.buckets.map((x) => x.count))) * 100}%` }} title={`${new Date(b.start).toLocaleString()}: ${b.count.toLocaleString()}`} />
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>

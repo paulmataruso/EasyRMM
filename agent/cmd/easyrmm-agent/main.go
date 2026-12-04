@@ -169,6 +169,8 @@ type env struct {
 	fileUID uint32
 	// service: the Windows service manager runs the agent.
 	service bool //nolint:unused // set and read in the Windows-only files
+	// logStatus is what the agent tells the server of logging (ADR-0060).
+	logStatus logStatus
 }
 
 func newEnv(stdout, stderr io.Writer) *env {
@@ -817,6 +819,7 @@ func (e *env) run(ctx context.Context) error {
 	g.Go(func() { ship.Run(ctx, send) })
 	e.startCollected(ctx, &g, c, sa)
 	e.startLogging(ctx, &g, sa, sendChanges(c))
+	g.Go(func() { e.runStatus(ctx, c) })
 	if ship != nil && mesh != nil {
 		// MeshAgent's side of the device's log: what the agent observes of it.
 		emit := func(level, msg string, attrs map[string]string) {

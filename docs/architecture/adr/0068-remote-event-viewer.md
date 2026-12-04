@@ -1877,8 +1877,25 @@ it ships:
     clear is not left out. A clear made by other means is caught from the
     collected events (see ADR-0060, Detections), under the subject
     `event:<id>:<time>`.
-  * **Not built**: the owner of a setting (Group
-    Policy) and free space in the card; the measured load of a clear of a log
+  * **Amended 2026-12-04 (the card, as built)**: a channel list carries the free
+    space of the volume that holds the logs (`crash.free`, read with
+    `GetDiskFreeSpaceEx`, which the agent already used to check a change) and,
+    for each channel, the settings Group Policy sets (`policy`: `maxSize`,
+    `retention`, `autoBackup`, from the values under
+    `HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\<channel>`). The card
+    of a log shows what its file holds of its limit, the free space, a notice
+    from 80% of the limit (what a full log does by its mode: replaces the oldest
+    events, saves to a file, or stops recording) and, for a log with policy
+    values, that Group Policy owns those settings and puts a change back at its
+    next refresh. The notice is of the log's fullness (decided in review), not
+    of `eventlog_files_near_full`, which is the files store's. *Trends of a log
+    that is not collected*: each row of a count has a *Trend* button, which
+    counts that provider and ID by the day over 30 days from what the computer's
+    log still holds. A policy key is read for names without a slash only; other
+    channels show no owner (decided in review). Proven in tests only (a fake
+    backend and console tests); the registry read is not proven on a real
+    computer.
+  * **Not built**: the measured load of a clear of a log
     of hundreds of MiB.
   * **Proven on a real computer** (Windows 11 test VM, a test binary in a
     temporary folder, the installed agent untouched): a count of System and

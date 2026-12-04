@@ -132,6 +132,7 @@ func (e *env) reportLogging(on bool, rep logconfig.Report) {
 			e.log.Info("logging: "+i.Status, "setting", i.ID, "detail", i.Detail)
 		}
 	}
+	e.logStatus.setConfigure(on, rep, time.Now())
 	e.log.Info("Configure logging finished", "mode", verb, "changes", changed)
 }
 

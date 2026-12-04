@@ -79,6 +79,36 @@ describe("syslog destinations", () => {
     expect(await main().findByText("must be a host name")).toBeInTheDocument();
   });
 
+  it("shows a destination's recent deliveries, a repeated failure once", async () => {
+    const user = userEvent.setup();
+    installFakeApi({
+      ...routes([NEW]),
+      "GET /syslog-destinations/:id/deliveries": ok({
+        items: [
+          { at: new Date().toISOString(), kind: "logs", ok: true, events: 42 },
+          { at: new Date().toISOString(), kind: "test", ok: false, events: 0, message: "Connection refused" },
+        ],
+      }),
+    });
+    renderApp("/settings?tab=forwarding");
+    await screen.findByRole("heading", { name: "Syslog destinations", level: 1 });
+    await user.click(await main().findByRole("button", { name: "Recent deliveries to SIEM" }));
+    const table = await screen.findByRole("table", { name: "Recent deliveries" });
+    expect(within(table).getByText("42 events")).toBeInTheDocument();
+    expect(within(table).getByText("Delivered")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(within(table).getByText("Connection refused")).toBeInTheDocument();
+  });
+
+  it("says nothing was sent to a destination with no deliveries", async () => {
+    const user = userEvent.setup();
+    installFakeApi({ ...routes([NEW]), "GET /syslog-destinations/:id/deliveries": ok({ items: [] }) });
+    renderApp("/settings?tab=forwarding");
+    await screen.findByRole("heading", { name: "Syslog destinations", level: 1 });
+    await user.click(await main().findByRole("button", { name: "Recent deliveries to SIEM" }));
+    expect(await screen.findByText("Nothing has been sent to this destination yet.")).toBeInTheDocument();
+  });
+
   it("knows a private address", () => {
     for (const h of ["10.1.2.3", "192.168.0.9", "172.20.0.1", "127.0.0.1", "::1"]) expect(isPrivateHost(h)).toBe(true);
     for (const h of ["8.8.8.8", "172.32.0.1", "siem.example.com", "203.0.113.9"]) expect(isPrivateHost(h)).toBe(false);

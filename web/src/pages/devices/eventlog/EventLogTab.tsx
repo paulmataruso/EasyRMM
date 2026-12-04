@@ -5,7 +5,7 @@ import { errorMessage } from "../../../api/client";
 import type { Device, EventlogChannel, EventlogEnd, EventlogEvent, EventlogPos, EventlogPreset, EventlogRequest, EventlogResult, EventlogSavedSearch } from "../../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, Input, KeyValueList, Segmented, Select, Spinner, TableWrap } from "../../../components/ui";
 import { formatRelative } from "../../../lib/format";
-import { endText, eventAsText, eventTime, groupChannels, idsToText, isSecurityChannel, LEVELS, levelName, levelTone, parseIds, posText, providerList, RANGES, sizeText, STATE_TEXT, type Zone } from "./eventlogText";
+import { endText, eventAsText, eventTime, groupChannels, idsToText, isSecurityChannel, LEVELS, levelName, levelTone, parseIds, posText, providerList, RANGES, sizeText, nearFullText, STATE_TEXT, type Zone } from "./eventlogText";
 import { cancelRun, startOp } from "./runOp";
 import { ManageChannel } from "./ManageChannel";
 import { Archives, Counts, ExportBar, PresetsAndSaved, type FilterShown } from "./EventlogTools";
@@ -657,6 +657,7 @@ function ChannelGroupView({ title, channels, picked, holds, toggle, open }: { ti
                     )}
                     {c.state === "denied" && <span className="ml-1 text-muted">Unavailable: access denied</span>}
                     {!c.enabled && <span className="ml-1 text-muted">disabled</span>}
+                    {nearFullText(c) && <span className="ml-1 text-warn">nearly full</span>}
                     {c.count !== undefined && c.type !== "analytic" && <span className="ml-1 text-muted">{c.count.toLocaleString()} events{c.size ? `, ${sizeText(c.size)}` : ""}</span>}
                   </span>
                 </label>

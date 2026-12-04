@@ -20,6 +20,9 @@ const (
 	CollectedEvery = time.Minute
 )
 
+// StreamPriority marks a block of the priority stream (ADR-0060, Batches).
+const StreamPriority = "priority"
+
 // CollectedBlock is one block as it travels: one batch's events of one source.
 type CollectedBlock struct {
 	// Seq numbers the device's blocks, rising; the server stores each once.
@@ -29,6 +32,10 @@ type CollectedBlock struct {
 	Start  time.Time `json:"start"`
 	End    time.Time `json:"end"`
 	Count  int       `json:"count"`
+	// Stream is StreamPriority for a priority source's block, or empty. A
+	// device that sends it has two streams, each with a position of its own;
+	// one that does not has one.
+	Stream string `json:"stream,omitempty"`
 	// Raw is the size of the events before compression.
 	Raw   int    `json:"raw"`
 	Codec string `json:"codec"`
@@ -58,6 +65,80 @@ type CollectedChange struct {
 type CollectedBatch struct {
 	Blocks  []CollectedBlock  `json:"blocks"`
 	Changes []CollectedChange `json:"changes,omitempty"`
+	// Status is how collection and Configure logging stand on the computer
+	// (ADR-0060, Status); a request with only a status is allowed.
+	Status *CollectedStatus `json:"status,omitempty"`
+}
+
+// Bounds of a status, which the server also holds a report to.
+const (
+	MaxStatusItems  = 64
+	MaxStatusDetail = 300
+)
+
+// File source states (CollectedStatus.File).
+const (
+	FileReading   = "reading"    // the journal keeps nothing and the authentication log's file is read
+	FileNotNeeded = "not_needed" // the journal keeps the messages, so the file is not read twice
+	FileMissing   = "missing"    // the journal keeps nothing and there is no file to read
+)
+
+// Configure modes (ConfigureStatus.Mode).
+const (
+	ConfigureConfigured = "configured"
+	ConfigureUndone     = "undone"
+)
+
+// ConfigureItem is the outcome of one setting of Configure logging: in place,
+// set, managed elsewhere (with the owner in Detail), check only, skipped,
+// failed, put back or left.
+type ConfigureItem struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// ConfigureStatus is the last run of Configure logging.
+type ConfigureStatus struct {
+	Mode  string          `json:"mode"`
+	At    time.Time       `json:"at"`
+	Items []ConfigureItem `json:"items"`
+}
+
+// FileSourceStatus is the state of the authentication log's file source
+// (linux.file); Detail says why when it is not read.
+type FileSourceStatus struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// SourceStatus is one source as the collector sees it: its newest event, how
+// late that was written (the delay) and how many events it has had since the
+// collector started.
+type SourceStatus struct {
+	Source       string    `json:"source"`
+	LastEvent    time.Time `json:"lastEvent"`
+	DelaySeconds int       `json:"delaySeconds"`
+	Events       int64     `json:"events"`
+}
+
+// ReaderStatus counts the passes in which a reader could not read: stretches
+// the collector did not see, which it reads again from its position.
+type ReaderStatus struct {
+	Reader   string `json:"reader"`
+	Failures int64  `json:"failures"`
+}
+
+// CollectedStatus is what the agent tells the server of logging on the
+// computer, when something changes and at least hourly.
+type CollectedStatus struct {
+	Configure *ConfigureStatus  `json:"configure,omitempty"`
+	File      *FileSourceStatus `json:"file,omitempty"`
+	// Sources, Readers and Dropped are the collector's own account: delays,
+	// reader failures (gaps) and blocks the spool dropped for want of room.
+	Sources []SourceStatus `json:"sources,omitempty"`
+	Readers []ReaderStatus `json:"readers,omitempty"`
+	Dropped int64          `json:"dropped,omitempty"`
 }
 
 // CollectedAck answers a batch.
@@ -65,6 +146,11 @@ type CollectedAck struct {
 	// Seq is the highest sequence the server has stored or refused for the
 	// device; blocks up to it may be deleted.
 	Seq int64 `json:"seq"`
+	// PrioritySeq is the same for the priority stream. Streams is 2 when the
+	// server keeps the two streams apart: an agent sends the streams apart
+	// (priority first) only after a server has said so.
+	PrioritySeq int64 `json:"prioritySeq,omitempty"`
+	Streams     int   `json:"streams,omitempty"`
 	// Refused counts the blocks of the request the server did not store
 	// (over the device's daily quota, or malformed).
 	Refused int `json:"refused,omitempty"`

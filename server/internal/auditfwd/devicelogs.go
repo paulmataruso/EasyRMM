@@ -195,7 +195,7 @@ func (s *Service) forwardLogsTo(ctx context.Context, id uuid.UUID) (int, error) 
 		}
 		if err != nil {
 			failed = err
-			return s.recordFailure(ctx, tx, r, d, err)
+			return s.recordFailure(ctx, tx, r, d, err, "logs")
 		}
 		var msgs [][]byte
 		flush := func() error {
@@ -229,12 +229,17 @@ func (s *Service) forwardLogsTo(ctx context.Context, id uuid.UUID) (int, error) 
 			if err != nil {
 				s.dropConn(id)
 				failed = err
-				return s.recordFailure(ctx, tx, r, d, err)
+				return s.recordFailure(ctx, tx, r, d, err, "logs")
 			}
 			// The position moves at block ends, in the same transaction: at
 			// least once, never out of order.
 			if _, err = tx.Exec(ctx, `UPDATE syslog_destinations SET logs_pos_kind = $2, logs_pos_xid = $3, logs_pos_id = $4, logs_last_sent_at = now()
 				WHERE id = $1`, id, posBlock, b.TxID, b.ID); err != nil {
+				return err
+			}
+		}
+		if sent > 0 {
+			if err := recordDelivery(ctx, tx, r.id, "logs", true, sent, ""); err != nil {
 				return err
 			}
 		}
@@ -364,8 +369,11 @@ func logSeverity(level string) int {
 // recordFailure notes a failed delivery on the destination, and after fifteen
 // minutes of failing raises the console alert and the audit event
 // logs.forwarding_failing.
-func (s *Service) recordFailure(ctx context.Context, tx pgx.Tx, r *row, d Destination, cause error) error {
+func (s *Service) recordFailure(ctx context.Context, tx pgx.Tx, r *row, d Destination, cause error, kind string) error {
 	msg := describe(d, cause)
+	if err := recordDelivery(ctx, tx, r.id, kind, false, 0, msg); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	same := s.failing[r.id] == msg
 	s.failing[r.id] = msg
