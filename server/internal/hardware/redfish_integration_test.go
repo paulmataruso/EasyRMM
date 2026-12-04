@@ -4,6 +4,7 @@ package hardware_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestRecordRedfish(t *testing.T) {
 	}
 	var supply bool
 	for k, it := range got {
-		if it.Kind == "psu" && k != "psu/smbios:PSU 1" {
+		if it.Kind == "psu" && strings.HasPrefix(k, "psu/redfish:") {
 			supply = it.State == "warning" // the mockup's supply says Warning
 		}
 	}
