@@ -134,12 +134,12 @@ Built, in this order of the plan:
   and 2 MiB limits, bounded members and log pages; parsers for the system,
   Thermal, Power, ThermalSubsystem fans, PowerSubsystem supplies and log
   entries, into the hardware report's own sensor, power supply and event types.
-* **The server side** (`hardware.RecordRedfish`, migration `96503`): a reading
+* **The server side** (`hardware.RecordRedfish`, migration `00184`): a reading
   becomes sensor and `psu` items (chip and source `redfish`, judged by the same
   rules; the in-band items stay) and hardware events kept once by entry id.
 
 Built after that (decided in review, 2026-12-04):
-* **The `bmc` credential kind** (migration `96504`): sealed like the others;
+* **The `bmc` credential kind** (migration `00185`): sealed like the others;
   the generic reveal (step-up, reason, limits, audit) is unchanged. The one other
   use is `keystore.ReadForReader`, for the system caller only, for a credential of
   kind bmc only, audited per opening (`credential.reveal`, actor "bmc reader",
@@ -169,11 +169,11 @@ Built after that (decided in review, 2026-12-04):
   remove, read now, pin reset, the reading, the event log) and a controller card on
   the linked computer's Hardware tab, which also shows the Redfish items in the
   existing temperature, fan and power cards.
-* **Alert:** `server_hardware` (migration `96505`): one alert a computer while
+* **Alert:** `server_hardware` (migration `00186`): one alert a computer while
   controller-reported power supplies, fans or temperatures are failing; default on,
   critical. Counted from the Redfish items only (in-band items do not count). Batteries, memory and storage were added later (see below).
 
-* **Storage, memory and batteries** (decided in review, migration `96506`): the
+* **Storage, memory and batteries** (decided in review, migration `00187`): the
   agent also reads the system's Storage (controllers, volumes, drives), Memory
   and the chassis' PowerSubsystem batteries, bounded (128 drives, 64 volumes a
   storage, 128 modules, 256 parts), into `RedfishPart`s; the server judges them
@@ -185,7 +185,7 @@ Built after that (decided in review, 2026-12-04):
   DMTF `public-localstorage` mockup (storage, volumes, drive, memory) and
   `public-rackmount1` (battery).
 
-* **No standalone path** (decided in review, migration `96507`): a controller
+* **No standalone path** (decided in review, migration `00188`): a controller
   always belongs to a device. Added without a computer, it gets a server record
   without an agent (role server, platform other) in its site, named after the
   controller's host name; standalone records that existed became such records.

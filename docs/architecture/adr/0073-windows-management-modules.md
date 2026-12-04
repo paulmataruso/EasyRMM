@@ -790,7 +790,7 @@ Each rule is a guard of the Windows hardening script, refuses by default, and ha
 * **Extra refusal that the rules imply:** "Local account" (S-1-5-113, S-1-5-114) in a deny right is refused when no enabled administrator
   is a domain account, or the agent runs as a local account, because it would name every administrator.
 * **Fix queue:** two guard keys, `deny_logon` (on the five deny settings) and `last_admin` (on `accounts-admin-disabled`), lifted item
-  by item like the others (migration `97401`). One guard's switch covers every item it is offered to on a computer, so those items lift it alike.
+  by item like the others (migration `00191`). One guard's switch covers every item it is offered to on a computer, so those items lift it alike.
 * **Renaming an account is not built.** It has no guard; the script has no setting for it yet.
 * **Domain controller:** the guard reads Domain Admins and Enterprise Admins by the domain SID, but no fix writes these settings on a
   domain controller yet (the GPO path of the later builder).

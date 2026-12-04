@@ -6,7 +6,7 @@ import (
 )
 
 // notifyChannel is the PostgreSQL channel a change to name_moves notifies
-// (migration 96002).
+// (migration 00174).
 const notifyChannel = "name_moves"
 
 // cacheListening is how long the moves are kept while the server hears

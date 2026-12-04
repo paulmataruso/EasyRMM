@@ -131,7 +131,7 @@
       clean `chkdsk` wording was read on Windows 11; the wording for a volume with
       problems and the Memory Diagnostic's events (1201 no errors, 1202 errors)
       are from Microsoft's documentation, not from a failing computer. Migration
-      `96501`.
+      `00182`.
     * **USB and bridged disks** are asked through `smartctl`, which keeps its own
       database of USB bridges and sends ATA pass-through only to ones it knows
       (so EasyRMM keeps no bridge memory of its own); this now also holds on
@@ -162,10 +162,10 @@
     media errors, other errors, predicted failures and the SMART alert flag). The
     server judges them in one table (`hardware/hwraid.go`): an unknown word is a
     warning, a count the tool did not give is not known and never zero, and a
-    failing virtual drive or drive (and a failing md array) is counted by its own alert kind, `raid_degraded` (one alert a device, critical, on by default, migration `96502`).
+    failing virtual drive or drive (and a failing md array) is counted by its own alert kind, `raid_degraded` (one alert a device, critical, on by default, migration `00183`).
     Where a disk sits behind a controller and no tool is installed the section is
     *unavailable* (`no_raid_tool`) and says which tool to install. New item kinds
-    `raid_controller`, `raid_volume`, `raid_drive` (migration `96501`). The
+    `raid_controller`, `raid_volume`, `raid_drive` (migration `00182`). The
     parser is proven on fixtures built from the makers' published output shape,
     not on a controller the lab has; the controller's own tools are never
     installed or given anything but a `show`.

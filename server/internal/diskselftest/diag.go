@@ -12,7 +12,7 @@ import (
 )
 
 // The rows are hardware items of kind hardware.KindDiagnostic (migration
-// 96501): one per volume scanned (key "chkdsk:C:") and one for the memory test
+// 00182): one per volume scanned (key "chkdsk:C:") and one for the memory test
 // (key "memtest"). The row is the computer's state: the console shows it with
 // the other hardware, and a failed memory test is a hardware error, which the
 // hardware_errors alert counts (its metric is 1 after a test that found errors,

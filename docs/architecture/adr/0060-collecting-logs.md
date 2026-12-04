@@ -2250,7 +2250,7 @@ Each merges and is verified on its own, after F1 and F2.
 * **Amended 2026-12-04 (the rest of what the slices left, as built)**:
     * **Two streams** (Batches). A block carries its stream (`stream`:
       `priority` or `other`), and the server keeps a position for each
-      (`log_streams.priority_acked_seq`, store migration `96601`; the answer
+      (`log_streams.priority_acked_seq`, store migration `90626`; the answer
       carries `prioritySeq`, and `streams: 2`). The agent sends the streams
       apart, priority first, only after a server has said `streams: 2`; until
       then, and to an older server, blocks go oldest first and untagged, and a
@@ -2262,13 +2262,13 @@ Each merges and is verified on its own, after F1 and F2.
     * **The move dialog's purge offer.** Moving a device to another
       organization shows a box *Delete its earlier collected logs after 7 days*
       (`purgeOldLogs` on `POST /devices/move`). It records a row in
-      `log_device_purges` (main migration `96602`) due in seven days and audits
+      `log_device_purges` (main migration `00178`) due in seven days and audits
       `logs.purge_requested`. The device's Logs tab lists it with *Cancel the
       purge* (`GET /api/v1/logs/scheduled-purges?deviceId=`,
       `DELETE /api/v1/logs/scheduled-purges/{id}`, org.manage on the old
       organization; audited `logs.purge_canceled`). A worker (`PurgeDue`) deletes
       only the device's blocks, facts and detections of the old organization
-      (`easyrmm_logs_purge_device_org`, store migration `96602`), audits
+      (`easyrmm_logs_purge_device_org`, store migration `90627`), audits
       `logs.purged` with the counts, and keeps the new organization's logs. A
       device that comes back to the organization ends the request (decided in
       review): it would delete what it collects there. Someone who manages only
@@ -2280,7 +2280,7 @@ Each merges and is verified on its own, after F1 and F2.
       request of the collected logs' route with no blocks, when it changes and at
       least hourly, waiting ten minutes after a failure. The server bounds and
       keeps the last one per device (`log_device_status`, store migration
-      `96603`), and the Collected logs tab shows it (`GET
+      `90628`), and the Collected logs tab shows it (`GET
       /api/v1/devices/{id}/collected-logs/status`, log.view). Per-source delays,
       gaps and drops are not in it (decided in review: the collector's own state
       is not yet shared with the agent).

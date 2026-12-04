@@ -435,7 +435,7 @@ Amended 2026-12-04 (decided in review, final wave, package P8): slices 4 and 5.
 * **The shared level (slice 4).** A device has at most one `device`-scope
   credential (the table and its unique index already allowed it). It is off
   until an organization administrator turns it on: `rdp_org_settings`
-  (migration `97101`, one row per organization, row-level security as the
+  (migration `00177`, one row per organization, row-level security as the
   other tenant tables), `GET`/`PUT /api/v1/organizations/{id}/rdp-credentials-settings`,
   `org.manage` at the organization and a step-up, audited as
   `rdp_credential.shared_enabled` and `.shared_disabled`. The console puts the

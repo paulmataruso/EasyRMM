@@ -1327,5 +1327,5 @@ them on the existing fix queue, its agreement, step-up and audit.
   Minimum password length"). A server refuses the fix too (`not_offered`).
 * **Renaming.** `accounts-rename-admin` and `accounts-rename-guest` (secedit `NewAdministratorName` and `NewGuestName`, tier 2). The fix
   asks for the new name (1 to 20 letters, digits, spaces, dots, dashes, underscores; not the old name). It goes to the script as
-  `rename-admin=NAME`, is kept on the item (migration 97402) so an approval renames to the agreed name, and is in the job's options
+  `rename-admin=NAME`, is kept on the item (migration 00192) so an approval renames to the agreed name, and is in the job's options
   and so in the audit row; the setting's result value is the new name.

@@ -1,5 +1,5 @@
 -- A purge of an organization or a site also removes the logging status its
--- devices reported (log_device_status, migration 96603). The function keeps its
+-- devices reported (log_device_status, migration 90628). The function keeps its
 -- name and parameters, so a server rolled back to the release before still calls
 -- it; it only deletes one more table.
 
