@@ -14,6 +14,14 @@ const (
 
 func at(sec int) time.Time { return time.Date(2026, 11, 28, 10, 0, sec, 0, time.UTC) }
 
+// The updater's rollback takes this lock before it reads the move generation
+// (ADR-0052); updater/internal/host repeats the number and tests it the same.
+func TestMoveLockIsTheOneTheUpdaterTakes(t *testing.T) {
+	if moveLock != 121364726246774 {
+		t.Fatalf("the name move's advisory lock is %d; change updater/internal/host (moveLock) with it", moveLock)
+	}
+}
+
 func TestPrimaryAndTarget(t *testing.T) {
 	if _, ok := Primary(nil); ok {
 		t.Fatal("a primary with no move")
@@ -81,5 +89,32 @@ func TestOriginAndGeneration(t *testing.T) {
 	// A clock behind a restored database never takes the number backwards.
 	if g := nextGeneration(9000, now); g != 9001 {
 		t.Errorf("last plus one: %d", g)
+	}
+}
+
+func TestMeshActiveFollowsStepTwoOnly(t *testing.T) {
+	env := Pair{Console: a, Mesh: "https://mesh.old.example.net"}
+	remote := at(5)
+	moves := []Move{{From: env, To: Pair{Console: b, Mesh: "https://mesh.rmm.example.com"}}}
+	if got := MeshActive(moves, env); got != env.Mesh {
+		t.Errorf("a move with no step 2: %q", got)
+	}
+	moves[0].RemoteAt = &remote
+	if got := MeshActive(moves, env); got != "https://mesh.rmm.example.com" {
+		t.Errorf("after step 2: %q", got)
+	}
+	back := at(9)
+	moves[0].MovedBack = &back
+	if got := MeshActive(moves, env); got != env.Mesh {
+		t.Errorf("after moving back: %q", got)
+	}
+	// A later move without step 2 leaves MeshCentral where step 2 put it.
+	moves[0].MovedBack = nil
+	moves = append(moves, Move{From: moves[0].To, To: Pair{Console: c, Mesh: "https://mesh.rmm.example.org"}})
+	if got := MeshActive(moves, env); got != "https://mesh.rmm.example.com" {
+		t.Errorf("a later move without step 2: %q", got)
+	}
+	if got := MeshActive(nil, Pair{Console: a}); got != "" {
+		t.Errorf("without remote access: %q", got)
 	}
 }

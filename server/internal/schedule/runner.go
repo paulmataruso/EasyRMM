@@ -345,6 +345,21 @@ func (s *Service) resolve(ctx context.Context, c access.Caller, t *Task, sc *job
 // at most the bound on a job, and for a maintenance step one set per
 // platform (its script differs).
 func (s *Service) makeJobs(ctx context.Context, c access.Caller, t *Task, devs []device) (jobIDs []uuid.UUID, err error) {
+	if t.StepKind == StepSelfTest {
+		// A self-test is a job of one disk: each device gets one per disk a
+		// test can address (none for a device with no such disk).
+		if s.selfTests == nil {
+			return nil, errors.New("drive self-tests are not available on this server")
+		}
+		for _, d := range devs {
+			ids, err := s.selfTests.StartAll(ctx, c, d.id, t.Step.Action)
+			jobIDs = append(jobIDs, ids...)
+			if err != nil {
+				return jobIDs, err
+			}
+		}
+		return jobIDs, nil
+	}
 	platforms := []string{""}
 	if t.StepKind != StepScript && t.StepKind != StepSoftware {
 		platforms = []string{"linux", "windows"}

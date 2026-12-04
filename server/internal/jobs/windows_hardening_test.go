@@ -386,3 +386,42 @@ func TestParseWindowsHardeningResult(t *testing.T) {
 		}
 	}
 }
+
+// A module's harvest (ADR-0054, Evidence over weeks) is read as the script
+// gives it, for the two modules that have one, within its limits.
+func TestParseWindowsHarvest(t *testing.T) {
+	h := Hardening{Platform: HardeningWindows, Mode: HardeningCheck, Modules: []string{"firewall"}}
+	good := `{"module":"firewall","state":"not_in_place","settings":[],"managed":[],"notes":[],"harvest":{"key":"fw:Public","state":"ready",` +
+		`"needDays":14,"days":15.25,"since":"2026-11-10T10:00:00Z","gaps":["2026-11-12T01:00:00Z the log was cleared or rotated away between two runs."],"values":3}}`
+	r, err := parseHardeningResult(windowsLine(windowsPlatform, good), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hv := r.Modules[0].Harvest; hv == nil || hv.Key != "fw:Public" || hv.State != "ready" || hv.Days != 15.25 || hv.NeedDays != 14 || hv.Values != 3 || len(hv.Gaps) != 1 {
+		t.Errorf("parsed %+v", hv)
+	}
+	for name, mod := range map[string]string{
+		"an unknown state": strings.Replace(good, `"state":"ready"`, `"state":"done"`, 1),
+		"an unknown key":   strings.Replace(good, `"fw:Public"`, `"ntlm"`, 1),
+		"no days needed":   strings.Replace(good, `"needDays":14`, `"needDays":0`, 1),
+		"a bad time":       strings.Replace(good, `"2026-11-10T10:00:00Z"`, `"last week"`, 1),
+		"too many values":  strings.Replace(good, `"values":3`, `"values":4097`, 1),
+		"many gaps":        strings.Replace(good, `"gaps":[`, `"gaps":["a","b","c","d",`, 1),
+		"a long gap":       strings.Replace(good, `the log was cleared`, strings.Repeat("x", 301), 1),
+	} {
+		if _, err := parseHardeningResult(windowsLine(windowsPlatform, mod), h); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Only the firewall's and LSA protection's modules have one.
+	other := Hardening{Platform: HardeningWindows, Mode: HardeningCheck, Modules: []string{"wdigest"}}
+	if _, err := parseHardeningResult(windowsLine(windowsPlatform, strings.Replace(good, `"module":"firewall"`, `"module":"wdigest"`, 1)), other); err == nil {
+		t.Error("a harvest on another module: accepted")
+	}
+	lsa := Hardening{Platform: HardeningWindows, Mode: HardeningCheck, Modules: []string{"lsa-protection"}}
+	found := `{"module":"lsa-protection","state":"not_in_place","settings":[],"managed":[],"notes":[],"harvest":{"key":"lsa","state":"waiting_restart",` +
+		`"needDays":7,"days":0,"values":1,"found":["3065 \\Device\\HarddiskVolume3\\x\\plug.dll"]}}`
+	if _, err := parseHardeningResult(windowsLine(windowsPlatform, found), lsa); err != nil {
+		t.Errorf("LSA's harvest: %v", err)
+	}
+}

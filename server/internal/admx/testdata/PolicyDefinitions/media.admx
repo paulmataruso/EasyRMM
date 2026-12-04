@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test template written for EasyRMM. It is not a copy of any vendor file. -->
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="media" namespace="Example.Policies.Media" />
+    <using prefix="base" namespace="Example.Policies.Base" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="Media" displayName="$(string.Media)" explainText="$(string.Media_Help)">
+      <parentCategory ref="base:Components" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="AutoRunMode" class="Both" displayName="$(string.AutoRunMode)" explainText="$(string.AutoRunMode_Help)" presentation="$(presentation.AutoRunMode)" key="Software\Example\Media\Policies\Shell">
+      <parentCategory ref="Media" />
+      <supportedOn ref="base:SUPPORTED_AllVersions" />
+      <elements>
+        <enum id="AutoRunMode_Dropdown" valueName="AutoRunMode">
+          <item displayName="$(string.AutoRunMode_Off)">
+            <value><decimal value="1" /></value>
+          </item>
+          <item displayName="$(string.AutoRunMode_Legacy)">
+            <value><decimal value="2" /></value>
+          </item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="RememberChoices" class="Both" displayName="$(string.RememberChoices)" explainText="$(string.RememberChoices_Help)" key="Software\Example\Media\Policies\Shell" valueName="RememberChoices">
+      <parentCategory ref="Media" />
+      <supportedOn ref="base:SUPPORTED_AllVersions" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DriveTypes" class="Both" displayName="$(string.DriveTypes)" explainText="$(string.DriveTypes_Help)" presentation="$(presentation.DriveTypes)" key="Software\Example\Media\Policies\Shell">
+      <parentCategory ref="Media" />
+      <supportedOn ref="base:SUPPORTED_AllVersions" />
+      <elements>
+        <enum id="DriveTypes_Box" valueName="DriveTypeMask" required="true">
+          <item displayName="$(string.DriveTypes_Removable)">
+            <value><decimal value="181" /></value>
+          </item>
+          <item displayName="$(string.DriveTypes_All)">
+            <value><decimal value="255" /></value>
+          </item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="BlockNonVolume" class="Both" displayName="$(string.BlockNonVolume)" explainText="$(string.BlockNonVolume_Help)" key="Software\Policies\Example\Media\Shell" valueName="BlockNonVolume">
+      <parentCategory ref="Media" />
+      <supportedOn ref="base:SUPPORTED_NewerOnly" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

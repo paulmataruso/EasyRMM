@@ -60,7 +60,7 @@ const (
 
 // Errors a caller can tell apart.
 var (
-	ErrNotIPInstall = errors.New("tlsaddname: the installation already has a DNS name")
+	ErrConfigured   = errors.New("tlsaddname: the server serves that name already")
 	ErrExists       = errors.New("tlsaddname: a name pair is added already")
 	ErrNone         = errors.New("tlsaddname: no name pair is added")
 	ErrBadName      = errors.New("tlsaddname: not a valid DNS name")
@@ -100,8 +100,8 @@ type Deps struct {
 	Auth  Authority
 	// Notices receives the warning for a name that cannot be reached.
 	Notices tlscert.Publisher
-	// IPInstall says whether EASYRMM_PUBLIC_URL is an IP address, and
-	// ServerIPs are the addresses a name must point at.
+	// IPInstall says whether EASYRMM_PUBLIC_URL is an IP address (agents are
+	// asked about the second certificate only then), and ServerIPs are the addresses a name must point at.
 	IPInstall func() bool
 	ServerIPs func(ctx context.Context) []net.IP
 	// Held says whether a Let's Encrypt certificate is held for a name.
@@ -110,11 +110,22 @@ type Deps struct {
 	// Fetch asks the name for the reachability token (default: HTTPS to the
 	// name, whose certificate is not what is being proven).
 	Fetch func(ctx context.Context, name string) (string, error)
+	// Port is the HTTPS port the server is configured to serve on ("" is 443),
+	// the one the default Fetch asks and the added names are served on.
+	Port string
 	// OnTrust is called, with the pair, whenever it becomes trusted or stops
 	// being: the origins, MeshCentral's config and WebAuthn follow it.
 	OnTrust func(console, mesh string, trusted bool)
-	Log     *slog.Logger
-	Now     func() time.Time
+	// Names is called with the names of the pair when it is loaded or added,
+	// and with none when it is removed or its adding fails: the certificate
+	// service holds a certificate for each, and the edge routes them as
+	// origins.
+	Names func(ctx context.Context, names []string) error
+	// Configured says whether a host is one the server's configuration
+	// already serves (the public URL, IP access); such a name is not added.
+	Configured func(host string) bool
+	Log        *slog.Logger
+	Now        func() time.Time
 }
 
 // Service holds the added pair.
@@ -141,7 +152,7 @@ func New(d Deps) *Service {
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
 	if d.Fetch == nil {
-		d.Fetch = fetchHTTPS
+		d.Fetch = func(ctx context.Context, name string) (string, error) { return fetchHTTPS(ctx, name, d.Port) }
 	}
 	return &Service{deps: d, token: hex.EncodeToString(b)}
 }
@@ -158,14 +169,14 @@ func (s *Service) ServeReach(w http.ResponseWriter, _ *http.Request) {
 // Token is what ServeReach answers, for tests.
 func (s *Service) Token() string { return s.token }
 
-func fetchHTTPS(ctx context.Context, name string) (string, error) {
+func fetchHTTPS(ctx context.Context, name, port string) (string, error) {
 	c := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		// What is proven is that the name reaches this server, by the token;
 		// the name's certificate may not be served yet.
 		TLSClientConfig:   &tls.Config{ServerName: name, InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, //nolint:gosec // see above
 		DisableKeepAlives: true,
 	}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+ReachPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+hostPort(name, port)+ReachPath, nil)
 	if err != nil {
 		return "", err
 	}
@@ -179,6 +190,14 @@ func fetchHTTPS(ctx context.Context, name string) (string, error) {
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 256))
 	return strings.TrimSpace(string(b)), err
+}
+
+// hostPort is the name with the port, when it is not the default.
+func hostPort(name, port string) string {
+	if port == "" || port == "443" {
+		return name
+	}
+	return net.JoinHostPort(name, port)
 }
 
 func normName(n string) (string, error) {
@@ -341,12 +360,9 @@ func (s *Service) Status(ctx context.Context) (*Pair, error) {
 	return p, nil
 }
 
-// Eligible says whether a pair can be added: the install's public URL is an IP
-// address and there is no pair yet.
+// Eligible says whether a pair can be added: there is none yet. An IP install
+// adds one to get a DNS name; a DNS install adds one to move to it (ADR-0061).
 func (s *Service) Eligible(ctx context.Context) bool {
-	if s.deps.IPInstall == nil || !s.deps.IPInstall() {
-		return false
-	}
 	_, err := s.load(ctx)
 	return errors.Is(err, ErrNone)
 }
@@ -375,8 +391,8 @@ func (s *Service) Add(ctx context.Context, actor audit.Actor, console, mesh stri
 	if err != nil {
 		return err
 	}
-	if s.deps.IPInstall == nil || !s.deps.IPInstall() {
-		return ErrNotIPInstall
+	if s.deps.Configured != nil && (s.deps.Configured(hostOf(c)) || s.deps.Configured(hostOf(m))) {
+		return ErrConfigured
 	}
 	if s.deps.Moves == nil || s.deps.Held == nil {
 		return ErrUnavailable
@@ -411,12 +427,17 @@ func (s *Service) Add(ctx context.Context, actor audit.Actor, console, mesh stri
 		}
 		return err
 	}
+	if err := s.setNames(ctx, c, m); err != nil {
+		_ = s.drop(ctx)
+		return fmt.Errorf("preparing certificates for %s: %w", c, err)
+	}
 	for i, n := range []string{c, m} {
 		if err := s.deps.Moves.Start(ctx, actor, n, tlsmove.SourceACME); err != nil {
 			if i == 1 {
 				_ = s.deps.Moves.Cancel(ctx, actor, c)
 			}
 			_ = s.drop(ctx)
+			_ = s.setNames(ctx)
 			return fmt.Errorf("getting a certificate for %s: %w", n, err)
 		}
 	}
@@ -441,7 +462,9 @@ func (s *Service) drop(ctx context.Context) error {
 // each name. Agents enrolled on the IP address already trust the authority, so
 // nothing is added to their trust.
 func (s *Service) askAgents(ctx context.Context, c, m string) error {
-	if s.deps.Trust == nil || s.deps.Auth == nil {
+	// A DNS install's agents trust Let's Encrypt already; only agents enrolled
+	// on an IP address hold the authority and are asked about its certificate.
+	if s.deps.Trust == nil || s.deps.Auth == nil || s.deps.IPInstall == nil || !s.deps.IPInstall() {
 		return nil
 	}
 	cert, err := s.deps.Auth.SecondCertificate([]string{c, m})
@@ -525,6 +548,7 @@ func (s *Service) Remove(ctx context.Context, actor audit.Actor) error {
 	}
 	s.pair.Store(nil)
 	s.trusted.Store(false)
+	_ = s.setNames(ctx)
 	if p.State == StateTrusted && s.deps.OnTrust != nil {
 		s.deps.OnTrust(p.Console, p.Mesh, false)
 	}
@@ -546,7 +570,32 @@ func (s *Service) Load(ctx context.Context) error {
 	}
 	s.pair.Store(&[2]string{p.Console, p.Mesh})
 	s.trusted.Store(p.State == StateTrusted)
-	return nil
+	return s.setNames(ctx, p.Console, p.Mesh)
+}
+
+// setNames tells the certificate service and the edge which names are added.
+func (s *Service) setNames(ctx context.Context, names ...string) error {
+	if s.deps.Names == nil {
+		return nil
+	}
+	return s.deps.Names(ctx, names)
+}
+
+// Pair returns the added names, when there are some.
+func (s *Service) Pair() (console, mesh string, ok bool) {
+	p := s.pair.Load()
+	if p == nil {
+		return "", "", false
+	}
+	return p[0], p[1], true
+}
+
+func hostOf(name string) string {
+	h, _, err := net.SplitHostPort(name)
+	if err != nil {
+		return name
+	}
+	return h
 }
 
 // IsAdded says whether name is one of the pair, without touching the database.

@@ -117,6 +117,8 @@ type row struct {
 	scope, host, purpose string
 	chain                [][]byte
 	addCerts             [][]byte
+	// removeCerts are fingerprints (lowercase hex SHA-256).
+	removeCerts []string
 }
 
 func (r row) digest() string { return agentproto.TrustChainDigest(r.chain) }
@@ -134,6 +136,10 @@ type Target struct {
 	Chains []Chain
 	// AddCerts are DER certificates of authorities.
 	AddCerts [][]byte
+	// RemoveCerts are fingerprints (lowercase hex SHA-256) of authorities the
+	// agent takes out of its trust, when every target chain verifies without
+	// them (ADR-0057, the end of an authority's replacement).
+	RemoveCerts []string
 	// EasyPatchHost and EasyPatchChains are verified against the system's
 	// roots alone.
 	EasyPatchHost   string
@@ -143,7 +149,7 @@ type Target struct {
 func (t Target) rows() []row {
 	var out []row
 	for _, c := range t.Chains {
-		out = append(out, row{scope: agentproto.TrustScopeAgent, host: t.Origin, purpose: c.Purpose, chain: c.DER, addCerts: t.AddCerts})
+		out = append(out, row{scope: agentproto.TrustScopeAgent, host: t.Origin, purpose: c.Purpose, chain: c.DER, addCerts: t.AddCerts, removeCerts: t.RemoveCerts})
 	}
 	for _, c := range t.EasyPatchChains {
 		out = append(out, row{scope: agentproto.TrustScopeEasyPatch, host: t.EasyPatchHost, purpose: c.Purpose, chain: c.DER})
@@ -200,13 +206,18 @@ func (s *Service) upsert(ctx context.Context, tx pgx.Tx, device uuid.UUID, rows 
 		if err != nil {
 			return false, err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO device_tls_trust AS t (device_id, scope, host, purpose, chain, chain_digest, add_certs, chain_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		remove, err := json.Marshal(append([]string{}, r.removeCerts...))
+		if err != nil {
+			return false, err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO device_tls_trust AS t (device_id, scope, host, purpose, chain, chain_digest, add_certs, remove_certs, chain_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (device_id, scope, host, purpose) DO UPDATE SET
-				chain = EXCLUDED.chain, chain_digest = EXCLUDED.chain_digest, add_certs = EXCLUDED.add_certs, chain_id = EXCLUDED.chain_id,
+				chain = EXCLUDED.chain, chain_digest = EXCLUDED.chain_digest, add_certs = EXCLUDED.add_certs, remove_certs = EXCLUDED.remove_certs,
+				chain_id = EXCLUDED.chain_id,
 				state = 'pending', error = '', request_id = NULL, sent_at = NULL, checked_at = NULL, requested_at = now()
-			WHERE $9 OR t.chain_digest <> EXCLUDED.chain_digest OR t.add_certs <> EXCLUDED.add_certs`,
-			device, r.scope, r.host, r.purpose, chain, r.digest(), add, r.chainID(), force)
+			WHERE $10 OR t.chain_digest <> EXCLUDED.chain_digest OR t.add_certs <> EXCLUDED.add_certs OR t.remove_certs <> EXCLUDED.remove_certs`,
+			device, r.scope, r.host, r.purpose, chain, r.digest(), add, remove, r.chainID(), force)
 		if err != nil {
 			return false, err
 		}
@@ -381,25 +392,25 @@ func truncate(s string, n int) string {
 
 // instruction signs the instruction for a device's pending rows.
 func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin string) (*agentproto.SignedTrust, error) {
-	rows, err := tx.Query(ctx, `SELECT scope, host, purpose, chain, add_certs, chain_id, request_id FROM device_tls_trust
+	rows, err := tx.Query(ctx, `SELECT scope, host, purpose, chain, add_certs, remove_certs, chain_id, request_id FROM device_tls_trust
 		WHERE device_id = $1 AND state = 'pending' ORDER BY scope, host, purpose, chain_id`, d.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	p := agentproto.TrustPayload{V: agentproto.TrustPayloadVersion, DeviceID: d.ID.String(), Origin: origin}
-	var adds []string
+	var adds, removes []string
 	sent := map[string]string{} // chain id -> request id it carried
 	n := 0
 	for rows.Next() {
 		var scope, host, purpose, chainID string
-		var chainJSON, addJSON []byte
+		var chainJSON, addJSON, removeJSON []byte
 		var reqID *string
-		if err := rows.Scan(&scope, &host, &purpose, &chainJSON, &addJSON, &chainID, &reqID); err != nil {
+		if err := rows.Scan(&scope, &host, &purpose, &chainJSON, &addJSON, &removeJSON, &chainID, &reqID); err != nil {
 			return nil, err
 		}
-		var chain, add []string
-		if json.Unmarshal(chainJSON, &chain) != nil || json.Unmarshal(addJSON, &add) != nil {
+		var chain, add, remove []string
+		if json.Unmarshal(chainJSON, &chain) != nil || json.Unmarshal(addJSON, &add) != nil || json.Unmarshal(removeJSON, &remove) != nil {
 			continue
 		}
 		c := agentproto.TrustChain{ID: chainID, Purpose: purpose, Chain: chain}
@@ -409,6 +420,11 @@ func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin s
 			for _, a := range add {
 				if !slices.Contains(adds, a) {
 					adds = append(adds, a)
+				}
+			}
+			for _, r := range remove {
+				if !slices.Contains(removes, r) {
+					removes = append(removes, r)
 				}
 			}
 		case scope == agentproto.TrustScopeEasyPatch && (p.EasyPatchHost == "" || p.EasyPatchHost == host):
@@ -435,6 +451,10 @@ func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin s
 		adds = adds[:agentproto.MaxTrustAddCerts]
 	}
 	p.AddCerts = adds
+	if len(removes) > agentproto.MaxTrustRemoveCerts {
+		removes = removes[:agentproto.MaxTrustRemoveCerts]
+	}
+	p.RemoveCerts = removes
 	p.ID = requestID(p)
 	now := s.now().UTC()
 	p.IssuedAt, p.ExpiresAt = now, now.Add(agentproto.TrustValid)
@@ -474,6 +494,7 @@ func requestID(p agentproto.TrustPayload) string {
 	}
 	write(p.DeviceID, p.Origin, p.EasyPatchHost)
 	write(p.AddCerts...)
+	write(p.RemoveCerts...)
 	for _, c := range append(slices.Clone(p.Chains), p.EasyPatchChains...) {
 		write(c.ID, c.Purpose)
 		write(c.Chain...)

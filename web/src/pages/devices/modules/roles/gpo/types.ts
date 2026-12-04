@@ -108,6 +108,8 @@ export interface ReportExtension {
   name: string;
   kind: string;
   noApi: boolean;
+  /** What to tell the person about the area: why it is read-only, or that a supported way exists and is not built here. */
+  note: string;
   settings: SettingNode[];
 }
 

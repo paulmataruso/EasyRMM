@@ -249,6 +249,25 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 	if _, err := tx.Exec(ctx, `UPDATE device_tags SET organization_id = $2 WHERE device_id = $1`, m.id, tgtOrg); err != nil {
 		return err
 	}
+	// The pages written about the device (ADR-0066): within an organization
+	// they follow it to its new site, with their files and search terms;
+	// documentation stays with the customer it was written for, so a move to
+	// another organization ends them.
+	if m.otherOrg {
+		if _, err := tx.Exec(ctx, `DELETE FROM doc_pages WHERE device_id = $1`, m.id); err != nil {
+			return err
+		}
+	} else {
+		for _, q := range []string{
+			`UPDATE doc_pages SET site_id = $2 WHERE device_id = $1`,
+			`UPDATE doc_attachments SET site_id = $2 WHERE page_id IN (SELECT id FROM doc_pages WHERE device_id = $1)`,
+			`UPDATE doc_search_terms SET site_id = $2 WHERE page_id IN (SELECT id FROM doc_pages WHERE device_id = $1)`,
+		} {
+			if _, err := tx.Exec(ctx, q, m.id, in.SiteID); err != nil {
+				return err
+			}
+		}
+	}
 	details := map[string]any{
 		"device": m.name, "fromOrganization": m.orgName, "fromSite": m.siteName, "fromGroup": m.groupName,
 		"toSite": tgtSite, "toGroup": tgtGroup, "toOrganizationId": tgtOrg.String(), "toSiteId": in.SiteID.String(),

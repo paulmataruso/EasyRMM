@@ -63,10 +63,25 @@ type rollbackRecord struct {
 	// DiscardedLastID is the highest audit ID it handed out, when known.
 	DiscardedLastID *int64    `json:"discardedLastId"`
 	BackupTaken     time.Time `json:"backupTaken"`
+	// The fields audit_log.restored shares (ADR-0062), so a collector's rules
+	// read both actions alike. resumesAfter and forwarding are filled in the
+	// database, from the restored log; firstAfterId is null: this record is
+	// the first after the restore.
+	FirstAfterID *int64         `json:"firstAfterId"`
+	Discarded    *discardedHead `json:"discarded"`
+}
+
+// discardedHead is the discarded database's last record. A hash of null is
+// a log with no record; the whole value null is a database that could not
+// be read.
+type discardedHead struct {
+	LastID    int64   `json:"lastId"`
+	EntryHash *string `json:"entryHash"`
 }
 
 // recordRollback moves the restored database's audit IDs past every ID
-// the discarded one wrote (by a fixed margin when it could not be read)
+// the discarded one wrote (by a fixed margin when it could not be read) and
+// past the clock
 // and appends the rollback's record. The deployment's PostgreSQL must be
 // running and nothing else.
 func (d Docker) recordRollback(ctx context.Context, dir string, discarded *auditHead, r rollbackRecord) error {
@@ -75,8 +90,11 @@ func (d Docker) recordRollback(ctx context.Context, dir string, discarded *audit
 	if discarded != nil {
 		skipTo, margin = discarded.LastID, 0
 		r.DiscardedHead, r.DiscardedLastID = discarded.Head, &discarded.LastID
+		r.Discarded = &discardedHead{LastID: discarded.LastID}
 		if discarded.Head == "" {
 			r.DiscardedHead = "none"
+		} else {
+			r.Discarded.EntryHash = &discarded.Head
 		}
 	}
 	details, err := json.Marshal(r)
@@ -85,9 +103,15 @@ func (d Docker) recordRollback(ctx context.Context, dir string, discarded *audit
 	}
 	_, err = d.Psql(ctx, dir, `SELECT setval(pg_get_serial_sequence('public.audit_log', 'id'), greatest(1, :'skip_to'::bigint,
     greatest(coalesce((SELECT max(id) FROM public.audit_log), 0),
-             coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.audit_log', 'id')::regclass), 0)) + :'margin'::bigint));
+             coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.audit_log', 'id')::regclass), 0)) + :'margin'::bigint,
+    (extract(epoch FROM clock_timestamp()) * 1000000)::bigint));
 SELECT public.easyrmm_audit_append(now(), 'system', NULL, 'easyrmm-updater', NULL, NULL, NULL,
-    'updater.rolled_back', 'version', :'discarded', 'success', NULL, '', :'details'::jsonb);
+    'updater.rolled_back', 'version', :'discarded', 'success', NULL, '', :'details'::jsonb || jsonb_build_object(
+        'resumesAfter', (SELECT jsonb_build_object('id', a.id, 'occurredAt', to_char(a.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                                                   'entryHash', encode(a.entry_hash, 'hex'))
+                         FROM public.audit_log a ORDER BY a.id DESC LIMIT 1),
+        'forwarding', (SELECT coalesce(jsonb_agg(jsonb_build_object('destination', host || ':' || port, 'restoredPosition', last_id)), '[]'::jsonb)
+                       FROM public.syslog_destinations WHERE carries_audit)));
 `, map[string]string{
 		"skip_to":   strconv.FormatInt(skipTo, 10),
 		"margin":    strconv.FormatInt(margin, 10),

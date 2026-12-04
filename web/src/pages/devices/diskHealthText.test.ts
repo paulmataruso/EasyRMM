@@ -68,6 +68,8 @@ const RULES = [
   "reallocated_sectors",
   "pending_sectors",
   "uncorrectable_sectors",
+  "self_test_failed",
+  "no_self_test",
 ];
 
 describe("disk health words", () => {
@@ -280,6 +282,10 @@ describe("a disk's facts", () => {
     expect(f("powerMode", 128).value).toBe("Idle");
     expect(f("powerMode", 255).value).toBe("Active or idle");
     expect(f("powerMode", 64).value).toBe("0x40");
+    expect(f("selfTest", 0, "healthy")).toEqual({ label: "Latest completed self-test", value: "Passed" });
+    expect(f("selfTest", 1, "failing")).toEqual({ label: "Latest completed self-test", value: "Failed" });
+    expect(f("selfTest", null, "unsupported")).toEqual({ label: "Latest completed self-test", value: "—" });
+    expect(f("selfTestHours", 35_000).label).toBe("Power-on hours at that test");
     // A fact a newer server sends shows as its name and number.
     expect(f("spinRetries", 2)).toEqual({ label: "spinRetries", value: "2" });
     expect(f("spinRetries", null)).toEqual({ label: "spinRetries", value: "—" });

@@ -181,11 +181,20 @@ var healthReport = definition{
 		{"diskFree", "Disk free (GiB)", TypeNumber},
 		{"uptime", "Up for (days)", TypeNumber},
 		{"measuredAt", "Measured", TypeTime},
+		// Hardware health (ADR-0065, slice 6): the states are the Devices
+		// list's, one word for the worst.
+		{"diskHealth", "Disk health", TypeText},
+		{"disksBad", "Disks failing or warning", TypeNumber},
+		{"hottestDisk", "Hottest disk (\u00b0C)", TypeNumber},
+		{"selfTest", "Latest drive self-test", TypeText},
+		{"hardwareHealth", "Other hardware health", TypeText},
+		{"batteryWear", "Battery worn", TypePercent},
 	},
 	run: func(ctx context.Context, tx pgx.Tx, q Query, out emit) error {
 		rows, err := tx.Query(ctx, `SELECT d.organization_id, d.site_id, o.name, st.name, d.name, d.platform, `+onlineSQL+`, `+lastSeenSQL+`,
-				m.at, m.cpu_percent, m.memory_total, m.memory_used, m.uptime_seconds, m.filesystems
-			FROM devices d`+fromSQL+` LEFT JOIN device_metrics m ON m.device_id = d.id
+				m.at, m.cpu_percent, m.memory_total, m.memory_used, m.uptime_seconds, m.filesystems,
+				dh.label, dh.bad, dh.hottest, dh.selftest, hh.label, hh.wear
+			FROM devices d`+fromSQL+` LEFT JOIN device_metrics m ON m.device_id = d.id`+diskHealthJoin+hardwareHealthJoin+`
 			WHERE `+scopeSQL+`
 				AND ($4 = 0 OR coalesce(`+lastSeenSQL+` < now() - make_interval(days => $4), true))
 			ORDER BY lower(o.name), o.id, lower(st.name), st.id, lower(d.name), d.id`,
@@ -202,7 +211,11 @@ var healthReport = definition{
 			var cpu *float64
 			var memTotal, memUsed, uptime *int64
 			var fsJSON []byte
-			if err := rows.Scan(&org, &site, &orgName, &siteName, &name, &platform, &online, &lastSeen, &at, &cpu, &memTotal, &memUsed, &uptime, &fsJSON); err != nil {
+			var diskLabel, selfTest, hwLabel *string
+			var disksBad, hottest *int64
+			var wear *float64
+			if err := rows.Scan(&org, &site, &orgName, &siteName, &name, &platform, &online, &lastSeen, &at, &cpu, &memTotal, &memUsed, &uptime, &fsJSON,
+				&diskLabel, &disksBad, &hottest, &selfTest, &hwLabel, &wear); err != nil {
 				return err
 			}
 			row := []any{orgName, siteName, name, platformName(platform), online, timeOrNil(lastSeen)}
@@ -234,12 +247,76 @@ var healthReport = definition{
 				}
 				row = append(row, round1(float64(*uptime)/86400), at.UTC())
 			}
+			row = append(row, textOrEmpty(diskLabel))
+			if diskLabel == nil {
+				row = append(row, nil, nil)
+			} else {
+				row = append(row, intOrNil(disksBad), intOrNil(hottest))
+			}
+			row = append(row, textOrEmpty(selfTest), textOrEmpty(hwLabel))
+			if wear == nil {
+				row = append(row, nil)
+			} else {
+				row = append(row, round1(*wear))
+			}
 			if !out(org, site, row) {
 				return nil
 			}
 		}
 		return rows.Err()
 	},
+}
+
+// diskHealthJoin and hardwareHealthJoin sum up a device's disks and its other
+// hardware as the Devices list does (devices.from): one word for the worst
+// state; the disks' count of failing or warning, hottest temperature and
+// latest self-test outcome; and the most worn battery's percentage.
+const diskHealthJoin = ` LEFT JOIN LATERAL (
+		SELECT CASE
+				WHEN bool_or(x.s = 'failing') THEN 'Failing'
+				WHEN bool_or(x.s = 'warning') THEN 'Warning'
+				WHEN bool_or(x.s = 'unknown') THEN 'Unknown'
+				WHEN bool_or(x.s = 'healthy') THEN 'Healthy'
+				WHEN bool_or(x.s = 'unavailable') THEN 'Unavailable'
+				WHEN bool_or(x.s = 'unsupported') THEN 'Unsupported'
+			END AS label,
+			count(*) FILTER (WHERE x.s IN ('failing', 'warning')) AS bad,
+			max(x.temp) AS hottest,
+			CASE WHEN bool_or(x.st = 1) THEN 'Failed' WHEN bool_or(x.st = 0) THEN 'Passed' END AS selftest
+		FROM (SELECT easyrmm_disk_state(h.missing_since, h.state, h.judged_level, h.judged_at) AS s,
+				CASE WHEN h.missing_since IS NULL THEN (jsonb_path_query_first(h.facts, '$[*] ? (@.name == "temperature").value') #>> '{}')::int END AS temp,
+				CASE WHEN h.missing_since IS NULL THEN (jsonb_path_query_first(h.facts, '$[*] ? (@.name == "selfTest").value') #>> '{}')::int END AS st
+			FROM device_disk_health h WHERE h.device_id = d.id) x
+	) dh ON true`
+
+const hardwareHealthJoin = ` LEFT JOIN LATERAL (
+		SELECT CASE
+				WHEN bool_or(i.state = 'failing') THEN 'Failing'
+				WHEN bool_or(i.state = 'warning') THEN 'Warning'
+				WHEN bool_or(i.state = 'unknown') THEN 'Unknown'
+				WHEN bool_or(i.state = 'healthy') THEN 'Healthy'
+				WHEN bool_or(i.state = 'unavailable') THEN 'Unavailable'
+				WHEN bool_or(i.state = 'unsupported') THEN 'Unsupported'
+				WHEN count(*) > 0 THEN 'Unknown'
+			END AS label,
+			max(i.metric) FILTER (WHERE i.kind = 'battery' AND i.item_key <> '') AS wear
+		FROM device_hardware_items i WHERE i.device_id = d.id
+	) hh ON true`
+
+// textOrEmpty is a text that may be missing, shown as empty.
+func textOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// intOrNil is a count that may be missing.
+func intOrNil(n *int64) any {
+	if n == nil {
+		return nil
+	}
+	return *n
 }
 
 // fullest finds the fullest filesystem: its mount point, percent used and

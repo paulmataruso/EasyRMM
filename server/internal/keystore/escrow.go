@@ -561,6 +561,9 @@ func (s *Service) Run(ctx context.Context) {
 				s.warn("checking the pending escrow records", err)
 			}
 			s.RotationStep(ctx)
+			if _, err := s.RecheckStep(ctx); err != nil && ctx.Err() == nil {
+				s.warn("checking the escrow records again", err)
+			}
 		}
 	}
 }

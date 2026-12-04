@@ -99,6 +99,9 @@ func (m *moveCerts) route(moves *tlsmove.Service, base getCertificate) getCertif
 	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		for _, p := range hello.SupportedProtos {
 			if p == "acme-tls/1" {
+				if m.tls != nil {
+					return m.tls.GetCertificate(hello) // the service holds the challenge, whatever mode the edge is in
+				}
 				return base(hello)
 			}
 		}

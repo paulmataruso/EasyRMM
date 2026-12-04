@@ -57,7 +57,7 @@ func confineOS() error {
 func defaultReaders(Options) []Reader {
 	rs := make([]Reader, 0, len(DefaultChannels))
 	for _, c := range DefaultChannels {
-		rs = append(rs, NewWindowsChannel(c))
+		rs = append(rs, ReaderFor(c))
 	}
 	return rs
 }

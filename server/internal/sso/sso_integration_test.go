@@ -119,7 +119,7 @@ func (e *env) provider(mutate func(*sso.ProviderInput)) sso.Provider {
 // signIn goes the whole way: start, Dex's form, callback.
 func (e *env) signIn(providerID uuid.UUID, email, returnTo string) (*sso.Result, error) {
 	e.t.Helper()
-	authURL, sealed, err := e.svc.Start(context.Background(), providerID, returnTo)
+	authURL, sealed, err := e.svc.Start(context.Background(), providerID, returnTo, "")
 	if err != nil {
 		e.t.Fatalf("start: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 	}
 
 	// The start step asks for the code flow with PKCE (S256), state and nonce.
-	authURL, _, err := e.svc.Start(ctx, p.ID, "/devices?x=1")
+	authURL, _, err := e.svc.Start(ctx, p.ID, "/devices?x=1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 
 	e.run("the flow is bound to the browser and used once", func(e *env) {
 		t := e.t
-		authURL, sealed, err := e.svc.Start(ctx, p.ID, "")
+		authURL, sealed, err := e.svc.Start(ctx, p.ID, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,7 +282,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 
 		// Login CSRF: someone else's code arrives in a browser with no
 		// sign-in of its own, or with another one.
-		_, otherSealed, _ := e.svc.Start(ctx, p.ID, "")
+		_, otherSealed, _ := e.svc.Start(ctx, p.ID, "", "")
 		for name, bad := range map[string]sso.CallbackInput{
 			"no cookie":      {State: in.State, Code: in.Code},
 			"other cookie":   {Sealed: otherSealed, State: in.State, Code: in.Code},
@@ -311,7 +311,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 
 	e.run("a slow sign-in expires", func(e *env) {
 		t := e.t
-		authURL, sealed, err := e.svc.Start(ctx, p.ID, "")
+		authURL, sealed, err := e.svc.Start(ctx, p.ID, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -338,7 +338,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 
 	e.run("a disabled provider", func(e *env) {
 		t := e.t
-		authURL, sealed, err := e.svc.Start(ctx, p.ID, "")
+		authURL, sealed, err := e.svc.Start(ctx, p.ID, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +353,7 @@ func TestSingleSignOnThroughDex(t *testing.T) {
 		if failureCode(err) != sso.FailUnavailable {
 			t.Fatalf("callback: %v", err)
 		}
-		if _, _, err := e.svc.Start(ctx, p.ID, ""); failureCode(err) != sso.FailUnavailable {
+		if _, _, err := e.svc.Start(ctx, p.ID, "", ""); failureCode(err) != sso.FailUnavailable {
 			t.Fatalf("start: %v", err)
 		}
 		buttons, err := e.svc.Buttons(ctx)
@@ -541,14 +541,14 @@ func TestProviderSettings(t *testing.T) {
 	// A provider that cannot be reached, or whose secret this server
 	// cannot open, cannot start a sign-in; nor can one that does not exist.
 	e.exec(`UPDATE identity_providers SET issuer = 'http://127.0.0.1:9/gone', updated_at = now() WHERE id = $1`, p.ID)
-	if _, _, err := e.svc.Start(ctx, p.ID, ""); failureCode(err) != sso.FailUnavailable {
+	if _, _, err := e.svc.Start(ctx, p.ID, "", ""); failureCode(err) != sso.FailUnavailable {
 		t.Fatalf("unreachable provider: %v", err)
 	}
 	e.exec(`UPDATE identity_providers SET issuer = $2, client_secret_sealed = 'not sealed', updated_at = now() WHERE id = $1`, p.ID, e.dex.Issuer)
-	if _, _, err := e.svc.Start(ctx, p.ID, ""); failureCode(err) != sso.FailUnavailable || !strings.Contains(err.Error(), "secret key") {
+	if _, _, err := e.svc.Start(ctx, p.ID, "", ""); failureCode(err) != sso.FailUnavailable || !strings.Contains(err.Error(), "secret key") {
 		t.Fatalf("unreadable secret: %v", err)
 	}
-	if _, _, err := e.svc.Start(ctx, uuid.New(), ""); failureCode(err) != sso.FailUnavailable || !errors.Is(err, apperr.ErrNotFound) {
+	if _, _, err := e.svc.Start(ctx, uuid.New(), "", ""); failureCode(err) != sso.FailUnavailable || !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("missing provider: %v", err)
 	}
 

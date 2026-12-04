@@ -1,11 +1,9 @@
 # ADR-0083: Group Policy management and editing
 
-* Status: Accepted (2026-11-26; first Proposed). Slice 1 is implemented
-  (management and the read-only settings view), and slice 2 in part
-  (2026-12-03): the registry editor for policies and preferences by key. Not
-  built: the ADMX engine, search, affected counts and modeling of slice 2, and
-  slices 3 to 7 (Security Settings and scripts, firewall, preferences, the
-  long tail, the local policy editor).
+* Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
+  preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
+  `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
+  slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slice 6 built as far as no domain allows (2026-12-03): every other area is classified, read-only or not built, with the console saying which. Slice 7 built (2026-12-03): the local policy editor for Security Settings and, off a domain, for registry-based policy through IGroupPolicyObject (amendment 36, not run on Windows yet). Amendments 35 to 39: the firewall import route, RSoP of a real computer, new preference items and files, and the `gpo_affected` site fix.
 * Asked for by the owner (2026-11-26): "What are the chances of full Group
   Policy Editor as well? And I mean full, anything they can do in the
   windows UI they can do in the WebUI?" On writing the policy files
@@ -663,3 +661,245 @@ Each is *Amended 2026-12-03 (decided in review)*.
    `Get-GPRegistryValue` returns for a missing key (the script reads "file not found" and "path not found" as empty and
    anything else as a failure), and whether `-Disable` takes a value name all wait for the first run on a test domain. The
    sample outputs in the tests are written by hand.
+
+## Slice 2 amendments, part 2 (ADMX engine built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+7. **The templates reach the server by a chunked, console-driven copy of the controller's folder.** A result is at most 64 KiB and a
+   job's parameters 16 KiB, and the controller's `PolicyDefinitions` is about 7 MB (224 ADMX files and 224 en-US ADML files on Windows
+   Server 2025, one of them 1.7 MB). `group_policy.admx_manifest` lists the files (path, size, SHA-256, 150 to a page, ADMX at the top
+   and one language's ADML), and `group_policy.admx_fetch` returns the next files gzip-compressed in base64, at most 44,000
+   characters a result; a file that does not fit comes in parts (`offset`). The whole of 7 MB is about 1.2 MB compressed (the real
+   output is in `testdata/sample/admx_fetch_*`). The console loops: list, then ask the server what it still needs
+   (`GET .../gpo/admx/status`) and fetch that, until the server holds every file. The server keeps a file once, by hash, per
+   organization (`gpo_admx_files`), so a refresh fetches only what changed. A file is stored only if it unzips to its stated hash, and
+   at most 4 MiB. The source is the domain's central store when the controller can read it, else its own folder. The files are only read.
+8. **`Registry.pol` is read from `Backup-GPO`, in `group_policy.pol_read`.** The script backs the GPO up into the agent's protected
+   staging folder (Microsoft's command, the same one the automatic backup uses), reads `Machine\registry.pol` and `User\registry.pol`
+   from the copy, deletes the folder, and returns each file gzip-compressed (at most 24,000 characters; a larger file is reported as
+   too large and the page shows no state). The server parses it (`server/internal/admx`, MS-GPREG). The state of every setting, the
+   list of configured settings, the extra registry settings and the diff come from it. A change to a GPO drops its stored read.
+9. **A setting is changed by one job, `group_policy.policy_apply`.** The server turns the console's choice (Not configured, Enabled with
+   element values, Disabled) into a list of registry operations from the template's rules (`enabledValue`, `disabledValue`, the
+   lists, each element type; Disabled writes the "delete" marker with `Set-GPRegistryValue -Disable`, a list is replaced by removing
+   its key first unless the template says `additive`), at most 200 of them, and the job runs them under one backup and one version
+   check, with the same gates as `reg_set`. The operations are validated by the server again before the job exists. The
+   operation list is shown to the person before they confirm.
+10. **The settings diff compares registry policy only,** a stored backup with the GPO as last read, or two backups (`GET
+    .../gpo/diff`), with each value named by its template. Other areas (security settings, scripts) come with their own slices.
+11. **Affected counts** (`group_policy.gpo_affected`): the enabled computers and users under each container the GPO is linked to, each
+    counted once, with who has Apply and the WMI filter named. They are the most the GPO can reach: security filtering by group and
+    the WMI filter narrow them and are shown, not applied. Computers in a site are not counted.
+12. **Modeling is built, Resultant Set of Policy for a real computer is not.** `group_policy.modeling` runs Group Policy Modeling through
+    the GPMC object model for a computer and a user placed in containers and lists which GPOs would apply. RSoP of a real computer
+    (`Get-GPResultantSetOfPolicy -Computer`) asks a computer the controller must reach by a name taken from a request, which the
+    module rule of ADR-0076 forbids a script (the AST check refuses `-Computer` from a parameter). *Built in amendment 37:* the script runs on the computer itself, so no
+    name is taken from a request.
+13. **Proven where.** The real `admx_manifest` and `admx_fetch` scripts ran, unchanged, in Windows PowerShell 5.1 on the owner's
+    domain controller `ad-certserver` (read-only: they list and read files in `C:\Windows\PolicyDefinitions`), including a file in two
+    parts; their outputs are the tests' samples. The engine parses synthetic template files written for the tests (the same parser features, no copy of a Microsoft file: amendment 39)
+    and the server tests run the whole transfer through PostgreSQL on outputs of the same shape. Not run on a domain controller: `pol_read`,
+    `policy_apply`, `gpo_affected` and `modeling` (the first needs `Backup-GPO`, the second changes a GPO; the others were tried and
+    the directory walk shared with slice 1 failed in the remote session, which is not the agent's SYSTEM context). Open facts for the
+    first run on a test domain: that `Set-GPRegistryValue -Disable` with no value name writes the "delete all values" marker, and
+    that `Remove-GPRegistryValue` of a key removes its values.
+
+## Slice 3 amendments (Security Settings, audit policy and scripts built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+14. **One generic path, typed editors on the server.** The typed logic (the INF, CSV and script-list files) is Go in `server/internal/secedit`,
+    where it is tested; the controller only reads and replaces files. `group_policy.backup_read` makes a working copy with `Backup-GPO`
+    in the agent's staging folder, returns the files of one area (`security`: `GptTmpl.inf`; `audit`: `audit.csv`; `scripts`:
+    `scripts.ini`, `psscripts.ini` and the script files, at most 40 a folder, 48 KiB each), gzip in base64, and deletes the copy. The server
+    builds the typed model from the stored read. A change is planned by the server (`POST .../gpo/edit/plan`): it applies the typed
+    operations to the files it read, builds one zip of the files that change with a manifest (path, the SHA-256 the file had when it was read,
+    delete flag) and keeps it in `gpo_edit_plans` with its diff. The zip travels to the controller in up to six pieces
+    (`edit_stage`, 12,000 characters each), the way a restore does.
+15. **`group_policy.backup_edit` is the ADR's section 4 sequence, with two additions.** It reads the GPO and its versions, checks the
+    zip against the hash the plan kept, takes the automatic backup (kept on the server), makes a second working copy, checks each file is
+    still the one the server read (its hash), replaces the files, re-reads the GPO and stops if a version moved, runs
+    `Import-GPO -BackupId -TargetGuid`, puts back the GPO status and WMI filter if the import changed them (the ADR's open question),
+    takes a third copy and compares the files that landed, normalized (decoded, trimmed, comments and spacing around `=` dropped, lines
+    sorted), with the files that were meant. The answer says `verified` and lists what was put back. A mismatch is not undone by the
+    script; the console says so and the backup restores it. The gate refuses an `edit_stage` or `backup_edit` that names a plan the server
+    did not make for this controller and GPO, and a `backup_edit` whose hash or piece count differs from the plan's, so an approval is for
+    exactly the planned change. The audit row carries the plan's diff (8 KiB), `verified` and the notes.
+16. **A file that did not exist is created, and the import may ignore it.** A GPO with no `GptTmpl.inf` gets a new file in Windows' own
+    layout (UTF-16 with a byte order mark). Whether `Import-GPO` then registers the file with the GPO's extension data (`Backup.xml`) is
+    not shown by any page read and is the first thing to check on a test domain; the read-back says so if it did not.
+17. **What is typed.** Account, lockout and Kerberos policy; every user right of the common list (principals are SIDs, with well-known
+    ones offered); 28 security options; restricted groups (SIDs); service startup (the permission of a service already in the file is kept,
+    a new one gets Windows' usual); registry and file permissions (SDDL checked for its shape); the 60 advanced audit subcategories (the
+    table is read from `auditpol /list /subcategory:*` on Windows Server 2025); startup, shutdown, logon and logoff scripts as ordered
+    lists of command or PowerShell scripts, with the text of those kept in the GPO (48 KiB, shown in full in the diff). Anything else in
+    a file is kept byte for byte (a test round-trips files). Folder redirection and AppLocker are not built (slice 5 may take them).
+18. **Proven where.** The engine and the build of the payload are tested on files in Windows' layout; the server flow (read, model, plan,
+    pieces, gate, approval binding, audit) runs against PostgreSQL with the controller's answers recorded by hand. `backup_read` and
+    `backup_edit` have not run on a domain controller: `Backup-GPO` and `Import-GPO` write, and the owner's controller is read-only for
+    this work. The AST check and the helper checks (path rule, comparison) pass in PowerShell 7.
+
+## Slice 4 amendments (firewall built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+19. **The firewall is read and changed through the NetSecurity GPO session only.** `group_policy.fw_list` reads a GPO's rules and its three
+    profiles with `Get-NetFirewallRule`, `Get-NetFirewallPortFilter`, `Get-NetFirewallAddressFilter`, `Get-NetFirewallApplicationFilter` and
+    `Get-NetFirewallProfile`, all with `-PolicyStore "<domain>\<GPO name>"`, the way the cmdlets' pages name a GPO, and joins the filters
+    to their rule by instance. `fw_rule_set` (new rule, or change of one by its name), `fw_rule_remove` and `fw_profile_set` take the GPO's
+    versions, make the automatic backup, `Open-NetGPO`, `New-`, `Set-` or `Remove-NetFirewallRule` or `Set-NetFirewallProfile` with
+    `-GPOSession`, and `Save-NetGPO` once; the answer carries the rule's text before and after. They run through the gates of every change.
+    A rule is a name, direction, action, enabled, profiles, protocol, local and remote ports (only with TCP or UDP), local and remote
+    addresses and a program, each checked by a pattern before a job exists. Connection security rules, service and package filters, and
+    the profile's firewall-state notification settings are not offered.
+20. **The backup-and-import fallback.** *Built in amendment 35.*
+21. **Proven where.** The parameter checks (patterns, the port-with-protocol rule, a profile change that changes nothing), the gates, the
+    audit row and the backup are tested against PostgreSQL; the row building from the NetSecurity objects runs on stand-ins in PowerShell 7
+    (92 helper checks); the AST check passes. No firewall script has run on a domain controller. Open facts for the first run: that
+    `Get-NetFirewallRule -PolicyStore` reads a GPO by `<domain>\<name>` from the controller, that the filters' `InstanceID` equals the
+    rule's `Name`, that `Set-NetFirewallRule` takes `-LocalPort` and the others as written, and that `Save-NetGPO` raises the GPO's version
+    in the directory and SYSVOL together.
+
+## Slice 5 amendments (Preferences built 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+22. **Preferences go through the same backup, edit and import path as section 4's other files.** `backup_read` has a fourth area,
+    `preferences`: the XML file of each group folder under `Machine\Preferences` and `User\Preferences` (at most 40 files, 48 KiB each).
+    `server/internal/gpp` reads a file into a tree that keeps every attribute and element in its place (a test round-trips a file
+    byte for byte), lists its items (an element with a `uid` and a `Properties` child, in any folder collection), and changes them:
+    update (name, properties set and unset, enabled or disabled, filters), remove, duplicate and move. Registry preference items with
+    no targeting still use `Set-GPPrefRegistryValue` (slice 2); the others, and any item with targeting, use this path.
+23. **No item kind is invented, and no file is created.** *Superseded by amendment 38: the class identifiers are now read from [MS-GPPREF] and new items and files are made.* The text below is what was decided first. An item kind has class identifiers (`clsid`) that are Microsoft's. The writer
+    could not read them from a page it could verify and will not type them from memory, so a new item is a **copy of an existing one**
+    (new `uid`, the original's class identifiers, then changed), and a preference file that is not in the GPO is not made: the console
+    says the first item of a kind is made in the Group Policy Management Console, after which EasyRMM manages the rest. This is the
+    sole narrowing of ADR section 4's list of kinds; it is recorded here, not hidden.
+24. **Item-level targeting is a typed filter tree with the specification's element names** (`FilterGroup`, `FilterComputer`,
+    `FilterOrgUnit`, `FilterIpRange`, `FilterSite`, `FilterOs`, `FilterRegistry`, `FilterFile`, `FilterWmi`, `FilterCollection` and the
+    rest of the pattern `Filter[A-Za-z]+`), each with `bool` (AND or OR), `not` and its attributes, nested at most four deep, at most
+    30 in a list. Attribute names and values are checked (a name is letters, digits and underscore; a value has no line break and at
+    most 2048 characters). The console offers the common kinds with their usual attribute names and takes any attribute as a
+    name and value; it does not check that a filter's attributes are the ones the kind takes.
+25. **Credentials are never written.** The editor has no password field. An attribute whose name holds "password" (including
+    `cpassword`) is refused in a change. An item that already carries one is shown, flagged "stored password" and is refused for
+    update, copy and move; it can be removed. Its value is never sent to the console.
+26. **Proven where.** The engine on a file written from the specification (not a recording), the payload build, the model, the web flow, and
+    the same read-back verification as section 4 (the controller compares the file that landed). Nothing ran on a domain. Open facts:
+    that a preference file edited this way is imported and applied by clients (Import-GPO copies preference files as part of the backup),
+    that the line layout of a rewritten file is accepted, and the `changed` stamp's format (`yyyy-MM-dd HH:mm:ss`, UTC).
+
+## Slice 6 amendments (the long tail, 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+27. **The check of section 5 is not run, and no area leaves read-only because of this slice.** Section 5 asks for a check on a test
+    domain, for each area, of whether an import round trip keeps it and whether a supported API writes it. No test domain exists, and
+    the owner's domain is read-only for this work, so the check could not be made. What this slice does instead is classify every
+    area outside the ones the console edits, from Microsoft's documentation, and make the console say so. `LongTail` in
+    `server/internal/winmod/grouppolicy/report.go` is the table; the console shows its note under the area in a GPO's settings (the
+    report's extensions); an area with no note is one the console edits.
+28. **Two kinds of note.** *Read-only here* (no supported API): Software Installation, wired (802.3) and wireless (802.11) network policies,
+    IP security policies, Public Key policies (certificates and enrollment settings), Network List Manager, and the legacy Remote
+    Installation and Internet Explorer Maintenance. *Not editable here yet* (a supported way exists and is not built): Policy-based QoS (the
+    NetQos policy commands take a GPO as policy store), the Name Resolution Policy Table (the DnsClient commands take a GPO name),
+    AppLocker (`Set-AppLockerPolicy` takes a GPO) and Folder Redirection (no command; it could be edited through the backup and
+    import path of section 4, as `fdeploy.ini`). Each of these four is a slice of its own; none is built, because the writer could not
+    verify a cmdlet's parameters or an import's behaviour against a domain, and an area moves out of read-only only after the check.
+29. **What a real domain shows.** The owner's controller (read-only) has eight GPOs whose reports list only the `Registry` and `Security`
+    extensions, both of which the console edits. The classification is therefore unexercised by a real report; its test runs on names.
+
+## Slice 7 amendments (the local policy editor, 2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+30. **Local Security Settings are built; local registry-based policy is read, not changed.** *The registry-based change is built in amendment 36.* Section 6 names `IGroupPolicyObject` and its
+    COM members (`OpenLocalMachineGPO`, `GetRegistryKey`, `Save`) for registry-based local policy. That interface's member order and
+    the extension identifiers `Save` takes are not on a page the writer could verify, and a wrong vtable layout in a COM call is not a
+    failure that a test finds. So the console shows a computer's own administrative templates (from its own `%SystemRoot%\PolicyDefinitions`,
+    through the same copy and engine as slice 2) with the state of its local `Registry.pol` files (`local_pol_read`, a read of the two
+    files), and says why it does not change them. Security Settings use Microsoft's `secedit`, as section 6 says: `secedit /export /areas
+    SECURITYPOLICY` to read, and `secedit /configure /db <new> /cfg <inf> /areas SECURITYPOLICY` to change.
+31. **A change is an INF of only the settings to set.** The server builds it with the typed engine of slice 3 (`secedit.Apply` on a new
+    file: the catalogue's account, lockout and Kerberos policy, user rights and security options), plans it against the computer's
+    last export (the diff shows only keys that differ), and sends it as one parameter (gzip in base64, at most 12,000 characters) with
+    its SHA-256. The job's check decodes it again and refuses any section, key or value the catalogue does not allow, so a request made
+    by hand is held to the same rules. The script refuses a computer joined to a domain, exports before and after, and reports
+    `verified` (every line set reads back). A setting cannot be "left Not configured": the local database has no such state, so only a
+    value can be set.
+32. **The backup of a local change is its record, not an export.** Section 6 asks that each configure be preceded by an export kept as the
+    backup. The export is made and read, but a full export is not kept: it would sit in `gpo_backups`, whose rows are zips of a GPO that a
+    restore expects. The audit row keeps the settings that were set (and `verified`); setting them back is another change. This narrows
+    section 6 and is recorded here.
+33. **Off-domain only by default, no approval.** The tab "Local policy" is on every Windows computer's page that is not a domain
+    controller (and the viewer holds `gpo.view`); a change is offered only when the computer is not joined to a domain, and the script
+    refuses otherwise. It needs `gpo.manage`, a reason and a step-up, and has no second-person step (a single computer is the blast radius).
+    The template and local-policy reads need no role (`anyWindowsFor`), only a Windows computer the module is on for.
+34. **Proven where.** `local_status` and `local_pol_read` ran, unchanged, in Windows PowerShell 5.1 on the owner's domain controller
+    (read-only); their outputs are the tests' samples, and the second is a real `Registry.pol` that the reader of slice 2 parses (it holds
+    the Edge policy keys). `local_secedit_read` and `local_secedit_apply` write (a temporary export on the computer) and were not run.
+    The server flow (read, model, plan, the check at job creation, the audit row, a domain-joined computer, Read-Only, another
+    organization, a computer with no role) runs against PostgreSQL. Open facts for the first run: that `secedit /configure` with a
+    delta INF sets only what the INF names, and that the exported INF's layout reads back with the keys the catalogue names.
+
+## Amendments made when slice 7 was finished (2026-12-03)
+
+Each is *Amended 2026-12-03 (decided in review)*.
+
+35. **The firewall by the backup-and-import route is built (the fallback of amendment 20).** A GPO keeps its firewall rules in its
+    `Registry.pol`, under `Software\Policies\Microsoft\WindowsFirewall\FirewallRules`: one `REG_SZ` value per rule, the value's name the
+    rule's ID and its data the rule string of Microsoft's open specification [MS-GPFAS] section 2.2.1, "Firewall Rule and the Firewall Rule
+    Grammar Rule" (`v2.10|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=80|App=...|Name=...|`; the grammar is in its Appendix B).
+    `area: firewall` of the import engine of section 4 reads those values from the backup of the GPO and changes a rule **token by token**, so a
+    token this editor does not know (a service, an interface type, an authorisation list) is kept. It writes the strings the specification
+    allows and refuses the rest: ports only with TCP or UDP, a keyword only where the grammar has it (`LocalSubnet`, `DNS`, `DHCP`, `WINS`,
+    `DefaultGateway` for a remote address; `RPC`, `RPC-EPMap`, `Teredo`, `IPHTTPSIn` for a local port), no `|` in a text. `Registry.pol` is rebuilt with the
+    entries it had, and imported with the same backup, version check and read-back as Security Settings. The console has **Rules by import** on the
+    Firewall tab for a domain where saving a rule the usual way fails. Profiles (state, default actions, logging) are not in this route: they are ordinary
+    registry policy values that the registry editor of slice 2 sets. Connection security rules are not offered. *Proven:* the codec and the
+    refusals in tests, the plan and the model in the web flow. *Not proven:* on a domain, and that `Import-GPO` leaves an edited `Registry.pol`
+    rule list as written.
+36. **Local registry-based policy is changed through `IGroupPolicyObject`.** The layout of the interface's members is checked against
+    Microsoft's own generated metadata of `gpedit.h` (win32metadata, as published in the `windows-rs` bindings): after `IUnknown` the order is
+    `New`, `OpenDSGPO`, `OpenLocalMachineGPO`, `OpenRemoteMachineGPO`, `Save`, `Delete`, `GetName`, `GetDisplayName`, `SetDisplayName`, `GetPath`,
+    `GetDSPath`, `GetFileSysPath`, `GetRegistryKey`, `GetOptions`, `SetOptions`, `GetType`, `GetMachineName`, `GetPropertySheetPages`, with the
+    interface `EA502723-A23D-11d1-A7D3-0000F87571E3` and the class `EA502722-A23D-11d1-A7D3-0000F87571E3`; `GPO_OPEN_LOAD_REGISTRY` is 1, the
+    user section 1 and the machine section 2. The Learn pages give the members and `Save(bMachine, bAdd, pGuidExtension, pGuid)` alphabetically, not in
+    vtable order, which is why amendment 30 did not build it; the metadata does. `Save` takes the registry extension (`REGISTRY_EXTENSION_GUID`,
+    `{35378EAC-683F-11D2-A89A-00C04FBBCFA2}`, the one the Learn page of `Save` says to pass for `.pol` files and [MS-GPREG] lists) and the Administrative
+    Templates snap-in `{0F6B957E-509E-11D1-A7CC-0000F87571E3}`. `local_policy_apply` takes `scope`, `ops` and `setting` (the operations the template
+    engine planned for the computer's own templates: the same four as a GPO's `policy_apply`), refuses a computer joined to a domain, opens the local
+    policy with a fixed piece of C# (literal text, as the AST check requires), changes its registry key (`set`, `remove`, `removeKey`, and `disable` as the
+    `**del.<name>` and `**delvals.` markers of [MS-GPREG]), calls `Save`, and reads the values back through a second open. It needs `gpo.manage`, a
+    reason and a step-up, like the Security Settings change. *Proven:* the C# compiles; the AST check passes; the operations run on a stand-in key in
+    PowerShell 7 (the 102 helper checks); the server flow against PostgreSQL. *Not proven:* on Windows. The test computer that was to take it is deleted,
+    and the owner's controller must not take a local change. Open facts for the first run: that the key `GetRegistryKey` returns takes `**del.` markers as
+    values, and that `Save` writes them to `Registry.pol` unchanged.
+37. **Resultant Set of Policy for a real computer is built without a name from a request** (amendment 12 asked how). ADR-0076 forbids a request
+    value reaching a parameter that names another machine. `group_policy.rsop_read` therefore names none: it runs `gpresult.exe /scope computer /x
+    <file> /f` on the computer it is sent to, takes no parameter at all, and summarises the XML on that computer (the GPOs with link, applied order,
+    and why one did not apply: unreadable, denied, a filter, a disabled link; the scopes searched; how each client-side extension ran; the administrative
+    template settings that took effect with the GPO that won each). The target is a device the caller may use the module on, and the job runs on that
+    device's own agent, so the "name" is the device record the server already checks. The user scope is not read: it needs a signed-in user's session,
+    which a service does not have. *Proven:* the script ran under strict mode on the owner's controller (read-only; gpresult wrote one temporary file,
+    removed at once; nothing in the directory, DNS, the CA or any GPO was touched) and its output is the test's sample; the AST check passes.
+38. **New preference items and files are made, with class identifiers from [MS-GPPREF].** Amendment 23 refused to type class identifiers it could not
+    verify. They are now copied from section 2.2.1.1.2, "Outer and Inner Element Names and CLSIDs", and the file paths from section 2.2.1, "Preferences
+    Policy Message Syntax" (`Drives\Drives.xml`, `Groups\Groups.xml` and the rest), and the common attributes from section 2.2.1.1.3. `gpp.Kinds` holds the
+    table for Drive Maps, Printers, Files, Folders, Environment Variables, Ini Files, Shortcuts, Network Shares, Services, Local Users and Groups, Data
+    Sources, Devices, Registry and Applications; a test pins several against the specification. An `add` operation makes an item (the item's `clsid`, a
+    new `uid`, the properties given as attributes, targeting), and `create` names the type when the GPO has no file of it, which is then made with the
+    outer element and its `clsid`. The types whose items hold nested XML (Scheduled Tasks, Folder Options, Power Options, Internet Settings, Network
+    Options, Start Menu, Regional Options, Control Panel) are not offered. Drive Maps are for users only, as [MS-GPPREF] says. The editor does not check
+    which attributes a kind takes. Credentials are still never written. *Not proven:* that a GPO whose preference file is made by an import is processed by
+    clients: that needs `Import-GPO` to register the preference extension in the GPO's extension list. If it does not, opening and saving the GPO once in
+    the Group Policy Management Console does.
+39. **Two findings on the owner's controller, read-only (2026-12-03).** (a) `gpo_affected` failed in `Get-LinkTargets`: `Forest.Sites` is `$null` on a WinRM
+    NTLM (network) logon and a serverless LDAP bind to the configuration partition fails with "An operations error occurred"; and `IGPMDomain.GetSOM` refuses
+    a site path ("Value does not fall within the expected range"). Sites are now listed by an LDAP search of `CN=Sites,<configuration>` on the named controller,
+    and a site's scope of management is opened through the GPMC sites container (`GetSitesContainer`, `GetSite`). The fixed script lists the nine link targets of that
+    domain and reads the site's links. (b) The test fixtures held copies of three of Microsoft's template files and the recorded fetch outputs held copies of six. They are
+    replaced by synthetic ADMX and ADML files written for the tests (the same features: a shared base file with categories and `supportedOn` definitions, `using`
+    prefixes, enums with number and text values, decimals with limits, text boxes, presentations, class Both), and the fetch outputs are built from them; the
+    listing page `admx_manifest_page0.txt` holds only names, sizes and hashes.

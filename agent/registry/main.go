@@ -44,7 +44,7 @@ func RunFiles(inputPath, resultPath, version string, be Backend) error {
 	if err != nil {
 		return fmt.Errorf("opening the result file: %w", err)
 	}
-	runErr := Run(input, be, f, Options{AgentVersion: version})
+	runErr := Run(input, be, f, defaultOptions(version))
 	if cerr := f.Close(); runErr == nil {
 		runErr = cerr
 	}

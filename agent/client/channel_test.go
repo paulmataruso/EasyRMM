@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -124,5 +125,46 @@ func TestCollectedLogs(t *testing.T) {
 	}
 	if ack.Seq != 0 {
 		t.Errorf("seq = %d", ack.Seq)
+	}
+}
+
+func TestUploadFileChunkSendsTheChunkRawWithItsFileInTheSignedQuery(t *testing.T) {
+	var gotPath, gotQuery string
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		gotBody, _ = io.ReadAll(r.Body)
+		if r.Header.Get("Authorization") == "" {
+			t.Error("the request is not signed")
+		}
+		if r.URL.Query().Get("name") == "refused.zip" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"storage_full","message":"full"}}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Server: srv.URL, Version: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	c.SetIdentity("d1", key)
+	if err := c.UploadFileChunk(context.Background(), "run-1", "a b.zip", 2, 3, 2500000, strings.Repeat("ab", 32), []byte("chunk")); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/agent/v1/jobs/run-1/files" || string(gotBody) != "chunk" {
+		t.Errorf("%s %q", gotPath, gotBody)
+	}
+	for _, want := range []string{"name=a+b.zip", "index=2", "total=3", "size=2500000", "sha256=" + strings.Repeat("ab", 32)} {
+		if !strings.Contains(gotQuery, want) {
+			t.Errorf("query %q lacks %q", gotQuery, want)
+		}
+	}
+	err = c.UploadFileChunk(context.Background(), "run-1", "refused.zip", 0, 1, 5, strings.Repeat("0", 64), []byte("x"))
+	if Code(err) != "storage_full" {
+		t.Errorf("the refusal: %v", err)
 	}
 }

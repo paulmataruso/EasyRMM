@@ -57,18 +57,26 @@ func short(s string) string {
 // that.
 func parseEasyPatch(out []byte) *agentproto.EasyPatchAgent {
 	var s struct {
-		AgentVersion   string `json:"agentVersion"`
-		Status         string `json:"status"`
-		Error          string `json:"error"`
-		ServerURL      string `json:"serverUrl"`
-		EndpointID     string `json:"endpointId"`
-		KeyFingerprint string `json:"keyFingerprint"`
+		AgentVersion   string   `json:"agentVersion"`
+		Status         string   `json:"status"`
+		Error          string   `json:"error"`
+		ServerURL      string   `json:"serverUrl"`
+		EndpointID     string   `json:"endpointId"`
+		KeyFingerprint string   `json:"keyFingerprint"`
+		Capabilities   []string `json:"capabilities"`
 	}
 	if err := json.Unmarshal(out, &s); err != nil || (s.Status == "" && s.AgentVersion == "") {
 		return nil
 	}
+	var caps []string
+	for _, c := range s.Capabilities {
+		if c = short(c); c != "" && len(caps) < 8 {
+			caps = append(caps, c)
+		}
+	}
 	return &agentproto.EasyPatchAgent{
-		Version: short(s.AgentVersion), Status: short(s.Status), ServerURL: strings.TrimRight(short(s.ServerURL), "/"),
+		Capabilities: caps,
+		Version:      short(s.AgentVersion), Status: short(s.Status), ServerURL: strings.TrimRight(short(s.ServerURL), "/"),
 		EndpointID: strings.ToLower(short(s.EndpointID)), KeyFingerprint: short(s.KeyFingerprint), Error: short(s.Error),
 	}
 }

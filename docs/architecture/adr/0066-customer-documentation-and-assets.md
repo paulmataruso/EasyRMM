@@ -2,9 +2,15 @@
 
 * Status: Accepted (2026-11-21, after an independent review). Implemented:
   slice 1 (the customer record: contacts, places, hours; PR #95) and slice 2
-  (asset records and warranty). Not built: slices 3 to 7 (attachments and
-  diagrams, restricted pages, network documentation, custom fields and CSV
-  import, credentials).
+  (asset records and warranty) and slice 3 (attachments and diagrams, on
+  assets, sites, organizations and pages; see its note below) and slice 5
+  (network documentation) and slice 6 (custom fields and CSV import) and
+  slice 1's pages and search (see *As built, pages*) and slice 4
+  (restricted pages) and slice 7 (credentials, in the keystore; see *As
+  built, credentials*); slice 1's remaining parts (the move of organization
+  and site notes into pages, the secret warning on contacts', places' and
+  assets' text, password manager references) and slice 2's links between
+  pages and assets (see *As built, the rest of slice 1 and 2's links*).
 * Requirements: feature 4, "Customer Documentation and Asset Records",
   of the owner's
   [requirements of 2026-11-21](../requirements/2026-11-21-msp-features.md#4-customer-documentation-and-asset-records).
@@ -590,6 +596,90 @@ included (ADR-0052). Requirement 4 asks for revision history and for
 Technicians to edit; notes had neither, and a second place for free text
 beside pages would be two of the same thing.
 
+**As built, pages (slice 1's second and third pull requests).** Built as
+decided, with these differences. Pages are on the **Documentation** tab of an
+organization, a site and a device (`device_id` on the page, with the device's
+organization and site checked by a trigger), listed with `GET /pages?subject=`
+and written with `POST /pages?subject=` and `PATCH /pages/{id}` rather than the
+nested routes in *The API*; the search is `GET /search`; the ZIP is `GET
+/organizations/{id}/documentation/export`; emptying the trash is `DELETE
+/organizations/{id}/pages/trash`; bulk redaction is `POST
+/organizations/{id}/pages/redact-history`. A save that changes the title, the
+format or the body names `baseVersion`; section, pinned and restricted change
+the page without a revision. The coalescing and redaction functions are
+`SECURITY DEFINER` with `search_path = pg_catalog, public, pg_temp`, as decided;
+the page's policies still apply inside them, since the table is forced.
+Revisions count against the quota through a trigger on the revisions table, so
+the total follows every path (a page that goes with its site gives its space
+back). Saves of pages are allowed on to 110% of the quota, as decided above,
+and refused with `409 quota_exceeded` past it; an upload is refused at 100%,
+and the deployment's limit holds back files only, never a page. Trashing,
+emptying the trash and redaction are never refused. The export holds pages, the files at the
+organization, its sites and its pages, and a manifest of pages, contacts,
+places, VLANs, subnets and addresses; assets are exported as CSV
+(*Custom fields and import*). The editor and the history diff are as decided;
+the console renders with `react-markdown` 10.1.0 and `remark-gfm` 4.0.1,
+pinned, with the settings above, each covered by a test. Search covers pages,
+custom field values, credential names and password manager references' names.
+
+**As built, the rest of slice 1 and 2's links** (2026-12-03).
+
+* **Notes are pages.** Migration `95801_notes_to_pages.sql` copies each
+  non-empty organization and site `notes` into a plain-text page titled
+  *Notes* at the same level, as revision 1 by `migration` ("Moved from the notes
+  field"), with search terms taken as a page's are (lines that look like secrets
+  and private key blocks are left out, by the secret patterns written in SQL),
+  one `doc_page.create` audit record for each organization with the count (the
+  migration calls `easyrmm_audit_append`, ADR-0062), and drops both columns; its
+  `Down` puts the first revision back. The API's `notes` fields are gone
+  (`notes` is refused as an unknown field), the console's fields too, and the
+  organization list shows the primary contact (name, email, office or mobile
+  phone) where it showed notes; its filter looks at the name and that contact,
+  and the console's search finds the pages. The quota counts the pages.
+* **The warning covers every text.** `internal/secrettext` holds the patterns;
+  a contact's note, a place's name (a place has no text field), an asset's notes
+  and a reference's notes answer `409 secret_like_text` with the line numbers
+  and are saved with `acknowledgeSecrets`; only lines new or changed since the
+  saved text warn, and the audit record carries `secretLinesAcknowledged`, a
+  count. In a CSV import a row whose note has such lines is a row's problem
+  (`Lines 2, 4 look like…`) unless the request says `acknowledgeSecrets=true`,
+  which the console's box sets; the import's record says so
+  (`acknowledgedSecrets`). The console's dialog shows the lines and offers
+  *Save anyway* and *Add a password manager reference instead* (a link to the
+  Credentials tab, opened in a new tab so the unsaved text stays).
+* **Pages link to assets** (`95802_doc_page_links.sql`). `doc_page_links` (page,
+  asset, organization; both foreign keys composite with the organization,
+  `ON DELETE CASCADE`; the policy reads through the page and the asset, so a
+  restricted page's links are hidden from everyone who cannot read it). `GET`
+  and `PUT /pages/{id}/links` (`{"assets": [IDs]}` replaces the set; at most 50;
+  `doc.manage`; the audit record `doc_page.links_update` lists the IDs added and
+  removed and is not written for no change; a link is not a revision, so it
+  never makes a save stale) and `GET /assets/{id}/pages` (not the trashed, not
+  the restricted without `doc.view_restricted`). A device's pages stay the pages
+  of the device (`device_id`); links are for assets, which outlive devices. The
+  console shows the links on a page and the pages on an asset's card; the
+  export's manifest names the assets each page links to. Not built: links from
+  a page to a device (the device's own pages cover it).
+* **Password manager references** (`95803_credential_references.sql`):
+  `credential_references` as decided above (name; manager from the listed
+  managers or *other* with its name; vault; item name and ID; an `https` link
+  with no credentials, query or fragment; notes of at most 2,000 characters) and
+  `credential_reference_assets` (composite foreign keys with the organization).
+  `GET`/`POST /credential-references?subject=organization:ID|site:ID`, `GET`,
+  `PATCH`, `DELETE /credential-references/{id}` (not the nested routes of *The
+  API*, which differ the same way credentials' do); `doc.view` reads, `doc.manage`
+  changes; a reference is found by its name only (`reference_id` on the terms
+  table; the vault, the item, the link and the notes are never terms); the audit
+  records `credential_reference.create`, `.update` and `.delete` hold the manager,
+  the names of the fields changed and counts, never a value. The console shows
+  them on the Credentials tab of an organization and of a site (the tab the
+  decision named *Passwords*). Not built: counting references and credentials in
+  the confirmation that deleting an organization or a site asks for (they go
+  with it, as credentials do).
+* **Quota.** Saves of pages are allowed on to 110% of the quota and refused
+  with `409 quota_exceeded` past it, uploads at 100%; the deployment's limit holds
+  back files only, as decided (`docs.PageQuotaPercent`).
+
 ### Search
 Slice 1. *Decided in review*, on the measurements in *Context*.
 
@@ -1104,6 +1194,18 @@ Slice 3. *Decided in review.*
   ID, its subject's, the type and size; the SHA-256 stays on the
   attachment's row, for the same reason as a revision's).
 
+**As built (slice 3).** Pages (slice 1's second and third pull requests) are
+not built, so an attachment belongs to an asset, a site or the organization;
+the page subject, the terms table's column and attachments in the export
+come with pages. The deployment's total is one row (`doc_storage_total`),
+changed in the upload's transaction under the same locks, and a trigger
+takes a file's size off both counts however it leaves the table (the
+purge, or its site or organization being deleted). The quota notices at 80%
+and 100% (ADR-0053) are not built. Previews answer `Content-Disposition:
+inline` with the picture's own type, `nosniff` and the sandboxing policy,
+so no browser question is left open. The daily maintenance purges the
+trash after 30 days.
+
 ### Storage
 Slices 1 and 3. *Decided in review.*
 
@@ -1120,7 +1222,11 @@ room for a copy (ADR-0052, *Context*). Two bounds keep it in hand.
   check has to add up the tables. Slice 1 counts revisions; slice 3 adds
   attachments.
   * At 80% and at 100%, a notice (ADR-0053) to the organization's
-    administrators.
+    administrators and the Super Administrators. *As built:* sent once for
+    each level reached, after the write that crossed it and by the daily
+    maintenance, and again only after usage has fallen below the level
+    (`doc_quota_notices`); the deployment's levels go to the Super
+    Administrators.
   * At 100%, new attachments are refused (`409 quota_exceeded`). Saves
     of pages go on, since a body is at most 256 KiB, until 110%, and are
     then refused too, except redaction and emptying the trash, which
@@ -1172,6 +1278,20 @@ Slice 4. *Decided in review.*
   requirement's "sensitive information must have appropriate access
   restrictions" is met by this, and it is small.
 
+**As built (slice 4).** `restricted` is a column of `doc_pages` and of
+`doc_search_terms`, set from `PATCH /pages/{id}` (`restricted`) by holders of
+`doc.manage` and `doc.view_restricted` (Site Administrators and above), and
+read back for the page's own audit (`doc_page.restrict`, `.unrestrict`,
+`.view_restricted`). The scope settings are `easyrmm.scope_restricted_orgs` and
+`easyrmm.scope_restricted_sites`, set for every transaction by `applyScope` from
+`rbac.Principal.Scope(doc.view_restricted)`. The policies on pages and terms
+add the condition; revisions and attachments of a page read through the page.
+Measured by tests: a restricted page, its revisions, its files and its search
+terms are invisible to a technician and to a site technician, visible to a Site
+Administrator at the page's site, and invisible to a Site Administrator for an
+organization-level page. Credential links to a restricted page are hidden by the
+same condition.
+
 ### Network documentation
 Slice 5. *Decided in review.*
 
@@ -1196,6 +1316,19 @@ Slice 5. *Decided in review.*
   and references; this slice adds no DNS model.
 * Discovery (SNMP, scans) is not part of this ADR.
 
+**As built (slice 5).** The routes are the three collections under the
+organization (`/vlans`, `/subnets`, `/ip-assignments`, each filtered by
+`?siteId=`; a new row names its site in the body), `PUT` to
+`/vlans/{id}`, `/subnets/{id}` and `/ip-assignments/{id}` replaces a row,
+and `GET /subnets/{id}/devices` reads the inventory. An address assignment
+names its asset by a composite key with the organization, and a trigger
+keeps an address inside its subnet. An internet connection's fields are in
+`asset_internet_connections`, set with `PUT /assets/{id}/internet-connection`
+and listed at `/organizations/{id}/internet-connections`. The `network_*`
+and `ip_assignment.*` audit records carry the VLAN number, the prefix length
+and field names. A site's deletion confirms the counts of VLANs, subnets and
+addresses with the rest.
+
 ### Custom fields and import
 Slice 6. *Decided in review.*
 
@@ -1218,6 +1351,28 @@ Slice 6. *Decided in review.*
   an export of the same organization updates that asset's or contact's
   `manual` values; other rows create. Import never writes an `agent`
   value and never touches another organization.
+
+**As built (slice 6).** Values are read through `GET
+/custom-field-values?subject=kind:id` (kinds organization, site, contact,
+asset) and written inside each subject's own `PATCH` as `customFields`: `PATCH
+/contacts/{id}`, `PATCH /assets/{id}`, and for an organization and a site a
+`PATCH` that takes `customFields` alone, since their record's own `PUT`
+replaces the whole record. The request is checked first (permission, each
+value against its definition, required fields), so that a refused value
+changes nothing; the subject is changed; then the values are written in one
+transaction, with their search terms and one audit record. The separate `PUT`
+route is gone. Values are searched: a term for each word, in the table of
+terms, written with the value. A value is a column
+of text in the form its type gives. A required field cannot be cleared; it
+is not enforced on records made before it or on import. The dry run is the real
+import run in a transaction that is rolled back, so both report the same
+problems; each row runs in a savepoint, and a real run with any row in error
+changes nothing. An empty cell leaves a value as it is, a row never moves a
+record, an asset import refuses a serial number already recorded, and
+exports guard text that begins with `=`, `+`, `-` or `@` for spreadsheets.
+The exports (`/organizations/{id}/contacts/export` and `/assets/export`) give
+the IDs an import updates by and are recorded as `doc.export`. 5,000 assets
+import in about 30 seconds.
 
 ### Credentials
 Slice 7, if the owner wants credentials stored at all ([Owner
@@ -1338,6 +1493,61 @@ read and keep the secret; a Super Administrator, or root on the host, can
 read every one, as the threat model says of them
 (`docs/security/threat-model.md:34-36,195`). The record shows who read
 what; rotating a secret after people leave is the MSP's practice.
+
+**As built, credentials (slice 7).** The keystore's ADR now allows the second
+kind of record (see its amendment of 2026-12-03). An organization's credential
+key is made on its first credential (`keystore_org_keys.purpose =
+'credential'`, an HPKE pair wrapped by the KEK under its own purpose, so the
+unwrapping of one never opens the other). The server seals the secret to the
+organization's public credential key (`escrowcrypto.SealRaw`, at most 1,000
+bytes) bound to the organization, the credential and the key ID, and keeps only
+the ciphertext in `credential_secrets`; the secret passes through the server's
+memory from the request to the seal, since the console sends it there, and is
+zeroed after. Revealing is the keystore's `read_credential`, counted apart
+(200 an hour and 2,000 a day for an organization, 600 an hour in all, inside
+the keystore), logged before the answer, and reconciled hourly with the audit
+records. `GET`/`POST /credentials?subject=organization:ID|site:ID`, `GET`,
+`PATCH`, `DELETE /credentials/{id}` (the secret is a field of `POST` and
+`PATCH`, not a separate `PUT`) and `POST /credentials/{id}/secret`. The
+reveal's record, the count for the server's limits (20 in ten minutes for a
+person, 200 an hour for an organization, in `credential_reads`) and the
+keystore's read are one transaction. Over a limit, one notice goes to the
+administrators through ADR-0053's sender for as long as the alert stays open.
+Refusals are recorded as decided (once per person, action, credential and ten
+minutes; 20 a person in ten minutes). A credential is found by its name only.
+Links to assets and pages are `credential_links`.
+
+**Rotating the credential key and the encrypted export** (2026-12-03). An
+Organization Administrator (`org.manage`, with a step-up) rotates an
+organization's credential key (`POST /organizations/{id}/credentials/rotate-key`):
+a new key is made, the old is retired, and the keystore re-seals each record
+inside itself (`reseal_credential`: it opens the record under the old key,
+seals it to the new key it derives from the new wrapped key, opens that again
+under the new key and compares, and writes its log line) while the server
+swaps the record only if it is still the one it read. The pass is resumable
+(it also runs in the rotation job), no plaintext leaves the keystore (a test
+checks that the move logs no plaintext-returning entry), and a retired key
+that no record needs is marked drained, with an audit record. The export
+(`POST …/credentials/export` with a passphrase of at least 12 characters;
+the same permission and step-up) has the keystore open each record and seal it
+again, with its non-secret fields, under an AES-256-GCM key made by Argon2id
+from the passphrase and a random salt, bound to the organization and the
+record; the file (`easyrmm-credentials-export-v1`) holds in the clear only the
+organization, the time, the count, the key derivation's parameters and the
+record IDs. The export is recorded (`credential.export`, with the count and
+the request ID) before it starts, counted per record against the keystore's
+own limits (2,000 an hour and 4,000 a day for an organization, 4,000 an hour in
+all), and logged by the keystore as a plaintext-returning entry that the hourly
+reconciliation matches with that audit record. The import
+(`POST …/credentials/import`, `checkOnly` to prove the file without writing)
+has the keystore open the file's records with the passphrase and seal each
+secret to the organization's key; the secret never comes back out of the
+keystore, only the non-secret fields and the new seal; a credential already
+there is left alone, and a record whose ID another organization holds comes in
+under a new ID. It is `credential.import`, one transaction, with counts. Links
+come back where the assets and pages still exist. Not built: a second person's
+approval of an export, and the credential references' passwords as part of it
+(references hold none).
 
 ### Permissions
 *Decided in review.* New permissions, listed in `rbac.go` and
@@ -1479,8 +1689,8 @@ change.
 | 7 | `credentials`, links; the keystore's records | all on `credentials`; the keystore's as its ADR says |
 
 Migrations are additive within a release apart from the two `notes`
-columns, whose content moves first. Each migration has its `Down`, which
-for slice 1 puts the notes back from the *Notes* pages' first revision.
+columns, whose content moves first (`00169`). Each migration has its `Down`,
+which for slice 1 puts the notes back from the *Notes* pages' first revision.
 
 ### The API
 Under `/api/v1`, JSON, as the rest of the API: lists paged, errors as

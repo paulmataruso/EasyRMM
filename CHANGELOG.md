@@ -6,6 +6,540 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.14] - 2026-12-03
+
+### Added
+
+- **Move EasyRMM to a new name, from the console, all the way**
+  ([guide](docs/operations/moving-to-a-new-name.md),
+  [ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md); migrations
+  00160 to 00166). The EasyPatch agent has `set-server` (Linux, Windows and
+  macOS) and moves with the EasyRMM agent, checking in at the new address
+  first; a refused or unreachable address leaves it as it was.
+  - **Step 1 waits for computers that cannot follow.** The page lists them
+    with **Update these agents** and **Start anyway**; names added from the
+    console are served and get a Let's Encrypt certificate, on an IP install
+    and on a DNS install. Agents with a CA file reach a name through the
+    system's roots too, so an agent enrolled on an address follows a move to
+    a name. The page shows the `.env` lines to write and offers **Move to the
+    names in .env**; `setup.sh --upgrade` warns when `.env` differs from the
+    running server; release manifests can name a required upgrade stop.
+  - **Step 2** takes remote access (MeshCentral, its agents and session
+    links) to the new name within seconds on every server; the page lists
+    computers that could not move, with the agent's reason, and says before
+    the step that MeshCentral signs its Windows agents again with a new
+    certificate.
+  - **Step 3, single sign-on** has one redirect URI per name; a sign-in
+    starts only at a name the provider has accepted, and each name's exact
+    URI is shown. Authentik follows the console's names by itself, accepting
+    both redirect URIs while a move is open.
+  - **Step 4** sends browsers from the old console name to the new one with
+    a redirect, waiting for unconfirmed providers and for people whose only
+    second factor is an old key (**Redirect anyway**).
+  - **Passkeys keep working at the new name.** Old keys work through the
+    related origins rule, new keys are made under the new name, the sign-in
+    page offers **Use a passkey from** an earlier name, and the account page
+    and a reminder show keys that belong to an old name.
+  - **Step 5** retires the old name once the updater's rollback window has
+    passed and every computer seen in 30 days, remote access agents and
+    computers waiting for approval are off it (**Remove anyway**). The old
+    names then answer 421 `name_retired` with the command to move a computer
+    by hand.
+  - **Alerts and checks.** Platform notices open when two servers share a
+    server ID (a copied data directory), when no server has a record of its
+    names after an upgrade, and while the record cannot be written. The
+    restore drill has a `--new-name` run
+    ([drills](docs/development/drills.md)).
+
+- **Quick Assist: a second remote engine, Direct**
+  ([guide](docs/operations/quick-assist-engines.md),
+  [ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md);
+  migrations 00130 and 00131). For Windows and Linux with X11, the runner
+  itself captures the screen, sends the changed parts over a WebSocket the
+  server relays and takes the technician's mouse and keyboard; no second
+  program is downloaded and no port is opened. The console shows it in a
+  canvas that opens as soon as the user accepts, with the cursor's shape,
+  several screens and high-DPI, a text clipboard (256 KB, only while the user
+  allows it) and **Send a file** into the user's Downloads folder (100 MB a
+  file, audited per file). While a technician is attached a red frame goes
+  round every screen and a bar names who is in control, with the user's own
+  **Pause** (Ctrl+Alt+P), **Clipboard** and **Files** switches. UAC prompts
+  and the lock screen cannot be driven, and the consent text says so;
+  Wayland is refused and uses MeshAgent. MeshAgent stays the default and the
+  fallback, and **Try MeshAgent** switches a running session. The engine is
+  chosen per link, per organization (`quickassist.engine.select`) and per
+  platform in Settings, General; sessions show their engine and the time from
+  Allow to the first picture. On the Windows 11 test computer, at 100 % and
+  150 % scaling, the first picture came 1.0 to 1.15 s after the accept, and
+  a 60-minute session held steady memory and about a quarter of one core.
+- **Quick Assist: a 9-character link code, and more on the link page**
+  ([guide](docs/operations/quick-assist.md); migration 00129). A program with
+  no ticket asks for the server address and the code and trades them for the
+  ticket after the user's yes. The page also offers the program without a
+  ticket, a Linux fetcher (`curl -fsSL <server>/qa/<token>/run.sh | sh`, which
+  checks the runner's SHA-256, runs it from a private folder and deletes it;
+  amd64 and arm64) and each runner's SHA-256 with how to check it. The runner
+  warns its user five minutes before a session ends by its idle or length
+  limit, and a session says it cannot click UAC prompts or the lock screen.
+- **The keystore is checked again after a restore, and its protection can be
+  changed from the console**
+  ([guide](docs/operations/keystore.md),
+  [ADR-0081](docs/architecture/adr/0081-the-keystore.md); migration 00127).
+  After a restore, Settings, Keystore, **Recovery keys after a restore** says
+  per computer which recovery keys are fine, which must be escrowed again
+  (**Ask this device**, **Ask every device**) and which cannot be opened;
+  **Check every recovery key again** starts a check by hand. An open keystore
+  can move between security chip, passphrase and key file with no restore,
+  behind step-up and, for a passphrase keystore, the current passphrase
+  (`keystore.change_protection`). Going back to an older build after changing
+  the protection needs a restore from the recovery file. `make e2e-keystore`
+  tests it in a browser.
+- **The audit log survives a restore**
+  ([guide](docs/operations/backup-restore.md),
+  [ADR-0062](docs/architecture/adr/0062-the-audit-log-across-restores.md);
+  migration 00128). Record ids never repeat after a restore, so they are now
+  16-digit, non-consecutive numbers (a collector that keeps `id` in 32 bits
+  must widen it). The server notices a restored database and records
+  `audit_log.restored`; **Verify integrity** (and `restores` in
+  `GET /api/v1/audit/verify`) lists every restore. New commands
+  `easyrmm-server audit head`, `audit restored` and `audit stop-forwarding`.
+  A missing audit identity row starts the server *restricted* instead of
+  stopping it: no audit record is written, changes that need one fail with
+  `audit_restricted`, forwarding is held, and Settings, Audit log offers a
+  super administrator, after step-up, **Record the restore** and **Turn audit
+  forwarding off** (`GET /api/v1/audit/state`, `POST /api/v1/audit/restored`).
+  The updater's rollback moves the sequence too, and the backup guide's
+  `pg_restore` commands use `--single-transaction` and gain the audit steps.
+  Proven against real `pg_dump` and `pg_restore` on PostgreSQL 18, including
+  forwarding to a collector across a restore.
+- **The registry editor can change the registry**
+  ([guide](docs/operations/registry-editor.md),
+  [ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md);
+  migrations 00139 to 00141). Holders of `registry.edit` create keys, create
+  and change values of every editable type and delete values and keys. The
+  agent refuses a stale change, backs up first, reads the result back and
+  reports before and after; the **Changes** card undoes a change from its
+  backup. Protected keys need step-up and the computer's name typed, and
+  there is one change at a time per computer. **Import .reg** previews a file
+  against the computer and makes it as one change, putting back what it made
+  if it fails. A masked value's secret is kept sealed apart from the change,
+  **Reveal** needs step-up and is recorded, and **Remove data** clears a
+  change's data. The edit dialog warns when Group Policy or Windows hardening
+  sets the value, and the tree has a right-click menu.
+- **One change on many devices: job targets by organization, site or group**
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md);
+  migration 00142). The server resolves the selection into the devices you
+  may run on, counts those left out by reason (permission, level, no agent,
+  other platform, old or silent agent, Quick Assist, development scope) and
+  refuses a job whose typed number is not the number that would run
+  (`selection_changed`). **Run script...** and **Change registry** are in the
+  tree's right-click menu on an organization, site or group, and both
+  dialogs list the devices one by one and ask for the number. The registry's
+  **Change on many devices** also works from the Devices list and with a bulk
+  **Import .reg**; **Undo on all** needs the number typed.
+  `POST /api/v1/job-targets/preview` gives the counts.
+- **Group Policy: edit administrative templates, Security Settings, firewall
+  and Preferences**
+  ([guide](docs/operations/group-policy.md),
+  [ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md);
+  migrations 00137 and 00138). A GPO's Settings now show every
+  administrative-template setting as the Group Policy Management Editor does
+  (from the controller's own template files, copied and only read; search and
+  configured-only) and edit it as Not configured, Enabled with options or
+  Disabled. Typed editors cover account, lockout and Kerberos policy, user
+  rights, security options, restricted groups, services, registry and file
+  permissions, the advanced audit policy and logon scripts, made by backing
+  up the GPO, changing the copy and importing it (EasyRMM never writes
+  SYSVOL). The firewall's rules and profiles can be edited (also by backup and
+  import), and so can the items of Preferences files with item-level
+  targeting, including new items and files. Each change shows what it
+  changes, keeps a backup, refuses if the GPO moved, and is read back. A
+  **Local policy** tab on a Windows computer outside a domain changes its
+  Security Settings and registry-based policy and shows what applies to it.
+  **Compare with now**, affected-computer counts and a **Modeling** tab are
+  new, and areas with no editor say whether they are read-only for good or
+  not built. Read-only paths ran on a real domain controller; no change was
+  run on a real domain.
+- **Windows hardening: server firewall, LSA protection and per-rule
+  exclusions**
+  ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)).
+  A scheduled task, the *harvest*, collects over days what two guards need (a
+  server's allowed ports for 14 days, LSA plug-in events for 7), with gaps
+  and an end date, and shows them in the result and the console. The server
+  firewall is applied in two steps (allow what was seen, then block); LSA
+  protection starts auditing first, then turns on and says a restart is
+  needed, never restarting, and `lsa-uefi-lock` is refused. The two
+  reputation rules get per-rule exclusions and block only once every agent
+  has restarted after them. Firewall changes need the computer's name and
+  step-up. Run on the Windows 11 test computer, with the time windows
+  shortened.
+- **Compliance: PCI DSS, ISO/IEC 27001, Essential Eight and Cyber
+  Essentials packs, and OSCAL profile and assessment results**
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)). PCI DSS 4.0.1
+  (63 requirements), ISO/IEC 27001:2022 Annex A (93 controls), the Essential
+  Eight (8 strategies, no maturity scoring) and Cyber Essentials (22 items)
+  are written in EasyRMM's own words with control numbers only, mapped
+  `related` to existing checks, and held for review like GDPR and CIS.
+  **Download OSCAL profile** (800-171 Revision 2, CMMC Level 2 and Level 1)
+  and an **Assessment results (OSCAL JSON)** export on each CMMC and 800-171
+  assessment are validated against NIST's 1.2.3 schemas. A requirement whose
+  old whole-requirement determination no longer counts says **Needs a
+  determination per objective**, with **Copy "met" to each objective**
+  (audited, overwrites nothing).
+- **Compliance: Linux baselines, STIG packs and ANSSI-BP-028**
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md),
+  [ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)). Two baselines
+  cover the whole Linux control library: one for Debian and Ubuntu, one for
+  RHEL, Rocky, Alma and Fedora. Each leaves out the other family's mandatory
+  access control (AppArmor or SELinux), so a computer is never marked down for
+  a check that cannot apply to it; the fixes keep their tier warnings and the
+  typed agreement. DISA STIG packs for Ubuntu 22.04 and 24.04 and RHEL 8 and 9
+  carry rule ids with EasyRMM's own titles; the rules that match an EasyRMM
+  Linux control are mapped `related`, the rest say `no_check_yet`.
+  ANSSI-BP-028 v2.0 (80 recommendations, 17 mapped) is added and held for
+  review. New attributed sources are ComplianceAsCode/content (BSD-3-Clause)
+  and ANSSI-BP-028 (Licence Ouverte 2.0), listed in the notices.
+- **Event logs: search, files and trends**
+  ([guide](docs/operations/event-log-search.md),
+  [ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md); migration
+  00132 and one in the log store). Presets for common diagnostics (checked
+  against Microsoft Learn), your own saved searches, counts by provider, event
+  ID, level and time, archived logs listed and searched, and export of the
+  events shown as CSV or JSON lines. A file of the whole filter made on the
+  computer (JSON lines up to 100,000 events, or an `.evtx` with its messages,
+  which needs `log.view_sensitive` and step-up) is kept 24 hours, as is a
+  cleared log's backup. The tab has two modes, *On the computer* and
+  *Collected* (the Collected logs tab is merged into it); a collected event
+  opens on the computer with ten minutes either side, and *Events per day*
+  shows the eight largest IDs over 30 days. Super administrators get a notice
+  at 80 % of the files limit. **Log cleared** is a new critical alert for a
+  clear made through EasyRMM and for clears made outside it (Security 1102,
+  System 104) seen in collected logs; it belongs to the shared *Log cleared*
+  detection policy (see Log detections below), so it can be turned off or
+  adjusted. Proven on the Windows 11 test computer.
+- **Log collection: Configure logging, sources, forwarding and limits**
+  ([guide](docs/operations/log-collection.md),
+  [ADR-0060](docs/architecture/adr/0060-collecting-logs.md); migrations in
+  the 00145 to 00151 range and log store 90622 to 90625). **Configure
+  logging** raises a Windows computer's audit policy (30 subcategories),
+  command lines in process events, script block logging and log sizes, and on
+  Linux makes the journal persistent, installs auditd where missing and
+  writes `60-easyrmm-logs.rules`. Values are only raised, owners (Group
+  Policy, a baseline) win, every change is recorded and put back on undo. The
+  collector gets read access to each collected channel without any group, and
+  the two PowerShell logs lose other readers' read right. Four agent settings
+  (`logs.configure`, `logs.collect`, `logs.command_lines`,
+  `logs.domain_controllers`) show as On/Off checkboxes on every Agent
+  settings page; nothing is configured or collected until the server sends a
+  value. `setup.sh --no-collect-logs` and `--no-configure-logging` only set
+  the first value. System, Application, PowerShell 7, Sysmon, RDP and WMI
+  channels and `linux.system`, `linux.av`, `linux.audit` sources are
+  collected with default filters; **`logs.sources`** tunes them, adds up to
+  ten custom sources and extra sensitive fields. The Windows install card
+  proposes a one-day approval token and says why. Priority sources are sealed
+  first and dropped last when the spool is full.
+- **Log forwarding, retention and limits**
+  ([guide](docs/operations/log-collection.md),
+  [audit forwarding](docs/operations/audit-forwarding.md)). **Syslog
+  destinations** replace audit forwarding (new page; the old routes are
+  retired) and also forward device logs in order, with gaps shown and audited
+  and a notice after 15 minutes of failure. An organization can have its own
+  destinations (its **Logs** tab) for its own devices; addresses follow
+  ADR-0053's address policy, approvals name the addresses they cover, and the
+  server itself, loopback and reserved ranges are never a destination.
+  Settings, **Log settings** sets retention (7 to 365 days, 30 default),
+  forward-only mode and daily limits for a device and an organization, with
+  usage per organization; `logs.quota_reached` is audited and noticed once a
+  day. A device's logs can be purged from its **Collected logs** tab
+  (`logs.purged`). The store stops before the disk fills (free-space floor,
+  size cap, an organization's share past 90 %, `503 logs_full` to agents, a
+  notice, a **Disk** card and a ballast file that `setup.sh` writes). Logs of
+  a deleted organization or site are purged ten minutes later; orphaned logs
+  are shown to super administrators and purged on request. A notice,
+  *Collected logs are not being stored*, shows while the log store does not
+  answer.
+- **Log detections**
+  ([guide](docs/operations/log-detections.md),
+  [ADR-0060](docs/architecture/adr/0060-collecting-logs.md)). Eleven built-in
+  detections over the collected logs (log cleared, audit policy changed,
+  malware found, protection turned off, Tamper Protection blocked a change,
+  privileged group changed, failed sign-ins, sudo refused, account created,
+  account locked out, service installed) are alert policies of a new kind,
+  **Log detection**, on or off by default as the ADR's table says. Failed
+  sign-ins count by the events' own times (20 in 10 minutes by default). An
+  alert counts further matches and resolves itself after 7 days with none.
+  Policies are added in the console like any other, and notification rules
+  can filter on the condition and the detection. EasyRMM's own changes open
+  no alert: audit policy changes made by Configure logging, a hardening run
+  of `audit` or `defender`, and Group Policy audit changes EasyRMM made in
+  the last three hours are marked with their cause, shown as **Made by
+  EasyRMM**. After a rollback the evaluator evaluates again the matches whose
+  alerts the restored database lost, marks those alerts replayed and notifies
+  nobody again; one server evaluates at a time.
+- **The Logs page**
+  ([guide](docs/operations/logs-page.md)). Search every computer you may
+  read by time, organization, site, device, source, level, codes, user,
+  address, process, file hash, service or task and text, with the tree on the
+  left and summary lines for the Windows event IDs the console knows.
+  Searches over 10 seconds run in the background, are listed in **Your
+  searches** with progress and kept an hour (two at once for each person).
+  CSV and JSON lines export of up to 100,000 events is audited and
+  formula-safe.
+- **Hardware health: history, degradation alerts, power supplies and drive
+  self-tests**
+  ([guide](docs/operations/hardware-health.md),
+  [ADR-0065](docs/architecture/adr/0065-hardware-health.md); migrations 00133
+  to 00136). History and trend charts (one sample an hour) and three alert
+  kinds from them: **Disk errors rising** (on), **Disk wear rising** and
+  **Battery capacity falling** (off). Power supplies, the management
+  controller read in-band through Linux's IPMI device, `smartctl` for disks
+  the agent cannot reach (never installed by EasyRMM) and a Windows GPU
+  temperature. A disk's panel offers **Short self-test**, **Extended
+  self-test** and **Show self-test log** on Linux and Windows (permission
+  `disk.selftest`, recorded as `device.disk_selftest`); a scheduled task can
+  **Test the drives (SMART self-test)**; and a Windows computer's **Volume
+  scan and memory test** card runs `chkdsk /scan` and schedules Windows'
+  Memory Diagnostic for the next restart (never restarting). A disk whose
+  latest completed self-test failed is **Failing**. The Devices list gains a
+  hardware column and filter, and the Device health report gains columns. The
+  Hardware tab now reads by itself when opened; the **Read now** button is
+  gone.
+- **Patching: restart outside the patch policy, and remove-and-hold**
+  ([guide](docs/operations/patching.md),
+  [ADR-0030](docs/architecture/adr/0030-easypatch-connector.md)). Chosen
+  devices (at most 100) can be restarted now, with a reason, a confirmation
+  and a countdown for people signed in; it needs `patch.force_restart`
+  (Organization administrator and up) and has its own audit record. An update
+  can be removed and held in the organization in one step. Tagging many
+  devices at once on the Devices page is now documented.
+- **Device kind in the console**
+  ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md)). A
+  **Device kind...** button on the device page and in the tree row's
+  right-click menu sets Server, Workstation or Work it out.
+- **Slack and Teams: one alert each.** A notification rule's **single
+  alerts** option sends each alert to its Slack and Teams channels as its own
+  message instead of in a digest (migration 00143).
+- **An alert for a missing patching agent**
+  ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md);
+  migration 00144). `patching_agent_missing` opens when a device stays
+  without a linked EasyPatch agent for 4 hours, and rules can pick it. The
+  package warning now says whether the `.deb` or the `.rpm` is missing.
+- **Customer documentation: pages, files, network records, custom fields
+  and credentials**
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md); migrations 00152 to 00159 and 00169 to 00172).
+  - **Documentation pages**
+    ([guide](docs/operations/documentation-pages.md)). Pages in Markdown or
+    plain text at an organization, a site and a device, on a new
+    **Documentation** tab at each. Every save is a version (a person's saves
+    within ten minutes are one), a save names the version it was made from
+    and a stale one is refused with both texts shown. History with a diff,
+    restore, redaction (one version or all earlier ones of chosen pages), a
+    30-day trash, move between an organization and its sites, a warning on
+    lines that look like passwords, keys and tokens, files hung off a page,
+    search over pages, custom field values and credential names with
+    excerpts, and an Organization Administrator's export of an
+    organization's documentation as a ZIP.
+  - **Restricted pages.** A Site Administrator or above marks a page
+    restricted; row-level security hides it, its versions, files and search
+    terms from everyone else, and each read of it is recorded. New permission
+    `doc.view_restricted`.
+  - **Files kept with a customer**
+    ([guide](docs/operations/customer-files.md)). Contracts, diagrams and
+    photos can be attached to an asset, a site or an organization: PDF,
+    pictures, Office, OpenDocument, Visio, draw.io and text files up to
+    25 MiB, checked by ending and by contents. Files are served only as
+    downloads, get a thumbnail when they are PNG, JPEG or GIF, and go to a
+    30-day trash. Each organization has a quota (1 GiB) and the server a
+    limit (20 GiB), both changed on the Files tab by Super Administrators;
+    at 80% and 100% of a quota the administrators get an email (the server's
+    limit goes to the Super Administrators).
+  - **Network documentation**
+    ([guide](docs/operations/network-documentation.md)). VLANs, subnets
+    (gateway, DNS, static or DHCP with range and server), assigned addresses
+    and the provider, circuit, speed, static addresses and contract end of
+    internet connections, on a new **Network** tab at organization and site.
+    A subnet shows the managed devices that report an address in it.
+  - **Custom fields and CSV import**
+    ([guide](docs/operations/custom-fields-and-import.md)). Shared and
+    per-organization custom fields (text, number, date, yes or no, choice,
+    web address) on organizations, sites, contacts and assets, searchable.
+    Contacts and assets import and export as CSV, with a dry run,
+    row-by-row problems and nothing kept if any row is in error.
+  - **Credentials**
+    ([guide](docs/operations/credentials.md)). Logins, licence keys and
+    Wi-Fi keys at an organization or a site, on a **Credentials** tab, their
+    secrets sealed in the keystore under a key pair of its own for each
+    organization. Showing or copying one needs a second factor and a
+    reason, is limited (20 in ten minutes a person, 200 an hour an
+    organization, with a notice to administrators) and is recorded. New
+    permission `doc.credential_reveal` (Technician and above).
+  - **Rotating the credential key, and an encrypted export and import.** An
+    Organization Administrator (second factor) rotates an organization's
+    credential key: the keystore re-seals every credential to the new key
+    inside itself and checks each result, and no secret is shown. The same
+    person exports an organization's credentials as one encrypted file under a
+    passphrase of their own (the only way a customer's credentials leave) and
+    imports such a file; a check proves the file opens before anything is
+    written, and it also restores into another organization. Each is
+    recorded, and the export counts against the keystore's own limits. See the
+    **Key and export** card on the Credentials tab.
+  - **A second person approves a credential export** where the
+    organization's two-person rule is on: another recovery-key approver, with a
+    step-up, approves or denies the request, and an approval is spent once
+    within an hour.
+  - **Deleting an organization or a site** counts its credentials and
+    references in the confirmation it asks for, and **asset files** are in the
+    documentation export's ZIP beside their site's files.
+  - **Password manager references.** Where a secret is kept, never the secret
+    (1Password, Bitwarden, Dashlane, Devolutions, Keeper, KeePass, LastPass,
+    Passbolt or another), at an organization or a site, linked to assets,
+    found by name, on the Credentials tab; the secret warning offers to add
+    one instead.
+  - **Organization and site notes are pages.** Each existing note was copied
+    into a plain-text page titled *Notes*, and the notes columns are gone. The
+    organization list shows the primary contact where it showed notes.
+  - **Pages link to assets.** A card on each page lists and changes the assets
+    it is about, each asset lists its pages, and the documentation export's
+    manifest names them.
+  - **Page saves go to 110% of the quota.** Uploads stop at 100%; the server's
+    overall limit holds back files only, never pages.
+  - **The secret warning covers more fields.** Contacts' notes, places' names,
+    assets' notes and references' notes, in the console and the API and in
+    CSV imports (rows with such lines are problems unless a box is checked).
+    A line saved anyway is not raised again.
+  - **Upgrade note for API users.** `notes` is no longer a field of
+    `/api/v1/organizations` or `/api/v1/sites`, and sending it is refused as
+    an unknown field; read and write the *Notes* page instead.
+
+- **Upgrade EasyRMM from the console: Settings > Updates**
+  ([guide](docs/operations/updater.md),
+  [ADR-0052](docs/architecture/adr/0052-the-host-updater.md); migrations
+  00167 and 00168). The tab (formerly Deployment) lists the channel's newest
+  verified releases with their release notes and offers **Upgrade to vX**,
+  **Check now** and, for 24 hours after an upgrade, **Roll back**. It follows
+  the attempt (step N of 7, the result, or a waiting or refused request with
+  its reason). An upgrade and a rollback need a step-up and write an audit
+  record; the host updater carries them out.
+
+- **No step of the job key incident guide is a host step any more**
+  ([guide](docs/operations/job-key-incident.md),
+  [ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)). Settings >
+  Job key has a **Devices** card (counts by state, offline counts, a list per
+  state), a **Signing key** card on a device's page with the `trust-key`
+  command and **Open terminal**, a **MeshCentral's keys** card (replace,
+  finish, roll back, apply again), a **Certificate authority** card (make a
+  new authority, ask the agents again, switch, roll back, finish) and a
+  **Patching engine's credentials** card (replace the statements key and the
+  engine's key ring, roll back, finish). Each change needs a step-up and
+  writes an audit record.
+  - **The EasyPatch agent follows the authority** the engine's address is
+    served with, and the card counts agents on the old and the new authority.
+  - **Finishing removes the old authority** from every agent that lists it,
+    only when every target chain still verifies without it; the card counts
+    who still lists it and can ask again.
+  - The job key drill (`scripts/drill/job-key.sh`) covers all of it end to end
+    with a real agent ([drills](docs/development/drills.md)).
+
+### Changed
+
+- **A Linux baseline only scans its own family.** A Debian and Ubuntu or RHEL
+  family profile scans the Linux computers of that family; a computer whose
+  family cannot be told is scanned. When no chosen computer fits, the scan is
+  refused and says which family the profile is for
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)).
+- **Forgetting a job key waits for the devices.** The server refuses to forget
+  a key while a device trusts it and has not reported the newest key yet (or
+  never reported), and says how many; the console offers **Forget it anyway**,
+  the host `job-key forget --strand-devices`.
+- **Roll back is refused, and greyed out with the reason,** when agents moved
+  to a job key, name or certificate authority made after the backup; the
+  host's `easyrmm-updater rollback --strand-agents` overrides it and records
+  what it strands.
+- **A rollback waits for other servers and takes the database's locks**
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)). Once the
+  updater holds the server it waits up to 30 seconds for every other server
+  sharing the database (seen in the last two minutes) to report that it is
+  held, and refuses while one, or a server from before the job key ring, is
+  not. It then reads the guards' values inside the job key ring's and the
+  name move's locks, so a change under way cannot slip past them.
+
+- **One Repair button everywhere**
+  ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
+  **Repair** is in the device row's menu on every tree, and its dialog stays
+  open and shows each step and its result live (the EasyPatch install or link
+  check and every repair started). The device page shows the same list and
+  its three per-agent cards are gone.
+- **Windows hardening undo removes the registry keys apply created** once
+  they are empty (an apply made before this upgrade did not record them, so
+  its empty keys stay), and LSA protection is refused while a kernel debugger
+  is on, unless `lsa-unaudited` is given.
+- **Network devices are out of scope.** Switches, routers and firewall
+  appliances will not be baselined or managed in this project; network-device
+  baselines are removed from the roadmap and the compliance requirement plan.
+
+- **ADR-0060 no longer promises counts while collection is off.** Turning
+  collection off removes the collector, so there is nothing to count; the
+  ADR's amendments record this and the built logs design.
+- **The event viewer's log-cleared worker and table are folded into the log
+  detections evaluator.** One table now holds every detection's matches, kept
+  30 days after they are handled; a log cleared still opens an alert for each
+  clear and names who cleared it.
+- **Custom field values are set through each record's own `PATCH`; the old
+  `PUT /custom-field-values` route is gone** (upgrade note for API users;
+  `GET` stays). Deleting a site or an organization now confirms its files,
+  VLANs, subnets, addresses and pages with the rest of its documentation.
+- **A device's sections are a column beside the page.** Overview, Hardware,
+  Software, Patches, Logs and the rest are now a vertical column between the
+  main sidebar and the page, with the device's name and online state at the top,
+  instead of a tab bar across the page. The column stays on every section of
+  the device. On narrow screens a **Section** picker at the top of the page
+  replaces it. Links, reload and Back keep working as before.
+
+### Fixed
+
+- **Forgetting the compromised job keys right after an incident rotation could
+  strand agents.** An agent that had not yet received the new key was left
+  trusting only a key the server no longer signed with, so every job was
+  refused until each agent was re-pinned by hand. Forgetting now waits for the
+  agents, and the operations guide says so.
+- **A trust widening that rewrote a CA file at the same path was never loaded
+  by the running agent,** and the agent reported the authorities it loaded at
+  start, not at each heartbeat.
+- **Two flaky CI tests are fixed** (the AIDE baseline wait in the VM tests and
+  the Rocky Linux 8 container check-in).
+
+- **A certificate for a name without DNS credentials could not be ordered or
+  renewed** (rc.10 and later): the DNS solver made DNS-01 the only
+  challenge. A name whose zone has no credentials is ordered over HTTP-01 or
+  TLS-ALPN-01 again.
+- The self-check of an added name asks the public URL's port, the port the
+  added names are served on, not 443.
+- The address policy's view of the computer (interfaces, routes, names) is
+  refreshed every minute; it was read once at start.
+- Found on a real domain controller: a Group Policy object's sites are read correctly, the registry editor's key list answers for a key that does not exist, the Print Server role is detected from the installed role service (not from a running spooler), and a DHCP server's authorization is read from Active Directory.
+- **A secret typed for a masked registry value was kept in clear in the
+  change's input.** It now moves into the masked store when the change is
+  created, and only the signed delivery carries it.
+- **The Group Policy "affected computers" count failed on a real domain
+  controller** when sites were listed over WinRM.
+- **Windows hardening: two defects in the first apply.** Every apply was
+  refused as check only, and the manifest could not be saved on Windows
+  PowerShell 5.1.
+- **Quick Assist Direct: four defects found by running it.** A file chunk or
+  clipboard text ended the stream, a Windows call could fail with an access
+  violation on the first picture, a streaming session ended as "idle" after
+  30 minutes however busy the technician was, and **Try MeshAgent** is now
+  asked up to four times when the server says "try later".
+- **The audit list's `before` cursor failed for ids over 2^31**, and
+  `audit stop-forwarding` failed on a restore into a new cluster.
+- **Alerts with no policy (the compliance kinds) were resolved as
+  "policy_deleted"** by the monitoring reconcile step; they are now left
+  alone.
+- **Removing the EasyPatch agent on Windows left its folders.** It now
+  deletes its data folder under ProgramData and its program folder, and the
+  install-time Defender script uses the native Program Files root (patching
+  engine 1.13.9).
+
 ## [1.0.0-rc.13] - 2026-12-03
 
 ### Added

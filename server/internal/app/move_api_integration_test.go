@@ -266,6 +266,11 @@ func TestMoveDeviceToAnotherOrganization(t *testing.T) {
 		t.Fatal("the fixture has no alerts or no remote session")
 	}
 
+	// Pages written about the devices (ADR-0066).
+	var pageX, pageBusy idObj
+	f.admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=device:"+x, map[string]any{"title": "Runbook X", "body": "reboot"}, &pageX)
+	f.admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=device:"+busy, map[string]any{"title": "Runbook busy", "body": "reboot"}, &pageBusy)
+
 	// A run in progress refuses the move, and the other device in the request stays.
 	wantStatus(t, f.admin.do("POST", "/api/v1/devices/move", move([]string{x, busy}, f.main, nil)), http.StatusConflict, "device_busy")
 	if p := f.where(t, f.admin, x); p.OrganizationID != f.acme {
@@ -280,10 +285,20 @@ func TestMoveDeviceToAnotherOrganization(t *testing.T) {
 	if res.Moved != 1 || res.OtherOrganization != 0 {
 		t.Fatalf("within the organization: %+v", res)
 	}
+	// Its page followed it to the new site, with its search terms.
+	if n := f.count(t, `SELECT count(*) FROM doc_pages WHERE id = $1 AND site_id = $2`, pageBusy.ID, f.branch); n != 1 {
+		t.Errorf("a page did not follow its device to the new site")
+	}
+	if n := f.count(t, `SELECT count(*) FROM doc_search_terms WHERE page_id = $1 AND site_id <> $2`, pageBusy.ID, f.branch); n != 0 {
+		t.Errorf("a page's search terms stayed at the old site")
+	}
 
 	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
 	if res.Moved != 1 || res.OtherOrganization != 1 || res.CanceledRuns != 1 {
 		t.Fatalf("result %+v", res)
+	}
+	if f.count(t, `SELECT count(*) FROM doc_pages WHERE id = $1`, pageX.ID) != 0 {
+		t.Error("a device's page stayed in the old organization")
 	}
 	if n := f.count(t, `SELECT count(*) FROM job_runs WHERE device_id = $1 AND status = 'canceled' AND organization_id = $2 AND site_id = $3`, x, f.acme, f.hq); n != 1 {
 		t.Errorf("the canceled run did not keep its organization and site: %d", n)
@@ -336,7 +351,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 	want := map[string]disposition{
 		"devices": moves,
 		// follows
-		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows,
+		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows, "device_hardware_item_samples": follows, "device_hardware_read_requests": follows,
 		"device_hardening": follows, "posture_patching": follows, "posture_log_collection": follows, "posture_history": follows, "device_volume_reports": follows, "device_hardening_checks": follows, "hardening_guards": follows, "device_inventory": follows, "device_metric_samples": follows,
 		"device_metrics": follows, "device_removals": follows, "device_software": follows, "enrollment_requests": follows,
 		"retired_agent_nonces": follows,
@@ -372,13 +387,24 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"compliance_assessments": owned, "compliance_implementations": owned, "compliance_objective_results": owned, "compliance_attestations": owned,
 		"compliance_evidence": owned, "compliance_evidence_links": owned, "compliance_org_keys": owned, "compliance_poam_items": owned, "compliance_poam_milestones": owned,
 		"compliance_documents": owned, "compliance_document_sections": owned, "compliance_score_snapshots": owned, "compliance_scope_assets": stays,
-		"alert_policies": owned, "posture_policies": owned, "windows_module_settings": owned, "windows_module_snapshots": follows, "windows_module_conditions": follows, "ad_domains": owned, "compliance_packs": owned, "keystore_alerts": owned, "notification_channels": owned, "notification_channel_shares": owned, "notification_quotas": owned, "notification_rules": owned, "notification_rule_orgs": owned, "notification_rule_sites": owned, "notification_rule_groups": owned, "site_maintenance_windows": owned, "keystore_org_settings": owned, "compliance_org_packs": owned, "compliance_org_settings": owned, "quick_assist_links": owned, "quick_assist_orgs": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned, "keystore_org_keys": owned, "compliance_fix_settings": owned,
+		"alert_policies": owned, "posture_policies": owned, "windows_module_settings": owned, "windows_module_snapshots": follows, "windows_module_conditions": follows, "ad_domains": owned, "compliance_packs": owned, "keystore_alerts": owned, "notification_channels": owned, "notification_channel_shares": owned, "notification_quotas": owned, "notification_rules": owned, "notification_rule_orgs": owned, "notification_rule_sites": owned, "notification_rule_groups": owned, "site_maintenance_windows": owned, "keystore_org_settings": owned, "compliance_org_packs": owned, "compliance_org_settings": owned, "quick_assist_links": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned, "keystore_org_keys": owned, "compliance_fix_settings": owned,
 		"role_assignments": owned, "scripts": owned, "site_places": owned, "sites": owned, "easypatch_organizations": owned, "easypatch_sites": owned, "automations": owned, "automation_runs": stays, "automation_run_batches": stays, "automation_executions": stays, "automation_workflows": owned,
 		"device_tags": updates, "inventory_snapshots": follows,
 		"firewall_drift": ends, "firewall_templates": owned,
 		"scheduled_reports": owned, "software_catalog": owned, "software_policies": owned,
 		// asset record (ADR-0066 slice 2): the hardware follows the device (org/site updated by moveOne); values follow the asset; the age policy is owned
 		"assets": updates, "asset_field_values": updates, "asset_age_policies": owned,
+		// documentation (ADR-0066): a device's pages follow it within an organization and end with a move out of it; their versions go with their page
+		// their page; files, network records, custom fields, credentials and the storage totals belong to an organization or a site
+		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": owned, "doc_attachment_chunks": owned,
+		"doc_storage_usage": owned, "doc_quota_notices": owned, "network_vlans": owned, "network_subnets": owned, "ip_assignments": owned, "asset_internet_connections": owned,
+		"custom_field_definitions": owned, "custom_field_values": owned, "credentials": owned, "credential_secrets": owned, "credential_links": owned, "credential_reads": owned,
+		// ADR-0060, ADR-0065, ADR-0066, ADR-0083, ADR-0096 (rc.14): exported event log files, a domain controller's template manifest, fetches,
+		// syncs and edit plans, and registry changes are records of what an organization's people did, so they stay; the log settings, the
+		// ADMX files and the syslog destinations belong to an organization; a computer's missing-agent record is its own fact
+		"eventlog_files": stays, "gpo_admx_manifest": stays, "gpo_admx_partial": follows, "gpo_admx_syncs": stays, "gpo_edit_plans": stays, "registry_changes": stays,
+		"gpo_admx_files": owned, "log_settings": owned, "syslog_destinations": owned, "patching_agent_gaps": follows, "quick_assist_orgs": owned,
+		"doc_page_links": owned, "credential_export_requests": owned, "credential_references": owned, "credential_reference_assets": owned,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
-import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, ScrollText, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
 import { useApi, useWaitingDevices } from "../api/hooks";
 import type { AlertSummary } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -12,8 +12,10 @@ import { SECTION_PERMISSION, sectionFor, type SectionId } from "../nav/sections"
 import { sidebarWidth } from "../nav/width";
 import { ALERT_PARAM } from "../pages/alerts/alertLink";
 import { CertificateBanner } from "./CertificateBanner";
+import { KeyAtNewNameBanner } from "./KeyAtNewNameBanner";
 import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
+import { SideNavContext } from "./sideNavSlot";
 import { cx } from "./ui";
 
 interface NavItem {
@@ -84,6 +86,7 @@ const SECTION_HOME: Record<SectionId, string> = {
   organizations: "/organizations",
   devices: "/devices",
   alerts: "/alerts",
+  logs: "/logs",
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
@@ -96,6 +99,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sideNavSlot, setSideNavSlot] = useState<HTMLElement | null>(null);
   // Back shows the main menu on this page; the next page in a section shows that section's navigation again.
   const [menuAt, setMenuAt] = useState<string | null>(null);
   const [focusNext, setFocusNext] = useState<"back" | "menu" | null>(null);
@@ -156,6 +160,9 @@ export function AppLayout() {
       icon: <Bell className="size-4" aria-hidden />,
       count: s && s.active > 0 ? { value: s.active, label: `${s.active} active, ${s.critical} critical`, critical: s.critical > 0 } : undefined,
     });
+  }
+  if (can("log.view") && can("device.view")) {
+    nav.push({ to: "/logs", label: "Logs", icon: <ScrollText className="size-4" aria-hidden /> });
   }
   if (can("patch.view") && can("device.view")) {
     nav.push({ to: "/patching", label: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> });
@@ -280,6 +287,7 @@ export function AppLayout() {
   );
 
   return (
+    <SideNavContext.Provider value={sideNavSlot}>
       <div className="flex h-full">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
           Skip to content
@@ -295,6 +303,8 @@ export function AppLayout() {
             </aside>
           </div>
         )}
+        {/* A page's own section column (a device's sections); zero width while no page fills it. */}
+        <div ref={setSideNavSlot} className="hidden w-52 shrink-0 overflow-y-auto border-r border-line bg-surface lg:block lg:empty:hidden" />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
             <button type="button" className="rounded-md p-1.5 text-muted hover:bg-hover lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
@@ -309,6 +319,7 @@ export function AppLayout() {
           <CertificateBanner />
           <PackageGapBanner />
           <UpgradeBanner />
+          <KeyAtNewNameBanner />
           <main id="main" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-[1440px]">
               <PageFrame>
@@ -323,6 +334,7 @@ export function AppLayout() {
           </main>
         </div>
       </div>
+    </SideNavContext.Provider>
   );
 }
 

@@ -1,0 +1,5 @@
+try {
+    Write-Result $true ([ordered]@{ domainJoined = (Test-DomainJoined); computer = (Read-LocalPol 'Machine'); user = (Read-LocalPol 'User') }) $null $null
+} catch {
+    Stop-ForError $_
+}

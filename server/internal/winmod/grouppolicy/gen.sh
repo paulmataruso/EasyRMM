@@ -22,6 +22,10 @@ for body in src/*.body; do
   name=$(basename "$body" .body)
   { cat src/head.txt
     prefix < src/lib.txt
+    # The local policy editor's helpers (they name the computer's own policy files) are part of its scripts only.
+    case "$name" in local_*) prefix < src/lib_local.txt ;; esac
+    # The registry-based local policy's helpers (the IGroupPolicyObject interop) are part of its one script only.
+    case "$name" in local_policy_apply) prefix < src/lib_local_policy.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"
 done
 {

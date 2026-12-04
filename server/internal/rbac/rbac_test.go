@@ -253,6 +253,18 @@ func TestPatchConfigure(t *testing.T) {
 	}
 }
 
+func TestPatchForceRestart(t *testing.T) {
+	for role, want := range map[Role]bool{RoleSuperAdmin: true, RoleOrgAdmin: true, RoleSiteAdmin: false, RoleTechnician: false, RoleReadOnly: false} {
+		if got := slices.Contains(Roles[role].Permissions, PermPatchForceRestart); got != want {
+			t.Errorf("%s holds patch.force_restart: %v", role, got)
+		}
+	}
+	org := mustPrincipal(t, Assignment{Role: RoleOrgAdmin, OrganizationID: orgA})
+	if !org.Can(PermPatchForceRestart, Org(orgA)) || org.Can(PermPatchForceRestart, Org(orgB)) {
+		t.Error("organization administrator: patch.force_restart outside their organization, or not in it")
+	}
+}
+
 func TestScopeMergesOrgAndSiteGrants(t *testing.T) {
 	p := mustPrincipal(t,
 		Assignment{Role: RoleTechnician, OrganizationID: orgA},
@@ -520,5 +532,22 @@ func TestEventlogManagePermissions(t *testing.T) {
 	org := mustPrincipal(t, Assignment{Role: RoleOrgAdmin, OrganizationID: orgA})
 	if !org.Can(PermEventlogClearSecurity, Site(orgA, siteA1)) || org.Can(PermEventlogClearSecurity, Org(orgB)) {
 		t.Error("an organization administrator clears the Security log in their organization only")
+	}
+}
+
+// Drive self-tests (ADR-0065, slice 7) write to a drive: Site Administrators
+// and above, at their sites; never a Technician or a viewer.
+func TestDiskSelfTestPermission(t *testing.T) {
+	for _, c := range []struct {
+		role Role
+		want bool
+	}{{RoleSuperAdmin, true}, {RoleOrgAdmin, true}, {RoleSiteAdmin, true}, {RoleTechnician, false}, {RoleReadOnly, false}} {
+		if got := slices.Contains(Roles[c.role].Permissions, PermDiskSelfTest); got != c.want {
+			t.Errorf("%s holds disk.selftest: %v", c.role, got)
+		}
+	}
+	site := mustPrincipal(t, Assignment{Role: RoleSiteAdmin, OrganizationID: orgA, SiteID: siteA1})
+	if !site.Can(PermDiskSelfTest, Site(orgA, siteA1)) || site.Can(PermDiskSelfTest, Site(orgA, siteA2)) {
+		t.Error("a site administrator runs self-tests at their own site only")
 	}
 }

@@ -72,6 +72,12 @@ floors=(
   "server/internal/winmod/printsrv        88"
   # Group Policy (ADR-0083): catalog and guards, the report parser, backups, approvals; measured with the integration tests.
   "server/internal/winmod/grouppolicy     80"
+  # The administrative-template engine (ADR-0083 section 3): ADMX and ADML parsing, Registry.pol, the plan of a choice, search and diff.
+  "server/internal/admx                    82"
+  # The files of a GPO's Security Settings and scripts (ADR-0083 section 4): INF, audit CSV, script lists.
+  "server/internal/secedit                 90"
+  # The Group Policy Preferences files (ADR-0083 section 4): the XML tree, items, filters.
+  "server/internal/gpp                     90"
   # Snapshots of the Windows modules: reads, scheduled reads, retention (ADR-0073).
   "server/internal/modsnap                 75"
   # Windows hardening (ADR-0054): the ownership reader's package and the
@@ -114,7 +120,7 @@ floors=(
   "server/internal/httpapi/alertsapi       90"
   # Disk health: what agents read, judged by the server's rules (ADR-0065).
   "server/internal/hardware                90"
-  "server/internal/httpapi/hardwareapi     90"
+  "server/internal/httpapi/hardwareapi     95"
   # Audit forwarding: every tenant's records leave the server through it.
   "server/internal/auditfwd                88"
   "server/internal/httpapi/auditfwdapi     90"
@@ -169,6 +175,9 @@ floors=(
   "server/internal/httpapi/quickassistapi  80"
   "internal/qaticket                       80"
   "agent/quickassist                       45"
+  # The Direct engine (ADR-0095): the portable part; the Windows capture and input are tested on Windows.
+  "agent/quickassist/direct                80"
+  "internal/qadirect                       90"
   "server/internal/rdpcreds                88"
   "server/internal/httpapi/rdpcredsapi     90"
   # The host updater (ADR-0052): it runs as root, verifies what it
@@ -184,6 +193,7 @@ floors=(
   "agent/runner                            90"
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
+  "agent/logconfig                         75"
   "agent/host                              85"
   # Defender exclusions (ADR-0070); the Windows half runs in the windows-defender job.
   "agent/defender                          83"
@@ -236,6 +246,10 @@ floors=(
   # The job key ring (ADR-0057): the move from settings, the key chosen for each device, the reports and the instruction log.
   "server/internal/jobkeys                 88"
   "server/internal/httpapi/tlstrustapi     75"
+  # The incident steps after a leak (ADR-0057, amended 2026-12-03): replacing EasyRMM's own authority and its API.
+  "server/internal/tlsauthority            80"
+  "server/internal/httpapi/incidentapi     60"
+  "server/internal/enginecreds             80"
   # DNS-01 challenge credentials (ADR-0055, slice 5b4): the service and its routes are
   # tested against a real database with a recording DNS provider.
   "server/internal/tlsdns                 90"

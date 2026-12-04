@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api, fieldError } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
 import { useApiMutation } from "../../api/hooks";
 import type { PatchActionResult, PatchHold, PatchUpdateView } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
@@ -111,10 +112,12 @@ export function FleetRemoveDialog({ open, onClose, view, scope, installed, onDon
   onDone?: () => void;
 }) {
   const outcome = useOutcome();
+  const { can } = useAuth();
   const [block, setBlock] = useState(true);
+  const [hold, setHold] = useState(false);
   const [reason, setReason] = useState("");
   const remove = useApiMutation(
-    (vars: { block: boolean; reason: string }) =>
+    (vars: { block: boolean; hold: boolean; reason: string }) =>
       api.post<PatchActionResult>(`/patching/updates/${view.summary.updateGuid}/remove`, { all: true, ...scopeBody(scope), ...vars }),
     {
       invalidate: PATCH_KEYS,
@@ -129,11 +132,14 @@ export function FleetRemoveDialog({ open, onClose, view, scope, installed, onDon
   useEffect(() => {
     if (open) {
       setBlock(true);
+      setHold(false);
       setReason("");
       reset();
     }
   }, [open, reset]);
   const blockId = useId();
+  const canHold = can("patch.configure") && Boolean(scope.organizationId);
+  const needsReason = block || hold;
   return (
     <>
       <Dialog
@@ -145,7 +151,12 @@ export function FleetRemoveDialog({ open, onClose, view, scope, installed, onDon
             <Button onClick={onClose} disabled={remove.isPending}>
               Cancel
             </Button>
-            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ block, reason: block ? reason.trim() : "" })}>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              disabled={hold && reason.trim() === ""}
+              onClick={() => remove.mutate({ block, hold, reason: needsReason ? reason.trim() : "" })}
+            >
               Remove update
             </Button>
           </>
@@ -167,9 +178,16 @@ export function FleetRemoveDialog({ open, onClose, view, scope, installed, onDon
               The patching engine then does not install it there again. To keep it off devices it is not on yet, hold it.
             </p>
           </div>
-          {block && (
+          {canHold && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+              <span>Also hold it in the organization, first, so the policy does not install it again</span>
+            </label>
+          )}
+          {needsReason && (
             <TextField
-              label="Reason (optional)"
+              label={hold ? "Reason" : "Reason (optional)"}
+              required={hold}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={MAX_REASON}
@@ -177,7 +195,7 @@ export function FleetRemoveDialog({ open, onClose, view, scope, installed, onDon
               error={fieldError(remove.error, "reason")}
             />
           )}
-          <InlineError error={remove.error} fields={block ? ["reason"] : []} />
+          <InlineError error={remove.error} fields={needsReason ? ["reason"] : []} />
         </div>
       </Dialog>
       {outcome.dialog}

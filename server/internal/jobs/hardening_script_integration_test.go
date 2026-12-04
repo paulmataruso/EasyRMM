@@ -870,16 +870,25 @@ else:
 	// An rpm removing tzdata (some 1,900 files) is killed as soon as it
 	// has its database open, as a time limit does: every rpm and dnf
 	// command fails after it. A kill that came too soon (rpm still works,
-	// tzdata still installed) is tried again, up to ten times.
+	// tzdata still installed) is tried again, up to ten times. A kill that
+	// lands while the dead rpm held one of the environment's locks leaves the
+	// next rpm waiting for it for good, and rpm sets TERM aside while it
+	// waits, so every rpm here runs under `timeout -k` (as the script's own
+	// do), which ends it with KILL. That is a different failure from the one
+	// this test makes; the environment is cleared as the script clears it and
+	// the kill is tried again.
 	for try := 1; ; try++ {
 		c.sh(t, `rpm -e --nodeps tzdata >/dev/null 2>&1 & p=$!; i=0
 			until grep -qs '/var/lib/rpm/__db\.' /proc/$p/maps; do i=$((i + 1)); [ $i -lt 20000 ] || break; done
 			kill -9 $p; wait $p; true`)
-		out, errOut, code := c.run(t, "timeout", "30", "rpm", "-q", "rpm")
+		out, errOut, code := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "rpm")
 		if code != 0 && strings.Contains(out+errOut, "DB_RUNRECOVERY") {
 			break
 		}
-		if _, _, still := c.run(t, "timeout", "30", "rpm", "-q", "tzdata"); code != 0 || still != 0 || try == 10 {
+		if code == 124 || code == 137 {
+			c.sh(t, "rm -f /var/lib/rpm/__db.*")
+		}
+		if _, _, still := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "tzdata"); still != 0 || try == 10 || (code != 0 && code != 124 && code != 137) {
 			t.Fatalf("rpm -q after rpm was killed (try %d): exit %d\n%s%s", try, code, out, errOut)
 		}
 	}

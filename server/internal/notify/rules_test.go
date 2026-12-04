@@ -46,34 +46,14 @@ func TestRuleMatches(t *testing.T) {
 			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "disk_health", Check: "failing"}, false},
 		"a check of the right kind": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"wear"}} }),
 			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "disk_health", Check: "wear"}, true},
+		"a log detection": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"failed_signins"}} }),
+			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "log", Check: "failed_signins"}, true},
+		"another log detection": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"failed_signins"}} }),
+			Subject{Source: SourceAlerts, Org: org, Site: site, Condition: "log", Check: "log_cleared"}, false},
 		"checks do not filter other conditions": {with(func(r *Rule) { r.Checks = ValueFilter{ModeList, []string{"wear"}} }), subj, true},
 	} {
 		if got := tc.rule.Matches(tc.s); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
-		}
-	}
-}
-
-func TestDeviceKind(t *testing.T) {
-	s, w := "server", "workstation"
-	bad := "toaster"
-	for name, tc := range map[string]struct {
-		set, reported *string
-		os, platform  string
-		want          string
-	}{
-		"a person's kind wins":       {&w, &s, "Microsoft Windows Server 2025", "windows", "workstation"},
-		"the agent's role":           {nil, &w, "Microsoft Windows Server 2025", "windows", "workstation"},
-		"an unknown role is ignored": {&bad, nil, "Windows 11 Pro", "windows", "workstation"},
-		"MeshCentral's description":  {nil, nil, "Microsoft Windows Server 2022 Datacenter", "windows", "server"},
-		"a Windows workstation":      {nil, nil, "Windows 11 Pro", "windows", "workstation"},
-		"Linux is a server":          {nil, nil, "Ubuntu 24.04", "linux", "server"},
-		"macOS is a workstation":     {nil, nil, "macOS 15", "macos", "workstation"},
-		"a server named elsewhere":   {nil, nil, "windows server 2019", "other", "server"},
-		"unknown":                    {nil, nil, "something", "other", ""},
-	} {
-		if got := DeviceKind(tc.set, tc.reported, tc.os, tc.platform); got != tc.want {
-			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}
 }

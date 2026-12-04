@@ -66,6 +66,13 @@ type Updater struct {
 
 	// held is the lock file while the updater holds its lock.
 	held *os.File
+	// lockPoll is how often a console request looks at a held lock; zero
+	// is the default (tests shorten it).
+	lockPoll time.Duration
+	// guardWait and guardPoll are how long a rollback waits for other servers
+	// to be held, and how often it looks; zero is the default (tests shorten
+	// them).
+	guardWait, guardPoll time.Duration
 }
 
 // DefaultBundleDir is where the updater unpacks new versions.
@@ -107,7 +114,7 @@ func (u *Updater) lock() (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, errors.New("the updater's lock is held: another attempt runs, or setup.sh (easyrmm-updater status)")
+		return nil, errLockHeld
 	}
 	u.held = f
 	return func() {
@@ -297,7 +304,7 @@ func (u *Updater) writeStatus(st *State, d *deployment) error {
 	}
 	s := Status{Running: st.Running, Previous: st.Previous, Channel: string(u.Config.Channel), Attempt: st.Attempt, NeedsRoom: st.NeedsRoom, CutShort: st.CutShort, Updated: u.now()}
 	if rp := st.Rollback; rp != nil && u.now().Before(rp.Until) {
-		s.Rollback = &RollbackStatus{To: rp.To, Since: rp.Since, Until: rp.Until}
+		s.Rollback = &RollbackStatus{To: rp.To, Since: rp.Since, Until: rp.Until, Guards: rp.Guards}
 	}
 	return statusDirOf(d.dataRoot).Write(s)
 }
@@ -772,6 +779,10 @@ func (up *upgrade) steps(ctx context.Context) error {
 	if err := u.step(st, d, StepStop); err != nil {
 		return err
 	}
+	// The rollback guards' values, read while PostgreSQL still answers: a
+	// change made after this read is in the backup but not in its record,
+	// which only makes a later rollback refuse more, never less (guards.go).
+	guards := u.guardsRecord(ctx, d.dir)
 	up.stopped = true
 	if err := u.Docker.Stop(ctx, d.dir); err != nil {
 		return err
@@ -780,7 +791,7 @@ func (up *upgrade) steps(ctx context.Context) error {
 	if err := u.step(st, d, StepBackup); err != nil {
 		return err
 	}
-	meta := BackupMeta{Version: up.running.String(), Deployment: d.dir, DataRoot: d.dataRoot, Taken: u.now()}
+	meta := BackupMeta{Version: up.running.String(), Deployment: d.dir, DataRoot: d.dataRoot, Taken: u.now(), Guards: guards}
 	dir := backupDirFor(u.Config.BackupDir, meta)
 	b, err := takeBackup(ctx, dir, meta, u.Config.Path, up.dataSize+up.treeSize, func() error {
 		was := st.Attempt.Backup
@@ -839,7 +850,7 @@ func (up *upgrade) steps(ctx context.Context) error {
 	st.Previous, st.Running = up.running.String(), up.target.String()
 	st.Rollback = &RollbackPoint{
 		From: up.target.String(), To: up.running.String(), Deployment: d.dir,
-		Backup: b.Dir, Since: b.Meta.Taken, Until: u.now().Add(RollbackWindow),
+		Backup: b.Dir, Since: b.Meta.Taken, Until: u.now().Add(RollbackWindow), Guards: b.Meta.Guards,
 	}
 	st.Failed = removeString(st.Failed, up.target.String())
 	st.NeedsRoom, st.CutShort = nil, nil

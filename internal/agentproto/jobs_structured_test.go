@@ -116,3 +116,19 @@ func TestStructuredPayloadChecks(t *testing.T) {
 		t.Error("the bounds are the ADR's")
 	}
 }
+
+func TestFileNamesAndPaths(t *testing.T) {
+	for _, ok := range []string{"a.zip", "EasyRMM-events-System-20261203T100000Z.jsonl.gz", "x_y+z-1.zip"} {
+		if !ValidFileName(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", ".hidden", "a b.zip", "../a.zip", `a\b.zip`, "a/b", "é.zip", strings.Repeat("a", MaxFileName+1)} {
+		if ValidFileName(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if PathJobFile("r1") != "/api/agent/v1/jobs/r1/files" || FileChunk != 1<<20 || MaxFileChunkBody != FileChunk || MaxFileUploadBytes != 64<<20 {
+		t.Error("the file upload's constants")
+	}
+}

@@ -1,0 +1,15 @@
+# Starts easyrmm-updater-requests.service when the console leaves a request
+# in the updater's requests directory. setup.sh and the updater put the
+# deployment's data root where @DATA_ROOT@ stands; this file is a template.
+[Unit]
+Description=EasyRMM updater: a request from the console is waiting
+ConditionPathExists=/etc/easyrmm/updater.conf
+
+[Path]
+DirectoryNotEmpty=@DATA_ROOT@/updater/requests
+Unit=easyrmm-updater-requests.service
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=10
+
+[Install]
+WantedBy=multi-user.target

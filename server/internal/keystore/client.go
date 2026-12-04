@@ -140,6 +140,26 @@ func (c *Client) ReadEscrow(ctx context.Context, requestID, record, wrappedPriva
 	return r.Plaintext, nil
 }
 
+// ReadCredential has the keystore open a credential's record and return its
+// secret, exactly as it was stored: the one call that returns a credential.
+// The caller zeroes the slice. The record is sealed to the organization's
+// credential key; ec names what it was sealed for (the organization, the
+// credential, and the key's ID).
+func (c *Client) ReadCredential(ctx context.Context, requestID, record, wrappedPrivate string, ec EscrowContext, enc, ct []byte) ([]byte, error) {
+	r, err := c.do(ctx, Request{Op: OpReadCredential, ID: requestID, Record: record, WrappedPrivate: wrappedPrivate, Context: &ec,
+		Enc: enc, Ciphertext: ct}, true)
+	if err != nil {
+		if r != nil {
+			clear(r.Plaintext)
+		}
+		return nil, err
+	}
+	if len(r.Plaintext) == 0 {
+		return nil, fmt.Errorf("%w: unexpected answer", ErrUnavailable)
+	}
+	return r.Plaintext, nil
+}
+
 // LogPage is a stretch of the keystore's log.
 type LogPage struct {
 	// Prev is the hash of the entry before the first one here.
@@ -191,3 +211,47 @@ type Doer interface {
 }
 
 var _ Doer = (*Client)(nil)
+
+// ResealCredential has the keystore open a credential's record under the
+// organization's old credential key and seal it to the new one. Old and next
+// differ only in the key's ID. Only ciphertext comes back.
+func (c *Client) ResealCredential(ctx context.Context, requestID, record, oldWrapped string, old, next EscrowContext, newWrapped string, enc, ct []byte) (newEnc, newCT []byte, err error) {
+	r, err := c.Do(ctx, Request{Op: OpResealCredential, ID: requestID, Record: record, WrappedPrivate: oldWrapped, Context: &old, NewContext: &next,
+		NewWrapped: newWrapped, Enc: enc, Ciphertext: ct})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(r.Enc) != 32 || len(r.Ciphertext) == 0 {
+		return nil, nil, fmt.Errorf("%w: unexpected answer", ErrUnavailable)
+	}
+	return r.Enc, r.Ciphertext, nil
+}
+
+// ExportCredentials has the keystore open a batch of an organization's
+// credential records and seal each under a key made from the passphrase. The
+// records come back in the order sent, with Sealed set.
+func (c *Client) ExportCredentials(ctx context.Context, requestID, org string, keys map[string]string, passphrase, salt []byte, batch int, recs []CredRecord) ([]CredRecord, error) {
+	r, err := c.Do(ctx, Request{Op: OpExportCredentials, ID: requestID, Org: org, Keys: keys, Passphrase: passphrase, Salt: salt, Batch: batch, Records: recs})
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Records) != len(recs) {
+		return nil, fmt.Errorf("%w: unexpected answer", ErrUnavailable)
+	}
+	return r.Records, nil
+}
+
+// ImportCredentials has the keystore open a batch of an export's records and
+// seal each secret to the target organization's credential key. No secret
+// comes back: each record has its meta and its new seal.
+func (c *Client) ImportCredentials(ctx context.Context, requestID, org, sourceOrg, keyID, wrapped string, passphrase, salt []byte, recs []CredRecord) ([]CredRecord, error) {
+	r, err := c.Do(ctx, Request{Op: OpImportCredentials, ID: requestID, Org: org, Record: sourceOrg, KeyID: keyID, WrappedPrivate: wrapped,
+		Passphrase: passphrase, Salt: salt, Records: recs})
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Records) != len(recs) {
+		return nil, fmt.Errorf("%w: unexpected answer", ErrUnavailable)
+	}
+	return r.Records, nil
+}

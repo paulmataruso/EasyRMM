@@ -119,6 +119,25 @@ function Build-LinkTargetList([hashtable]$c, $ouRows, $siteNames, [string]$Confi
     }
     return $list.ToArray()
 }
+# The forest's configuration naming context and its site names, read from the named controller. Forest.Sites is not used: on a
+# network logon (WinRM with NTLM) it returns $null, because the .NET class binds without credentials, and the serverless
+# LDAP path fails with "An operations error occurred". Binding to the controller by name works.
+function Get-ConfigDn([hashtable]$c) {
+    $rootDse = New-Object System.DirectoryServices.DirectoryEntry((Join-Text (Join-Text 'LDAP://' ([string]$c.Server)) '/RootDSE'))
+    return [string]$rootDse.Properties['configurationNamingContext'][0]
+}
+function Get-SiteNames([hashtable]$c) {
+    $s = Get-DirSearcher (Join-Text 'CN=Sites,' (Get-ConfigDn $c)) $c
+    $s.Filter = '(objectCategory=site)'
+    $s.SearchScope = [System.DirectoryServices.SearchScope]::OneLevel
+    [void]$s.PropertiesToLoad.Add('name')
+    $names = New-Object System.Collections.Generic.List[string]
+    $found = $s.FindAll()
+    try {
+        foreach ($r in $found) { $names.Add([string]$r.Properties['name'][0]) }
+    } finally { $found.Dispose() }
+    return $names.ToArray()
+}
 function Get-LinkTargets([hashtable]$c) {
     $s = Get-DirSearcher ([string]$c.DomainDn) $c
     $s.Filter = '(objectCategory=organizationalUnit)'
@@ -131,9 +150,8 @@ function Get-LinkTargets([hashtable]$c) {
             $rows.Add(@{ dn = [string]$r.Properties['distinguishedname'][0]; name = [string]$r.Properties['name'][0] })
         }
     } finally { $found.Dispose() }
-    $rootDse = New-Object System.DirectoryServices.DirectoryEntry((Join-Text (Join-Text 'LDAP://' ([string]$c.Server)) '/RootDSE'))
-    $config = [string]$rootDse.Properties['configurationNamingContext'][0]
-    $sites = @([System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest().Sites | ForEach-Object { [string]$_.Name })
+    $config = Get-ConfigDn $c
+    $sites = @(Get-SiteNames $c)
     return (Build-LinkTargetList $c $rows.ToArray() $sites $config)
 }
 function Get-TargetLinks($t, [hashtable]$c) {
@@ -153,10 +171,23 @@ function Get-TargetLinks($t, [hashtable]$c) {
     }
     return @{ links = $links; blocked = ($inh.GpoInheritanceBlocked -eq $true) }
 }
+# The GPMC scope-of-management object of a domain, an OU or a site. IGPMDomain.GetSOM takes a domain or OU path only: for a site it
+# fails with "Value does not fall within the expected range" (seen on a Windows Server 2025 controller), so a site is read through
+# the sites container's GetSite, which takes the site's name.
+function Get-SomObject($gd, [string]$Dn, [hashtable]$c) {
+    if ((Get-TargetKind $Dn $c) -ne 'site') { return $gd.Domain.GetSOM($Dn) }
+    $m = [regex]::Match($Dn, '^CN=((?:\\.|[^,])+),CN=Sites,', 'IgnoreCase')
+    if (-not $m.Success) { Stop-With 'bad_request' 'That is not a site.' }
+    $name = [regex]::Replace($m.Groups[1].Value, '\\(.)', '$1')
+    $const = $gd.Gpm.GetConstants()
+    $forest = [System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest().Name
+    $sites = $gd.Gpm.GetSitesContainer([string]$forest, [string]$c.Domain, [string]$c.Server, $const.UseAnyDC)
+    return $sites.GetSite($name)
+}
 function Get-SiteLinks($t, [hashtable]$c) {
     $links = @()
     $gd = Get-GpmDomain $c
-    $som = $gd.Domain.GetSOM([string]$t.dn)
+    $som = Get-SomObject $gd ([string]$t.dn) $c
     $common = $c.Common
     foreach ($l in @($som.GetGPOLinks())) {
         $id = ([string]$l.GPOID).ToLowerInvariant()
@@ -173,7 +204,7 @@ function Get-SiteLinks($t, [hashtable]$c) {
 # Find an existing link on a site target via GPMC COM; returns the link object or $null.
 function Find-SiteLinkByGpo([string]$Dn, [string]$GpoId, [hashtable]$c) {
     $gd = Get-GpmDomain $c
-    $som = $gd.Domain.GetSOM($Dn)
+    $som = Get-SomObject $gd $Dn $c
     foreach ($l in @($som.GetGPOLinks())) {
         if (([string]$l.GPOID).ToLowerInvariant() -eq $GpoId) { return $l }
     }
@@ -204,6 +235,16 @@ function Get-StagingBase {
     }
     return $base
 }
+# After a run's own folder is gone: the staging folder, and the agent's folder above it, go too when nothing is in them (a computer
+# the agent was never installed on keeps nothing of ours, and a refused request creates nothing).
+function Remove-EmptyStaging {
+    $top = [System.IO.Path]::Combine([System.Environment]::GetFolderPath('CommonApplicationData'), 'EasyRMM')
+    foreach ($d in @([System.IO.Path]::Combine($top, 'gpo-staging'), $top)) {
+        if ((Test-Path -LiteralPath $d -PathType Container) -and (@(Get-ChildItem -LiteralPath $d -Force).Count -eq 0)) {
+            Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 function Get-HexHash([byte[]]$Bytes) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { return (([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
@@ -221,6 +262,7 @@ function Save-GpoBackup($g, [string]$Why, [hashtable]$c) {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($files, $zip)
     $bytes = [System.IO.File]::ReadAllBytes($zip)
     Remove-Item -LiteralPath $root -Recurse -Force
+    Remove-EmptyStaging
     if ($bytes.Length -gt 36000) { Stop-With 'backup_too_large' 'The backup of this GPO is too large for EasyRMM to keep, so nothing was changed. Change it in the Group Policy Management Console.' }
     $v = Get-Versions $g
     return [ordered]@{
@@ -232,6 +274,16 @@ function Save-GpoBackup($g, [string]$Why, [hashtable]$c) {
 function Write-Changed([string]$Summary, $Before, $After, $G, $Backup, $Vb, $Va) {
     $data = [ordered]@{
         summary = $Summary; before = $Before; after = $After; gpoId = ''; gpoName = ''; backup = $Backup; versionBefore = $Vb; versionAfter = $Va
+    }
+    if ($null -ne $G) { $data.gpoId = ([string]$G.Id).ToLowerInvariant(); $data.gpoName = [string]$G.DisplayName }
+    Write-Result $true $data $null $null
+}
+# A change made by editing a backup and importing it: the same answer as Write-Changed, with whether the files that landed are the ones
+# that were meant, and what was put back.
+function Write-Edited([string]$Summary, $Before, $After, $G, $Backup, $Vb, $Va, [bool]$Verified, $Notes) {
+    $data = [ordered]@{
+        summary = $Summary; before = $Before; after = $After; gpoId = ''; gpoName = ''; backup = $Backup; versionBefore = $Vb; versionAfter = $Va
+        verified = $Verified; notes = @($Notes)
     }
     if ($null -ne $G) { $data.gpoId = ([string]$G.Id).ToLowerInvariant(); $data.gpoName = [string]$G.DisplayName }
     Write-Result $true $data $null $null
@@ -340,11 +392,18 @@ function ConvertTo-RegRow($e) {
     if ($shown.Length -gt 2000) { $shown = $shown.Substring(0, 2000) }
     return [ordered]@{ key = (Get-Text $e 'FullKeyPath'); name = (Get-Text $e 'ValueName'); type = $type; value = $shown; state = (Get-Text $e 'PolicyState') }
 }
-# A key or value that is not in the GPO answers with "file not found" (0x80070002) or "path not found" (0x80070003); any other
-# error, a network name that cannot be found for one, is a real failure and is not read as "empty".
+# A key or value that is not in the GPO answers with "file not found" (0x80070002), "path not found" (0x80070003) or, from
+# Get-GPRegistryValue on a real domain, an ArgumentException (0x80070057) whose parameter is the key path ("registry setting was
+# not found"). A GPO that does not exist raises the same HRESULT for the parameter Guid, so the parameter name tells them apart
+# (it is not translated). Any other error, a network name that cannot be found for one, is a real failure, not "empty".
 function Test-RegistryMissing($err) {
     $h = [int]$err.Exception.HResult
-    return ($h -eq -2147024894 -or $h -eq -2147024893)
+    if ($h -eq -2147024894 -or $h -eq -2147024893) { return $true }
+    if ($h -eq -2147024809) {
+        $n = [string]$err.Exception.ParamName
+        return ($n -eq 'keyPath' -or $n -eq 'valueName')
+    }
+    return $false
 }
 function Get-RegEntry([string]$Id, [string]$Key, [string]$Name, [bool]$Preference, [string]$Scope, [hashtable]$c) {
     $common = $c.Common
@@ -369,4 +428,164 @@ function Format-RegRow($row) {
 # The audit's before and after maps are keyed by the setting's full path.
 function Get-RegPath([string]$Key, [string]$Name) {
     return (Join-Text (Join-Text $Key '\') $Name)
+}
+# The administrative templates (ADR-0083 section 3): the domain's central store when there is one, else this controller's own
+# PolicyDefinitions folder. Files are only ever read.
+function Get-TemplateBase($c) {
+    if ($null -eq $c) { return @{ Base = (Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'); Source = 'controller' } }
+    $dom = [string]$c.Domain
+    $local = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
+    $central = Join-Path (Join-Path (Join-Path (Join-Path (Join-Text '\\' $dom) 'SYSVOL') $dom) 'Policies') 'PolicyDefinitions'
+    $has = $false
+    try { $has = (Test-Path -LiteralPath $central -PathType Container) } catch { $has = $false }
+    if ($has) { return @{ Base = $central; Source = 'central store' } }
+    return @{ Base = $local; Source = 'controller' }
+}
+function ConvertTo-GzipBase64([byte[]]$Bytes) {
+    $ms = New-Object System.IO.MemoryStream
+    $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Compress, $true)
+    $gz.Write($Bytes, 0, $Bytes.Length)
+    $gz.Dispose()
+    $text = [System.Convert]::ToBase64String($ms.ToArray())
+    $ms.Dispose()
+    return $text
+}
+# A working copy of a GPO's files (ADR-0083 section 4): Microsoft's Backup-GPO into a fresh folder under the agent's staging area.
+# Root is the GPO's own tree inside the backup (the files a GPO keeps in SYSVOL), BackupId the backup an import takes.
+function New-GpoWorkCopy($g, [string]$Why, [hashtable]$c) {
+    $common = $c.Common
+    $dir = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    $files = Join-Path $dir 'files'
+    [void](New-Item -ItemType Directory -Path $files -Force)
+    $b = Backup-GPO -Guid ([string]$g.Id) -Path $files -Comment (Join-Text 'EasyRMM working copy: ' $Why) @common
+    $gpoRoot = Join-Path (Join-Path (Join-Path $files (Join-Text '{' (Join-Text ([string]$b.Id) '}'))) 'DomainSysvol') 'GPO'
+    if (-not (Test-Path -LiteralPath $gpoRoot -PathType Container)) {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
+        Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.'
+    }
+    return @{ Dir = $dir; Files = $files; BackupId = ([string]$b.Id); Root = $gpoRoot }
+}
+function Remove-WorkCopy($w) {
+    if ($null -ne $w) { Remove-Item -LiteralPath $w.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-EmptyStaging
+}
+# The files of one area of a GPO that a typed editor reads, as paths under the GPO's tree, with forward slashes.
+function Get-EditPaths([string]$Area, [string]$Root) {
+    $list = New-Object System.Collections.Generic.List[string]
+    if ($Area -eq 'security') {
+        $list.Add('Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf')
+    } elseif ($Area -eq 'audit') {
+        $list.Add('Machine/Microsoft/Windows NT/Audit/audit.csv')
+    } elseif ($Area -eq 'firewall') {
+        $list.Add('Machine/registry.pol')
+    } elseif ($Area -eq 'preferences') {
+        foreach ($side in @('Machine', 'User')) {
+            $pref = Join-Path (Join-Path $Root $side) 'Preferences'
+            if (Test-Path -LiteralPath $pref -PathType Container) {
+                foreach ($grp in @(Get-ChildItem -LiteralPath $pref -Directory)) {
+                    foreach ($x in @(Get-ChildItem -LiteralPath $grp.FullName -Filter '*.xml' -File)) {
+                        if ($list.Count -lt 40) { $list.Add((Join-Text (Join-Text (Join-Text (Join-Text $side '/Preferences/') ([string]$grp.Name)) '/') ([string]$x.Name))) }
+                    }
+                }
+            }
+        }
+    } elseif ($Area -eq 'scripts') {
+        foreach ($side in @('Machine', 'User')) {
+            $list.Add((Join-Text $side '/Scripts/scripts.ini'))
+            $list.Add((Join-Text $side '/Scripts/psscripts.ini'))
+        }
+        foreach ($k in @(@('Machine', 'Startup'), @('Machine', 'Shutdown'), @('User', 'Logon'), @('User', 'Logoff'))) {
+            $dir = Join-Path (Join-Path (Join-Path $Root ([string]$k[0])) 'Scripts') ([string]$k[1])
+            if (Test-Path -LiteralPath $dir -PathType Container) {
+                $n = 0
+                foreach ($f in @(Get-ChildItem -LiteralPath $dir -File)) {
+                    if ($n -ge 40) { break }
+                    $n++
+                    $list.Add((Join-Text (Join-Text (Join-Text (Join-Text ([string]$k[0]) '/Scripts/') ([string]$k[1])) '/') ([string]$f.Name)))
+                }
+            }
+        }
+    }
+    return $list.ToArray()
+}
+# A path in a payload is a path under the GPO's tree: a side, then at most five names, none of them a dot.
+function Test-EditPath([string]$Rel) {
+    return ($Rel -cmatch '^(Machine|User)(/[A-Za-z0-9_ ()-][A-Za-z0-9_. ()-]{0,79}){1,5}$')
+}
+# A file's text for comparing: decoded, trimmed, empty lines and comments dropped, spacing around = ignored, lines sorted. An import
+# may rewrite a file's layout; this says whether the content is the one that was meant.
+function Get-NormalText([byte[]]$Bytes) {
+    $text = ''
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 255 -and $Bytes[1] -eq 254) {
+        $text = [System.Text.Encoding]::Unicode.GetString($Bytes, 2, $Bytes.Length - 2)
+    } elseif ($Bytes.Length -ge 3 -and $Bytes[0] -eq 239 -and $Bytes[1] -eq 187 -and $Bytes[2] -eq 191) {
+        $text = [System.Text.Encoding]::UTF8.GetString($Bytes, 3, $Bytes.Length - 3)
+    } else {
+        $text = [System.Text.Encoding]::UTF8.GetString($Bytes)
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($l in ($text -split "`r?`n")) {
+        $t = $l.Trim()
+        if ($t -ne '' -and -not $t.StartsWith(';')) { $lines.Add(($t -replace '\s*=\s*', '=')) }
+    }
+    $sorted = $lines.ToArray()
+    [array]::Sort($sorted, [System.StringComparer]::Ordinal)
+    return [string]::Join("`n", $sorted)
+}
+# Windows Defender Firewall with Advanced Security in a GPO (ADR-0083 section 4): the NetSecurity module's GPO session. The GPO is named
+# "<domain>\<GPO name>", as the cmdlets' pages say; a session loads the GPO once and is saved once.
+function Import-NetSecurityModule {
+    Import-Module -Name NetSecurity -ErrorAction SilentlyContinue
+    if ($null -eq (Get-Module -Name NetSecurity)) {
+        Stop-With 'module_missing' 'The NetSecurity PowerShell module is not installed on this computer.'
+    }
+}
+function Get-PolicyStore($g, [hashtable]$c) {
+    return (Join-Text (Join-Text ([string]$c.Domain) '\') ([string]$g.DisplayName))
+}
+function Join-Values($v) {
+    if ($null -eq $v) { return '' }
+    return [string]::Join(',', @($v | ForEach-Object { [string]$_ }))
+}
+function Get-FilterMap($filters) {
+    $map = @{}
+    foreach ($f in @($filters)) { $map[[string]$f.InstanceID] = $f }
+    return $map
+}
+function ConvertTo-FwRow($r, $ports, $addrs, $apps) {
+    $key = [string]$r.Name
+    $pf = $ports[$key]
+    $af = $addrs[$key]
+    $app = $apps[$key]
+    $row = [ordered]@{
+        name = $key; displayName = [string]$r.DisplayName; description = [string]$r.Description; group = [string]$r.Group
+        enabled = ([string]$r.Enabled -eq 'True'); direction = [string]$r.Direction; action = [string]$r.Action; profile = [string]$r.Profile
+        protocol = ''; localPort = ''; remotePort = ''; localAddress = ''; remoteAddress = ''; program = ''
+    }
+    if ($null -ne $pf) { $row.protocol = [string]$pf.Protocol; $row.localPort = (Join-Values $pf.LocalPort); $row.remotePort = (Join-Values $pf.RemotePort) }
+    if ($null -ne $af) { $row.localAddress = (Join-Values $af.LocalAddress); $row.remoteAddress = (Join-Values $af.RemoteAddress) }
+    if ($null -ne $app) { $row.program = [string]$app.Program }
+    return $row
+}
+function Get-FwText($row) {
+    if ($null -eq $row) { return 'not there' }
+    $state = 'disabled'
+    if ($row.enabled -eq $true) { $state = 'enabled' }
+    $text = Join-Text (Join-Text (Join-Text ([string]$row.action) ' ') ([string]$row.direction)) (Join-Text ' ' ([string]$row.protocol))
+    return (Join-Text $text (Join-Text ' ' $state))
+}
+function Get-FwRows([string]$Store, [string]$OnlyName) {
+    $ports = Get-FilterMap (Get-NetFirewallPortFilter -PolicyStore $Store)
+    $addrs = Get-FilterMap (Get-NetFirewallAddressFilter -PolicyStore $Store)
+    $apps = Get-FilterMap (Get-NetFirewallApplicationFilter -PolicyStore $Store)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @(Get-NetFirewallRule -PolicyStore $Store)) {
+        if ($OnlyName -ne '' -and [string]$r.Name -ne $OnlyName) { continue }
+        $rows.Add((ConvertTo-FwRow $r $ports $addrs $apps))
+    }
+    return $rows.ToArray()
+}
+function Test-TemplatePath([string]$Rel) {
+    return ($Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
 }

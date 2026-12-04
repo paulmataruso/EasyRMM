@@ -18,6 +18,16 @@ import (
 
 func platform() System { return windowsSystem{} }
 
+// binaryPath is the installed EasyPatch agent, "" when Program Files cannot
+// be found.
+func binaryPath() string {
+	dir, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "EasyPatch Agent", "EasyPatch.Agent.exe")
+}
+
 type windowsSystem struct{}
 
 func hide(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }

@@ -142,3 +142,78 @@ func TestHardwareDropped(t *testing.T) {
 		t.Errorf("%d sent, taken %+v", s.hwRequests, s.hardware)
 	}
 }
+
+// TestHardwareReadNow: an answer that asks for a reading makes the loop read
+// at once, though its next turn is an hour away; a second request while one
+// waits is the same one.
+func TestHardwareReadNow(t *testing.T) {
+	s := &server{}
+	r := newRunner(t, s, nil)
+	r.HardwareFirst, r.HardwareEvery = time.Hour, time.Hour
+	read := make(chan struct{}, 4)
+	r.Hardware = func(context.Context) agentproto.HardwareReport {
+		read <- struct{}{}
+		return report("sda")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { r.hardwareLoop(ctx); close(done) }()
+	select {
+	case <-read:
+		t.Fatal("read before it was asked")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.readHardware = true
+	if _, err := r.beat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reading after the request")
+	}
+	// The report went to the server.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		n := len(s.hardware)
+		s.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d reports sent", n)
+		}
+	}
+	cancel()
+	<-done
+}
+
+// A request that arrives while one waits is the same one, and the answer does
+// not wait for the loop.
+func TestReadHardwareRequestsDoNotPile(t *testing.T) {
+	s := &server{readHardware: true}
+	r := newRunner(t, s, nil)
+	r.Hardware = func(context.Context) agentproto.HardwareReport { return report("sda") }
+	for range 3 {
+		if _, err := r.beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.hardwareNow) != 1 {
+		t.Errorf("%d requests wait, want 1", len(r.hardwareNow))
+	}
+}
+
+// An agent that reads no hardware ignores the request.
+func TestReadHardwareWithoutAReader(t *testing.T) {
+	s := &server{readHardware: true}
+	r := newRunner(t, s, nil)
+	r.Hardware = nil
+	if _, err := r.beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.hardwareNow) != 0 {
+		t.Error("a request was kept for a reader that does not exist")
+	}
+}

@@ -29,7 +29,9 @@ have room (see [Mail](mail.md)).
 
 Add one under **Add channel**, choosing Slack or Microsoft Teams, and paste
 its web address. They are read by people, so they get what email gets: one
-message that gathers the alerts, not one message an alert. Whatever an email
+message that gathers the alerts, not one message an alert, unless a rule
+asks otherwise: tick **Send each alert to Slack and Teams on its own** in the
+rule and each alert (opening, resolving, reminder) goes as its own message. Whatever an email
 says, a Slack or Teams channel says in the same words, with a button to open
 the alerts. A channel can be renamed, turned off, deleted and tested like any
 other, and **Edit** replaces its address.
@@ -108,6 +110,17 @@ is resolved, and the connection goes to the address that was checked.
 
 The platform's own destinations keep the older rule: loopback and private
 addresses are allowed; link-local and metadata addresses are refused.
+
+## Server or workstation
+
+A rule can be about servers only or workstations only. EasyRMM works out each
+device's kind: from what the agent reports, then from the operating system's
+description (Linux is a server, a Windows Server edition is a server, other
+Windows and macOS are workstations). To set it yourself, open the device and
+press **Device kind…**, or right-click the device in the tree and choose
+**Device kind…**. What you set wins, is written to the audit log, and shows on
+the device page; **Work it out** hands it back. It needs the `monitoring.manage`
+right at the device's site.
 
 ## Limits
 

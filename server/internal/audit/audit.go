@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,6 +100,8 @@ type Clock func() time.Time
 type Logger struct {
 	db  *database.DB
 	now Clock
+	// restricted holds the reason appends are refused (ADR-0062), or nil.
+	restricted atomic.Pointer[string]
 }
 
 // New returns a Logger.
@@ -114,6 +117,9 @@ func New(db *database.DB, now Clock) *Logger {
 func (l *Logger) Write(ctx context.Context, tx pgx.Tx, e Event) error {
 	if err := e.validate(); err != nil {
 		return err
+	}
+	if l.restricted.Load() != nil {
+		return l.whileRestricted(e)
 	}
 	details := e.Details
 	if details == nil {
@@ -219,7 +225,7 @@ func (l *Logger) List(ctx context.Context, scope database.Scope, q Query) ([]Ent
 			  AND ($2::uuid IS NULL OR actor_id = $2)
 			  AND ($3::uuid IS NULL OR device_id = $3)
 			  AND ($4 = '' OR action = $4 OR left(action, length($4) + 1) = $4 || '.')
-			  AND ($5 = 0 OR id < $5)
+			  AND ($5::bigint = 0 OR id < $5::bigint)
 			ORDER BY id DESC
 			LIMIT $6`,
 			nullUUID(q.OrganizationID), nullUUID(q.ActorID), nullUUID(q.DeviceID), q.ActionPrefix, q.Before, q.Limit)
@@ -254,6 +260,9 @@ func (l *Logger) List(ctx context.Context, scope database.Scope, q Query) ([]Ent
 type VerifyResult struct {
 	Checked    int64  `json:"checked"`
 	FirstBadID *int64 `json:"firstBadId,omitempty"`
+	// Restores lists every restore in the whole log, whatever range was
+	// checked (ADR-0062).
+	Restores []Restore `json:"restores"`
 }
 
 // Verify recomputes the hash chain for up to maxRows records after afterID.
@@ -265,6 +274,9 @@ func (l *Logger) Verify(ctx context.Context, afterID int64, maxRows int) (Verify
 	})
 	if err != nil {
 		return VerifyResult{}, fmt.Errorf("audit: verifying: %w", err)
+	}
+	if r.Restores, err = l.Restores(ctx); err != nil {
+		return VerifyResult{}, err
 	}
 	return r, nil
 }

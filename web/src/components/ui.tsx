@@ -363,6 +363,8 @@ export interface TabDef {
   id: string;
   label: ReactNode;
   hidden?: boolean;
+  /** Shown before the label in a vertical list. */
+  icon?: ReactNode;
 }
 
 export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; active: string; onChange: (id: string) => void; className?: string }) {
@@ -398,6 +400,54 @@ export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; ac
             )}
           >
             {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The same tabs as a vertical list (a device's sections). Up/Down/Home/End move; `aria-orientation` says so.
+ * Items keep the ids `tab-<id>` that the panels name in aria-labelledby.
+ */
+export function VerticalTabs({ tabs, active, onChange, label, className }: { tabs: TabDef[]; active: string; onChange: (id: string) => void; label: string; className?: string }) {
+  const visible = tabs.filter((t) => !t.hidden);
+  return (
+    <div
+      role="tablist"
+      aria-orientation="vertical"
+      aria-label={label}
+      className={cx("flex flex-col gap-0.5", className)}
+      onKeyDown={(e) => {
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || visible.length === 0) return;
+        e.preventDefault();
+        const index = visible.findIndex((t) => t.id === active);
+        const at = e.key === "Home" ? 0 : e.key === "End" ? visible.length - 1 : (index + (e.key === "ArrowDown" ? 1 : visible.length - 1)) % visible.length;
+        const next = visible[at];
+        if (!next) return;
+        onChange(next.id);
+        requestAnimationFrame(() => document.getElementById(`tab-${next.id}`)?.focus());
+      }}
+    >
+      {visible.map((tab) => {
+        const selected = tab.id === active;
+        return (
+          <button
+            key={tab.id}
+            id={`tab-${tab.id}`}
+            role="tab"
+            type="button"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.id)}
+            className={cx(
+              "flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm transition-colors",
+              selected ? "bg-accent-soft font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg",
+            )}
+          >
+            {tab.icon}
+            <span className="truncate">{tab.label}</span>
           </button>
         );
       })}

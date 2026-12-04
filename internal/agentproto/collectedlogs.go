@@ -35,9 +35,29 @@ type CollectedBlock struct {
 	Data  []byte `json:"data"`
 }
 
-// CollectedBatch is what the agent sends to PathCollectedLogs.
+// Own-change kinds: what Configure logging says it changed, so that the audit
+// policy changes it causes are told from someone else's (ADR-0060, Detections).
+const (
+	ChangeAuditPolicy = "audit_policy" // Windows: an audit subcategory was raised or put back
+	ChangeAuditRules  = "audit_rules"  // Linux: auditd rules were loaded or removed
+	// MaxCollectedChanges is how many changes a request holds at most.
+	MaxCollectedChanges = 64
+)
+
+// CollectedChange is a change Configure logging made on the computer, at the
+// time it made it. It carries no setting values.
+type CollectedChange struct {
+	Time   time.Time `json:"time"`
+	Kind   string    `json:"kind"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+// CollectedBatch is what the agent sends to PathCollectedLogs: blocks, and
+// the changes Configure logging made since the last request. A request with
+// only changes is allowed.
 type CollectedBatch struct {
-	Blocks []CollectedBlock `json:"blocks"`
+	Blocks  []CollectedBlock  `json:"blocks"`
+	Changes []CollectedChange `json:"changes,omitempty"`
 }
 
 // CollectedAck answers a batch.

@@ -645,7 +645,7 @@ func TestDeviceStateInTheListing(t *testing.T) {
 	if l.Device == nil || l.Device.HeartbeatSeconds != 60 || l.Device.OnlineUntil == nil || l.Name != "hq-1" {
 		t.Fatalf("device state: %+v", l)
 	}
-	if l.Limits.MinHeartbeatSeconds != 30 || len(l.Items) != 1 || l.Items[0].Key != hb {
+	if l.Limits.MinHeartbeatSeconds != 30 || len(l.Items) < 1 || l.Items[0].Key != hb {
 		t.Fatalf("listing: %+v", l)
 	}
 }

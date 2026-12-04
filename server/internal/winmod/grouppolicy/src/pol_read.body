@@ -1,0 +1,32 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $v = Get-Versions $g
+    $root = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    $files = Join-Path $root 'files'
+    [void](New-Item -ItemType Directory -Path $files -Force)
+    $out = [ordered]@{ computer = [ordered]@{ present = $false; size = 0; sha256 = ''; tooLarge = $false; gz = '' }; user = [ordered]@{ present = $false; size = 0; sha256 = ''; tooLarge = $false; gz = '' } }
+    try {
+        [void](Backup-GPO -Guid ([string]$g.Id) -Path $files -Comment 'EasyRMM read of the registry policy' @common)
+        foreach ($f in @(Get-ChildItem -LiteralPath $files -Recurse -Filter 'registry.pol' -File)) {
+            $part = ''
+            if ($f.Directory.Name -eq 'Machine') { $part = 'computer' } elseif ($f.Directory.Name -eq 'User') { $part = 'user' }
+            if ($part -eq '') { continue }
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            $text = ConvertTo-GzipBase64 $bytes
+            $row = $out[$part]
+            $row.present = $true
+            $row.size = [int]$bytes.Length
+            $row.sha256 = (Get-HexHash $bytes)
+            if ($text.Length -gt 24000) { $row.tooLarge = $true } else { $row.gz = $text }
+        }
+    } finally {
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
+    }
+    Write-Result $true ([ordered]@{ gpoId = ([string]$g.Id).ToLowerInvariant(); versions = $v; computer = $out.computer; user = $out.user }) $null $null
+} catch {
+    Stop-ForError $_
+}

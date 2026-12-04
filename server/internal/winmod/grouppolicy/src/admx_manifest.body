@@ -1,0 +1,34 @@
+try {
+    # On a domain controller the domain's central store is looked at first; a computer outside a domain has only its own folder.
+    $c = $null
+    try { $c = Get-Context } catch { $c = $null }
+    $t = Get-TemplateBase $c
+    $lang = [string]$p.lang
+    $langDir = Join-Path ([string]$t.Base) $lang
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-ChildItem -LiteralPath ([string]$t.Base) -Filter '*.admx' -File)) { $names.Add([string]$f.Name) }
+    $langFound = Test-Path -LiteralPath $langDir -PathType Container
+    if ($langFound) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $langDir -Filter '*.adml' -File)) { $names.Add((Join-Text (Join-Text $lang '/') ([string]$f.Name))) }
+    }
+    $all = $names.ToArray()
+    [array]::Sort($all, [System.StringComparer]::Ordinal)
+    $languages = @()
+    foreach ($d in @(Get-ChildItem -LiteralPath ([string]$t.Base) -Directory)) { $languages += [string]$d.Name }
+    $off = 0
+    if (Test-Param 'offset') { $off = [int]$p.offset }
+    $size = 150
+    if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
+    $end = [Math]::Min($all.Length, (Get-Sum $off $size))
+    $rows = @()
+    for ($i = $off; $i -lt $end; $i++) {
+        $full = Join-Path ([string]$t.Base) (([string]$all[$i]).Replace('/', '\'))
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        $rows += [ordered]@{ path = [string]$all[$i]; size = [int]$bytes.Length; sha256 = (Get-HexHash $bytes) }
+    }
+    $next = $null
+    if ($end -lt $all.Length) { $next = [int]$end }
+    Write-Result $true ([ordered]@{ source = [string]$t.Source; lang = $lang; langFound = $langFound; languages = @($languages); total = [int]$all.Length; offset = [int]$off; next = $next; files = @($rows) }) $null $null
+} catch {
+    Stop-ForError $_
+}

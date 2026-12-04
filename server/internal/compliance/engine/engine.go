@@ -442,8 +442,9 @@ func (s *Service) StartVerify(ctx context.Context, org, dev uuid.UUID, controlID
 func (s *Service) Advance(ctx context.Context, scanID uuid.UUID) error { return s.advance(ctx, scanID) }
 
 type device struct {
-	id       uuid.UUID
-	platform string
+	id            uuid.UUID
+	platform      string
+	osDescription string
 }
 
 // StartScan plans and starts a scan, by a person. It needs compliance.scan
@@ -483,7 +484,12 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 		if len(ctrls) == 0 {
 			return apperr.Invalid("profile", "This profile has no control that a computer can be asked to check.")
 		}
-		rows, err := tx.Query(ctx, `SELECT id, platform FROM devices WHERE organization_id = $1 AND agent_public_key IS NOT NULL
+		var profPlatform []byte
+		if err := tx.QueryRow(ctx, `SELECT platform FROM compliance_profiles WHERE key = $1 AND version = $2`, in.Profile, ver).Scan(&profPlatform); err != nil {
+			return err
+		}
+		family := scan.FamilyOf(profPlatform)
+		rows, err := tx.Query(ctx, `SELECT id, platform, os_description FROM devices WHERE organization_id = $1 AND agent_public_key IS NOT NULL
 			AND platform IN ('windows', 'linux') AND (cardinality($2::uuid[]) = 0 OR id = ANY ($2)) ORDER BY id`, org, append([]uuid.UUID{}, in.DeviceIDs...))
 		if err != nil {
 			return err
@@ -491,7 +497,7 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 		defer rows.Close()
 		for rows.Next() {
 			var d device
-			if err := rows.Scan(&d.id, &d.platform); err != nil {
+			if err := rows.Scan(&d.id, &d.platform, &d.osDescription); err != nil {
 				return err
 			}
 			devs = append(devs, d)
@@ -504,13 +510,22 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 			return apperr.Invalid("deviceIds", "Some of these computers are not in this organization or have no agent.")
 		}
 		// Only computers of a platform the profile has controls for are in scope.
+		// A profile for one distribution family skips computers of another, and says so.
 		kept := devs[:0]
+		wrongFamily := 0
 		for _, d := range devs {
+			if !scan.FamilyFits(family, d.platform, d.osDescription) {
+				wrongFamily++
+				continue
+			}
 			if scan.HasPlatform(ctrls, d.platform) {
 				kept = append(kept, d)
 			}
 		}
 		devs = kept
+		if len(devs) == 0 && wrongFamily > 0 {
+			return apperr.Invalid("deviceIds", fmt.Sprintf("This profile is for %s Linux computers, and none of the computers in scope runs one. Choose the profile for their distribution.", familyLabel(family)))
+		}
 		if len(devs) == 0 {
 			return apperr.Invalid("deviceIds", "There is no computer to scan: none runs a platform this profile checks.")
 		}
@@ -1441,4 +1456,11 @@ func (s *Service) AdvanceOpen(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func familyLabel(f string) string {
+	if f == scan.FamilyRHEL {
+		return "RHEL-family (RHEL, Rocky, Alma, Fedora)"
+	}
+	return "Debian-family (Debian, Ubuntu)"
 }

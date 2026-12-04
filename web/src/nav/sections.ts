@@ -6,12 +6,13 @@ import { deviceKey, groupKey, orgKey, siteKey } from "./tree";
  * organizations, sites, device groups and devices that narrows the section's list (ADR-0069), or, for settings, its
  * parts.
  */
-export type SectionId = "organizations" | "devices" | "alerts" | "scripts" | "jobs" | "patching" | "quickassist" | "settings";
+export type SectionId = "organizations" | "devices" | "alerts" | "logs" | "scripts" | "jobs" | "patching" | "quickassist" | "settings";
 
 /** The permission that shows a section in the main menu, and its navigation. */
 export const SECTION_PERMISSION: Record<Exclude<SectionId, "organizations" | "settings">, Permission> = {
   devices: "device.view",
   alerts: "alert.view",
+  logs: "log.view",
   scripts: "script.view",
   jobs: "job.view",
   patching: "patch.view",
@@ -23,6 +24,7 @@ export function sectionFor(pathname: string): SectionId | null {
   if (under("/organizations") || under("/sites") || under("/groups")) return "organizations";
   if (under("/devices")) return "devices";
   if (under("/alerts")) return "alerts";
+  if (under("/logs")) return "logs";
   if (under("/scripts") || under("/scheduled")) return "scripts";
   if (under("/jobs")) return "jobs";
   if (under("/patching")) return "patching";
@@ -45,6 +47,7 @@ export type Target =
 const LIST: Partial<Record<SectionId, string>> = {
   devices: "/devices",
   alerts: "/alerts",
+  logs: "/logs",
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
@@ -96,6 +99,8 @@ export function selectedKey(section: SectionId, pathname: string, search: string
       if (site) return siteKey(site);
       return library ? orgKey(library) : "all";
     }
+    case "logs":
+      return pathname === "/logs" ? scope() : null;
     case "jobs":
       return pathname === "/jobs" ? scope() : null;
     case "patching":
@@ -138,7 +143,8 @@ export function targetHref(section: SectionId, target: Target, pathname: string,
     }
   };
   // Paging restarts with a new scope.
-  set({ before: null, after: null, ...(section === "patching" ? { page: null } : {}) });
+  // A new scope on the Logs page asks a new question: the search on show was for the old one.
+  set({ before: null, after: null, ...(section === "patching" ? { page: null } : {}), ...(section === "logs" ? { search: null } : {}) });
   if (section === "scripts") {
     const none = { groupId: null, deviceId: null };
     if (target.kind === "shared") set({ library: "shared", siteId: null, ...none });

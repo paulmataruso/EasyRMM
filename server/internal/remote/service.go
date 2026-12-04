@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,8 +66,14 @@ type Service struct {
 	audit *audit.Logger
 	mesh  Mesh
 	cfg   Config
-	log   *slog.Logger
-	now   func() time.Time
+	// meshURL is the public MeshCentral origin now (SetMeshURL); it starts as
+	// cfg.MeshURL and follows a move's step 2 (ADR-0061).
+	meshURL atomic.Pointer[url.URL]
+	log     *slog.Logger
+	now     func() time.Time
+
+	// keyMu guards cfg.LoginKey, which a replacement of MeshCentral's keys changes.
+	keyMu sync.RWMutex
 
 	full    chan struct{}
 	devices chan struct{}
@@ -104,11 +111,24 @@ func New(db *database.DB, auditLog *audit.Logger, mesh Mesh, cfg Config, log *sl
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{
+	s := &Service{
 		db: db, audit: auditLog, mesh: mesh, cfg: cfg, log: log, now: time.Now,
 		full: make(chan struct{}, 1), devices: make(chan struct{}, 1),
 		unclaimed: map[string]time.Time{},
 	}
+	s.meshURL.Store(cfg.MeshURL)
+	return s
+}
+
+// SetMeshURL changes the public MeshCentral origin that session links and the
+// service's status name, when a move's step 2 moves MeshCentral (ADR-0061).
+func (s *Service) SetMeshURL(u *url.URL) { s.meshURL.Store(u) }
+
+// SetLoginKey makes the next session login token use a replaced key.
+func (s *Service) SetLoginKey(key []byte) {
+	s.keyMu.Lock()
+	s.cfg.LoginKey = append([]byte(nil), key...)
+	s.keyMu.Unlock()
 }
 
 // Changed requests a full reconciliation soon, after sites, organizations,
@@ -149,8 +169,8 @@ func (s *Service) Status(ctx context.Context) Status {
 	st := s.status
 	s.statusMu.Unlock()
 	st.Connected = s.mesh.Connected()
-	if s.cfg.MeshURL != nil {
-		st.Address = s.cfg.MeshURL.String()
+	if u := s.meshURL.Load(); u != nil {
+		st.Address = u.String()
 	}
 	_ = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE remote_online) FROM devices WHERE mesh_node_id IS NOT NULL`).

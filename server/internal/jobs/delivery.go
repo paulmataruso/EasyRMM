@@ -116,10 +116,11 @@ func (s *Service) keepAccepts(ctx context.Context, device uuid.UUID, accepts []s
 // claim delivers one to a device only while none is running there, so that at
 // most one of the quick lane's two slots holds an event log query and registry
 // reads are not starved by searches (ADR-0068, Settings per kind). $2 is the
-// time after which a delivered run is sent again.
-const oneEventlogAtATime = `(j.kind <> 'eventlog_query' OR NOT EXISTS (
+// time after which a delivered run is sent again. A file operation is not in
+// the quick lane and neither holds nor is held (slice 5).
+const oneEventlogAtATime = `(j.kind <> 'eventlog_query' OR j.script_name = 'Event log: file' OR NOT EXISTS (
 	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
-	WHERE r2.device_id = r.device_id AND r2.id <> r.id AND j2.kind = 'eventlog_query'
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id AND j2.kind = 'eventlog_query' AND j2.script_name <> 'Event log: file'
 	  AND (r2.status = 'running' OR (r2.status = 'sent' AND r2.sent_at >= now() - make_interval(secs => $2)))
 ))`
 
@@ -148,6 +149,27 @@ const oneChangeAtATime = `NOT EXISTS (
 	     AND (r2.status IN ('sent', 'running')
 	          OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
 	              AND (r2.created_at, r2.id) < (r.created_at, r.id))))
+	  )
+)`
+
+// oneRegistryChangeAtATime holds a registry change back while another
+// registry change of the device is sent or running, or queued before it, and
+// while a hardening apply or undo is sent or running; it holds a hardening
+// apply or undo back while a registry change is sent or running (ADR-0067:
+// no registry change runs beside a hardening apply or undo, or beside another
+// registry change; reads never wait). r and j are the run and job of the
+// candidate.
+const oneRegistryChangeAtATime = `NOT EXISTS (
+	SELECT 1 FROM job_runs r2 JOIN jobs j2 ON j2.id = r2.job_id
+	WHERE r2.device_id = r.device_id AND r2.id <> r.id
+	  AND (
+	    (j.kind = 'registry_change' AND (
+	       (j2.kind = 'registry_change' AND (r2.status IN ('sent', 'running')
+	          OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
+	              AND (r2.created_at, r2.id) < (r.created_at, r.id))))
+	       OR (j2.kind = 'hardening' AND j2.hardening->>'mode' IN ('apply', 'undo') AND r2.status IN ('sent', 'running'))))
+	    OR (j.kind = 'hardening' AND j.hardening->>'mode' IN ('apply', 'undo')
+	        AND j2.kind = 'registry_change' AND r2.status IN ('sent', 'running'))
 	  )
 )`
 
@@ -198,6 +220,7 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 			  AND j.requires <@ $4::text[]
 			  AND `+oneChangeAtATime+`
 			  AND `+oneMaintenanceAtATime+`
+			  AND `+oneRegistryChangeAtATime+`
 			  AND `+oneEventlogAtATime+`
 			ORDER BY (j.lane IS NOT NULL) DESC, r.created_at, r.id LIMIT $3
 			FOR UPDATE OF r SKIP LOCKED`,
@@ -419,20 +442,39 @@ func deliveryInputs(ctx context.Context, tx pgx.Tx, device uuid.UUID, runs []uui
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	compact := map[uuid.UUID][]byte{}
 	for rows.Next() {
 		var id uuid.UUID
 		var in []byte
 		if err := rows.Scan(&id, &in); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		var buf bytes.Buffer
 		if err := json.Compact(&buf, in); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		out[id.String()] = buf.Bytes()
+		compact[id] = buf.Bytes()
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, in := range compact {
+		// An undo holds references to masked data; the signed payload holds
+		// the data (ADR-0067). Data that is gone leaves the run without its
+		// input, which is refused as any input no longer kept.
+		expanded, err := expandMasked(ctx, tx, in)
+		if errors.Is(err, errMaskedGone) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id.String()] = expanded
+	}
+	return out, nil
 }
 
 // deliveryArgs reads the arguments of the runs just delivered, by run.

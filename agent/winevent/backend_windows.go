@@ -39,6 +39,8 @@ var (
 	procEvtSetChannelConfigProperty   = wevtapi.NewProc("EvtSetChannelConfigProperty")
 	procEvtSaveChannelConfig          = wevtapi.NewProc("EvtSaveChannelConfig")
 	procEvtClearLog                   = wevtapi.NewProc("EvtClearLog")
+	procEvtExportLog                  = wevtapi.NewProc("EvtExportLog")
+	procEvtArchiveExportedLog         = wevtapi.NewProc("EvtArchiveExportedLog")
 	procEvtOpenLog                    = wevtapi.NewProc("EvtOpenLog")
 	procEvtGetLogInfo                 = wevtapi.NewProc("EvtGetLogInfo")
 	procEvtOpenPublisherMetadata      = wevtapi.NewProc("EvtOpenPublisherMetadata")
@@ -501,6 +503,14 @@ func xmlAttr(s string) string {
 // LogInfo reads a log's creation time and oldest record, and whether it is
 // read oldest first.
 func (b *winBackend) LogInfo(channel string) (LogInfo, error) {
+	if eventrules.IsArchive(channel) {
+		// An archived log is a file: it has no creation time of its own and is
+		// read newest first like the log it came from.
+		if _, err := archivePath(channel); err != nil {
+			return LogInfo{}, err
+		}
+		return LogInfo{}, nil
+	}
 	cfg, err := b.channelConfig(channel)
 	if err != nil {
 		return LogInfo{}, err
@@ -549,6 +559,14 @@ type winStream struct {
 func (b *winBackend) Open(channel, queryXML string, reverse bool) (Stream, error) {
 	if b.isCancelled() {
 		return nil, ErrCancelled
+	}
+	if eventrules.IsArchive(channel) {
+		path, err := archivePath(channel)
+		if err != nil {
+			return nil, err
+		}
+		attr := `Path="` + xmlAttr(channel) + `"`
+		queryXML = strings.ReplaceAll(queryXML, attr, `Path="file://`+xmlAttr(path)+`"`)
 	}
 	q, err := u16(queryXML)
 	if err != nil {

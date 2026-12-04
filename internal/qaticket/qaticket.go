@@ -27,8 +27,13 @@ const (
 	// PathInstall carries the user's answer to "keep the agent", and
 	// PathConverted the report that the permanent agent is in place.
 	PathMesh      = "/api/agent/v1/qa/mesh"
+	PathEngine    = "/api/agent/v1/qa/engine"
+	PathFallback  = "/api/agent/v1/qa/engine/fallback"
 	PathInstall   = "/api/agent/v1/qa/install"
 	PathConverted = "/api/agent/v1/qa/converted"
+	// PathCode is where a runner that has no ticket trades the link code the
+	// page showed for one (public, unsigned, rate limited per address).
+	PathCode = "/qa/code"
 )
 
 // Lifetime is how long a ticket is good for.

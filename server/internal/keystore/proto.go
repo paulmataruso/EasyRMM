@@ -18,6 +18,12 @@ const (
 	// only operation that does, counted per organization and in total inside
 	// the keystore and written to its log before the answer leaves.
 	OpReadEscrow = "read_escrow"
+	// OpReadCredential returns one stored credential's secret (ADR-0066,
+	// slice 7): a record sealed to the organization's credential key, which
+	// is a key pair of its own, separate from the one that opens recovery
+	// keys. Counted apart from recovery-key reads, with limits of its own,
+	// and written to the keystore's log before the answer leaves.
+	OpReadCredential = "read_credential" //nolint:gosec // an operation name, not a credential
 	// OpLog returns the keystore's own log from a sequence number on, for
 	// the server's hourly reconciliation.
 	OpLog = "log"
@@ -30,7 +36,44 @@ const (
 	// and seals it to its new one inside the keystore, with no plaintext
 	// leaving it (ADR-0081 section 10, organization key rotation).
 	OpResealEscrow = "reseal_escrow"
+	// OpResealCredential opens a credential's record under the organization's
+	// old credential key and seals it to the new one inside the keystore
+	// (ADR-0066 slice 7, rotating the credential key). Only ciphertext leaves.
+	OpResealCredential = "reseal_credential" //nolint:gosec // an operation name, not a credential
+	// OpExportCredentials opens a batch of credential records and returns each
+	// again sealed under a key made from a passphrase the person chose: the
+	// keystore's encrypted export, the only way a customer's credentials leave
+	// as a file (ADR-0066, offboarding). Counted record by record against its
+	// own limits and written to the keystore's log, as a read is.
+	OpExportCredentials = "export_credentials" //nolint:gosec // an operation name, not a credential
+	// OpImportCredentials opens a batch of records of such an export with the
+	// passphrase and seals each secret to the organization's credential key,
+	// so a secret never leaves the keystore in the clear on the way back in.
+	OpImportCredentials = "import_credentials" //nolint:gosec // an operation name, not a credential
 )
+
+// Formats of the credential export file.
+const CredentialExportFormat = "easyrmm-credentials-export-v1" //nolint:gosec // a format name, not a credential
+
+// CredRecord is one credential in a batch of the export or the import.
+type CredRecord struct {
+	ID string `json:"id"`
+	// KeyID is the credential key a record is sealed to (export).
+	KeyID string `json:"keyId,omitempty"`
+	// Enc and Ciphertext are the record's HPKE seal (export), or the seal the
+	// keystore made for the target key (import's answer).
+	Enc        []byte `json:"enc,omitempty"`
+	Ciphertext []byte `json:"ciphertext,omitempty"`
+	// Meta is the record's non-secret fields as JSON (export). It is sealed
+	// with the secret so that the file reveals nothing without the passphrase.
+	Meta []byte `json:"meta,omitempty"`
+	// Sealed is the record under the passphrase's key: the export's answer
+	// and the import's input.
+	Sealed []byte `json:"sealed,omitempty"`
+	// NewID is the ID the credential takes on import when it is not the one
+	// in the file, since another organization already holds that one.
+	NewID string `json:"newId,omitempty"`
+}
 
 // Console operations: the server relays them from the HTTP API to the service
 // socket, so that the keystore is set up, opened and kept from the console
@@ -57,6 +100,10 @@ const (
 	// OpWebRestore gives a keystore that was never set up, or one that cannot
 	// open, its KEK versions back from a recovery file and the code (OpRestore).
 	OpWebRestore = "web_restore"
+	// OpWebChangeProtection seals every KEK version again under another
+	// protection (tpm, passphrase or file) on a keystore that is open, with
+	// no restore. A passphrase keystore is given its current passphrase.
+	OpWebChangeProtection = "web_change_protection" //nolint:gosec // an operation name, not a credential
 	// OpWebConfirm makes a pending KEK version active on the operator's word
 	// that the recovery code and the bundle are saved, with no code typed:
 	// the keystore proved at setup that the code opens the bundle, and the
@@ -175,6 +222,15 @@ type Request struct {
 	NewWrapped string         `json:"newWrapped,omitempty"`
 	NewContext *EscrowContext `json:"newContext,omitempty"`
 
+	// export_credentials, import_credentials: the batch, the keys the records
+	// are sealed to by ID (wrapped), the export's salt and its number in the
+	// run (the first is 1). An import names the key to seal to in
+	// WrappedPrivate and KeyID.
+	Records []CredRecord      `json:"records,omitempty"`
+	Keys    map[string]string `json:"keys,omitempty"`
+	Salt    []byte            `json:"salt,omitempty"`
+	Batch   int               `json:"batch,omitempty"`
+
 	// log
 	Since int64 `json:"since,omitempty"`
 	Limit int   `json:"limit,omitempty"`
@@ -183,8 +239,10 @@ type Request struct {
 	// them; the admin socket is reached only from inside the container.
 	Mode       string `json:"mode,omitempty"`
 	Passphrase []byte `json:"passphrase,omitempty"`
-	Code       []byte `json:"code,omitempty"`
-	Bundle     string `json:"bundle,omitempty"`
+	// Current is the passphrase now in force, for a change of protection.
+	Current []byte `json:"current,omitempty"`
+	Code    []byte `json:"code,omitempty"`
+	Bundle  string `json:"bundle,omitempty"`
 	// Version names a KEK version to the console operations, which take no
 	// path.
 	Version int `json:"version,omitempty"`
@@ -215,6 +273,9 @@ type Response struct {
 	// read_escrow: the BitLocker recovery password, normalized. The only
 	// plaintext the keystore ever returns; both sides zero it after use.
 	Plaintext []byte `json:"plaintext,omitempty"`
+
+	// export_credentials and import_credentials: the batch, in the order sent.
+	Records []CredRecord `json:"records,omitempty"`
 
 	// log
 	Entries []LogEntry `json:"entries,omitempty"`

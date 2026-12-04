@@ -108,6 +108,16 @@ refuse "names the engine" other-engine EASYPATCH_PACKAGES="$work/other-engine.js
 jq 'del(.easypatch.agentPackages)' "$work/release-manifest.json" > "$work/no-packages.json"
 refuse "lists no agent packages" no-packages EASYPATCH_PACKAGES="$work/no-packages.json"
 
+# A required upgrade stop (the updater's upgradeFrom), only when asked for.
+run no-stop
+check no-stop 'has("upgradeFrom") | not'
+if run stop UPGRADE_FROM=1.0.0-rc.5; then
+  check stop '.upgradeFrom == "1.0.0-rc.5"'
+else
+  fail "stop: $(cat "$out/stop.err")"
+fi
+refuse "is not a release or a release candidate" stop-edge UPGRADE_FROM=edge-abc123
+
 # --- Refusals -------------------------------------------------------------------------
 cp "$compose" "$work/pinned.yml"
 variant() { # <sed expression>: $compose from the pinned file, changed

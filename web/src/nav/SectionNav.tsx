@@ -30,14 +30,18 @@ import {
   MonitorSmartphone,
   Rocket,
   Send,
+  Play,
   Plus,
   ScreenShare,
   ScrollText,
+  Server,
   Search,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Users,
   UsersRound,
+  Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
 import { useApi, useDeviceAlertCounts, useList, useOrganizations, usePrefetch, useSites, useWaitingDevices } from "../api/hooks";
@@ -54,9 +58,14 @@ import { useDebounced } from "./useDebounced";
 import { DeleteGroupDialog, DeviceGroupDialog } from "../pages/organizations/GroupDialogs";
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
+import { canRepair, RepairDialog } from "../pages/devices/remoteRepair";
 import { MoveDialog } from "./MoveDialog";
+import { RunScriptDialog } from "../pages/scripts/RunScriptDialog";
 import { useRunScript } from "./runScript";
+import { BulkChangeDialog } from "../pages/devices/registry/BulkChangeDialog";
+import type { JobTarget } from "../components/JobTargets";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
+import { DeviceKindDialog } from "../pages/devices/DeviceKindDialog";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { scrollbarWidth, textMeasure, treeWidth, type RowSpec } from "./width";
 
@@ -64,6 +73,7 @@ const META: Record<SectionId, { title: string; icon: ReactNode }> = {
   organizations: { title: "Organizations", icon: <Building2 className="size-4" aria-hidden /> },
   devices: { title: "Devices", icon: <Monitor className="size-4" aria-hidden /> },
   alerts: { title: "Alerts", icon: <Bell className="size-4" aria-hidden /> },
+  logs: { title: "Logs", icon: <ScrollText className="size-4" aria-hidden /> },
   scripts: { title: "Scripts", icon: <FileCode2 className="size-4" aria-hidden /> },
   jobs: { title: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> },
   patching: { title: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> },
@@ -75,6 +85,7 @@ const ALL_LABEL: Record<Exclude<SectionId, "settings" | "quickassist">, string> 
   organizations: "All organizations",
   devices: "All devices",
   alerts: "All alerts",
+  logs: "All logs",
   scripts: "All scripts",
   jobs: "All jobs",
   patching: "All organizations",
@@ -241,9 +252,17 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const canGroups = can("site.manage");
   const [menu, setMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
   const runScript = useRunScript(menu?.node.device ?? null, menu?.anchor ?? null);
+  const [repairing, setRepairing] = useState<Device | null>(null);
   const [picker, setPicker] = useState<{ devices: Movable[]; organizationId?: string } | null>(null);
+  const [kindFor, setKindFor] = useState<{ device: Device; anchor: HTMLElement | null } | null>(null);
   const [confirming, setConfirming] = useState<{ devices: Movable[]; target: MoveTarget } | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
+  // One registry change on every device of an organization, site or group (ADR-0067, Bulk changes).
+  const canRegistry = can("registry.edit");
+  const [bulk, setBulk] = useState<JobTarget | null>(null);
+  // One script on every device of an organization, site or group (ADR-0064, Targets).
+  const canRunScripts = can("script.run");
+  const [runOn, setRunOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
   const [groupForm, setGroupForm] = useState<{ siteId: string; group?: DeviceGroup } | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<{ group: DeviceGroup; siteName: string } | null>(null);
   const mover = useMoveDevices((r, req) => {
@@ -373,6 +392,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       case "alerts":
       case "scripts":
         return badges.get(key) ?? null;
+      case "logs":
       case "jobs":
       case "patching":
         return null;
@@ -535,7 +555,11 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
     if (d) {
       const run = runScript.item(d);
       if (run) items.push(run);
+      if (canRepair(d)) items.push({ key: "repair", label: "Repair", icon: <Wrench className="size-4" aria-hidden />, onSelect: () => setRepairing(d) });
       if (canMove) items.push({ key: "move", label: "Move to…", icon: <MoveRight className="size-4" aria-hidden />, onSelect: () => setPicker({ devices: [movable(d)] }) });
+      if (d.canSetKind) {
+        items.push({ key: "kind", label: "Device kind…", icon: <Server className="size-4" aria-hidden />, onSelect: () => setKindFor({ device: d, anchor: menu?.anchor ?? rowRefs.current.get(node.key) ?? null }) });
+      }
       if (canQuickConnect(d)) {
         items.push({ key: "connect", label: "Quick connect", icon: <ScreenShare className="size-4" aria-hidden />, onSelect: () => openConnect(node) });
       }
@@ -549,6 +573,13 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         { key: "rename", label: "Rename", icon: <Pencil className="size-4" aria-hidden />, onSelect: () => setGroupForm({ siteId: node.siteId!, group }) },
         { key: "delete", label: "Delete", icon: <Trash2 className="size-4" aria-hidden />, tone: "danger", onSelect: () => setGroupToDelete({ group, siteName }) },
       );
+    }
+    if (!d && (canRegistry || canRunScripts)) {
+      const kind = node.kind === "org" ? "organization" : node.kind;
+      const label = `${node.kind === "org" ? "Organization" : node.kind === "site" ? "Site" : "Group"} ${node.name}`;
+      const target = { kind: kind as "organization" | "site" | "group", id: node.id, label };
+      if (canRunScripts) items.push({ key: "run-on", label: "Run script…", icon: <Play className="size-4" aria-hidden />, onSelect: () => setRunOn(target) });
+      if (canRegistry) items.push({ key: "registry", label: "Change registry…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk(target) });
     }
     return items;
   }
@@ -942,6 +973,21 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
         />
       )}
       {runScript.dialog}
+      {runOn && <RunScriptDialog open onClose={() => setRunOn(null)} target={runOn} />}
+      {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={[bulk]} />}
+      {kindFor && (
+        <DeviceKindDialog
+          device={kindFor.device}
+          open
+          onClose={() => {
+            const anchor = kindFor.anchor;
+            setKindFor(null);
+            // The menu that opened it is gone; the row it belonged to takes the focus back.
+            if (anchor?.isConnected) anchor.focus();
+          }}
+        />
+      )}
+      {repairing && <RepairDialog device={repairing} onClose={() => setRepairing(null)} />}
       <MoveDialog devices={picker?.devices ?? []} open={picker !== null} organizationId={picker?.organizationId} onClose={() => setPicker(null)} />
       <ConfirmDialog
         open={confirming !== null}
@@ -996,7 +1042,8 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "agent-settings", label: "Agent settings", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "agent-files", label: "Agent files", icon: <Fingerprint className="size-4" aria-hidden />, show: can("org.view") },
     { id: "notifications", label: "Notifications", icon: <Mail className="size-4" aria-hidden />, show: can("settings.manage") },
-    { id: "forwarding", label: "Audit forwarding", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "forwarding", label: "Syslog destinations", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
+    { id: "log-settings", label: "Log settings", icon: <ScrollText className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
@@ -1005,7 +1052,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "job-key", label: "Job key", icon: <KeyRound className="size-4" aria-hidden />, show: superAdmin },
     { id: "sso", label: "Single sign-on", icon: <LogIn className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "general", label: "General", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
-    { id: "deployment", label: "Deployment", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },
+    { id: "deployment", label: "Updates", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },
   ]
     .filter((p) => p.show)
     .map(({ id, label, icon }) => ({ id, label, icon }));

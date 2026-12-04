@@ -25,6 +25,14 @@ Everything about running, using and building EasyRMM. Start with the
 
 * [The customer record](operations/customer-record.md): contact
   information, addresses, business hours, contacts and places.
+* [Documentation pages](operations/documentation-pages.md): pages, versions, search, restricted pages and the export for each customer.
+* [Credentials](operations/credentials.md): logins and keys sealed in the keystore, shown with a second factor.
+* [Files kept with a customer](operations/customer-files.md): contracts,
+  diagrams and photos with an organization, site or asset; storage limits.
+* [Network documentation](operations/network-documentation.md): VLANs,
+  subnets, assigned addresses and internet connections.
+* [Custom fields and CSV import](operations/custom-fields-and-import.md):
+  your own fields on records, and importing contacts and assets.
 * [Patching](operations/patching.md): status, scans, installs, restarts,
   holds, policies, reports, alerts and the engine's settings.
 * [Inventory and health](operations/inventory.md)
@@ -43,7 +51,7 @@ Everything about running, using and building EasyRMM. Start with the
 * [Antivirus and EasyRMM](operations/antivirus.md): the Microsoft Defender
   exclusions the Windows agent adds, what the device page shows, and the hash
   list for allow-listing.
-* [Forwarding the audit log](operations/audit-forwarding.md)
+* [Forwarding the audit log](operations/audit-forwarding.md) and, with it, device logs to syslog destinations ([log collection](operations/log-collection.md))
 * [Mail](operations/mail.md): the mail server in the console or `.env`,
   the test message, and the limits.
 

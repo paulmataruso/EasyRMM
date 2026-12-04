@@ -31,6 +31,9 @@ type fixture struct {
 	log   *audit.Logger
 	svc   *Service
 	admin audit.Actor
+	// sealer opens the stored client key; a restored copy of the database needs the same one.
+	sealer *secrets.Sealer
+	dest   uuid.UUID
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -44,7 +47,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, log: audit.New(inst.DB, nil)}
+	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, log: audit.New(inst.DB, nil), sealer: sealer}
 	f.svc = New(inst.DB, f.log, sealer, "rmm.example.com", "1.0.0", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var id uuid.UUID
 	if err := inst.DB.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
@@ -53,7 +56,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.admin = audit.Actor{Type: audit.ActorUser, ID: id, Label: "admin@msp.example"}
-	t.Cleanup(f.svc.closeConn)
+	t.Cleanup(f.svc.closeConns)
 	return f
 }
 
@@ -68,16 +71,25 @@ func (f *fixture) record(n int) {
 	}
 }
 
-func (f *fixture) maxID() int64 {
+// ids lists every record's ID in order. IDs follow the clock and are not
+// consecutive (ADR-0062), so the tests count records, not IDs.
+func (f *fixture) ids() []int64 {
 	f.t.Helper()
-	var id int64
+	var out []int64
 	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT coalesce(max(id), 0) FROM audit_log`).Scan(&id)
+		rows, err := tx.Query(f.ctx, `SELECT id FROM audit_log ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		return err
 	}); err != nil {
 		f.t.Fatal(err)
 	}
-	return id
+	return out
 }
+
+func (f *fixture) count() int64 { return int64(len(f.ids())) }
 
 func (f *fixture) forward() int {
 	f.t.Helper()
@@ -90,11 +102,35 @@ func (f *fixture) forward() int {
 
 func (f *fixture) update(in Input) Settings {
 	f.t.Helper()
-	s, err := f.svc.Update(f.ctx, f.admin, in)
+	s, err := f.rawUpdate(in)
 	if err != nil {
 		f.t.Fatalf("update: %v", err)
 	}
 	return s
+}
+
+// rawUpdate sets the fixture's one destination, which carries the audit log:
+// it is created by the first call and changed by the later ones (the tests of
+// ADR-0023 were written for a single destination).
+func (f *fixture) rawUpdate(in Input) (Settings, error) {
+	in.CarriesAudit = true
+	if in.Name == "" {
+		in.Name = "Audit log"
+	}
+	if f.dest == uuid.Nil {
+		s, err := f.svc.Create(f.ctx, f.admin, Owner{}, in)
+		f.dest = s.ID
+		return s, err
+	}
+	return f.svc.Update(f.ctx, f.admin, Owner{}, f.dest, in)
+}
+
+// get is the fixture's destination, or the zero value before any exists.
+func (f *fixture) get() (Settings, error) {
+	if f.dest == uuid.Nil {
+		return Settings{}, nil
+	}
+	return f.svc.Get(f.ctx, Owner{}, f.dest)
 }
 
 type received struct {
@@ -123,12 +159,13 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 	f.record(3)
 	col := newCollector(t, TCP, nil)
 	s := f.update(Input{Enabled: true, Transport: "TCP", Host: " 127.0.0.1 ", Port: col.port, StartFrom: "beginning"})
-	if !s.Configured || !s.Enabled || s.Transport != TCP || s.Host != "127.0.0.1" || s.Facility != DefaultFacility ||
+	if s.ID == uuid.Nil || !s.Enabled || s.Transport != TCP || s.Host != "127.0.0.1" || s.Facility != DefaultFacility ||
 		s.UpdatedBy != "admin@msp.example" || s.UpdatedAt == nil || s.Status.LastID != 0 {
 		t.Fatalf("settings %+v", s)
 	}
 	// Three records and the settings change itself.
-	want := f.maxID()
+	ids := f.ids()
+	want := int64(len(ids))
 	if want != 4 || s.Status.Backlog != want || s.Status.Stored != want || s.Status.OldestPendingAt == nil {
 		t.Fatalf("backlog %d of %d (oldest %v), want %d", s.Status.Backlog, s.Status.Stored, s.Status.OldestPendingAt, want)
 	}
@@ -136,25 +173,25 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 		t.Fatalf("forwarded %d, want %d", n, want)
 	}
 	var prev string
-	for id := int64(1); id <= want; id++ {
+	for i, id := range ids {
 		r := receive(t, col)
 		if r.rec["id"] != float64(id) {
 			t.Fatalf("record %v, want id %d", r.rec["id"], id)
 		}
 		// The hash chain arrives whole.
-		if id > 1 && r.rec["prevHash"] != prev {
+		if i > 0 && r.rec["prevHash"] != prev {
 			t.Fatalf("record %d prevHash %v, want %s", id, r.rec["prevHash"], prev)
 		}
 		prev = r.rec["entryHash"].(string)
 		if _, err := hex.DecodeString(prev); err != nil || len(prev) != 64 {
 			t.Fatalf("entry hash %q", prev)
 		}
-		if id == want && (r.msgID != "audit_forwarding.update" || r.pri != "110") {
+		if i == len(ids)-1 && (r.msgID != "syslog_destination.create" || r.pri != "110") {
 			t.Fatalf("last record %+v", r)
 		}
 	}
-	s, _ = f.svc.Get(f.ctx)
-	if s.Status.LastID != want || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
+	s, _ = f.get()
+	if s.Status.LastID != ids[len(ids)-1] || s.Status.Backlog != 0 || s.Status.LastSentAt == nil || s.Status.OldestPendingAt != nil {
 		t.Fatalf("after forwarding %+v", s.Status)
 	}
 
@@ -190,13 +227,13 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 	if n := f.forward(); n != 1 {
 		t.Fatalf("forwarded %d after turning off", n)
 	}
-	if r := receive(t, col); r.msgID != "audit_forwarding.update" || r.rec["details"].(map[string]any)["enabled"] != false {
+	if r := receive(t, col); r.msgID != "syslog_destination.update" || r.rec["details"].(map[string]any)["enabled"] != false {
 		t.Fatalf("last record %+v", r)
 	}
-	if s, _ := f.svc.Get(f.ctx); s.Status.Stopping {
+	if s, _ := f.get(); s.Status.Stopping {
 		t.Fatalf("still stopping %+v", s.Status)
 	}
-	if n := f.forward(); n != 0 || f.svc.conn != nil {
+	if n := f.forward(); n != 0 || len(f.svc.conns) != 0 {
 		t.Fatalf("forwarded %d while off", n)
 	}
 	// Turned on again from now, the records written meanwhile are skipped;
@@ -207,7 +244,7 @@ func TestForwardsEveryRecordInOrder(t *testing.T) {
 	if n := f.forward(); n != 2 {
 		t.Fatalf("forwarded %d starting from now", n)
 	}
-	if r := receive(t, col); r.msgID != "audit_forwarding.update" || r.rec["details"].(map[string]any)["startFrom"] != "now" {
+	if r := receive(t, col); r.msgID != "syslog_destination.update" || r.rec["details"].(map[string]any)["startFrom"] != "now" {
 		t.Fatalf("starting from now %+v", r)
 	}
 	if r := receive(t, col); r.rec["action"] != "test.event" {
@@ -224,17 +261,18 @@ func TestForwardsInBatches(t *testing.T) {
 	col := newCollector(t, TCP, nil)
 	f.record(BatchSize + 10)
 	f.update(Input{Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, Facility: 16, StartFrom: "beginning"})
-	total := int(f.maxID())
+	ids := f.ids()
+	total := len(ids)
 	if n := f.forward(); n != BatchSize {
 		t.Fatalf("first batch %d", n)
 	}
 	if n := f.forward(); n != total-BatchSize {
 		t.Fatalf("second batch %d, want %d", n, total-BatchSize)
 	}
-	for i := 1; i <= total; i++ {
+	for i, id := range ids {
 		r := receive(t, col)
-		if r.rec["id"] != float64(i) {
-			t.Fatalf("datagram %d carries %v", i, r.rec["id"])
+		if r.rec["id"] != float64(id) {
+			t.Fatalf("datagram %d carries %v, want %d", i, r.rec["id"], id)
 		}
 		if r.pri != "134" && r.pri != "133" && r.pri != "132" {
 			t.Fatalf("PRI %s for local0", r.pri)
@@ -251,7 +289,7 @@ func TestDeliveryFailuresAreReportedAndRetried(t *testing.T) {
 	if err == nil || n != 0 {
 		t.Fatalf("forwarded %d to nothing: %v", n, err)
 	}
-	s, _ := f.svc.Get(f.ctx)
+	s, _ := f.get()
 	if !strings.Contains(s.Status.LastError, "Connection refused") || s.Status.LastErrorAt == nil || s.Status.LastID != 0 || s.Status.Backlog == 0 {
 		t.Fatalf("status after a failure %+v", s.Status)
 	}
@@ -260,19 +298,19 @@ func TestDeliveryFailuresAreReportedAndRetried(t *testing.T) {
 	// record with its time.
 	col := newCollectorOn(t, port)
 	sent := f.forward()
-	if int64(sent) != f.maxID() {
-		t.Fatalf("forwarded %d of %d", sent, f.maxID())
+	if int64(sent) != f.count() {
+		t.Fatalf("forwarded %d of %d", sent, f.count())
 	}
 	for i := 0; i < sent; i++ {
 		receive(t, col)
 	}
-	s, _ = f.svc.Get(f.ctx)
+	s, _ = f.get()
 	if s.Status.LastError == "" || s.Status.LastSentAt == nil || !s.Status.LastSentAt.After(*s.Status.LastErrorAt) || s.Status.Backlog != 0 {
 		t.Fatalf("status after recovering %+v", s.Status)
 	}
 	// Changing the destination clears the old error.
 	s = f.update(Input{Enabled: true, Transport: UDP, Host: "127.0.0.1", Port: port})
-	if s.Status.LastError != "" || s.Status.LastErrorAt != nil || s.Status.LastID != f.maxID()-1 {
+	if s.Status.LastError != "" || s.Status.LastErrorAt != nil || s.Status.LastID != f.ids()[f.count()-2] {
 		t.Fatalf("after moving %+v", s.Status)
 	}
 
@@ -316,7 +354,7 @@ func TestOneServerForwardsAtATime(t *testing.T) {
 	col := newCollector(t, TCP, nil)
 	f.update(Input{Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, StartFrom: "beginning"})
 	other := New(f.db, f.log, f.svc.sealer, "rmm.example.com", "1.0.0", f.svc.log)
-	t.Cleanup(other.closeConn)
+	t.Cleanup(other.closeConns)
 	var wg sync.WaitGroup
 	for round := 0; round < 20; round++ {
 		f.record(3)
@@ -333,7 +371,7 @@ func TestOneServerForwardsAtATime(t *testing.T) {
 	for f.forward() > 0 {
 	}
 	seen := map[float64]int{}
-	for i := int64(0); i < f.maxID(); i++ {
+	for i := int64(0); i < f.count(); i++ {
 		seen[receive(t, col).rec["id"].(float64)]++
 	}
 	for id, n := range seen {
@@ -356,7 +394,7 @@ func TestClientCertificatesAndTLSForwarding(t *testing.T) {
 	}
 	var sealed string
 	_ = f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT client_key_sealed FROM audit_forwarding`).Scan(&sealed)
+		return tx.QueryRow(f.ctx, `SELECT client_key_sealed FROM syslog_destinations`).Scan(&sealed)
 	})
 	if sealed == "" || strings.Contains(sealed, "PRIVATE KEY") {
 		t.Fatalf("client key stored as %q", sealed)
@@ -365,7 +403,7 @@ func TestClientCertificatesAndTLSForwarding(t *testing.T) {
 	if strings.Contains(string(raw), "PRIVATE KEY") {
 		t.Fatal("settings carry the client key")
 	}
-	if n := f.forward(); int64(n) != f.maxID() {
+	if n := f.forward(); int64(n) != f.count() {
 		t.Fatalf("forwarded %d over mutual TLS", n)
 	}
 	receive(t, col)
@@ -380,9 +418,9 @@ func TestClientCertificatesAndTLSForwarding(t *testing.T) {
 	// A different certificate needs its key.
 	other, otherKey, _ := pki.issue(t, nil, nil, true)
 	in.ClientCert = other
-	wantFields(t, func() error { _, err := f.svc.Update(f.ctx, f.admin, in); return err }, "clientKey")
+	wantFields(t, func() error { _, err := f.rawUpdate(in); return err }, "clientKey")
 	in.ClientKey = key
-	wantFields(t, func() error { _, err := f.svc.Update(f.ctx, f.admin, in); return err }, "clientKey")
+	wantFields(t, func() error { _, err := f.rawUpdate(in); return err }, "clientKey")
 	in.ClientKey = otherKey
 	f.update(in)
 	// Without a certificate the key goes too.
@@ -395,7 +433,7 @@ func TestClientCertificatesAndTLSForwarding(t *testing.T) {
 	if _, err := f.svc.Forward(f.ctx); err == nil {
 		t.Fatal("forwarded without the required client certificate")
 	}
-	if s, _ := f.svc.Get(f.ctx); !strings.Contains(s.Status.LastError, "client certificate") {
+	if s, _ := f.get(); !strings.Contains(s.Status.LastError, "client certificate") {
 		t.Fatalf("error %q", s.Status.LastError)
 	}
 }
@@ -419,7 +457,7 @@ func TestValidation(t *testing.T) {
 	pki := newPKI(t)
 	cert, key, _ := pki.issue(t, nil, nil, true)
 	up := func(in Input) func() error {
-		return func() error { _, err := f.svc.Update(f.ctx, f.admin, in); return err }
+		return func() error { _, err := f.rawUpdate(in); return err }
 	}
 	wantFields(t, up(Input{}), "transport", "host", "port")
 	wantFields(t, up(Input{Transport: "bogus", Host: "https://siem", Port: 70000, Facility: 3, StartFrom: "later"}),
@@ -430,7 +468,7 @@ func TestValidation(t *testing.T) {
 	wantFields(t, up(Input{Transport: TLS, Host: "siem", Port: 6514, ClientCert: cert}), "clientKey")
 	wantFields(t, up(Input{Transport: TLS, Host: "siem", Port: 6514, ClientCert: cert, ClientKey: "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----"}), "clientKey")
 	wantFields(t, up(Input{Transport: TLS, Host: "siem", Port: 6514, CACert: strings.Repeat("x", 70000)}), "caCert")
-	if s, _ := f.svc.Get(f.ctx); s.Configured {
+	if s, _ := f.get(); s.ID != uuid.Nil {
 		t.Fatal("invalid settings were stored")
 	}
 	// An IPv6 address may come in brackets.
@@ -439,19 +477,19 @@ func TestValidation(t *testing.T) {
 	}
 	// A key sealed with a secret key this server no longer has.
 	_ = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(f.ctx, `UPDATE audit_forwarding SET transport = 'tls', host = '127.0.0.1', client_cert = $1, client_key_sealed = 'v1:bogus'`, strings.TrimSpace(cert))
+		_, err := tx.Exec(f.ctx, `UPDATE syslog_destinations SET transport = 'tls', host = '127.0.0.1', client_cert = $1, client_key_sealed = 'v1:bogus'`, strings.TrimSpace(cert))
 		return err
 	})
 	wantFields(t, up(Input{Transport: TLS, Host: "127.0.0.1", Port: 514, ClientCert: cert}), "clientKey")
 	f.update(Input{Enabled: true, Transport: TLS, Host: "127.0.0.1", Port: 514, ClientCert: cert, ClientKey: key})
 	_ = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(f.ctx, `UPDATE audit_forwarding SET client_key_sealed = 'v1:bogus'`)
+		_, err := tx.Exec(f.ctx, `UPDATE syslog_destinations SET client_key_sealed = 'v1:bogus'`)
 		return err
 	})
 	if _, err := f.svc.Forward(f.ctx); err == nil {
 		t.Fatal("forwarded with a key that cannot be opened")
 	}
-	if s, _ := f.svc.Get(f.ctx); !strings.Contains(s.Status.LastError, "cannot be opened") {
+	if s, _ := f.get(); !strings.Contains(s.Status.LastError, "cannot be opened") {
 		t.Fatalf("error %q", s.Status.LastError)
 	}
 }
@@ -459,7 +497,7 @@ func TestValidation(t *testing.T) {
 func TestTestMessage(t *testing.T) {
 	f := newFixture(t)
 	col := newCollector(t, TCP, nil)
-	res, err := f.svc.Test(f.ctx, f.admin, Input{Transport: TCP, Host: "127.0.0.1", Port: col.port, Facility: 10})
+	res, err := f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: TCP, Host: "127.0.0.1", Port: col.port, Facility: 10})
 	if err != nil || !res.OK {
 		t.Fatalf("test: %+v %v", res, err)
 	}
@@ -467,25 +505,28 @@ func TestTestMessage(t *testing.T) {
 	if r.msgID != "test" || r.pri != "86" || r.rec["test"] != true || r.rec["requestedBy"] != "admin@msp.example" {
 		t.Fatalf("test message %+v", r)
 	}
-	res, err = f.svc.Test(f.ctx, f.admin, Input{Transport: UDP, Host: "127.0.0.1", Port: closedPort(t, "udp")})
+	res, err = f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: UDP, Host: "127.0.0.1", Port: closedPort(t, "udp")})
 	if err != nil || res.OK || !strings.Contains(res.Message, "nothing accepts UDP") {
 		t.Fatalf("UDP to nothing: %+v %v", res, err)
 	}
 	udp := newCollector(t, UDP, nil)
-	if res, _ := f.svc.Test(f.ctx, f.admin, Input{Transport: UDP, Host: "127.0.0.1", Port: udp.port}); !res.OK || !strings.Contains(res.Message, "does not confirm delivery") {
+	if res, _ := f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: UDP, Host: "127.0.0.1", Port: udp.port}); !res.OK || !strings.Contains(res.Message, "does not confirm delivery") {
 		t.Fatalf("UDP: %+v", res)
 	}
 	pki := newPKI(t)
 	tlsCol := newCollector(t, TLS, pki.serverTLS(t, false))
-	if res, _ := f.svc.Test(f.ctx, f.admin, Input{Transport: TLS, Host: "127.0.0.1", Port: tlsCol.port, CACert: pki.caPEM}); !res.OK || !strings.Contains(res.Message, "certificate checked out") {
+	if res, _ := f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: TLS, Host: "127.0.0.1", Port: tlsCol.port, CACert: pki.caPEM}); !res.OK || !strings.Contains(res.Message, "certificate checked out") {
 		t.Fatalf("TLS: %+v", res)
 	}
-	if res, _ := f.svc.Test(f.ctx, f.admin, Input{Transport: TLS, Host: "127.0.0.1", Port: tlsCol.port}); res.OK || !strings.Contains(res.Message, "trusted certificate authority") {
+	if res, _ := f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: TLS, Host: "127.0.0.1", Port: tlsCol.port}); res.OK || !strings.Contains(res.Message, "trusted certificate authority") {
 		t.Fatalf("TLS without the authority: %+v", res)
 	}
-	wantFields(t, func() error { _, err := f.svc.Test(f.ctx, f.admin, Input{Transport: TCP}); return err }, "host", "port")
+	wantFields(t, func() error {
+		_, err := f.svc.Test(f.ctx, f.admin, Owner{}, uuid.Nil, Input{Transport: TCP})
+		return err
+	}, "host", "port")
 	// Each attempt is audited, with its outcome.
-	entries, err := f.log.List(f.ctx, database.System, audit.Query{ActionPrefix: "audit_forwarding.test"})
+	entries, err := f.log.List(f.ctx, database.System, audit.Query{ActionPrefix: "syslog_destination.test"})
 	if err != nil || len(entries) != 5 {
 		t.Fatalf("audited tests %d: %v", len(entries), err)
 	}
@@ -538,23 +579,21 @@ func TestRetentionKeepsWhatIsNotForwarded(t *testing.T) {
 	}
 }
 
-func TestSettingsWithoutAnything(t *testing.T) {
+func TestTheListStartsEmptyAndTheSystemMayChangeIt(t *testing.T) {
 	f := newFixture(t)
-	s, err := f.svc.Get(f.ctx)
-	if err != nil {
-		t.Fatal(err)
+	l, err := f.svc.List(f.ctx, Owner{})
+	if err != nil || len(l) != 0 {
+		t.Fatalf("a new installation's list: %v %v", l, err)
 	}
-	if s.Configured || s.Transport != TLS || s.Port != 6514 || s.Facility != DefaultFacility || s.Hostname != "rmm.example.com" || s.UpdatedAt != nil {
-		t.Fatalf("defaults %+v", s)
-	}
+	f.update(Input{Transport: UDP, Host: "siem", Port: 514})
 	_ = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(f.ctx, `DELETE FROM users`)
 		return err
 	})
-	if _, err := f.svc.Update(f.ctx, audit.SystemActor("test"), Input{Transport: UDP, Host: "siem", Port: 514}); err != nil {
+	if _, err := f.svc.Update(f.ctx, audit.SystemActor("test"), Owner{}, f.dest, Input{Name: "Audit log", CarriesAudit: true, Transport: UDP, Host: "siem", Port: 514}); err != nil {
 		t.Fatalf("update by the system: %v", err)
 	}
-	if s, _ := f.svc.Get(f.ctx); s.UpdatedBy != "" || !s.Configured {
+	if s, _ := f.get(); s.UpdatedBy != "" || s.ID == uuid.Nil || s.Hostname != "rmm.example.com" {
 		t.Fatalf("after a system update %+v", s)
 	}
 }

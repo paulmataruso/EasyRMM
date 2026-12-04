@@ -5,8 +5,16 @@ as it is written, so that the record of who did what survives even if the
 EasyRMM server does not. The design is in
 [ADR-0023](../architecture/adr/0023-audit-forwarding.md).
 
+Since ADR-0060 the audit log goes to **one list of syslog destinations**: the
+audit forwarding that was set up before is the first destination of the list,
+named "Audit log", with its position, and a destination can carry device logs as
+well (see [Collecting and configuring logs](log-collection.md#syslog-destinations)).
+Everything below applies to a destination that carries the audit log.
+
 ## Turning it on
-Super administrators find it under **Settings → Audit forwarding**.
+Super administrators find it under **Settings → Syslog destinations**: add a
+destination (or open the one named "Audit log"), and choose that it carries the
+audit log.
 
 1. Enter the collector's host name or IP address and choose the transport:
    * **TLS** (RFC 5425, port 6514): encrypted, and the collector's
@@ -62,7 +70,29 @@ One RFC 5424 message per audit record:
   time.
 * TCP and TLS confirm that the server sent the bytes, not that the collector
   stored them; a collector that crashes can lose the last records it was
-  sent. Compare `id`s and hashes to find gaps.
+  sent. To find gaps, compare each record's `prevHash` with the
+  `entryHash` of the one before it. `id`s are long numbers (they follow the
+  clock) and are not consecutive, so store them in 64 bits.
+
+## After a restore
+A restored EasyRMM sends the records after its restored position again,
+then `audit_log.restored` (or `updater.rolled_back`), then new records.
+`id`s never repeat across a restore: new ones are above every earlier one.
+
+* Key on `id`.
+* The same `id` with the same `entryHash` is a copy. Drop it.
+* The same `id` with another `entryHash` is the alarm. Investigate.
+* A restore record is information, not an alarm. Its `resumesAfter` names
+  the last record the restored log held, and `firstAfterId` the first
+  written after it (null: this record). Records you hold with an ID
+  between them are not in EasyRMM any more. `nothingDiscarded: true` is a
+  move, where nothing was lost.
+* To test a backup without sending to your collector, run
+  `docker compose run --rm --no-deps server audit stop-forwarding` before
+  the restored server starts. A server that starts **restricted** (the
+  audit log's identity row is missing) holds forwarding until a super
+  administrator records the restore in **Settings → Audit log**, where
+  *Turn audit forwarding off* does the same.
 
 ## Example: rsyslog
 This configuration receives all three transports and writes each record's

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 )
 
@@ -307,7 +308,8 @@ type alertRow struct {
 	AcknowledgedByName string     `json:"acknowledged_by_label"`
 	ResolvedAt         *time.Time `json:"resolved_at"`
 	Resolution         *string    `json:"resolution"`
-	Reason             string     `json:"reason"` // a deletion's reason, in the journal's new_row
+	Replayed           bool       `json:"replayed"` // opened again after a rollback (ADR-0060): nobody is told twice
+	Reason             string     `json:"reason"`   // a deletion's reason, in the journal's new_row
 }
 
 // incident is a row of alert_incidents.
@@ -443,7 +445,7 @@ func (s *Service) incidentOpened(ctx context.Context, tx pgx.Tx, rules []Rule, a
 	if a.CheckName != nil {
 		check = *a.CheckName
 	}
-	kind := DeviceKind(set, reported, osDesc, platform)
+	kind := devices.Kind(set, reported, osDesc, platform)
 	// A held predecessor on the same policy, device, kind, check and subject
 	// carries on.
 	if a.PolicyID != nil {
@@ -478,6 +480,11 @@ func (s *Service) incidentOpened(ctx context.Context, tx pgx.Tx, rules []Rule, a
 	if _, err := tx.Exec(ctx, `INSERT INTO alert_incident_alerts (alert_id, incident_id) VALUES ($1, $1)`, a.ID); err != nil {
 		return err
 	}
+	if a.Replayed {
+		// An alert a rollback discarded and the evaluator opened again: its
+		// incident is kept, and the people who were told once are not told again.
+		return nil
+	}
 	subj := Subject{Source: SourceAlerts, Org: org, Site: site, Group: group, Kind: kind, Severity: a.Severity, Condition: a.Kind, Check: check}
 	return matchRules(ctx, tx, rules, subj, "incident", a.ID, a.OpenedAt)
 }
@@ -491,8 +498,8 @@ func matchRules(ctx context.Context, tx pgx.Tx, rules []Rule, subj Subject, kind
 		}
 		for _, ch := range r.ChannelIDs {
 			if _, err := tx.Exec(ctx, `INSERT INTO alert_notifications (subject_type, subject_id, channel_id, rule_id, charged_org, wait_minutes, send_resolved, send_ack,
-					reminder_hours, ignore_windows, group_outages, due_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+					reminder_hours, ignore_windows, group_outages, single_alerts, due_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 				ON CONFLICT (subject_type, subject_id, channel_id) DO UPDATE SET
 					wait_minutes = LEAST(alert_notifications.wait_minutes, EXCLUDED.wait_minutes),
 					due_at = LEAST(alert_notifications.due_at, EXCLUDED.due_at),
@@ -501,8 +508,9 @@ func matchRules(ctx context.Context, tx pgx.Tx, rules []Rule, subj Subject, kind
 					reminder_hours = CASE WHEN alert_notifications.reminder_hours = 0 THEN EXCLUDED.reminder_hours
 						WHEN EXCLUDED.reminder_hours = 0 THEN alert_notifications.reminder_hours ELSE LEAST(alert_notifications.reminder_hours, EXCLUDED.reminder_hours) END,
 					ignore_windows = alert_notifications.ignore_windows AND EXCLUDED.ignore_windows,
-					group_outages = alert_notifications.group_outages AND EXCLUDED.group_outages`,
-				kind, id, ch, r.ID, r.owner(), r.WaitMinutes, r.OnResolve, r.OnAcknowledge, r.ReminderHours, r.IgnoreWindows, r.GroupOutages,
+					group_outages = alert_notifications.group_outages AND EXCLUDED.group_outages,
+					single_alerts = alert_notifications.single_alerts OR EXCLUDED.single_alerts`,
+				kind, id, ch, r.ID, r.owner(), r.WaitMinutes, r.OnResolve, r.OnAcknowledge, r.ReminderHours, r.IgnoreWindows, r.GroupOutages, r.SingleAlerts,
 				from.Add(time.Duration(r.WaitMinutes)*time.Minute)); err != nil {
 				return err
 			}
@@ -626,14 +634,17 @@ type chInfo struct {
 	kind       string
 	enabled    bool
 	recipients []string
+	// single is set when the rule wants each item on its own, even on a
+	// channel read by people.
+	single bool
 }
 
 const notificationCols = `n.subject_id, n.channel_id, n.rule_id, n.charged_org, n.wait_minutes, n.send_resolved, n.send_ack, n.reminder_hours, n.ignore_windows,
-	n.group_outages, n.due_at, n.told_opened_at, n.last_told_at, n.folded_outage, n.done, c.owner, c.kind, c.enabled, d.recipients`
+	n.group_outages, n.single_alerts, n.due_at, n.told_opened_at, n.last_told_at, n.folded_outage, n.done, c.owner, c.kind, c.enabled, d.recipients`
 
 func scanNotification(row pgx.Row) (notification, error) {
 	var n notification
-	err := row.Scan(&n.subject, &n.ch.id, &n.rule, &n.charged, &n.waitMinutes, &n.sendResolved, &n.sendAck, &n.reminder, &n.ignoreWin, &n.groupOutages, &n.due,
+	err := row.Scan(&n.subject, &n.ch.id, &n.rule, &n.charged, &n.waitMinutes, &n.sendResolved, &n.sendAck, &n.reminder, &n.ignoreWin, &n.groupOutages, &n.ch.single, &n.due,
 		&n.toldOpened, &n.lastTold, &n.folded, &n.done, &n.ch.owner, &n.ch.kind, &n.ch.enabled, &n.ch.recipients)
 	return n, err
 }

@@ -1,0 +1,106 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    # The edit the server planned arrives in pieces; it is one zip, checked against the hash the server kept.
+    $dir = [System.IO.Path]::Combine((Get-StagingBase), (Join-Text 'edit-' ([string]$p.transferId)))
+    $text = ''
+    for ($i = 0; $i -lt [int]$p.parts; $i++) {
+        $file = [System.IO.Path]::Combine($dir, (Join-Text 'part-' ([string]$i)))
+        if (-not (Test-Path -LiteralPath $file)) { Stop-With 'chunk_missing' 'The edit did not arrive in full. Try again.' }
+        $text = Join-Text $text ([System.IO.File]::ReadAllText($file))
+    }
+    $bytes = [System.Convert]::FromBase64String($text)
+    if ((Get-HexHash $bytes) -ne [string]$p.zipSha256) { Stop-With 'hash_mismatch' 'The edit that arrived is not the one the server planned. Nothing was changed.' }
+    $payload = Join-Path $dir 'payload'
+    $zip = Join-Path $dir 'payload.zip'
+    [System.IO.File]::WriteAllBytes($zip, $bytes)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $payload)
+    $manifest = (Get-Content -LiteralPath (Join-Path $payload 'manifest.json') -Raw) | ConvertFrom-Json
+    $backup = Save-GpoBackup $g 'a settings change' $c
+    $work = New-GpoWorkCopy $g 'a settings change' $c
+    try {
+        $rootFull = [System.IO.Path]::GetFullPath([string]$work.Root)
+        $rootSlash = Join-Text $rootFull '\'
+        $beforeMap = [ordered]@{}
+        $afterMap = [ordered]@{}
+        foreach ($f in @($manifest.files)) {
+            $rel = [string]$f.path
+            if (-not (Test-EditPath $rel)) { Stop-With 'invalid_path' 'A path in the edit is not one EasyRMM writes.' }
+            $target = [System.IO.Path]::GetFullPath((Join-Path $rootFull ($rel.Replace('/', '\'))))
+            if (-not $target.StartsWith($rootSlash, [System.StringComparison]::OrdinalIgnoreCase)) { Stop-With 'invalid_path' 'A path in the edit leaves the GPO.' }
+            $have = ''
+            if (Test-Path -LiteralPath $target -PathType Leaf) { $have = (Get-HexHash ([System.IO.File]::ReadAllBytes($target))) }
+            if ($have -ne [string]$f.base) { Stop-With 'changed_meanwhile' 'A file of the GPO was changed by someone else since it was read. Reload it and try again.' }
+            $beforeMap[$rel] = $(if ($have -eq '') { 'not there' } else { $have.Substring(0, 12) })
+            if ($f.delete -eq $true) {
+                if ($have -ne '') { Remove-Item -LiteralPath $target -Force }
+                $afterMap[$rel] = 'removed'
+                continue
+            }
+            $new = [System.IO.File]::ReadAllBytes((Join-Path (Join-Path $payload 'files') ($rel.Replace('/', '\'))))
+            [void](New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($target)) -Force)
+            [System.IO.File]::WriteAllBytes($target, $new)
+            $afterMap[$rel] = (Get-HexHash $new).Substring(0, 12)
+        }
+        # Optimistic concurrency (ADR-0083 section 4, step 4): if the GPO moved while the copy was edited, nothing has been written.
+        $again = Get-GPO -Guid ([string]$p.id) @common
+        Assert-Versions $again
+        $status = [string]$again.GpoStatus
+        $wmiName = ''
+        $wf = Get-Prop $again 'WmiFilter'
+        if ($null -ne $wf) { $wmiName = Get-Text $wf 'Name' }
+        [void](Import-GPO -BackupId ([string]$work.BackupId) -Path ([string]$work.Files) -TargetGuid ([string]$p.id) @common)
+        $after = Get-GPO -Guid ([string]$p.id) @common
+        # What an import may replace and the page does not name (ADR-0083 section 4): put the status and the WMI filter back.
+        $notes = @()
+        if ([string]$after.GpoStatus -ne $status) {
+            $after.GpoStatus = $status
+            $notes += 'The import changed which parts of the GPO apply; it was put back.'
+        }
+        $wmiNow = ''
+        $wf2 = Get-Prop $after 'WmiFilter'
+        if ($null -ne $wf2) { $wmiNow = Get-Text $wf2 'Name' }
+        if ($wmiNow -ne $wmiName) {
+            $gd = Get-GpmDomain $c
+            $filter = $null
+            if ($wmiName -ne '') {
+                foreach ($wmiItem in @(Get-WmiFilterList $gd)) { if ([string]$wmiItem.Name -ceq $wmiName) { $filter = $wmiItem } }
+            }
+            $com = $gd.Domain.GetGPO((Format-Text '{{{0}}}' ([string]$p.id) ''))
+            $com.SetWmiFilter($filter)
+            $notes += 'The import changed the GPO''s WMI filter; it was put back.'
+        }
+        # Step 6: read the GPO back and say whether the files are the ones that were meant.
+        $verified = $true
+        $check = New-GpoWorkCopy $after 'a check after a settings change' $c
+        try {
+            foreach ($f in @($manifest.files)) {
+                $rel = [string]$f.path
+                $landed = Join-Path ([string]$check.Root) ($rel.Replace('/', '\'))
+                if ($f.delete -eq $true) {
+                    if (Test-Path -LiteralPath $landed -PathType Leaf) { $verified = $false }
+                    continue
+                }
+                if (-not (Test-Path -LiteralPath $landed -PathType Leaf)) { $verified = $false; continue }
+                $want = Get-NormalText ([System.IO.File]::ReadAllBytes((Join-Path (Join-Path $payload 'files') ($rel.Replace('/', '\')))))
+                $got = Get-NormalText ([System.IO.File]::ReadAllBytes($landed))
+                if ($want -cne $got) { $verified = $false }
+            }
+        } finally {
+            Remove-WorkCopy $check
+        }
+        if (-not $verified) { $notes += 'The domain did not keep the change as it was written. Restore the backup taken before it, and make the change in the Group Policy Management Console.' }
+        Write-Edited (Format-Text 'Changed the {0} settings of {1}.' ([string]$p.area) ([string]$g.DisplayName)) $beforeMap $afterMap $after $backup $vb (Get-Versions $after) $verified $notes
+    } finally {
+        Remove-WorkCopy $work
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
+    }
+} catch {
+    Stop-ForError $_
+}

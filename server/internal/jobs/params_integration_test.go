@@ -35,7 +35,7 @@ func TestParamsJobs(t *testing.T) {
 			kind: KindScript, name: "params test", shell: agentproto.ShellPowerShell, body: script, args: []string{},
 			params: json.RawMessage(params), timeout: 60, auditAction: "device.script_run",
 		}
-		return f.svc.create(f.ctx, tech, []uuid.UUID{device}, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+		return f.svc.create(f.ctx, tech, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 			return f.svc.targets(ctx, tx, tech, []uuid.UUID{device}, rule{
 				perm: rbac.PermScriptRun, verb: "run scripts", platforms: []string{"windows"}, runsOn: "x runs on", what: "x",
 			})
@@ -141,7 +141,7 @@ func TestParamsJobEndToEndWithTheAgent(t *testing.T) {
 		params: json.RawMessage(`{"zeta": 1, "name": "alice"}`),
 	}
 	create := func() *Job {
-		job, err := f.svc.create(f.ctx, tech, []uuid.UUID{dev}, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+		job, err := f.svc.create(f.ctx, tech, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 			return f.svc.targets(ctx, tx, tech, []uuid.UUID{dev}, rule{
 				perm: rbac.PermScriptRun, verb: "run scripts", platforms: []string{"linux"}, runsOn: "x runs on", what: "x",
 				requires: []string{agentproto.CapJobParams},

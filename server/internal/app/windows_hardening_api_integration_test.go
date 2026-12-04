@@ -234,3 +234,48 @@ func TestWindowsHardeningAPI(t *testing.T) {
 		t.Errorf("summary %+v", one.Hardening)
 	}
 }
+
+// TestWindowsHardeningFirewallNeedsStepUp: a change that can cut access (the
+// firewall, ADR-0054 tier 3) is made from the console on one computer, with
+// its name typed and a stepped-up session: a session that has not stepped up
+// is told step_up_required (which the console answers with its second-factor
+// dialog), and the same request after the step-up makes the job.
+func TestWindowsHardeningFirewallNeedsStepUp(t *testing.T) {
+	h := newHarness(t, false)
+	admin, secret := setUp(t, h)
+	acme := orgID(t, admin, "Acme")
+	var hq idObj
+	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ", "timezone": "UTC"}, &hq)
+	var token struct {
+		Secret string `json:"secret"`
+	}
+	admin.expect(http.StatusCreated, "POST", "/api/v1/sites/"+hq.ID+"/enrollment-tokens", map[string]any{"name": "Windows", "expiresInDays": 1}, &token)
+	win := facts("ws-01")
+	win.Platform, win.OS = "windows", "Windows Server 2025 Datacenter"
+	enr, err := h.agentClient().Enroll(context.Background(), token.Secret, newKey(t).Public().(ed25519.PublicKey), win)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/jobs/hardening"
+	body := func(typed string) map[string]any {
+		return map[string]any{"deviceIds": []string{enr.DeviceID}, "platform": "windows", "mode": "apply", "modules": []string{"firewall"},
+			"options": map[string]any{"firewallServer": true}, "confirm": map[string]any{"agreed": true, "typed": typed}}
+	}
+	// The name first; then the step-up.
+	r := admin.do("POST", path, body("other"))
+	wantStatus(t, r, http.StatusUnprocessableEntity, "validation_failed")
+	r = admin.do("POST", path, body("ws-01"))
+	wantStatus(t, r, http.StatusUnauthorized, "step_up_required")
+	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, secret, time.Now().Add(30*time.Second))}, nil)
+	var job struct {
+		ID string `json:"id"`
+	}
+	admin.expect(http.StatusCreated, "POST", path, body("ws-01"), &job)
+	var args struct {
+		Args []string `json:"args"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/jobs/"+job.ID+"/arguments", nil, &args)
+	if !slices.Equal(args.Args, []string{"apply", "firewall", "firewall-server", "guard-minutes=10"}) {
+		t.Errorf("arguments %+v", args)
+	}
+}

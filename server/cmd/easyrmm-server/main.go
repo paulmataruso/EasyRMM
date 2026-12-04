@@ -48,6 +48,8 @@ func run(args []string) int {
 	case "serve", "migrate", "import-easypatch":
 	case "recover":
 		return recoverCommand(args[1:], os.Stdout, os.Stderr)
+	case "audit":
+		return auditCommand(args[1:], os.Stdout, os.Stderr)
 	case "mail":
 		return mailCommand(args[1:], os.Stdout, os.Stderr)
 	case "tls":
@@ -57,7 +59,7 @@ func run(args []string) int {
 	case "job-key":
 		return jobKeyCommand(args[1:], os.Stdout, os.Stderr)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (expected serve, migrate, import-easypatch, recover, mail, tls, incident, job-key, healthcheck or version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (expected serve, migrate, import-easypatch, recover, audit, mail, tls, incident, job-key, healthcheck or version)\n", cmd)
 		return 2
 	}
 

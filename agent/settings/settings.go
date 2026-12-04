@@ -29,6 +29,18 @@ import (
 // HeartbeatKey is the interval the agent checks in at.
 const HeartbeatKey = "agent.heartbeat_seconds"
 
+// The logging switches (ADR-0060): each is 0 or 1. Where the server holds none,
+// the agent configures and collects nothing.
+const (
+	LogsConfigureKey         = "logs.configure"
+	LogsCollectKey           = "logs.collect"
+	LogsCommandLinesKey      = "logs.command_lines"
+	LogsDomainControllersKey = "logs.domain_controllers"
+	// LogsSourcesKey tunes what the collector keeps: a document, checked by
+	// agentproto.ParseLogSources.
+	LogsSourcesKey = agentproto.LogsSourcesKey
+)
+
 // Bounds of the heartbeat key in this build's schema (version 1).
 const (
 	minHeartbeat = agentproto.MinSettingsHeartbeat
@@ -51,7 +63,12 @@ type entry struct {
 // catalog lists the keys this build understands. A key without an effect in
 // the agent is not added.
 var catalog = map[string]entry{
-	HeartbeatKey: {version: 1, judge: judgeInt(minHeartbeat, maxHeartbeat)},
+	HeartbeatKey:             {version: 1, judge: judgeInt(minHeartbeat, maxHeartbeat)},
+	LogsConfigureKey:         {version: 1, judge: judgeInt(0, 1)},
+	LogsCollectKey:           {version: 1, judge: judgeInt(0, 1)},
+	LogsCommandLinesKey:      {version: 1, judge: judgeInt(0, 1)},
+	LogsDomainControllersKey: {version: 1, judge: judgeInt(0, 1)},
+	LogsSourcesKey:           {version: 1, judge: judgeLogSources},
 }
 
 // judgeInt accepts a JSON whole number, and brings one out of bounds within
@@ -70,6 +87,15 @@ func judgeInt(lo, hi int) func(json.RawMessage) (json.RawMessage, string) {
 		}
 		return json.RawMessage(strconv.FormatInt(n, 10)), ""
 	}
+}
+
+// judgeLogSources accepts a document agentproto.ParseLogSources accepts, as
+// sent: a document that fails is invalid, never clamped.
+func judgeLogSources(raw json.RawMessage) (json.RawMessage, string) {
+	if _, err := agentproto.ParseLogSources(raw); err != nil {
+		return nil, agentproto.ProblemInvalid
+	}
+	return raw, ""
 }
 
 // Capabilities is what the agent announces in its heartbeat: that it takes
@@ -210,6 +236,27 @@ func (a *Agent) Interval(answered int) (seconds int, held bool) {
 		n = min(n, answered)
 	}
 	return max(n, minHeartbeat), true
+}
+
+// Switch is the on/off value of a logging key: whether it is held, and its
+// value. A key the server never sent is not held.
+func (a *Agent) Switch(key string) (on, held bool) {
+	a.mu.Lock()
+	raw, ok := a.values[key]
+	a.mu.Unlock()
+	if !ok {
+		return false, false
+	}
+	return string(raw) == "1", true
+}
+
+// Raw is a key's value as the server sent it, and whether it holds one: a
+// document key such as logs.sources has no other reader.
+func (a *Agent) Raw(key string) (json.RawMessage, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	raw, ok := a.values[key]
+	return raw, ok
 }
 
 // Answered handles the document of a heartbeat answer, nil when it carried

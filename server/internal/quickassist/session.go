@@ -163,9 +163,9 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	var orgID uuid.UUID
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
-		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, o.name
+		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name
 			FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.id = $1 FOR UPDATE OF l`, linkID).
-			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.orgName)
+			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.Engine, &l.orgName)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTicket
 		}
@@ -213,9 +213,13 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, elevated, consent_at, requested_at, source_ip, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)`,
-			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength())); err != nil {
+		engine, note, err := s.resolveEngine(ctx, tx, l.Engine, l.OrganizationID, f.Platform)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO quick_assist_sessions (id, link_id, organization_id, device_id, session_code_hash, elevated, consent_at, requested_at, source_ip, expires_at, engine, engine_note)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)`,
+			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength()), engine, note); err != nil {
 			return err
 		}
 		// The runner is given the newest key, and that is the key it is
@@ -277,7 +281,21 @@ type RunnerState struct {
 	// of an organization linked to EasyPatch.
 	EasyPatchToken  string `json:"easypatchToken,omitempty"`
 	EasyPatchServer string `json:"easypatchServer,omitempty"`
+	// EndsInSeconds is how long an active session has left before the server
+	// ends it, and EndsFor says why that will be: EndMaxLength (its length
+	// limit, which the technician can extend once) or EndIdle (no activity).
+	// The runner warns its user shortly before (ADR-0080).
+	EndsInSeconds int    `json:"endsInSeconds,omitempty"`
+	EndsFor       string `json:"endsFor,omitempty"`
+	// Engine is the remote-control engine the session uses (ADR-0095).
+	Engine string `json:"engine"`
 }
+
+// The reasons a running session ends by itself, as EndsFor and end_reason say.
+const (
+	EndMaxLength = "max_length"
+	EndIdle      = "idle"
+)
 
 // InstallOffer names what the user is asked to keep on their computer.
 type InstallOffer struct {
@@ -302,8 +320,8 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 		var org uuid.UUID
 		var elevated bool
 		var epState string
-		err := tx.QueryRow(ctx, `SELECT id, state, end_reason, requested_at, expires_at, install_state, organization_id, elevated, easypatch_state, last_activity_at FROM quick_assist_sessions WHERE device_id = $1 FOR UPDATE`, device).
-			Scan(&id, &out.State, &out.EndReason, &requested, &expires, &out.Install, &org, &elevated, &epState, &active)
+		err := tx.QueryRow(ctx, `SELECT id, state, end_reason, requested_at, expires_at, install_state, organization_id, elevated, easypatch_state, last_activity_at, engine FROM quick_assist_sessions WHERE device_id = $1 FOR UPDATE`, device).
+			Scan(&id, &out.State, &out.EndReason, &requested, &expires, &out.Install, &org, &elevated, &epState, &active, &out.Engine)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
 		}
@@ -317,12 +335,18 @@ func (s *Service) Status(ctx context.Context, device uuid.UUID) (*RunnerState, e
 			out.State, out.EndReason = SessionDeclined, "not_accepted"
 			changed = true
 		case out.State == SessionActive && !now.Before(expires):
-			out.State, out.EndReason = SessionEnded, "max_length"
+			out.State, out.EndReason = SessionEnded, EndMaxLength
 			changed = true
 		case out.State == SessionActive && now.Sub(active) >= lim.Idle():
-			out.State, out.EndReason = SessionEnded, "idle"
+			out.State, out.EndReason = SessionEnded, EndIdle
 			changed = true
 		default:
+			if out.State == SessionActive {
+				out.EndsInSeconds, out.EndsFor = int(expires.Sub(now).Seconds()), EndMaxLength
+				if left := int(active.Add(lim.Idle()).Sub(now).Seconds()); left < out.EndsInSeconds {
+					out.EndsInSeconds, out.EndsFor = left, EndIdle
+				}
+			}
 			if out.Install == "requested" && out.State == SessionActive {
 				out.Offer = &InstallOffer{}
 				if err := tx.QueryRow(ctx, `SELECT o.name, s.name FROM organizations o, sites s WHERE o.id = $1 AND s.organization_id = o.id AND s.kind = 'quick_assist'`, org).
@@ -471,6 +495,10 @@ type Session struct {
 	// constants), for measuring the wait from Allow to a usable session. A
 	// step that has not happened, or that the server cannot know, is missing.
 	Steps map[string]time.Time `json:"steps"`
+	// Engine is the remote-control engine (meshagent or direct). EngineNote
+	// says why it is not the one that was chosen, when the runner fell back.
+	Engine     string `json:"engine"`
+	EngineNote string `json:"engineNote"`
 }
 
 // The steps of a session's start. Enrolled is the user's Allow, which the
@@ -486,10 +514,14 @@ const (
 	StepNodeIDFound  = "nodeIdFound"
 	StepNodeIDSeen   = "nodeIdSeen"
 	StepNodeOnline   = "nodeOnline"
+	// The Direct engine's steps (ADR-0095): its capture started, and its
+	// first picture of the desktop left the computer.
+	StepDirectStarted    = "directStarted"
+	StepDirectFirstFrame = "directFirstFrame"
 )
 
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
-	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times,
+	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times, s.engine, s.engine_note,
 	coalesce(s.state = 'active' AND d.mesh_node_id IS NOT NULL AND NOT d.remote_online AND jsonb_exists(s.step_times, 'nodeOnline'), false)`
 
 // withSteps fills a session's Steps from its stored times and its columns.
@@ -512,7 +544,7 @@ func (s *Service) scanSession(row pgx.Row) (*Session, error) {
 	var x Session
 	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.MeshDisconnected); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected); err != nil {
 		return nil, err
 	}
 	x.withSteps(steps)
@@ -576,7 +608,7 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, i
 	var x Session
 	var steps []byte
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.MeshDisconnected, &hash); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected, &hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, apperr.NotFound()
 		}
@@ -741,7 +773,7 @@ func (s *Service) End(ctx context.Context, c access.Caller, id uuid.UUID) error 
 			return err
 		}
 		if x.DeviceID != nil {
-			s.removeSessionNode(ctx, tx, *x.DeviceID)
+			s.sessionEnded(ctx, tx, x.ID, *x.DeviceID)
 		}
 		s.removeSessionPatch(ctx, tx, x.ID)
 		return s.audit.Write(ctx, tx, s.sessionEvent(c.Actor, x, ActionEnd, audit.Success, map[string]any{"reason": "technician"}))
@@ -837,7 +869,7 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 			if _, err := tx.Exec(ctx, `UPDATE quick_assist_sessions SET device_id = $2, cleanup = $3, cleanup_report = $4, ended_at = coalesce(ended_at, now()) WHERE id = $1`, id, newDev, result, raw); err != nil {
 				return err
 			}
-			s.removeSessionNode(ctx, tx, device)
+			s.sessionEnded(ctx, tx, id, device)
 			s.removeSessionPatch(ctx, tx, id)
 			if _, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND quick_assist`, device); err != nil {
 				return err
@@ -864,7 +896,7 @@ func (s *Service) RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr
 			return err
 		}
 		changedOrg, changedID = org, id
-		s.removeSessionNode(ctx, tx, device)
+		s.sessionEnded(ctx, tx, id, device)
 		s.removeSessionPatch(ctx, tx, id)
 		if rep == nil {
 			// Ending, report to follow: the cleanup stays "none" (shown as
@@ -1026,6 +1058,82 @@ func (s *Service) recordMeshSteps(ctx context.Context, tx pgx.Tx, device uuid.UU
 	return err
 }
 
+// EngineSteps are the Direct engine's own times, in milliseconds after the
+// runner heard of the accept (the runner's clock against the runner's clock).
+type EngineSteps struct {
+	DirectStartedMs    int64 `json:"directStartedMs"`
+	DirectFirstFrameMs int64 `json:"directFirstFrameMs"`
+}
+
+// SetEngineSteps records the Direct engine's step times for the runner's
+// session. It is the measurement of ADR-0095: accepted to first frame.
+func (s *Service) SetEngineSteps(ctx context.Context, device uuid.UUID, in EngineSteps) error {
+	var org, sid uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT id, organization_id, step_times FROM quick_assist_sessions WHERE device_id = $1 AND state = 'active' FOR UPDATE`, device).Scan(&sid, &org, &raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		var steps map[string]time.Time
+		if json.Unmarshal(raw, &steps) != nil {
+			steps = nil
+		}
+		told, ok := steps[StepRunnerTold]
+		if !ok {
+			return nil
+		}
+		add := map[string]time.Time{}
+		for k, ms := range map[string]int64{StepDirectStarted: in.DirectStartedMs, StepDirectFirstFrame: in.DirectFirstFrameMs} {
+			if ms > 0 && ms < int64(time.Hour/time.Millisecond) {
+				add[k] = told.Add(time.Duration(ms) * time.Millisecond)
+			}
+		}
+		out, err := json.Marshal(add)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = step_times || $2::jsonb WHERE id = $1`, sid, out)
+		return err
+	})
+	if err == nil {
+		s.notify(org, sid, SessionActive)
+	}
+	return err
+}
+
+// FallbackToMesh records that the runner could not start the engine that was
+// chosen and uses MeshAgent instead. The reason is said on the session row.
+func (s *Service) FallbackToMesh(ctx context.Context, device uuid.UUID, reason string) error {
+	var org, sid uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE quick_assist_sessions SET engine = 'meshagent', engine_note = $2
+			WHERE device_id = $1 AND state IN ('requested', 'active') AND engine <> 'meshagent' RETURNING id, organization_id`,
+			device, clean(reason, 300)).Scan(&sid, &org)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		return s.audit.Write(ctx, tx, audit.Event{
+			Actor:  audit.Actor{Type: audit.ActorAgent, ID: device, Label: "quick assist runner"},
+			Action: ActionEngineFallback, OrganizationID: org, DeviceID: device, TargetType: "quick_assist_session", TargetID: sid.String(),
+			Outcome: audit.Success, Details: map[string]any{"from": EngineDirect, "reason": clean(reason, 300)},
+		})
+	})
+	if err == nil {
+		// The stream of an engine that is no longer the session's ends now, so
+		// the console drops its viewer and follows the session to MeshAgent.
+		s.relay.closeSession(sid, "The session continues with MeshAgent.")
+		s.notify(org, sid, SessionActive)
+	}
+	return err
+}
+
 // removeSessionNode deletes the node a session made, best effort: a node
 // left by a crash is removed when the session sweep marks the session lost.
 func (s *Service) removeSessionNode(ctx context.Context, tx pgx.Tx, device uuid.UUID) {
@@ -1102,11 +1210,11 @@ func (s *Service) Sweep(ctx context.Context) error {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state = 'active' AND expires_at < $1 FOR UPDATE`,
-			[]any{now}, SessionEnded, "max_length", ActionEnd); err != nil {
+			[]any{now}, SessionEnded, EndMaxLength, ActionEnd); err != nil {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state = 'active' AND last_activity_at < $1 FOR UPDATE`,
-			[]any{now.Add(-lim.Idle())}, SessionEnded, "idle", ActionEnd); err != nil {
+			[]any{now.Add(-lim.Idle())}, SessionEnded, EndIdle, ActionEnd); err != nil {
 			return err
 		}
 		if err := do(`SELECT id, organization_id, device_id FROM quick_assist_sessions WHERE state IN ('requested','active') AND last_seen_at < $1 FOR UPDATE`,

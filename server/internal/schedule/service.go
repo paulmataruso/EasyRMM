@@ -70,7 +70,15 @@ const (
 	StepRestart  = "restart"
 	StepShutdown = "shutdown"
 	StepService  = "service"
+	// StepSelfTest starts a drive self-test (short or extended, in Step.Action)
+	// on every disk of each device that a test can address (ADR-0065, slice 7).
+	StepSelfTest = "selftest"
 )
+
+// SelfTests is what the scheduler needs of drive self-tests.
+type SelfTests interface {
+	StartAll(ctx context.Context, c access.Caller, device uuid.UUID, action string) ([]uuid.UUID, error)
+}
 
 // Step is what a task does besides running a library script (slice 3).
 type Step struct {
@@ -118,23 +126,34 @@ func (st *Step) check(f apperr.Fields, kind string) {
 			st.maintenance(kind).Check(f)
 		}
 		*st = Step{Action: st.Action, Service: st.Service, Platform: st.Platform}
+	case StepSelfTest:
+		f.Check(st.Action == "short" || st.Action == "extended", "step", "Choose a short or an extended self-test.")
+		f.Check(st.Platform == "" || st.Platform == "windows" || st.Platform == "linux", "step", "Choose windows, linux, or both.")
+		*st = Step{Action: st.Action, Platform: st.Platform}
 	default:
-		f.Add("stepKind", "Choose script, software, restart, shutdown or service.")
+		f.Add("stepKind", "Choose script, software, restart, shutdown, service or self-test.")
 	}
 }
 
 // perm is the permission the owner needs at the task's scope: a restart or
 // a service action is what a script run could do, so it needs the same.
 func (t *Task) perm() rbac.Permission {
-	if t.StepKind == StepSoftware {
+	switch t.StepKind {
+	case StepSoftware:
 		return rbac.PermSoftwareManage
+	case StepSelfTest:
+		// A test writes a command to the drive: the right of its own.
+		return rbac.PermDiskSelfTest
 	}
 	return rbac.PermScriptRun
 }
 
 func (t *Task) permVerb() string {
-	if t.StepKind == StepSoftware {
+	switch t.StepKind {
+	case StepSoftware:
 		return "manage software"
+	case StepSelfTest:
+		return "run drive self-tests"
 	}
 	return "run scripts"
 }
@@ -229,6 +248,7 @@ type Service struct {
 	db         *database.DB
 	audit      *audit.Logger
 	scripts    Scripts
+	selfTests  SelfTests
 	principals Principals
 	scopeOf    func(*rbac.Principal) database.Scope
 	log        *slog.Logger
@@ -240,6 +260,10 @@ type Service struct {
 func New(db *database.DB, auditLog *audit.Logger, scripts Scripts, principals Principals, scopeOf func(*rbac.Principal) database.Scope, log *slog.Logger) *Service {
 	return &Service{db: db, audit: auditLog, scripts: scripts, principals: principals, scopeOf: scopeOf, log: log, now: time.Now}
 }
+
+// SetSelfTests gives the Service the drive self-tests a self-test step starts;
+// without them such a task fails with a reason when it fires.
+func (s *Service) SetSelfTests(st SelfTests) { s.selfTests = st }
 
 const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(si.name, ''), a.name, a.schedule,
 	a.step_kind, a.step, a.script_id, coalesce(sc.name, ''), coalesce(a.script_sha256, ''),

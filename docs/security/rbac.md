@@ -16,16 +16,16 @@ enforce that higher roles are strict supersets of lower ones.
 | Permission | Read-Only | Technician | Site Admin | Org Admin | Super Admin |
 |---|:-:|:-:|:-:|:-:|:-:|
 | `org.view`, `site.view`, `device.view`, `script.view`, `job.view`, `software.view`, `patch.view`, `monitoring.view`, `alert.view`, `report.view`, `doc.view`, `automation.view` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `device.edit`, `device.remote_desktop`, `device.rdp_credentials.save`, `device.terminal`, `device.files`, `doc.manage`, `log.view`, `eventlog.view` | | ✓ | ✓ | ✓ | ✓ |
+| `device.edit`, `device.remote_desktop`, `device.rdp_credentials.save`, `device.terminal`, `device.files`, `doc.manage`, `doc.credential_reveal`, `log.view`, `eventlog.view` | | ✓ | ✓ | ✓ | ✓ |
 | `script.run`, `job.manage`, `job.view_sensitive`, `software.manage`, `patch.manage`, `alert.manage` | | ✓ | ✓ | ✓ | ✓ |
-| `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
-| `org.manage`, `user.manage`, `patch.configure`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
+| `doc.view_restricted`, `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `disk.selftest`, `script.manage`, `monitoring.manage`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
+| `org.manage`, `user.manage`, `patch.configure`, `patch.force_restart`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
 | `org.create`, `settings.manage` | | | | | ✓ |
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `ca.manage`, `ad.manage`, `ad.reset_password` | | | | ✓ | ✓ |
 | `quickassist.view`, `quickassist.link.create`, `quickassist.session` (Quick Assist, [ADR-0080](../architecture/adr/0080-quick-assist.md)) | | ✓ | ✓ | ✓ | ✓ |
-| `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install` | | | | ✓ | ✓ |
+| `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install`, `quickassist.engine.select` | | | | ✓ | ✓ |
 | `notification.manage` (an organization's notification channels: change, test, reveal; the platform's own are a super administrator's; [ADR-0053](../architecture/adr/0053-one-notification-sender.md)) | | | | ✓ | ✓ |
 
 `job.view_sensitive` opens what a run printed and a job's argument values,
@@ -36,9 +36,16 @@ token ends up. Every read is recorded in the audit log
 ([Scripts and jobs](../operations/scripts-and-jobs.md#who-sees-output-and-arguments),
 [ADR-0063](../architecture/adr/0063-who-sees-job-output-and-arguments.md)).
 
+`doc.view_restricted` reads, marks and unmarks the pages that are
+restricted ([Documentation pages](../operations/documentation-pages.md#restricted-pages));
+`doc.credential_reveal` reads a stored credential's user name and, with a
+second factor and a reason, its secret
+([Credentials](../operations/credentials.md)). Neither is a view permission.
+
 `doc.view` and `doc.manage` read and change the customer record: an
 organization's contact information and hours, sites' addresses and hours,
-contacts and places. They apply where the role is, and a site-scoped role
+contacts and places, and the files kept with them ([Files kept with a
+customer](../operations/customer-files.md)). They apply where the role is, and a site-scoped role
 sees its sites' contacts and places, not the organization's own contacts
 ([The customer record](../operations/customer-record.md#who-can-see-and-change-what),
 [ADR-0066](../architecture/adr/0066-customer-documentation-and-assets.md)).
@@ -53,6 +60,12 @@ organization-wide grant**, never from a site's. A query that asked for sensitive
 Security; `eventlog.clear_security` (Organization Administrator and up, **only from an organization-wide grant**) does the same for the Security log.
 Each change needs a step-up, the computer's name typed for a clear, and is recorded ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)).
 Reading the result of a change needs `job.view_sensitive` as well.
+
+Exports and files of the event viewer ([ADR-0068](../architecture/adr/0068-remote-event-viewer.md)): CSV and JSON lines of events a person may see need
+`eventlog.view`; a file of JSON lines is downloaded only by the person who asked. An `.evtx` of a filter needs `log.view_sensitive` and a step-up, and
+is the asker's alone. A cleared log's backup is downloaded by holders of `eventlog.manage` (`eventlog.clear_security` for the Security log) at the
+device who also hold `log.view_sensitive` (organization-wide), with a step-up. The space all files may take is `settings.manage`. Saved searches are the
+person's own.
 
 `log.view` reads a device's agent logs: the records of the EasyRMM agent,
 the EasyPatch agent and MeshAgent. It is held from Technician up, not by
@@ -92,7 +105,7 @@ minimum:
   therefore needs `org.manage` platform-wide (a Super Administrator).
   Otherwise an Organization Administrator could try names until one was
   "already taken" and learn another customer's name. Organization
-  Administrators still edit their organization's notes, sites and users.
+  Administrators still edit their organization's time zone, sites and users.
 * **Accounts are platform-wide**, so that one person can hold roles in
   several organizations. Inviting an email address that already has an
   account answers "An account with this email address already exists",

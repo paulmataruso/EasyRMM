@@ -12,6 +12,11 @@ describe("sections", () => {
     expect(sectionFor("/devices/d1/remote/desktop")).toBe("devices");
     expect(sectionFor("/devicesx")).toBeNull();
     expect(sectionFor("/alerts")).toBe("alerts");
+    expect(sectionFor("/logs")).toBe("logs");
+    expect(selectedKey("logs", "/logs", "?organizationId=o1&siteId=s1")).toBe("s:s1");
+    expect(targetHref("logs", { kind: "device", id: "d1", organizationId: "o1", siteId: "s1" }, "/logs", "?search=abc")).toBe(
+      "/logs?organizationId=o1&siteId=s1&deviceId=d1",
+    );
     expect(sectionFor("/scripts/new")).toBe("scripts");
     expect(sectionFor("/jobs/j1")).toBe("jobs");
     expect(sectionFor("/patching")).toBe("patching");

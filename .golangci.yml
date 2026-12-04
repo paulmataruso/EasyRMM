@@ -27,6 +27,7 @@ linters:
       ignore-rules:
         - licence
         - organisational
+        - signins
   exclusions:
     presets:
       - std-error-handling

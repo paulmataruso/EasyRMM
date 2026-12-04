@@ -51,15 +51,18 @@ const (
 	// (policies, exclusions, windows): it makes someone an Admin in
 	// EasyPatch rather than ReadOnly. Only organization-wide grants count.
 	PermPatchConfigure Permission = "patch.configure"
-	PermMonitorView    Permission = "monitoring.view"
-	PermMonitorManage  Permission = "monitoring.manage"
-	PermAlertView      Permission = "alert.view"
-	PermAlertManage    Permission = "alert.manage"      // acknowledge, resolve
-	PermEnrollManage   Permission = "enrollment.manage" // deployment tokens
-	PermUserView       Permission = "user.view"
-	PermUserManage     Permission = "user.manage"
-	PermAuditView      Permission = "audit.view"
-	PermReportView     Permission = "report.view"
+	// PermPatchForceRestart marks who may restart computers now, outside the
+	// patch policy's restart rules (ADR-0030, amended 2026-12-03).
+	PermPatchForceRestart Permission = "patch.force_restart"
+	PermMonitorView       Permission = "monitoring.view"
+	PermMonitorManage     Permission = "monitoring.manage"
+	PermAlertView         Permission = "alert.view"
+	PermAlertManage       Permission = "alert.manage"      // acknowledge, resolve
+	PermEnrollManage      Permission = "enrollment.manage" // deployment tokens
+	PermUserView          Permission = "user.view"
+	PermUserManage        Permission = "user.manage"
+	PermAuditView         Permission = "audit.view"
+	PermReportView        Permission = "report.view"
 	// PermReportManage saves, changes, runs and deletes scheduled reports,
 	// checked at the schedule's organization or site.
 	PermReportManage   Permission = "report.manage"
@@ -70,6 +73,13 @@ const (
 	// PermDocManage creates, changes and deletes it. Checked at the row's
 	// organization, or its site for a site's rows.
 	PermDocManage Permission = "doc.manage"
+	// PermDocViewRestricted reads the pages marked restricted (ADR-0066,
+	// slice 4) and marks and unmarks them: Site Administrators and above.
+	PermDocViewRestricted Permission = "doc.view_restricted"
+	// PermDocCredentialReveal reads a stored credential's username and
+	// secret (ADR-0066, slice 7), with step-up and an audit record each
+	// time: Technicians and above.
+	PermDocCredentialReveal Permission = "doc.credential_reveal" //nolint:gosec // a permission name, not a credential
 	// PermLogView reads a device's agent logs (ADR-0069). It is not a view
 	// permission: logs can hold user names, paths and host names, so
 	// Technicians and above hold it, Read-Only does not.
@@ -139,6 +149,8 @@ const (
 	PermQASession       Permission = "quickassist.session"
 	PermQATakeover      Permission = "quickassist.session.takeover"
 	PermQAInstall       Permission = "quickassist.install"
+	// PermQAEngine sets an organization's default remote engine (ADR-0095).
+	PermQAEngine Permission = "quickassist.engine.select"
 )
 
 // ADR-0074's two added Defender permissions: PermDefenderViewSensitive reads
@@ -186,7 +198,10 @@ const (
 	// PermEventlogManage changes a channel's settings and clears it (every
 	// channel but Security), at a site; PermEventlogClearSecurity does so for the
 	// Security log, from organization-wide grants only (slices 4 and 6).
-	PermEventlogManage        Permission = "eventlog.manage"
+	PermEventlogManage Permission = "eventlog.manage"
+	// PermDiskSelfTest starts a drive self-test (SMART short or extended) or reads its log (ADR-0065, slice 7): a test
+	// writes to the drive, so it starts at Site Administrator, at their sites.
+	PermDiskSelfTest          Permission = "disk.selftest"
 	PermEventlogClearSecurity Permission = "eventlog.clear_security"
 )
 
@@ -219,11 +234,11 @@ var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
-	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity,
-	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure,
+	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
+	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure, PermPatchForceRestart,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
-	PermDocView, PermDocManage, PermLogView,
+	PermDocView, PermDocManage, PermDocViewRestricted, PermDocCredentialReveal, PermLogView,
 	PermDefenderView, PermDefenderManage, PermADView, PermADManage, PermADResetPassword, PermADViewSensitive, PermADHelpdesk,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
@@ -231,7 +246,7 @@ var AllPermissions = []Permission{
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermComplianceView, PermComplianceScan, PermComplianceFix, PermComplianceFixHigh, PermComplianceFixApprove,
 	PermComplianceEdit, PermComplianceAttest, PermComplianceApprove, PermComplianceExport, PermComplianceAdmin,
-	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall,
+	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall, PermQAEngine,
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
@@ -322,7 +337,7 @@ func union(sets ...[]Permission) []Permission {
 var technicianPerms = union(viewPerms, []Permission{
 	PermDeviceEdit, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
-	PermDocManage, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
+	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
 	// ca.view, dns.view and shares.view, which start at Site Administrator,
 	// plus the reversible manage permissions. No Active Directory writes.
@@ -336,20 +351,20 @@ var technicianPerms = union(viewPerms, []Permission{
 })
 
 var siteAdminPerms = union(technicianPerms, []Permission{
-	PermSiteManage, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
-	PermEventlogManage,
+	PermSiteManage, PermDocViewRestricted, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
+	PermEventlogManage, PermDiskSelfTest,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 })
 
-var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
+var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
 	PermCAManage, PermADManage, PermADResetPassword, PermGPOEdit, PermGPOLink, PermGPOManage,
 	// Every compliance permission but compliance.admin, which is server-wide.
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
 	PermComplianceExport,
-	PermQALinkPermanent, PermQATakeover, PermQAInstall,
+	PermQALinkPermanent, PermQATakeover, PermQAInstall, PermQAEngine,
 	PermNotificationManage, PermAutomationManage})
 
 // Roles is the catalog of built-in roles.

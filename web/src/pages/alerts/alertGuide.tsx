@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AlertEntry } from "../../api/types";
 import { Mono } from "../../components/ui";
-import { formatMinutes } from "./alertText";
+import { formatMinutes, logDetection } from "./alertText";
 
 /** A tab of the device's page, linked from an alert's card. */
 export interface DeviceTab {
@@ -84,6 +84,36 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [HARDWARE],
       };
+    case "battery_falling":
+      return {
+        means: `A battery in this device lost capacity quickly: its wear rose ${a.threshold ?? 0} points or more in the last 30 days.`,
+        next: [
+          "The Hardware tab's Batteries card has a History toggle that draws the wear over time.",
+          "A battery that loses capacity this fast is usually near the end of its life; plan the replacement before it shuts the device off.",
+          "It resolves on its own when the history no longer shows the rise inside the 30 days, or when the battery is taken out. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "disk_wear_rising":
+      return {
+        means: `A disk used ${a.threshold ?? 0} points or more of its rated endurance in the last 30 days. At this rate it wears out far sooner than its age suggests.`,
+        next: [
+          "The Disks card on the Hardware tab has a History toggle that draws the wear over time.",
+          "Look for what writes so much (a log or database that grew, a backup job), and plan the disk's replacement.",
+          "It resolves on its own when the history no longer shows the rise inside the 30 days. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "disk_errors_rising":
+      return {
+        means: `A disk's reallocated sectors and media errors grew by ${a.threshold ?? 0} or more in the last 7 days. A disk whose error count keeps growing is failing, even while its own verdict still says healthy.`,
+        next: [
+          "The Disks card on the Hardware tab shows the counts and their history.",
+          "Back up what is on the disk now, then replace it.",
+          "It resolves on its own when the history no longer shows the rise inside the 7 days; the errors themselves do not go away. Acknowledge it to say someone is on it.",
+        ],
+        tabs: [HARDWARE],
+      };
     case "hardware_errors":
       return {
         means: `The hardware has reported ${a.threshold ?? 1} or more errors it could not correct: memory errors counted by the kernel since the computer started, or Windows hardware error events of the last 7 days. Memory, a processor or a PCIe device may be failing.`,
@@ -144,6 +174,40 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "log_cleared":
+      return {
+        means: `The ${a.subjectLabel || "event"} log on this computer was cleared through EasyRMM. Clearing a log removes the record of what happened before it, which is why it opens an alert even though EasyRMM did it. The alert's details name the person and the audit record (eventlog.clear) of the clear.`,
+        next: [
+          "Check the audit log for that record: who cleared it, and the reason they had.",
+          "The log was saved to a file on the computer before it was cleared. It stays there for 30 days, and the Event logs tab keeps a copy for download for 24 hours.",
+          "If nobody should have done this, treat the account that did as stolen.",
+          "It stays open until someone resolves it.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    case "patching_agent_missing":
+      return {
+        means: "This computer has stayed without a linked EasyPatch agent for longer than the grace period, so it gets no patching. The alert's details say where the install stands.",
+        next: [
+          "Open the computer's page and press Repair: it queues the install, or checks the link again.",
+          "Where the details say automatic installs are off, turn them on for the organization, or install the agent by hand.",
+          "If the details say the engine has no package, the warning on the console names the platform; update the patching engine.",
+          "It resolves once the EasyPatch agent is linked.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    case "log": {
+      const d = logDetection(a.checkName);
+      return {
+        means: `${d?.matches ?? "A detection over the collected logs matched."} The alert counts further matches until it is resolved, and resolves by itself after 7 days with none. It carries the count and the times, never the events' contents.`,
+        next: [
+          "Open the computer's Logs tab, or the Logs page, to see the events behind it: they need the permission to view logs.",
+          "Acknowledge the alert to say someone is on it. Resolve it when it is dealt with: a new match opens a new alert.",
+          "A change EasyRMM made itself (Configure logging, a hardening run) is shown in the logs with its cause and opens no alert.",
+        ],
+        tabs: [OVERVIEW],
+      };
+    }
     default:
       return { means: `A ${String(a.kind)} alert, a kind this console does not know.`, next: [ACKNOWLEDGE], tabs: [OVERVIEW] };
   }

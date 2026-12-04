@@ -64,6 +64,9 @@ type BackupMeta struct {
 	Deployment string    `json:"deployment"`
 	DataRoot   string    `json:"dataRoot"`
 	Taken      time.Time `json:"taken"`
+	// Guards are the rollback guards' values when the backup was taken; nil
+	// when they could not be read, or by an updater without the guards.
+	Guards *Guards `json:"guards,omitempty"`
 }
 
 // Backup is one backup directory.

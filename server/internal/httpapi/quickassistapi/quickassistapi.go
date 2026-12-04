@@ -5,19 +5,24 @@
 package quickassistapi
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	texttemplate "text/template"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/internal/qaticket"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
@@ -61,6 +66,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/links/{id}/pause", a.pauseLink)
 	r("GET /api/v1/organizations/{id}/quickassist/sessions", a.listSessions)
 	r("GET /api/v1/organizations/{id}/quickassist/stream", a.stream)
+	r("GET /api/v1/quickassist/sessions/{id}/direct", a.direct)
+	r("GET /api/v1/organizations/{id}/quickassist/engine", a.getOrgEngine)
+	r("PUT /api/v1/organizations/{id}/quickassist/engine", a.putOrgEngine)
 	r("POST /api/v1/quickassist/sessions/{id}/accept", a.accept)
 	r("POST /api/v1/quickassist/sessions/{id}/decline", a.decline)
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
@@ -70,6 +78,9 @@ func (a *API) Register(mux *http.ServeMux) {
 
 	mux.Handle("GET /qa/{token}", httpapi.Handle(a.page))
 	mux.Handle("GET /qa/{token}/download", httpapi.Handle(a.download))
+	mux.Handle("GET /qa/{token}/program", httpapi.Handle(a.program))
+	mux.Handle("GET /qa/{token}/run.sh", httpapi.Handle(a.runScript))
+	mux.Handle("POST "+qaticket.PathCode, httpapi.Handle(a.code))
 }
 
 type modeBody struct {
@@ -77,12 +88,15 @@ type modeBody struct {
 	DefaultLifeMinutes int    `json:"defaultLifeMinutes,omitempty"`
 	// The limits (ADR-0080): idle limit, session length, retention, bucket, caps.
 	quickassist.Settings
+	// EngineDefaults are the platform's default remote engine for each system (ADR-0095).
+	EngineDefaults quickassist.EngineDefaults `json:"engineDefaults"`
 }
 
 // putBody is a change to the settings: the link mode (second factor), the limits, or both.
 type putBody struct {
 	Mode string `json:"mode"`
 	quickassist.SettingsPatch
+	EngineDefaults *quickassist.EngineDefaultsPatch `json:"engineDefaults"`
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request) error {
@@ -98,7 +112,11 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, DefaultLifeMinutes: int(life / time.Minute), Settings: lim})
+	ed, err := a.svc.EngineDefaults(r.Context())
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, DefaultLifeMinutes: int(life / time.Minute), Settings: lim, EngineDefaults: ed})
 	return nil
 }
 
@@ -135,11 +153,20 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if in.EngineDefaults != nil {
+		if _, err := a.svc.SetEngineDefaults(r.Context(), httpapi.Caller(r), *in.EngineDefaults); err != nil {
+			return err
+		}
+	}
+	ed, err := a.svc.EngineDefaults(r.Context())
+	if err != nil {
+		return err
+	}
 	m, err := a.svc.Mode(r.Context())
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, Settings: lim})
+	httpapi.WriteJSON(w, http.StatusOK, modeBody{Mode: m, Settings: lim, EngineDefaults: ed})
 	return nil
 }
 
@@ -173,6 +200,7 @@ type createBody struct {
 	Note          string     `json:"note"`
 	SiteID        *uuid.UUID `json:"siteId"`
 	LifeMinutes   int        `json:"lifeMinutes"`
+	Engine        string     `json:"engine"`
 	ConsoleOrigin string     `json:"-"`
 }
 
@@ -193,7 +221,7 @@ func (a *API) createLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	l, err := a.svc.CreateLink(r.Context(), httpapi.Caller(r), quickassist.CreateInput{
 		OrganizationID: org, SiteID: in.SiteID, Kind: in.Kind, Name: in.Name, Note: in.Note,
-		Life: time.Duration(in.LifeMinutes) * time.Minute,
+		Life: time.Duration(in.LifeMinutes) * time.Minute, Engine: in.Engine,
 	})
 	if err != nil {
 		return err
@@ -357,6 +385,7 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
 .note.warn{background:#fdf1df;color:#7c4a03;border-left-color:#b45309}
 .note.test{background:#fde8e8;color:#8b1a1a;border-left-color:#c62828}
 .btns{display:flex;gap:.75rem;flex-wrap:wrap}
+.sums{margin-top:1rem;font-size:.8rem}.sum code{word-break:break-all;font-size:.75rem}
 .btn{display:inline-flex;align-items:center;gap:.5rem;padding:.65rem 1.25rem;border-radius:8px;font-size:.9rem;font-weight:500;text-decoration:none;transition:background .15s,box-shadow .15s}
 .btn-primary{background:#2563eb;color:#fff;border:none}
 .btn-primary:hover{background:#1d4ed8;box-shadow:0 2px 8px rgba(37,99,235,.25)}
@@ -364,6 +393,8 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
 .btn-secondary:hover{background:#eef2f7;border-color:#9aa6b8}
 .btn svg{width:18px;height:18px;fill:currentColor}
 .server{font-weight:600;color:#0f172a}
+.code{font:600 1.1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em}
+.cmd{display:block;margin-top:.4rem;padding:.5rem .75rem;border-radius:6px;background:#eef2f7;font:.8rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;user-select:all}
 .expired{text-align:center;padding:3rem 1rem}
 .expired h1{font-size:1.5rem;color:#5b6678;margin-bottom:.5rem}
 .expired p{color:#8a94a6;font-size:.95rem}
@@ -384,6 +415,7 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
   .btn-secondary{background:#171e2c;color:#e6ebf2;border-color:#33415a}
   .btn-secondary:hover{background:#1c2433;border-color:#4a5568}
   .server{color:#e6ebf2}
+  .cmd{background:#171e2c}
   .expired h1{color:#9aa6b8}
   .expired p{color:#6b778b}
 }
@@ -396,10 +428,16 @@ h1{font-size:1.25rem;font-weight:600;color:#0f172a;margin:0 0 .25rem}
   {{if .Test}}<p class="note test">This is a test link. The program is not yet signed.</p>{{end}}
   <p class="info">This downloads a small program that lets a technician see and control your screen, run programs, view your computer details and installed updates, and transfer files &mdash; until you close its window. It asks your permission first and shows a six-digit code to read to the technician. It installs nothing and removes itself when the session ends.</p>
   <p class="note warn">Your browser or Windows may warn that this program is unrecognized. Verify that the address shown in the program is <span class="server">{{.Server}}</span> and matches what your technician tells you. Only run it if you initiated this call.</p>
+  {{if .Code}}<p class="note">Link code: <strong class="code">{{.Code}}</strong><br>If the program says it has no ticket, or you got it another way, type this code and the address <span class="server">{{.Server}}</span> when it asks. <a href="{{.Path}}/program?os=windows">Windows program without a ticket</a> &middot; <a href="{{.Path}}/program?os=linux">Linux</a></p>{{end}}
   <div class="btns">
     <a class="btn btn-primary" href="{{.Path}}/download?os=windows"><svg viewBox="0 0 24 24"><path d="M3 5.548l7.066-.966v6.825H3V5.548zm0 12.904l7.066.966v-6.825H3v5.859zm7.945 1.086L21 21V12.593H10.945v6.945zM10.945 4.462V11.407H21V3l-10.055 1.462z"/></svg>Windows</a>
     <a class="btn btn-secondary" href="{{.Path}}/download?os=linux"><svg viewBox="0 0 24 24"><path d="M12.504 2c-.404.008-.793.168-1.128.45-.568.48-.9 1.258-1.025 2.088a5.252 5.252 0 00-.047 1.26c-.395.326-.724.726-.977 1.166a5.14 5.14 0 00-.563 1.467c-.125.585-.16 1.173-.085 1.68-.49.422-.855.978-1.09 1.593-.234.613-.34 1.274-.32 1.943a4.44 4.44 0 00.335 1.624c-.386.46-.645 1.03-.778 1.63a4.724 4.724 0 00-.043 1.864c.09.616.3 1.198.615 1.683.316.488.743.878 1.244 1.117a3.1 3.1 0 001.555.287c.516-.024.998-.16 1.43-.38a3.9 3.9 0 001.11-.89c.42.233.886.388 1.367.455.48.067.976.044 1.448-.07.472-.113.912-.316 1.29-.594.267.3.57.564.907.776.337.21.705.37 1.09.47a3.1 3.1 0 001.556.025c.508-.125.964-.386 1.335-.748a3.4 3.4 0 00.838-1.372c.185-.54.253-1.117.198-1.695a4.5 4.5 0 00-.428-1.597 3.8 3.8 0 00.447-.965c.138-.49.17-1.007.096-1.52a3.74 3.74 0 00-.524-1.428 4.22 4.22 0 00-1.055-1.11 5.14 5.14 0 00.03-1.08 4.3 4.3 0 00-.316-1.26 4.1 4.1 0 00-.7-1.1 3.6 3.6 0 00-1.028-.82 5.4 5.4 0 00-.23-1.388 4.14 4.14 0 00-.627-1.195A2.63 2.63 0 0014.14 2.2a2.1 2.1 0 00-.637-.178A2.2 2.2 0 0012.504 2z"/></svg>Linux</a>
   </div>
+  <p class="info">On Linux you can also run <code>curl -fsSL {{.Server}}{{.Path}}/run.sh | sh</code> in a terminal.</p>
+  {{if .Programs}}<div class="sums"><p class="info">To check the download, compare its SHA-256 with the one for your computer. Your file is this program followed by a short ticket, so check only the first bytes as long as the size shown (for example <code>head -c SIZE file | sha256sum</code>).</p>
+  {{range .Programs}}<p class="sum"><span>{{.Label}}</span> <code>{{.SHA256}}</code> <span>({{.Size}} bytes)</span></p>{{end}}</div>{{end}}
+</div>
+  <p class="info" style="margin-top:1.25rem">On Linux you can also run this in a terminal: <code class="cmd">curl -fsSL {{.Server}}{{.Path}}/run.sh | sh</code></p>
 </div>
 {{else}}<div class="card expired">
   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:48px;height:48px;margin:0 auto 1rem;display:block;color:#8a94a6"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M12 7v5l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -413,6 +451,15 @@ type pageData struct {
 	OK                               bool
 	Organization, Name, Server, Path string
 	Test                             bool
+	Code                             string
+	// Programs are the runners this server can hand out, each with the
+	// SHA-256 of the program the user downloads.
+	Programs []program
+}
+
+type program struct {
+	Label, SHA256 string
+	Size          int64
 }
 
 func secureHeaders(w http.ResponseWriter) {
@@ -436,35 +483,124 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return err
 	}
-	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok})
+	return pageTmpl.Execute(w, pageData{OK: true, Organization: p.Organization, Name: p.Name, Server: p.Server, Test: p.Test, Path: "/qa/" + tok, Code: p.Code, Programs: a.programs()})
 }
+
+// programs lists the runners the server has, with their SHA-256, for the page.
+func (a *API) programs() []program {
+	if a.builds == nil {
+		return nil
+	}
+	var out []program
+	for _, os := range []string{"windows", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			if b, ok := a.builds.For(os, arch); ok && b.SHA256 != "" {
+				out = append(out, program{Label: osLabel[os] + " " + arch, SHA256: b.SHA256, Size: b.Size})
+			}
+		}
+	}
+	return out
+}
+
+var osLabel = map[string]string{"windows": "Windows", "linux": "Linux"}
 
 func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	if a.builds == nil {
 		return httpapi.ErrNotFound
 	}
-	goos := r.URL.Query().Get("os")
-	if goos != "windows" && goos != "linux" {
-		return httpapi.BadRequest("Choose windows or linux.")
-	}
-	b, ok := a.builds.For(goos, "amd64")
-	if !ok {
-		return httpapi.ErrNotFound
+	goos, b, err := a.build(r)
+	if err != nil {
+		return err
 	}
 	trailer, _, err := a.svc.Download(r.Context(), httpapi.ClientIP(r), r.PathValue("token"))
+	if done, err := refuse(w, err); done {
+		return err
+	}
+	return a.serveProgram(w, goos, b, trailer)
+}
+
+// program serves the program without a ticket, for the user who types the
+// link code instead (a signed program cannot carry a ticket). It does not use
+// the link up: the code does that.
+func (a *API) program(w http.ResponseWriter, r *http.Request) error {
+	if a.builds == nil {
+		return httpapi.ErrNotFound
+	}
+	goos, b, err := a.build(r)
+	if err != nil {
+		return err
+	}
+	_, err = a.svc.Resolve(r.Context(), httpapi.ClientIP(r), r.PathValue("token"))
+	if done, err := refuse(w, err); done {
+		return err
+	}
+	return a.serveProgram(w, goos, b, nil)
+}
+
+// code trades a link code for the ticket a download would carry (ADR-0080).
+func (a *API) code(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	trailer, err := a.svc.RedeemCode(r.Context(), httpapi.ClientIP(r), in.Code)
+	switch {
+	case errors.Is(err, quickassist.ErrRateLimited), errors.Is(err, quickassist.ErrThrottled):
+		w.Header().Set("Retry-After", "180")
+		return &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "Too many tries. Wait a few minutes."}
+	case errors.Is(err, quickassist.ErrLinkUnavailable):
+		return &httpapi.Error{Status: http.StatusNotFound, Code: "link_unavailable", Message: "That code is not valid, or its link has ended. Ask your technician for a new link."}
+	case err != nil:
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ticket": trailer})
+	return nil
+}
+
+// build reads the platform a request asks for and finds the program's build.
+func (a *API) build(r *http.Request) (string, agents.Build, error) {
+	goos := r.URL.Query().Get("os")
+	if goos != "windows" && goos != "linux" {
+		return "", agents.Build{}, httpapi.BadRequest("Choose windows or linux.")
+	}
+	goarch := r.URL.Query().Get("arch")
+	if goarch == "" {
+		goarch = "amd64"
+	}
+	if goarch != "amd64" && goarch != "arm64" {
+		return "", agents.Build{}, httpapi.BadRequest("Choose amd64 or arm64.")
+	}
+	b, ok := a.builds.For(goos, goarch)
+	if !ok {
+		return "", agents.Build{}, httpapi.ErrNotFound
+	}
+	return goos, b, nil
+}
+
+// refuse answers a link that cannot be used with the one page every such link
+// gets. It reports whether it answered (or the error is to be returned).
+func refuse(w http.ResponseWriter, err error) (bool, error) {
 	switch {
 	case errors.Is(err, quickassist.ErrRateLimited), errors.Is(err, quickassist.ErrThrottled):
 		secureHeaders(w)
 		w.Header().Set("Retry-After", "180")
 		w.WriteHeader(http.StatusTooManyRequests)
-		return pageTmpl.Execute(w, pageData{})
+		return true, pageTmpl.Execute(w, pageData{})
 	case errors.Is(err, quickassist.ErrLinkUnavailable):
 		secureHeaders(w)
 		w.WriteHeader(http.StatusNotFound)
-		return pageTmpl.Execute(w, pageData{})
+		return true, pageTmpl.Execute(w, pageData{})
 	case err != nil:
-		return err
+		return true, err
 	}
+	return false, nil
+}
+
+// serveProgram sends the runner, with the ticket's trailer when there is one.
+func (a *API) serveProgram(w http.ResponseWriter, goos string, b agents.Build, trailer []byte) error {
 	f, _, err := a.builds.Open(b.File)
 	if err != nil {
 		return httpapi.ErrNotFound
@@ -528,4 +664,94 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+}
+
+//go:embed run.sh.tmpl
+var runTemplate string
+
+var runScriptTmpl = texttemplate.Must(texttemplate.New("run.sh").Parse(runTemplate))
+
+// safeInScript allows what an address or a pin is made of, so it can sit in
+// single quotes in the script.
+var safeInScript = regexp.MustCompile(`^[A-Za-z0-9:/.\-_=+%\[\]]+$`)
+
+// runScript serves the shell script a Linux user pipes to sh (ADR-0080,
+// QA7): it fetches the runner for this link, runs it and deletes it. The link
+// is checked here, but not used up: the script's download does that. A link
+// that cannot be used answers 404, so curl -f fails and nothing reaches sh.
+func (a *API) runScript(w http.ResponseWriter, r *http.Request) error {
+	tok := r.PathValue("token")
+	p, err := a.svc.Resolve(r.Context(), httpapi.ClientIP(r), tok)
+	switch {
+	case errors.Is(err, quickassist.ErrRateLimited):
+		w.Header().Set("Retry-After", "180")
+		return &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "Too many requests. Try again later."}
+	case errors.Is(err, quickassist.ErrLinkUnavailable):
+		return httpapi.ErrNotFound
+	case err != nil:
+		return err
+	}
+	server, pin := strings.TrimSuffix(p.Server, "/"), ""
+	if o, ok := httpapi.OriginOf(r); ok && o.Console != "" {
+		server, pin = strings.TrimSuffix(o.Console, "/"), o.Pin
+	}
+	if !safeInScript.MatchString(server) || (pin != "" && !safeInScript.MatchString(pin)) || !safeInScript.MatchString(tok) {
+		return httpapi.ErrNotFound
+	}
+	var b bytes.Buffer
+	if err := runScriptTmpl.Execute(&b, struct {
+		Server, Base, Pin string
+		HTTPS             bool
+	}{server, server + "/qa/" + tok, pin, strings.HasPrefix(server, "https://")}); err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/x-shellscript; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	_, _ = w.Write(b.Bytes())
+	return nil
+}
+
+// direct is the console's WebSocket for a Direct session's picture and input
+// (ADR-0095). The session, the permission and the holder rule are checked by
+// the service; the browser's same-origin rule by the upgrade.
+func (a *API) direct(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.svc.ViewerStream(w, r, httpapi.Caller(r), id)
+}
+
+// getOrgEngine says which remote engine the organization uses by default ("" is the platform's default).
+func (a *API) getOrgEngine(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	e, err := a.svc.OrgEngine(r.Context(), httpapi.Caller(r), org)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"engine": e})
+	return nil
+}
+
+func (a *API) putOrgEngine(w http.ResponseWriter, r *http.Request) error {
+	org, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Engine string `json:"engine"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.svc.SetOrgEngine(r.Context(), httpapi.Caller(r), org, in.Engine); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"engine": in.Engine})
+	return nil
 }

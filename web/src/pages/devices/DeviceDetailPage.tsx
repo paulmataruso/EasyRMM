@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, ExternalLink, MoveRight, Play } from "lucide-react";
+import { AppWindow, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
@@ -7,7 +7,9 @@ import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
+import { SideNav } from "../../components/sideNavSlot";
+import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { MoveDialog } from "../../nav/MoveDialog";
@@ -27,25 +29,27 @@ import { PostureHistory } from "./PostureHistory";
 import { WindowsHardeningPanel } from "../hardening/WindowsHardening";
 import { LinuxFirewallPanel } from "./DeviceLinuxFirewall";
 import { AgentLogsPanel } from "./DeviceLogs";
-import { CollectedLogsPanel } from "./CollectedLogs";
 import { AssetPanel } from "../assets/AssetPanel";
 import { RegistryPanel } from "./registry/RegistryTab";
-import { EventLogPanel } from "./eventlog/EventLogTab";
+import { EventLogsTab } from "./eventlog/EventLogsTab";
 import { DefenderPanel } from "./DeviceDefender";
 import { InventoryHistoryPanel } from "./DeviceInventoryHistory";
 import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
+import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
 import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
 import { PatchingAgentCard } from "./patchingAgent";
-import { EasyRmmRepairCard, PatchingRepairCard, RemoteRepairCard, RepairButton } from "./remoteRepair";
+import { RepairButton, RepairStatus } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
+import { AgentKeyCard } from "./DeviceJobKey";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
 import { NtpTab } from "./modules/NtpTab";
 import { LapsTab } from "./modules/LapsTab";
+import { LocalPolicyTab } from "./modules/LocalPolicyTab";
 import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceFirewall } from "./DeviceFirewall";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
@@ -83,6 +87,31 @@ function NotConnected({ device: d }: { device: Device }) {
   );
 }
 
+/** An icon per section, from the set the main sidebar uses. A section with none here gets the generic one. */
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard,
+  hardware: Cpu,
+  software: Package,
+  asset: Tag,
+  docs: FileText,
+  patches: ShieldPlus,
+  hardening: ShieldCheck,
+  firewall: Flame,
+  logs: Terminal,
+  registry: ListTree,
+  eventlog: ScrollText,
+  ntp: Clock,
+  winrm: Workflow,
+  laps: KeyRound,
+  localpolicy: SlidersHorizontal,
+  settings: Settings,
+  compliance: ClipboardCheck,
+  security: ShieldHalf,
+  roles: Server,
+  backup: DatabaseBackup,
+  history: History,
+};
+
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
   const { can, canAt, session } = useAuth();
@@ -97,18 +126,23 @@ export function DeviceDetailPage() {
   const complianceOn = useComplianceEnabled(device.data);
   const [running, setRunning] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [kindOpen, setKindOpen] = useState(false);
   const showHistory = can("audit.view");
 
   if (device.isPending) return <Spinner />;
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
   const d = device.data;
   const atDevice = (p: Parameters<typeof can>[0]) => canAt(p, { organizationId: d.organizationId, siteId: d.siteId });
+  const eventlogLive = d.platform === "windows" && atDevice("eventlog.view");
+  const collectedLogs = can("log.view");
   const tabs = [
     { id: "overview", label: "Overview" },
     { id: "hardware", label: "Hardware", hidden: !hasAgent },
     { id: "software", label: "Software", hidden: !hasAgent || !can("software.view") },
     // The asset record (ADR-0066, slice 2): the hardware's identity, warranty and age, for holders of doc.view here.
     { id: "asset", label: "Asset", hidden: !hasAgent || !atDevice("doc.view") },
+    // Pages about this device (ADR-0066, slice 1).
+    { id: "docs", label: "Documentation", hidden: !hasAgent || !atDevice("doc.view") },
     { id: "patches", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
     // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
     { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
@@ -116,17 +150,18 @@ export function DeviceDetailPage() {
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
     // Agent logs (ADR-0069) need log.view: Technicians and above.
     { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
-    // The logs the collector gathered from the computer itself (ADR-0060): the same permission.
-    { id: "collected", label: "Collected logs", hidden: !hasAgent || !can("log.view") },
     // The registry editor (ADR-0067): Windows devices with the agent, for holders of registry.view at the device's site.
     { id: "registry", label: "Registry", hidden: !hasAgent || d.platform !== "windows" || !atDevice("registry.view") },
-    // The event viewer (ADR-0068): Windows devices with the agent, for holders of eventlog.view at the device's site. The
-    // Logs tab above is the agent's own log (ADR-0069), so this one is its own tab.
-    { id: "eventlog", label: "Event logs", hidden: !hasAgent || d.platform !== "windows" || !atDevice("eventlog.view") },
+    // The computer's own logs, and the ones the collector gathered (ADR-0068, With ADR-0060: two modes of one tab). Reading
+    // a Windows computer's logs live needs eventlog.view at the device's site, the collected ones log.view. The Logs tab
+    // above is the agent's own log (ADR-0069), so this one is its own tab.
+    { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
+    { id: "localpolicy", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
     // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
     { id: "settings", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
     // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
@@ -134,7 +169,8 @@ export function DeviceDetailPage() {
     ...DEVICE_MODULE_TABS.map((m) => ({ id: m.id, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" })),
     { id: "history", label: "History", hidden: !hasAgent },
   ];
-  const requested = url.get("tab");
+  // The collected logs used to be a tab of their own; its link opens the same tab in that mode.
+  const requested = url.get("tab") === "collected" ? "eventlog" : url.get("tab");
   // A module that is off is not in the strip, but its URL says so instead of falling back to Overview.
   const offModule = DEVICE_MODULE_TABS.find((m) => m.id === requested && moduleTabState(m, roles.data, atDevice) === "off");
   const tab = offModule ? offModule.id : tabs.some((t) => t.id === requested && !t.hidden) ? requested : "overview";
@@ -165,7 +201,7 @@ export function DeviceDetailPage() {
           </>
         }
         title={d.name}
-        subtitle={d.osDescription || platformName(d.platform)}
+        subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
         actions={
           <>
             {kinds.map((k, i) =>
@@ -188,6 +224,11 @@ export function DeviceDetailPage() {
                 Move to…
               </Button>
             )}
+            {d.canSetKind && (
+              <Button icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)}>
+                Device kind…
+              </Button>
+            )}
             <RemoveDeviceButton device={d} />
           </>
         }
@@ -195,6 +236,7 @@ export function DeviceDetailPage() {
 
       <RemovalBanner device={d} />
       <MoveDialog devices={[d]} open={moving} onClose={() => setMoving(false)} />
+      <DeviceKindDialog device={d} open={kindOpen} onClose={() => setKindOpen(false)} />
 
       {kinds.length > 0 && reason && (
         <Alert tone="info" className="mb-5" title={reason}>
@@ -202,13 +244,49 @@ export function DeviceDetailPage() {
         </Alert>
       )}
 
-      <RemoteRepairCard device={d} />
-      <PatchingRepairCard device={d} />
-      <EasyRmmRepairCard device={d} />
+      <RepairStatus device={d} />
       <PatchingAgentCard device={d} />
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
+      <AgentKeyCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
-      {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}
+      {hasAgent && (
+        <>
+          <SideNav>
+            <div className="flex flex-col">
+              <div className="flex h-14 shrink-0 flex-col justify-center border-b border-line px-4">
+                <div className="truncate text-sm font-semibold" title={d.name}>
+                  {d.name}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                  <span role="img" aria-label={d.online ? "Device is online" : "Device is offline"} className={cx("size-2 rounded-full", d.online ? "bg-ok" : "bg-subtle")} />
+                  <span aria-hidden>{d.online ? "online" : "offline"}</span>
+                </div>
+              </div>
+              <div className="p-2">
+                <VerticalTabs
+                  tabs={tabs.map((t) => {
+                    const Icon = SECTION_ICONS[t.id] ?? SlidersHorizontal;
+                    return { ...t, icon: <Icon className="size-4 shrink-0" aria-hidden /> };
+                  })}
+                  active={tab}
+                  onChange={showTab}
+                  label={`${d.name} sections`}
+                />
+              </div>
+            </div>
+          </SideNav>
+          {/* Below lg the column is not shown; a picker takes its place. */}
+          <div className="mb-4 lg:hidden">
+            <Select aria-label="Section" value={tab} onChange={(e) => showTab(e.target.value)}>
+              {tabs.filter((t) => !t.hidden).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </>
+      )}
 
       {tab === "hardware" && (
         <div role="tabpanel" aria-labelledby="tab-hardware">
@@ -225,6 +303,12 @@ export function DeviceDetailPage() {
       {tab === "asset" && (
         <div role="tabpanel" aria-labelledby="tab-asset">
           <AssetPanel deviceId={d.id} />
+        </div>
+      )}
+
+      {tab === "docs" && (
+        <div role="tabpanel" aria-labelledby="tab-docs">
+          <PagesPanel subject="device" id={d.id} organizationId={d.organizationId} canManage={atDevice("doc.manage")} title="Pages about this device" />
         </div>
       )}
 
@@ -275,21 +359,15 @@ export function DeviceDetailPage() {
         </div>
       )}
 
-      {tab === "collected" && (
-        <div role="tabpanel" aria-labelledby="tab-collected">
-          <CollectedLogsPanel device={d} />
-        </div>
-      )}
-
       {tab === "registry" && (
         <div role="tabpanel" aria-labelledby="tab-registry">
-          <RegistryPanel device={d} />
+          <RegistryPanel device={d} canEdit={atDevice("registry.edit")} canReveal={atDevice("job.view_sensitive")} canRemoveData={atDevice("registry.edit") && atDevice("job.manage") && atDevice("job.view_sensitive")} />
         </div>
       )}
 
       {tab === "eventlog" && (
         <div role="tabpanel" aria-labelledby="tab-eventlog">
-          <EventLogPanel device={d} />
+          <EventLogsTab device={d} live={eventlogLive} collected={collectedLogs} initialMode={url.get("tab") === "collected" || !eventlogLive ? "collected" : "computer"} />
         </div>
       )}
 
@@ -314,6 +392,12 @@ export function DeviceDetailPage() {
       {tab === "firewall" && d.platform === "windows" && (
         <div role="tabpanel" aria-labelledby="tab-firewall">
           <DeviceFirewall device={d} />
+        </div>
+      )}
+
+      {tab === "localpolicy" && (
+        <div role="tabpanel" aria-labelledby="tab-localpolicy">
+          <LocalPolicyTab device={d} />
         </div>
       )}
 

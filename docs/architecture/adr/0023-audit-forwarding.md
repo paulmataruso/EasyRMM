@@ -1,6 +1,7 @@
 # ADR-0023: Forwarding the audit log over syslog
 
 * Status: Accepted (2026-11-16).
+* Amended by [ADR-0062](0062-the-audit-log-across-restores.md): a record's ID follows the clock and is never reused after a restore.
 
 ## Context
 EasyRMM's audit log is append-only and hash-chained (ADR-0007), but it

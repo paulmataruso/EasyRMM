@@ -7,6 +7,7 @@ import { device, history, inventory, metrics } from "../../../../../test/fixture
 import { renderApp } from "../../../../../test/render";
 import { filterNodes } from "./SettingsTree";
 import { dnToPath, versionText } from "./gpoText";
+import { elementError, initialValues, scopeFor, wireValues, type AdmxStatus, type Policy } from "./admx";
 import { boxValue, multiItems, registryKeyError, registryNameError, registryValueError, wireValue } from "./registry";
 import type { Gpo, GpoBackup, GpoDetail, GpoPage, GpoReport, GpoRequest, GpoStatus, LinkTree, WmiFilters } from "./types";
 
@@ -54,8 +55,8 @@ const REPORT: GpoReport = {
   computer: {
     enabled: true, version: ver(3),
     extensions: [
-      { name: "Registry", kind: "RegistrySettings", noApi: false, settings: [{ label: "Turn off Windows Defender Antivirus", state: "Disabled", children: [{ label: "Category", value: "Windows Components/Microsoft Defender Antivirus" }] }] },
-      { name: "Software Installation", kind: "SoftwareInstallationSettings", noApi: true, settings: [{ label: "Contoso Viewer 2.1", children: [{ label: "Deployment Type", value: "Assigned" }] }] },
+      { name: "Registry", kind: "RegistrySettings", noApi: false, note: "", settings: [{ label: "Turn off Windows Defender Antivirus", state: "Disabled", children: [{ label: "Category", value: "Windows Components/Microsoft Defender Antivirus" }] }] },
+      { name: "Software Installation", kind: "SoftwareInstallationSettings", noApi: true, note: "Read-only here: no supported API changes this. Use the Group Policy Management Console.", settings: [{ label: "Contoso Viewer 2.1", children: [{ label: "Deployment Type", value: "Assigned" }] }] },
     ],
   },
   user: { enabled: false, version: ver(0), extensions: [] },
@@ -71,6 +72,18 @@ const REQUEST: GpoRequest = {
   createdAt: "2026-11-26T09:30:00Z", expiresAt: "2026-11-27T09:30:00Z", decidedLabel: "", decidedReason: "", decidedAt: null, runId: null, canDecide: true,
 };
 
+const NOT_LOADED: AdmxStatus = { source: "", lang: "", languages: [], langFound: true, total: 0, listed: 0, stored: 0, listNext: null, next: null, ready: false, hash: "" };
+const LOADED: AdmxStatus = { ...NOT_LOADED, source: "controller", lang: "en-US", languages: ["en-US"], total: 6, listed: 6, stored: 6, ready: true, hash: "h".repeat(64) };
+const NTP: Policy = {
+  id: "Microsoft.Policies.WindowsTimeService:W32TIME_POLICY_CONFIGURE_NTPCLIENT", name: "W32TIME_POLICY_CONFIGURE_NTPCLIENT", class: "Machine", display: "Configure Windows NTP Client",
+  explain: "This policy setting specifies a set of parameters.", category: "x:W32TIME_TIMEPROVIDERS", supportedOn: "At least Windows XP", key: "Software\\Policies\\Microsoft\\W32time\\Parameters",
+  elements: [
+    { id: "W32TIME_NtpServer", type: "text", label: "NtpServer", maxLength: 1023 },
+    { id: "W32TIME_Type", type: "enum", label: "Type", items: [{ display: "NoSync", value: { type: "String", str: "NoSync" } }, { display: "NTP", value: { type: "String", str: "NTP" } }] },
+    { id: "W32TIME_Poll", type: "decimal", label: "SpecialPollInterval", min: 1, max: 4294967295, default: 3600 },
+  ],
+};
+
 type Results = Record<string, unknown>;
 function routes(session: ReturnType<typeof sessionView>, results: Results, extra: Record<string, unknown> = {}) {
   return {
@@ -82,6 +95,7 @@ function routes(session: ReturnType<typeof sessionView>, results: Results, extra
     "GET /devices/:id/disks": ok({ items: [] }),
     "GET /devices/:id/defender": fail(404, "not_found", "none"),
     "GET /devices/:id/gpo/backups": ok([BACKUP]),
+    "GET /devices/:id/gpo/admx/status": ok(NOT_LOADED),
     "GET /organizations/:id/gpo/requests": ok([REQUEST]),
     "GET /organizations/:id/gpo/settings": ok({ approvalSensitive: true, approvalAll: false }),
     // A stored result is shown at once, and no run is started.
@@ -379,5 +393,387 @@ describe("the Group Policy view", () => {
     renderApp("/devices/d1?tab=overview");
     await screen.findByRole("heading", { name: "DC1" });
     expect(screen.queryByRole("tab", { name: "Roles" })).toBeNull();
+  });
+});
+
+describe("the local policy editor", () => {
+  const LOCAL_SEC = {
+    domainJoined: false, wellKnown: [{ sid: "S-1-5-32-544", name: "Administrators" }],
+    settings: [
+      { id: "MinimumPasswordLength", group: "Account policy", label: "Minimum password length", kind: "int", unit: "characters", min: 0, max: 128, value: 0, present: true },
+      { id: "SeBackupPrivilege", group: "User rights", label: "Back up files and directories", kind: "principals", value: ["*S-1-5-32-544"], present: true },
+    ],
+  };
+  const localRoutes = (status: object, extra: Record<string, unknown> = {}) =>
+    ({
+      ...routes(admin, { "group_policy.local_status": status, "group_policy.local_secedit_read": { domainJoined: false } }, {
+        "GET /devices/:id/roles": ok({ known: true, reportedAt: "2026-11-26T10:00:00Z", roles: [] }),
+        "GET /devices/:id/gpo/local/security": ok(LOCAL_SEC),
+        ...extra,
+      }),
+    }) as Parameters<typeof installFakeApi>[0];
+  const STATUS = { computer: "PC1", domainJoined: false, domain: "WORKGROUP", domainRole: 0, productType: 1, machinePolicyFile: true, userPolicyFile: false, secedit: true };
+
+  it("shows a computer's own security settings and changes one through a plan and secedit", async () => {
+    const api = installFakeApi(localRoutes(STATUS, {
+      "POST /devices/:id/gpo/local/security/plan": ok({ inf: "H4sIAAAA", infSha256: "b".repeat(64), diff: [{ file: "System Access", op: "-", text: "MinimumPasswordLength = 0" }, { file: "System Access", op: "+", text: "MinimumPasswordLength = 12" }] }),
+    }));
+    renderApp("/devices/d1?tab=localpolicy");
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(screen.getByText("PC1")).toBeInTheDocument();
+    expect(within(row).getByText("0 characters")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Minimum password length" });
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "12");
+    await userEvent.click(within(editor).getByRole("button", { name: "Review and apply…" }));
+    expect(api.callsTo("POST /devices/:id/gpo/local/security/plan")[0]!.body).toEqual({ settings: [{ id: "MinimumPasswordLength", value: 12 }] });
+    const dialog = await screen.findByRole("dialog", { name: "Minimum password length" });
+    expect(within(dialog).getByText("+ MinimumPasswordLength = 12")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Raise the minimum length");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(winmod(api, "group_policy.local_secedit_apply")).toBeTruthy());
+    expect(winmod(api, "group_policy.local_secedit_apply")!.body).toEqual({ params: { inf: "H4sIAAAA", infSha256: "b".repeat(64), reason: "Raise the minimum length" } });
+  });
+
+  it("is a read-only view on a computer joined to a domain, and says why", async () => {
+    installFakeApi(localRoutes({ ...STATUS, domainJoined: true, domain: "corp.test" }, {}));
+    renderApp("/devices/d1?tab=localpolicy");
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByText(/whose Group Policy overrides its local policy/)).toBeInTheDocument();
+  });
+});
+
+describe("the administrative template helpers", () => {
+  it("starts a form from what the GPO has, else the template's default, else an empty value", () => {
+    expect(initialValues(NTP)).toEqual({ W32TIME_NtpServer: "", W32TIME_Type: 0, W32TIME_Poll: 3600 });
+    expect(initialValues(NTP, { W32TIME_NtpServer: "time.example.org" })).toMatchObject({ W32TIME_NtpServer: "time.example.org", W32TIME_Poll: 3600 });
+    expect(initialValues({ ...NTP, elements: [{ id: "l", type: "list" }, { id: "b", type: "boolean" }] })).toEqual({ l: [], b: false });
+  });
+  it("checks an element's value the way the server does", () => {
+    const num = NTP.elements![2]!;
+    expect(elementError(num, "3600")).toBe("");
+    expect(elementError(num, "0")).toMatch(/At least 1/);
+    expect(elementError(num, "-2")).toMatch(/whole number/);
+    expect(elementError(num, "4294967296")).toMatch(/At most/);
+    expect(elementError({ id: "t", type: "text", required: true }, "")).toMatch(/required/);
+    expect(elementError({ id: "t", type: "text", maxLength: 3 }, "abcd")).toMatch(/At most 3/);
+    expect(elementError({ id: "m", type: "multiText" }, ["a|b"])).toMatch(/cannot hold/);
+    expect(elementError({ id: "l", type: "list", explicitValue: true }, ["novalue"])).toMatch(/name/);
+    expect(elementError({ id: "l", type: "list", required: true }, [])).toMatch(/at least one/);
+  });
+  it("sends numbers as text, and picks the scope a setting is edited in", () => {
+    expect(wireValues(NTP, { W32TIME_NtpServer: "a", W32TIME_Type: 1, W32TIME_Poll: " 12 " })).toEqual({ W32TIME_NtpServer: "a", W32TIME_Type: 1, W32TIME_Poll: "12" });
+    expect(scopeFor({ class: "Machine" }, "user")).toBe("computer");
+    expect(scopeFor({ class: "User" }, "computer")).toBe("user");
+    expect(scopeFor({ class: "Both" }, "user")).toBe("user");
+  });
+});
+
+describe("the administrative templates", () => {
+  async function toTemplates() {
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Settings" }));
+    await screen.findByText("Administrative templates");
+  }
+  const runData = (data: (action: string) => unknown) => (req: { params: Record<string, string> }) =>
+    ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: true, data: data(req.params.id!) });
+  const MANIFEST = { source: "controller", lang: "en-US", langFound: true, languages: ["en-US"], total: 6, offset: 0, next: null, files: [] };
+
+  it("copies the controller's template files in pieces, driven from the console, until the server has them all", async () => {
+    let asked = 0;
+    const api = installFakeApi(
+      routes(admin, RESULTS, {
+        "GET /devices/:id/gpo/admx/status": () => {
+          asked++;
+          if (asked === 1) return ok(NOT_LOADED);
+          if (asked === 2) return ok({ ...NOT_LOADED, total: 6, listed: 6, stored: 2, next: { paths: "a.admx|b.admx", offset: 0 } });
+          if (asked === 3) return ok({ ...NOT_LOADED, total: 6, listed: 6, stored: 4, next: { paths: "c.admx", offset: 44000 } });
+          return ok(LOADED);
+        },
+        "GET /devices/:id/gpo/admx/tree": ok([]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 0, items: [] }),
+        "GET /winmod/runs/:id": runData((a) => (a === "group_policy.admx_manifest" ? MANIFEST : { source: "controller", done: 2, files: [] })),
+      }),
+    );
+    await toTemplates();
+    expect(screen.getByText("The templates are not loaded yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load the templates" }));
+    const fetches = () => api.callsTo("POST /devices/:id/winmod/:action").filter((c) => c.params.action === "group_policy.admx_fetch");
+    await waitFor(() => expect(fetches()).toHaveLength(2), { timeout: 8000 });
+    expect(winmod(api, "group_policy.admx_manifest")!.body).toEqual({ params: { lang: "en-US", offset: 0, pageSize: 150 } });
+    expect(fetches()[0]!.body).toEqual({ params: { paths: "a.admx|b.admx", offset: 0 } });
+    expect(fetches()[1]!.body).toEqual({ params: { paths: "c.admx", offset: 44000 } });
+  });
+
+  it("says why a copy stopped", async () => {
+    installFakeApi(routes(admin, RESULTS, { "GET /winmod/runs/:id": runData(() => ({ ...MANIFEST, lang: "de-DE", langFound: false, total: 0 })) }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("button", { name: "Load the templates" }));
+    expect(await screen.findByText(/no templates in the language en-US/)).toBeInTheDocument();
+  });
+
+  it("searches the settings, opens one, and sends the registry operations of the choice as one change", async () => {
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/admx/status": ok(LOADED),
+        "GET /devices/:id/gpo/admx/tree": ok([{ id: "x:ROOT", display: "System", parent: "", direct: 0, total: 1 }, { id: "x:W32TIME_TIMEPROVIDERS", display: "Windows Time Service", parent: "x:ROOT", direct: 1, total: 1 }]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 1, items: [{ id: NTP.id, display: NTP.display, class: "Machine", category: "System > Windows Time Service", state: "notConfigured" }] }),
+        "GET /devices/:id/gpo/admx/policy": ok({ policy: NTP, path: "System > Windows Time Service", computer: { state: "notConfigured" } }),
+        "POST /devices/:id/gpo/admx/plan": ok({
+          ops: [{ op: "set", key: "HKLM\\Software\\Policies\\Microsoft\\W32time\\Parameters", valueName: "NtpServer", type: "String", value: "time.example.org" }],
+          opsText: '[{"op":"set"}]', setting: NTP.display,
+        }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.type(await screen.findByLabelText("Find a setting"), "ntp");
+    await waitFor(() => expect(api.callsTo("GET /devices/:id/gpo/admx/policies").some((c) => c.query.get("q") === "ntp" && c.query.get("class") === "Machine")).toBe(true));
+    await userEvent.click(await screen.findByRole("button", { name: NTP.display }));
+    const editor = await screen.findByRole("dialog", { name: NTP.display });
+    expect(within(editor).getByText(/This policy setting specifies/)).toBeInTheDocument();
+    const review = within(editor).getByRole("button", { name: "Review and save…" });
+    expect(review).toBeDisabled();
+    await userEvent.click(within(editor).getByRole("radio", { name: "Enabled" }));
+    await userEvent.type(within(editor).getByLabelText("NtpServer"), "time.example.org");
+    await userEvent.click(review);
+    const dialog = await screen.findByRole("dialog", { name: /Enabled: Configure Windows NTP Client/ });
+    expect(within(dialog).getByText(/NtpServer/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Use our own time source");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.policy_apply")).toBeTruthy());
+    expect(winmod(api, "group_policy.policy_apply")!.body).toEqual({
+      params: { id: BASELINE.id, scope: "computer", ops: '[{"op":"set"}]', setting: NTP.display, expectComputerVersion: 3, expectUserVersion: 0, reason: "Use our own time source" },
+    });
+    expect(api.callsTo("POST /devices/:id/gpo/admx/plan")[0]!.body).toMatchObject({ policyId: NTP.id, scope: "computer", choice: { state: "enabled", values: { W32TIME_NtpServer: "time.example.org", W32TIME_Poll: "3600" } } });
+  });
+
+  it("models which GPOs would apply to containers, and says how many computers and users a GPO reaches", async () => {
+    const api = installFakeApi(
+      routes(admin, {
+        ...RESULTS,
+        "group_policy.gpo_affected": {
+          gpoId: BASELINE.id, computers: 42, users: 17, siteLinks: 0, everyone: true, applyTo: [], wmiFilter: "Laptops", cut: false,
+          links: [{ target: "OU=Workstations,DC=corp,DC=test", name: "Workstations", kind: "ou", enabled: true, enforced: false, computers: 42, users: 17 }],
+        },
+      }, {
+        "GET /winmod/runs/:id": (req: { params: Record<string, string> }) =>
+          ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "x", ok: true, data: { gpos: [{ scope: "computer", name: "Workstation baseline", link: "corp.test/Workstations", allowed: true, denied: false, enabled: true, valid: true }] } }),
+      }),
+    );
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Details" }));
+    const detail = await screen.findByRole("dialog", { name: "Workstation baseline" });
+    expect(await within(detail).findByText(/Up to/)).toHaveTextContent("42 computers and 17 users");
+    expect(within(detail).getByText(/only where the WMI filter Laptops is true/)).toBeInTheDocument();
+    await userEvent.click(within(detail).getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Modeling" }));
+    const go = await screen.findByRole("button", { name: "Find out what would apply" });
+    expect(go).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Computer's container"), "OU=Workstations,DC=corp,DC=test");
+    await userEvent.click(go);
+    expect(await screen.findByText("Would apply")).toBeInTheDocument();
+    expect(winmod(api, "group_policy.modeling")!.body).toEqual({ params: { computerSom: "OU=Workstations,DC=corp,DC=test" } });
+  });
+
+  it("changes a security setting through a plan: the server plans it, the pieces go to the controller, then the edit runs", async () => {
+    const SEC = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true, groups: [], services: [], permissions: [], wellKnown: [{ sid: "S-1-5-32-544", name: "Administrators" }],
+      settings: [
+        { id: "MinimumPasswordLength", group: "Account policy", label: "Minimum password length", kind: "int", unit: "characters", min: 0, max: 128, value: 7, present: true },
+        { id: "SeBackupPrivilege", group: "User rights", label: "Back up files and directories", kind: "principals", value: ["*S-1-5-32-544"], present: true },
+        { id: "EnableLUA", group: "Security options", label: "User Account Control: run all administrators in Admin Approval Mode", kind: "enum", min: 0, max: 1, options: [{ value: 0, label: "Disabled" }, { value: 1, label: "Enabled" }], value: null, present: false },
+      ],
+    };
+    const TID = "99999999-9999-9999-9999-999999999999";
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(SEC),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: TID, parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "security", diff: [{ file: "Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf", op: "-", text: "MinimumPasswordLength = 7" }, { file: "Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf", op: "+", text: "MinimumPasswordLength = 14" }] }),
+        "GET /devices/:id/gpo/edit/plans/:planId/chunks/:index": ok({ index: 0, count: 1, chunk: "UEs=" }),
+      }),
+    );
+    await toTemplates();
+    const row = (await screen.findByText("Minimum password length")).closest("tr")!;
+    expect(within(row).getByText("7 characters")).toBeInTheDocument();
+    expect(within((await screen.findByText("Back up files and directories")).closest("tr")!).getByText("Administrators")).toBeInTheDocument();
+    expect(within((await screen.findByText(/Admin Approval Mode/)).closest("tr")!).getByText("Not configured")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Minimum password length" });
+    const go = within(editor).getByRole("button", { name: "Review and save…" });
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "999");
+    expect(go).toBeDisabled();
+    await userEvent.clear(within(editor).getByLabelText(/^Value/));
+    await userEvent.type(within(editor).getByLabelText(/^Value/), "14");
+    await userEvent.click(go);
+    const dialog = await screen.findByRole("dialog", { name: "Minimum password length" });
+    expect(await within(dialog).findByText("MinimumPasswordLength = 14")).toBeInTheDocument();
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toEqual({ gpoId: BASELINE.id, area: "security", security: { settings: [{ id: "MinimumPasswordLength", value: 14 }] } });
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Raise the minimum length");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.backup_edit")).toBeTruthy());
+    expect(winmod(api, "group_policy.edit_stage")!.body).toEqual({ params: { transferId: TID, index: 0, count: 1, chunk: "UEs=" } });
+    expect(winmod(api, "group_policy.backup_edit")!.body).toEqual({
+      params: { id: BASELINE.id, area: "security", transferId: TID, parts: 1, zipSha256: "a".repeat(64), expectComputerVersion: 3, expectUserVersion: 0, reason: "Raise the minimum length" },
+    });
+  });
+
+  it("lists a GPO's firewall rules and adds one through the firewall session", async () => {
+    const FW = {
+      gpoId: BASELINE.id, truncated: false,
+      profiles: [{ name: "Domain", enabled: "True", defaultInbound: "Block", defaultOutbound: "Allow", logAllowed: "False", logBlocked: "True", logFile: "", logSizeKb: 4096 }],
+      rules: [{ name: "{1}", displayName: "Allow RDP", description: "", group: "", enabled: true, direction: "Inbound", action: "Allow", profile: "Domain", protocol: "TCP", localPort: "3389", remotePort: "", localAddress: "", remoteAddress: "", program: "" }],
+    };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.fw_list": FW }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Firewall" }));
+    const row = (await screen.findByText("Allow RDP")).closest("tr")!;
+    expect(within(row).getByText("Allow")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add a rule…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), "Allow WinRM from the office");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Protocol"), "TCP");
+    await userEvent.type(within(dialog).getByLabelText("Local ports"), "5985;5986");
+    expect(within(dialog).getByText(/Local ports are numbers/)).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Local ports"));
+    await userEvent.type(within(dialog).getByLabelText("Local ports"), "5985-5986");
+    await userEvent.type(within(dialog).getByLabelText("Remote addresses"), "10.0.0.0/8,LocalSubnet");
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Let the office manage servers");
+    await userEvent.click(save);
+    await waitFor(() => expect(winmod(api, "group_policy.fw_rule_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.fw_rule_set")!.body).toMatchObject({
+      params: { id: BASELINE.id, displayName: "Allow WinRM from the office", direction: "Inbound", action: "Allow", enabled: true, profile: "Any", protocol: "TCP", localPort: "5985-5986", remoteAddress: "10.0.0.0/8,LocalSubnet", expectComputerVersion: 3 },
+    });
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    const rm = await screen.findByRole("dialog", { name: "Remove the rule Allow RDP" });
+    await userEvent.type(within(rm).getByLabelText(/Why/), "No longer needed here");
+    await userEvent.click(within(rm).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(winmod(api, "group_policy.fw_rule_remove")).toBeTruthy());
+    expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
+  });
+
+  it("changes a firewall rule by the import route when the session route is not wanted", async () => {
+    const FW = { gpoId: BASELINE.id, truncated: false, profiles: [], rules: [] };
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true, unreadable: 0,
+      rules: [{ name: "{R1}", displayName: "Web", description: "", group: "", enabled: true, direction: "Inbound", action: "Allow", profile: "Any", protocol: "TCP", localPort: "80", remotePort: "Any", localAddress: "Any", remoteAddress: "Any", program: "" }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.fw_list": FW, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "firewall", diff: [{ file: "Machine/registry.pol", op: "+", text: "rule Web" }] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Firewall" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Rules by import…" }));
+    const row = (await screen.findByText("Web")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    const editor = await screen.findByRole("dialog", { name: "Change the rule Web" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Action"), "Block");
+    await userEvent.click(within(editor).getByRole("button", { name: "Review and save…" }));
+    await screen.findByRole("dialog", { name: "Change the rule Web" });
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "firewall", firewall: [{ name: "{R1}", fields: { displayName: "Web", action: "Block", direction: "Inbound", protocol: "TCP", localPort: "80" } }],
+    });
+  });
+
+  it("lists the items of a preference file with their targeting, and changes one through a plan", async () => {
+    const UID = "{AAAAAAAA-0000-4000-8000-000000000001}";
+    const FILE = "User/Preferences/Drives/Drives.xml";
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) },
+      files: [{ file: FILE, side: "User", group: "Drives", items: [
+        { uid: UID, name: "H:", kind: "Drive", action: "U", disabled: false, secret: false, collection: "", props: [{ name: "path", value: "\\\\srv\\home" }, { name: "letter", value: "H" }],
+          filters: [{ kind: "FilterGroup", bool: "AND", not: false, attrs: [{ name: "name", value: "CORP\\Staff" }] }] },
+        { uid: "{AAAAAAAA-0000-4000-8000-000000000003}", name: "F:", kind: "Drive", action: "R", disabled: false, secret: true, collection: "Finance", props: [{ name: "cpassword", value: "abc" }, { name: "letter", value: "F" }], filters: [] },
+      ] }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "preferences", diff: [{ file: FILE, op: "+", text: "<Drive/>" }] }),
+        "GET /devices/:id/gpo/edit/plans/:planId/chunks/:index": ok({ index: 0, count: 1, chunk: "UEs=" }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    const row = (await screen.findByText("H:")).closest("tr")!;
+    expect(within(row).getByText("1 filter")).toBeInTheDocument();
+    expect(within(row).getByText("Update")).toBeInTheDocument();
+    const secret = screen.getByText("F:").closest("tr")!;
+    expect(within(secret).getByText("stored password")).toBeInTheDocument();
+    expect(within(secret).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(within(secret).queryByText(/cpassword/)).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Disable" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disable H:" });
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toEqual({ gpoId: BASELINE.id, area: "preferences", preferences: [{ file: FILE, ops: [{ op: "update", uid: UID, disabled: true }] }] });
+    await userEvent.type(within(dialog).getByLabelText(/Why/), "Stop mapping the home drive");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.backup_edit")).toBeTruthy());
+    expect(winmod(api, "group_policy.backup_edit")!.body).toMatchObject({ params: { area: "preferences", parts: 1 } });
+  });
+
+  it("adds a preference item and makes the file when the GPO has none", async () => {
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, files: [],
+      kinds: [
+        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", userOnly: true, items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
+        { key: "Files", label: "Files", dir: "Files", file: "Files.xml", items: [{ name: "File", clsid: "{50BE44C8-567A-4ed1-B1D0-9234FE1F38AF}" }] },
+      ],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "preferences", diff: [{ file: "User/Preferences/Drives/Drives.xml", op: "+", text: "<Drive/>" }] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add an item…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a preference item" });
+    const go = within(dialog).getByRole("button", { name: "Review and save…" });
+    expect(go).toBeDisabled();
+    expect(within(dialog).getByLabelText("Applies to")).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "S:");
+    await userEvent.click(go);
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "preferences",
+      preferences: [{ file: "User/Preferences/Drives/Drives.xml", create: "Drives", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
+    });
+  });
+
+  it("offers no security change to someone with gpo.view only", async () => {
+    installFakeApi(
+      routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok({ versions: { computer: ver(3), user: ver(0) }, hasFile: false, groups: [], services: [], permissions: [], wellKnown: [], settings: [{ id: "NewGuestName", group: "Account policy", label: "Rename the Guest account", kind: "text", max: 20, value: null, present: false }] }),
+      }),
+    );
+    await toTemplates();
+    const row = (await screen.findByText("Rename the Guest account")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.getByText(/the first change makes one/)).toBeInTheDocument();
+  });
+
+  it("offers no save to someone with gpo.view only", async () => {
+    installFakeApi(
+      routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/admx/status": ok(LOADED),
+        "GET /devices/:id/gpo/admx/tree": ok([]),
+        "GET /devices/:id/gpo/admx/policies": ok({ total: 1, items: [{ id: NTP.id, display: NTP.display, class: "Machine", category: "System", state: "enabled" }] }),
+        "GET /devices/:id/gpo/admx/policy": ok({ policy: NTP, path: "System", computer: { state: "enabled", values: { W32TIME_NtpServer: "x" } } }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(await screen.findByRole("button", { name: NTP.display }));
+    const editor = await screen.findByRole("dialog", { name: NTP.display });
+    expect(within(editor).queryByRole("button", { name: "Review and save…" })).toBeNull();
+    expect(within(editor).getByText("Now: Enabled")).toBeInTheDocument();
   });
 });

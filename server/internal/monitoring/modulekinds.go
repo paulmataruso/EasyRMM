@@ -123,7 +123,7 @@ func RegisterModuleAlerts(m ModuleAlerts) error {
 		other, dup := registry.kinds[k.Name]
 		dup = dup && other.Module != m.Module
 		switch {
-		case !kindName.MatchString(k.Name) || validBuiltin(k.Name) || k.Name == KindRepairFailed || k.Name == KindComplianceFixFailed || k.Name == KindComplianceScanStale:
+		case !kindName.MatchString(k.Name) || validBuiltin(k.Name) || k.Name == KindRepairFailed || k.Name == KindComplianceFixFailed || k.Name == KindComplianceScanStale || k.Name == KindPatchingAgentMissing:
 			return fmt.Errorf("monitoring: %q is not a valid module alert kind", k.Name)
 		case dup || local[k.Name].Name != "":
 			return fmt.Errorf("monitoring: alert kind %q is registered twice", k.Name)
@@ -161,7 +161,7 @@ func RegisterModuleAlerts(m ModuleAlerts) error {
 
 func validBuiltin(k string) bool {
 	return k == KindOffline || k == KindCPU || k == KindMemory || k == KindDisk || k == KindDiskHealth ||
-		k == KindRemoteDown || k == KindAgentSilent || k == KindBattery || k == KindHardwareErrors
+		k == KindRemoteDown || k == KindAgentSilent || k == KindBattery || k == KindHardwareErrors || isDegradationKind(k) || k == KindLog
 }
 
 // ModuleKindOf returns a registered module kind.

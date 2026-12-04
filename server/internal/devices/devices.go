@@ -198,6 +198,13 @@ type Device struct {
 	// CanHarden: the caller holds device.harden here and the device has the
 	// EasyRMM agent on Linux or Windows: it may apply and undo hardening (ADR-0051, ADR-0054).
 	CanHarden bool `json:"canHarden"`
+	// Kind is the device's kind, server or workstation ("" when nothing says);
+	// KindSet says someone set it, so it wins over what the agent reports and
+	// what the operating system's description says (ADR-0053).
+	Kind    string `json:"kind"`
+	KindSet bool   `json:"kindSet"`
+	// CanSetKind: the caller may set the kind (monitoring.manage here).
+	CanSetKind bool `json:"canSetKind"`
 	// CanRemove: the caller may remove the device (ADR-0050).
 	CanRemove bool `json:"canRemove"`
 	// Removal is the device's removal while it waits for its agent, nil
@@ -209,6 +216,10 @@ type Device struct {
 	// DiskHealth sums up its disks' health, nil while its agent has
 	// reported none (ADR-0065).
 	DiskHealth *DiskHealthSummary `json:"diskHealth"`
+	// HardwareHealth sums up the rest of its hardware (batteries, memory
+	// errors, sensors, power supplies, RAID), nil while its agent has
+	// reported none (ADR-0065, slices 3 to 8).
+	HardwareHealth *HealthSummary `json:"hardwareHealth"`
 	// Posture is its security posture (ADR-0082): a word, a score and how
 	// many controls fail or cannot be told. Nil for a device posture does
 	// not cover (no EasyRMM agent, or neither Linux nor Windows).
@@ -235,6 +246,10 @@ type DiskHealthSummary struct {
 	Label  string         `json:"label"`
 	States map[string]int `json:"states"`
 }
+
+// HealthSummary is a device's health of one kind of hardware: its label, as
+// DiskHealthSummary's, and how many things show each state.
+type HealthSummary = DiskHealthSummary
 
 // Disk health filters of a device list (Query.DiskHealth): a label, or
 // DiskNotReported. DiskUnavailable and DiskUnsupported find a device with
@@ -300,6 +315,9 @@ type Query struct {
 	Hardening string
 	// DiskHealth is "" or one of the Disk* filters.
 	DiskHealth string
+	// HardwareHealth is "" or one of the same filters, for the hardware
+	// beyond disks.
+	HardwareHealth string
 	// Compliance is "" or ComplianceFailing.
 	Compliance string
 	// Posture is "" or one of posture.Filter*: the devices whose security
@@ -337,12 +355,12 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	rm.requested_at, rm.sent_at, rm.reported_at, coalesce(rm.error, ''),
 	hc.checked_at, coalesce(hs.states, '{}'),
 	CASE WHEN d.agent_accepts_build IS NOT DISTINCT FROM coalesce(d.agent_sha256, d.agent_version) THEN d.agent_accepts END,
-	d.powershell7, coalesce(d.powershell7_blocked, ''), ds.label, coalesce(ds.states, '{}'),
+	d.powershell7, coalesce(d.powershell7_blocked, ''), ds.label, coalesce(ds.states, '{}'), hh.label, coalesce(hh.states, '{}'),
 	d.meshagent_state, d.meshagent_state_at, d.remote_changed_at, d.mesh_wrong_group,
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
 	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
-	coalesce(d.agent_last_origin, ''), pa.state, pa.reason`
+	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -370,6 +388,18 @@ const from = ` FROM devices d
 		FROM (SELECT easyrmm_disk_state(h.missing_since, h.state, h.judged_level, h.judged_at) AS state, count(*) AS n
 			FROM device_disk_health h WHERE h.device_id = d.id GROUP BY 1) x
 	) ds ON true
+	LEFT JOIN LATERAL (
+		SELECT jsonb_object_agg(x.state, x.n) FILTER (WHERE x.state <> 'reported') AS states, CASE
+				WHEN bool_or(x.state = 'failing') THEN 'failing'
+				WHEN bool_or(x.state = 'warning') THEN 'warning'
+				WHEN bool_or(x.state = 'unknown') THEN 'unknown'
+				WHEN bool_or(x.state = 'healthy') THEN 'healthy'
+				WHEN bool_or(x.state = 'unavailable') THEN 'unavailable'
+				WHEN bool_or(x.state = 'unsupported') THEN 'unsupported'
+				WHEN count(*) > 0 THEN 'unknown'
+			END AS label
+		FROM (SELECT i.state, count(*) AS n FROM device_hardware_items i WHERE i.device_id = d.id GROUP BY 1) x
+	) hh ON true
 	` + PatchingAgentJoin
 
 func scan(row pgx.Row) (*Device, error) {
@@ -384,7 +414,11 @@ func scan(row pgx.Row) (*Device, error) {
 		states     map[string]int
 		diskLabel  *string
 		diskStates map[string]int
+		hwLabel    *string
+		hwStates   map[string]int
 		ri         remoteInput
+		setKind    *string
+		agentKind  *string
 	)
 	err := row.Scan(&d.ID, &d.OrganizationID, &d.OrganizationName, &d.SiteID, &d.SiteName, &d.DeviceGroupID, &d.DeviceGroupName,
 		&d.Name, &d.Hostname, &d.OSDescription, &d.Platform, &d.MeshNodeID, &d.RemoteOnline,
@@ -392,13 +426,14 @@ func scan(row pgx.Row) (*Device, error) {
 		&enrolledAt, &a.Version, &a.Arch, &a.LastSeenAt, &a.Online,
 		&a.SHA256, &a.updateState, &a.updateTarget, &u.Attempts, &u.Error, &u.Requested,
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
-		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates,
+		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates, &hwLabel, &hwStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind)
 	if err != nil {
 		return nil, err
 	}
 	d.RemoteAgent = d.MeshNodeID != ""
+	d.Kind, d.KindSet = Kind(setKind, agentKind, d.OSDescription, d.Platform), setKind != nil
 	if asked != nil {
 		rm.RequestedAt = *asked
 		d.Removal = &rm
@@ -408,6 +443,9 @@ func scan(row pgx.Row) (*Device, error) {
 	}
 	if diskLabel != nil {
 		d.DiskHealth = &DiskHealthSummary{Label: *diskLabel, States: diskStates}
+	}
+	if hwLabel != nil {
+		d.HardwareHealth = &HealthSummary{Label: *hwLabel, States: hwStates}
 	}
 	if enrolledAt != nil {
 		a.EnrolledAt = *enrolledAt
@@ -460,6 +498,7 @@ func (s *Service) decorate(c access.Caller, d *Device) {
 	d.CanCheckHardening = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermScriptRun, r)
 	d.CanHarden = d.Agent != nil && (d.Platform == "linux" || d.Platform == "windows") && c.Can(rbac.PermDeviceHarden, r)
 	d.CanRemove = c.Can(rbac.PermDeviceRetire, r)
+	d.CanSetKind = c.Can(rbac.PermMonitorManage, r)
 	s.updateStatus(d)
 }
 
@@ -527,6 +566,11 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	default:
 		return nil, apperr.Invalid("diskHealth", "Use failing, warning, unknown, healthy, unavailable, unsupported or not_reported.")
 	}
+	switch q.HardwareHealth {
+	case "", DiskFailing, DiskWarning, DiskUnknown, DiskHealthy, DiskUnavailable, DiskUnsupported, DiskNotReported:
+	default:
+		return nil, apperr.Invalid("hardwareHealth", "Use failing, warning, unknown, healthy, unavailable, unsupported or not_reported.")
+	}
 	out := []*Device{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+columns+from+`
@@ -551,10 +595,16 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 				WHEN 'unavailable' THEN coalesce(ds.states ? $8, false)
 				WHEN 'unsupported' THEN coalesce(ds.states ? $8, false)
 				ELSE ds.label IS NOT DISTINCT FROM $8 END
+			  AND CASE $17
+				WHEN '' THEN true
+				WHEN 'not_reported' THEN hh.label IS NULL
+				WHEN 'unavailable' THEN coalesce(hh.states ? $17, false)
+				WHEN 'unsupported' THEN coalesce(hh.states ? $17, false)
+				ELSE hh.label IS NOT DISTINCT FROM $17 END
 			ORDER BY lower(d.name), d.id LIMIT $5`,
 			nullUUID(q.OrganizationID), nullUUID(q.SiteID), strings.TrimSpace(q.Search), q.Status, limit, q.Hardening, attentionStates,
 			q.DiskHealth, nullUUID(q.GroupID), q.Ungrouped, q.Compliance, complianceFailingStates, q.Settings, agentsettings.NotAppliedAfter,
-			q.PatchingAgent, patchingMissingStates)
+			q.PatchingAgent, patchingMissingStates, q.HardwareHealth)
 		if err != nil {
 			return err
 		}

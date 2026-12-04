@@ -101,7 +101,7 @@ func (r *registryFixture) answer(run uuid.UUID, status string, lines []string, e
 
 func (r *registryFixture) deliver() []agentproto.JobPayload {
 	r.t.Helper()
-	resp, err := r.svc.Poll(r.ctx, r.pc, registryAccepts)
+	resp, err := r.svc.Poll(r.ctx, r.pc, registryWriteAccepts)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -1035,13 +1035,131 @@ restore.**
     be started over.
   - Wrong codes from the console count as wrong passphrases do. A failure on
     a keystore that was never set up leaves nothing behind.
-* **Not built**: marking every device's escrow to be rechecked after a restore
-  (section 4), restoring part of a keystore's versions on a host that still
-  has the others, and changing the protection of a keystore that is open.
+* **Not built here** (the first two are built in the amendment of 2026-12-03
+  below): marking every device's escrow to be rechecked after a restore
+  (section 4), and changing the protection of a keystore that is open. Still
+  not built: restoring part of a keystore's versions on a host that still has
+  the others.
 * **Tests**: the keystore restores on another state directory and opens what
   the lost one wrapped; the server's service reads an escrowed recovery key,
   loses its keystore, restores it from the recovery file and reads the key
   again (`TestKeystoreRestoredFromItsRecoveryFile`).
+
+Amended 2026-12-03 (decided in review; the three gaps the console work above
+left): **checking escrow again after a restore, changing the protection of an
+open keystore, and the browser test.** No primitive, format or key is new.
+
+* **Re-check after a restore** (section 4's "escrow is checked again on every
+  device"). A restore from the console starts it; the console's *Check every
+  recovery key again* starts it after a restore at the host (which the server
+  does not see) or any time. Every verified record is marked `recheck = due`
+  (migration `00127`); the server's half-minute loop has the keystore open
+  each one with the check an upload gets, `verify_escrow`: the keystore opens
+  the record with the organization's key inside itself and answers *match* or
+  *mismatch*, never a key. The verdict is stored per record:
+  `ok`; `failed` (the keystore opened the organization's key and the record
+  does not match: the device's protector changed after the backup, or the
+  record is damaged); `unreadable` (the keystore cannot open the
+  organization's key: a KEK version the restore did not bring back). The
+  console, under Settings, Keystore, says per device which protectors are
+  *fine*, *to escrow again*, *waiting for the device* or *cannot be opened*,
+  with counts and no key, ciphertext or fingerprint.
+* **Escrow again, where the design allows.** For `failed` records the console
+  offers *Ask the device* (one) and *Ask every device*: each such record is
+  marked `stale`, which is what the volume report already treats as "no
+  current record", so the next report asks the agent for a new one. The agent
+  seals the protector it holds now to the organization's key and uploads it
+  on the signed escrow route; the keystore verifies it like any upload; the
+  stale record is superseded. Nothing is replaced by a record that does not
+  verify (section 5 stands). For `unreadable` records the console offers
+  nothing: a record sealed to a key that cannot be opened cannot be checked
+  either, and the way back is a recovery file that has the missing KEK
+  version. A device that is offline is asked on its next report. Permission:
+  the platform's settings permission and a step-up; audited as
+  `keystore.recheck_started`, `keystore.recheck_failed` (one per record, with
+  device, volume and protector ids) and `keystore.reescrow_requested`.
+* **Changing the protection** (section 2's modes, without section 4's
+  restore). `web_change_protection` (console only; refused when console setup
+  is off) seals every KEK version again under the new protection (tpm,
+  passphrase, or the key file by name), on a keystore that is open with every
+  version; a sealed keystore, or one missing a version, is refused. A
+  passphrase keystore is given its current passphrase (compared in constant
+  time with the wrap key it holds; a wrong one counts like a wrong unseal),
+  so that an unattended console is not enough to change what protects the
+  keys. The change is all-or-nothing: the new sealed keys are made in memory,
+  written as a new generation of files (`kek-v<N>.sealed.g<G>`), and
+  committed by the one atomic save of `state.json`, which names the
+  generation (`blobGen`) and the mode. A crash before the save leaves the old
+  state and files; after it, the new; unnamed files are removed at the next
+  start. The recovery bundles, the recovery code and the recovery file do not
+  change, since they hold the same KEKs under the recovery key. Audited as
+  `keystore.change_protection` with the new mode, never a passphrase, and in
+  the keystore's own log. Not changed: `restore` still re-seals under a
+  protection chosen then.
+* **The browser test** (`make e2e-keystore`, `web/e2e-keystore`): two real
+  servers on fresh databases, each with a real keystore process (no TPM, so
+  a passphrase). On the first: set up with a passphrase, download the recovery
+  file, restart the keystore (sealed), refuse a wrong passphrase, unseal,
+  change the passphrase, restart again and see the old one refused. On the
+  second, never set up: restore the file the browser downloaded, see the
+  re-check, restart and unseal. Escrow records across a restore are covered by
+  the integration tests against a real keystore on a real socket
+  (`TestEscrowIsCheckedAgainAfterARestore`), not in the browser.
+
+Amended 2026-12-03 (ADR-0066 slice 7, credentials):
+
+* **A second kind of record.** Beside recovery keys the keystore holds, for an
+  organization, a second HPKE key pair for *credentials* (`purpose =
+  'credential'` in `keystore_org_keys`), wrapped under the KEK with its own
+  authenticated data, so that unwrapping one never opens the other and no bug
+  on the far busier credential path can open the key that opens a disk. The
+  server seals a console-written secret to the public half (the keystore's
+  `create_org_key` makes the pair; sealing needs only the public key, so no
+  new operation writes) and keeps the ciphertext. The one new operation is
+  `read_credential`, on the service socket only: it opens a record under the
+  credential key, writes its log line (`Op: read_credential`, `Plaintext: true`)
+  before the answer leaves, and is refused if that cannot be written.
+* **Its own counters.** Credential reads are counted apart from recovery-key
+  reads, from the log at start as those are: 200 an hour and 2,000 a day for an
+  organization and 600 an hour in all (`keystored.CredentialLimits`), since
+  technicians read credentials daily. They do not use up the room for recovery
+  keys.
+* **The rest is unchanged.** The KEK versions, the re-wrap (`rewrap_org_key`
+  takes the purpose `credential`), the log, the reconciliation (which now
+  accounts for `read_credential` against `credential.reveal` and
+  `credential.copy` audit records), the unseal and the recovery are as for
+  recovery keys. The recovery-key read's policy (two-person approval, per-read
+  notices to every Super Administrator) does not apply to credentials; the
+  ADR-0066 credentials section says why.
+
+Amended 2026-12-03 (ADR-0066 slice 7, rotation and export of credentials):
+
+* **Three operations on the service socket.** `reseal_credential` opens a
+  credential record under the organization's old credential key and seals it to
+  the new one derived inside the keystore from the new key's wrapped form (a
+  caller cannot name a recipient), opens the result under the new key and
+  compares before it answers, and logs the move without the plaintext flag.
+  `export_credentials` opens a batch of records and returns each sealed under
+  an AES-256-GCM key made by Argon2id (the keystore's parameters) from a
+  passphrase the caller supplies (12 to 256 bytes, with a 16-byte salt), bound
+  to the organization and the record, with the record's non-secret fields inside;
+  it opens each sealed record again before it answers, counts the records
+  against `keystored.ExportLimits` (2,000 an hour and 4,000 a day for an
+  organization, 4,000 an hour in all, rebuilt from the log at start) and writes
+  one log line per batch with `Plaintext: true` and the request ID, which the
+  server's reconciliation accounts for against one `credential.export` audit
+  record however many batches it took. `import_credentials` opens the records of
+  such a file with the passphrase and seals each secret to the organization's
+  credential key; only the non-secret fields and the new seal come back.
+* **Approval.** Where the organization has the two-person rule on, an export
+  needs a request (`credential_export_requests`, `00172`) that a person who may
+  approve recovery-key reads, not the requester, approved with a step-up; the
+  approval is the requester's, good for an hour, and spent by the export in the
+  transaction that writes its audit record. A request is good for a day.
+  Records: `credential.export_request`, `.export_approve`, `.export_deny`.
+* **Messages stay within 64 KiB**, so the server splits a batch by size; each
+  batch makes the keystore derive the key again, and the passphrase is held by
+  the server only for the request.
 
 ## References
 

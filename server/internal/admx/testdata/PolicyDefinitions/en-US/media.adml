@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test language file written for EasyRMM. -->
+<policyDefinitionResources revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Synthetic test templates</displayName>
+  <description>Written for the EasyRMM tests.</description>
+  <resources>
+    <stringTable>
+      <string id="Media">Example Media</string>
+      <string id="Media_Help">Settings for removable media.</string>
+      <string id="AutoRunMode">Set the default behaviour for auto-run</string>
+      <string id="AutoRunMode_Help">Chooses what happens when media with an auto-run file is inserted.
+
+          If you enable this setting, pick one of the two modes. If you disable it or leave it unset, the user is asked.</string>
+      <string id="AutoRunMode_Off">Do not run any auto-run commands</string>
+      <string id="AutoRunMode_Legacy">Run auto-run commands at once</string>
+      <string id="RememberChoices">Do not remember the choice for a device</string>
+      <string id="RememberChoices_Help">If you enable this setting, the user is asked each time a device is connected.</string>
+      <string id="DriveTypes">Turn off media auto-start</string>
+      <string id="DriveTypes_Help">Turns auto-start off on some drives or on all.</string>
+      <string id="DriveTypes_Removable">Optical and removable drives</string>
+      <string id="DriveTypes_All">All drives</string>
+      <string id="BlockNonVolume">Block auto-start for devices without a volume</string>
+      <string id="BlockNonVolume_Help">If you enable this setting, cameras and phones are not started automatically.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="AutoRunMode">
+        <dropdownList refId="AutoRunMode_Dropdown" noSort="true" defaultItem="0">Auto-run behaviour</dropdownList>
+      </presentation>
+      <presentation id="DriveTypes">
+        <dropdownList refId="DriveTypes_Box" defaultItem="0">Turn off on:</dropdownList>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

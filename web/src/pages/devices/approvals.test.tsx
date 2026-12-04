@@ -192,6 +192,31 @@ describe("approval tokens", () => {
     expect(screen.getByText("Wait for approval", { selector: "dd, dd *" })).toBeInTheDocument();
   });
 
+  it("proposes a one-day approval token because of what logging leaves on Windows computers", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes({
+        "GET /agent-downloads": ok({ serverUrl: "https://rmm.example.com", items: [] }),
+        "GET /enrollment-tokens": ok({ items: [] }),
+        "GET /approval-tokens": ok({ items: [] }),
+        "POST /approval-tokens": (r: FakeRequest) => {
+          const input = r.body as ApprovalTokenInput;
+          return { status: 201, body: { token: approvalToken("at2", input.name, { uses: 0, waiting: 0 }), secret: SECRET, serverUrl: "https://rmm.example.com" } };
+        },
+      }),
+    );
+    renderApp("/devices/add");
+    const note = await screen.findByRole("note", { name: "Logging on Windows computers" });
+    expect(note).toHaveTextContent(/command lines and scripts/);
+    await user.click(within(note).getByRole("button", { name: "Use a one-day approval token" }));
+    // The form is the approval token's, set to one day; the proposal stays, without its button.
+    expect(await screen.findByLabelText("Expires after")).toHaveValue("1");
+    expect(screen.queryByRole("button", { name: "Use a one-day approval token" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Token name/), "Today");
+    await user.click(screen.getByRole("button", { name: "Create token" }));
+    await waitFor(() => expect(server.call("POST /approval-tokens").body).toEqual({ name: "Today", expiresInDays: 1, maxUses: null }));
+  });
+
   it("is not offered to organization administrators", async () => {
     installFakeApi({
       ...baseRoutes(ORG_ADMIN),

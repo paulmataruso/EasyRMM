@@ -20,6 +20,7 @@ try
         "tray" => EasyPatch.Agent.Tray.TrayApplication.Run(),
         "enroll" => await Cli.EnrollAsync(rest),
         "status" => Cli.Status(rest),
+        "set-server" => await Cli.SetServerAsync(rest),
         "unenroll" => await Cli.UnenrollAsync(rest),
         "defender" => await Cli.DefenderAsync(rest),
         "version" or "--version" or "-v" => Cli.Version(),

@@ -222,13 +222,15 @@ export function LoginPage() {
   }
 
   // A passkey verified by PIN or biometric is both factors, so it signs in fully (ADR-0032).
-  async function signInWithPasskey() {
+  async function signInWithPasskey(rpId?: string) {
     setKeyBusy(true);
     setError(null);
     setNoKey(false);
     setMissing({});
     try {
-      const options = await request<unknown>("POST", "/auth/passkey/begin", { silentAuth: true });
+      // After a move to a new name, keys made under an earlier name are asked for by that name (ADR-0061).
+      const begin = rpId ? `/auth/passkey/begin?rpId=${encodeURIComponent(rpId)}` : "/auth/passkey/begin";
+      const options = await request<unknown>("POST", begin, { silentAuth: true });
       const credential = await getKey(options);
       const view = await request<SessionView>("POST", "/auth/passkey/finish", { body: { credential }, silentAuth: true });
       setPassword("");
@@ -278,10 +280,16 @@ export function LoginPage() {
           Sign in
         </Button>
         {keys.usable && (
-          <Button icon={<KeyRound className="size-4" aria-hidden />} loading={keyBusy} disabled={busy} onClick={signInWithPasskey} className="w-full">
+          <Button icon={<KeyRound className="size-4" aria-hidden />} loading={keyBusy} disabled={busy} onClick={() => void signInWithPasskey()} className="w-full">
             Sign in with a passkey
           </Button>
         )}
+        {keys.usable &&
+          (options.data?.legacyPasskeys ?? []).map((name) => (
+            <Button key={name} icon={<KeyRound className="size-4" aria-hidden />} loading={keyBusy} disabled={busy} onClick={() => void signInWithPasskey(name)} className="w-full">
+              Use a passkey from {name}
+            </Button>
+          ))}
         {noKey && !error && <NoKeyNote />}
         {(sso.data?.providers ?? []).map((p) => (
           <a

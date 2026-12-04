@@ -92,6 +92,9 @@ type route struct {
 type router struct {
 	exact  map[string]route
 	byHost map[string][]route
+	// added is asked when the configured origins do not match: the name pair
+	// the console added, which changes while the server runs.
+	added func() []httpapi.Origin
 }
 
 func newRouter(all []httpapi.Origin) *router {
@@ -119,6 +122,19 @@ func newRouter(all []httpapi.Origin) *router {
 }
 
 func (rt *router) match(hostHeader string) (route, bool) {
+	if r, ok := rt.matchConfigured(hostHeader); ok {
+		return r, true
+	}
+	if rt.added != nil {
+		// The added pair is one or two names, so a router of its own is cheap.
+		if o := rt.added(); len(o) > 0 {
+			return newRouter(o).matchConfigured(hostHeader)
+		}
+	}
+	return route{}, false
+}
+
+func (rt *router) matchConfigured(hostHeader string) (route, bool) {
 	if strings.TrimSpace(hostHeader) == "" {
 		return route{}, false
 	}

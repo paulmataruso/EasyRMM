@@ -15,9 +15,12 @@ function routes() {
     "GET /quickassist/settings": ok({
       mode: "own_test", defaultLifeMinutes: 1440,
       idleMinutes: 30, maxSessionHours: 8, retentionDays: 30, bucketBurst: 5, bucketRefillMinutes: 3, waitingCap: 20, permanentLinkCap: 5,
+      engineDefaults: { windows: "meshagent", linux: "meshagent" },
     }),
     "PUT /quickassist/settings": ok({ mode: "own_test" }),
     "PUT /quickassist/settings/default-life": ok({ minutes: 60 }),
+    "GET /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 10 * 2 ** 30 }),
+    "PUT /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 20 * 2 ** 30 }),
   };
 }
 
@@ -55,5 +58,32 @@ describe("Settings > General", () => {
     expect(save).toBeEnabled();
     await user.click(save);
     await waitFor(() => expect(server.callsTo("PUT /quickassist/settings").map((c) => c.body)).toEqual([{ idleMinutes: 45 }]));
+  });
+
+  it("sets the platform's default engine for Windows, and offers Direct for no other system yet", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=general");
+    const windows = await screen.findByLabelText("Windows computers");
+    expect(windows).toHaveValue("meshagent");
+    expect(screen.getByRole("option", { name: /Direct \(not built for Linux yet\)/ })).toBeDisabled();
+    await user.selectOptions(windows, "direct");
+    await waitFor(() => expect(server.callsTo("PUT /quickassist/settings").map((c) => c.body)).toEqual([{ engineDefaults: { windows: "direct" } }]));
+  });
+
+  it("shows the space the exported event log files take and saves a new limit", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=general");
+    expect(await screen.findByText(/9.00 GiB of 10.00 GiB used \(90%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Nearly full/)).toBeInTheDocument();
+    const field = screen.getByLabelText("Space for exported files (GiB)");
+    await user.clear(field);
+    await user.type(field, "2000");
+    expect(screen.getAllByText("Use 0.1 to 1024.").length).toBeGreaterThan(0);
+    await user.clear(field);
+    await user.type(field, "20");
+    await user.click(screen.getByRole("button", { name: "Save space limit" }));
+    await waitFor(() => expect(server.callsTo("PUT /settings/eventlog-files").map((c) => c.body)).toEqual([{ limit: 20 * 2 ** 30 }]));
   });
 });

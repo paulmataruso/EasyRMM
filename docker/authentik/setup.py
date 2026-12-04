@@ -1,22 +1,27 @@
-"""What EasyRMM's deployment sets in Authentik at every start.
+"""What EasyRMM's deployment sets in Authentik, kept up to date while it runs.
 
 The authentik-setup service of deploy/docker-compose.yml runs this with
-Authentik's own command, after every start of Authentik:
+Authentik's own command and keeps it running:
 
     ak shell -c "exec(open('/easyrmm/bin/setup.py').read())"
 
-It waits until the worker has applied EasyRMM's blueprint, then:
+It waits until the worker has applied EasyRMM's blueprint, then, at the start,
+on any change of the console's names and every five minutes (ADR-0061):
 
-* compares what the blueprint makes of .env as it is now (this container's
-  environment) with what Authentik holds, and applies the blueprint again
-  only if they differ. The worker applies a blueprint only when the file's
-  bytes change, and the values the blueprint reads from .env (!Env) are not
-  part of the file, so a changed EASYRMM_PUBLIC_URL or
-  EASYRMM_AUTHENTIK_CLIENT_SECRET would never reach Authentik. Applying
-  takes a minute or more, in one transaction that can hold up sign-ins, so
-  it is not done when nothing changed. After applying, it fails unless
-  Authentik then matches. It also fails if the blueprint reads anything
-  else from outside its file, which the comparison would miss;
+* reads the console's names from the files the server writes in /easyrmm/names
+  (`primary`, and `old` from the first step of a move to a new name until the
+  last), and checks each: a regular file, never a link, at most 512 bytes,
+  holding https://host or https://host:port and nothing else. A file that
+  fails is not used. Authentik's containers hold secrets, so nothing is read
+  from a path the server can write except through this check;
+* compares what the blueprint makes of those names and of .env's client secret
+  with what Authentik holds, and applies the blueprint again only if they
+  differ, with the names as its instance's context. The worker applies a
+  blueprint only when the file's bytes change, and the names are not part of
+  the file. Applying takes a minute or more, in one transaction that can hold
+  up sign-ins, so it is not done when nothing changed. After applying, it
+  fails unless Authentik then matches. It also fails if the blueprint reads
+  anything else from outside its file, which the comparison would miss;
 * sets the system settings blueprints cannot: people may not change their
   email address or username (EasyRMM's administrator set them), and avatars
   are initials, so no browser asks Gravatar for anyone's picture;
@@ -27,16 +32,22 @@ It waits until the worker has applied EasyRMM's blueprint, then:
   pending file is removed once the invitation exists, so a used one, which
   Authentik deletes, never comes back. (Authentik uses an invitation up when
   its link is opened; an unfinished sign-up goes on in the same browser.)
+
+Each round that succeeds touches /tmp/alive, which the service's health check
+reads: a stuck or failing loop turns unhealthy.
 """
 
 import hmac
 import os
+import stat
 import sys
 import time
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import yaml
+from django.db import close_old_connections
 from django.db.models.signals import post_save, pre_delete
 from django.utils.timezone import now
 
@@ -55,9 +66,10 @@ from authentik.tenants.models import Tenant
 BLUEPRINT = "EasyRMM - Sign-in"
 # What the blueprint reads from .env (!Env). differences() compares all it
 # makes of them; check_inputs() refuses a blueprint that reads anything else.
-INPUTS = {"EASYRMM_PUBLIC_URL", "EASYRMM_AUTHENTIK_CLIENT_SECRET"}
-# Where the blueprint puts EASYRMM_PUBLIC_URL: the provider's redirect URI,
-# the enrollment flow's last stage, which goes on to EasyRMM's sign-in through
+INPUTS = {"EASYRMM_AUTHENTIK_CLIENT_SECRET"}
+# What the blueprint reads from its instance's context: the console's names.
+# Where it puts them: the provider's redirect URIs (one per name), the
+# enrollment flow's last stage, which goes on to EasyRMM's sign-in through
 # this provider (sso.DeploymentProviderID), and the application's launch URL.
 # EASYRMM_AUTHENTIK_CLIENT_SECRET is the provider's client secret.
 PROVIDER = "EasyRMM"
@@ -67,8 +79,17 @@ CALLBACK = "/api/v1/auth/sso/callback"
 SIGN_IN = "/api/v1/auth/sso/b2927669-72ce-48a1-a83d-8215013be7ab/start"
 FLOW = "easyrmm-enrollment"
 PENDING = "/easyrmm/invitations/pending"
+NAMES = os.environ.get("EASYRMM_NAMES_DIR", "/easyrmm/names")
+ALIVE = "/tmp/alive"
 NAME_PREFIX = "easyrmm-administrator-"
 WAIT_SECONDS = 900
+EVERY_SECONDS = 300
+POLL_SECONDS = 2
+
+
+class Failed(Exception):
+    """A round that applied nothing right: at the start the service stops, so
+    that the deployment's start fails; later it logs and goes on."""
 
 
 def log(message):
@@ -119,11 +140,90 @@ def check_inputs(content):
         sys.exit(1)
 
 
-def differences():
-    """What Authentik holds that differs from what the blueprint makes of
-    .env as it is now, one line each. The client secret is compared here
-    only, and never printed."""
-    public_url = os.environ["EASYRMM_PUBLIC_URL"].removesuffix("/")
+def valid_origin(text):
+    """text as an origin https://host or https://host:port with nothing else,
+    lower case, or None."""
+    text = text.strip()
+    if not text or len(text) > 255 or any(c.isspace() or ord(c) < 32 for c in text):
+        return None
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None:
+        return None
+    if parts.path or parts.query or parts.fragment or text.endswith(("?", "#")) or "@" in text:
+        return None
+    host = parts.hostname
+    host = f"[{host}]" if ":" in host else host
+    return f"https://{host}" + (f":{port}" if port else "")
+
+
+def read_name(name):
+    """One of the server's names files, or None when it is missing or fails
+    the check (the failure is logged, once per change)."""
+    path = os.path.join(NAMES, name)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return reject(name, f"it cannot be opened without following a link ({exc.strerror})")
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return reject(name, "it is not a regular file")
+        if info.st_size > 512:
+            return reject(name, "it is longer than 512 bytes")
+        text = os.read(fd, 513).decode("utf-8", "replace")
+    finally:
+        os.close(fd)
+    origin = valid_origin(text)
+    if origin is None:
+        return reject(name, "it is not https://host or https://host:port")
+    return origin
+
+
+_rejected = {}
+
+
+def reject(name, why):
+    if _rejected.get(name) != why:
+        _rejected[name] = why
+        log(f"the file {os.path.join(NAMES, name)} is not used: {why}")
+    return None
+
+
+def wanted_context():
+    """The context the console's names make, or None while the server has
+    written no primary name."""
+    primary = read_name("primary")
+    if primary is None:
+        return None
+    context = {"public_url": primary}
+    old = read_name("old")
+    if old is not None and old != primary:
+        context["old_url"] = old
+    return context
+
+
+def normalised(uris):
+    return sorted(
+        (
+            str(getattr(uri.matching_mode, "value", uri.matching_mode)),
+            uri.url,
+            str(getattr(uri.redirect_uri_type, "value", uri.redirect_uri_type)),
+        )
+        for uri in uris
+    )
+
+
+def differences(context):
+    """What Authentik holds that differs from what the blueprint makes of the
+    names and .env as they are now, one line each. The client secret is
+    compared here only, and never printed."""
+    public_url = context["public_url"]
     secret = os.environ["EASYRMM_AUTHENTIK_CLIENT_SECRET"]
     provider = OAuth2Provider.objects.filter(name=PROVIDER).first()
     redirect = RedirectStage.objects.filter(name=ENROLLMENT_REDIRECT).first()
@@ -139,24 +239,33 @@ def differences():
     ]
     if missing:
         return missing
+    names = [context[k] for k in ("old_url", "public_url") if k in context]
+    want_uris = normalised_wanted(names)
+    held_uris = normalised(provider.redirect_uris)
+    wrong = []
+    if held_uris != want_uris:
+        wrong.append(
+            f"the provider's redirect URIs are {', '.join(u for _, u, _ in held_uris)!r}, "
+            f"not {', '.join(u for _, u, _ in want_uris)!r}"
+        )
     checks = [
-        (
-            "the provider's redirect URI",
-            ", ".join(uri.url for uri in provider.redirect_uris),
-            public_url + CALLBACK,
-        ),
         ("the enrollment flow's redirect", redirect.target_static, public_url + SIGN_IN),
         ("the application's launch URL", application.meta_launch_url, public_url),
     ]
-    wrong = [f"{what} is {held!r}, not {want!r}" for what, held, want in checks if held != want]
+    wrong += [f"{what} is {held!r}, not {want!r}" for what, held, want in checks if held != want]
     if not hmac.compare_digest(provider.client_secret.encode(), secret.encode()):
         wrong.append("the provider's client secret is not EASYRMM_AUTHENTIK_CLIENT_SECRET")
     return wrong
 
 
+def normalised_wanted(names):
+    return sorted(("strict", name + CALLBACK, "authorization") for name in names)
+
+
 def apply_blueprint(instance, content):
-    """Applies the blueprint as the worker does: the file, in one transaction,
-    and records when, as the worker does.
+    """Applies the blueprint as the worker does: the file and the instance's
+    context, in one transaction, and records when, as the worker does. Raises
+    Failed if it does not apply.
 
     Like the worker's, it records no event per object saved, which ak shell
     otherwise does: about 60 each time.
@@ -171,35 +280,39 @@ def apply_blueprint(instance, content):
         post_save.connect(Shell.post_save_handler)
         pre_delete.connect(Shell.pre_delete_handler)
     if not applied:
-        log(f"the blueprint {BLUEPRINT!r} failed to apply; see the lines above")
-        sys.exit(1)
+        raise Failed(f"the blueprint {BLUEPRINT!r} failed to apply; see the lines above")
     BlueprintInstance.objects.filter(pk=instance.pk).update(last_applied=now())
+    return True
 
 
-def follow_env():
-    """Applies the blueprint again if Authentik differs from .env, then
-    fails unless it matches."""
-    instance = wait_for_blueprint()
+def follow_names(instance):
+    """Applies the blueprint again if Authentik differs from the console's
+    names and .env, then fails unless it matches. True when Authentik matches,
+    False while the server has written no primary name."""
     content = instance.retrieve()
     check_inputs(content)
-    wrong = differences()
+    context = wanted_context()
+    if context is None:
+        return False
+    # update(), not save(): no signal starts the worker's own apply.
+    BlueprintInstance.objects.filter(pk=instance.pk).update(context=context)
+    instance.context = context
+    wrong = differences(context)
     if not wrong:
-        log("Authentik matches .env; nothing applied")
-        return
+        log("Authentik matches the console's names and .env; nothing applied")
+        return True
     for line in wrong:
         log(line)
-    log(f"applying the blueprint {BLUEPRINT!r} again, with .env as it is now")
+    log(f"applying the blueprint {BLUEPRINT!r} again, with the names as they are now")
     apply_blueprint(instance, content)
-    wrong = differences()
+    wrong = differences(context)
     for line in wrong:
         log(line)
     if wrong:
-        log(
-            "Authentik does not match .env after applying: EASYRMM_PUBLIC_URL must be "
-            "an https:// origin, without a path"
-        )
-        sys.exit(1)
-    log(f"applied: EasyRMM's provider, enrollment flow and application are at {os.environ['EASYRMM_PUBLIC_URL']}")
+        raise Failed("Authentik does not match the console's names after applying")
+    log(f"applied: EasyRMM's provider, enrollment flow and application are at {context['public_url']}"
+        + (f", and the old name {context['old_url']} is still accepted" if "old_url" in context else ""))
+    return True
 
 
 def settings():
@@ -246,7 +359,66 @@ def invitation():
         log("that invitation has expired already; run setup.sh --new-invitation for another")
 
 
-follow_env()
-settings()
-invitation()
-log("done")
+def stamp():
+    """What the names files and the pending invitation look like now: a change
+    in it starts a round without waiting for the next one."""
+    out = []
+    for path in (os.path.join(NAMES, "primary"), os.path.join(NAMES, "old"), PENDING):
+        try:
+            info = os.lstat(path)
+            out.append((info.st_mtime_ns, info.st_size, info.st_ino))
+        except OSError:
+            out.append(None)
+    return out
+
+
+def tick():
+    with open(ALIVE, "w", encoding="utf-8") as f:
+        f.write(str(int(time.time())))
+
+
+def round_():
+    """One round: True when Authentik matches the names (and the first round's
+    invitation and settings are done)."""
+    close_old_connections()
+    instance = wait_for_blueprint()
+    matches = follow_names(instance)
+    settings()
+    invitation()
+    return matches
+
+
+def main():
+    first = True
+    healthy = False
+    announced = 0.0
+    last_round = 0.0
+    seen = None
+    while True:
+        current = stamp()
+        if first or time.monotonic() - last_round >= EVERY_SECONDS or current != seen:
+            seen = current
+            last_round = time.monotonic()
+            try:
+                healthy = round_()
+            except SystemExit:
+                if first:
+                    raise
+                healthy = False
+            except Exception as exc:  # noqa: BLE001 - keep running; the health check shows it
+                log(f"a round failed: {type(exc).__name__}: {exc}")
+                if first and isinstance(exc, Failed):
+                    sys.exit(1)
+                healthy = False
+            if healthy and first:
+                log("done")
+                first = False
+            elif not healthy and time.monotonic() - announced >= 60:
+                announced = time.monotonic()
+                log("waiting for the server to write the console's names, or for Authentik to match them")
+        if healthy:
+            tick()
+        time.sleep(POLL_SECONDS)
+
+
+main()

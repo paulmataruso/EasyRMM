@@ -10,7 +10,8 @@
 #   the secrets setup.sh adds), docker compose names exactly the manifest's
 #   images: every profile with --profile '*', and all but Authentik's
 #   without;
-# - .env.example names the manifest's server image.
+# - .env.example names the manifest's server image;
+# - deploy/updater holds the updater's four units, the requests pair included.
 #
 # Needs docker compose and jq.
 set -eu
@@ -37,6 +38,12 @@ trap 'rm -rf "$work"' EXIT
 tar -xzf "$dir/$file" -C "$work"
 deploy=$work/easyrmm-$version/deploy
 [ -f "$deploy/docker-compose.yml" ] || die "$file has no easyrmm-$version/deploy/docker-compose.yml"
+# setup.sh installs the host updater's units from deploy/updater: the console's
+# Upgrade, Roll back and engine-credential requests reach the host only through
+# the requests pair, so a bundle without it is not a release.
+for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path; do
+  [ -f "$deploy/updater/$unit" ] || die "$file has no easyrmm-$version/deploy/updater/$unit"
+done
 cp "$deploy/.env.example" "$deploy/.env"
 grep -o '[$]{[A-Z0-9_]*:?' "$deploy/docker-compose.yml" | sed 's/^[$]{//; s/:?$//' | sort -u |
   while IFS= read -r name; do printf '%s=placeholder\n' "$name"; done >> "$deploy/.env"

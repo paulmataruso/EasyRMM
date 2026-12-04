@@ -8,6 +8,7 @@ import { DisksCard } from "./DeviceDisks";
 import { HardwareHealthCards } from "./DeviceHardwareHealth";
 import { byFullness, percentOf } from "./DeviceHealth";
 import { RecoveryKeysCard } from "./DeviceRecoveryKeys";
+import { WindowsDiagnostics } from "./WindowsDiagnostics";
 
 const VIRTUALIZATION: Record<string, string> = { container: "Container", vm: "Virtual machine" };
 
@@ -15,7 +16,7 @@ const none = <span className="text-muted">Not reported</span>;
 const or = (v: string | number | null | undefined): ReactNode => (v === "" || v === 0 || v === null || v === undefined ? none : v);
 
 /** What the agent last reported about the machine: hardware, storage with each disk's health, filesystems and network. */
-export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name"> }) {
+export function HardwarePanel({ data, device }: { data: DeviceInventory; device: Pick<Device, "id" | "agent" | "name" | "platform" | "organizationId" | "siteId"> }) {
   const inv = data.inventory;
   if (!inv) {
     return (
@@ -55,7 +56,8 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       </div>
       {inv.os.id === "windows" && <PowerShellCard installs={inv.powerShell} />}
       <DisksCard device={device} disks={inv.disks} />
-      <HardwareHealthCards deviceId={device.id} />
+      <HardwareHealthCards device={device} />
+      {inv.os.id === "windows" && <WindowsDiagnostics device={device} firstDrive={firstDrive(data)} />}
       {inv.os.id === "windows" && <RecoveryKeysCard deviceId={device.id} deviceName={device.name} />}
       {inv.os.id !== "windows" && (
         <RecoveryKeysCard deviceId={device.id} hideWhenEmpty />
@@ -64,6 +66,12 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       <NetworkCard inv={inv} />
     </div>
   );
+}
+
+/** The first drive letter the device's filesystems show ("C:"), to start the volume scan's field with. */
+function firstDrive(data: DeviceInventory): string | undefined {
+  const m = data.metrics?.filesystems.map((f) => /^([A-Za-z]):/.exec(f.mount)).find((x) => x !== null && x !== undefined);
+  return m ? `${m[1]!.toUpperCase()}:` : undefined;
 }
 
 function SystemCard({ inv }: { inv: Inventory }) {

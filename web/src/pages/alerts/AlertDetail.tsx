@@ -5,7 +5,7 @@ import { Info } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { useApi, useList } from "../../api/hooks";
-import type { AlertEntry, AlertMetrics, AlertPolicy, Device, DiskHealthDetail } from "../../api/types";
+import type { AlertEntry, AlertMetrics, AlertPolicy, Device, DiskCheck, DiskHealthDetail } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { TimeChart, type TimeSeries } from "../../components/TimeChart";
@@ -17,7 +17,7 @@ import { RepairSteps } from "../devices/remoteRepair";
 import { alertGuide } from "./alertGuide";
 import { linkClass, muted, RawDetails, Section, When } from "./cardParts";
 import { ALERT_PARAM, AlertLink, useCloseAlertCard } from "./alertLink";
-import { CHECK_NAMES, conditionText, formatMinutes, KIND_NAMES, policyScope, resolutionText, SeverityBadge, valueText } from "./alertText";
+import { CHECK_NAMES, conditionText, formatMinutes, KIND_NAMES, logDetection, policyScope, resolutionText, SeverityBadge, valueText } from "./alertText";
 
 /** The card for ?alert=<id>, over whatever page is showing. The layout mounts it once a card is first opened, so that
  * closing it hands focus back to the link that opened it. */
@@ -130,7 +130,7 @@ function Summary({ alert: a, device }: { alert: AlertEntry; device?: Device }) {
         <Badge tone={status.tone}>{status.label}</Badge>
         <span className="text-sm text-muted">
           {KIND_NAMES[a.kind] ?? a.kind}
-          {a.checkName && <> · {CHECK_NAMES[a.checkName] ?? a.checkName}</>}
+          {a.checkName && <> · {a.kind === "log" ? (logDetection(a.checkName)?.name ?? a.checkName) : (CHECK_NAMES[a.checkName as DiskCheck] ?? a.checkName)}</>}
         </span>
       </div>
       <KeyValueList

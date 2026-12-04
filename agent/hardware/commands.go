@@ -45,15 +45,48 @@ var (
 	nvmeHealthLog = nvmeCommand{opcode: 0x02, nsid: 0xFFFFFFFF, cdw10: 0x02 | 1<<15 | 127<<16, length: 512}
 )
 
+// The NVMe self-test commands (slice 7). The log is read with every
+// reading; the two that start a test are sent only by a self-test job a
+// person asked for (selftest.go), never by a reading, and are in nvmeStartNames,
+// not nvmeNames.
+var (
+	// nvmeSelfTestLog is Get Log Page (02h) for the Device Self-test log
+	// (LID 06h) of the whole controller: 564 bytes, 141 dwords (NUMDL 140),
+	// Retain Asynchronous Event set.
+	nvmeSelfTestLog = nvmeCommand{opcode: 0x02, nsid: 0xFFFFFFFF, cdw10: 0x06 | 1<<15 | 140<<16, length: 564}
+	// nvmeSelfTestShort and nvmeSelfTestExtended are Device Self-test
+	// (14h) for all namespaces, with the self-test code (STC) 1 and 2 in
+	// CDW10: the drive's own short and extended tests, which write
+	// nothing to the media.
+	nvmeSelfTestShort    = nvmeCommand{opcode: 0x14, nsid: 0xFFFFFFFF, cdw10: 1}
+	nvmeSelfTestExtended = nvmeCommand{opcode: 0x14, nsid: 0xFFFFFFFF, cdw10: 2}
+)
+
 // nvmeNames names the allowed NVMe commands, for errors and logs.
 var nvmeNames = map[nvmeCommand]string{
 	nvmeIdentifyController: "NVMe Identify Controller",
 	nvmeHealthLog:          "NVMe health log",
+	nvmeSelfTestLog:        "NVMe self-test log",
+}
+
+// nvmeStartNames are the commands that start a test.
+var nvmeStartNames = map[nvmeCommand]string{
+	nvmeSelfTestShort:    "NVMe short self-test",
+	nvmeSelfTestExtended: "NVMe extended self-test",
 }
 
 // checkNVMe refuses an NVMe command that is not exactly one on the list.
 func checkNVMe(c nvmeCommand) error {
 	if _, ok := nvmeNames[c]; !ok {
+		return fmt.Errorf("%w: NVMe opcode %02Xh", errNotAllowed, c.opcode)
+	}
+	return nil
+}
+
+// checkNVMeStart refuses a command that is not one of the two that start a
+// self-test.
+func checkNVMeStart(c nvmeCommand) error {
+	if _, ok := nvmeStartNames[c]; !ok {
 		return fmt.Errorf("%w: NVMe opcode %02Xh", errNotAllowed, c.opcode)
 	}
 	return nil
@@ -111,7 +144,32 @@ const (
 	logDirectory        = 0x00
 	logSummaryErrors    = 0x01
 	logDeviceStatistics = 0x04
+	logSelfTest         = 0x06
 )
+
+// SMART EXECUTE OFF-LINE IMMEDIATE (feature D4h), whose subcommand is in LBA
+// low: 01h the short self-test and 02h the extended, in off-line mode, so
+// that the disk stays usable while the drive tests itself. The captive modes
+// (81h, 82h) and every other subcommand, which can abort a test, are not on
+// the list.
+const (
+	smartExecuteFeature = 0xD4
+	smartShortOffline   = 0x01
+	smartExtendedOff    = 0x02
+)
+
+// The ATA commands that start a test. A reading never sends them: only a
+// self-test job a person asked for does (selftest.go).
+var (
+	ataSelfTestShort    = ataCommand{command: ataSMART, features: smartExecuteFeature, lba: smartLBA | smartShortOffline, proto: ataNonData, registers: true}
+	ataSelfTestExtended = ataCommand{command: ataSMART, features: smartExecuteFeature, lba: smartLBA | smartExtendedOff, proto: ataNonData, registers: true}
+)
+
+// ataStartNames are the commands that start a test.
+var ataStartNames = map[ataCommand]string{
+	ataSelfTestShort:    "SMART EXECUTE OFF-LINE IMMEDIATE, short",
+	ataSelfTestExtended: "SMART EXECUTE OFF-LINE IMMEDIATE, extended",
+}
 
 // The ATA commands. Each only reads.
 var (
@@ -165,6 +223,7 @@ var ataNames = func() map[ataCommand]string {
 		smartReadLog(logDirectory, 1):     "SMART READ LOG 00h",
 		smartReadLog(logSummaryErrors, 1): "SMART READ LOG 01h",
 		readLogExt(logDirectory, 0):       "READ LOG EXT 00h",
+		smartReadLog(logSelfTest, 1):      "SMART READ LOG 06h",
 	}
 	for n := uint16(1); n <= 8; n++ {
 		m[smartReadLog(logDeviceStatistics, n)] = fmt.Sprintf("SMART READ LOG 04h, %d sectors", n)
@@ -175,9 +234,13 @@ var ataNames = func() map[ataCommand]string {
 	return m
 }()
 
-// checkATA refuses an ATA command that is not exactly one on the list.
+// checkATA refuses an ATA command that is not exactly one on the list: the
+// reads, and the two commands that start a self-test, which only a self-test
+// job sends.
 func checkATA(c ataCommand) error {
-	if _, ok := ataNames[c]; !ok {
+	_, read := ataNames[c]
+	_, start := ataStartNames[c]
+	if !read && !start {
 		return fmt.Errorf("%w: ATA command %02Xh, features %04Xh", errNotAllowed, c.command, c.features)
 	}
 	return nil

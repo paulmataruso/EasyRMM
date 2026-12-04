@@ -57,6 +57,31 @@ describe("passkey sign-in", () => {
     expect(new Uint8Array(creds.get.mock.calls[1]![0].publicKey.challenge)[0]).toBe(1);
   });
 
+  it("offers the passkeys of an earlier console name by their own button, which asks for that name's ID", async () => {
+    const user = userEvent.setup();
+    const creds = stubWebAuthn();
+    creds.get.mockResolvedValue(fakeAssertion());
+    let session: SessionView | null = null;
+    const asked: (string | null)[] = [];
+    const server = installFakeApi({
+      ...baseRoutes(null),
+      "GET /auth/options": ok({ ...keysUsableHere(), legacyPasskeys: ["rmm.example.net"] }),
+      "GET /auth/session": () => (session ? ok(session) : fail(401, "unauthenticated", "Sign in.")),
+      "POST /auth/passkey/begin": (r) => {
+        asked.push(r.query.get("rpId"));
+        return ok(ASSERTION_OPTIONS);
+      },
+      "POST /auth/passkey/finish": () => {
+        session = sessionView();
+        return ok(session);
+      },
+    });
+    renderApp("/login");
+    await user.click(await screen.findByRole("button", { name: "Use a passkey from rmm.example.net" }));
+    await waitFor(() => expect(server.call("POST /auth/passkey/finish")).toBeTruthy());
+    expect(asked).toEqual(["rmm.example.net"]);
+  });
+
   it("shows the server's refusal", async () => {
     const user = userEvent.setup();
     stubWebAuthn().get.mockResolvedValue(fakeAssertion());

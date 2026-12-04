@@ -1133,3 +1133,22 @@ func TestSetDeviceKind(t *testing.T) {
 }
 
 var _ = access.System
+
+func TestAReplayedAlertKeepsItsIncidentAndTellsNobody(t *testing.T) {
+	f := newFx(t)
+	r := newReceiver(t)
+	hook := f.platformHook(r, "psa")
+	f.rule(nil, "all", []Channel{hook}, nil)
+	site := f.site(f.orgA, "Main", "UTC")
+	dev := f.device(f.orgA, site, "SRV01")
+	// The evaluator opened this again after a rollback (ADR-0060).
+	a := f.id(`INSERT INTO alerts (device_id, name, kind, minutes, severity, value, last_value, opened_at, replayed)
+		VALUES ($1, 'Device cpu', 'cpu', 15, 'critical', 20, 20, $2, true) RETURNING id`, dev, f.now())
+	f.planAndSend()
+	if len(r.got()) != 0 || f.deliveries(`true`) != 0 {
+		t.Fatalf("a replayed alert told someone: %v", f.events(r))
+	}
+	if f.n(`SELECT count(*) FROM alert_incidents WHERE alert_id = $1`, a) != 1 {
+		t.Fatal("the incident was not kept")
+	}
+}

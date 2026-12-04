@@ -1,0 +1,50 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $store = Get-PolicyStore $g $c
+    $name = ''
+    if (Test-Param 'ruleName') { $name = [string]$p.ruleName }
+    $old = $null
+    if ($name -ne '') {
+        $found = @(Get-FwRows $store $name)
+        if ($found.Count -eq 0) { Stop-With 'not_found' 'The GPO has no firewall rule of that name.' }
+        $old = $found[0]
+    }
+    $backup = Save-GpoBackup $g 'a firewall change' $c
+    $session = Open-NetGPO -PolicyStore $store
+    $a = @{}
+    if (Test-Param 'description') { $a['Description'] = [string]$p.description }
+    if (Test-Param 'direction') { $a['Direction'] = [string]$p.direction }
+    if (Test-Param 'action') { $a['Action'] = [string]$p.action }
+    if (Test-Param 'enabled') { if ($p.enabled -eq $true) { $a['Enabled'] = 'True' } else { $a['Enabled'] = 'False' } }
+    if (Test-Param 'profile') { $a['Profile'] = [string]$p.profile }
+    if (Test-Param 'protocol') { $a['Protocol'] = [string]$p.protocol }
+    if (Test-Param 'localPort') { $a['LocalPort'] = @(([string]$p.localPort).Split(',')) }
+    if (Test-Param 'remotePort') { $a['RemotePort'] = @(([string]$p.remotePort).Split(',')) }
+    if (Test-Param 'localAddress') { $a['LocalAddress'] = @(([string]$p.localAddress).Split(',')) }
+    if (Test-Param 'remoteAddress') { $a['RemoteAddress'] = @(([string]$p.remoteAddress).Split(',')) }
+    if (Test-Param 'program') { $a['Program'] = [string]$p.program }
+    if ($name -eq '') {
+        [void](New-NetFirewallRule -DisplayName ([string]$p.displayName) -GPOSession $session @a)
+    } elseif (Test-Param 'displayName') {
+        [void](Set-NetFirewallRule -Name $name -NewDisplayName ([string]$p.displayName) -GPOSession $session @a)
+    } else {
+        [void](Set-NetFirewallRule -Name $name -GPOSession $session @a)
+    }
+    Save-NetGPO -GPOSession $session
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $target = $name
+    $rowsNow = @(Get-FwRows $store '')
+    $now = $null
+    foreach ($r in $rowsNow) {
+        if (($target -ne '' -and [string]$r.name -eq $target) -or ($target -eq '' -and [string]$r.displayName -eq [string]$p.displayName)) { $now = $r }
+    }
+    Write-Changed (Format-Text 'Saved the firewall rule {0} in {1}.' ([string]$p.displayName) ([string]$g.DisplayName)) ([ordered]@{ rule = (Get-FwText $old) }) ([ordered]@{ rule = (Get-FwText $now) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

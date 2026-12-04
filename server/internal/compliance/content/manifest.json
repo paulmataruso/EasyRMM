@@ -22,6 +22,16 @@
    "sha256": "27536d0e321668a850829a626ca87113ef4c13e4fbc84096bdcd3aa07844d5ba"
   },
   {
+   "path": "packs/anssi-bp-028.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "anssi-bp-028",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "bb2006f02bb0e9c5150d0921d2040e7c31c3dd3bd9e89fb0352c90b5a78a0488"
+  },
+  {
    "path": "packs/cis-xref.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -52,6 +62,26 @@
    "sha256": "a89e207258bac7ec4fd026608f8bc11d966ed03533fc4867c74fcf61ee5c0bcc"
   },
   {
+   "path": "packs/cyber-essentials-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "cyber-essentials",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "dd4b722d06da723ad563ed18d05a2632b91e4a82702d1745a91e3f60c65fee97"
+  },
+  {
+   "path": "packs/essential-eight-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "essential-eight",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "1b43128138f128f0946329cf48d60aa0b1d6cdd1c33ac8c50be9dca8fee41b00"
+  },
+  {
    "path": "packs/gdpr-indicative.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -70,6 +100,16 @@
    "author": "EasyRMM",
    "derived_from_content": false,
    "sha256": "bc758f00d45efac838c7b1f606e8fefe659dc326da53b9cc4d09b3d92ae4d344"
+  },
+  {
+   "path": "packs/iso-27001-2022-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "iso-27001",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "65703a42d554b8641d2b751155813fb16ea91adcf117cd275ba23e745e94d57a"
   },
   {
    "path": "packs/nist-800-171r2.json",
@@ -102,6 +142,16 @@
    "sha256": "7739f28ab4decc083b54b3298d5f06bbaf7af7e82eb6038eb5da970081960352"
   },
   {
+   "path": "packs/pci-dss-4-indicative.json",
+   "kind": "pack",
+   "licence_class": "ORIGINAL",
+   "source_id": "pci-dss-4",
+   "review_state": "needed",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c785fa9845183e7268344d3c0d65d49bd6553b97a981aa93a24a6b1352b19ba3"
+  },
+  {
    "path": "packs/profiles.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -109,7 +159,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "bccadcbc5e5f48e2cfac012d955df77307fb0c3d5d1d4003cd7096e2b3c20831"
+   "sha256": "c44aa483c008b565fa07155f25e1e5eae0c053581f7c21a911be72524752d33f"
   },
   {
    "path": "packs/soc2-tsc-indicative.json",
@@ -142,6 +192,46 @@
    "sha256": "34dcdebd1313c9751c95d217d2bb002feaac9770a650ec681b73160fec379603"
   },
   {
+   "path": "packs/stig-rhel-8.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "ca231539b3e0716e62504d5aff2c9065cb2749fe7748929950e0f6fff76c512f"
+  },
+  {
+   "path": "packs/stig-rhel-9.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c050f3eaa7b859816763d71032f9ab0b1f31fbebc609e0a7b1629ad2191a8ce1"
+  },
+  {
+   "path": "packs/stig-ubuntu-2204.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "f934e9360915af3ca9b21024f6a8a9c55476361db5b3ba143e60f1380733e255"
+  },
+  {
+   "path": "packs/stig-ubuntu-2404.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "4973b10498a20a7e717336ed3103da88bc2bceb8a6d6dda1604bfb0e250f4b25"
+  },
+  {
    "path": "packs/stig-windows-11.json",
    "kind": "pack",
    "licence_class": "PUBLIC_DOMAIN",
@@ -169,7 +259,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "7912103a15c3671b1543be9fc8567bc1f821f5a20df0ef8662cf63529444b2c0"
+   "sha256": "202f9f87d476d11920e0f8d61ba77e0a03e3578badf3e9a1d9a65b3e6ae2b280"
   }
  ]
 }

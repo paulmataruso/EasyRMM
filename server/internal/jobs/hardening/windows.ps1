@@ -112,9 +112,9 @@ function Read-ErArguments {
     $r = @{ Mode = ''; Modules = @(); Settings = @(); Options = @{}; Error = '' }
     if ($Arguments.Count -lt 1) { $r.Error = 'no mode given.'; return $r }
     $r.Mode = $Arguments[0]
-    if (@('check', 'apply', 'undo', 'confirm') -notcontains $r.Mode) { $r.Error = "unknown mode: $($r.Mode)."; return $r }
-    if ($r.Mode -eq 'confirm') {
-        if ($Arguments.Count -gt 1) { $r.Error = 'confirm takes no arguments.' }
+    if (@('check', 'apply', 'undo', 'confirm', 'harvest') -notcontains $r.Mode) { $r.Error = "unknown mode: $($r.Mode)."; return $r }
+    if ($r.Mode -eq 'confirm' -or $r.Mode -eq 'harvest') {
+        if ($Arguments.Count -gt 1) { $r.Error = "$($r.Mode) takes no arguments." }
         return $r
     }
     if ($Arguments.Count -lt 2) { $r.Error = 'no modules given.'; return $r }
@@ -332,7 +332,7 @@ function Say {
 
 if ($ErArgs.Error) {
     [Console]::Error.WriteLine("windows.ps1: $($ErArgs.Error)")
-    [Console]::Error.WriteLine('Usage: windows.ps1 check|apply|undo <all|module,...|--settings id,...> [allow-tcp=LIST] [allow-udp=LIST] [asr-block=LIST] [guard-minutes=N] [switch ...]; windows.ps1 confirm')
+    [Console]::Error.WriteLine('Usage: windows.ps1 check|apply|undo <all|module,...|--settings id,...> [allow-tcp=LIST] [allow-udp=LIST] [asr-block=LIST] [guard-minutes=N] [switch ...]; windows.ps1 confirm|harvest')
     exit 2
 }
 $ErIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -358,6 +358,9 @@ function Test-ErOption {
 # under %SystemRoot%\Temp, is the reader's New-ErWorkFolder).
 
 $ErProtectedFolder = 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+# How long a run waits for the lock file: the harvest, which runs every
+# hour, waits a minute and skips the run.
+$ErLockWaitMinutes = 5
 $ErInheritedFile = 'D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)'
 
 # ---------------------------------------------------------------------------
@@ -473,12 +476,12 @@ function Open-ErHardening {
     }
     # One run at a time: the lock file, opened without sharing; check
     # waits up to five minutes for another run to finish.
-    $deadline = (Get-Date).AddMinutes(5)
+    $deadline = (Get-Date).AddMinutes($ErLockWaitMinutes)
     while ($null -eq $r.Lock) {
         try {
             $r.Lock = [IO.File]::Open($files.lock, 'OpenOrCreate', 'ReadWrite', 'None')
         } catch [System.IO.IOException] {
-            if ((Get-Date) -gt $deadline) { $r.Refusal = 'Another hardening run held the lock file for five minutes.'; return $r }
+            if ((Get-Date) -gt $deadline) { $r.Refusal = "Another hardening run held the lock file for $ErLockWaitMinutes minute(s)."; return $r }
             Start-Sleep -Seconds 2
         }
     }
@@ -848,7 +851,7 @@ function Test-ErFeatureSetting {
     return New-ErSetting $Def $(if ($f[$name]) { 'not_in_place' } else { 'in_place' }) $shown 'not installed'
 }
 
-$ErFirewallDefaults = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; LogBlocked = 'False' }
+$ErFirewallDefaults = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; LogBlocked = 'False'; LogAllowed = 'False' }
 
 function Test-ErFirewallSetting {
     param($Def, $Module)
@@ -2165,6 +2168,37 @@ function Remove-ErRegistryData {
     }
 }
 
+# The keys on a path that do not exist yet, deepest first: the ones a write
+# to that path creates. Recorded at apply, so undo can remove the ones that
+# end up empty and leave every key that was there before.
+function Get-ErMissingKeys {
+    param([string]$Path)
+    $sub = $Path -replace '^HKLM\\', ''
+    $missing = @()
+    while ($sub.Contains('\')) {
+        $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub)
+        if ($null -ne $k) { $k.Close(); break }
+        $missing += $sub
+        $sub = $sub.Substring(0, $sub.LastIndexOf('\'))
+    }
+    return , $missing
+}
+
+# Removes the keys apply created (deepest first) where nothing is left in
+# them: no value and no subkey. A key that holds anything stays.
+function Remove-ErEmptyKeys {
+    param($Keys)
+    foreach ($sub in @($Keys)) {
+        if (-not $sub) { continue }
+        $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub)
+        if ($null -eq $k) { continue }
+        $empty = ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0)
+        $k.Close()
+        if (-not $empty) { break }
+        [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKey($sub, $false)
+    }
+}
+
 # A value as the manifest keeps it.
 function ConvertTo-ErValueRecord {
     param($Read)
@@ -2204,6 +2238,7 @@ function Read-ErStore {
         'feature' { return Read-ErFeature $Rec }
         'service' { return Read-ErService $Rec }
         'rdp' { return Read-ErRdp $Rec }
+        'harvest' { return Read-ErHarvestStore $Rec }
     }
     return @{ Exists = $false; Data = $null; Kind = ''; Error = 'unknown store' }
 }
@@ -2252,6 +2287,7 @@ function Get-ErFirewallLocation {
         'Enabled' { return @{ Path = $p; Name = 'EnableFirewall'; Words = @{ '1' = 'True'; '0' = 'False' } } }
         'DefaultInboundAction' { return @{ Path = $p; Name = 'DefaultInboundAction'; Words = @{ '1' = 'Block'; '0' = 'Allow' } } }
         'LogBlocked' { return @{ Path = $p + '\Logging'; Name = 'LogDroppedPackets'; Words = @{ '1' = 'True'; '0' = 'False' } } }
+        'LogAllowed' { return @{ Path = $p + '\Logging'; Name = 'LogSuccessfulConnections'; Words = @{ '1' = 'True'; '0' = 'False' } } }
         'LogMaxSizeKilobytes' { return @{ Path = $p + '\Logging'; Name = 'LogFileSize'; Words = $null } }
     }
     throw "The firewall's local store has no place for $Property."
@@ -2407,13 +2443,20 @@ function Set-ErRdpValue {
 # and port, never by program (ADR-0054, Firewall). Returns the rule names
 # that do not exist yet: the ones this apply owns.
 function Get-ErRuleSpecs {
-    param([string]$FwProfile)
+    param([string]$FwProfile, [string[]]$Harvested = @())
     $specs = @()
     $loop = @('127.0.0.1', '::1', '::ffff:127.0.0.1')
     $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
     $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $loop -notcontains [string]$_.LocalAddress } | ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
     foreach ($port in $tcp) { $specs += @{ name = "EasyRMM hardening $FwProfile TCP $port"; protocol = 'TCP'; port = $port } }
     foreach ($port in $udp) { $specs += @{ name = "EasyRMM hardening $FwProfile UDP $port"; protocol = 'UDP'; port = $port } }
+    # What the harvest saw receive allowed connections, as protocol|port.
+    foreach ($h in $Harvested) {
+        $proto, $n = $h -split '\|'
+        if (@('TCP', 'UDP') -contains $proto -and $n -match '^[0-9]+$' -and -not ($specs | Where-Object { $_.name -eq "EasyRMM hardening $FwProfile $proto $n" })) {
+            $specs += @{ name = "EasyRMM hardening $FwProfile $proto $n"; protocol = $proto; port = [int]$n }
+        }
+    }
     $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv4 echo"; protocol = 'ICMPv4'; port = 8 }
     $specs += @{ name = "EasyRMM hardening $FwProfile ICMPv6 echo"; protocol = 'ICMPv6'; port = 128 }
     $fresh = @()
@@ -2438,6 +2481,23 @@ function Remove-ErRules {
     }
 }
 
+# A module's harvest, as a result shows it: the key of the module that is
+# least covered.
+function Get-ErHarvestResult {
+    param($Manifest, [string]$Name)
+    if (-not $Manifest -or -not $Manifest.ContainsKey('harvest') -or -not $Manifest.harvest) { return $null }
+    $keys = @($Manifest.harvest.serves | Where-Object { ($Name -eq 'lsa-protection' -and $_ -eq 'lsa') -or ($Name -eq 'firewall' -and ([string]$_) -like 'fw:*') })
+    $best = $null
+    foreach ($k in $keys) {
+        $s = Get-ErHarvestStatus $Manifest ([string]$k)
+        if ($s -and (-not $best -or $s.days -lt $best.days)) { $best = $s }
+    }
+    if (-not $best) { return $null }
+    $best.gaps = @($best.gaps | ForEach-Object { Limit-ErText $_ 160 })
+    $best.found = @($best.found | ForEach-Object { Limit-ErText $_ 120 })
+    return $best
+}
+
 # Write-ErStore: a value; Restore-ErStore: what the record held before.
 function Write-ErStore {
     param($Rec, $Data, [string]$Kind = 'DWord')
@@ -2451,6 +2511,7 @@ function Write-ErStore {
         'feature' { Set-ErFeatureValue $Rec.name $Data }
         'service' { Set-ErServiceValue $Rec.name $Data }
         'rdp' { Set-ErRdpValue $Rec.name $Data }
+        'harvest' { Start-ErHarvest ([string]$Rec.key) }
     }
 }
 
@@ -2458,13 +2519,455 @@ function Restore-ErStore {
     param($Rec, $Before)
     if (-not $Before.exists) {
         switch ([string]$Rec.store) {
-            'registry' { Remove-ErRegistryData $Rec.path $Rec.name; return }
+            'registry' { Remove-ErRegistryData $Rec.path $Rec.name; Remove-ErEmptyKeys $Rec.created; return }
             'rdp' { Remove-ErRegistryData $ErRdpKey $Rec.name; return }
             'firewall' { Clear-ErFirewallValue $Rec.profile $Rec.property; return }
             'asr' { Remove-ErAsrRule $Rec.rule; return }
+            'harvest' { Stop-ErHarvest ([string]$Rec.key); return }
         }
     }
     Write-ErStore $Rec $Before.data $Before.kind
+}
+
+# ---------------------------------------------------------------------------
+# The harvest (ADR-0054, "Evidence over weeks"). Two guards judge a change
+# by what the computer did over days: a server firewall's allowed
+# connections (14 days) and LSA protection's audit events (7 days). A
+# scheduled task runs this script's copy every hour in the mode harvest
+# (which the server never sends) and keeps in the manifest, under
+# "harvest", only what the guards need, as distinct values: the local
+# ports that received an allowed connection, and the plug-ins CodeIntegrity
+# says LSASS could not load under protection (events 3065 and 3066).
+#
+# Coverage is continuity, not how far a log reaches: each run records the
+# newest event (or the last complete line of the firewall's log and where
+# it ends) and the next run must find it where it was. Anything else is a
+# gap, which restarts the window. Not collected here: the NTLM, SMB1 and
+# built-in Administrator guards' evidence (those modules do not apply yet).
+
+$ErHarvestTaskName = 'EasyRMM Hardening Harvest'
+$ErLsaDays = 7
+$ErFirewallDays = 14
+$ErHarvestMaxValues = 4096
+$ErHarvestLog = 'Microsoft-Windows-CodeIntegrity/Operational'
+$ErLsaIfeo = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LSASS.exe'
+$script:ErManifest = $null
+$script:ErLsaAuditSet = $false
+
+function Format-ErUtc {
+    param([datetime]$Time)
+    return $Time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+
+function ConvertFrom-ErUtc {
+    param([string]$Text)
+    $style = [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal
+    return [datetime]::Parse($Text, [Globalization.CultureInfo]::InvariantCulture, $style)
+}
+
+# The days a harvest key needs: 'lsa' or 'fw:<profile>'.
+function Get-ErHarvestDays {
+    param([string]$Key)
+    if ($Key -eq 'lsa') { return [double]$ErLsaDays }
+    return [double]$ErFirewallDays
+}
+
+# The task's end: the longest window it serves from $From (its start, or
+# the time of a gap), plus 14 days, never past 90 days from its start.
+function Set-ErHarvestEnd {
+    param($Harvest, [datetime]$From)
+    $start = ConvertFrom-ErUtc ([string]$Harvest.startedAt)
+    $days = 0.0
+    foreach ($k in @($Harvest.serves)) { $days = [Math]::Max($days, (Get-ErHarvestDays ([string]$k))) }
+    $begin = $(if ($From -gt $start) { $From } else { $start })
+    $end = $begin.AddDays($days + 14)
+    $cap = $start.AddDays(90)
+    if ($end -gt $cap) { $end = $cap }
+    $Harvest.endsAt = Format-ErUtc $end
+}
+
+function Register-ErHarvest {
+    param($Harvest)
+    $copy = Join-Path (Get-ErHardeningDir) 'easyrmm-hardening.ps1'
+    $argText = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $copy + '" harvest'
+    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $argText
+    $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(5)) -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 91)
+    $trigger.EndBoundary = (ConvertFrom-ErUtc ([string]$Harvest.endsAt)).ToLocalTime().ToString('s')
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+    [void](Register-ScheduledTask -TaskName $ErHarvestTaskName -TaskPath $ErTaskPath -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force)
+}
+
+function Unregister-ErHarvest {
+    $t = Get-ScheduledTask -TaskName $ErHarvestTaskName -TaskPath $ErTaskPath -ErrorAction SilentlyContinue
+    if ($t) { Unregister-ScheduledTask -TaskName $ErHarvestTaskName -TaskPath $ErTaskPath -Confirm:$false }
+}
+
+# Start-ErHarvest: this key is served from now on (the first key starts the
+# task). The manifest is the caller's to save.
+function Start-ErHarvest {
+    param([string]$Key)
+    $m = $script:ErManifest
+    $now = (Get-Date).ToUniversalTime()
+    if (-not $m.ContainsKey('harvest') -or -not $m.harvest) {
+        $m.harvest = @{ startedAt = (Format-ErUtc $now); endsAt = ''; lastRun = ''; ended = $false; serves = @(); lsa = @{}; fw = @{} }
+    }
+    $h = $m.harvest
+    if (-not $h.lsa) { $h.lsa = @{} }
+    if (-not $h.fw) { $h.fw = @{} }
+    $h.ended = $false
+    if (@($h.serves) -notcontains $Key) { $h.serves = @(@($h.serves) + $Key) }
+    if ($Key -eq 'lsa' -and $script:ErLsaAuditSet) { $h.lsa.auditSetAt = (Format-ErUtc $now) }
+    Set-ErHarvestEnd $h $now
+    Register-ErHarvest $h
+}
+
+# Stop-ErHarvest: this key is served no more, and what was collected for it
+# goes; the task goes with the last key.
+function Stop-ErHarvest {
+    param([string]$Key)
+    $m = $script:ErManifest
+    if (-not $m -or -not $m.ContainsKey('harvest') -or -not $m.harvest) { return }
+    $h = $m.harvest
+    $h.serves = @(@($h.serves) | Where-Object { [string]$_ -ne $Key })
+    if ($Key -eq 'lsa') { $h.lsa = @{} } elseif ($Key -like 'fw:*' -and $h.fw) { $h.fw.Remove(($Key -split ':')[1]) }
+    if (@($h.serves).Count -eq 0) {
+        $m.Remove('harvest')
+        Unregister-ErHarvest
+    } else {
+        Set-ErHarvestEnd $h (Get-Date).ToUniversalTime()
+    }
+}
+
+function Read-ErHarvestStore {
+    param($Rec)
+    $m = $script:ErManifest
+    if ($m -and $m.ContainsKey('harvest') -and $m.harvest -and @($m.harvest.serves) -contains [string]$Rec.key) {
+        return @{ Exists = $true; Data = 'on'; Kind = 'Harvest'; Error = '' }
+    }
+    return @{ Exists = $false; Data = $null; Kind = ''; Error = '' }
+}
+
+# What a guard reads of a key's evidence: how long it has been covered
+# without a gap, the gaps, and the values found. $null where the key is not
+# served.
+function Get-ErHarvestStatus {
+    param($Manifest, [string]$Key, [datetime]$Now = ((Get-Date).ToUniversalTime()))
+    if (-not $Manifest -or -not $Manifest.ContainsKey('harvest') -or -not $Manifest.harvest) { return $null }
+    $h = $Manifest.harvest
+    if (@($h.serves) -notcontains $Key) { return $null }
+    $d = $null
+    if ($Key -eq 'lsa') { $d = $h.lsa } elseif ($h.fw) { $d = $h.fw[($Key -split ':')[1]] }
+    $s = @{ key = $Key; needDays = (Get-ErHarvestDays $Key); days = 0.0; since = ''; state = 'collecting'; gaps = @(); values = 0; found = @() }
+    if ($d) {
+        if ($d.coverageFrom) {
+            $s.since = [string]$d.coverageFrom
+            $s.days = [Math]::Round(($Now - (ConvertFrom-ErUtc ([string]$d.coverageFrom))).TotalDays, 3)
+            if ($s.days -lt 0) { $s.days = 0.0 }
+        } elseif ($Key -eq 'lsa' -and $d.waitForBoot) {
+            $s.state = 'waiting_restart'
+        }
+        $s.gaps = @(@($d.gaps) | Where-Object { $_ } | Select-Object -Last 3)
+        if ($Key -eq 'lsa' -and $d.plugins) {
+            $s.values = $d.plugins.Count
+            $s.found = @($d.plugins.Keys | Sort-Object | Select-Object -First 5)
+        } elseif ($d.ports) {
+            $s.values = $d.ports.Count
+        }
+        if ($d.limit) { $s.state = 'limit' }
+    }
+    if ($s.state -eq 'collecting' -and $s.days -ge $s.needDays) { $s.state = 'ready' }
+    elseif ($h.ended -and $s.state -eq 'collecting') { $s.state = 'ended' }
+    return $s
+}
+
+# The text a refusal gives for a key that has not covered its days.
+function Get-ErHarvestWait {
+    param($Status)
+    $t = 'The harvest has covered {0} of {1} days without a gap' -f $Status.days, $Status.needDays
+    if ($Status.state -eq 'waiting_restart') { $t = 'The harvest is waiting for a restart, which starts its coverage' }
+    if ($Status.state -eq 'ended') { $t = 'The harvest ended before it covered its days; apply again to start it' }
+    if ($Status.state -eq 'limit') { $t = 'The harvest reached its limit of 4,096 distinct values' }
+    if (@($Status.gaps).Count -gt 0) { $t += '; the last gap: ' + [string]@($Status.gaps)[-1] }
+    return $t + '.'
+}
+
+function Add-ErGap {
+    param($Harvest, $Data, [string]$At, [string]$Text)
+    $g = @(@($Data.gaps) | Where-Object { $_ })
+    $g += "$At $Text"
+    $Data.gaps = @($g | Select-Object -Last 10)
+    $Data.coverageFrom = ''
+    Set-ErHarvestEnd $Harvest (ConvertFrom-ErUtc $At)
+}
+
+# The readers a harvest run uses, one each so a test can stand in for them.
+function Get-ErBootTime {
+    return (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToUniversalTime()
+}
+
+# Whether LSA's audit mode is in effect: AuditLevel 8 under LSASS.exe's
+# image options, or on by default on Windows 11 22H2 and later.
+function Get-ErLsaAuditMode {
+    $v = Get-ErRegistryValue $ErLsaIfeo 'AuditLevel'
+    if ($v.Exists) { return ("$($v.Data)" -eq '8') }
+    return ($ErPlatform.Client -and $ErPlatform.Build -ge 22621)
+}
+
+function Get-ErCiLogInfo {
+    try {
+        $l = Get-WinEvent -ListLog $ErHarvestLog -ErrorAction Stop
+        $r = @{ Read = $true; Enabled = [bool]$l.IsEnabled; NewestId = $null; NewestTime = $null; OldestTime = $null; Error = '' }
+        $n = @(Get-WinEvent -LogName $ErHarvestLog -MaxEvents 1 -ErrorAction SilentlyContinue)
+        $o = @(Get-WinEvent -LogName $ErHarvestLog -MaxEvents 1 -Oldest -ErrorAction SilentlyContinue)
+        if ($n.Count -gt 0) { $r.NewestId = [string]$n[0].RecordId; $r.NewestTime = $n[0].TimeCreated.ToUniversalTime() }
+        if ($o.Count -gt 0) { $r.OldestTime = $o[0].TimeCreated.ToUniversalTime() }
+        return $r
+    } catch {
+        return @{ Read = $false; Enabled = $false; NewestId = $null; NewestTime = $null; OldestTime = $null; Error = $_.Exception.Message }
+    }
+}
+
+# Whether the newest record of the last run is still in the log, with its time.
+function Test-ErCiRecord {
+    param([string]$Id, [string]$Time)
+    if ($Id -notmatch '^[0-9]+$') { return $false }
+    $e = @(Get-WinEvent -LogName $ErHarvestLog -FilterXPath "*[System[EventRecordID=$Id]]" -MaxEvents 1 -ErrorAction SilentlyContinue)
+    return ($e.Count -gt 0 -and (Format-ErUtc $e[0].TimeCreated) -eq $Time)
+}
+
+# The plug-ins and drivers events 3065 and 3066 name, since a time.
+function Get-ErCiPlugins {
+    param([datetime]$Since)
+    $e = Get-ErEvents @{ FilterHashtable = @{ LogName = $ErHarvestLog; Id = @(3065, 3066); StartTime = $Since.ToLocalTime() } }
+    if (-not $e.Read) { return @{ Read = $false; Values = @(); Error = $e.Error } }
+    $v = @()
+    foreach ($x in $e.Events) {
+        $text = [string]$x.Message
+        $name = $text
+        if ($text -match 'attempted to load\s+(\S+)') { $name = $Matches[1] }
+        $v += (Limit-ErText ("$($x.Id) $name") 256)
+    }
+    return @{ Read = $true; Values = @($v | Sort-Object -Unique); Error = '' }
+}
+
+function Update-ErHarvestLsa {
+    param($Harvest, [datetime]$Now)
+    if (-not $Harvest.lsa) { $Harvest.lsa = @{} }
+    $l = $Harvest.lsa
+    if (-not $l.plugins) { $l.plugins = @{} }
+    $at = Format-ErUtc $Now
+    $bootTime = Get-ErBootTime
+    $boot = Format-ErUtc $bootTime
+    $audit = Get-ErLsaAuditMode
+    $ci = Get-ErCiLogInfo
+    if (-not $ci.Read -or -not $ci.Enabled) {
+        Add-ErGap $Harvest $l $at 'CodeIntegrity''s log could not be read or is turned off.'
+        $l.waitForBoot = $true
+        $l.lastRecordId = $null
+        $l.boot = $boot
+        return
+    }
+    if ($l.lastRecordId -and -not (Test-ErCiRecord ([string]$l.lastRecordId) ([string]$l.lastRecordTime))) {
+        Add-ErGap $Harvest $l $at 'the log was cleared or wrapped between two runs.'
+        $l.waitForBoot = $true
+    }
+    if ([string]$l.boot -ne $boot) {
+        # A start: LSA's audit mode must have been on at it, and the log
+        # must still hold every event since it, unless an earlier run
+        # already covers the time before.
+        $atBoot = $audit
+        if ($atBoot -and $l.auditSetAt -and (ConvertFrom-ErUtc ([string]$l.auditSetAt)) -ge $bootTime) { $atBoot = $false }
+        $holds = ($null -eq $ci.OldestTime) -or ($ci.OldestTime -le $bootTime.AddMinutes(2))
+        if ($atBoot -and ($l.coverageFrom -or $holds)) {
+            if (-not $l.coverageFrom) { $l.coverageFrom = $boot }
+            $l.waitForBoot = $false
+        } else {
+            Add-ErGap $Harvest $l $at $(if ($atBoot) { 'the log does not hold every event since the last start.' } else { 'LSA''s audit mode was not on at the last start.' })
+            $l.waitForBoot = $true
+        }
+    }
+    $since = $bootTime
+    if ($l.lastRead) { $since = (ConvertFrom-ErUtc ([string]$l.lastRead)).AddMinutes(-5) }
+    if ($since -lt $bootTime) { $since = $bootTime }
+    $p = Get-ErCiPlugins $since
+    if ($p.Read) {
+        foreach ($v in $p.Values) {
+            if ($l.plugins.ContainsKey($v)) { continue }
+            if ($l.plugins.Count -ge $ErHarvestMaxValues) { $l.limit = $true } else { $l.plugins[$v] = $at }
+        }
+        $l.lastRead = $at
+    } else {
+        Add-ErGap $Harvest $l $at 'the events could not be read.'
+        $l.waitForBoot = $true
+    }
+    $l.boot = $boot
+    $l.audit = $audit
+    $l.lastRecordId = $ci.NewestId
+    $l.lastRecordTime = $(if ($ci.NewestTime) { Format-ErUtc $ci.NewestTime } else { '' })
+}
+
+# The firewall profile's logging as it is in effect.
+function Get-ErFirewallLogInfo {
+    param([string]$FwProfile)
+    try {
+        $p = Get-NetFirewallProfile -Name $FwProfile -PolicyStore ActiveStore -ErrorAction Stop
+        $file = [Environment]::ExpandEnvironmentVariables([string]$p.LogFileName)
+        return @{ Read = $true; LogAllowed = ([string]$p.LogAllowed -eq 'True'); File = $file; Error = '' }
+    } catch {
+        return @{ Read = $false; LogAllowed = $false; File = ''; Error = $_.Exception.Message }
+    }
+}
+
+# The bytes of a log that Windows may be writing.
+function Read-ErLogBytes {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite,Delete')
+    try {
+        $ms = New-Object IO.MemoryStream
+        $fs.CopyTo($ms)
+        return , $ms.ToArray()
+    } finally {
+        $fs.Dispose()
+    }
+}
+
+# The bytes from an offset on.
+function Get-ErTail {
+    param($Bytes, [int]$From)
+    if ($null -eq $Bytes -or $Bytes.Length -le $From) { return , (New-Object byte[] 0) }
+    $out = New-Object byte[] ($Bytes.Length - $From)
+    [Array]::Copy($Bytes, $From, $out, 0, $out.Length)
+    return , $out
+}
+
+# Whether a log's bytes hold the last line, ending at the offset.
+function Test-ErLogLine {
+    param($Bytes, $Data)
+    $len = [int]$Data.lastLen
+    $off = [int]$Data.offset
+    if ($null -eq $Bytes -or $len -le 0 -or $Bytes.Length -lt $off -or $off -lt $len) { return $false }
+    $text = (New-Object Text.UTF8Encoding($false)).GetString($Bytes, $off - $len, $len)
+    return ((Format-ErLogLine $text) -eq [string]$Data.lastLine)
+}
+
+# A log line without the padding Windows leaves before it: the log has runs
+# of NUL bytes, and ends its lines with CR LF.
+function Format-ErLogLine {
+    param([string]$Line)
+    return $Line.Trim([char[]]@([char]0, [char]32, [char]9, [char]13, [char]10))
+}
+
+# An allowed connection a line shows: the local port that received it. The
+# log has one line for each connection (path RECEIVE), as Windows 11 writes
+# it, with the process id after the path; a UDP datagram to a port in the
+# ephemeral range is not counted (it answers something this computer sent);
+# ICMP echo has rules of its own.
+function Add-ErFirewallLine {
+    param($Data, [string]$Line)
+    $t = (Format-ErLogLine $Line).Split(' ')
+    if ($t.Count -lt 17 -or $t[2] -ne 'ALLOW' -or $t[16] -ne 'RECEIVE') { return }
+    if ($t[7] -notmatch '^[0-9]{1,5}$') { return }
+    # Traffic from this computer to itself is not a connection to allow.
+    if (@('127.0.0.1', '::1') -contains $t[4]) { return }
+    $port = [int]$t[7]
+    $proto = $t[3].ToUpperInvariant()
+    if ($proto -eq 'UDP' -and $port -ge 49152) { return }
+    if ($proto -ne 'TCP' -and $proto -ne 'UDP') { return }
+    $k = "$proto|$port"
+    if ($Data.ports.ContainsKey($k)) { return }
+    if ($Data.ports.Count -ge $ErHarvestMaxValues) { $Data.limit = $true; return }
+    $Data.ports[$k] = $true
+}
+
+function Update-ErHarvestFirewall {
+    param($Harvest, [string]$FwProfile, [datetime]$Now)
+    if (-not $Harvest.fw) { $Harvest.fw = @{} }
+    if (-not $Harvest.fw.ContainsKey($FwProfile)) { $Harvest.fw[$FwProfile] = @{} }
+    $f = $Harvest.fw[$FwProfile]
+    if (-not $f.ports) { $f.ports = @{} }
+    $at = Format-ErUtc $Now
+    $reset = {
+        param($Text)
+        Add-ErGap $Harvest $f $at $Text
+        $f.lastLine = ''; $f.lastLen = 0; $f.offset = 0; $f.gapped = $true
+    }
+    $info = Get-ErFirewallLogInfo $FwProfile
+    if (-not $info.Read) { & $reset "the $FwProfile profile's logging could not be read."; return }
+    if (-not $info.LogAllowed) { & $reset "logging of allowed connections was off on the $FwProfile profile."; return }
+    $main = Read-ErLogBytes $info.File
+    $from = 0
+    $before = New-Object byte[] 0
+    if ($f.lastLine) {
+        if (Test-ErLogLine $main $f) {
+            $from = [int]$f.offset
+        } else {
+            $old = Read-ErLogBytes ($info.File + '.old')
+            if (Test-ErLogLine $old $f) {
+                $before = Get-ErTail $old ([int]$f.offset)
+            } else {
+                & $reset 'the log was cleared or rotated away between two runs.'
+            }
+        }
+    }
+    if (-not $f.coverageFrom) { $f.coverageFrom = $(if ($f.gapped) { $at } else { [string]$Harvest.startedAt }) }
+    $ms = New-Object IO.MemoryStream
+    $ms.Write($before, 0, $before.Length)
+    $rest = Get-ErTail $main $from
+    $ms.Write($rest, 0, $rest.Length)
+    $new = $ms.ToArray()
+    # Only complete lines are read; the offset is where the last one ends
+    # in the log as it is now.
+    $last = [Array]::LastIndexOf($new, [byte]10)
+    if ($last -lt 0) { return }
+    $utf8 = New-Object Text.UTF8Encoding($false)
+    $tailRaw = $null
+    $tailEnd = 0
+    $pos = 0
+    foreach ($piece in $utf8.GetString($new, 0, $last + 1).Split("`n")) {
+        if ($pos -gt $last) { break }
+        $pos += $utf8.GetByteCount($piece) + 1
+        Add-ErFirewallLine $f $piece
+        if ((Format-ErLogLine $piece) -ne '') { $tailRaw = $piece; $tailEnd = $pos }
+    }
+    # The last line that holds something, as it stands in the log with
+    # its line end, and where it ends in the log as it is now.
+    $mainEnd = $from + $tailEnd - $before.Length
+    if ($null -ne $tailRaw -and $mainEnd -gt 0) {
+        $f.lastLine = Format-ErLogLine $tailRaw
+        $f.lastLen = $utf8.GetByteCount($tailRaw) + 1
+        $f.offset = $mainEnd
+    }
+}
+
+# One run of the harvest: each served key is read; the task ends itself
+# once its end date has passed or the agent's service is gone.
+function Invoke-ErHarvestRun {
+    param($Manifest, [datetime]$Now)
+    $h = $(if ($Manifest -and $Manifest.ContainsKey('harvest')) { $Manifest.harvest } else { $null })
+    if (-not $h -or @($h.serves).Count -eq 0) {
+        Unregister-ErHarvest
+        return 'There is no harvest to run.'
+    }
+    $gone = $false
+    try { $gone = -not (Get-Service -Name 'EasyRMMAgent' -ErrorAction SilentlyContinue) } catch { $gone = $false }
+    if ($gone -or ($h.endsAt -and (ConvertFrom-ErUtc ([string]$h.endsAt)) -lt $Now)) {
+        $h.ended = $true
+        Unregister-ErHarvest
+        return 'The harvest ended.'
+    }
+    foreach ($k in @($h.serves)) {
+        try {
+            if ([string]$k -eq 'lsa') { Update-ErHarvestLsa $h $Now } elseif ([string]$k -like 'fw:*') { Update-ErHarvestFirewall $h (([string]$k -split ':')[1]) $Now }
+        } catch {
+            $d = $(if ([string]$k -eq 'lsa') { $h.lsa } else { $h.fw[(([string]$k -split ':')[1])] })
+            if ($d) { Add-ErGap $h $d (Format-ErUtc $Now) ('a run failed: ' + (Limit-ErText $_.Exception.Message 120)) }
+        }
+    }
+    $h.lastRun = Format-ErUtc $Now
+    return 'The harvest ran.'
 }
 
 # Whether a read value is the manifest's value record.
@@ -2496,6 +2999,7 @@ function Get-ErStoreRecord {
         'custom' {
             switch ([string]$Def.id) {
                 'uac-on' { return @{ store = 'registry'; path = [string]$Def.path; name = [string]$Def.name } }
+                'lsa-protection-value' { return @{ store = 'registry'; path = [string]$Def.path; name = 'RunAsPPL' } }
                 'rdp-nla' { return @{ store = 'rdp'; name = 'UserAuthentication' } }
                 'rdp-encryption' { return @{ store = 'rdp'; name = 'MinEncryptionLevel' } }
                 'printing-spooler' { return @{ store = 'service'; name = 'Spooler' } }
@@ -2506,7 +3010,7 @@ function Get-ErStoreRecord {
 }
 
 # Settings whose value is written only as a restart takes it up.
-$ErRestartIds = @('uac-on')
+$ErRestartIds = @('uac-on', 'lsa-protection-value')
 
 # Defender's running mode and Tamper Protection, as one text.
 function Get-ErMpRunState {
@@ -2526,6 +3030,203 @@ function Get-ErUncoveredFolders {
     $pref = Get-ErMpPreference
     $listed = @($pref.AttackSurfaceReductionOnlyExclusions | ForEach-Object { ([string]$_).TrimEnd('\').ToLowerInvariant() })
     return @($need | Where-Object { (Test-Path -LiteralPath $_) -and $listed -notcontains $_.TrimEnd('\').ToLowerInvariant() })
+}
+
+# ---------------------------------------------------------------------------
+# What a few settings need beyond one write (ADR-0054): a server firewall
+# profile that is off is turned on in two steps, LSA protection waits for
+# its harvest, and the two reputation rules wait for per-rule exclusions.
+# Each extra is a record of its own in the manifest, with an id of the form
+# "<setting>#<name>", so that undo puts it back with the setting.
+
+$ErAsrKey = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR'
+$ErReputationRules = @('01443614-cd74-433a-b99e-2ecdc07bfc25', 'c1db55ab-c21a-4637-bb3f-a12568109d35')
+
+function New-ErPlan {
+    param([string]$Id, $Rec, $Target, [string]$Kind)
+    $cur = Read-ErStore $Rec
+    if ($cur.Error) { throw $cur.Error }
+    if ($cur.Exists -and "$($cur.Data)" -eq "$Target") { return $null }
+    $Rec.kind = $Rec.store
+    return @{ id = $Id; rec = $Rec; cur = $cur; target = $Target; vkind = $Kind }
+}
+
+# The agents' program files that are on this computer, by full path.
+function Get-ErAgentFiles {
+    $pf = [string](Get-ErRegistryValue 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion' 'ProgramFilesDir').Data
+    $pd = Join-Path ([string]$env:SystemDrive + '\') 'ProgramData'
+    $c = @("$pf\EasyRMM\Agent\easyrmm-agent.exe", "$pf\EasyRMM\MeshAgent\meshagent.exe", "$pf\EasyPatch Agent\EasyPatch.Agent.exe", "$pd\EasyRMM\Agent\recovery\easyrmm-agent.exe")
+    return @($c | Where-Object { Test-Path -LiteralPath $_ })
+}
+
+# Whether local lists are not merged with policy's, in which case per-rule
+# exclusions do not apply (Group Policy, Intune, the Defender CSP and
+# Defender for Endpoint's settings management all write this value).
+function Test-ErLocalMergeOff {
+    foreach ($p in @('HKLM\SOFTWARE\Policies\Microsoft\Windows Defender', 'HKLM\SOFTWARE\Microsoft\Windows Defender\Policy Manager')) {
+        $v = Get-ErRegistryValue $p 'DisableLocalAdminMerge'
+        if ($v.Exists -and "$($v.Data)" -eq '1') { return $true }
+    }
+    return $false
+}
+
+# Whether Defender reports the per-rule exclusions as in effect.
+function Test-ErRuleExclusionsActive {
+    param([string]$Rule, [string[]]$Files)
+    $null = $ErCache.Remove('mppref')
+    $p = Get-ErMpPreference
+    if ($null -eq $p) { return $false }
+    $ids = @($p.AttackSurfaceReductionRules_RuleSpecificExclusions_Id | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $ex = @($p.AttackSurfaceReductionRules_RuleSpecificExclusions)
+    $i = [array]::IndexOf($ids, $Rule.ToLowerInvariant())
+    if ($i -lt 0 -or $i -ge $ex.Count) { return $false }
+    $text = ([string]$ex[$i]).ToLowerInvariant()
+    foreach ($f in $Files) { if (-not $text.Contains($f.ToLowerInvariant())) { return $false } }
+    return $true
+}
+
+# The agents' processes that started before the exclusions were written:
+# "exclusions apply only when the application or service starts".
+function Get-ErStaleAgents {
+    param([string[]]$Files, [datetime]$After)
+    $low = @($Files | ForEach-Object { $_.ToLowerInvariant() })
+    $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-Object { $_.ExecutablePath -and $low -contains $_.ExecutablePath.ToLowerInvariant() })
+    return @($procs | Where-Object { $_.CreationDate.ToUniversalTime() -le $After } | ForEach-Object { [string]$_.Name })
+}
+
+# Get-ErApplyExtras: for a setting apply is about to write, a hashtable:
+#   Skip    why the setting is left now, or ''
+#   Before  plans written before the setting's own
+#   After   plans written after it
+#   NoRules the profile's own allow rules are not added
+#   Ports   protocol|port values the harvest found, to allow
+#   End     a harvest key to end once the setting is written
+function Get-ErApplyExtras {
+    param($Def, $Rec, $Cur, $Target, $Manifest)
+    $null = $Cur # kept for the callers argument order
+    $x = @{ Skip = ''; Before = @(); After = @(); NoRules = $false; Ports = @(); End = '' }
+    $id = [string]$Def.id
+    if ([string]$Rec.store -eq 'firewall' -and -not $ErPlatform.Client) {
+        $prof = [string]$Rec.profile
+        if ($Rec.property -eq 'Enabled') {
+            if (-not (Test-ErOption 'firewall-server')) {
+                $x.Skip = 'Left: a server profile that is off is turned on only with firewall-server, in two steps: the first turns it on with inbound connections still allowed and watches which ports receive connections.'
+                return $x
+            }
+            # Step one: on, nothing blocked, allowed connections logged
+            # at the log's largest size, and the harvest started.
+            $log = New-ErPlan "$id#log-allowed" @{ store = 'firewall'; profile = $prof; property = 'LogAllowed' } 'True' 'String'
+            $size = $null
+            $curSize = Read-ErStore @{ store = 'firewall'; profile = $prof; property = 'LogMaxSizeKilobytes' }
+            if ($curSize.Error) { throw $curSize.Error }
+            if (-not $curSize.Exists -or [int64]$curSize.Data -lt 32767) { $size = New-ErPlan "$id#log-size" @{ store = 'firewall'; profile = $prof; property = 'LogMaxSizeKilobytes' } 32767 'DWord' }
+            $allow = New-ErPlan "$id#inbound-allowed" @{ store = 'firewall'; profile = $prof; property = 'DefaultInboundAction' } 'Allow' 'String'
+            $x.Before = @(@($log, $size, $allow) | Where-Object { $_ })
+            $x.After = @(New-ErPlan "$id#harvest" @{ store = 'harvest'; key = "fw:$prof" } 'on' 'String')
+            $x.NoRules = $true
+            return $x
+        }
+        if ($Rec.property -eq 'DefaultInboundAction' -and [string]$Target -eq 'Block') {
+            $on = Read-ErStore @{ store = 'firewall'; profile = $prof; property = 'Enabled' }
+            if ($on.Exists -and [string]$on.Data -eq 'False') {
+                $x.Skip = 'Left: the profile is off. A server profile is turned on first, with inbound connections allowed while the harvest watches them (firewall-server); it blocks in a later apply.'
+                return $x
+            }
+            $st = Get-ErHarvestStatus $Manifest "fw:$prof"
+            if ($st) {
+                # Step two: only once the harvest has covered its days, or
+                # the operator says the ports were checked.
+                if ($st.state -eq 'limit') { $x.Skip = 'Left: ' + (Get-ErHarvestWait $st); return $x }
+                if ($st.state -ne 'ready' -and -not (Test-ErOption 'ports-checked')) {
+                    $x.Skip = 'Left: ' + (Get-ErHarvestWait $st) + ' Add the ports that are missing and give ports-checked to go on sooner.'
+                    return $x
+                }
+                $d = $Manifest.harvest.fw[$prof]
+                if ($d -and $d.ports) { $x.Ports = @($d.ports.Keys | Sort-Object) }
+                $x.End = "fw:$prof"
+            }
+        }
+        return $x
+    }
+    if ($id -eq 'lsa-protection-value') {
+        if (Test-ErOption 'lsa-uefi-lock') {
+            $x.Skip = 'Left: value 1 with a UEFI lock can be undone only by someone at the computer, so this release does not write it.'
+            return $x
+        }
+        if (-not ($ErPlatform.Client -and $ErPlatform.Build -ge 22621)) {
+            $x.Skip = 'Left: value 2, which undo can remove remotely, is enforced only on Windows 11 22H2 and later; here it would need value 1 and a UEFI lock.'
+            return $x
+        }
+        $sac = Get-ErRegistryValue 'HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy' 'VerifiedAndReputablePolicyState'
+        $sacOn = ($sac.Exists -and "$($sac.Data)" -eq '1')
+        if ($sacOn -and -not (Test-ErOption 'lsa-unaudited')) {
+            $x.Skip = 'Left: Smart App Control is on, so Windows logs no audit events to show what protection would stop; give lsa-unaudited to go on without them.'
+            return $x
+        }
+        if (Test-ErOption 'lsa-unaudited') { return $x }
+        $st = Get-ErHarvestStatus $Manifest 'lsa'
+        if (-not $st) {
+            $plans = @()
+            if (-not (Get-ErLsaAuditMode)) {
+                $script:ErLsaAuditSet = $true
+                $plans += New-ErPlan "$id#audit" @{ store = 'registry'; path = $ErLsaIfeo; name = 'AuditLevel' } 8 'DWord'
+            }
+            $plans += New-ErPlan "$id#harvest" @{ store = 'harvest'; key = 'lsa' } 'on' 'String'
+            $x.Before = @($plans | Where-Object { $_ })
+            $x.Skip = 'Left for now: the harvest of LSA''s audit events was started. Apply again once it has covered ' + $ErLsaDays + ' days without a gap' + $(if ($script:ErLsaAuditSet) { '; audit mode was turned on and takes effect at the next restart.' } else { '.' })
+            return $x
+        }
+        $found = $(if ($Manifest.harvest.lsa -and $Manifest.harvest.lsa.plugins) { @($Manifest.harvest.lsa.plugins.Keys | Sort-Object) } else { @() })
+        if ($found.Count -gt 0) {
+            $x.Skip = 'Refused: the harvest found ' + $found.Count + ' plug-in(s) that protection would stop, such as ' + (Limit-ErText $found[0] 100) + '.'
+            return $x
+        }
+        if ($st.state -ne 'ready') { $x.Skip = 'Left: ' + (Get-ErHarvestWait $st); return $x }
+        $x.End = 'lsa'
+        return $x
+    }
+    if ([string]$Rec.store -eq 'asr' -and $ErReputationRules -contains ([string]$Rec.rule).ToLowerInvariant() -and [string]$Target -eq '1') {
+        $files = @(Get-ErAgentFiles)
+        if ($files.Count -eq 0) { $x.Skip = 'Left: none of the agents'' program files was found, so there is nothing to exclude and the rule stays in audit.'; return $x }
+        if (Test-ErLocalMergeOff) { $x.Skip = 'Left: local lists are not merged with policy''s here, so per-rule exclusions do not apply and the rule stays in audit.'; return $x }
+        $want = ($files -join '>')
+        $exRec = @{ store = 'registry'; path = ($ErAsrKey + '\ASROnlyPerRuleExclusions'); name = ([string]$Rec.rule).ToLowerInvariant() }
+        $exCur = Read-ErStore $exRec
+        if ($exCur.Error) { throw $exCur.Error }
+        if ($exCur.Exists -and "$($exCur.Data)" -ne $want) {
+            $x.Skip = 'Left: per-rule exclusions for this rule exist that are not EasyRMM''s; they are never replaced.'
+            return $x
+        }
+        $rule = [string]$Rec.rule
+        $verify = { Test-ErRuleExclusionsActive $rule $files }.GetNewClosure()
+        $plans = @()
+        if (-not $exCur.Exists) {
+            $p = New-ErPlan "$id#exclusions" $exRec $want 'String'
+            $p.verify = {
+                for ($i = 0; $i -lt 10; $i++) { if (& $verify) { return $true }; Start-Sleep -Seconds 3 }
+                return $false
+            }.GetNewClosure()
+            $p.verifyNote = 'Windows did not show the exclusions in effect on this version; they were put back and the rule stays in audit.'
+            $plans += $p
+            $plans += New-ErPlan "$id#exclusions-on" @{ store = 'registry'; path = $ErAsrKey; name = 'ExploitGuard_ASR_ASROnlyPerRuleExclusions' } 1 'DWord'
+            $x.Before = @($plans | Where-Object { $_ })
+            $x.Skip = 'Left for now: exclusions for the agents were written. The rule blocks once every agent process has started after them (next agent update or computer restart); apply again then.'
+            return $x
+        }
+        $mine = $(if ($Manifest.modules.ContainsKey('asr') -and $Manifest.modules.asr.settings) { $Manifest.modules.asr.settings["$id#exclusions"] } else { $null })
+        if (-not $mine -or -not $mine.at) {
+            $x.Skip = 'Left: the exclusions are there but EasyRMM did not write them, so it cannot tell when the agents last started; undo them or let EasyRMM write its own.'
+            return $x
+        }
+        if (-not (& $verify)) { $x.Skip = 'Left: Defender does not report the exclusions as in effect.'; return $x }
+        $stale = @(Get-ErStaleAgents $files (ConvertFrom-ErUtc ([string]$mine.at)))
+        if ($stale.Count -gt 0) {
+            $x.Skip = 'Left: waiting for the agents to restart (' + (($stale | Sort-Object -Unique) -join ', ') + ' started before the exclusions); next agent update or computer restart.'
+            return $x
+        }
+        return $x
+    }
+    return $x
 }
 
 # Why a setting is left though it is not in place and no owner holds it, or
@@ -2552,20 +3253,15 @@ function Get-ErApplyRefusal {
             $c = $(if ($Current.Exists) { [string]$Current.Data } else { '' })
             if ($t -eq '2' -and $c -eq '1') { return 'Left: the rule already blocks; it is not weakened to audit.' }
             $reputation = @('01443614-cd74-433a-b99e-2ecdc07bfc25', 'c1db55ab-c21a-4637-bb3f-a12568109d35')
-            if ($t -eq '1' -and $reputation -contains ([string]$Rec.rule).ToLowerInvariant()) {
-                return 'Left: this rule judges files by reputation and stays in audit until per-rule exclusions for the agents are in place (ADR-0054).'
-            }
+            # The reputation rules wait for per-rule exclusions instead
+            # (Get-ErApplyExtras), not for the folders.
+            if ($t -eq '1' -and $reputation -contains ([string]$Rec.rule).ToLowerInvariant()) { return '' }
             if ($t -eq '1' -and @(Get-ErUncoveredFolders).Count -gt 0) {
                 return 'Left: EasyRMM''s own folders are not all excluded from attack surface reduction yet, so blocking could stop the agents.'
             }
         }
         'feature' {
             if (Test-ErRestartPending) { return 'Left: Windows waits for a restart; a feature is removed after it.' }
-        }
-        'firewall' {
-            if ($Rec.property -eq 'Enabled' -and -not $ErPlatform.Client) {
-                return 'Left: a server profile that is off is turned on in two steps with the harvest of its traffic, which this release does not have.'
-            }
         }
         'rdp' {
             if ($Rec.name -eq 'UserAuthentication') {
@@ -2587,6 +3283,7 @@ function Get-ErTarget {
     if ([string]$Def.id -eq 'defender-smartscreen') { return 1 }
     switch ([string]$Def.id) {
         'uac-on' { return 1 }
+        'lsa-protection-value' { return 2 }
         'rdp-nla' { return 1 }
         'rdp-encryption' { return 3 }
         'printing-spooler' { return 'Stopped,Disabled' }
@@ -2625,6 +3322,19 @@ function Add-ErSettingOutcome {
     }
 }
 
+# Test-ErKernelDebugger: whether boot debugging is on. Windows logs no audit
+# events for protected LSASS (3065, 3066) while a kernel debugger is attached
+# and enabled (ADR-0054, LSA protection). Where bcdedit cannot be read the
+# answer is no: the other checks still apply.
+function Test-ErKernelDebugger {
+    try {
+        $out = & (Join-Path $env:SystemRoot 'System32\bcdedit.exe') /enum '{current}' 2>$null
+        return [bool](@($out) | Where-Object { $_ -match '^\s*debug\s+Yes\s*$' })
+    } catch {
+        return $false
+    }
+}
+
 # Invoke-ErApply: one module. Reads it, writes each setting that is not in
 # place and that no other owner holds, reads each back, and reads the
 # module again for its state. The ids written are added to $Changed.
@@ -2633,6 +3343,8 @@ function Invoke-ErApply {
     if ($ErReportOnly -contains $Name) {
         return Set-ErOutcome (Invoke-ErModule $Name $Only) 'skipped' 'This module only reports; it has nothing to apply.'
     }
+    $script:ErManifest = $Manifest
+    $script:ErLsaAuditSet = $false
     $had = $Manifest.modules[$Name]
     if ($had -and $had.intent -and -not $had.done) {
         return Set-ErOutcome (Invoke-ErModule $Name $Only) 'refused' 'An earlier apply or undo of this module did not finish; undo it first.'
@@ -2640,6 +3352,9 @@ function Invoke-ErApply {
     $pre = Invoke-ErModule $Name $Only
     if (@($pre.settings).Count -eq 0) {
         return Set-ErOutcome $pre 'skipped' $(if ($pre.reason) { $pre.reason } else { 'Nothing to apply.' })
+    }
+    if ($Name -eq 'lsa-protection' -and -not (Test-ErOption 'lsa-unaudited') -and (Test-ErKernelDebugger)) {
+        return Set-ErOutcome $pre 'refused' 'A kernel debugger is enabled on this computer, so Windows cannot log the events that show what protection would block. Use the option lsa-unaudited to go on without them.'
     }
     $plans = @()
     $skipped = 0
@@ -2690,12 +3405,25 @@ function Invoke-ErApply {
             Add-ErSettingOutcome $pre $s.id 'skipped' $why
             continue
         }
+        try {
+            $x = Get-ErApplyExtras $d $rec $cur $target $Manifest
+        } catch {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'failed' ('What this setting needs first could not be read: ' + $_.Exception.Message)
+            continue
+        }
+        foreach ($b in @($x.Before)) { $plans += $b }
+        if ($x.Skip) {
+            $skipped++
+            Add-ErSettingOutcome $pre $s.id 'skipped' $x.Skip
+            continue
+        }
         $rec.kind = $rec.store
         # A profile turned on, or set to block, first allows what listens
         # on this computer (the rules this apply adds are its own).
-        if ($rec.store -eq 'firewall' -and @('Enabled', 'DefaultInboundAction') -contains $rec.property) {
+        if ($rec.store -eq 'firewall' -and @('Enabled', 'DefaultInboundAction') -contains $rec.property -and -not $x.NoRules) {
             try {
-                $specs = @(Get-ErRuleSpecs $rec.profile)
+                $specs = @(Get-ErRuleSpecs $rec.profile @($x.Ports))
             } catch {
                 $skipped++
                 Add-ErSettingOutcome $pre $s.id 'failed' ('The ports this computer listens on could not be read, so no rule could allow them: ' + $_.Exception.Message)
@@ -2709,7 +3437,8 @@ function Invoke-ErApply {
             $rec.rules = @($specs | ForEach-Object { $_.name })
             $rec.specs = $specs
         }
-        $plans += @{ id = [string]$d.id; rec = $rec; cur = $cur; target = $target; vkind = $(if ($target -is [string]) { 'String' } else { 'DWord' }) }
+        $plans += @{ id = [string]$d.id; rec = $rec; cur = $cur; target = $target; vkind = $(if ($target -is [string]) { 'String' } else { 'DWord' }); end = [string]$x.End }
+        foreach ($a in @($x.After)) { $plans += $a }
     }
     $mod = $pre
     if ($plans.Count -gt 0) {
@@ -2717,10 +3446,17 @@ function Invoke-ErApply {
         # leaves what undo needs.
         $entry = @{ intent = $Now; done = $null; settings = @{} }
         if ($had -and $had.settings) { foreach ($k in $had.settings.Keys) { $entry.settings[$k] = $had.settings[$k] } }
+        # Each record's place in the order they were written: undo puts
+        # them back in the reverse order.
+        $seq = 0
+        foreach ($k in $entry.settings.Keys) { if ([int]$entry.settings[$k].n -gt $seq) { $seq = [int]$entry.settings[$k].n } }
         foreach ($p in $plans) {
             $r = @{}
             foreach ($k in $p.rec.Keys) { if ($k -ne 'specs') { $r[$k] = $p.rec[$k] } }
+            $seq++
+            $r.n = $seq
             $r.before = ConvertTo-ErValueRecord $p.cur
+            if ([string]$p.rec.store -eq 'registry') { $r.created = @(Get-ErMissingKeys ([string]$p.rec.path)) }
             $r.target = $p.target
             $r.vkind = $p.vkind
             $r.after = $null
@@ -2740,12 +3476,19 @@ function Invoke-ErApply {
                 Write-ErStore $rec $p.target $p.vkind
                 $back = Read-ErStore $rec
                 if ($back.Exists -and "$($back.Data)" -eq "$($p.target)") {
-                    $rec.after = ConvertTo-ErValueRecord $back
-                    $rec.at = $Now
-                    [void]$Changed.Add($p.id)
-                    continue
+                    if ($p.verify -and -not (& $p.verify)) {
+                        $note = $p.verifyNote
+                    } else {
+                        $rec.after = ConvertTo-ErValueRecord $back
+                        $rec.at = $Now
+                        $base = ([string]$p.id -split '#')[0]
+                        if (-not $Changed.Contains($base)) { [void]$Changed.Add($base) }
+                        if ($p.end) { Stop-ErHarvest $p.end }
+                        continue
+                    }
+                } else {
+                    $note = 'Read back, the value was not as written; it was put back.'
                 }
-                $note = 'Read back, the value was not as written; it was put back.'
             } catch {
                 $note = 'Writing failed: ' + $_.Exception.Message
             }
@@ -2763,7 +3506,7 @@ function Invoke-ErApply {
                 $note = 'Defender''s running mode or Tamper Protection changed with this write; it was put back.'
                 try { Restore-ErStore $rec $rec.before } catch { $note += ' It could not be put back: ' + $_.Exception.Message }
                 $entry.settings.Remove($p.id)
-                [void]$Changed.Remove($p.id)
+                [void]$Changed.Remove(([string]$p.id -split '#')[0])
                 $p.failed = $note
             }
         }
@@ -2774,18 +3517,23 @@ function Invoke-ErApply {
         $mod = Invoke-ErModule $Name $Only
         foreach ($p in $plans) {
             if ($p.failed) {
-                Add-ErSettingOutcome $mod $p.id 'failed' $p.failed
+                Add-ErSettingOutcome $mod ([string]$p.id) 'failed' $p.failed
             } else {
-                Add-ErSettingOutcome $mod $p.id 'applied' '' $(if ($p.cur.Exists) { $p.cur.Data } else { 'not set' }) $Now
+                Add-ErSettingOutcome $mod ([string]$p.id) 'applied' '' $(if ($p.cur.Exists) { $p.cur.Data } else { 'not set' }) $Now
             }
         }
         foreach ($s in @($pre.settings)) {
             if ($s.outcome -and -not ($plans | Where-Object { $_.id -eq $s.id })) { Add-ErSettingOutcome $mod $s.id $s.outcome $s.note }
         }
+        # A step that left a setting for later, with what it started.
+        foreach ($p in $plans) {
+            $base = ([string]$p.id -split '#')[0]
+            if ($p.failed -and $base -ne [string]$p.id) { Add-ErSettingOutcome $mod $base 'failed' $p.failed }
+        }
         # A change that waits for a restart (Schannel's protocols, UAC, a
         # feature Windows says needs one).
         $stood = @($plans | Where-Object { -not $_.failed })
-        if ($stood.Count -gt 0 -and ($Name -eq 'tls' -or $script:ErRestartNeeded -or @($stood | Where-Object { $ErRestartIds -contains $_.id }).Count -gt 0)) { $mod.restart = $true }
+        if ($stood.Count -gt 0 -and ($Name -eq 'tls' -or $script:ErRestartNeeded -or @($stood | Where-Object { $ErRestartIds -contains $_.id -or ([string]$_.id) -like '*#audit' }).Count -gt 0)) { $mod.restart = $true }
     } else {
         foreach ($s in @($pre.settings)) {
             if ($s.state -eq 'in_place' -and -not $s.outcome) { $s.outcome = 'unchanged' }
@@ -2794,7 +3542,7 @@ function Invoke-ErApply {
     $wrote = @($plans | Where-Object { -not $_.failed }).Count
     $failed = @($plans | Where-Object { $_.failed }).Count + $readFailed
     $mod.recorded = [bool]$Manifest.modules.ContainsKey($Name)
-    $mod.done = @($plans | Where-Object { -not $_.failed } | ForEach-Object { $_.id } | Select-Object -First 50)
+    $mod.done = @($plans | Where-Object { -not $_.failed } | ForEach-Object { ([string]$_.id -split '#')[0] } | Select-Object -Unique | Select-Object -First 50)
     if ($wrote -gt 0) {
         $why = ''
         if ($failed -gt 0) { $why = "$failed setting(s) failed and were put back." }
@@ -2813,6 +3561,8 @@ function Invoke-ErApply {
 #   returns @{ Leave = $bool; Why = text }
 function Get-ErLeave {
     param([string]$Store, [string]$Path)
+    # The harvest is EasyRMM's own task, not a setting anyone else owns.
+    if ($Store -eq 'harvest') { return @{ Leave = $false; Why = '' } }
     $r = @($ErCannotTell)
     # Group Policy's preference items set any registry value; an MDM, an
     # OSConfig scenario or a reader that failed may set any value no other
@@ -2843,12 +3593,15 @@ function Get-ErLeave {
 # Invoke-ErUndo: one module, from the manifest.
 function Invoke-ErUndo {
     param([string]$Name, [string[]]$Only, $Manifest, [string]$Now)
+    $script:ErManifest = $Manifest
     $e = $Manifest.modules[$Name]
     $mod = Invoke-ErModule $Name $Only
     if (-not $e -or -not $e.settings -or $e.settings.Count -eq 0) {
         return Set-ErOutcome $mod 'nothing_to_undo' 'EasyRMM has no record of applying this module.'
     }
-    $ids = @($e.settings.Keys | Where-Object { $Only.Count -eq 0 -or $Only -contains $_ } | Sort-Object)
+    # A setting's extra records ("<setting>#<name>") go with it.
+    $ids = @($e.settings.Keys | Where-Object { $Only.Count -eq 0 -or $Only -contains ([string]$_ -split '#')[0] } |
+            Sort-Object @{ Expression = { [int]$e.settings[$_].n }; Descending = $true }, @{ Expression = { $_ } })
     if ($ids.Count -eq 0) { return Set-ErOutcome $mod 'nothing_to_undo' 'EasyRMM has no record of applying these settings.' }
     $script:ErRestartNeeded = $false
     $restored = @()
@@ -2887,6 +3640,7 @@ function Invoke-ErUndo {
             }
         } elseif (Test-ErValueIs $cur $rec.before) {
             # Still, or again, as it was: nothing to put back.
+            if ([string]$rec.store -eq 'registry') { Remove-ErEmptyKeys $rec.created }
             Remove-ErRules $rec
             $e.settings.Remove($id)
             Add-ErSettingOutcome $mod $id 'unchanged' 'Already as it was before EasyRMM changed it.'
@@ -2907,7 +3661,7 @@ function Invoke-ErUndo {
     $mod = $fresh
     $mod.recorded = [bool]$Manifest.modules.ContainsKey($Name)
     if ($script:ErRestartNeeded -or @($restored | Where-Object { $ErRestartIds -contains $_ }).Count -gt 0) { $mod.restart = $true }
-    $mod.done = @($restored | Select-Object -First 50)
+    $mod.done = @($restored | ForEach-Object { ([string]$_ -split '#')[0] } | Select-Object -Unique | Select-Object -First 50)
     if ($failed.Count -gt 0 -and $restored.Count -eq 0) { return Set-ErOutcome $mod 'failed' "$($failed.Count) setting(s) could not be put back." }
     if ($left.Count -gt 0 -or $failed.Count -gt 0) { return Set-ErOutcome $mod 'partly_undone' "$($left.Count + $failed.Count) setting(s) were left; each says why." }
     return Set-ErOutcome $mod 'undone' ''
@@ -3033,6 +3787,7 @@ if ($ErMode -eq 'confirm') {
     Invoke-ErConfirm
     exit 0
 }
+if ($ErMode -eq 'harvest') { $ErLockWaitMinutes = 1 }
 $ErWork = New-ErWorkFolder 'easyrmm-hardening-'
 $ErFolder = $null
 $ErNow = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -3048,12 +3803,26 @@ try {
             $ErFolder = @{ Folder = 'refused'; Refusal = 'The Hardening folder could not be checked: ' + $_.Exception.Message; Warnings = @(); SetAside = @(); Lock = $null; Manifest = $null; CopySha256 = '' }
         }
     }
+    if ($ErMode -eq 'harvest') {
+        # The scheduled task's run: reads what the guards need and stops.
+        if ($ErFolder.Refusal -or -not $ErFolder.Lock -or -not $ErFolder.Manifest) {
+            Say $(if ($ErFolder.Refusal) { "Skipped: $($ErFolder.Refusal)" } else { 'Skipped: there is no manifest.' })
+            exit 0
+        }
+        $plain = ConvertTo-ErPlain $ErFolder.Manifest
+        $script:ErManifest = $plain
+        Say (Invoke-ErHarvestRun $plain (Get-Date).ToUniversalTime())
+        Save-ErManifest $plain
+        exit 0
+    }
     $ErPolicy = Get-ErPolicyContext $ErWork
     $ErCannotTell = @() + (Get-ErComputerReasons $ErPolicy)
     if ($ErPolicy.GpPreferences) { $ErCannotTell += 'group_policy_preferences' }
     if (@($ErPlatform.Unread).Count -gt 0 -and $ErCannotTell -notcontains 'unreadable') { $ErCannotTell += 'unreadable' }
     $modules = @()
     $changed = New-Object System.Collections.ArrayList
+    $checkManifest = $(if ($ErFolder.Manifest) { ConvertTo-ErPlain $ErFolder.Manifest } else { $null })
+    $script:ErManifest = $checkManifest
     $refusal = ''
     if ($ErFolder.Refusal) {
         $refusal = $ErFolder.Refusal
@@ -3074,7 +3843,8 @@ try {
     } else {
         $manifest = $null
         if (@('apply', 'undo') -contains $ErMode) {
-            $manifest = $(if ($ErFolder.Manifest) { ConvertTo-ErPlain $ErFolder.Manifest } else { New-ErManifest })
+            $manifest = $(if ($checkManifest) { $checkManifest } else { New-ErManifest })
+            $script:ErManifest = $manifest
             if ($ErMode -eq 'apply') {
                 Save-ErCopy $manifest
                 # The copy's hash is in the manifest, which therefore exists.
@@ -3100,6 +3870,8 @@ try {
                 $m.state = 'half_applied'
                 $m.reason = 'An apply or undo of this module began and did not finish.'
             }
+            $hv = Get-ErHarvestResult $(if ($manifest) { $manifest } else { $checkManifest }) $name
+            if ($hv) { $m.harvest = $hv }
             Say "  $($m.state)$(if ($m.outcome) { ', ' + $m.outcome })"
             $modules += $m
         }
@@ -3122,7 +3894,12 @@ try {
         }
         if ($ErMode -eq 'undo') {
             if ($manifest.modules.Count -eq 0) {
-                # The record is consumed; so is the copy.
+                # The record is consumed; so is the copy, and what it was
+                # still collecting.
+                if ($manifest.ContainsKey('harvest')) {
+                    $manifest.Remove('harvest')
+                    try { Unregister-ErHarvest } catch { Say "The harvest's task could not be removed: $($_.Exception.Message)" }
+                }
                 Remove-Item -LiteralPath (Join-Path (Get-ErHardeningDir) 'manifest.json') -Force -ErrorAction SilentlyContinue
                 Remove-Item -LiteralPath (Join-Path (Get-ErHardeningDir) 'easyrmm-hardening.ps1') -Force -ErrorAction SilentlyContinue
             }

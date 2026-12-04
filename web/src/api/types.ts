@@ -21,6 +21,7 @@ export type Permission =
   | "quickassist.link.permanent"
   | "quickassist.session"
   | "quickassist.session.takeover"
+  | "quickassist.engine.select"
   | "quickassist.install"
   | "notification.manage"
   | "device.terminal"
@@ -36,6 +37,7 @@ export type Permission =
   | "patch.view"
   | "patch.manage"
   | "patch.configure"
+  | "patch.force_restart"
   | "monitoring.view"
   | "monitoring.manage"
   | "alert.view"
@@ -48,6 +50,8 @@ export type Permission =
   | "report.manage"
   | "doc.view"
   | "doc.manage"
+  | "doc.view_restricted"
+  | "doc.credential_reveal"
   | "log.view"
   | "registry.view"
   | "registry.edit"
@@ -55,6 +59,7 @@ export type Permission =
   | "log.view_sensitive"
   | "eventlog.manage"
   | "eventlog.clear_security"
+  | "disk.selftest"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -119,6 +124,8 @@ export interface AuthUser {
   totp: boolean;
   /** Registered security keys and passkeys. */
   securityKeys: number;
+  /** How many of them were made for an earlier console name (ADR-0061). */
+  keysFromOldName?: number;
   /** Offer a passkey after sign-in: the server supports them, the user has none and has not put the offer off. */
   passkeyPrompt?: boolean;
 }
@@ -148,6 +155,8 @@ export interface AuthOptions {
   mfaRequired: boolean;
   passwordMinLength: number;
   webauthn?: WebAuthnStatus;
+  /** Names that passkeys are registered under besides this one, after a move to a new name (ADR-0061). */
+  legacyPasskeys?: string[];
 }
 
 /** Whether security keys and passkeys can be used (ADR-0032), and at which address. */
@@ -164,6 +173,9 @@ export interface SecurityKey {
   lastUsedAt?: string;
   /** Copied between the person's devices by their platform or password manager. */
   synced: boolean;
+  /** The name's relying party ID it was registered under; after a move, the old name's (ADR-0061). */
+  rpId?: string;
+  lastUsedOrigin?: string;
 }
 
 export interface SecurityKeyAdded {
@@ -237,7 +249,8 @@ export interface Organization extends OrganizationDetails {
   name: string;
   /** IANA time zone; patching's monthly reports use it. */
   timezone: string;
-  notes: string;
+  /** The organization's own primary contact, for the list; null when it has none or without doc.view. */
+  primaryContact: { name: string; email: string; phone: string } | null;
   /** Whether the server starts repairs of the organization's devices by itself (ADR-0069); org.manage changes it. */
   autoRepair: boolean;
   siteCount: number;
@@ -255,7 +268,6 @@ export interface Organization extends OrganizationDetails {
 export interface OrganizationInput {
   name: string;
   timezone: string;
-  notes: string;
   /** Left out, it is not changed. */
   autoRepair?: boolean;
 }
@@ -282,7 +294,6 @@ export interface Site extends SiteDetails {
   organizationName: string;
   name: string;
   timezone: string;
-  notes: string;
   deviceGroupCount: number;
   createdAt: string;
   updatedAt: string;
@@ -298,7 +309,6 @@ export interface Site extends SiteDetails {
 export interface SiteInput {
   name: string;
   timezone: string;
-  notes: string;
 }
 
 export type ContactPriority = "primary" | "secondary" | "none";
@@ -334,6 +344,8 @@ export interface ContactInput {
   note: string;
   priority: ContactPriority;
   emergency: boolean;
+  /** Saves a note whose lines look like secrets, after the person saw which. */
+  acknowledgeSecrets?: boolean;
 }
 
 export type PlaceKind = "building" | "floor" | "room" | "rack" | "other";
@@ -356,6 +368,8 @@ export interface PlaceInput {
   parentId: string | null;
   kind: PlaceKind;
   name: string;
+  /** Saves a name that looks like a secret, after the person saw it. */
+  acknowledgeSecrets?: boolean;
 }
 
 export interface DeviceGroup {
@@ -480,14 +494,41 @@ export interface AuditEntry {
   details: Record<string, unknown> | null;
 }
 
+/** A restore of the database, seen in the audit log (ADR-0062). */
+export interface AuditRestore {
+  id: number;
+  occurredAt: string;
+  action: "audit_log.restored" | "updater.rolled_back";
+  resumesAfter: { id: number; occurredAt: string } | null;
+  firstAfterId: number | null;
+  discarded: "yes" | "no" | "unknown";
+}
+
+/** Whether the server refuses audit records, and why (ADR-0062). */
+export interface AuditState {
+  restricted: boolean;
+  reason?: "identity_missing";
+}
+
+export interface AuditRestoredResult {
+  /** The new audit_log.restored record. */
+  id: number;
+  forwardingStopped: boolean;
+}
+
 export interface AuditVerifyResult {
   checked: number;
   firstBadId?: number;
+  /** Every restore in the whole log, whatever range was checked. */
+  restores: AuditRestore[];
 }
 
 export type Platform = "windows" | "linux" | "macos" | "other";
 /** A remote session: MeshAgent's desktop, Windows Remote Desktop (RDP), a terminal, or files. */
 export type RemoteKind = "desktop" | "rdp" | "terminal" | "files";
+
+/** What notification rules call a device: a server or a workstation. */
+export type DeviceKind = "server" | "workstation";
 
 export interface Device {
   id: string;
@@ -535,6 +576,12 @@ export interface Device {
   canCheckHardening: boolean;
   /** The caller may apply and undo hardening here (device.harden), on Linux with the agent (ADR-0051). */
   canHarden: boolean;
+  /** The device's kind, server or workstation; "" when nothing says (ADR-0053). */
+  kind: DeviceKind | "";
+  /** Someone set the kind, so it wins over what the agent reports. */
+  kindSet: boolean;
+  /** The caller may set the kind (monitoring.manage here). */
+  canSetKind: boolean;
   /** The caller may remove the device (device.retire; ADR-0050). */
   canRemove: boolean;
   /** The removal under way, while the device waits for its agent to uninstall itself (ADR-0050). */
@@ -543,6 +590,9 @@ export interface Device {
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
   diskHealth: DiskHealthSummary | null;
+  /** The rest of its hardware (batteries, memory errors, sensors, power supplies, RAID), summed up as the disks are; null
+   * while its agent has reported none (ADR-0065). */
+  hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
 }
@@ -655,6 +705,8 @@ export interface PatchingAgentCheck {
 export interface PackageGap {
   platform: string;
   arch: string;
+  /** deb or rpm for a Linux gap that only that family feels. */
+  format?: "deb" | "rpm";
   devices: number;
   without: number;
   message: string;
@@ -1048,22 +1100,37 @@ export interface RemoteLaunch {
   internalCa?: boolean;
 }
 
-// Audit forwarding (ADR-0023) ---------------------------------------------------------------------
+// Syslog destinations (ADR-0023, ADR-0060) ---------------------------------------------------------
 
 export type SyslogTransport = "tls" | "tcp" | "udp" | "relp" | "relps";
 
-export interface AuditForwarding {
-  configured: boolean;
+/** A destination: where it is, what it carries, and how delivery stands. The client key is never returned. */
+export interface SyslogDestination {
+  id: string;
+  name: string;
+  /** Set for an organization's own destination; the platform's has none. */
+  organizationId?: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
   port: number;
+  /** The audit log's facility. */
   facility: number;
   caCert: string;
   clientCert: string;
   clientKeySet: boolean;
-  /** Sent as each message's HOSTNAME. */
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  /** Device logs: the organizations and sources carried (empty is all), the facility, and whether sensitive fields go. */
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
+  /** A super administrator's approval of an organization's destination on a private address. */
+  privateApproved: boolean;
+  /** Sent as an audit message's HOSTNAME. */
   hostname: string;
+  createdAt: string;
   updatedAt?: string;
   updatedBy?: string;
   status: {
@@ -1071,17 +1138,25 @@ export interface AuditForwarding {
     lastSentAt?: string;
     lastError?: string;
     lastErrorAt?: string;
+    /** Since when delivery has failed without a success; 15 minutes of it raises the console alert. */
+    failingSince?: string;
     backlog: number;
     backlogMore: boolean;
     oldestPendingAt?: string;
     stored: number;
     storedMore: boolean;
-    /** Turned off, and still delivering the records up to the change that turned it off. */
+    /** Turned off, and still delivering the audit records up to the change that turned it off. */
     stopping: boolean;
+    logsLastSentAt?: string;
+    /** Where a destination without a position started, and the events it missed that the store no longer held. */
+    logsSince?: string;
+    gapEvents: number;
+    gapAt?: string;
   };
 }
 
-export interface AuditForwardingInput {
+export interface SyslogDestinationInput {
+  name: string;
   enabled: boolean;
   transport: SyslogTransport;
   host: string;
@@ -1090,12 +1165,72 @@ export interface AuditForwardingInput {
   caCert: string;
   clientCert: string;
   clientKey: string;
+  carriesAudit: boolean;
+  carriesLogs: boolean;
+  logOrganizations: string[];
+  logSources: string[];
+  logFacility: number;
+  logSensitive: boolean;
   startFrom: "" | "now" | "beginning";
 }
 
-export interface AuditForwardingTest {
+export interface SyslogDestinationTest {
   ok: boolean;
   message: string;
+}
+
+/** The server's log settings (ADR-0060): what is set at a scope, and what is in effect there. */
+export interface LogSettingsValues {
+  retentionDays: number | null;
+  mode: "store" | "forward" | null;
+  deviceDailyBytes: number | null;
+  organizationDailyBytes: number | null;
+  /** The whole store's size cap (the platform's only), and an organization's share of the usable disk. */
+  maxSizeBytes: number | null;
+  sharePercent: number | null;
+}
+
+export interface LogSettings {
+  set: LogSettingsValues;
+  effective: {
+    retentionDays: number;
+    mode: "store" | "forward";
+    deviceDailyBytes: number;
+    organizationDailyBytes: number;
+    /** 0: no cap. */
+    maxSizeBytes: number;
+    /** 0: twice its part of all devices. */
+    sharePercent: number;
+  };
+  updatedAt?: string;
+  /** Platform only: whether the log store can be used. */
+  storeReady?: boolean;
+}
+
+/** The log store's room (ADR-0060, Ingest stops before the disk fills). */
+export interface LogSpace {
+  /** False where the server cannot see the logs disk: only the size cap and the quotas are enforced. */
+  measured: boolean;
+  totalBytes: number;
+  freeBytes: number;
+  floorBytes: number;
+  storeBytes: number;
+  maxBytes: number;
+  stopped: boolean;
+  reason?: string;
+  ballast: "present" | "missing" | "unknown";
+  sharePastStart: boolean;
+}
+
+export interface LogUsage {
+  organizationId: string;
+  name: string;
+  dayBytes: number;
+  totalBytes: number;
+  blocks: number;
+  effective: LogSettings["effective"];
+  /** The store holds logs of it but the main database does not know it (after a restore, say). */
+  orphaned?: boolean;
 }
 
 // The mail server (ADR-0053) ---------------------------------------------------------------------
@@ -1341,6 +1476,8 @@ export interface Job {
   argCount?: number;
   /** Whether the caller may read the values: they hold job.view_sensitive where one of the runs they see is. */
   canViewArguments?: boolean;
+  /** The organization, site or group the devices were chosen by; absent for devices chosen one by one. */
+  selection?: JobSelection;
   /**
    * Only in the response for one job: whether GET /jobs/{id}/output.zip would hold something, a finished run the caller
    * sees at a site where they hold job.view_sensitive (ADR-0064).
@@ -1578,6 +1715,8 @@ export interface HardeningModule {
   settingsOmitted?: "in_place" | "all";
   /** Windows: a change waits for a restart. */
   restart?: boolean;
+  /** Windows' firewall and LSA protection: how far the harvest of the evidence their second step needs has come. */
+  harvest?: HardeningHarvest;
   /** What an apply or undo did to the module. */
   outcome?: string;
   outcomeReason?: string;
@@ -1586,6 +1725,18 @@ export interface HardeningModule {
   /** Null once the job is deleted. */
   jobId: string | null;
   checkedAt: string;
+}
+
+/** What the harvest has collected for a guard (ADR-0054): days covered without a gap against days needed. */
+export interface HardeningHarvest {
+  key: string;
+  state: "collecting" | "ready" | "waiting_restart" | "ended" | "limit";
+  needDays: number;
+  days: number;
+  since?: string;
+  gaps?: string[];
+  values: number;
+  found?: string[];
 }
 
 export type HardeningSettingState = "in_place" | "not_in_place" | "managed_elsewhere" | "check_only" | "not_applicable" | "reported" | "unknown";
@@ -1701,6 +1852,9 @@ export interface JobInput {
   timeoutSeconds: number;
   /** 0 is the server's default (24 hours). */
   waitHours: number;
+  /** An organization, a site or a device group in place of deviceIds; confirmCount is the number that will run it. */
+  selection?: { kind: "organization" | "site" | "group"; id: string };
+  confirmCount?: number;
 }
 
 // --- Inventory and telemetry (ADR-0018) ----------------------------------------------------
@@ -1828,7 +1982,24 @@ export interface DiskAlert {
 }
 
 /** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
-export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid";
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller";
+
+/** One sample of a thing's history (GET /devices/{id}/hardware-health/history): a battery's wear in percent, an error
+ * count or a temperature in °C or a fan's RPM. */
+export interface HardwarePoint {
+  at: string;
+  state: FactState;
+  metric: number;
+}
+
+/** A thing's history, oldest first, and the change from its first number to its latest (0 with fewer than two). */
+export interface HardwareTrend {
+  kind: HardwareKind;
+  key: string;
+  days: number;
+  points: HardwarePoint[];
+  change: number;
+}
 
 /**
  * One row of a device's hardware beyond its disks. state is a disk's: healthy, warning, failing, unknown, unsupported,
@@ -1987,11 +2158,13 @@ export interface SoftwareDevice {
 // Monitoring and alerts (ADR-0019) ----------------------------------------------------------------
 
 /** What a policy watches: no check-in, processor, memory or the fullest disk at a percentage, or each disk's health
- * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors
- * (ADR-0065). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
+ * with one of its checks (ADR-0065); battery: a battery's wear in percent; hardware_errors: uncorrected hardware errors;
+ * battery_falling, disk_wear_rising, disk_errors_rising: wear or errors that rose over the last days (ADR-0065, slice 6). remote_down: the EasyRMM agent checks in but MeshAgent is not connected;
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
- * are alerts of no policy too (ADR-0078, ADR-0082). */
+ * are alerts of no policy too (ADR-0078, ADR-0082), as is patching_agent_missing: a device that stays without its
+ * EasyPatch agent (ADR-0096); log_cleared: a log was cleared through EasyRMM, naming the record
+ * of who did it (ADR-0068). */
 export type AlertKind =
   | "offline"
   | "cpu"
@@ -2000,18 +2173,38 @@ export type AlertKind =
   | "disk_health"
   | "battery"
   | "hardware_errors"
+  | "battery_falling"
+  | "disk_wear_rising"
+  | "disk_errors_rising"
   | "remote_down"
   | "agent_silent"
   | "repair_failed"
   | "compliance_fix_failed"
-  | "compliance_scan_stale";
+  | "compliance_scan_stale"
+  | "patching_agent_missing"
+  | "log_cleared"
+  | "log";
+/** The detections a policy of kind log names (ADR-0060, Detections): the fixed set the server ships. */
+export type LogDetection =
+  | "log_cleared"
+  | "audit_policy_changed"
+  | "malware_found"
+  | "protection_off"
+  | "tamper_blocked"
+  | "privileged_group"
+  | "failed_signins"
+  | "sudo_refused"
+  | "account_created"
+  | "account_locked"
+  | "service_installed";
 /** A disk health policy's check: failing (no threshold), errors and pending (a count), wear (a percentage),
  * temperature (°C, or the drive's own limit without a threshold). */
 export type DiskCheck =
   "failing" | "errors" | "pending" | "wear" | "temperature";
 export type AlertSeverity = "warning" | "critical";
 export type AlertStatus = "open" | "acknowledged" | "resolved";
-/** subject_gone: a disk missing from the device's hardware reports for 14 days. */
+/** subject_gone: a disk missing from the device's hardware reports for 14 days; expired: a log alert with no match for
+ * 7 days. */
 export type AlertResolution =
   | "cleared"
   | "manual"
@@ -2019,7 +2212,8 @@ export type AlertResolution =
   | "policy_off"
   | "policy_changed"
   | "policy_deleted"
-  | "subject_gone";
+  | "subject_gone"
+  | "expired";
 
 /** A device a policy covers whose heartbeat interval makes the policy wait longer than its minutes (ADR-0058). */
 export interface SlowDevice {
@@ -2044,8 +2238,8 @@ export interface AlertPolicy {
   name: string;
   description: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log policy its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   /** Percent for processor, memory and disk; null for offline. For disk health the count, percentage or °C its check
    * takes: null for failing, and for a temperature check that uses each drive's own limit. */
   threshold: number | null;
@@ -2065,8 +2259,8 @@ export interface AlertPolicyInput {
   name: string;
   description: string;
   kind: AlertKind;
-  /** Disk health only. */
-  checkName?: DiskCheck | null;
+  /** Disk health and log policies only. */
+  checkName?: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
@@ -2100,8 +2294,8 @@ export interface AlertEntry {
   siteName: string;
   name: string;
   kind: AlertKind;
-  /** The disk health check; null for the other kinds. */
-  checkName: DiskCheck | null;
+  /** The disk health check, or for a log alert its detection; null for the other kinds. */
+  checkName: DiskCheck | LogDetection | null;
   threshold: number | null;
   minutes: number;
   severity: AlertSeverity;
@@ -3605,6 +3799,17 @@ export interface SsoProvider {
   managed: boolean;
   createdAt: string;
   updatedAt: string;
+  /** The provider's state at each console name (ADR-0061); empty for a deployment with one name. */
+  names: SsoName[];
+}
+
+/** One console name's redirect URI at a provider, and whether a sign-in completed there. */
+export interface SsoName {
+  origin: string;
+  /** Exactly what to register at the provider. */
+  redirectUri: string;
+  confirmed: boolean;
+  confirmedAt?: string;
 }
 
 /** Creates or changes a provider; an empty clientSecret keeps the stored one. */
@@ -4192,6 +4397,8 @@ export interface QuickAssistLink {
   downloadCount: number;
   /** A permanent link nobody has used for 90 days; it is revoked at 180. */
   stale: boolean;
+  /** The remote engine the link asks for; null uses the organization's or the platform's default (ADR-0095). */
+  engine?: "meshagent" | "direct" | null;
 }
 
 export interface NewQuickAssistLink {
@@ -4232,6 +4439,10 @@ export interface QuickAssistSession {
   lastActivityAt: string;
   /** Times of the steps of the session's start (enrolled, accepted, runnerTold, downloadDone, ...). A missing step has not happened. */
   steps?: Record<string, string>;
+  /** The remote-control engine: "meshagent" or "direct" (ADR-0095). */
+  engine?: "meshagent" | "direct";
+  /** Why the engine is not the one that was chosen, when the runner fell back. */
+  engineNote?: string;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */
@@ -4384,6 +4595,50 @@ export interface KeystoreRecoveryFile {
 export interface KeystoreInitResponse {
   recoveryCode: string;
   version: number;
+}
+
+/** How one escrowed protector stands after the keystore was restored (ADR-0081, amended 2026-12-03). */
+export type EscrowCheckResult =
+  /** The restored keystore opens it. */
+  | "fine"
+  /** Not settled yet. */
+  | "checking"
+  /** It does not open: the device must escrow it again. */
+  | "again"
+  /** The device was asked to escrow it again and has not yet. */
+  | "waiting"
+  /** The organization's key cannot be opened (a key version is missing): escrowing again cannot help. */
+  | "lost";
+
+/** A protector of a device that is not fine. It holds no key, ciphertext or fingerprint. */
+export interface EscrowCheckProtector {
+  volume: string;
+  protector: string;
+  kind: "bitlocker" | "luks";
+  result: Exclude<EscrowCheckResult, "fine">;
+}
+
+/** One device's escrow after a restore. */
+export interface EscrowCheckDevice {
+  deviceId: string;
+  device: string;
+  organizationId: string;
+  organization: string;
+  /** How many of its protectors are fine. */
+  fine: number;
+  protectors: EscrowCheckProtector[];
+}
+
+/** GET /api/v1/keystore/escrow-check. `run` is absent until escrow was first checked again. */
+export interface EscrowCheckReport {
+  run?: { startedAt: string; startedBy: string; reason: "restore" | "requested"; finishedAt?: string };
+  fine: number;
+  checking: number;
+  again: number;
+  waiting: number;
+  lost: number;
+  devices: EscrowCheckDevice[];
+  truncated: boolean;
 }
 
 /** A two-person request to read a key (ADR-0081, slice 2). It never holds a key. */
@@ -4695,6 +4950,10 @@ export interface RequirementRow {
   objectives: number;
   objectivesMet: number;
   evidence: number;
+  /** A determination was recorded for the whole requirement before it had objectives; some objective still has none of its own. */
+  needsObjectives: boolean;
+  /** That older whole-requirement determination (set only when needsObjectives is). */
+  wholeDetermination?: Determination;
 }
 
 export interface ObjectiveView {
@@ -5041,6 +5300,7 @@ export interface NotificationRule {
   reminderHours: number;
   ignoreWindows: boolean;
   groupOutages: boolean;
+  singleAlerts: boolean;
   channelIds: string[];
   /** A list emptied by deletions: the rule stays in list mode and matches nothing. */
   matchesNothing: boolean;
@@ -5106,7 +5366,7 @@ export interface RegistryRun {
   expiresAt: string;
 }
 
-export type RegistryOp = "list" | "value" | "search" | "export";
+export type RegistryOp = "list" | "value" | "search" | "export" | "prepare" | "change" | "reveal" | "preview";
 export type RegistryHive = "HKLM" | "HKU" | "HKCR" | "HKCC";
 export type RegistryView = "64" | "32";
 
@@ -5121,6 +5381,8 @@ export interface RegistryQuery {
   cursor?: { subkey?: string; value?: string };
   term?: string;
   depth?: number;
+  /** A prepare without the owner and hardening warnings, which take seconds: ask again for them. */
+  skipWarnings?: boolean;
 }
 
 /** reported: read; unavailable: Windows denied access; refused: EasyRMM's rule; not_found; unknown: no answer, with why. */
@@ -5166,6 +5428,8 @@ export interface RegistryValue {
   display?: string;
   odd?: boolean;
   cut?: boolean;
+  /** A revealed masked value's data is kept apart; this names it for the reveal call. */
+  ref?: string;
 }
 
 export interface RegistryMatch {
@@ -5209,11 +5473,274 @@ export interface RegistryResult {
   refused?: { path: string[]; rule: string; kernel?: string }[];
   exportKeys?: number;
   exportValues?: number;
+  /** A prepare's answer: what a change would touch. */
+  prep?: RegistryPrep;
+  /** A change's backups and outcomes, by item. */
+  backups?: RegistryBackup[];
+  outcomes?: RegistryOutcome[];
+  /** The items of an import that were made and then put back by the agent, after a later one was not made. */
+  rollbacks?: { i: number; ok: boolean; message?: string }[];
+  /** A preview's items: what an import would do to each. */
+  diffs?: RegistryDiff[];
+}
+
+// The registry editor's writes (ADR-0067, slice 2).
+
+export type RegistryDiffState = "added" | "changed" | "deleted" | "unchanged" | "unknown" | "refused";
+
+/** One operation of an import compared with the computer. */
+export interface RegistryDiff {
+  i: number;
+  state: RegistryDiffState;
+  message?: string;
+  /** What a value holds now. */
+  type?: number;
+  size?: number;
+  protected?: boolean;
+  why?: string;
+  /** owner or cannot_tell, from the one ownership reader; policy names the owner's policy. */
+  owner?: "owner" | "cannot_tell";
+  policy?: string;
+  hardening?: string;
+}
+
+/** Who else sets a value (or the values under a key), from ADR-0054's reader. */
+export interface RegistryOwner {
+  result: "owner" | "none" | "cannot_tell";
+  owner?: string;
+  policy?: string;
+  reasons?: string[];
+  note?: string;
+  asked?: number;
+  owned?: number;
+}
+
+/** A masked value shown once, after step-up. */
+export interface RegistryRevealed {
+  path: string[];
+  value: RegistryValue;
+}
+
+export interface RegistryDataRemoved {
+  results: number;
+  resultBytes: number;
+  inputBytes: number;
+  maskedValues: number;
+}
+
+export interface RegistryPrep {
+  exists: boolean;
+  /** Writing here needs step-up and the device's name typed. */
+  protected?: boolean;
+  why?: string;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  sha256?: string;
+  lastWrite?: string;
+  keys?: number;
+  values?: number;
+  bytes?: number;
+  /** Why the key cannot be deleted and backed up. */
+  undeletable?: string;
+  /** Who else sets the value, or the values under the key; absent outside HKEY_LOCAL_MACHINE. */
+  owner?: RegistryOwner;
+  /** The Windows hardening module whose record lists the value (or one under the key). */
+  hardening?: string;
+}
+
+export type RegistryAction = "create_key" | "set_value" | "delete_value" | "delete_key";
+
+export interface RegistryExpect {
+  absent?: boolean;
+  type?: number;
+  sha256?: string;
+  lastWrite?: string;
+}
+
+/** A value as the console types it: the one field of its type. */
+export interface RegistryValueIn {
+  text?: string;
+  items?: string[];
+  number?: number;
+  decimal?: string;
+  base64?: string;
+}
+
+export interface RegistryChangeItem {
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  value?: RegistryValueIn;
+  expect?: RegistryExpect;
+}
+
+export interface RegistryChangeRequest {
+  hive: RegistryHive;
+  view: RegistryView;
+  items: RegistryChangeItem[];
+  confirmName?: string;
+}
+
+export interface RegistryImportRow {
+  line: number;
+  action: RegistryAction;
+  path: string[];
+  name?: string;
+  type?: number;
+  size?: number;
+  ensure?: boolean;
+}
+
+/** What a .reg file would do, read by the server without touching the device. */
+export interface RegistryImportPreview {
+  hive: RegistryHive;
+  view: RegistryView;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  rows: RegistryImportRow[];
+  more: number;
+  protected: string[];
+  /** The read that compares every operation with the computer; absent when it cannot be made (diffNote says why). */
+  diffRunId?: string;
+  diffNote?: string;
+}
+
+export interface RegistryChangeRun {
+  jobId: string;
+  runId: string;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+/** What an organization, site or device group resolves to for a job, shown before it runs (ADR-0064, Targets). */
+export interface TargetLeftOut {
+  reason: string;
+  count: number;
+  site?: string;
+  text: string;
+}
+
+export interface TargetCounts {
+  kind: "organization" | "site" | "group";
+  id: string;
+  label: string;
+  selected: number;
+  willRun: number;
+  leftOut: TargetLeftOut[];
+  /** The counts in a sentence: "312 devices: 290 will run it; 8 are …". */
+  summary: string;
+}
+
+/** What a .reg file does, read by the server for a bulk import. */
+export interface RegistryImportSummary {
+  hive: RegistryHive;
+  bytes: number;
+  operations: number;
+  keysEnsured: number;
+  keysDeleted: number;
+  valuesSet: number;
+  valuesDeleted: number;
+  /** Why the keys the file touches are protected, once each. */
+  protected: string[];
+}
+
+/** A selection's counts (none for devices chosen one by one) and, with a .reg file, what the file does. */
+export type TargetPreview = Partial<TargetCounts> & { import?: RegistryImportSummary; devices?: TargetDevice[] };
+
+/** One device of a selection and what the job does with it. */
+export interface TargetDevice {
+  id: string;
+  name: string;
+  site: string;
+  willRun: boolean;
+  reason?: string;
+  /** Why it is left out, in words that follow its name ("has no agent"). */
+  why?: string;
+}
+
+/** The selection a job was made from, kept with it. */
+export interface JobSelection {
+  kind: TargetCounts["kind"];
+  id: string;
+  label: string;
+  counts: TargetCounts;
+}
+
+export interface RegistryBulkRun {
+  jobId: string;
+  runs: { runId: string; deviceId: string }[];
+  devices: number;
+  items: number;
+  protected: boolean;
+  expiresAt: string;
+}
+
+export interface RegistryUndoAllResult {
+  undone: { runId: string; deviceId: string }[];
+  skipped: { runId: string; deviceId: string; reason: string }[];
+}
+
+export interface RegistryBackup {
+  i: number;
+  action: string;
+  path: string[];
+  name?: string;
+  existed: boolean;
+  type?: number;
+  size?: number;
+  masked?: boolean;
+  data?: string;
+  /** A masked value's data is kept apart; this names it. */
+  ref?: string;
+  /** A deleted key's subtree, kept for undo. */
+  tree?: unknown[];
+}
+
+export interface RegistryOutcome {
+  i: number;
+  ok: boolean;
+  code: string;
+  message?: string;
+  after?: { existed: boolean; type?: number; size?: number; masked?: boolean; data?: string };
+}
+
+export interface RegistryChangeRow {
+  id: string;
+  runId: string;
+  jobId: string;
+  item: number;
+  hive: RegistryHive;
+  view: RegistryView;
+  path: string[];
+  valueName?: string;
+  action: string;
+  ok: boolean;
+  code: string;
+  message?: string;
+  beforeType?: number;
+  beforeSize?: number;
+  afterType?: number;
+  afterSize?: number;
+  protected: boolean;
+  undoesRunId?: string;
+  by: string;
+  at: string;
+  canUndo: boolean;
+  undone: boolean;
+  /** The change's data (its result and backups) is still kept. */
+  dataKept: boolean;
 }
 
 // The event viewer (ADR-0068, slice 1).
 
-export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear";
+export type EventlogOp = "channels" | "query" | "event" | "provider" | "configure" | "undo" | "clear" | "summary" | "archives" | "export" | "file";
 
 export interface EventlogIdRange {
   from: number;
@@ -5240,6 +5767,8 @@ export interface EventlogRequest {
   sensitive?: boolean;
   /** The next page of that run's query: the server holds the filters and the cursor. */
   previousRunId?: string;
+  /** What a file operation writes (slice 5): an .evtx of the filter, or JSON lines of up to 100,000 events. */
+  format?: "evtx" | "jsonl";
 }
 
 export interface EventlogRun {
@@ -5370,6 +5899,76 @@ export interface EventlogResult {
   /** What a configure or undo reported, and what a clear reported (ADR-0068, slices 4 and 6). */
   change?: EventlogChange;
   cleared?: EventlogCleared;
+  /** A count's result, the archived logs on the computer, and the files a run handed back (slices 2 and 5). */
+  summary?: EventlogSummary;
+  archives?: EventlogArchive[];
+  files?: EventlogFile[];
+}
+
+/** Counts of the events a filter selects, per provider, ID and level and per hour or day. */
+export interface EventlogSummary {
+  bucket: "hour" | "day";
+  total: number;
+  groups: { provider: string; id: number; level: number; count: number }[];
+  omitted?: number;
+  buckets: { start: string; count: number }[];
+}
+
+/** An archived log in the computer's log folder: `name` is what a search names as its log. */
+export interface EventlogArchive {
+  name: string;
+  channel: string;
+  size: number;
+  modified: string;
+}
+
+/** A file a run handed back, kept 24 hours: an .evtx (zip), JSON lines (gzip) or a clear's backup (zip). */
+export interface EventlogFile {
+  id: string;
+  kind: "evtx" | "jsonl" | "backup";
+  name: string;
+  status: "uploading" | "staged" | "checking" | "ready" | "refused";
+  reason?: string;
+  size: number;
+  events?: number;
+  expiresAt: string;
+}
+
+/** A diagnostic the console offers as a saved filter, the same for everyone. */
+export interface EventlogPreset {
+  key: string;
+  name: string;
+  description: string;
+  channels: string[];
+  providers?: string[];
+  ids?: EventlogIdRange[];
+  levels?: number[];
+  time?: { last?: "1h" | "12h" | "24h" | "7d" | "30d" };
+  sensitive?: boolean;
+}
+
+/** A person's own saved search: every filter but the text, which is typed again (`hasText` says there was some). */
+export interface EventlogSavedSearch {
+  id: string;
+  name: string;
+  filter: {
+    channels: string[];
+    levels?: number[];
+    ids?: EventlogIdRange[];
+    excludeIds?: EventlogIdRange[];
+    providers?: string[];
+    tasks?: number[];
+    keywords?: string;
+    time?: { last?: "1h" | "12h" | "24h" | "7d" | "30d"; from?: string; to?: string };
+  };
+  hasText: boolean;
+  createdAt: string;
+}
+
+/** What the exported files take of the space kept for them, in bytes (Super Administrators set the limit). */
+export interface EventlogFilesLimit {
+  used: number;
+  limit: number;
 }
 
 export type EventlogMode = "overwrite" | "archive" | "keep";
@@ -5471,13 +6070,13 @@ export interface TaskSchedule {
 }
 
 /** What a scheduled task does: run a library script, or one of EasyRMM's own actions. */
-export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service";
+export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "service" | "selftest";
 
 export interface TaskStep {
   /** A software step's action. */
   software?: { action: "install" | "upgrade" | "uninstall"; manager: "winget" | "chocolatey" | "system"; package: string; version?: string };
   /** A service step's action: service_start, service_stop or service_restart. */
-  action?: "service_start" | "service_stop" | "service_restart";
+  action?: "service_start" | "service_stop" | "service_restart" | "short" | "extended";
   service?: string;
   /** Restart and shutdown: limit to one platform (empty is both). A service step needs one. */
   platform?: "windows" | "linux" | "";
@@ -5566,6 +6165,8 @@ export interface CollectedLogEvent {
   fields?: Record<string, string>;
   /** Command lines and script text: sent only to holders of log.view_sensitive. */
   sensitive?: Record<string, string>;
+  /** Why EasyRMM itself made the change this event records: such an event opens no alert (ADR-0060, Detections). */
+  cause?: string;
 }
 
 /** A read of a device's collected events, newest first. */
@@ -5595,6 +6196,60 @@ export interface CollectedLogTimeline {
   buckets: CollectedLogBucket[];
 }
 
+/** An event found by a search of many devices, with where it came from (ADR-0060, Searching and viewing). */
+export interface FleetLogEvent extends CollectedLogEvent {
+  deviceId: string;
+  deviceName: string;
+  organizationId: string;
+  organizationName: string;
+  siteId: string;
+  siteName: string;
+}
+
+/** What a search of many devices asks for: every field but the range is optional. */
+export interface LogSearchQuery {
+  since: string;
+  until: string;
+  organizations?: string[];
+  sites?: string[];
+  devices?: string[];
+  sources?: string[];
+  codes?: string[];
+  levels?: Array<CollectedLogEvent["level"]>;
+  user?: string;
+  address?: string;
+  process?: string;
+  hash?: string;
+  service?: string;
+  /** Text in any field the caller may see. */
+  q?: string;
+}
+
+export type LogSearchStatus = "running" | "done" | "failed" | "canceled";
+
+/** A search of many devices: while it runs its progress, and its kept results (for an hour) a page at a time. */
+export interface LogSearch {
+  id: string;
+  status: LogSearchStatus;
+  query: LogSearchQuery;
+  startedAt: string;
+  finishedAt?: string;
+  blocksDone: number;
+  blocksTotal: number;
+  /** How far back the search got. */
+  reached?: string;
+  /** How many events are kept. */
+  total: number;
+  /** The range held more matching events than are kept: narrow the search. */
+  more: boolean;
+  /** The search stopped before covering the range. */
+  truncated: boolean;
+  items: FleetLogEvent[];
+  offset: number;
+  error?: string;
+  expiresAt?: string;
+}
+
 // Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.
 export type AgentSettingScope = "platform" | "organization" | "site" | "device";
 
@@ -5604,19 +6259,23 @@ export interface AgentSettingSource {
   name?: string;
 }
 
+/** A whole number, or for a document key its object (null while nothing is set). */
+export type AgentSettingValue = number | Record<string, unknown> | null;
+
 export interface AgentSettingEntry {
   key: string;
   title: string;
   description: string;
-  type: "integer";
+  /** A document key ("json", the log sources) holds an object, not a whole number. */
+  type: "integer" | "json";
   min: number;
   max: number;
-  default: number;
+  default: number | null;
   /** The value set at this scope; null when it inherits. */
-  set: { value: number; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
-  inherited: { value: number; from: AgentSettingSource | null };
+  set: { value: AgentSettingValue; enforced: boolean; setBy: string; updatedAt: string; inEffect: boolean } | null;
+  inherited: { value: AgentSettingValue; from: AgentSettingSource | null };
   enforcedBy: AgentSettingSource | null;
-  effective: { value: number; from: AgentSettingSource | null; raised: boolean };
+  effective: { value: AgentSettingValue; from: AgentSettingSource | null; raised: boolean };
   canWrite: boolean;
   canEnforce: boolean;
   permission: string;
@@ -5685,10 +6344,53 @@ export interface UpdaterStatus {
   previous?: string;
   channel?: string;
   attempt?: UpdaterAttempt;
-  rollback?: { to: string; since: string; until: string };
+  rollback?: {
+    to: string;
+    since: string;
+    until: string;
+    /** Why a rollback would strand agents (a signing key, name or certificate authority made after the backup). Empty when it would not. */
+    blocked?: string[];
+  };
   needsRoom?: { version: string; short: number; path: string };
   cutShort?: { version: string; times: number; last: string };
   updated?: string;
+  /** What became of the console's last request to the updater. */
+  request?: UpdaterRequest;
+  /** What the channel offers, as the updater last saw it. */
+  releases?: UpdaterReleases;
+}
+
+export interface UpdaterRequest {
+  id: string;
+  action: "upgrade" | "rollback" | "check";
+  version?: string;
+  by: string;
+  /** waiting: the updater has not started it; refused: see reason; done: an attempt, if one began, is in the status. */
+  state: "waiting" | "refused" | "done";
+  reason?: string;
+  at: string;
+}
+
+export interface UpdaterRelease {
+  version: string;
+  kind: string;
+  relation: "newer" | "running" | "older";
+  verified: boolean;
+  problem?: string;
+  commit?: string;
+  /** Plain text from the release page; never render it as HTML. */
+  notes?: string;
+  failed?: boolean;
+  /** A required upgrade stop to install first. */
+  stop?: string;
+}
+
+export interface UpdaterReleases {
+  checked: string;
+  channel: string;
+  running?: string;
+  releases: UpdaterRelease[];
+  error?: string;
 }
 
 // WinRM module (winrm.status, winrm.enable, winrm.disable)
@@ -6072,8 +6774,106 @@ export interface JobKeyServer {
   held: boolean;
 }
 
+/** The host updater's report of the last replacement of the patching engine's credentials. */
+export interface EngineCredentialsResult {
+  id: string;
+  op: "replace" | "rollback" | "finish";
+  by: string;
+  statements: boolean;
+  keyRing: boolean;
+  step: string;
+  result: "running" | "replaced" | "failed" | "rolled-back" | "finished";
+  reason?: string;
+  started: string;
+  ended?: string | null;
+  /** The old credentials are still on the host: finish or roll back. */
+  kept: boolean;
+}
+
+/** GET /settings/incident/engine-credentials: replacing the patching engine's statements key and key ring. */
+export interface EngineCredentialsStatus {
+  /** The host updater takes requests from the console. */
+  available: boolean;
+  requestId?: string;
+  last?: EngineCredentialsResult | null;
+}
+
+/** GET /settings/incident/remote-keys: the replacement of MeshCentral's keys. */
+export interface RemoteKeysStatus {
+  /** A replacement waits to be finished or rolled back. */
+  pending: boolean;
+  replacedAt?: string | null;
+  /** The server's control connection to MeshCentral is open, which proves it accepts the keys. */
+  connected: boolean;
+}
+
+/** GET /settings/incident/authority: the replacement of EasyRMM's own certificate authority. */
+export interface AuthorityStatus {
+  phase: "none" | "both" | "switched";
+  beganAt?: string;
+  /** SHA-256 fingerprints (hex) of the old and the new authority. */
+  old?: string;
+  new?: string;
+  /** Agents seen in the last 30 days, by the authorities they trust. */
+  agents: { oldOnly: number; both: number; newOnly: number; notReporting: number; other: number };
+  total: number;
+  /** The server has to restart before it serves what was just chosen. */
+  restartPending: boolean;
+  /** EasyPatch agents that hold a private authority, by the one they hold. They move by themselves once the new one is served. */
+  patch: { old: number; new: number; other: number };
+  /** After Finish: the old authority is being taken out of the agents' trust. */
+  removal?: { old: string; at: string; remaining: number; total: number };
+}
+
+/** Where a device stands in the ring (ADR-0057, Console). */
+export type JobKeyDeviceState = "current" | "moving" | "older" | "needs_repin" | "unknown" | "not_reporting" | "cannot_follow";
+
+export interface JobKeyStateCount {
+  state: JobKeyDeviceState;
+  devices: number;
+  /** Of those devices, how many are not connected now. */
+  offline: number;
+}
+
+/** One row of GET /settings/job-key/devices. */
+export interface JobKeyDevice {
+  id: string;
+  name: string;
+  organization: string;
+  state: JobKeyDeviceState;
+  online: boolean;
+  lastSeenAt?: string;
+  reportedAt?: string;
+  /** The generations of the keys its agent reports. */
+  generations: number[];
+}
+
+export interface JobKeyDevices {
+  counts: JobKeyStateCount[];
+  devices: JobKeyDevice[];
+}
+
+/** GET /devices/:id/job-key: how to give a device's agent the key by hand. */
+export interface DeviceJobKey {
+  state: JobKeyDeviceState;
+  needed: boolean;
+  generation: number;
+  fingerprint: string;
+  /** Empty unless needed. */
+  command: string;
+  force: boolean;
+  unknownKeys: string[];
+  reasons: string[];
+  platform: string;
+  online: boolean;
+  canTerminal: boolean;
+  siteId: string;
+}
+
 /** GET /settings/job-key. */
 export interface JobKeyStatus {
+  /** Devices by state. */
+  deviceStates?: JobKeyStateCount[];
   /** The generation of the key every device is moved to first. */
   floor: number;
   keys: JobKey[];

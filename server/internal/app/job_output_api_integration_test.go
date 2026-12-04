@@ -140,8 +140,8 @@ func TestJobOutputAPI(t *testing.T) {
 
 	// Audit records are forwarded from here on.
 	col := newCollector(t)
-	admin.expect(http.StatusOK, "PUT", "/api/v1/settings/audit-forwarding", map[string]any{
-		"enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": col.ln.Addr().(*net.TCPAddr).Port, "facility": 13, "startFrom": "now",
+	admin.expect(http.StatusCreated, "POST", "/api/v1/syslog-destinations", map[string]any{
+		"name": "Audit log", "carriesAudit": true, "enabled": true, "transport": "tcp", "host": "127.0.0.1", "port": col.ln.Addr().(*net.TCPAddr).Port, "facility": 13, "startFrom": "now",
 	}, nil)
 
 	signIn := func(email string, assignments ...map[string]any) *client {

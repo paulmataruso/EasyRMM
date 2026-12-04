@@ -9,6 +9,7 @@ import {
   BackupNowDialog, CopyGpoDialog, DeleteGpoDialog, LinkAddDialog, LinkEditDialog, LinkRemoveDialog, RenameGpoDialog, SecurityAddDialog,
   SecurityRemoveDialog, StatusDialog, WmiDialog, type LinkEdit,
 } from "./GpoDialogs";
+import { AffectedSection } from "./AffectedSection";
 import { MODULE, STATUS_LABEL, versionText } from "./gpoText";
 import { SettingsTree } from "./SettingsTree";
 import type { Gpo, GpoDetail, GpoReport, LinkTree, Trustee, WmiFilters } from "./types";
@@ -106,6 +107,7 @@ export function GpoDetailDialog({
                 </TableWrap>
               )}
             </section>
+            <AffectedSection device={device} gpoId={g.id} />
             <section aria-label="Security filtering">
               <h3 className="mb-1 text-sm font-semibold">Security filtering (who the GPO applies to)</h3>
               <ul className="text-sm">

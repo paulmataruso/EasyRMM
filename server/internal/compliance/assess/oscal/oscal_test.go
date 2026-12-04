@@ -18,9 +18,11 @@ import (
 
 // NIST's published schemas, vendored unchanged and pinned (testdata/README.md).
 var pinned = map[string]string{
-	"testdata/oscal_ssp_schema.json":     "99b1bee2df5604a7d4f1faeab43148e0bd4c4a1f513cd0d2d0c7896aa216a1e7",
-	"testdata/oscal_poam_schema.json":    "f4fd94487408a9589954b5b92d88965c984d4f79b85365cc574b860898759437",
-	"testdata/oscal_catalog_schema.json": "ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2",
+	"testdata/oscal_ssp_schema.json":                "99b1bee2df5604a7d4f1faeab43148e0bd4c4a1f513cd0d2d0c7896aa216a1e7",
+	"testdata/oscal_poam_schema.json":               "f4fd94487408a9589954b5b92d88965c984d4f79b85365cc574b860898759437",
+	"testdata/oscal_catalog_schema.json":            "ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2",
+	"testdata/oscal_profile_schema.json":            "7c5ff5a92683b6a80ce6a3474dea04e0ea8680a4ecb60702ffa08ebfc677e6cb",
+	"testdata/oscal_assessment_results_schema.json": "4034e2032332dbf597e59e0646ec16c2c31df992962490371e91f47b219ff42c",
 }
 
 func validate(t *testing.T, schemaFile string, doc []byte) {

@@ -24,7 +24,7 @@ import { isOpen } from "../scripts/scriptText";
 import { HardeningStateBadge } from "../devices/hardeningParts";
 import { summarize } from "../devices/hardeningText";
 import { WindowsChangeDialog, type WindowsChange } from "./WindowsChangeDialog";
-import { CITE, countdown, GUARD_STATES, OUTCOMES, settingState, tierMeta, windowsModule, WINDOWS_MODULES } from "./windowsText";
+import { CITE, countdown, GUARD_STATES, harvestText, OUTCOMES, settingState, tierMeta, windowsModule, WINDOWS_MODULES } from "./windowsText";
 
 const SHOWN_RUNS = 8;
 
@@ -309,6 +309,7 @@ function ModuleItem({ module: m, tier, canChange, moduleChosen, chosenSettings, 
         </div>
       </div>
       {m.reason && <p className="mt-1 text-sm break-words text-muted">{m.reason}</p>}
+      {m.harvest && <p className="mt-1 text-sm break-words text-muted">{harvestText(m.harvest)}</p>}
       {m.outcome && (
         <p className="mt-1 text-sm break-words text-muted">
           Last change: {OUTCOMES[m.outcome] ?? m.outcome}

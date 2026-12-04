@@ -39,6 +39,9 @@ const (
 	// back from a recovery file and the code.
 	ActionRecoveryFile = "keystore.recovery_file_download"
 	ActionRestore      = "keystore.restore"
+	// ActionChangeProtection: every KEK version was sealed again under
+	// another protection. The details name the new mode, never a passphrase.
+	ActionChangeProtection = "keystore.change_protection"
 )
 
 // MinPassphrase is the shortest passphrase the keystore accepts (the
@@ -99,6 +102,7 @@ func setupError(err error, field string) error {
 // what came of it. The request's secrets are cleared before it returns.
 func (s *Service) console(ctx context.Context, c access.Caller, action, field string, req Request) (*Response, error) {
 	defer clear(req.Passphrase)
+	defer clear(req.Current)
 	defer clear(req.Code)
 	defer clear(req.File)
 	if c.Principal == nil || !c.CanGlobal(rbac.PermSettingsManage) {
@@ -278,6 +282,30 @@ func (s *Service) Restore(ctx context.Context, c access.Caller, mode string, pas
 		}
 	}
 	if _, err := s.console(ctx, c, ActionRestore, "", Request{Op: OpWebRestore, Mode: mode, Passphrase: passphrase, Code: code, File: file}); err != nil {
+		return PlatformStatus{}, err
+	}
+	// A restored escrow may be older than a device's protector, or wrapped by
+	// a KEK version the file did not bring back: check every record again.
+	if _, err := s.startRecheck(ctx, c.Actor.Label, "restore"); err != nil {
+		s.warn("starting the escrow re-check after a restore", err)
+	}
+	return s.Platform(ctx, c)
+}
+
+// ChangeProtection seals the keystore's key versions again under another
+// protection, with no restore: "tpm", "passphrase" (with a new passphrase) or
+// "file". A keystore protected by a passphrase needs it as current. The keys
+// are never shown or sent; the keystore does the work and must be open.
+func (s *Service) ChangeProtection(ctx context.Context, c access.Caller, mode string, passphrase, current []byte) (PlatformStatus, error) {
+	defer clear(passphrase)
+	defer clear(current)
+	if err := checkProtection(mode, passphrase); err != nil {
+		return PlatformStatus{}, err
+	}
+	if len(current) > maxSecret {
+		return PlatformStatus{}, apperr.Invalid("current", "That is not the current passphrase.")
+	}
+	if _, err := s.console(ctx, c, ActionChangeProtection, "current", Request{Op: OpWebChangeProtection, Mode: mode, Passphrase: passphrase, Current: current}); err != nil {
 		return PlatformStatus{}, err
 	}
 	return s.Platform(ctx, c)

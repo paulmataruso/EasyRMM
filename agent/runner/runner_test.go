@@ -67,6 +67,9 @@ type server struct {
 	settingsSHA string
 	// rescan makes the heartbeat answer ask for a roles rescan (ADR-0073).
 	rescan bool
+	// readHardware makes the heartbeat answer ask for a hardware reading at
+	// once (ADR-0065, slice 7).
+	readHardware bool
 	// escrow is its signed escrow key, JSON (ADR-0081).
 	escrow string
 	// trust is its signed trust instruction, JSON (ADR-0055).
@@ -131,6 +134,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.rescan {
 			update += `,"rescanRoles":true`
+		}
+		if s.readHardware {
+			update += `,"readHardware":true`
 		}
 		if s.escrow != "" {
 			update += `,"escrow":` + s.escrow
@@ -632,10 +638,15 @@ func TestBeatReportsRolesAndHonoursRescan(t *testing.T) {
 		t.Fatalf("roles = %+v, rescans = %d", got, rs.rescans)
 	}
 	s.rescan = true
-	if _, err := r.beat(context.Background()); err != nil {
+	wait, err := r.beat(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
 	if rs.rescans != 1 {
 		t.Errorf("rescans = %d, want 1", rs.rescans)
+	}
+	// The fresh read goes out soon, so the console shows a role at the first rescan, not the second.
+	if wait > r.ReportWithin {
+		t.Errorf("next heartbeat in %v, want within %v", wait, r.ReportWithin)
 	}
 }

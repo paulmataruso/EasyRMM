@@ -58,6 +58,12 @@ func RunFiles(inputPath, resultPath, version string, stdin io.Reader, be Backend
 		limit = eventrules.QuerySeconds * time.Second
 	case input.Op == eventrules.OpClear:
 		limit = eventrules.ClearSeconds * time.Second
+	case input.Op == eventrules.OpFile:
+		limit = eventrules.FileSeconds * time.Second
+	case input.Op == eventrules.OpSummary:
+		limit = eventrules.SummarySeconds * time.Second
+	case input.Op == eventrules.OpExport:
+		limit = eventrules.QuerySeconds * time.Second
 	case eventrules.IsManage(input.Op):
 		limit = eventrules.ManageSeconds * time.Second
 	}
@@ -85,7 +91,7 @@ func RunFiles(inputPath, resultPath, version string, stdin io.Reader, be Backend
 	// A query handle belongs to the thread that made it.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	runErr := Run(ctx, input, be, f, Options{AgentVersion: version, Arch: archName(), Deadline: limit})
+	runErr := Run(ctx, input, be, f, Options{AgentVersion: version, Arch: archName(), Deadline: limit, FilesDir: os.Getenv("EASYRMM_JOB_FILES")})
 	if cerr := f.Close(); runErr == nil {
 		runErr = cerr
 	}

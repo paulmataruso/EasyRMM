@@ -5,10 +5,13 @@
 package ssoapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
@@ -22,12 +25,20 @@ type API struct {
 	svc      *sso.Service
 	sessions *httpapi.Sessions
 	public   *url.URL
+	names    func(ctx context.Context) []string
 }
 
 // New builds the API. public is EASYRMM_PUBLIC_URL, where sign-ins start
 // and end.
 func New(svc *sso.Service, sessions *httpapi.Sessions, public *url.URL) *API {
 	return &API{svc: svc, sessions: sessions, public: public}
+}
+
+// WithNames gives the console origins the page shows each provider's redirect
+// URI and confirmation for: the primary name and every name a move used.
+func (a *API) WithNames(f func(ctx context.Context) []string) *API {
+	a.names = f
+	return a
 }
 
 // Register adds the routes.
@@ -114,19 +125,35 @@ func (a *API) start(w http.ResponseWriter, r *http.Request) {
 	}
 	returnTo := sso.SafeReturn(r.URL.Query().Get("returnTo"))
 	// The flow cookie must be set where the provider will send the browser
-	// back: the public URL. The redirect is rebuilt from the parsed id and
-	// return path, never copied from the request.
-	if r.Host != a.public.Host {
-		u := *a.public
+	// back: the name the sign-in starts at, whose redirect URI the provider
+	// has accepted (ADR-0061). A name it has not is sent to one it has; an
+	// administrator's test starts at the name being tested. The redirect is
+	// rebuilt from the parsed id and return path, never copied from the
+	// request.
+	here := (&url.URL{Scheme: a.public.Scheme, Host: r.Host}).String()
+	at := here
+	test := r.URL.Query().Get("test") == "1"
+	if !test {
+		if at, err = a.svc.StartAt(r.Context(), id, here); err != nil {
+			failed(w, r, err)
+			return
+		}
+	}
+	if at != here {
+		u, perr := url.Parse(at)
+		if perr != nil || u.Scheme != a.public.Scheme || u.Host == "" {
+			failed(w, r, &sso.Failure{Code: sso.FailUnavailable})
+			return
+		}
 		u.Path = "/api/v1/auth/sso/" + id.String() + "/start"
 		u.RawQuery = ""
 		if returnTo != "/" {
 			u.RawQuery = url.Values{"returnTo": {returnTo}}.Encode()
 		}
-		http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // G710: the configured public URL, a parsed UUID and SafeReturn's path
+		http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // G710: a console name this server records, a parsed UUID and SafeReturn's path
 		return
 	}
-	authURL, sealed, err := a.svc.Start(r.Context(), id, returnTo)
+	authURL, sealed, err := a.svc.Start(r.Context(), id, returnTo, here)
 	if err != nil {
 		failed(w, r, err)
 		return
@@ -222,7 +249,25 @@ func (a *API) providers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"redirectUri": a.svc.RedirectURI(), "providers": list})
+	var names map[uuid.UUID][]sso.NameStatus
+	if a.names != nil {
+		if names, err = a.svc.Names(r.Context(), a.names(r.Context())); err != nil {
+			return err
+		}
+	}
+	type withNames struct {
+		sso.Provider
+		Names []sso.NameStatus `json:"names"`
+	}
+	out := make([]withNames, 0, len(list))
+	for _, p := range list {
+		n := names[p.ID]
+		if n == nil {
+			n = []sso.NameStatus{}
+		}
+		out = append(out, withNames{p, n})
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"redirectUri": a.svc.RedirectURI(), "providers": out})
 	return nil
 }
 
@@ -275,6 +320,9 @@ func (a *API) stepUpCallback(w http.ResponseWriter, r *http.Request) {
 	in := sso.CallbackInput{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error"), ErrorDescription: q.Get("error_description")}
 	returnTo, err := a.svc.CompleteStepUp(r.Context(), in, httpapi.Meta(r))
 	u := *a.public
+	if pu, perr := url.Parse(a.svc.Primary()); perr == nil && pu.Host != "" {
+		u = *pu
+	}
 	u.Path, u.RawQuery = "/", ""
 	if p, perr := url.Parse(sso.SafeReturn(returnTo)); perr == nil {
 		u.Path, u.RawQuery = p.Path, p.RawQuery

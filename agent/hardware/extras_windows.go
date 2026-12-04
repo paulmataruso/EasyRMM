@@ -19,6 +19,7 @@ import (
 func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 	table, err := firmwareTable()
 	setSMBIOS(rep, virtualization, table, err)
+	setPower(rep, virtualization, table, err)
 
 	// Temperatures: Windows exposes processor temperatures only through
 	// vendor drivers or undocumented counters; the ADR (slice 5) reads no
@@ -27,6 +28,7 @@ func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 		rep.Batteries = &agentproto.BatteryReport{Section: sec}
 		rep.Errors = &agentproto.ErrorReport{Memory: sec, WHEA: &agentproto.WHEAReport{Section: sec}}
 		rep.Sensors = &agentproto.SensorReport{Section: sec}
+		rep.Controller = &agentproto.ControllerReport{Section: sec}
 		return
 	}
 	rep.Batteries = readBatteriesWindows()
@@ -37,8 +39,14 @@ func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 			Detail: "Windows keeps no memory error counters; hardware error events are counted below."},
 		WHEA: readWHEA(),
 	}
-	rep.Sensors = &agentproto.SensorReport{Section: agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoDriver,
-		Detail: "Processor temperatures and fan speeds need a kernel driver, which EasyRMM does not install."}}
+	// The GPU's temperature is the one documented source (gpu.go).
+	gpus, _ := readGPUs()
+	rep.Sensors = windowsSensors(gpus)
+	// Windows' IPMI interface is a WMI provider, which EasyRMM does not use
+	// (ADR-0065: a second exception to the no-WMI rule is for the owner to
+	// decide). SMBIOS still says whether a Redfish host interface exists.
+	rep.Controller = controllerFromSMBIOS(virtualization, table, agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoIPMI,
+		Detail: "Windows' IPMI interface is reachable only through WMI, which EasyRMM does not use."})
 }
 
 var procGetSystemFirmwareTable = kernel32.NewProc("GetSystemFirmwareTable")
@@ -129,7 +137,7 @@ func batteryPaths() ([]string, error) {
 	if windows.Handle(set) == windows.InvalidHandle {
 		return nil, fmt.Errorf("SetupDiGetClassDevs: %w", e)
 	}
-	defer procSetupDiDestroyDeviceInfoList.Call(set)
+	defer func() { _, _, _ = procSetupDiDestroyDeviceInfoList.Call(set) }()
 	var paths []string
 	for i := 0; i < 32; i++ {
 		var d spDeviceInterfaceData
@@ -139,7 +147,7 @@ func batteryPaths() ([]string, error) {
 			break // ERROR_NO_MORE_ITEMS: the list is done
 		}
 		var need uint32
-		procSetupDiGetDeviceInterfaceData.Call(set, uintptr(unsafe.Pointer(&d)), 0, 0, uintptr(unsafe.Pointer(&need)), 0)
+		_, _, _ = procSetupDiGetDeviceInterfaceData.Call(set, uintptr(unsafe.Pointer(&d)), 0, 0, uintptr(unsafe.Pointer(&need)), 0) // asks only for the size
 		if need < 6 || need > 4096 {
 			continue
 		}
@@ -183,11 +191,11 @@ func ioctl(h windows.Handle, code uint32, in []byte, out []byte) (int, error) {
 		op = &out[0]
 	}
 	var n uint32
-	err := windows.DeviceIoControl(h, code, ip, uint32(len(in)), op, uint32(len(out)), &n, nil)
+	err := windows.DeviceIoControl(h, code, ip, uint32(len(in)), op, uint32(len(out)), &n, nil) //nolint:gosec // the buffers are a few bytes
 	return int(n), err
 }
 
-func le32(v uint32) []byte { return []byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)} }
+func le32(v uint32) []byte { return []byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)} } //nolint:gosec // the low byte of each shift
 
 // readBattery asks one battery for its information and status.
 func readBattery(path, name string) (agentproto.Battery, error) {
@@ -199,7 +207,7 @@ func readBattery(path, name string) (agentproto.Battery, error) {
 	if err != nil {
 		return agentproto.Battery{}, err
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 	tagBuf := make([]byte, 4)
 	if _, err := ioctl(h, ioctlBatteryQueryTag, le32(0), tagBuf); err != nil {
 		return agentproto.Battery{}, err

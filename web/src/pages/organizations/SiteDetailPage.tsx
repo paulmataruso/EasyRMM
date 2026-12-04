@@ -42,6 +42,7 @@ import {
 import { ContactsPanel } from "./Contacts";
 import { DeleteGroupDialog, DeviceGroupDialog } from "./GroupDialogs";
 import { LevelTabs } from "./levelTabs";
+import { CustomFieldsEditor } from "../docs/CustomFields";
 import { PlacesCard } from "./Places";
 import { SiteFormDialog } from "./SiteFormDialog";
 import { SiteComplianceCard } from "../compliance/SiteComplianceCard";
@@ -268,6 +269,7 @@ export function SiteDetailPage() {
                 )}
               </Card>
               {documented && <PlacesCard site={s} />}
+              {documented && <CustomFieldsEditor subject="site" id={s.id} canManage={s.canManageDocumentation} />}
               {documented && (
                 <ContactsPanel
                   organizationId={s.organizationId}
@@ -321,14 +323,6 @@ export function SiteDetailPage() {
                       </Link>,
                     ],
                     ["Time zone", s.timezone],
-                    [
-                      "Notes",
-                      s.notes ? (
-                        <span className="whitespace-pre-wrap">{s.notes}</span>
-                      ) : (
-                        <span className="text-muted">None</span>
-                      ),
-                    ],
                     ["Created", formatDateTime(s.createdAt)],
                     ["Updated", formatDateTime(s.updatedAt)],
                     ["Your access", s.canManage ? "Manage" : "View only"],

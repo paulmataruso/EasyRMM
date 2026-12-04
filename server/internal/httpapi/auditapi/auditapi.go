@@ -2,6 +2,8 @@
 package auditapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,16 +15,98 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// API serves the audit routes.
-type API struct{ log *audit.Logger }
+// Restorer ends the audit log's restricted state (ADR-0062).
+type Restorer interface {
+	Restore(ctx context.Context, o audit.RestoredOptions, stopForwarding bool) (audit.RestoreOutcome, error)
+}
 
-// New builds the API.
-func New(log *audit.Logger) *API { return &API{log: log} }
+// API serves the audit routes.
+type API struct {
+	log      *audit.Logger
+	restorer Restorer
+	sessions *httpapi.Sessions
+}
+
+// New builds the API. restorer and sessions serve ending the restricted state.
+func New(log *audit.Logger, restorer Restorer, sessions *httpapi.Sessions) *API {
+	return &API{log: log, restorer: restorer, sessions: sessions}
+}
 
 // Register mounts the routes.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/audit", httpapi.RequireActive(httpapi.Handle(a.list)))
 	mux.Handle("GET /api/v1/audit/verify", httpapi.RequireActive(httpapi.Handle(a.verify)))
+	mux.Handle("GET /api/v1/audit/state", httpapi.RequireActive(httpapi.Handle(a.state)))
+	// Ending the restricted state needs settings.manage everywhere (super
+	// administrators) and step-up, since it writes the log's restore record.
+	mux.Handle("POST /api/v1/audit/restored", httpapi.RequireActive(httpapi.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		if !httpapi.Can(r, rbac.PermSettingsManage, rbac.Resource{}) {
+			return apperr.Forbidden()
+		}
+		a.sessions.RequireStepUp(httpapi.Handle(a.restored)).ServeHTTP(w, r)
+		return nil
+	})))
+}
+
+// stateView says whether the log is restricted, and why.
+type stateView struct {
+	Restricted bool   `json:"restricted"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// state is read by the audit page, to show its banner.
+func (a *API) state(w http.ResponseWriter, r *http.Request) error {
+	id := httpapi.IdentityFrom(r.Context())
+	scope := Scope(id.Principal)
+	if !scope.All && len(scope.Orgs) == 0 && len(scope.Sites) == 0 {
+		return apperr.Forbidden()
+	}
+	reason := a.log.Restricted()
+	httpapi.WriteJSON(w, http.StatusOK, stateView{Restricted: reason != "", Reason: reason})
+	return nil
+}
+
+// restoredInput is the body of POST /api/v1/audit/restored: the options of
+// `easyrmm-server audit restored`, and `audit stop-forwarding`.
+type restoredInput struct {
+	// Discarded is "<id>:<hash>" or "<id>:none", as `audit head` prints it.
+	Discarded      string `json:"discarded"`
+	ResumesAfter   *int64 `json:"resumesAfter"`
+	Force          bool   `json:"force"`
+	StopForwarding bool   `json:"stopForwarding"`
+}
+
+func (a *API) restored(w http.ResponseWriter, r *http.Request) error {
+	var in restoredInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	var o audit.RestoredOptions
+	o.Force = in.Force
+	o.ResumesAfter = in.ResumesAfter
+	if o.ResumesAfter != nil && *o.ResumesAfter < 0 {
+		return apperr.Invalid("resumesAfter", "must be 0 or more")
+	}
+	if d := strings.TrimSpace(in.Discarded); d != "" {
+		h, err := audit.ParseHead(d)
+		if err != nil {
+			return apperr.Invalid("discarded", err.Error())
+		}
+		o.Discarded = &h
+	}
+	if a.restorer == nil {
+		return audit.ErrNotRestricted
+	}
+	out, err := a.restorer.Restore(r.Context(), o, in.StopForwarding)
+	var oe *audit.OptionError
+	if errors.As(err, &oe) {
+		return apperr.Invalid(oe.Field, oe.Msg)
+	}
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
 }
 
 // Scope returns the database scope in which the caller may read the audit

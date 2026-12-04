@@ -198,3 +198,46 @@ func TestRELPRefusedOpen(t *testing.T) {
 		t.Errorf("refused open: %v", err)
 	}
 }
+
+// A collector's answers to an open: an earlier transaction's reply is skipped, a serverclose ends the
+// session, a collector without the syslog command is refused, and a dropped connection is an error.
+func TestRelpSessionOpenAnswers(t *testing.T) {
+	run := func(t *testing.T, reply func(nc net.Conn)) error {
+		t.Helper()
+		a, b := net.Pipe()
+		defer a.Close()
+		defer b.Close()
+		go func() {
+			_, _ = readRelp(bufio.NewReader(b))
+			reply(b)
+		}()
+		s := &relpSession{nc: a, br: bufio.NewReader(a)}
+		return s.open()
+	}
+	t.Run("skips a late reply", func(t *testing.T) {
+		err := run(t, func(nc net.Conn) {
+			_, _ = nc.Write(relpFrame(99, "rsp", []byte("200 OK")))
+			_, _ = nc.Write(relpFrame(1, "rsp", []byte("200 OK\ncommands=syslog")))
+		})
+		if err != nil {
+			t.Errorf("%v", err)
+		}
+	})
+	t.Run("serverclose", func(t *testing.T) {
+		err := run(t, func(nc net.Conn) { _, _ = nc.Write(relpFrame(0, "serverclose", nil)) })
+		if err == nil || !strings.Contains(err.Error(), "closed the RELP session") {
+			t.Errorf("%v", err)
+		}
+	})
+	t.Run("no syslog command", func(t *testing.T) {
+		err := run(t, func(nc net.Conn) { _, _ = nc.Write(relpFrame(1, "rsp", []byte("200 OK\ncommands=other"))) })
+		if err == nil || !strings.Contains(err.Error(), "does not offer the syslog command") {
+			t.Errorf("%v", err)
+		}
+	})
+	t.Run("dropped connection", func(t *testing.T) {
+		if err := run(t, func(nc net.Conn) { _ = nc.Close() }); err == nil {
+			t.Error("no error")
+		}
+	})
+}

@@ -1,13 +1,6 @@
 # ADR-0054: Hardening Windows computers and servers
 
-* Status: Accepted (2026-11-22, after an independent review and its check). W1
-  (check, PR #92), W2 (apply and undo, with the connectivity guard and the
-  daily check) and W3 (the console: a **Hardening** tab per computer and per
-  organization, site and group) are implemented. Apply and undo write
-  registry, security-policy and SMB settings; firewall, attack surface
-  reduction, Defender, feature and custom settings are reported only. Not
-  proven: the MDM reader on an Intune-enrolled computer, and apply and undo on
-  a real Windows computer.
+* Status: Accepted (2026-11-22, after an independent review and its check). W1, check, built in #92, except what needs real computers EasyRMM's tests do not have, which moved out of W1 (see Slices): the MDM reader's proof on an Intune-enrolled Windows 11, which waits for a tenant, and reading what Defender for Endpoint's security settings management, Configuration Manager's baselines and DSC's configurations cover; until then each makes the computer check only. W2's apply and undo, the harvest and tier 3 from the console are built (see the amendments of 2026-12-03 in Slices); the rest of W2 and W3 not started.
 * Revised (2026-11-21) after its independent review and again after that
   review's check. On acceptance, brought up to date with the ADRs merged
   since (ADR-0060, and ADR-0063 to ADR-0068), each where it touches this
@@ -1418,6 +1411,9 @@ WN25-00-000250; `laps` WN11-SO-000280, WN25-00-000020.
   aren't generated if Smart App Control is enabled", nor "when a kernel
   debugger is attached and enabled"), unless the option `lsa-unaudited` is
   given.
+* **Undo removes keys apply created.** Apply records which keys on a registry path did not exist; undo deletes those that are empty after the value is put back (2026-12-03). Records made before this change name none, so their empty keys stay.
+* **Kernel debugger.** Apply refuses this module while boot debugging is on (`bcdedit` shows `debug Yes`), since Windows then logs no 3065 or 3066, unless
+  `lsa-unaudited` is given (2026-12-03).
 * **Takes effect at the next restart.** The check reports *waiting for a
   restart* until Windows logs that LSASS started as a protected process
   (WinInit event 12). Undo before that restart removes the value; W2
@@ -2115,8 +2111,8 @@ remote PowerShell's slice 1, and before notifications.
     module requires, a rule is turned on to block only when EasyRMM's own
     folders that are on the computer are in Defender's attack surface
     reduction exclusions. The two reputation rules stay in audit, and
-    `asr-block` for them is refused, until per-rule exclusions exist (not
-    built). A rule needs real-time protection on.
+    `asr-block` for them is refused, until per-rule exclusions exist (built
+    since: see the second amendment). A rule needs real-time protection on.
   * **The firewall's local store is read from the registry**, exactly as it
     holds it, and written with `Set-NetFirewallProfile -PolicyStore
     PersistentStore`, the cmdlet the firewall module uses (ADR-0089). A
@@ -2126,16 +2122,17 @@ remote PowerShell's slice 1, and before notifications.
     allow rules by protocol and port for what listens outside loopback, plus
     ICMP echo, in the rule group *EasyRMM hardening*; the rules are listed in
     the record, removed by undo, and an existing rule of that name is never
-    touched. A server profile that is off still waits for the two-step
-    module (the harvest is not built), and is left.
+    touched. A server profile that is off is turned on in two steps with
+    the harvest (built since: see the second amendment), and is left without
+    `firewall-server`.
   * **Features** are disabled without `-Remove` and added back by undo. They
     are refused while Windows waits for a restart; undo is not. A change
     Windows says needs a restart sets *restart needed*.
-  * **Custom settings that need the harvest stay report-only**: LSA
-    protection, and the settings other modules own or that EasyRMM never
-    changes (the audit policy, user rights, the time service, application
-    control, Office, BitLocker, Device Guard, LAPS, the domain controller's
-    checks). They say so in their outcome.
+  * **Custom settings that EasyRMM never changes stay report-only** (LSA
+    protection since has its own step: see the second amendment): the audit
+    policy, user rights, the time service, application control, Office,
+    BitLocker, Device Guard, LAPS and the domain controller's checks, and
+    what other modules own. They say so in their outcome.
   * **Two defects of the first W2 code, found on the first real run, are
     fixed**: the owner list was an array holding an empty array, which made
     every apply refuse as check only; and the manifest was replaced with a
@@ -2144,6 +2141,101 @@ remote PowerShell's slice 1, and before notifications.
     the VM's build (26300) as supported: one setting of each kind applied
     and undone, the VM as before. Tests: the PowerShell flow harness on
     5.1 (and 7 in CI) and `TestWindowsHardeningApplyKindsAsSystem`.
+
+  **Amended again 2026-12-03 (decided in review): the harvest, the server
+  firewall's two steps, LSA protection and the reputation rules' per-rule
+  exclusions.** Built, and what the real Windows 11 test VM showed:
+  * **Step-up from the console.** A change of tier 3 (the firewall, and the
+    settings that can cut access) is made from the console like the other
+    tier 3 actions: one computer, its name typed, and a stepped-up session.
+    The server was already given the sessions' step-up check; a session that
+    has not stepped up is answered `step_up_required` (401), which the
+    console answers with its second-factor dialog and then sends the same
+    request again. An end-to-end test (`TestWindowsHardeningFirewallNeedsStepUp`)
+    covers it.
+  * **The harvest** is built for the two guards whose modules apply: a
+    server firewall's allowed connections (14 days) and LSA protection's
+    audit events (7 days). The NTLM, SMB1 and built-in Administrator guards'
+    evidence is not collected, because those modules do not apply yet. A
+    scheduled task (`\EasyRMM\EasyRMM Hardening Harvest`, SYSTEM, every hour,
+    30 minutes at most, ending 14 days after the longest window it serves and
+    never after 90 days) runs the script's copy in a mode `harvest`, which
+    the server never sends. It takes the lock for a minute and skips the run
+    if it cannot. It keeps, under `harvest` in the manifest, distinct values
+    only (4,096 at most): the ports that received allowed connections, and
+    the plug-ins in CodeIntegrity events 3065 and 3066. Coverage is
+    continuity: LSA's log must still hold the newest event of the last run
+    (record ID and time), and the firewall's log the last complete line
+    where the last run ended, in the log or in the rotated `.old` copy;
+    anything else, or logging of allowed connections off, is a *gap* and
+    restarts the window. A module's result carries the harvest's state, days
+    covered, gaps and values, and the console shows them in plain words. The
+    harvest's task is ended by the second step or by undo, and when the
+    record is consumed.
+    * **What the real log looks like** (Windows 11 build 26300): the log has
+      one line for each connection, with the process ID after the path, the TCP
+      flags column holds `-` for allowed lines (so a SYN cannot be told from
+      the line), and a run of NUL bytes sits before the first line. The
+      reader counts inbound allowed lines (path `RECEIVE`), takes no line from
+      this computer to itself, ignores UDP datagrams to ports from 49152
+      (the answers to what this computer sent), and trims the padding.
+    * All profiles write the same file by default, so one profile's harvest
+      also sees the other profiles' lines; the second step allows the ports of
+      all of them. This errs toward allowing.
+  * **The server firewall's two steps** (`firewall-server`). Step one turns a
+    server profile that is off on with *inbound allowed* (never blocking
+    something that worked), `LogAllowed` on and the log at 32,767 KB, and
+    starts the harvest, each as a record of its own that undo restores in
+    reverse order. Step two, a later apply of the inbound setting, is refused
+    until the harvest has covered 14 days without a gap, saying how long it
+    has and the last gap; `ports-checked` goes on sooner. Then it allows
+    the ports the harvest saw as well as what listens now, blocks, and ends
+    the harvest. A profile that is off is never set to block in the same
+    apply that turns it on. A workstation profile takes one step, as before.
+  * **LSA protection** writes `RunAsPPL` 2 on Windows 11 22H2 and later, and
+    nowhere else: the UEFI-locked value 1 cannot be undone remotely, so
+    `lsa-uefi-lock` is refused with its reason and this release never writes
+    it (a server needs it until value 2 is shown to take effect there). The
+    first apply starts the harvest, and turns on audit mode (`AuditLevel` 8,
+    recorded for undo) where it is not on, then stops; a later apply judges:
+    refused when the harvest found a 3065 or 3066, left until it has covered
+    7 days. Audit mode must have been on at each start in the covered time
+    (an audit mode turned on after the last start begins the count at the
+    next one), and the log must hold every event since that start. A run
+    that finds either otherwise records a gap, and the module shows *waiting
+    for a restart*. Smart App Control being on stops the events, so the
+    apply is refused unless `lsa-unaudited` is given; whether a kernel
+    debugger is attached is not read. The apply says it takes effect at the
+    next restart, sets *restart needed*, and never restarts. Undo removes
+    the value; before a restart it changes nothing in effect.
+  * **Per-rule exclusions for the two reputation rules.** `asr-block` for
+    them first writes the exclusions as policy values (the enabling value
+    `ExploitGuard_ASR_ASROnlyPerRuleExclusions` and, under `...\ASR\
+    ASROnlyPerRuleExclusions`, one `REG_SZ` named by the rule's GUID with
+    the files joined by `>`), then waits. The files are the agents'
+    program files that are there: the EasyRMM agent's and its recovery copy,
+    MeshAgent's and the EasyPatch agent's. The list is what the installers
+    put on the test VM; the files an update runs from are not known, and a
+    release that adds one adds it here. The rule is blocked in a later apply
+    once Defender reports the exclusions in effect (`Get-MpPreference`'s
+    `AttackSurfaceReductionRules_RuleSpecificExclusions`) and every agent
+    process started after the exclusions were written. Left, with why, where
+    local lists are not merged with policy (the value `DisableLocalAdminMerge`
+    under Group Policy's or Intune's key), where exclusions for that rule
+    exist that EasyRMM did not write, and where Windows does not show them in
+    effect (they are then put back). Undo removes them. The two keys stay
+    behind, empty.
+  * Each apply that leaves a setting for a later step says so in that
+    setting's outcome (`skipped`, with why); the other settings of the module
+    go on. A record's undo order is the reverse of its writing order.
+  * Proven on the Windows 11 test VM (see the notes of
+    `feat/winhardening-apply-rest`): the server firewall's two steps with the
+    harvest's real task, log and rotation-free continuity across runs; LSA
+    protection's harvest from the real CodeIntegrity log, apply and undo; the
+    reputation rule's exclusions honoured by Defender, the stale-agent wait
+    and the block, then undo. Not proven on a real computer: a real server,
+    audit mode being turned on, a log rotation, a gap, and the harvest over
+    its real windows of 7 and 14 days (the proof shortened them).
 
 * **W3, the console.** Linux hardening's H3 (a device's **Hardening** tab,
   the fleet column and filter, apply and undo from **Jobs**) with Windows'

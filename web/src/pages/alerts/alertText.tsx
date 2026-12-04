@@ -1,6 +1,6 @@
 // Words and badges for alert policies and alerts (ADR-0019; disk health, ADR-0065).
 import { OctagonAlert, Pause, Play, TriangleAlert } from "lucide-react";
-import type { AlertEntry, AlertKind, AlertPolicy, AlertResolution, AlertSeverity, DiskCheck } from "../../api/types";
+import type { AlertEntry, AlertKind, AlertPolicy, AlertResolution, AlertSeverity, DiskCheck, LogDetection } from "../../api/types";
 import { Badge, Button } from "../../components/ui";
 import { useAlertFlash } from "../../lib/alertFlash";
 import { formatDuration, plural } from "../../lib/format";
@@ -13,14 +13,123 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   disk_health: "Disk health",
   battery: "Battery wear",
   hardware_errors: "Hardware errors",
+  battery_falling: "Battery capacity falling",
+  disk_wear_rising: "Disk wear rising",
+  disk_errors_rising: "Disk errors rising",
   remote_down: "Remote access down",
   agent_silent: "EasyRMM agent silent",
   repair_failed: "Repair failed",
   compliance_fix_failed: "Compliance fix failed",
   compliance_scan_stale: "Compliance results out of date",
+  log_cleared: "Log cleared",
+  patching_agent_missing: "EasyPatch agent missing",
+  log: "Log detection",
 };
 
-export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "remote_down", "agent_silent"];
+export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
+
+/** The kinds that read the hardware history for a rise (ADR-0065, slice 6), and the kinds with a named thing (a disk or battery). */
+export const DEGRADATION_KINDS: AlertKind[] = ["battery_falling", "disk_wear_rising", "disk_errors_rising"];
+export function degradation(kind: AlertKind): { unit: string; window: string; max: number } {
+  return DEGRADATION_UNITS[kind] ?? { unit: "", window: "", max: 100 };
+}
+const SUBJECT_KINDS: AlertKind[] = ["disk_health", "battery", "hardware_errors", ...DEGRADATION_KINDS];
+
+/** What a rising-kind policy counts, beside its field, and the window it looks over. */
+const DEGRADATION_UNITS: Record<string, { unit: string; window: string; max: number }> = {
+  battery_falling: { unit: "points of wear", window: "30 days", max: 100 },
+  disk_wear_rising: { unit: "points of wear", window: "30 days", max: 100 },
+  disk_errors_rising: { unit: "sectors and errors", window: "7 days", max: 1000 },
+};
+
+/** The detections a log policy names (ADR-0060, Detections; the server's logdetections package), in the order the
+ * server lists them. counted ones open at a number of matches within some minutes; the rest open at the first match. */
+export interface LogDetectionInfo {
+  name: string;
+  /** What an alert is about, as a sentence: "An event log was cleared". */
+  what: string;
+  /** What it matches, for the policy dialog and the alert's guide. */
+  matches: string;
+  severity: AlertSeverity;
+  counted?: { threshold: number; minutes: number };
+}
+
+export const LOG_DETECTIONS: Record<LogDetection, LogDetectionInfo> = {
+  log_cleared: {
+    name: "Log cleared",
+    what: "An event log was cleared",
+    matches: "A Windows event log was cleared (Security 1102, System 104). Each clear opens its own alert.",
+    severity: "critical",
+  },
+  audit_policy_changed: {
+    name: "Audit policy changed",
+    what: "The audit policy was changed",
+    matches: "The audit policy changed (Windows 4719, auditd CONFIG_CHANGE). Changes EasyRMM made itself are shown in the logs and open no alert.",
+    severity: "warning",
+  },
+  malware_found: {
+    name: "Malware found",
+    what: "Malware was found",
+    matches: "Microsoft Defender found or acted on malware (1006, 1015, 1116, 1117), or ClamAV or Defender for Endpoint on Linux found a threat.",
+    severity: "critical",
+  },
+  protection_off: {
+    name: "Protection turned off",
+    what: "Defender protection was turned off",
+    matches: "Microsoft Defender's protection was turned off or its settings weakened (5001, 5010, 5012). Changes EasyRMM made itself open no alert.",
+    severity: "critical",
+  },
+  tamper_blocked: {
+    name: "Tamper Protection blocked a change",
+    what: "Tamper Protection blocked a change",
+    matches: "Something tried to change a setting Tamper Protection guards (Defender 5013).",
+    severity: "warning",
+  },
+  privileged_group: {
+    name: "Privileged group changed",
+    what: "A member was added to a privileged group",
+    matches: "Someone was added to Administrators, Domain Admins, Enterprise Admins or Schema Admins (4728, 4732, 4756), or to sudo or wheel on Linux.",
+    severity: "warning",
+  },
+  failed_signins: {
+    name: "Failed sign-ins",
+    what: "Failed sign-ins",
+    matches: "Failed sign-ins on one computer (Windows 4625, SSH failures): the alert opens when this many happen within the minutes set.",
+    severity: "warning",
+    counted: { threshold: 20, minutes: 10 },
+  },
+  sudo_refused: {
+    name: "Sudo refused",
+    what: "sudo refused a command",
+    matches: "sudo refused a command or a user.",
+    severity: "warning",
+  },
+  account_created: {
+    name: "Account created",
+    what: "An account was created",
+    matches: "A user account was created (4720, auditd ADD_USER).",
+    severity: "warning",
+  },
+  account_locked: {
+    name: "Account locked out",
+    what: "An account was locked out",
+    matches: "An account was locked out (4740).",
+    severity: "warning",
+  },
+  service_installed: {
+    name: "Service installed",
+    what: "A service was installed",
+    matches: "A service was installed (7045, 4697). Software installs do this too.",
+    severity: "warning",
+  },
+};
+
+export const LOG_DETECTION_KEYS = Object.keys(LOG_DETECTIONS) as LogDetection[];
+
+/** A log alert's or policy's detection, when the name is one this console knows. */
+export function logDetection(name: string | null | undefined): LogDetectionInfo | undefined {
+  return name ? LOG_DETECTIONS[name as LogDetection] : undefined;
+}
 
 /** A disk health policy's checks, in words. */
 export const CHECK_NAMES: Record<DiskCheck, string> = {
@@ -43,7 +152,7 @@ export function formatMinutes(m: number): string {
   return plural(m, "minute");
 }
 
-type Condition = Pick<AlertPolicy, "kind" | "threshold" | "minutes"> & { checkName?: DiskCheck | null };
+type Condition = Pick<AlertPolicy, "kind" | "threshold" | "minutes"> & { checkName?: DiskCheck | LogDetection | null };
 
 /** "Processor at 95% or more for 15 minutes", "No check-in for 15 minutes", "A disk's own verdict is failing". */
 export function conditionText(c: Condition): string {
@@ -64,6 +173,12 @@ export function conditionText(c: Condition): string {
       return `A battery that has lost ${c.threshold ?? 0}% or more of its design capacity`;
     case "hardware_errors":
       return `${(c.threshold ?? 0).toLocaleString()} or more uncorrected hardware errors`;
+    case "battery_falling":
+      return `A battery whose wear rose ${c.threshold ?? 0} points or more in 30 days`;
+    case "disk_wear_rising":
+      return `A disk whose used endurance rose ${c.threshold ?? 0} points or more in 30 days`;
+    case "disk_errors_rising":
+      return `A disk with ${(c.threshold ?? 0).toLocaleString()} or more new reallocated sectors and media errors in 7 days`;
     case "remote_down":
       return `MeshAgent not connected to MeshCentral for ${span}, while the EasyRMM agent checks in`;
     case "agent_silent":
@@ -74,6 +189,15 @@ export function conditionText(c: Condition): string {
       return "A compliance fix was made and the control still does not meet";
     case "compliance_scan_stale":
       return "A computer's newest compliance result is past the organization's freshness window";
+    case "log_cleared":
+      return "An event log was cleared through EasyRMM";
+    case "patching_agent_missing":
+      return "A device has stayed without its linked EasyPatch agent past the grace period";
+    case "log": {
+      const d = logDetection(c.checkName);
+      if (!d) return "A log detection";
+      return d.counted ? `${d.what}: at least ${(c.threshold ?? d.counted.threshold).toLocaleString()} within ${span}` : `${d.what}, seen in the collected logs`;
+    }
     default:
       // A kind a newer server knows.
       return String(c.kind);
@@ -99,16 +223,21 @@ function diskCondition(c: Condition, span: string): string {
 }
 
 /** The latest reading behind an alert: "97%", "Offline 2 h 5 min", or for disk health the count, wear or temperature. */
-export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkName?: DiskCheck | null }): string {
+export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkName?: DiskCheck | LogDetection | null }): string {
   const v = Math.round(a.lastValue);
   if (a.kind === "offline") return `Offline ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "remote_down") return `Not connected ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "agent_silent") return `Silent ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "repair_failed") return "Repair failed";
   if (a.kind === "compliance_fix_failed") return "Fix failed";
+  if (a.kind === "log_cleared") return "Cleared";
+  if (a.kind === "patching_agent_missing") return `Missing ${formatDuration(a.lastValue * 3600)}`;
+  if (a.kind === "log") return plural(v, "match", "matches");
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
   if (a.kind === "battery") return `${v}% worn`;
   if (a.kind === "hardware_errors") return plural(v, "error");
+  if (a.kind === "battery_falling" || a.kind === "disk_wear_rising") return `+${v} points`;
+  if (a.kind === "disk_errors_rising") return `+${v.toLocaleString()} errors`;
   if (a.kind !== "disk_health") return `${v}%`;
   switch (a.checkName) {
     case "failing":
@@ -132,7 +261,7 @@ const RISING: DiskCheck[] = ["errors", "wear"];
 
 /** Advice on an active disk alert whose count only rises: acknowledge it rather than resolve it. */
 export function risingHint(a: Pick<AlertEntry, "kind" | "checkName" | "status">): string | null {
-  if (a.kind !== "disk_health" || a.status === "resolved" || !a.checkName || !RISING.includes(a.checkName)) return null;
+  if (a.kind !== "disk_health" || a.status === "resolved" || !a.checkName || !RISING.includes(a.checkName as DiskCheck)) return null;
   return a.checkName === "wear"
     ? "Wear only rises: acknowledge this alert rather than resolve it, or it opens again within a minute. It resolves when the disk is replaced or the policy's threshold is raised."
     : "This count only rises: acknowledge this alert rather than resolve it, or it opens again within a minute. It resolves when the disk is replaced or the policy's threshold is raised.";
@@ -146,6 +275,7 @@ export const RESOLUTIONS: Record<AlertResolution, string> = {
   policy_changed: "Policy changed",
   policy_deleted: "Policy deleted",
   subject_gone: "The disk is gone: missing from the device's disk readings for 14 days",
+  expired: "No match for 7 days",
 };
 
 /** Why and by whom an alert was resolved. */
@@ -207,7 +337,7 @@ export function AlertFlashToggle() {
 
 /** A disk alert's disk and what holds on it: "PhysicalDrive1 · Samsung SSD 870 EVO 1TB", "Pending sectors 8". */
 export function DiskSubject({ alert: a, className }: { alert: Pick<AlertEntry, "kind" | "subjectLabel" | "detail">; className?: string }) {
-  if ((a.kind !== "disk_health" && a.kind !== "battery" && a.kind !== "hardware_errors") || (!a.subjectLabel && !a.detail)) return null;
+  if ((!SUBJECT_KINDS.includes(a.kind) && a.kind !== "log") || (!a.subjectLabel && !a.detail)) return null;
   return (
     <p className={className}>
       {a.subjectLabel && <span className="block text-xs font-medium text-fg">{a.subjectLabel}</span>}

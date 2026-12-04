@@ -31,11 +31,23 @@ jobs:
         run: make test-oidc
       - name: Start Mailpit (SMTP)
         run: make test-mail
+      - name: Install Xvfb (the Quick Assist Direct engine's X11 tests start a virtual display)
+        timeout-minutes: 20
+        run: |
+          for attempt in 1 2 3; do
+            if sudo timeout 300 apt-get -o Acquire::Retries=3 update &&
+              sudo timeout 300 apt-get -o Acquire::Retries=3 install -y --no-install-recommends xvfb; then
+              exit 0
+            fi
+            echo "attempt $attempt of installing Xvfb failed" >&2
+          done
+          exit 1
       - name: Pull the test agent image
         run: docker pull "$(make -s print-test-agent-image)"
       - name: Unit + integration tests with coverage gates
         env:
           EASYRMM_TEST_DATABASE_URL: postgres://postgres:easyrmm-test-only@127.0.0.1:55432/postgres?sslmode=disable
+          EASYRMM_TEST_DATABASE_URL_2: postgres://postgres:easyrmm-test-only@127.0.0.1:55433/postgres?sslmode=disable
         run: make test-integration
       - name: Coverage report
         if: always()

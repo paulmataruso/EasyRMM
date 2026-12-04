@@ -78,21 +78,23 @@ const (
 
 // Audit actions (ADR-0007, ADR-0080 Security).
 const (
-	ActionLinkCreate    = "quickassist.link.create"
-	ActionLinkRevoke    = "quickassist.link.revoke"
-	ActionLinkPause     = "quickassist.link.pause"
-	ActionLinkDownload  = "quickassist.link.download"
-	ActionLinkThrottled = "quickassist.link.throttled"
-	ActionLinkDenied    = "quickassist.link.denied"
-	ActionRequest       = "quickassist.session.request"
-	ActionAccept        = "quickassist.session.accept"
-	ActionDecline       = "quickassist.session.decline"
-	ActionTakeover      = "quickassist.session.takeover"
-	ActionEnd           = "quickassist.session.end"
-	ActionLost          = "quickassist.session.lost"
-	ActionCleanup       = "quickassist.session.cleanup"
-	ActionExtend        = "quickassist.session.extend"
-	ActionNodeRefused   = "quickassist.session.node_refused"
+	ActionLinkCreate     = "quickassist.link.create"
+	ActionLinkRevoke     = "quickassist.link.revoke"
+	ActionLinkPause      = "quickassist.link.pause"
+	ActionLinkDownload   = "quickassist.link.download"
+	ActionLinkThrottled  = "quickassist.link.throttled"
+	ActionLinkDenied     = "quickassist.link.denied"
+	ActionRequest        = "quickassist.session.request"
+	ActionAccept         = "quickassist.session.accept"
+	ActionDecline        = "quickassist.session.decline"
+	ActionTakeover       = "quickassist.session.takeover"
+	ActionEnd            = "quickassist.session.end"
+	ActionLost           = "quickassist.session.lost"
+	ActionCleanup        = "quickassist.session.cleanup"
+	ActionExtend         = "quickassist.session.extend"
+	ActionNodeRefused    = "quickassist.session.node_refused"
+	ActionEngineFallback = "quickassist.session.engine_fallback"
+	ActionEngineSelect   = "quickassist.engine.select"
 	// ActionLinkAutoRevoke is a permanent link the server revoked for want of use.
 	ActionLinkAutoRevoke = "quickassist.link.revoked"
 )
@@ -126,6 +128,7 @@ type Service struct {
 	patch       PatchIssuer
 	onThrottled func(ctx context.Context, org uuid.UUID, link string)
 	hub         eventHub
+	relay       relay
 }
 
 // OnThrottled sets what is told that a link went over its bucket (the
@@ -300,14 +303,16 @@ type Link struct {
 	DownloadCount  int        `json:"downloadCount"`
 	// Stale is a permanent link nobody has used for a long while; it is revoked if that goes on.
 	Stale bool `json:"stale"`
+	// Engine is the remote engine this link asks for; nil uses the organization's or the platform's default (ADR-0095).
+	Engine *string `json:"engine"`
 }
 
-const linkCols = `id, organization_id, site_id, kind, name, note, state, paused, test, expires_at, created_by, created_at, used_at, last_used_at, download_count, stale`
+const linkCols = `id, organization_id, site_id, kind, name, note, state, paused, test, expires_at, created_by, created_at, used_at, last_used_at, download_count, stale, engine`
 
 func scanLink(row pgx.Row, now time.Time) (*Link, error) {
 	var l Link
 	if err := row.Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.Note, &l.State, &l.Paused, &l.Test,
-		&l.ExpiresAt, &l.CreatedBy, &l.CreatedAt, &l.UsedAt, &l.LastUsedAt, &l.DownloadCount, &l.Stale); err != nil {
+		&l.ExpiresAt, &l.CreatedBy, &l.CreatedAt, &l.UsedAt, &l.LastUsedAt, &l.DownloadCount, &l.Stale, &l.Engine); err != nil {
 		return nil, err
 	}
 	if l.State == LinkActive && l.ExpiresAt != nil && !now.Before(*l.ExpiresAt) {
@@ -324,6 +329,8 @@ type CreateInput struct {
 	Name, Note     string
 	// Life is a one-time link's lifetime; zero is 24 hours.
 	Life time.Duration
+	// Engine is the remote engine the link asks for: "" inherits (ADR-0095).
+	Engine string
 }
 
 // NewLink is a created link and its token, shown once.
@@ -342,6 +349,9 @@ func (s *Service) CreateLink(ctx context.Context, c access.Caller, in CreateInpu
 	}
 	if len(in.Name) > maxName || len(in.Note) > maxNote {
 		return nil, apperr.Invalid("name", "The name or note is too long.")
+	}
+	if in.Engine != "" && !validEngine(in.Engine) {
+		return nil, apperr.Invalid("engine", "Use meshagent or direct, or leave it empty for the default.")
 	}
 	perm := rbac.PermQALinkCreate
 	if in.Kind == KindPermanent {
@@ -430,18 +440,25 @@ func (s *Service) CreateLink(ctx context.Context, c access.Caller, in CreateInpu
 				in.Name = in.Name[:maxName]
 			}
 		}
-		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING `+linkCols,
-			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now())
+		row := tx.QueryRow(ctx, `INSERT INTO quick_assist_links (organization_id, site_id, kind, name, note, token_hash, expires_at, created_by, test, created_at, bucket_at, code_hash, engine)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12) RETURNING `+linkCols,
+			in.OrganizationID, in.SiteID, in.Kind, in.Name, in.Note, hashToken(tok), expires, by, mode == ModeOwnTest, s.now(), hashToken(LinkCode(tok)), nilIfEmpty(in.Engine))
 		if out, err = scanLink(row, s.now()); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, s.linkEvent(c.Actor, out, ActionLinkCreate, audit.Success, nil))
+		return s.audit.Write(ctx, tx, s.linkEvent(c.Actor, out, ActionLinkCreate, audit.Success, map[string]any{"engine": in.Engine}))
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &NewLink{Link: out, Token: tok, Path: "/qa/" + tok}, nil
+}
+
+func nilIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func (s *Service) linkEvent(actor audit.Actor, l *Link, action string, o audit.Outcome, extra map[string]any) audit.Event {
@@ -565,6 +582,8 @@ type Page struct {
 	Kind         string `json:"kind"`
 	Test         bool   `json:"test"`
 	Server       string `json:"server"`
+	// Code is the link code the page shows (empty for a link made before codes).
+	Code string `json:"code,omitempty"`
 }
 
 type linkRow struct {
@@ -572,6 +591,7 @@ type linkRow struct {
 	orgName string
 	tokens  float64
 	bucket  time.Time
+	hasCode bool
 }
 
 // lookup finds the link a token names, always hashing and always reading,
@@ -579,16 +599,26 @@ type linkRow struct {
 // ErrLinkUnavailable for every reason a link cannot be used.
 func (s *Service) lookup(ctx context.Context, tx pgx.Tx, token string, lock bool) (*linkRow, error) {
 	valid := (len(token) > 4 && len(token) < 100) && (token[:4] == PrefixOneTime || token[:4] == PrefixPermanent)
-	h := hashToken(token)
+	return s.find(ctx, tx, "l.token_hash", hashToken(token), valid, lock)
+}
+
+// lookupCode finds the link a link code names, the same way.
+func (s *Service) lookupCode(ctx context.Context, tx pgx.Tx, code string, lock bool) (*linkRow, error) {
+	norm, valid := NormalizeCode(code)
+	return s.find(ctx, tx, "l.code_hash", hashToken(norm), valid, lock)
+}
+
+// find reads the link whose column col holds hash, and checks it can be used.
+func (s *Service) find(ctx context.Context, tx pgx.Tx, col string, hash []byte, valid, lock bool) (*linkRow, error) {
 	q := `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.note, l.state, l.paused, l.test, l.expires_at, l.created_by,
-			l.created_at, l.used_at, l.last_used_at, l.download_count, o.name, l.bucket_tokens, l.bucket_at
-		FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.token_hash = $1`
+			l.created_at, l.used_at, l.last_used_at, l.download_count, o.name, l.bucket_tokens, l.bucket_at, l.code_hash IS NOT NULL
+		FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE ` + col + ` = $1`
 	if lock {
 		q += ` FOR UPDATE OF l`
 	}
 	var r linkRow
-	err := tx.QueryRow(ctx, q, h).Scan(&r.ID, &r.OrganizationID, &r.SiteID, &r.Kind, &r.Name, &r.Note, &r.State, &r.Paused, &r.Test, &r.ExpiresAt,
-		&r.CreatedBy, &r.CreatedAt, &r.UsedAt, &r.LastUsedAt, &r.DownloadCount, &r.orgName, &r.tokens, &r.bucket)
+	err := tx.QueryRow(ctx, q, hash).Scan(&r.ID, &r.OrganizationID, &r.SiteID, &r.Kind, &r.Name, &r.Note, &r.State, &r.Paused, &r.Test, &r.ExpiresAt,
+		&r.CreatedBy, &r.CreatedAt, &r.UsedAt, &r.LastUsedAt, &r.DownloadCount, &r.orgName, &r.tokens, &r.bucket, &r.hasCode)
 	if errors.Is(err, pgx.ErrNoRows) || !valid {
 		return nil, ErrLinkUnavailable
 	}
@@ -613,6 +643,9 @@ func (s *Service) Resolve(ctx context.Context, ip netip.Addr, token string) (*Pa
 			return err
 		}
 		p = &Page{Organization: r.orgName, Name: r.Name, Kind: r.Kind, Test: r.Test, Server: s.publicURL}
+		if r.hasCode {
+			p.Code = FormatCode(LinkCode(token))
+		}
 		return nil
 	})
 	return p, err
@@ -623,6 +656,18 @@ func (s *Service) Resolve(ctx context.Context, ip netip.Addr, token string) (*Pa
 // append to the runner and the link. A link over its bucket is audited as
 // throttled and answers ErrThrottled.
 func (s *Service) Download(ctx context.Context, ip netip.Addr, token string) (trailer []byte, link *Link, err error) {
+	return s.useLink(ctx, ip, func(ctx context.Context, tx pgx.Tx) (*linkRow, error) { return s.lookup(ctx, tx, token, true) })
+}
+
+// RedeemCode is a download by link code: the same use of the link, and the
+// same ticket, handed to a runner that came without one (ADR-0080).
+func (s *Service) RedeemCode(ctx context.Context, ip netip.Addr, code string) (trailer []byte, err error) {
+	trailer, _, err = s.useLink(ctx, ip, func(ctx context.Context, tx pgx.Tx) (*linkRow, error) { return s.lookupCode(ctx, tx, code, true) })
+	return trailer, err
+}
+
+// useLink finds a link with find, uses it as a download and signs its ticket.
+func (s *Service) useLink(ctx context.Context, ip netip.Addr, find func(context.Context, pgx.Tx) (*linkRow, error)) (trailer []byte, link *Link, err error) {
 	if !s.downloads.Allow(auth.LimitKey(ip)) {
 		return nil, nil, ErrRateLimited
 	}
@@ -634,7 +679,7 @@ func (s *Service) Download(ctx context.Context, ip netip.Addr, token string) (tr
 	var alertOrg uuid.UUID
 	var alertLink string
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		r, err := s.lookup(ctx, tx, token, true)
+		r, err := find(ctx, tx)
 		if err != nil {
 			return err
 		}

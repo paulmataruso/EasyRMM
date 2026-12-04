@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/config"
@@ -18,6 +19,7 @@ import (
 func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *Deps, log *slog.Logger) *tlsaddname.Service {
 	dep := tlsaddname.Deps{
 		DB: db, Audit: auditLog, Moves: d.TLSMove, Trust: d.TLSTrust, Log: log,
+		Port: publicPort(cfg),
 		IPInstall: func() bool {
 			if cfg.PublicURL == nil {
 				return false
@@ -31,6 +33,21 @@ func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *D
 				out = append(out, net.IP(a.AsSlice()))
 			}
 			return out
+		},
+		Names: func(ctx context.Context, names []string) error {
+			d.added.Set(names)
+			if d.TLS == nil {
+				return nil
+			}
+			return d.TLS.SetExtraNames(ctx, names)
+		},
+		Configured: func(host string) bool {
+			for _, o := range cfg.Origins() {
+				if o.Console.Hostname() == host || (o.Mesh != nil && o.Mesh.Hostname() == host) {
+					return true
+				}
+			}
+			return slices.Contains(cfg.ExtraHostnames(), host)
 		},
 		OnTrust: func(console, mesh string, trusted bool) {
 			log.Info("tls: the added name pair changed trust", "console", console, "mesh", mesh, "trusted", trusted)
@@ -49,4 +66,13 @@ func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *D
 		}
 	}
 	return tlsaddname.New(dep)
+}
+
+// publicPort is the HTTPS port of the public URL, "" for the default: the
+// port the added names are served on.
+func publicPort(cfg *config.Config) string {
+	if cfg.PublicURL == nil {
+		return ""
+	}
+	return cfg.PublicURL.Port()
 }

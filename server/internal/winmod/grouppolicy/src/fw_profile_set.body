@@ -1,0 +1,40 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $store = Get-PolicyStore $g $c
+    $beforeMap = [ordered]@{}
+    $old = @(Get-NetFirewallProfile -Name ([string]$p.profileName) -PolicyStore $store)
+    if ($old.Count -gt 0) {
+        $beforeMap['enabled'] = [string]$old[0].Enabled
+        $beforeMap['inbound'] = [string]$old[0].DefaultInboundAction
+        $beforeMap['outbound'] = [string]$old[0].DefaultOutboundAction
+    }
+    $backup = Save-GpoBackup $g 'a firewall change' $c
+    $session = Open-NetGPO -PolicyStore $store
+    $a = @{}
+    if (Test-Param 'enabled') { $a['Enabled'] = [string]$p.enabled }
+    if (Test-Param 'inbound') { $a['DefaultInboundAction'] = [string]$p.inbound }
+    if (Test-Param 'outbound') { $a['DefaultOutboundAction'] = [string]$p.outbound }
+    if (Test-Param 'logAllowed') { $a['LogAllowed'] = [string]$p.logAllowed }
+    if (Test-Param 'logBlocked') { $a['LogBlocked'] = [string]$p.logBlocked }
+    if (Test-Param 'logFile') { $a['LogFileName'] = [string]$p.logFile }
+    if (Test-Param 'logSizeKb') { $a['LogMaxSizeKilobytes'] = [int]$p.logSizeKb }
+    [void](Set-NetFirewallProfile -Name ([string]$p.profileName) -GPOSession $session @a)
+    Save-NetGPO -GPOSession $session
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $afterMap = [ordered]@{}
+    $now = @(Get-NetFirewallProfile -Name ([string]$p.profileName) -PolicyStore $store)
+    if ($now.Count -gt 0) {
+        $afterMap['enabled'] = [string]$now[0].Enabled
+        $afterMap['inbound'] = [string]$now[0].DefaultInboundAction
+        $afterMap['outbound'] = [string]$now[0].DefaultOutboundAction
+    }
+    Write-Changed (Format-Text 'Changed the {0} firewall profile of {1}.' ([string]$p.profileName) ([string]$g.DisplayName)) $beforeMap $afterMap $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

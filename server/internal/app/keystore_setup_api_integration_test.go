@@ -100,6 +100,9 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		{"GET", "/api/v1/keystore/bundles/1", nil},
 		{"POST", "/api/v1/keystore/start-over", nil},
 		{"POST", "/api/v1/keystore/versions", nil},
+		{"POST", "/api/v1/keystore/change-protection", map[string]string{"mode": "file", "current": pass}},
+		{"POST", "/api/v1/keystore/escrow-check", nil},
+		{"POST", "/api/v1/keystore/escrow-check/escrow-again", map[string]any{}},
 	} {
 		wantStatus(t, admin.do(r.method, r.path, r.body), http.StatusUnauthorized, "step_up_required")
 	}
@@ -175,6 +178,33 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	}
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/restore", map[string]any{"mode": "file", "code": made.RecoveryCode, "file": json.RawMessage(rf.body)}), http.StatusConflict, "keystore_refused")
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/restore", map[string]any{"mode": "file", "code": made.RecoveryCode, "file": map[string]string{"format": "a-photo"}}), http.StatusUnprocessableEntity, "validation_failed")
+	// The protection is changed with no restore: the current passphrase is
+	// asked for, a wrong one is the field's problem, and the keystore stays open.
+	const pass2 = "a second passphrase, typed into the console"
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/change-protection", map[string]string{"mode": "passphrase", "passphrase": pass2, "current": "not the passphrase at all"}), http.StatusUnprocessableEntity, "validation_failed")
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/change-protection", map[string]string{"mode": "passphrase", "passphrase": "short", "current": pass}), http.StatusUnprocessableEntity, "validation_failed")
+	cp := admin.expect(http.StatusOK, "POST", "/api/v1/keystore/change-protection", map[string]string{"mode": "passphrase", "passphrase": pass2, "current": pass}, nil)
+	if cp.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("change-protection is cached: %v", cp.header)
+	}
+	if st := status(); st.State != "unsealed" || st.Mode != "passphrase" || !st.RecoveryVerified {
+		t.Fatalf("after the protection changed: %+v", st)
+	}
+	// Checking the escrow again: no record yet, so a run that finishes at once.
+	var rep struct {
+		Run     *struct{ Reason string } `json:"run"`
+		Devices []json.RawMessage        `json:"devices"`
+	}
+	cr := admin.expect(http.StatusOK, "GET", "/api/v1/keystore/escrow-check", nil, &rep)
+	if rep.Run != nil || rep.Devices == nil || cr.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("before a re-check: %s", cr.body)
+	}
+	admin.expect(http.StatusAccepted, "POST", "/api/v1/keystore/escrow-check", nil, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/keystore/escrow-check", nil, &rep)
+	if rep.Run == nil || rep.Run.Reason != "requested" {
+		t.Fatalf("after a re-check: %+v", rep)
+	}
+	admin.expect(http.StatusAccepted, "POST", "/api/v1/keystore/escrow-check/escrow-again", map[string]any{}, nil)
 	admin.expect(http.StatusCreated, "POST", "/api/v1/keystore/versions", nil, nil)
 	if st := status(); len(st.Versions) != 2 || st.Primary != 1 {
 		t.Fatalf("after a new version: %+v", st)
@@ -188,7 +218,7 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 			return err
 		}
 		return tx.QueryRow(context.Background(), `SELECT count(*)::text FROM audit_log WHERE details::text LIKE '%' || $1 || '%' OR details::text LIKE '%' || $2 || '%'
-			OR details::text LIKE '%' || $3 || '%'`, pass, made.RecoveryCode, lost.RecoveryCode).Scan(&withSecret)
+			OR details::text LIKE '%' || $3 || '%' OR details::text LIKE '%' || $4 || '%'`, pass, made.RecoveryCode, lost.RecoveryCode, pass2).Scan(&withSecret)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +227,8 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		"keystore.recovery_confirm=failure", "keystore.bundle_download=success", "keystore.recovery_confirm=success",
 		"keystore.recovery_verify=failure", "keystore.recovery_verify=success",
 		"keystore.start_over=failure", "keystore.unseal=failure", "keystore.recovery_file_download=success", "keystore.restore=failure",
+		"keystore.change_protection=failure", "keystore.change_protection=success",
+		"keystore.recheck_started=success",
 		"keystore.new_version=success",
 	}, " ")
 	if actions != want {

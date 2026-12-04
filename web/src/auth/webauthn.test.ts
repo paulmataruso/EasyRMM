@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createKey, creationOptions, credentialJSON, fromBase64url, getKey, KeyCancelled, keyAvailability, requestOptions, toBase64url } from "./webauthn";
+import { createKey, creationOptions, credentialJSON, fromBase64url, getKey, KeyCancelled, keyAvailability, oldNameKey, requestOptions, toBase64url } from "./webauthn";
 import { fakeAssertion, fakeAttestation, stubWebAuthn } from "../test/webauthn";
 
 const bytes = (b: ArrayBuffer | BufferSource | undefined) => Array.from(new Uint8Array(b as ArrayBuffer));
@@ -127,5 +127,15 @@ describe("browser errors", () => {
     creds.create.mockResolvedValueOnce(fakeAttestation());
     expect(await createKey({ publicKey: { challenge: "AQID", user: { id: "AQ" } } })).toMatchObject({ id: "cred-1", rawId: "AQID" });
     expect(bytes(creds.create.mock.calls[0]![0].publicKey.challenge)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("oldNameKey", () => {
+  it("marks a key made for another name than the one new keys are made at", () => {
+    expect(oldNameKey({ rpId: "old.example.net" }, "https://rmm.example.com")).toBe(true);
+    expect(oldNameKey({ rpId: "rmm.example.com" }, "https://rmm.example.com")).toBe(false);
+    expect(oldNameKey({}, "https://rmm.example.com")).toBe(false);
+    expect(oldNameKey({ rpId: "old.example.net" }, undefined)).toBe(false);
+    expect(oldNameKey({ rpId: "old.example.net" }, "not a url")).toBe(false);
   });
 });

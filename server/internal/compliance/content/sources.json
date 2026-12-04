@@ -155,6 +155,84 @@
    "retrieved_at": "2026-11-26",
    "sha256": null,
    "review_state": "needed"
+  },
+  {
+   "id": "pci-dss-4",
+   "title": "PCI DSS version 4.0.1",
+   "publisher": "PCI Security Standards Council",
+   "url": "https://www.pcisecuritystandards.org/document_library/",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only requirement numbers with EasyRMM's own short wording; the standard's text, testing procedures and guidance are copyrighted and none of it is used. Held for review until the Council's terms on referring to the standard are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
+  },
+  {
+   "id": "iso-27001",
+   "title": "ISO/IEC 27001:2022, Annex A",
+   "publisher": "ISO and IEC",
+   "url": "https://www.iso.org/standard/27001",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only control numbers with EasyRMM's own short wording; the standard's text, control names, purposes and guidance are copyrighted by ISO and none of it is used. Held for review until ISO's terms on referring to the standard are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
+  },
+  {
+   "id": "essential-eight",
+   "title": "Essential Eight Maturity Model",
+   "publisher": "Australian Signals Directorate (Australian Cyber Security Centre)",
+   "url": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only the eight strategy names, in EasyRMM's own short words, with no level conditions. The publication's licence terms (the Centre states a Creative Commons licence for much of its material, with exceptions) are not yet read, so the pack is held for review.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
+  },
+  {
+   "id": "cyber-essentials",
+   "title": "Cyber Essentials requirements for IT infrastructure",
+   "publisher": "National Cyber Security Centre (delivered by IASME)",
+   "url": "https://www.ncsc.gov.uk/cyberessentials/overview",
+   "licence_class": "ORIGINAL",
+   "licence_spdx": null,
+   "licence_note": "Only the five technical control themes, broken into short items in EasyRMM's own words; the requirements document's text is not used and the item numbers are EasyRMM's. Held for review until the scheme owners' terms on referring to the requirements are read.",
+   "attribution": null,
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "needed"
+  },
+  {
+   "id": "complianceascode-content",
+   "title": "ComplianceAsCode/content, STIG control files for Ubuntu 24.04 (V1R6) and RHEL 9 (V2R10)",
+   "publisher": "ComplianceAsCode project",
+   "url": "https://github.com/ComplianceAsCode/content",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "licence_spdx": "BSD-3-Clause",
+   "licence_note": "BSD 3-Clause: the copyright notice and licence text must go with copies. Used only to see which rule names each DISA STIG id is about; none of its rule text, check or fix is carried.",
+   "attribution": "ComplianceAsCode/content, Copyright (c) 2012-2017 Red Hat, Inc. and contributors, BSD 3-Clause License (https://github.com/ComplianceAsCode/content/blob/master/LICENSE)",
+   "retrieved_at": "2026-12-03",
+   "sha256": null,
+   "review_state": "none"
+  },
+  {
+   "id": "anssi-bp-028",
+   "title": "ANSSI-BP-028, Recommandations de configuration d'un systeme GNU/Linux (v2.0)",
+   "publisher": "ANSSI (Agence nationale de la securite des systemes d'information)",
+   "url": "https://cyber.gouv.fr/publications/recommandations-de-securite-relatives-un-systeme-gnulinux",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "licence_spdx": "etalab-2.0",
+   "licence_note": "ANSSI publishes under the Licence Ouverte / Etalab 2.0, which allows reuse, including commercial, with the source named. Only recommendation numbers and their short headings are used. The licence line is as read on 2026-12-04; a second person confirms it before a commercial release.",
+   "attribution": "Recommendation numbers and headings from ANSSI-BP-028 v2.0 (ANSSI, Licence Ouverte / Etalab 2.0, https://www.etalab.gouv.fr/licence-ouverte-open-licence/)",
+   "retrieved_at": "2026-12-04",
+   "sha256": null,
+   "review_state": "none"
   }
  ]
 }

@@ -111,7 +111,10 @@ func (s *Service) InstallPreview(ctx context.Context, c access.Caller, deviceID 
 type RemoveInput struct {
 	// Block also excludes the update, so that EasyPatch does not install
 	// it again.
-	Block  bool   `json:"block"`
+	Block bool `json:"block"`
+	// Hold also holds the update in the device's organization, first, so that
+	// the policy does not install it again anywhere there.
+	Hold   bool   `json:"hold"`
 	Reason string `json:"reason"`
 }
 
@@ -128,6 +131,11 @@ func (s *Service) RemoveUpdate(ctx context.Context, c access.Caller, deviceID, u
 		return ActionResult{}, err
 	}
 	res := ActionResult{Results: []ActionItem{}}
+	if in.Hold {
+		if err := s.holdForRemoval(ctx, c, updateID, d.organizationID, in.Reason); err != nil {
+			return ActionResult{}, err
+		}
+	}
 	j, err := cl.RemoveUpdate(s.as(ctx, c, RoleAdmin, orgOf(d)...), *d.endpointID, updateID, in.Block, in.Reason, c.Actor.Label)
 	if err != nil {
 		// EasyPatch refuses what the device cannot do (a Linux package, an
@@ -141,7 +149,7 @@ func (s *Service) RemoveUpdate(ctx context.Context, c access.Caller, deviceID, u
 	}
 	res.add(ActionItem{DeviceID: d.id, DeviceName: d.name, OK: true, JobID: &j.ID})
 	s.fleet.clear()
-	det := map[string]any{"updateId": updateID.String(), "jobId": j.ID.String(), "block": in.Block}
+	det := map[string]any{"updateId": updateID.String(), "jobId": j.ID.String(), "block": in.Block, "hold": in.Hold}
 	if in.Reason != "" {
 		det["reason"] = in.Reason
 	}

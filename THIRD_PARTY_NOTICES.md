@@ -17,6 +17,17 @@ machine-generated inventory of library dependencies is produced by CI
 MeshCentral and MeshAgent are trademarks of their respective owners. EasyRMM
 is not affiliated with or endorsed by the MeshCentral project.
 
+## Console packages
+
+The console's Markdown rendering (documentation pages, ADR-0066) uses these,
+pinned in `web/package-lock.json`. The packages they bring are in the
+inventory CI attaches to each release.
+
+| Package | Use | Licence | Source |
+|---|---|---|---|
+| react-markdown 10.1.0 | Shows a page's Markdown as React elements, with no HTML passed through | MIT | https://github.com/remarkjs/react-markdown |
+| remark-gfm 4.0.1 | GitHub's tables, task lists, strikethrough and autolinks | MIT | https://github.com/remarkjs/remark-gfm |
+
 ## Development tooling vendored in the repository
 
 | Component | Use | Licence | Source |

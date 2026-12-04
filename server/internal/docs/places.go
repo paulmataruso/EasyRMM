@@ -18,6 +18,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // PlaceKinds are the kinds of place, from the largest.
@@ -46,6 +47,9 @@ type PlaceInput struct {
 	ParentID *uuid.UUID `json:"parentId"`
 	Kind     string     `json:"kind"`
 	Name     string     `json:"name"`
+	// AcknowledgeSecrets says the person saw that the name looks like a
+	// secret and saves anyway.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 // OptionalID is an identifier a patch may set, clear (null) or leave out.
@@ -75,6 +79,9 @@ type PlacePatch struct {
 	ParentID OptionalID `json:"parentId"`
 	Kind     *string    `json:"kind"`
 	Name     *string    `json:"name"`
+	// AcknowledgeSecrets says the person saw that the new name looks like a
+	// secret and saves anyway.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 const placeColumns = `id, organization_id, site_id, parent_id, kind, name, depth, created_at, updated_at`
@@ -241,6 +248,10 @@ func (s *Service) CreatePlace(ctx context.Context, c access.Caller, siteID uuid.
 	if err := checkPlace(in.Kind, in.Name); err != nil {
 		return nil, err
 	}
+	secretLines := secrettext.Lines("", in.Name)
+	if len(secretLines) > 0 && !in.AcknowledgeSecrets {
+		return nil, secrettext.Conflict("a name", secretLines)
+	}
 	var id uuid.UUID
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if err := lockLevel(ctx, tx, org, &siteID); err != nil {
@@ -268,12 +279,21 @@ func (s *Service) CreatePlace(ctx context.Context, c access.Caller, siteID uuid.
 			return err
 		}
 		p := &Place{ID: id, OrganizationID: org, SiteID: siteID}
-		return s.audit.Write(ctx, tx, placeEvent(c, "site_place.create", p, placeDetails(in.Kind, in.ParentID)))
+		return s.audit.Write(ctx, tx, placeEvent(c, "site_place.create", p, withSecrets(placeDetails(in.Kind, in.ParentID), len(secretLines))))
 	})
 	if err != nil {
 		return nil, mapPlaceWriteError(err)
 	}
 	return s.getPlace(ctx, c, id)
+}
+
+// withSecrets notes in an audit record's details how many lines the person
+// saw look like secrets and saved anyway; never the text.
+func withSecrets(d map[string]any, lines int) map[string]any {
+	if lines > 0 {
+		d["secretLinesAcknowledged"] = lines
+	}
+	return d
 }
 
 // apply sets what a patch names; the rest is the place's.
@@ -316,6 +336,13 @@ func (s *Service) UpdatePlace(ctx context.Context, c access.Caller, id uuid.UUID
 	if err := p.check(cur); err != nil {
 		return nil, err
 	}
+	var secretLines []int
+	if p.Name != nil {
+		_, name, _ := p.apply(cur)
+		if secretLines = secrettext.Lines(cur.Name, name); len(secretLines) > 0 && !p.AcknowledgeSecrets {
+			return nil, secrettext.Conflict("a name", secretLines)
+		}
+	}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		// A place never leaves its site.
 		if err := lockLevel(ctx, tx, cur.OrganizationID, &cur.SiteID); err != nil {
@@ -345,7 +372,7 @@ func (s *Service) UpdatePlace(ctx context.Context, c access.Caller, id uuid.UUID
 		if _, err := tx.Exec(ctx, `UPDATE site_places SET kind = $2, name = $3 WHERE id = $1`, id, kind, name); err != nil {
 			return err
 		}
-		d := placeDetails(kind, parent)
+		d := withSecrets(placeDetails(kind, parent), len(secretLines))
 		d["fields"] = fields
 		return s.audit.Write(ctx, tx, placeEvent(c, "site_place.update", cur, d))
 	})

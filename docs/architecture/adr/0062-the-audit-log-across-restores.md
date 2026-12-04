@@ -1,8 +1,14 @@
 # ADR-0062: The audit log across restores
 
-* Status: Proposed (2026-11-21). Not implemented (checked 2026-12-03: the
-  audit log records no restore; only the `incident restored` command of
-  ADR-0057 exists). Revised after an independent review the same day.
+* Status: Accepted. Implemented 2026-12-03 on branch `feat/audit-across-restores`
+  (see *Implementation notes* at the end): clock-based IDs, the identity
+  row and the append's refusal, the start-time check, `audit head`,
+  `audit restored` and `audit stop-forwarding`, `audit_log.ids_ahead`,
+  `restores` in Verify integrity and the console, the updater's clock term
+  and shared fields, and the guides. Tested by real `pg_dump` and
+  `pg_restore` cycles and forwarding tests across them. The drill's rsyslog
+  receiver and the way-back step are written; the drill and the updater's
+  machine test have not run (see *Implementation notes*).
 * Revised 2026-11-21 after an independent review. The review covered:
   a restore into a running database, the head and boundary the operator
   gives, the clock's limit, the updater in PR #70, moves and
@@ -239,10 +245,11 @@ one, and rule 1 covers it. Such a restore is also not detected
   meet a restored database first. If `audit_log_identity` exists:
   * no primary key on `audit_log`: the server does not start, with "a
     restore of the database is unfinished";
-  * the row is missing: the server does not start, with "the audit log's
-    identity row is missing: if the database was restored, run
-    `easyrmm-server audit restored`". The command writes the row again
-    and records that it did;
+  * the row is missing: the server starts **restricted** (below). A host
+    command is not the only way out, so it does not stop: a super
+    administrator ends the state in the console, or runs
+    `easyrmm-server audit restored`, which writes the row again and
+    records that it did;
   * the row names another cluster or table: the server appends
     `audit_log.restored` and rewrites the row, then starts;
   * the row matches: it starts.
@@ -567,8 +574,8 @@ not changed for an ADR that is not accepted.
 * No restore, atomic or not, can put a record beneath restored rows. A
   server whose database is restored beneath it stops recording, and so
   stops audited actions, until it restarts or the command runs.
-* A server does not start on a database whose restore is unfinished, or
-  whose identity row is missing.
+* A server does not start on a database whose restore is unfinished. On
+  one whose identity row is missing it starts restricted.
 * A file-level restore is recorded only by the updater or by the
   operator's command. If the command is skipped, IDs still do not
   repeat, given the condition, and a collector that checks the chain
@@ -631,8 +638,9 @@ not changed for an ADR that is not accepted.
     * no record other than the first has `prev_hash` NULL;
     * the chain verifies.
 
-    With the row deleted, the append refuses, the server does not start,
-    and `audit restored` writes the row back and records it.
+    With the row deleted, the append refuses, the server starts
+    restricted, and `audit restored`, or the console's button, writes the
+    row back and records it.
   * **The commands.**
     * `audit head` as the owner, on an empty log (`<id>:none`) and on a
       full one. As `easyrmm_app` it is shown to fail rather than print a
@@ -710,3 +718,110 @@ not changed for an ADR that is not accepted.
    restarts. Should it exit on that refusal instead, so that Compose
    starts it again and its start-time check records the restore once
    the restore has finished?
+
+## Implementation notes
+Where the build differs from the text above, and why.
+
+* **Migration** `00128_audit_across_restores.sql` (numbered at
+  integration) makes `audit_log_identity`, replaces `easyrmm_audit_append`
+  (identity check, ID rule, 2^53 limit) and adds two definer functions the
+  server reads through: `easyrmm_audit_lead()` and
+  `easyrmm_audit_restores()`. The identity table has row-level security
+  with an owner-only policy, and the runtime role has no grant.
+* **Code**: `server/internal/audit/restore.go` (check at start, commands,
+  lead check, restore listing), `server/internal/auditfwd` (`StopForwarding`),
+  `server/cmd/easyrmm-server/audit_cmd.go`.
+* **A bug the new IDs exposed**: the audit list's `$5 = 0` comparison made
+  PostgreSQL read the `before` cursor as a 32-bit integer, which fails for a
+  16-digit ID. It is cast to `bigint`.
+* **Going back across this ADR** (upgrading.md) gives the `setval` step
+  only. It does not also append `audit_log.restored` through the older
+  release's function, which the text above asked for: the older server's
+  record would add a second place to keep in step with the details, for a
+  record the operator can make with `audit restored` from the newer image.
+* **Test clusters**: `make test-db` now starts a second PostgreSQL
+  (`easyrmm-testdb2`, port 55433), and the restore tests need
+  `EASYRMM_TEST_DATABASE_URL_2` and `EASYRMM_TEST_DB_CONTAINERS`.
+* **The restricted state** (added after review: the owner's rule is that
+  every operator task is doable in the web UI, and a missing identity row
+  stopped the server with a host command to run).
+  * At start, a missing identity row no longer stops the server. The
+    migrations run, and the audit logger is put in the restricted state
+    (`Logger.Restrict`). An unfinished restore still stops it: nothing
+    can be clicked while `pg_restore` runs.
+  * Restricted: `Write` refuses every record with `audit_restricted`
+    (HTTP 503), so every change that needs a record fails and changes
+    nothing. Four sign-in records (`auth.login`, `auth.mfa_verify`,
+    `auth.step_up`, `auth.logout`) are logged to the server's log and
+    dropped, otherwise nobody could sign in to end the state. (A user who
+    is not yet enrolled cannot: enrolling writes `auth.mfa_enroll`.)
+    Forwarding is held, so a copy of a restored database sends nothing to
+    the collector before the operator has said what it is.
+  * `GET /api/v1/audit/state` says whether the log is restricted and
+    why. **Settings → Audit log** shows a banner with *Record the
+    restore*, for super administrators (the others are told to ask one).
+  * `POST /api/v1/audit/restored` needs `settings.manage` everywhere and
+    step-up, and is refused when the log is not restricted
+    (`audit_not_restricted`, 409). Its body has the command's options:
+    `discarded` (`<id>:<hash>` or `<id>:none`), `resumesAfter`, `force`,
+    and `stopForwarding`. Options are checked as the command checks them;
+    a refusal names its field. It connects as the database's owner (the
+    migration URL), writes the same record as the command, turns
+    forwarding off when asked (after the restore record, whose append
+    needs the row), and lifts the state. A failure after the record does
+    not record it twice on a second try.
+  * The commands stay. A server that started restricted needs a restart
+    after the command (the command says so).
+  * **`audit stop-forwarding`** is needed for test restores, where the
+    console cannot act first: a restore into a new cluster is detected
+    and the server starts forwarding within seconds. Its console
+    equivalent is the banner's *Turn audit forwarding off*, for the
+    restricted case only. A forwarding hold after every detected restore
+    would give the console the same chance, but it would also stop
+    forwarding silently after a real restore until someone clicked, which
+    this ADR rejects for an audit trail.
+  * **A defect this found**: `audit stop-forwarding` on a restore into a
+    new cluster failed, because its own record was refused until the
+    restore was recorded. It now makes the start-time check first, so
+    the guide's "stop forwarding, then start" works in every case.
+* **Going back across this ADR**: the guide gives one `psql` command
+  (reading the saved head from `audit head`) that moves the sequence and
+  appends `audit_log.restored` through the older release's append, as the
+  text above asked. It replaces the `setval` only. The command is tested
+  as written: the test reads it from upgrading.md and runs it with `psql`
+  against a database that has the older function (this migration's Down).
+  The older function refuses a null target, so the command gives `''`.
+* **Forwarding tests across restores**
+  (`server/internal/auditfwd/restore_integration_test.go`): a loopback
+  collector, `pg_dump` and `pg_restore` into a second cluster. The
+  collector receives copies of the records after the restored position
+  (same `id`, `entryHash`, `prevHash`), then `audit_log.restored`
+  (`cluster`, resuming after the restored head), then new records; no `id`
+  has two hashes; the lost host's records between `resumesAfter` and the
+  restore record are the four the lost host wrote; a test restore
+  stopped with `audit stop-forwarding` sends nothing; a restricted log
+  holds forwarding.
+* **The console's e2e** (`web/e2e/console.spec.ts`): `audit restored
+  --resumes-after` runs against the e2e database with the run's own
+  settings (`scripts/e2e/start-server.sh` writes `command.env`), then
+  Verify integrity lists the restore in words, the chain is intact and
+  the record is in the list. Run on 2026-12-03 against a real server.
+* **The drill** (`scripts/drill/backup-restore.sh`): an rsyslog receiver
+  (container, host networking, TCP), forwarding on before the backup,
+  `--single-transaction` restores, `audit head` and `audit restored
+  --discarded` in place and on the way back, `--test-restore`, and the
+  receiver checks listed under *Testing*. It passes `bash -n` and
+  shellcheck. It has not run: it builds the stack and needs root and
+  ports on a machine of its own. Copies at the receiver come only when
+  forwarding is behind at the backup; the drill backs up with it caught
+  up, so it checks that every copy matches and reports how many there
+  were. The Go tests cover copies deterministically.
+* **The updater's VM test** (`make test-vm-updater`) can run on a
+  machine with qemu, but not quickly without KVM, and the machine it was
+  built on has none: its own note puts four starts at more than four
+  hours emulated. Its audit checks for the rollback are as PR #70 left
+  them; the receiver and the shared-field checks listed under *Testing*
+  are not added to it. The updater's SQL is tested against the real
+  schema (`updater/internal/host`).
+* **Not built**: the guide's *Snapshots* as a separate section (it is a
+  paragraph in backup-restore.md). Owner questions 1 to 4 are still open.

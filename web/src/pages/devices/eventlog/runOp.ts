@@ -6,6 +6,8 @@ const EVERY_MS = 600;
 const GIVE_UP_MS = 190_000;
 /** A clear is queued for up to 15 minutes and runs for up to 10. */
 const GIVE_UP_CLEAR_MS = 25 * 60_000;
+/** A file is made in the normal lane: queued for up to 2 minutes, and made for up to 9. */
+const GIVE_UP_FILE_MS = 13 * 60_000;
 
 export interface Started {
   run: EventlogRun;
@@ -19,7 +21,7 @@ export interface Started {
  */
 export async function startOp(deviceId: string, request: EventlogRequest, signal?: AbortSignal): Promise<Started> {
   const run = await api.post<EventlogRun>(`/devices/${deviceId}/eventlog`, request);
-  return { run, result: follow(run, GIVE_UP_MS, signal) };
+  return { run, result: follow(run, request.op === "file" ? GIVE_UP_FILE_MS : GIVE_UP_MS, signal) };
 }
 
 /** Starts one change of a log (its settings, an undo, or a clear) and follows it. A clear saves the log first, so it is waited for longer. */

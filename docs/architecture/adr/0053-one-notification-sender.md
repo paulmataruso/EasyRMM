@@ -40,6 +40,16 @@
   carries over only on the same policy, device, kind, check and
   subject; and `key` is the same for every alert of one condition on
   one device and subject.
+* Amended 2026-12-03: **single alerts for Slack and Teams.** A rule has a
+  `single_alerts` setting (off by default). Where a rule that matched an
+  alert has it on, that alert's events go to the rule's Slack and Teams
+  channels each as its own delivery, the way a generic webhook's do, instead
+  of merging into the channel's one unsent digest. The rule's choice is kept
+  with the alert's journal row, and where two rules name the same channel,
+  either one asking is enough. Events then follow the webhook's queue rules
+  (an opening never sent is dropped with its resolution; the 2,000 unsent
+  deliveries cap) and count one message each against the quota. Email always
+  gathers digests. The console shows it as a rule checkbox.
 * Amended 2026-11-26 (decided in review), building slice 3:
   * **No rules yet.** `notification_rules`, their list tables,
     `notification_rule_channels` (and its composite keys to the shares) and

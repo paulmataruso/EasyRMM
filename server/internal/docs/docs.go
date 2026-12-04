@@ -46,13 +46,18 @@ const (
 
 // Service keeps contacts and places.
 type Service struct {
-	db    *database.DB
-	audit *audit.Logger
+	db     *database.DB
+	audit  *audit.Logger
+	attach attachState
+	// pageSaves keeps saves of pages to 60 a minute per person.
+	pageSaves pageLimiter
+	exports   exportState
+	notifier  Notifier
 }
 
 // New builds the service.
 func New(db *database.DB, auditLog *audit.Logger) *Service {
-	return &Service{db: db, audit: auditLog}
+	return &Service{db: db, audit: auditLog, attach: newAttachState()}
 }
 
 // level is where a row belongs: the organization, or one of its sites.
@@ -182,7 +187,26 @@ func NormalizeWebsite(s string) (string, bool) {
 type Counts map[string]int
 
 // CountKinds are the kinds Counts counts.
-var CountKinds = []string{"contacts", "places"}
+var CountKinds = []string{"contacts", "places", "pages", "attachments", "vlans", "subnets", "addresses", "credentials", "references"}
+
+// countSingular is a kind's name for one of it: "contacts" is "contact".
+func countSingular(kind string) string {
+	switch kind {
+	case "vlans":
+		return "VLAN"
+	case "addresses":
+		return "address"
+	}
+	return strings.TrimSuffix(kind, "s")
+}
+
+// countPlural is a kind's name for several of it.
+func countPlural(kind string) string {
+	if kind == "vlans" {
+		return "VLANs"
+	}
+	return kind
+}
 
 // Total is the number of rows counted.
 func (c Counts) Total() int {
@@ -210,9 +234,9 @@ func (c Counts) String() string {
 		switch n := c[k]; n {
 		case 0:
 		case 1:
-			parts = append(parts, "1 "+strings.TrimSuffix(k, "s"))
+			parts = append(parts, "1 "+countSingular(k))
 		default:
-			parts = append(parts, strconv.Itoa(n)+" "+k)
+			parts = append(parts, strconv.Itoa(n)+" "+countPlural(k))
 		}
 	}
 	switch len(parts) {
@@ -246,16 +270,29 @@ func CheckDeletion(what string, held, confirmed Counts) error {
 // SiteCounts counts what a site holds, in the caller's transaction, which
 // must see the whole site (a caller who may delete it does).
 func SiteCounts(ctx context.Context, tx pgx.Tx, siteID uuid.UUID) (Counts, error) {
-	var contacts, places int
+	var contacts, places, pages, files, vlans, subnets, addresses, credentials, references int
 	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM contacts WHERE site_id = $1),
-		(SELECT count(*) FROM site_places WHERE site_id = $1)`, siteID).Scan(&contacts, &places)
-	return Counts{"contacts": contacts, "places": places}, err
+		(SELECT count(*) FROM site_places WHERE site_id = $1),
+		(SELECT count(*) FROM doc_pages WHERE site_id = $1 AND deleted_at IS NULL),
+		(SELECT count(*) FROM doc_attachments WHERE site_id = $1),
+		(SELECT count(*) FROM network_vlans WHERE site_id = $1),
+		(SELECT count(*) FROM network_subnets WHERE site_id = $1),
+		(SELECT count(*) FROM ip_assignments WHERE site_id = $1),
+		(SELECT count(*) FROM credentials WHERE site_id = $1),
+		(SELECT count(*) FROM credential_references WHERE site_id = $1)`, siteID).Scan(&contacts, &places, &pages, &files, &vlans, &subnets, &addresses, &credentials, &references)
+	return Counts{"contacts": contacts, "places": places, "pages": pages, "attachments": files, "vlans": vlans, "subnets": subnets, "addresses": addresses,
+		"credentials": credentials, "references": references}, err
 }
 
 // OrganizationCounts counts what an organization holds at its own level,
 // outside its sites, in the caller's transaction.
 func OrganizationCounts(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (Counts, error) {
-	var contacts int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM contacts WHERE organization_id = $1 AND site_id IS NULL`, orgID).Scan(&contacts)
-	return Counts{"contacts": contacts, "places": 0}, err
+	var contacts, pages, files, credentials, references int
+	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM contacts WHERE organization_id = $1 AND site_id IS NULL),
+		(SELECT count(*) FROM doc_pages WHERE organization_id = $1 AND site_id IS NULL AND deleted_at IS NULL),
+		(SELECT count(*) FROM doc_attachments WHERE organization_id = $1 AND site_id IS NULL),
+		(SELECT count(*) FROM credentials WHERE organization_id = $1 AND site_id IS NULL),
+		(SELECT count(*) FROM credential_references WHERE organization_id = $1 AND site_id IS NULL)`, orgID).Scan(&contacts, &pages, &files, &credentials, &references)
+	return Counts{"contacts": contacts, "places": 0, "pages": pages, "attachments": files, "vlans": 0, "subnets": 0, "addresses": 0,
+		"credentials": credentials, "references": references}, err
 }

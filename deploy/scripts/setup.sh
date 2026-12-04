@@ -14,6 +14,12 @@
 # Options for IP access (ADR-0016): --ip-addresses 203.0.113.10,... lists the
 # addresses to answer on (default: detected); --no-ip-access turns it off.
 #
+# Logs (ADR-0060): a new install turns on both log switches, Configure logging
+# and Collect into EasyRMM, unless given --no-configure-logging or
+# --no-collect-logs. The choice goes to .env (EASYRMM_LOGS_INITIAL), which the
+# server applies once; the console owns the switches from then on (Settings,
+# Logs), and nothing here is the only way to change them.
+#
 # Patching runs in this deployment: EasyPatch's engine, on loopback. To
 # bring a standalone EasyPatch's data over, see scripts/import-easypatch.sh.
 #
@@ -60,6 +66,8 @@ key_file=""
 data_root="/srv/easyrmm"
 ip_access="true"
 ip_addresses=""
+collect_logs=true
+configure_logging=true
 
 with_authentik=false
 authentik_hostname=""
@@ -88,6 +96,8 @@ while [[ $# -gt 0 ]]; do
     --data-root) data_root="${2:-}"; shift 2 ;;
     --ip-addresses) ip_addresses="${2:-}"; shift 2 ;;
     --no-ip-access) ip_access="false"; shift ;;
+    --no-collect-logs) collect_logs=false; shift ;;
+    --no-configure-logging) configure_logging=false; shift ;;
     --with-authentik) with_authentik=true; shift ;;
     --authentik-hostname) with_authentik=true; authentik_hostname="${2:-}"; shift 2 ;;
     --admin-email) admin_email="${2:-}"; shift 2 ;;
@@ -376,6 +386,15 @@ if [[ "$upgrade" == true ]]; then
     hostname=${url%%:*}
   fi
   [[ -n "$hostname" ]] || die ".env has no EASYRMM_PUBLIC_URL to take the host name from"
+  # A move to a new name (Settings > Names) leaves .env as it was: warn when it
+  # names another address than the running server answers on. This only warns.
+  running_url=$(docker compose exec -T server printenv EASYRMM_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  running_mesh=$(docker compose exec -T server printenv EASYRMM_MESH_PUBLIC_URL 2> /dev/null | tr -d '\r' || true)
+  if [[ -n "$running_url" && "$running_url" != "$(env_value EASYRMM_PUBLIC_URL)" ]] ||
+    [[ -n "$running_mesh" && "$running_mesh" != "$(env_value EASYRMM_MESH_PUBLIC_URL)" ]]; then
+    echo "Warning: .env names $(env_value EASYRMM_PUBLIC_URL) ${running_mesh:+and $(env_value EASYRMM_MESH_PUBLIC_URL) }but the running server was started with $running_url${running_mesh:+ and $running_mesh}." >&2
+    echo "  The new version does not move any computer because of this: Settings > Names offers the move, and agents stay on the names the server records." >&2
+  fi
   url=$(env_value EASYRMM_MESH_PUBLIC_URL)
   url=${url#https://}
   url=${url%%/*}
@@ -452,6 +471,14 @@ done
 command -v openssl >/dev/null || die "openssl is required"
 [[ $mail_args -eq 0 ]] || mail_validate
 
+# The log switches a new install starts with (ADR-0060): the server applies
+# them once, when the console's settings for them were never set. The console
+# owns them from then on (Settings, Logs).
+logs_initial=""
+[[ "$collect_logs" != true ]] || logs_initial="collect"
+[[ "$configure_logging" != true ]] || logs_initial="${logs_initial:+$logs_initial,}configure"
+[[ -n "$logs_initial" ]] || logs_initial="none"
+
 if [[ -e .env ]]; then
   echo ".env already exists; leaving it unchanged."
 else
@@ -474,6 +501,7 @@ else
       -e "s|^EASYRMM_TRUSTED_PROXIES=.*|EASYRMM_TRUSTED_PROXIES=${trusted_proxies}|" \
       -e "s|^EASYRMM_IP_ACCESS=.*|EASYRMM_IP_ACCESS=${ip_access}|" \
       -e "s|^EASYRMM_IP_ADDRESSES=.*|EASYRMM_IP_ADDRESSES=${ip_addresses}|" \
+      -e "s|^EASYRMM_LOGS_INITIAL=.*|EASYRMM_LOGS_INITIAL=${logs_initial}|" \
       -e "s|^EASYRMM_DATA_ROOT=.*|EASYRMM_DATA_ROOT=${data_root}|" \
       -e "s|^EASYRMM_TLS_DIR=.*|EASYRMM_TLS_DIR=${data_root}/tls|" \
       -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pg_pw}|" \
@@ -620,6 +648,14 @@ updater_install() {
   updater_put 0755 "$bin" /usr/local/sbin/easyrmm-updater
   updater_put 0644 updater/easyrmm-updater.service /etc/systemd/system/easyrmm-updater.service
   updater_put 0644 updater/easyrmm-updater.timer /etc/systemd/system/easyrmm-updater.timer
+  # What the console asks of the host (ADR-0057): the path unit is a template
+  # whose @DATA_ROOT@ is this deployment's data root.
+  if [[ -f updater/easyrmm-updater-requests.path ]]; then
+    updater_put 0644 updater/easyrmm-updater-requests.service /etc/systemd/system/easyrmm-updater-requests.service
+    sed "s|@DATA_ROOT@|${data_root}|g" updater/easyrmm-updater-requests.path > /etc/systemd/system/.easyrmm-updater-requests.path.new
+    chmod 0644 /etc/systemd/system/.easyrmm-updater-requests.path.new
+    mv -f /etc/systemd/system/.easyrmm-updater-requests.path.new /etc/systemd/system/easyrmm-updater-requests.path
+  fi
   [[ -d /etc/easyrmm ]] || install -d -m 0755 -o root -g root /etc/easyrmm
   tmp=$(mktemp /etc/easyrmm/.updater.conf.XXXXXX)
   if [[ -f "$updater_conf" && ! -L "$updater_conf" ]]; then
@@ -653,6 +689,10 @@ CONF
   systemctl daemon-reload
   systemctl enable --now easyrmm-updater.timer > /dev/null 2>&1 ||
     echo "The updater: systemctl could not start easyrmm-updater.timer." >&2
+  if [[ -f /etc/systemd/system/easyrmm-updater-requests.path ]]; then
+    systemctl enable --now easyrmm-updater-requests.path > /dev/null 2>&1 ||
+      echo "The updater: systemctl could not start easyrmm-updater-requests.path." >&2
+  fi
   auto=$(sed -n 's/^[ \t]*auto_upgrade[ \t]*=[ \t]*//p' "$updater_conf" | tail -n 1)
   echo "The updater: installed as /usr/local/sbin/easyrmm-updater, configured in ${updater_conf}" \
     "(automatic upgrades: ${auto:-no}). See docs/operations/updater.md."
@@ -668,6 +708,40 @@ if [[ $(id -u) -ne 0 && "$install_updater" == true ]]; then
   echo "Not running as root: the updater (easyrmm-updater) is not installed. Run setup.sh with sudo to install it." >&2
 fi
 
+# The log store's directory (ADR-0060): logs-postgres keeps its data in postgres/
+# below it, and the server mounts it read-only to read the free space of its
+# filesystem. A ballast file of 2 GiB of random data (which a compressing
+# filesystem cannot shrink) is written here when there is room for it above the
+# floor of 10 GiB or 5%; the guide's recovery deletes it to start PostgreSQL
+# again if the disk filled anyway. Best effort: a write that fails is removed,
+# and nothing here ever fails the run, an upgrade's included. Where the
+# filesystem is copy-on-write with snapshots (btrfs, ZFS), deleting the ballast
+# may free nothing.
+logs_root_prepare() {
+  local root="${EASYRMM_LOGS_ROOT:-${data_root}-logs}" need=$((2 * 1024 * 1024 * 1024)) avail total floor
+  install -d -m 0755 "$root" || return 0
+  [[ ! -s "$root/ballast" ]] || return 0
+  avail=$(df --output=avail -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')
+  total=$(df --output=size -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')
+  if [[ ! "$avail" =~ ^[0-9]+$ || ! "$total" =~ ^[0-9]+$ ]]; then
+    echo "warning: the free space of ${root} could not be read; no ballast file was written there." >&2
+    return 0
+  fi
+  floor=$((total * 5 / 100))
+  (( floor >= 10 * 1024 * 1024 * 1024 )) || floor=$((10 * 1024 * 1024 * 1024))
+  if (( avail < need + floor )); then
+    echo "warning: ${root} has too little room for its 2 GiB ballast file above the free-space floor; none was written. The next run of setup.sh tries again." >&2
+    return 0
+  fi
+  if head -c "$need" /dev/urandom >"$root/ballast.tmp" 2>/dev/null && chmod 0600 "$root/ballast.tmp" && mv "$root/ballast.tmp" "$root/ballast"; then
+    echo "Ballast file written: ${root}/ballast"
+  else
+    rm -f "$root/ballast.tmp"
+    echo "warning: the ballast file could not be written to ${root}; going on without it." >&2
+  fi
+  return 0
+}
+
 if [[ $(id -u) -ne 0 ]]; then
   echo "Not running as root: create these directories yourself:" >&2
   echo "  ${data_root}/server (owner 65532:65532, mode 700)" >&2
@@ -679,6 +753,7 @@ if [[ $(id -u) -ne 0 ]]; then
   echo "  ${data_root}/updater/status (owner root, mode 755)" >&2
   echo "  ${data_root}/secrets (owner root:65532, mode 750)" >&2
   echo "  ${keystore_dir} (owner 65531:65531, mode 700) and ${keystore_dir}/run (owner 65531:65532, mode 750)" >&2
+  echo "  ${EASYRMM_LOGS_ROOT:-${data_root}-logs} (mode 755; the log store's directory, read-only for the server)" >&2
   exit 0
 fi
 install -d -m 0755 "$data_root"
@@ -689,6 +764,9 @@ install -d -m 0700 -o 65532 -g 65532 "$data_root/server"
 install -d -m 0700 -o 70 -g 70 "$data_root/postgres"
 install -d -m 0750 -o root -g 65532 "$data_root/tls"
 install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral-config"
+# The console's names for Authentik (ADR-0061): the server writes them and
+# authentik-setup (uid 1000) reads them. Nothing in them is secret.
+install -d -m 0755 -o 65532 -g 65532 "$data_root/authentik-names"
 install -d -m 0755 "$data_root/meshcentral"
 for d in data files backups; do
   install -d -m 0700 -o 65532 -g 65532 "$data_root/meshcentral/$d"
@@ -703,12 +781,16 @@ done
 # worker mount it read-only; while its hold file exists the server answers
 # its health check and nothing else.
 install -d -m 0755 -o root -g root "$data_root/updater" "$data_root/updater/status"
+# Where the console leaves requests for the updater (ADR-0052, ADR-0057): the
+# server's user writes it, and the updater reads only what that user owns.
+install -d -m 0750 -o 65532 -g 65532 "$data_root/updater/requests"
 # The keystore's state (ADR-0081): its own user, 65531, and nobody else.
 # run/ holds the service socket the server container mounts (read-only).
 install -d -m 0700 -o 65531 -g 65531 "$keystore_dir"
 install -d -m 0750 -o 65531 -g 65532 "$keystore_dir/run"
 # Secrets kept out of .env (ADR-0053), as tls/ is: the server only reads them.
 mail_secrets_dir
+logs_root_prepare
 echo "Data directories ready under ${data_root}."
 [[ $mail_args -eq 0 ]] || mail_files
 [[ "$install_updater" != true ]] || updater_install

@@ -178,6 +178,10 @@ func New(db *database.DB, auditLog *audit.Logger, sealer *secrets.Sealer, env *a
 		transports: map[uuid.UUID]*transport{}, flight: newFlight(), floor: func(time.Time) time.Time { return time.Time{} }}
 }
 
+// Environment is the address policy's view of the server, which the
+// organizations' own syslog destinations (ADR-0060) are held to as well.
+func (s *Service) Environment() *addrpolicy.Environment { return s.env }
+
 // SetSeenFloor gives the planner the moment before which the server's own
 // start makes devices look silent (monitoring's seenFloor).
 func (s *Service) SetSeenFloor(f func(time.Time) time.Time) { s.floor = f }

@@ -25,6 +25,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // Service keeps asset records.
@@ -118,6 +119,9 @@ type Input struct {
 	// ConfirmDuplicateSerial saves an asset whose serial is already
 	// recorded in the organization.
 	ConfirmDuplicateSerial bool `json:"confirmDuplicateSerial"`
+	// AcknowledgeSecrets saves notes whose lines look like secrets, after the
+	// person was shown which.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 // Patch changes what it names. A field set to null, or to an empty string,
@@ -130,6 +134,9 @@ type Patch struct {
 	// ConfirmDuplicateSerial saves a serial already recorded in the
 	// organization.
 	ConfirmDuplicateSerial bool `json:"confirmDuplicateSerial"`
+	// AcknowledgeSecrets saves notes whose new lines look like secrets, after
+	// the person was shown which.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 // Query selects assets of an organization.
@@ -524,6 +531,10 @@ func (s *Service) Create(ctx context.Context, c access.Caller, org uuid.UUID, in
 	if err != nil {
 		return nil, err
 	}
+	secretLines := secrettext.Lines("", notes)
+	if len(secretLines) > 0 && !in.AcknowledgeSecrets {
+		return nil, secrettext.Conflict("a note", secretLines)
+	}
 	in2 := map[string]*string{}
 	for k, v := range in.Fields {
 		in2[k] = &v
@@ -579,7 +590,7 @@ func (s *Service) Create(ctx context.Context, c access.Caller, org uuid.UUID, in
 		if err := refresh(ctx, tx, id); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, event(c, "asset.create", id, org, in.SiteID, map[string]any{"kind": in.Kind, "fields": sortedKeys(fields), "deviceLinked": in.DeviceID != nil}))
+		return s.audit.Write(ctx, tx, event(c, "asset.create", id, org, in.SiteID, map[string]any{"kind": in.Kind, "fields": sortedKeys(fields), "deviceLinked": in.DeviceID != nil, "secretLinesAcknowledged": len(secretLines)}))
 	})
 	if err != nil {
 		return nil, mapWriteError(err)
@@ -641,6 +652,16 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 	if err != nil {
 		return nil, err
 	}
+	var secretLines []int
+	if p.Notes != nil {
+		notes, err := checkNotes(*p.Notes)
+		if err != nil {
+			return nil, err
+		}
+		if secretLines = secrettext.Lines(cur.Notes, notes); len(secretLines) > 0 && !p.AcknowledgeSecrets {
+			return nil, secrettext.Conflict("a note", secretLines)
+		}
+	}
 	changed := map[string]bool{}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT id FROM assets WHERE id = $1 FOR UPDATE`, id).Scan(&id); err != nil {
@@ -696,7 +717,7 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 			names = append(names, k)
 		}
 		slices.Sort(names)
-		return s.audit.Write(ctx, tx, event(c, "asset.update", id, cur.OrganizationID, cur.SiteID, map[string]any{"changed": names}))
+		return s.audit.Write(ctx, tx, event(c, "asset.update", id, cur.OrganizationID, cur.SiteID, map[string]any{"changed": names, "secretLinesAcknowledged": len(secretLines)}))
 	})
 	if err != nil {
 		return nil, err

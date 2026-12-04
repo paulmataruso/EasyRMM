@@ -91,7 +91,7 @@ func hex(v int) string {
 // a time, and expects the result refused, unless it is itself a command of
 // the list (a Device Statistics read of another length or page).
 func TestCommandList(t *testing.T) {
-	if len(ataNames) != 20 || len(nvmeNames) != 2 {
+	if len(ataNames) != 21 || len(nvmeNames) != 3 || len(ataStartNames) != 2 || len(nvmeStartNames) != 2 {
 		t.Fatalf("%d ATA and %d NVMe commands on the list", len(ataNames), len(nvmeNames))
 	}
 	for c, name := range ataNames {
@@ -101,6 +101,9 @@ func TestCommandList(t *testing.T) {
 		refused := 0
 		for what, m := range ataMutations(c) {
 			_, listed := ataNames[m]
+			if _, start := ataStartNames[m]; start {
+				listed = true
+			}
 			if err := checkATA(m); listed != (err == nil) || (err != nil && !errors.Is(err, errNotAllowed)) {
 				t.Errorf("%s with its %s changed: listed %v, %v", name, what, listed, err)
 			}
@@ -154,11 +157,14 @@ func TestCommandsNotListed(t *testing.T) {
 		}
 		switch op {
 		case logDirectory, logSummaryErrors:
+		case logSelfTest:
+			refuse("SMART READ LOG 06h, 2 sectors", smartReadLog(op, 2))
+			refuse("READ LOG EXT 06h", readLogExt(op, 0))
 		case logDeviceStatistics:
 			refuse("SMART READ LOG 04h, 0 sectors", smartReadLog(op, 0))
 			refuse("SMART READ LOG 04h, 9 sectors", smartReadLog(op, 9))
 		default:
-			// The self-test logs (06h, 07h), SCT (E0h, E1h), host
+			// The selective self-test log (07h), SCT (E0h, E1h), host
 			// logs (80h to 9Fh) and every vendor log among them.
 			refuse("SMART READ LOG "+hex(v), smartReadLog(op, 1))
 			refuse("READ LOG EXT "+hex(v), readLogExt(op, 0))

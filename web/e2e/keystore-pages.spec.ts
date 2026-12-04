@@ -39,7 +39,9 @@ const json = (route: Route, body: unknown, status = 200) =>
 test("Settings > Keystore says the keystore is away and lists nothing to resolve", async () => {
   const page = admin;
   await page.goto("/settings?tab=keystore");
-  await expect(page.getByRole("heading", { name: "Keystore" }).first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Keystore" }).first(),
+  ).toBeVisible();
   await expect(page.getByText("The keystore does not answer")).toBeVisible();
   await expect(page.getByText("No open keystore alerts")).toBeVisible();
 });
@@ -82,7 +84,10 @@ test("an alert is resolved from the console", async () => {
 test("the organization's Recovery keys tab shows the switch off and the real server refuses it without two approvers", async () => {
   const page = admin;
   await page.goto("/organizations");
-  await page.getByRole("link", { name: "Contoso Dental Group" }).first().click();
+  await page
+    .getByRole("link", { name: "Contoso Dental Group" })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/organizations\/[0-9a-f-]{36}$/);
   await page.getByRole("tab", { name: "Recovery keys" }).click();
   await expect(page).toHaveURL(/\?tab=recovery-keys$/);
@@ -103,4 +108,152 @@ test("the organization's Recovery keys tab shows the switch off and the real ser
     page.getByText(/at least two people in this organization/),
   ).toBeVisible();
   await expect(sw).not.toBeChecked();
+});
+
+// The device's escrow records, one row per volume with its protectors: a verified key that can be revealed, a stale
+// one, a LUKS volume that cannot be escrowed (with its reason), and a key marked to be replaced. The device and its
+// inventory are the same stand-ins recovery-key-reveal.spec.ts uses; no key, ciphertext or fingerprint is in the answer.
+test("the device page lists each volume's escrow record and its protectors", async () => {
+  const page = admin;
+  const id = "00000000-0000-4000-8000-0000000000e2";
+  const now = new Date().toISOString();
+  const agent = {
+    version: "1.4.0",
+    arch: "amd64",
+    sha256: "",
+    online: true,
+    lastSeenAt: now,
+    enrolledAt: now,
+    update: null,
+    accepts: null,
+    powerShell7: null,
+  };
+  const device = {
+    id,
+    organizationId: "o1",
+    organizationName: "Northwind Traders",
+    siteId: "s1",
+    siteName: "Head office",
+    deviceGroupId: null,
+    name: "LAPTOP-9",
+    hostname: "laptop-9",
+    osDescription: "Windows 11 Pro",
+    platform: "windows",
+    online: true,
+    agent,
+    remoteAgent: true,
+    remoteOnline: true,
+    lastSeenAt: now,
+    createdAt: now,
+    updatedAt: now,
+    canDesktop: false,
+    canTerminal: false,
+    canFiles: false,
+    canRunScripts: false,
+    canUpdateAgent: false,
+    canReconnectRemote: false,
+    canRepairPatching: false,
+    canRepairEasyRmm: false,
+    remote: null,
+    canManageSoftware: false,
+    canCheckHardening: false,
+    canHarden: false,
+    canRemove: false,
+    removal: null,
+    hardening: null,
+    diskHealth: null,
+  };
+  await page.route(`**/api/v1/devices/${id}`, (route) => json(route, device));
+  await page.route(`**/api/v1/devices/${id}/inventory`, (route) =>
+    json(route, {
+      inventory: {
+        system: { manufacturer: "Dell Inc.", model: "Latitude", serial: "X1", biosVendor: "Dell Inc.", biosVersion: "1", biosDate: "2024-01-01", virtualization: "" },
+        cpu: { model: "Intel(R) Core(TM)", sockets: 1, cores: 4, threads: 8 },
+        memoryBytes: 16 * 1024 ** 3,
+        os: { name: "Windows 11 Pro", id: "windows", version: "23H2", kernel: "10.0.22631", timezone: "UTC" },
+        disks: [],
+        interfaces: [],
+        gateways: [],
+        dnsServers: [],
+        packageManager: "windows",
+        packageCount: 1,
+        receivedAt: now,
+      },
+      metrics: null,
+    }),
+  );
+  await page.route(`**/api/v1/devices/${id}/disks`, (route) =>
+    json(route, { items: [] }),
+  );
+  await page.route(`**/api/v1/devices/${id}/escrow`, (route) =>
+    json(route, {
+      applicable: true,
+      canRead: true,
+      twoPerson: false,
+      keystore: {
+        state: "unsealed",
+        mode: "tpm",
+        recoveryVerified: true,
+        fileMode: false,
+      },
+      volumes: [
+        {
+          id: "v1",
+          kind: "bitlocker",
+          mount: "C:",
+          status: "encrypted",
+          state: "verified",
+          reportedAt: now,
+          protectors: [
+            {
+              id: "{AAAAAAAA-0000-0000-0000-000000000001}",
+              state: "verified",
+              verifiedAt: now,
+              rotationDue: true,
+            },
+          ],
+        },
+        {
+          id: "v2",
+          kind: "bitlocker",
+          mount: "D:",
+          status: "encrypted",
+          state: "stale",
+          reportedAt: now,
+          protectors: [
+            { id: "{AAAAAAAA-0000-0000-0000-000000000002}", state: "stale" },
+          ],
+        },
+        {
+          id: "v3",
+          kind: "luks",
+          mount: "/data",
+          status: "locked",
+          state: "cannot_escrow",
+          reportedAt: now,
+          reason: "Only a passphrase unlocks this volume.",
+          protectors: [],
+        },
+      ],
+    }),
+  );
+  await page.goto(`/devices/${id}?tab=hardware`);
+  const card = page
+    .getByText("Disk recovery keys")
+    .locator("xpath=ancestor::*[.//table][1]");
+  await expect(
+    card.getByRole("row", { name: /C:.*Verified.*Will be replaced/ }),
+  ).toBeVisible();
+  await expect(card.getByRole("row", { name: /D:.*Stale/ })).toBeVisible();
+  await expect(
+    card.getByRole("row", { name: /\/data.*Cannot escrow.*Only a passphrase/ }),
+  ).toBeVisible();
+  // Only the verified key can be revealed.
+  await expect(
+    page.getByRole("button", { name: /Reveal the recovery key of/ }),
+  ).toHaveCount(1);
+  // No key, ciphertext or fingerprint reaches the page.
+  await expect(page.locator("body")).not.toContainText(
+    /ciphertext|fingerprint/i,
+  );
 });

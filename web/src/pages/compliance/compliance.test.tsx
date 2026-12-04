@@ -405,6 +405,13 @@ describe("the OSCAL catalog", () => {
     expect(link).toHaveAttribute("download");
   });
 
+  it("offers the profile for the 800-171 requirement set next to the catalog", async () => {
+    installFakeApi(routes());
+    renderApp("/organizations/o1?tab=compliance");
+    const link = await screen.findByRole("link", { name: "Download OSCAL profile" });
+    expect(link.getAttribute("href")).toMatch(/\/organizations\/o1\/compliance\/frameworks\/nist-800-171r2\/oscal-profile$/);
+  });
+
   it("is not offered without the export permission", async () => {
     installFakeApi(routes(TECH));
     renderApp("/organizations/o1?tab=compliance");

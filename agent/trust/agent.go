@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -187,7 +189,28 @@ func (a *Agent) carryOut(p agentproto.TrustPayload) agentproto.TrustReport {
 	if err != nil {
 		return refuse("reading the CA file: %v", err)
 	}
-	pool.AppendCertsFromPEM(existing)
+	// Certificates to remove stay out of the pool, so that a target chain
+	// verifies only if it does so without them.
+	remove := map[string]bool{}
+	for _, f := range p.RemoveCerts {
+		remove[f] = true
+	}
+	kept := 0
+	for rest := existing; ; {
+		var blk *pem.Block
+		blk, rest = pem.Decode(rest)
+		if blk == nil {
+			break
+		}
+		c, err := x509.ParseCertificate(blk.Bytes)
+		if blk.Type != "CERTIFICATE" || err != nil {
+			continue
+		}
+		if !remove[fingerprint(blk.Bytes)] {
+			pool.AddCert(c)
+			kept++
+		}
+	}
 	add := make([]*x509.Certificate, 0, len(p.AddCerts))
 	for _, s := range p.AddCerts {
 		c, err := agentproto.DecodeTrustCert(s)
@@ -201,6 +224,10 @@ func (a *Agent) carryOut(p agentproto.TrustPayload) agentproto.TrustReport {
 		}
 		pool.AddCert(c)
 		add = append(add, c)
+		kept++
+	}
+	if len(remove) > 0 && kept == 0 {
+		return refuse("removing the certificates would leave the CA file empty")
 	}
 	targets, targetsOK := 0, true
 	for _, c := range p.Chains {
@@ -234,7 +261,7 @@ func (a *Agent) carryOut(p agentproto.TrustPayload) agentproto.TrustReport {
 		rep.Results = append(rep.Results, res)
 	}
 	if targets > 0 && targetsOK {
-		if err := a.widen(existing, add); err != nil {
+		if err := a.widen(existing, add, remove); err != nil {
 			return refuse("widening the trust failed: %v", err)
 		}
 	}
@@ -254,14 +281,11 @@ func (a *Agent) caFilePEM() ([]byte, error) {
 // the file now holding the certificates added too. The file is written whole
 // before the configuration points at it, and the running client follows only
 // when both are saved.
-func (a *Agent) widen(existing []byte, add []*x509.Certificate) error {
+func (a *Agent) widen(existing []byte, add []*x509.Certificate, remove map[string]bool) error {
 	if a.Config.CAFile == "" && len(add) == 0 {
 		return nil // the system's roots alone already are the trust
 	}
-	bundle := bytes.TrimRight(existing, "\n")
-	if len(bundle) > 0 {
-		bundle = append(bundle, '\n')
-	}
+	bundle := withoutCerts(existing, remove)
 	for _, c := range add {
 		if hasCert(existing, c) {
 			continue
@@ -270,16 +294,19 @@ func (a *Agent) widen(existing []byte, add []*x509.Certificate) error {
 	}
 	next := *a.Config
 	next.TrustSystem = true
-	if !bytes.Equal(bundle, existing) || a.Config.CAFile == "" {
+	rewritten := !bytes.Equal(bundle, existing) || a.Config.CAFile == ""
+	if rewritten {
 		path, err := a.Store.SaveCA(bundle)
 		if err != nil {
 			return err
 		}
 		next.CAFile = path
 	}
-	if next.CAFile == a.Config.CAFile && next.TrustSystem == a.Config.TrustSystem {
+	if next.CAFile == a.Config.CAFile && next.TrustSystem == a.Config.TrustSystem && !rewritten {
 		return nil
 	}
+	// The file keeps its path when its contents change, so a rewritten file
+	// is loaded again as well.
 	if err := a.Store.SaveConfig(&next); err != nil {
 		return err
 	}
@@ -303,4 +330,36 @@ func hasCert(bundle []byte, c *x509.Certificate) bool {
 			return true
 		}
 	}
+}
+
+// fingerprint is the SHA-256 of a certificate's DER, in lowercase hex.
+func fingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}
+
+// withoutCerts is the PEM bundle with the certificates whose fingerprints are
+// in remove taken out, every other block as it was, ending in one newline
+// (empty when nothing is left).
+func withoutCerts(bundle []byte, remove map[string]bool) []byte {
+	var out []byte
+	for rest := bundle; ; {
+		var blk *pem.Block
+		blk, rest = pem.Decode(rest)
+		if blk == nil {
+			break
+		}
+		if blk.Type == "CERTIFICATE" && remove[fingerprint(blk.Bytes)] {
+			continue
+		}
+		out = append(out, pem.EncodeToMemory(blk)...)
+	}
+	if len(remove) == 0 {
+		// Nothing to take out: the file is kept byte for byte.
+		out = bytes.TrimRight(bundle, "\n")
+		if len(out) > 0 {
+			out = append(out, '\n')
+		}
+	}
+	return out
 }

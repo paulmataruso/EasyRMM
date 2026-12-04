@@ -316,7 +316,7 @@ func (s *Service) CreateHardeningJob(ctx context.Context, c access.Caller, in Ha
 			sp.details["guardMinutes"] = change.guard
 		}
 	}
-	job, err := s.create(ctx, c, ids, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err

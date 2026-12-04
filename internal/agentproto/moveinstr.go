@@ -20,11 +20,26 @@ import (
 // agent (ADR-0009).
 const CapMoveEasyRMM = "move.easyrmm"
 
+// CapMoveEasyPatch is announced by an agent that parses a move instruction
+// for the EasyPatch agent on its device (slice 2) and carries it out with the
+// EasyPatch agent's own `set-server`. The server sends such an instruction
+// only to an agent that announced it, for a device whose EasyPatch agent
+// listed `set-server` among its capabilities (EasyPatchCapSetServer).
+const CapMoveEasyPatch = "move.easypatch"
+
+// EasyPatchCapSetServer is what the EasyPatch agent's `status --json` lists
+// in `capabilities` when it has a `set-server` command.
+const EasyPatchCapSetServer = "set-server"
+
 // MovePayloadVersion is the version of MovePayload.
 const MovePayloadVersion = 1
 
 // MoveAgentEasyRMM is MovePayload.Agent for EasyRMM's own agent.
 const MoveAgentEasyRMM = "easyrmm"
+
+// MoveAgentEasyPatch is MovePayload.Agent for the EasyPatch agent on the
+// device. From is then the address the EasyPatch agent is at.
+const MoveAgentEasyPatch = "easypatch"
 
 // MovePayload tells one device's agent to move to another address.
 type MovePayload struct {
@@ -61,11 +76,12 @@ var (
 	ErrMoveNonce     = errors.New("agentproto: the move is for another request")
 	ErrMoveFrom      = errors.New("agentproto: the move is from an address this agent is not at")
 	ErrMoveOld       = errors.New("agentproto: the move is not later than the last one this agent applied")
+	ErrMoveAgent     = errors.New("agentproto: the move is for another agent on the device")
 )
 
 func (p MovePayload) validate() error {
 	if p.V != MovePayloadVersion || p.ID == "" || len(p.ID) > 64 || p.DeviceID == "" || len(p.DeviceID) > 64 ||
-		p.Agent != MoveAgentEasyRMM || p.Nonce == "" || len(p.Nonce) > 128 || p.IssuedAt.IsZero() {
+		(p.Agent != MoveAgentEasyRMM && p.Agent != MoveAgentEasyPatch) || p.Nonce == "" || len(p.Nonce) > 128 || p.IssuedAt.IsZero() {
 		return ErrMoveMalformed
 	}
 	for _, a := range []string{p.From, p.To} {
@@ -97,6 +113,13 @@ func SignMove(key ed25519.PrivateKey, p MovePayload) (SignedMove, error) {
 // is not later than last (the last move the agent applied, zero for none);
 // and one that does not verify.
 func VerifyMove[K KeyArg](key K, s SignedMove, deviceID, nonce, server string, last time.Time) (MovePayload, error) {
+	return VerifyMoveFor(MoveAgentEasyRMM, key, s, deviceID, nonce, server, last)
+}
+
+// VerifyMoveFor is VerifyMove for the agent named, MoveAgentEasyRMM or
+// MoveAgentEasyPatch; server is then the address that agent is at. An
+// instruction for the other agent is refused with ErrMoveAgent.
+func VerifyMoveFor[K KeyArg](agent string, key K, s SignedMove, deviceID, nonce, server string, last time.Time) (MovePayload, error) {
 	b, err := base64.StdEncoding.DecodeString(s.Payload)
 	if err != nil {
 		return MovePayload{}, ErrMoveMalformed
@@ -114,6 +137,8 @@ func VerifyMove[K KeyArg](key K, s SignedMove, deviceID, nonce, server string, l
 	}
 	cur, err := MoveTarget(server)
 	switch {
+	case p.Agent != agent:
+		return p, ErrMoveAgent
 	case p.DeviceID != deviceID:
 		return p, ErrMoveDevice
 	case p.Nonce != nonce:

@@ -13,6 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetections"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -47,6 +48,14 @@ const (
 	// alerts service opens and resolves them.
 	KindComplianceFixFailed = "compliance_fix_failed"
 	KindComplianceScanStale = "compliance_scan_stale"
+	// KindPatchingAgentMissing is the alert of a device that stays without its
+	// EasyPatch agent past a grace period (ADR-0096). It belongs to no policy;
+	// the patching service opens and resolves it.
+	KindPatchingAgentMissing = "patching_agent_missing"
+	// KindLog watches the collected logs for one detection (ADR-0060): the
+	// detection's key is the policy's CheckName. The log detection service
+	// opens, counts and resolves its alerts.
+	KindLog = "log"
 )
 
 // Disk health checks (Policy.CheckName).
@@ -318,7 +327,9 @@ func (cd *condition) validate() error {
 	f.Check(cd.severity == SeverityWarning || cd.severity == SeverityCritical, "severity", "Choose warning or critical.")
 	switch {
 	case !validKind(cd.kind):
-		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, remote access down, EasyRMM agent silent or a Windows module's alert.")
+		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, battery or disk degradation, remote access down, EasyRMM agent silent, a log detection or a Windows module's alert.")
+	case cd.kind == KindLog:
+		cd.validateLog(f)
 	case isModuleKind(cd.kind):
 		k, _ := ModuleKindOf(cd.kind)
 		if err := cd.validateModule(k); err != nil {
@@ -326,6 +337,16 @@ func (cd *condition) validate() error {
 		}
 	case cd.kind == KindDiskHealth:
 		cd.validateDisk(f)
+	case isDegradationKind(cd.kind):
+		// A rise in points of wear (1 to 100) or in a count (1 to 1,000)
+		// over a window the kind fixes (degradation.go).
+		cd.checkName = nil
+		cd.minutes = DiskMinutes
+		if cd.kind == KindDiskErrorsRising {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 1000, "threshold", "Use a count from 1 to 1,000.")
+		} else {
+			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 100, "threshold", "Use a number of points from 1 to 100.")
+		}
 	case cd.kind == KindBattery || cd.kind == KindHardwareErrors:
 		// Wear in percent, or a count of uncorrected errors; both are
 		// judged on each report, so minutes are the reading interval.
@@ -351,6 +372,30 @@ func (cd *condition) validate() error {
 func isModuleKind(k string) bool {
 	_, ok := ModuleKindOf(k)
 	return ok
+}
+
+// validateLog checks a log policy (ADR-0060, Detections): a detection of the
+// fixed set, and for a counted one the matches and minutes that open an
+// alert. The other detections take neither.
+func (cd *condition) validateLog(f apperr.Fields) {
+	def, ok := logdetections.ByKey(strOf(cd.checkName))
+	if !ok {
+		f.Add("checkName", "Choose a detection.")
+		return
+	}
+	if def.Mode == logdetections.Counted {
+		f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 1000, "threshold", "Use a count from 1 to 1,000.")
+		f.Check(cd.minutes >= 1 && cd.minutes <= MaxMinutes, "minutes", "Use 1 to 1,440 minutes.")
+		return
+	}
+	cd.threshold, cd.minutes = nil, 1
+}
+
+func strOf(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // validateDisk checks a disk health policy (ADR-0065, "Alerts"): a check,

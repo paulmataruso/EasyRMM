@@ -1,0 +1,148 @@
+# The local policy's registry-based settings (ADR-0083 section 6, amendment 36): Microsoft's IGroupPolicyObject opens the computer's own
+# policy and hands out its registry key; changes are made on that key and Save writes Registry.pol and raises the version. The C# below is
+# literal text, with no value from the request in it.
+function Add-LocalPolicyType {
+    if ($null -ne ('EasyRmm.LocalGpo' -as [type])) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace EasyRmm
+{
+    // IGroupPolicyObject (gpedit.h, Gpedit.dll). The members are declared in the order of the interface's vtable: Microsoft's generated
+    // metadata for the header (win32metadata, as used by windows-rs) lists New, OpenDSGPO, OpenLocalMachineGPO, OpenRemoteMachineGPO,
+    // Save, Delete, GetName, GetDisplayName, SetDisplayName, GetPath, GetDSPath, GetFileSysPath, GetRegistryKey, GetOptions, SetOptions,
+    // GetType, GetMachineName, GetPropertySheetPages, after IUnknown. Only OpenLocalMachineGPO, GetRegistryKey and Save are called.
+    [ComImport, Guid("EA502723-A23D-11d1-A7D3-0000F87571E3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IGroupPolicyObject
+    {
+        void New([MarshalAs(UnmanagedType.LPWStr)] string domainName, [MarshalAs(UnmanagedType.LPWStr)] string displayName, uint flags);
+        void OpenDSGPO([MarshalAs(UnmanagedType.LPWStr)] string path, uint flags);
+        void OpenLocalMachineGPO(uint flags);
+        void OpenRemoteMachineGPO([MarshalAs(UnmanagedType.LPWStr)] string computerName, uint flags);
+        void Save([MarshalAs(UnmanagedType.Bool)] bool machine, [MarshalAs(UnmanagedType.Bool)] bool add, ref Guid extension, ref Guid snapIn);
+        void Delete();
+        void GetName([MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int maxLength);
+        void GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int maxLength);
+        void SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetPath([MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int maxLength);
+        void GetDSPath(uint section, [MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int maxLength);
+        void GetFileSysPath(uint section, [MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int maxLength);
+        void GetRegistryKey(uint section, out IntPtr key);
+        void GetOptions(out uint options);
+        void SetOptions(uint options, uint mask);
+        void GetType(out uint type);
+        void GetMachineName([MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int maxLength);
+        void GetPropertySheetPages(out IntPtr pages, out uint count);
+    }
+
+    [ComImport, Guid("EA502722-A23D-11d1-A7D3-0000F87571E3")]
+    internal class GroupPolicyObjectClass { }
+
+    // The computer's own (local) policy: the computer part or the user part, as a registry key to change, saved with the registry
+    // extension so that Microsoft's code writes Registry.pol and raises the version.
+    public sealed class LocalGpo : IDisposable
+    {
+        const uint OpenLoadRegistry = 1;
+        const uint SectionUser = 1;
+        const uint SectionMachine = 2;
+        // REGISTRY_EXTENSION_GUID, the registry policy client-side extension, and the Administrative Templates snap-in (MS-GPREG, Group Policy
+        // standards assignments; the same pair is in every GPO's extension list).
+        static readonly Guid RegistryExtension = new Guid("35378EAC-683F-11D2-A89A-00C04FBBCFA2");
+        static readonly Guid RegistrySnapIn = new Guid("0F6B957E-509E-11D1-A7CC-0000F87571E3");
+
+        readonly IGroupPolicyObject gpo;
+        readonly bool machine;
+        public RegistryKey Root;
+
+        public LocalGpo(bool machine)
+        {
+            this.machine = machine;
+            gpo = (IGroupPolicyObject)new GroupPolicyObjectClass();
+            gpo.OpenLocalMachineGPO(OpenLoadRegistry);
+            IntPtr handle;
+            gpo.GetRegistryKey(machine ? SectionMachine : SectionUser, out handle);
+            Root = RegistryKey.FromHandle(new SafeRegistryHandle(handle, true));
+        }
+
+        public void Save()
+        {
+            Guid ext = RegistryExtension;
+            Guid snap = RegistrySnapIn;
+            gpo.Save(machine, true, ref ext, ref snap);
+        }
+
+        public void Dispose()
+        {
+            if (Root != null) { Root.Dispose(); Root = null; }
+            if (gpo != null) { Marshal.ReleaseComObject(gpo); }
+        }
+    }
+}
+'@
+}
+function Get-LocalRegText($Root, [string]$Sub, [string]$Name) {
+    $key = $Root.OpenSubKey($Sub, $false)
+    if ($null -eq $key) { return 'not set' }
+    try {
+        $names = @($key.GetValueNames())
+        if (-not ($names -contains $Name)) { return 'not set' }
+        $kind = [string]$key.GetValueKind($Name)
+        $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($value -is [byte[]]) { return (Join-Text (Join-Text $kind ': ') ([System.BitConverter]::ToString($value).Replace('-', ''))) }
+        if ($value -is [string[]]) { return (Join-Text (Join-Text $kind ': ') ($value -join '|')) }
+        if ($kind -eq 'DWord') { $value = [System.BitConverter]::ToUInt32([System.BitConverter]::GetBytes([int]$value), 0) }
+        if ($kind -eq 'QWord') { $value = [System.BitConverter]::ToUInt64([System.BitConverter]::GetBytes([long]$value), 0) }
+        return (Join-Text (Join-Text $kind ': ') ([string]$value))
+    } finally { $key.Dispose() }
+}
+function Set-LocalRegValue($Root, [string]$Sub, [string]$Name, [string]$Type, [string]$Text) {
+    $key = $Root.CreateSubKey($Sub)
+    try {
+        $kind = [Microsoft.Win32.RegistryValueKind]::String
+        $value = $Text
+        if ($Type -eq 'DWord') {
+            $kind = [Microsoft.Win32.RegistryValueKind]::DWord
+            $value = [System.BitConverter]::ToInt32([System.BitConverter]::GetBytes([uint32]$Text), 0)
+        } elseif ($Type -eq 'QWord') {
+            $kind = [Microsoft.Win32.RegistryValueKind]::QWord
+            $value = [System.BitConverter]::ToInt64([System.BitConverter]::GetBytes([uint64]$Text), 0)
+        } elseif ($Type -eq 'ExpandString') {
+            $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        } elseif ($Type -eq 'Binary') {
+            $kind = [Microsoft.Win32.RegistryValueKind]::Binary
+            $value = ConvertFrom-HexText $Text
+        } elseif ($Type -eq 'MultiString') {
+            $kind = [Microsoft.Win32.RegistryValueKind]::MultiString
+            $items = New-Object System.Collections.Generic.List[string]
+            if ($Text.Length -gt 0) { foreach ($s in $Text.Split('|')) { $items.Add($s) } }
+            $value = $items.ToArray()
+        }
+        $key.SetValue($Name, $value, $kind)
+    } finally { $key.Dispose() }
+}
+# One operation of a planned change on the policy key (the same four the domain's policy_apply takes). A disabled value is the
+# "**del." marker of MS-GPREG, and a disabled key's values are cleared by "**delvals.".
+function Invoke-LocalPolicyOp($Root, $Op) {
+    $sub = ([string]$Op.key).Substring(5)
+    $kind = [string]$Op.op
+    if ($kind -eq 'set') {
+        Set-LocalRegValue $Root $sub ([string]$Op.valueName) ([string]$Op.type) ([string]$Op.value)
+    } elseif ($kind -eq 'disable') {
+        $marker = '**delvals.'
+        if ([string]$Op.valueName -ne '') { $marker = Join-Text '**del.' ([string]$Op.valueName) }
+        Set-LocalRegValue $Root $sub $marker 'String' ' '
+    } elseif ($kind -eq 'remove') {
+        $key = $Root.OpenSubKey($sub, $true)
+        if ($null -ne $key) {
+            try { $key.DeleteValue([string]$Op.valueName, $false) } finally { $key.Dispose() }
+        }
+    } elseif ($kind -eq 'removeKey') {
+        $Root.DeleteSubKeyTree($sub, $false)
+    } else {
+        Stop-With 'invalid_ops' 'An operation is not one of set, disable, remove and removeKey.'
+    }
+}

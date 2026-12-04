@@ -1,13 +1,13 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { api, fieldError } from "../../api/client";
 import { useApiMutation } from "../../api/hooks";
-import type { AlertKind, AlertPolicy, AlertPolicyInput, AlertSeverity, DiskCheck, ScriptLevel } from "../../api/types";
+import type { AlertKind, AlertPolicy, AlertPolicyInput, AlertSeverity, DiskCheck, LogDetection, ScriptLevel } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Button, cx, Field, InlineError, Input, KeyValueList, Segmented, SelectField, TextareaField, TextField } from "../../components/ui";
 import { plural } from "../../lib/format";
-import { CHECK_NAMES, CHECKS, conditionText, KIND_NAMES, KINDS, policyScope, POLICY_LIMITS } from "./alertText";
+import { CHECK_NAMES, CHECKS, conditionText, DEGRADATION_KINDS, degradation, KIND_NAMES, KINDS, LOG_DETECTION_KEYS, LOG_DETECTIONS, policyScope, POLICY_LIMITS } from "./alertText";
 import { SlowDevices, slowText, WAITS_FOR_INTERVAL } from "./SlowDevices";
 
 const FIELDS = ["name", "description", "kind", "checkName", "threshold", "minutes", "severity"];
@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, log_cleared: 0, log: 20 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",
@@ -98,6 +98,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<AlertKind>("cpu");
   const [checkName, setCheckName] = useState<DiskCheck>("failing");
+  const [detection, setDetection] = useState<LogDetection>("log_cleared");
   // A temperature check without a threshold uses each drive's own limit.
   const [driveLimit, setDriveLimit] = useState(true);
   const [threshold, setThreshold] = useState("95");
@@ -112,12 +113,14 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
     setName(policy?.name ?? "");
     setDescription(policy?.description ?? "");
     const k = policy?.kind ?? "cpu";
-    const check = policy?.checkName ?? "failing";
+    const check = k === "disk_health" ? ((policy?.checkName as DiskCheck | null) ?? "failing") : "failing";
     setKind(k);
     setCheckName(check);
+    setDetection(k === "log" ? ((policy?.checkName as LogDetection | null) ?? "log_cleared") : "log_cleared");
     setDriveLimit(k !== "disk_health" || check !== "temperature" || policy?.threshold === null);
     setThreshold(String(policy?.threshold ?? (k === "disk_health" ? CHECK_THRESHOLD[check] : DEFAULT_THRESHOLD[k])));
     setMinutes(String(policy?.minutes ?? 15));
+    if (k === "log" && policy && !LOG_DETECTIONS[policy.checkName as LogDetection]?.counted) setMinutes("10");
     setSeverity(policy?.severity ?? "warning");
     setEnabled(policy?.enabled ?? true);
     setMissing({});
@@ -131,7 +134,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
             name: input.name,
             description: input.description,
             kind: input.kind,
-            ...(input.kind === "disk_health" && { checkName: input.checkName }),
+            ...((input.kind === "disk_health" || input.kind === "log") && { checkName: input.checkName }),
             threshold: input.threshold,
             // A change leaves out a null threshold, so the drive's own limit is asked for by name.
             ...(input.kind === "disk_health" && input.checkName === "temperature" && input.threshold === null && { driveLimit: true }),
@@ -181,21 +184,39 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
 
   const offline = MINUTES_ONLY.includes(kind);
   const diskHealth = kind === "disk_health";
+  // A log policy names a detection; only a counted one (failed sign-ins) takes a threshold and minutes.
+  const logKind = kind === "log";
+  const counted = logKind && LOG_DETECTIONS[detection].counted !== undefined;
   // Battery wear and hardware errors are judged on each report: a percentage or a count, and no minutes.
-  const hardware = kind === "battery" || kind === "hardware_errors";
-  const maxThreshold = kind === "hardware_errors" ? 1000 : 100;
+  const rising = DEGRADATION_KINDS.includes(kind);
+  const hardware = kind === "battery" || kind === "hardware_errors" || rising;
+  const maxThreshold = kind === "hardware_errors" || kind === "disk_errors_rising" || logKind ? 1000 : 100;
   const temperature = diskHealth && checkName === "temperature";
   // Offline and the failing check take no threshold; a temperature check none when it uses each drive's own limit.
-  const noThreshold = offline || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
+  const noThreshold = offline || (logKind && !counted) || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
   // Disk checks other than temperature take the reading interval as their minutes.
-  const showMinutes = (!diskHealth && !hardware) || temperature;
+  const showMinutes = (!diskHealth && !hardware && (!logKind || counted)) || temperature;
   const thresholdN = Number(threshold);
   const minutesN = Number(minutes);
   const minMinutes = offline ? POLICY_LIMITS.minOfflineMinutes : temperature ? POLICY_LIMITS.minTemperatureMinutes : 1;
   const validThreshold = noThreshold || (Number.isInteger(thresholdN) && thresholdN >= 1 && thresholdN <= maxThreshold);
   const validMinutes = !showMinutes || (Number.isInteger(minutesN) && minutesN >= minMinutes && minutesN <= POLICY_LIMITS.maxMinutes);
   const sentThreshold = noThreshold ? null : thresholdN;
-  const sentMinutes = showMinutes ? minutesN : POLICY_LIMITS.diskMinutes;
+  const sentMinutes = showMinutes ? minutesN : logKind ? 1 : POLICY_LIMITS.diskMinutes;
+
+  /** Chooses a detection, with its default severity and, when it counts, its default threshold and minutes. */
+  function chooseDetection(d: LogDetection) {
+    setDetection(d);
+    const info = LOG_DETECTIONS[d];
+    setSeverity(info.severity);
+    if (info.counted) {
+      setThreshold(String(info.counted.threshold));
+      setMinutes(String(info.counted.minutes));
+    }
+    edited("checkName");
+    edited("threshold");
+    edited("minutes");
+  }
 
   /** Chooses a disk health check, with its default threshold (and an hour for a temperature check). */
   function chooseCheck(c: DiskCheck) {
@@ -216,7 +237,8 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
     if (!name.trim()) m.name = "Enter a name.";
     if (!validThreshold) m.threshold = diskHealth
         ? CHECK_RANGE[checkName]
-        : kind === "hardware_errors"
+        : kind === "hardware_errors" || kind === "disk_errors_rising"
+          || logKind
           ? "Use a whole count from 1 to 1,000."
           : "Use a whole percentage from 1 to 100.";
     if (!validMinutes) m.minutes = `Use ${minMinutes} to 1,440 minutes.`;
@@ -229,6 +251,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
       description: description.trim(),
       kind,
       ...(diskHealth && { checkName }),
+      ...(logKind && { checkName: detection }),
       threshold: sentThreshold,
       minutes: sentMinutes,
       severity,
@@ -288,7 +311,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
       : fixed.name;
   const summary =
     validThreshold && validMinutes
-      ? `${enabled ? "Raises" : "Once turned on, raises"} a ${severity} alert ${scope ? `on ${scope === "Every device" ? "any device" : `a device in ${scope}`} ` : ""}when: ${lowerFirst(conditionText({ kind, checkName, threshold: sentThreshold, minutes: sentMinutes }))}.`
+      ? `${enabled ? "Raises" : "Once turned on, raises"} a ${severity} alert ${scope ? `on ${scope === "Every device" ? "any device" : `a device in ${scope}`} ` : ""}when: ${lowerFirst(conditionText({ kind, checkName: logKind ? detection : checkName, threshold: sentThreshold, minutes: sentMinutes }))}.`
       : null;
 
   return (
@@ -317,16 +340,18 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
             items={[["Applies to", <span key="s">{policy ? policyScope(policy) : fixed.level === "shared" ? "Every device" : fixed.name}</span>]]}
           />
 
-          <div className={cx("grid grid-cols-1 gap-3", diskHealth ? "sm:grid-cols-2" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]")}>
+          <div className={cx("grid grid-cols-1 gap-3", diskHealth || logKind ? "sm:grid-cols-2" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]")}>
             <SelectField
               label="Watch for"
               value={kind}
               onChange={(e) => {
                 const k = e.target.value as AlertKind;
                 setKind(k);
-                if (k === "disk_health") {
+                if (k === "log") {
+                  if (kind !== "log") chooseDetection(detection);
+                } else if (k === "disk_health") {
                   if (kind !== "disk_health") chooseCheck(checkName);
-                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors") {
+                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind)) {
                   setThreshold(String(DEFAULT_THRESHOLD[k]));
                 }
                 edited("threshold");
@@ -340,7 +365,15 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                 </option>
               ))}
             </SelectField>
-            {diskHealth ? (
+            {logKind ? (
+              <SelectField label="Detection" value={detection} onChange={(e) => chooseDetection(e.target.value as LogDetection)} error={err("checkName")}>
+                {LOG_DETECTION_KEYS.map((d) => (
+                  <option key={d} value={d}>
+                    {LOG_DETECTIONS[d].name}
+                  </option>
+                ))}
+              </SelectField>
+            ) : diskHealth ? (
               <SelectField label="Check" value={checkName} onChange={(e) => chooseCheck(e.target.value as DiskCheck)} error={err("checkName")}>
                 {CHECKS.map((c) => (
                   <option key={c} value={c}>
@@ -350,11 +383,17 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               </SelectField>
             ) : (
               <>
-                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : "At or above", kind === "hardware_errors" ? "errors" : kind === "battery" ? "% worn" : "%")}
+                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : "%")}
                 {!hardware && minutesField}
               </>
             )}
           </div>
+          {counted && (
+            <div className="flex flex-wrap items-start gap-3">
+              {thresholdField("At least", "matches")}
+              {minutesField}
+            </div>
+          )}
           {diskHealth && checkName !== "failing" && (
             <div className="flex flex-wrap items-start gap-3">
               {temperature && (
@@ -377,9 +416,13 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
           <p className="-mt-1.5 text-xs text-muted">
             {offline
               ? `${MINUTES_HELP[kind] ?? ""} 3 to 1,440 minutes.`
-              : diskHealth
+              : logKind
+                ? `${LOG_DETECTIONS[detection].matches} The alert counts further matches and resolves after 7 days with none.${counted ? " Matches are counted by the events' own times, 1 to 1,440 minutes." : ""}`
+                : diskHealth
                 ? checkHelp(checkName, driveLimit)
-                : kind === "battery"
+                : rising
+                  ? `Opens when the hardware history shows a rise of at least this much over the last ${degradation(kind).window}, whatever the level is today. Resolves when the rise is no longer inside that time. 1 to ${degradation(kind).max.toLocaleString()}.`
+                  : kind === "battery"
                   ? "Opens when a battery has lost this percentage of its design capacity, and resolves when it is 2 points under it. Read from each report the agent sends, every 30 minutes."
                   : kind === "hardware_errors"
                     ? "Opens when the computer has this many uncorrected hardware errors: memory errors the kernel counted since it started, or Windows hardware error events of the last 7 days. Resolves when the count falls under it. 1 to 1,000."

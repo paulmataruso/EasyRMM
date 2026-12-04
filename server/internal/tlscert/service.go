@@ -118,6 +118,8 @@ type Service struct {
 	magic  *certmagic.Config
 	issuer *certmagic.ACMEIssuer
 
+	namesMu      sync.RWMutex
+	extra        []string
 	mu           sync.Mutex
 	started      bool
 	accountReady bool
@@ -177,7 +179,52 @@ func (s *Service) Slot() *MeshSlot { return s.slot }
 // Managed reports whether host is one of the names the service holds
 // certificates for.
 func (s *Service) Managed(host string) bool {
-	return slices.Contains(s.set.Names, strings.ToLower(strings.TrimSuffix(host, ".")))
+	return slices.Contains(s.names(), strings.ToLower(strings.TrimSuffix(host, ".")))
+}
+
+// names are every name the service holds a certificate for: the
+// environment's and those added while it runs (SetExtraNames).
+func (s *Service) names() []string {
+	s.namesMu.RLock()
+	defer s.namesMu.RUnlock()
+	return append(slices.Clone(s.set.Names), s.extra...)
+}
+
+// SetExtraNames replaces the names held besides the environment's, for a name
+// pair the console added (ADR-0055, ADR-0061). A new name gets its row, and
+// its certificate is ordered by the scheduler like any other; a name dropped
+// loses its row (the stored certificate stays in storage). It may run before
+// Start, which then does the same.
+func (s *Service) SetExtraNames(ctx context.Context, names []string) error {
+	var clean []string
+	for _, n := range names {
+		n = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(n), "."))
+		if n != "" && !slices.Contains(s.set.Names, n) && !slices.Contains(clean, n) {
+			clean = append(clean, n)
+		}
+	}
+	s.namesMu.Lock()
+	s.extra = clean
+	s.namesMu.Unlock()
+	s.mu.Lock()
+	started := s.started
+	s.mu.Unlock()
+	if !started {
+		return nil
+	}
+	dropped, err := s.ensureRows(ctx, s.names())
+	if err != nil {
+		return err
+	}
+	for _, n := range dropped {
+		s.publish(ctx, Event{Key: "tls:" + n, Name: n, Open: false})
+	}
+	for _, n := range clean {
+		if err := s.syncName(ctx, n); err != nil && !errors.Is(err, errNoCertificate) {
+			s.deps.Log.Warn("tls: loading a stored certificate failed", "name", n, "error", err)
+		}
+	}
+	return nil
 }
 
 // Serving tells the service the edge's listeners are open: challenges can be
@@ -212,27 +259,37 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	iss := certmagic.NewACMEIssuer(s.magic, certmagic.ACMEIssuer{
-		CA:                   s.set.Directory,
-		TestCA:               s.set.Directory, // never staging: only EasyRMM's own trial order (5b) goes there
-		Email:                s.set.Email,
-		Agreed:               true, // the operator accepted the agreement by choosing acme
-		AccountKeyPEM:        string(key),
-		TrustedRoots:         s.set.roots(),
-		DisableHTTPChallenge: s.set.HTTPPort == "",
-		Logger:               zl,
-	})
-	if p := s.set.HTTPPort; p != "" {
-		iss.AltHTTPPort = portNumber(p)
+	newIssuer := func() *certmagic.ACMEIssuer {
+		iss := certmagic.NewACMEIssuer(s.magic, certmagic.ACMEIssuer{
+			CA:                   s.set.Directory,
+			TestCA:               s.set.Directory, // never staging: only EasyRMM's own trial order (5b) goes there
+			Email:                s.set.Email,
+			Agreed:               true, // the operator accepted the agreement by choosing acme
+			AccountKeyPEM:        string(key),
+			TrustedRoots:         s.set.roots(),
+			DisableHTTPChallenge: s.set.HTTPPort == "",
+			Logger:               zl,
+		})
+		if p := s.set.HTTPPort; p != "" {
+			iss.AltHTTPPort = portNumber(p)
+		}
+		iss.AltTLSALPNPort = portNumber(s.set.TLSPort)
+		return iss
 	}
-	iss.AltTLSALPNPort = portNumber(s.set.TLSPort)
-	if s.set.DNSSolver != nil {
-		iss.DNS01Solver = newDNSSolverMux(s.set.DNSSolver)
-	}
+	iss := newIssuer()
 	s.issuer = iss
 	s.magic.Issuers = []certmagic.Issuer{iss}
+	if s.set.DNSSolver != nil {
+		// CertMagic uses DNS-01 exclusively when an issuer has a DNS solver, so
+		// a second issuer, for the same CA and account, holds it: a name whose
+		// zone has credentials is ordered through DNS-01, any other through
+		// HTTP-01 or TLS-ALPN-01 (ADR-0055, 5b4).
+		dns := newIssuer()
+		dns.DNS01Solver = newDNSSolverMux(s.set.DNSSolver)
+		s.magic.Issuers = []certmagic.Issuer{&routingIssuer{ACMEIssuer: iss, dns: dns, has: s.hasDNSSolver}}
+	}
 
-	dropped, err := s.ensureRows(ctx, s.set.Names)
+	dropped, err := s.ensureRows(ctx, s.names())
 	if err != nil {
 		return err
 	}
@@ -245,7 +302,7 @@ func (s *Service) Start(ctx context.Context) error {
 	if t, ok := s.lastMeshRead(ctx); ok {
 		s.slot.SetLastRead(t)
 	}
-	for _, n := range s.set.Names {
+	for _, n := range s.names() {
 		if err := s.syncName(ctx, n); err != nil && !errors.Is(err, errNoCertificate) {
 			s.deps.Log.Warn("tls: loading a stored certificate failed", "name", n, "error", err)
 		}
@@ -270,6 +327,12 @@ func portNumber(p string) int {
 	var n int
 	_, _ = fmt.Sscanf(p, "%d", &n)
 	return n
+}
+
+// hasDNSSolver says whether DNS credentials cover the name's zone.
+func (s *Service) hasDNSSolver(ctx context.Context, name string) bool {
+	sol, err := s.set.DNSSolver(ctx, name)
+	return err == nil && sol != nil
 }
 
 // GetCertificate answers a handshake. No name is ordered at a handshake:

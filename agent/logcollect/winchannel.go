@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,11 @@ var DefaultChannels = []Channel{
 	{"Application", "windows.application"},
 	{"Microsoft-Windows-Windows Defender/Operational", "windows.defender"},
 	{"Microsoft-Windows-PowerShell/Operational", "windows.powershell"},
+	{"PowerShellCore/Operational", "windows.powershell"},
+	{"Microsoft-Windows-Sysmon/Operational", "windows.sysmon"},
+	{"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "windows.rdp"},
+	{"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "windows.rdp"},
+	{"Microsoft-Windows-WMI-Activity/Operational", "windows.wmi"},
 }
 
 // WindowsChannel reads a channel through winevents; the cursor is the highest
@@ -135,7 +141,46 @@ func ParseWindowsEvent(x, source string) (logblock.Event, int64, error) {
 		}
 		e.Fields[name] = v.Value
 	}
+	if id == "1102" || id == "104" {
+		userDataFields(d.UserData.Inner, e.Fields)
+	}
 	return e, d.System.RecordID, nil
+}
+
+// clearFields are the parts of a log-cleared event (1102 in Security, 104 in
+// System), which Windows writes under UserData, not EventData: who cleared
+// the log, and for 104 which log and where the backup went.
+var clearFields = map[string]bool{"SubjectUserName": true, "SubjectDomainName": true, "SubjectUserSid": true, "Channel": true, "BackupPath": true}
+
+// userDataFields copies the clearFields found among the children of the
+// UserData's one element into fields.
+func userDataFields(inner string, fields map[string]string) {
+	dec := xml.NewDecoder(strings.NewReader(inner))
+	depth := 0
+	var name string
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			name = ""
+			if depth == 2 && clearFields[t.Name.Local] {
+				name = t.Name.Local
+			}
+		case xml.CharData:
+			if name != "" && strings.TrimSpace(string(t)) != "" {
+				if _, set := fields[name]; !set {
+					fields[name] = strings.TrimSpace(string(t))
+				}
+			}
+		case xml.EndElement:
+			depth--
+			name = ""
+		}
+	}
 }
 
 func windowsLevel(level int, keywords string) string {
@@ -151,4 +196,57 @@ func windowsLevel(level int, keywords string) string {
 		return "warn" // an audit failure, as in a failed sign-in
 	}
 	return "info"
+}
+
+// Optional is a channel read only where it exists (Sysmon, PowerShell 7,
+// Remote Desktop's logs): absent, it reads nothing and is looked for again
+// every ten minutes, so that a Sysmon installed later is picked up.
+type Optional struct {
+	Reader
+	// Exists says whether the channel is on the computer.
+	Exists func() bool
+	// Now is the clock; nil is the real one.
+	Now func() time.Time
+
+	checked time.Time
+	there   bool
+}
+
+const recheckAfter = 10 * time.Minute
+
+// Read implements Reader.
+func (o *Optional) Read(ctx context.Context, cursor string, since time.Time, limit int) ([]logblock.Event, string, error) {
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	if t := now(); o.checked.IsZero() || t.Sub(o.checked) >= recheckAfter {
+		o.checked, o.there = t, o.Exists()
+	}
+	if !o.there {
+		return nil, cursor, nil
+	}
+	return o.Reader.Read(ctx, cursor, since, limit)
+}
+
+// optionalChannels are the channels that exist only on some computers.
+var optionalChannels = map[string]bool{
+	"PowerShellCore/Operational":                                             true,
+	"Microsoft-Windows-Sysmon/Operational":                                   true,
+	"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational":     true,
+	"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational": true,
+}
+
+// ChannelExists asks wevtutil whether a channel is on the computer.
+func ChannelExists(name string) bool {
+	return exec.CommandContext(context.Background(), "wevtutil", "gl", name).Run() == nil //nolint:gosec // fixed program, a channel name from this package
+}
+
+// ReaderFor is the reader of a channel: an optional one only where it exists.
+func ReaderFor(c Channel) Reader {
+	r := NewWindowsChannel(c)
+	if !optionalChannels[c.Name] {
+		return r
+	}
+	return &Optional{Reader: r, Exists: func() bool { return ChannelExists(c.Name) }}
 }

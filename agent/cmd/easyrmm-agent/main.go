@@ -42,6 +42,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/host"
 	"github.com/paulmataruso/easyrmm/agent/inventory"
 	"github.com/paulmataruso/easyrmm/agent/jobs"
+	"github.com/paulmataruso/easyrmm/agent/logcollect"
 	"github.com/paulmataruso/easyrmm/agent/logship"
 	"github.com/paulmataruso/easyrmm/agent/meshagent"
 	"github.com/paulmataruso/easyrmm/agent/metrics"
@@ -649,7 +650,7 @@ func (e *env) run(ctx context.Context) error {
 		JobKeys:      ks,
 		Instructions: il,
 		Record:       il.Record,
-		Authorities:  caFingerprints(cfg.CAFile),
+		Authorities:  func() []string { return caFingerprints(cfg.CAFile) },
 	}
 	// Signed settings (ADR-0058): what was applied is applied again before the
 	// first heartbeat, only if it was saved for this device.
@@ -663,6 +664,7 @@ func (e *env) run(ctx context.Context) error {
 		r.Escrow = &escrow.Agent{DeviceID: cfg.DeviceID, Keys: ks.Keys, Reader: escrow.SystemReader{}, Manager: escrow.SystemManager{}, LUKS: cryptsetup.System(), Server: c, Store: e.store, Log: e.log}
 	}
 	var mesh *meshagent.Manager
+	var hw *hardware.Reader
 	var ship *logship.Shipper
 	if supported() {
 		// The agent's log level and its records for the server come first,
@@ -681,7 +683,7 @@ func (e *env) run(ctx context.Context) error {
 		r.Metrics = mc.Collect
 		r.Inventory = inventory.Collector{}.Collect
 		// Disks are named as the inventory names them (ADR-0065).
-		hw := &hardware.Reader{Log: e.log}
+		hw = &hardware.Reader{Log: e.log}
 		r.Hardware = hw.Read
 		if in := e.installedFiles(); in != nil {
 			r.Installed = in
@@ -712,10 +714,20 @@ func (e *env) run(ctx context.Context) error {
 	}
 	w := &jobs.Worker{Client: c, DeviceID: cfg.DeviceID, Accepts: accepts, Dir: e.store.JobsDir(), Log: e.log, Finished: r.RefreshInventory,
 		Keys: ks.Keys, Dropped: ks.Dropped, Report: ks.Report, Record: il.Record}
+	natives := map[string]jobs.NativeHandler{}
 	if ea, ok := r.Escrow.(*escrow.Agent); ok && e.paths.Windows() {
 		// Native actions (ADR-0081): BitLocker's enable runs as agent code, so
 		// the recovery password it makes never passes through a script.
-		w.Execute = jobs.WithNative(jobs.Execute, map[string]jobs.NativeHandler{agentproto.NativeBitLockerEnable: enableBitLocker(ea)})
+		natives[agentproto.NativeBitLockerEnable] = enableBitLocker(ea)
+	}
+	if e.paths.Windows() && hw != nil {
+		// Drive self-tests (ADR-0065, slice 7): the drive's own short or
+		// extended test, or its log, through the storage APIs the disk
+		// health reading uses.
+		natives[agentproto.NativeDiskSelfTest] = diskSelfTest(hw)
+	}
+	if len(natives) > 0 {
+		w.Execute = jobs.WithNative(jobs.Execute, natives)
 	}
 	// Private packages (ADR-0092): the agent downloads the installer itself,
 	// through its signed client, and checks the job's hash.
@@ -737,6 +749,17 @@ func (e *env) run(ctx context.Context) error {
 	ep := &easypatch.Installer{DeviceID: cfg.DeviceID, Keys: ks.Keys, Record: il.Record, Dir: e.store.Dir(), Log: e.log,
 		Present: inventory.Collector{}.EasyPatch, Finished: r.RefreshInventory, Services: e.sd}
 	r.EasyPatch = ep
+	// The EasyPatch agent follows the server's certificate authority when it is
+	// replaced (ADR-0057): it is given the one the engine's address is served
+	// with, which this agent trusts, and the console counts them.
+	ep.AgentCAs = func() []byte {
+		if cfg.CAFile == "" {
+			return nil
+		}
+		b, _ := os.ReadFile(cfg.CAFile) //nolint:gosec // the agent's own CA file
+		return b
+	}
+	r.PatchAuthority = ep.Authority
 	// Repairs of the EasyPatch agent (ADR-0069).
 	r.Patch = ep
 	if up != nil {
@@ -753,7 +776,13 @@ func (e *env) run(ctx context.Context) error {
 	r.Fallback = mover.Fallback
 	// The server's signed move instruction (ADR-0061, slice 4): the agent
 	// still makes the address check before it switches.
-	r.Move = &move.Follower{DeviceID: cfg.DeviceID, Keys: ks.Keys, Mover: mover, Record: il.Record, Log: e.log}
+	follower := &move.Follower{DeviceID: cfg.DeviceID, Keys: ks.Keys, Mover: mover, Record: il.Record, Log: e.log,
+		// The EasyPatch agent on the device moves with it (slice 2).
+		EasyPatch: &move.EasyPatchMover{
+			Status: inventory.Collector{}.EasyPatch, SetServer: easypatch.SetServer, Check: mover.Check, Report: mover.Report,
+			Server: func() string { return cfg.Server }, Busy: busyJobs{w, ep}.Busy, Finished: r.RefreshInventory, Log: e.log,
+		}}
+	r.Move = follower
 	r.Removal = &removal.Remover{
 		DeviceID: cfg.DeviceID, Keys: ks.Keys, Record: il.Record, Dir: e.store.Dir(), Log: e.log,
 		Launch: e.launchRemoval, Report: c.Removed,
@@ -764,6 +793,10 @@ func (e *env) run(ctx context.Context) error {
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// After a change of this agent's own address, the EasyPatch agent that is
+	// still on the address it left follows (ADR-0061, slice 2).
+	go follower.FollowEasyPatch(ctx)
+	go ep.FollowAuthority(ctx)
 	var ch *channel.Channel
 	send := sendLogs(c)
 	if os.Getenv(channelEnv) != "off" {
@@ -782,7 +815,8 @@ func (e *env) run(ctx context.Context) error {
 	g.Go(func() { e.watchFile(ctx, cfg) })
 	g.Go(func() { _ = w.Run(ctx) })
 	g.Go(func() { ship.Run(ctx, send) })
-	e.startCollected(ctx, &g, c)
+	e.startCollected(ctx, &g, c, sa)
+	e.startLogging(ctx, &g, sa, sendChanges(c))
 	if ship != nil && mesh != nil {
 		// MeshAgent's side of the device's log: what the agent observes of it.
 		emit := func(level, msg string, attrs map[string]string) {
@@ -1030,6 +1064,16 @@ func (e *env) removeFiles() (later bool, err error) {
 	// record for a new install (ADR-0070).
 	left := e.defenderRemove()
 	defer e.defenderKeep(left)
+	// The log collector's unit goes with the agent (ADR-0060): it runs the
+	// agent's own program.
+	if runtime.GOOS == "linux" {
+		if err := logcollect.RemoveUnit(filepath.Join(e.paths.Units(), logcollect.UnitName)); err != nil {
+			e.log.Warn("the log collector's unit could not be removed", "error", err)
+		}
+	}
+	// What Configure logging changed goes back while its record is still here
+	// (ADR-0060).
+	e.loggingUndo()
 	if err := e.store.Remove(); err != nil {
 		return false, err
 	}
@@ -1059,6 +1103,20 @@ func (e *env) removeFiles() (later bool, err error) {
 
 // enableBitLocker is the native handler of BitLocker's enable action. The
 // parameters are the server's, signed and hash-checked; they are read strictly.
+// diskSelfTest runs a drive self-test (ADR-0065, slice 7): the parameters are
+// checked as a whole, and the disk must be one of the inventory's.
+func diskSelfTest(hw *hardware.Reader) jobs.NativeHandler {
+	return func(ctx context.Context, params []byte) string {
+		var p agentproto.DiskSelfTestParams
+		dec := json.NewDecoder(bytes.NewReader(params))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil || p.Action == "" || p.Disk == "" {
+			return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, nil, "bad_params", "The action's parameters are not valid.")
+		}
+		return hw.RunSelfTest(ctx, p)
+	}
+}
+
 func enableBitLocker(ea *escrow.Agent) jobs.NativeHandler {
 	return func(ctx context.Context, params []byte) string {
 		var p agentproto.BitLockerEnableParams

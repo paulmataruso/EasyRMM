@@ -120,8 +120,31 @@ describe("Settings > Job key", () => {
     await user.click(await screen.findByRole("button", { name: "Forget" }));
     const dialog = await screen.findByRole("dialog", { name: "Forget key 1?" });
     await user.click(within(dialog).getByRole("button", { name: "Forget the key" }));
-    await waitFor(() => expect(server.call("POST /settings/job-key/forget").body).toEqual({ generation: 1 }));
+    await waitFor(() => expect(server.call("POST /settings/job-key/forget").body).toEqual({ generation: 1, strandDevices: false }));
     expect(await screen.findByText(/2 devices must be enrolled again/)).toBeInTheDocument();
+  });
+
+  it("refuses to forget a key while devices would be stranded, until the person accepts it", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const server = installFakeApi(
+      routes(SUPER, UNDER_WAY, {
+        "POST /settings/job-key/forget": () => {
+          calls += 1;
+          return calls === 1
+            ? { status: 409, body: { error: { code: "job_key_strands_devices", message: "Devices trust only this key.", counts: { devices: 3 } } } }
+            : { status: 200, body: { devicesNeedingRepinning: 3 } };
+        },
+      }),
+    );
+    renderApp("/settings?tab=job-key");
+    await user.click(await screen.findByRole("button", { name: "Forget" }));
+    const dialog = await screen.findByRole("dialog", { name: "Forget key 1?" });
+    await user.click(within(dialog).getByRole("button", { name: "Forget the key" }));
+    await user.click(await within(dialog).findByRole("checkbox", { name: /Forget it anyway.*3 devices/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Forget the key" }));
+    await waitFor(() => expect(calls).toBe(2));
+    expect(server.callsTo("POST /settings/job-key/forget").map((c) => c.body)).toEqual([{ generation: 1, strandDevices: false }, { generation: 1, strandDevices: true }]);
   });
 
   it("recovers or replaces a lost key", async () => {

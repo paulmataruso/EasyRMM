@@ -61,7 +61,8 @@ func TestKeyReportFollowsTheProtocolRule(t *testing.T) {
 	r := newRunner(t, s, nil)
 	fk := &fakeKeys{report: []agentproto.TrustedKey{{Key: "k", Generation: 1}}, refusal: &agentproto.KeyRefusal{Statement: "handover", ID: "x", Reason: "r"}}
 	fi := &fakeInstr{}
-	r.JobKeys, r.Instructions, r.Authorities = fk, fi, []string{"abc"}
+	r.JobKeys, r.Instructions, r.Authorities = fk, fi, func() []string { return []string{"abc"} }
+	r.PatchAuthority = func() string { return "def" }
 	ctx := context.Background()
 
 	// The first heartbeat of the process: no answer seen yet.
@@ -69,7 +70,7 @@ func TestKeyReportFollowsTheProtocolRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := s.heartbeats[0]
-	if first.JobKeys != nil || first.Authorities != nil || first.KeyRefused != nil || first.InstructionLog != nil || slices.Contains(first.Caps, agentproto.CapJobKeys) {
+	if first.JobKeys != nil || first.Authorities != nil || first.PatchAuthority != "" || first.KeyRefused != nil || first.InstructionLog != nil || slices.Contains(first.Caps, agentproto.CapJobKeys) {
 		t.Fatalf("the first heartbeat carried the report: %+v", first)
 	}
 	// An answer of level 1 (no level at all): still none.
@@ -89,7 +90,7 @@ func TestKeyReportFollowsTheProtocolRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := s.heartbeats[3]
-	if len(h.JobKeys) != 1 || h.JobKeys[0].Generation != 1 || len(h.Authorities) != 1 || h.KeyRefused == nil || !slices.Contains(h.Caps, agentproto.CapJobKeys) {
+	if len(h.JobKeys) != 1 || h.JobKeys[0].Generation != 1 || len(h.Authorities) != 1 || h.PatchAuthority != "def" || h.KeyRefused == nil || !slices.Contains(h.Caps, agentproto.CapJobKeys) {
 		t.Fatalf("after a level 3 answer: %+v", h)
 	}
 	if h.InstructionLog == nil || h.InstructionLog.Acked != 3 || len(h.InstructionLog.Entries) != 1 {

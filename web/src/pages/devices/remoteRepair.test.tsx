@@ -106,11 +106,13 @@ describe("the one Repair button", () => {
     expect(await within(dialog).findByTestId("repair-plan")).toHaveTextContent("The EasyRMM agent will restart MeshAgent and, if that does not bring it back");
     expect(server.callsTo("POST /devices/:id/repairs")).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "Repair" }));
-    expect(await screen.findByText("Reconnecting remote access")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Reconnecting remote access")).toBeInTheDocument();
     expect(server.callsTo("POST /devices/:id/repairs")[0]?.body).toEqual({});
-    expect(screen.getByText(/Restart MeshAgent/)).toBeInTheDocument();
-    expect(screen.getByText(/Sent to the EasyRMM agent/)).toBeInTheDocument();
-    // One at a time: the steps show below, and the button waits.
+    expect(within(dialog).getByText(/Restart MeshAgent/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Sent to the EasyRMM agent/)).toBeInTheDocument();
+    // The dialog stays open with the steps; closing it leaves them on the page, and the button waits.
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(await screen.findByText("Reconnecting remote access")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Repair" })).toBeDisabled();
   });
 
@@ -159,6 +161,21 @@ describe("the one Repair button", () => {
     expect(within(card).getByText("the unit does not exist")).toBeInTheDocument();
     expect(within(card).getAllByText("download failed")).toHaveLength(1);
     expect(within(card).getByText("The last step failed: download failed")).toBeInTheDocument();
+  });
+
+  it("shows the result of installing a missing EasyPatch agent as a step", async () => {
+    const user = userEvent.setup();
+    const d = device("d1", "SRV-01", { platform: "linux", online: true, agent: AGENT, canInstallPatching: true });
+    installFakeApi({
+      ...page(d, () => []),
+      "GET /devices/:id/repair-plan": ok(plan({ down: [], repairs: [], installPatching: true, summary: "The EasyPatch agent is missing: the EasyRMM agent will install it at its next check-in." })),
+      "POST /devices/:id/repairs": ok({ id: "p1", plan: plan(), repairs: [], patching: { action: "install", ok: false, message: "The patching engine has no package." } }),
+    });
+    renderApp("/devices/d1");
+    await user.click(await screen.findByRole("button", { name: "Repair" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: "Repair" }));
+    expect(await within(dialog).findByTestId("repair-patching-step")).toHaveTextContent("Install the EasyPatch agent · Failed. The patching engine has no package.");
   });
 
   it("is not offered to someone who may repair none of the agents", async () => {

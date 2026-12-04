@@ -22,6 +22,7 @@ try
         "status" => Cli.Status(rest),
         "scan" => await Cli.ScanAsync(rest),
         "inventory" => await Cli.InventoryAsync(rest),
+        "set-server" => await Cli.SetServerAsync(rest),
         "unenroll" => await Cli.UnenrollAsync(rest),
         "version" or "--version" or "-v" => Cli.Version(),
         "help" or "--help" or "-h" => Cli.Help(),

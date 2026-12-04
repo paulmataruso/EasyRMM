@@ -6,10 +6,11 @@ Authentik (`setup.sh --with-authentik`). All are needed to restore.
 | Part | Where | Why |
 |---|---|---|
 | Database | PostgreSQL in the `postgres` container | Everything: tenants and their [customer record](customer-record.md) (contacts, addresses, hours, places), devices, users, audit log |
+| Exported event log files | In the database (`eventlog_files`) | Files of the event viewer's exports and the backups of cleared logs, kept 24 hours, at most 10 GiB together by default (**Settings, General**). Nothing to back up beside the database, but count them in its size |
 | The patching engine's database | `easypatch`, in the same PostgreSQL | Patching: each device's update state and history, policies, holds, jobs, alerts, reports, and the EasyPatch agents' credentials. Without it, every EasyPatch agent has to be reinstalled and patch history is lost |
 | `/srv/easyrmm/easypatch/keys` | The engine's data-protection keys | They decrypt the engine's stored mail and webhook credentials. Without them, notification channels have to be set up again |
 | `deploy/.env` | Next to `docker-compose.yml` | **The encryption key** (`EASYRMM_SECRET_KEY`) and database passwords. The database's secrets are sealed with the key, among them authenticator-app secrets, MeshCentral's service account, the single sign-on and audit-forwarding credentials, the console's mail server password, the internal certificate authority agents trust and the job-signing key they pinned. Without it, authenticator apps stop working (recovery codes and security keys still do) and every agent has to be reinstalled. With Authentik, it also holds Authentik's settings and secrets: `COMPOSE_PROFILES=authentik`, `EASYRMM_AUTHENTIK_HOSTNAME`, `EASYRMM_AUTHENTIK_ADMIN_EMAIL`, `EASYRMM_AUTHENTIK_CLIENT_SECRET`, `AUTHENTIK_SECRET_KEY` and `AUTHENTIK_DB_PASSWORD` |
-| `/srv/easyrmm/server` | Data directory | autocert's old cache (`acme` mode, before ADR-0055; kept for a rollback, otherwise unused); the account and certificates are now in the database and its backup |
+| `/srv/easyrmm/server` | Data directory | `server-id`, the random ID this server keeps in every mode (the record of the names `.env` gives it, [ADR-0061](../architecture/adr/0061-moving-to-a-new-name.md)): restore it with the database, or the server makes a new one. In `acme` mode also autocert's old cache (before ADR-0055; kept for a rollback, otherwise unused); the account and certificates are now in the database and its backup |
 | `/srv/easyrmm/tls` (`EASYRMM_TLS_DIR`) | `manual` TLS only | Your certificate and key. Back them up wherever you manage certificates, or include the directory here |
 | `/srv/easyrmm/secrets` | With a Microsoft 365 application in `.env` only | **The application's client secret, or its certificate and private key** (`setup.sh --smtp-*`, [Mail](mail.md#microsoft-365)), which `.env` names by path and never holds. Without them the server does not start until they are given again (a new secret or certificate from Entra). Owned `root:65532`: the directory mode 750, the files 440. Protect the backup as you protect `.env` |
 | `/srv/easyrmm/meshcentral` | MeshCentral's data | **MeshCentral's server identity** (the keys its agents trust), its device records and the downloaded agent binaries. Without it, every remote-access agent has to be reinstalled |
@@ -47,7 +48,11 @@ largest shares are the measurements kept for charts, about 1 GiB for 1,000
 devices ([Inventory and health](inventory.md#retention-and-size)), and disk
 health history, about 0.6 GiB for 1,000 devices with two disks each
 ([Disk health](disk-health.md#history-and-retention)). The dump is
-compressed, so it is usually smaller than the database.
+compressed, so it is usually smaller than the database. Files kept with
+customers ([Files kept with a customer](customer-files.md#storage)) are in
+the database too, up to the server's limit, 20 GiB by default: watch their
+total beside the disk's free space, and remember that the updater needs room
+for a copy of it.
 
 ## Back up
 
@@ -128,6 +133,15 @@ passed. Runs in place the same day, with and without Authentik, set the
 running deployment aside, restored over it, then put it back, with the
 steps below, and passed ([Drills](../development/drills.md#runs)).
 
+## Restoring after a move to a new name
+
+A [move to a new name](moving-to-a-new-name.md) lives in the database. Restore a backup taken **after** the move's last step 1 or step 2, and restore `server-id` with `/srv/easyrmm/server`.
+
+* **Onto this version, from a backup older than the move.** Computers that moved fall back to the address they came from within an hour, once that address proves itself, and take their EasyPatch agent with them. MeshAgents follow MeshCentral's name again. Nothing is lost, but the move has to be done again.
+* **Onto a version from before the move feature.** That server answers neither `/address` nor `/move`, so a computer that moved cannot come back by any command. Run `easyrmm-agent uninstall` on it and enroll it again with the restored server's install command. Each comes back as a new device, with its history left on the old record and its EasyPatch agent enrolled again. The exception is a restored `.env` that already names its new address.
+* **A `.env` newer than the backup**, kept across the restore, starts no move. The console offers it, as it offers any `.env` that names another pair.
+* **After step 5** the old name is retired, so a computer that never moved needs `easyrmm-agent set-server` with the new address, run on the computer.
+
 ## Restore onto a new host
 
 These steps expect an empty data root and an empty PostgreSQL. On a host
@@ -184,7 +198,7 @@ that still has the deployment, set it aside first, as in
 
    ```bash
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=easyrmm --exit-on-error \
+       --dbname=easyrmm --exit-on-error --single-transaction \
        < /var/backups/easyrmm/db-<timestamp>.dump
    ```
 
@@ -194,7 +208,7 @@ that still has the deployment, set it aside first, as in
    ```bash
    docker compose run --rm easypatch-db-init
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=easypatch --exit-on-error \
+       --dbname=easypatch --exit-on-error --single-transaction \
        < /var/backups/easyrmm/easypatch-db-<timestamp>.dump
    ```
 
@@ -206,20 +220,90 @@ that still has the deployment, set it aside first, as in
    ```bash
    docker compose run --rm authentik-db-init
    docker compose exec -T -u postgres postgres pg_restore -p 15432 \
-       --dbname=authentik --exit-on-error \
+       --dbname=authentik --exit-on-error --single-transaction \
        < /var/backups/easyrmm/authentik-db-<timestamp>.dump
    ```
 
-5. Start the server: `docker compose up -d`. It serves the restored data.
+5. Record the restore in the audit log, before the server starts. The
+   server notices a restored database by itself and records it when it
+   starts, but without the last record the lost server wrote. Give it
+   that record when you have it: the head `audit head` printed on the old
+   server, or, on a lost host, the last record your syslog collector
+   received (`<id>:<entryHash>`, from its `id` and `entryHash`). Without
+   it, leave `--discarded` out.
+
+   ```bash
+   docker compose run --rm --no-deps server audit restored --discarded <id>:<entryHash>
+   ```
+
+   To test a backup, not to take over, also turn audit forwarding off
+   first, so that the copy does not send records to your collector. This
+   command records the restore first if it was not recorded yet, then
+   turns forwarding off:
+
+   ```bash
+   docker compose run --rm --no-deps server audit stop-forwarding
+   ```
+
+   Both steps are in the console too when the log is restricted (a missing
+   identity row, below). A restore into a new cluster is not restricted:
+   the server records it and starts forwarding within seconds, so for a
+   test of a backup the command above comes before the start.
+
+6. Start the server: `docker compose up -d`. It serves the restored data.
    With Authentik, this starts Authentik too, on its restored database, and
    waits until Authentik's worker is healthy.
    To move to a newer release as well, restore onto the same release first,
    check it, then upgrade as in [Upgrading](upgrading.md).
 
-6. Verify the audit chain as a super administrator:
-   `GET /api/v1/audit/verify` returns `checked` and, if the chain is broken,
-   `firstBadId`. With Authentik, sign in through it: the same people sign
-   in with the same passwords and second factors.
+7. Verify the audit chain as a super administrator, on **Settings → Audit
+   log → Verify integrity** or with `GET /api/v1/audit/verify`, which
+   returns `checked` and, if the chain is broken, `firstBadId`. It also
+   lists the restore: "Restored from a backup on <time>: any records
+   written between <time> and <time> are not in this log". Then check
+   **Settings → Audit forwarding**: it came back as the backup had it.
+   With Authentik, sign in through it: the same people sign in with the
+   same passwords and second factors.
+
+### The audit log after a restore
+
+Audit record IDs keep rising across a restore: each new ID is above every
+ID before it and above the database clock in microseconds, so IDs are
+long numbers and not consecutive. A collector that stores `id` in a
+32-bit field must widen it. A restored server records `audit_log.restored`
+in the chain; see [After a restore](audit-forwarding.md#after-a-restore)
+for what a collector sees.
+
+Run the restore with every server stopped (`down` does this), and always
+with `--single-transaction`, as above. A server whose database is
+restored while it runs refuses audited actions until it restarts.
+
+If the audit log's identity row is missing, the server starts
+**restricted**: it writes no audit record, so every change that needs one
+is refused, and audit forwarding is on hold. Signing in still works (those
+records go to the server's log only). **Settings → Audit log** shows a
+banner with **Record the restore**. A super administrator confirms it with
+their second factor, and may give the same options as `audit restored`
+below: the last record of the old server, the record the log resumes after,
+and *Turn audit forwarding off* for a test of a backup. The button writes
+the same record, and the server takes records again at once. From a
+terminal, `docker compose run --rm --no-deps server audit restored`, then a
+restart, does the same.
+
+A copy of the database files, a snapshot of the host or the virtual
+machine, or the set-aside data root put back is not seen by the server.
+Record it by hand: give `--resumes-after <id>`, the newest record from
+before the snapshot (**Settings → Audit log**, by time), with the server
+running:
+
+```bash
+docker compose exec server easyrmm-server audit restored --resumes-after <id>
+```
+
+A move to another host, with the old one still there: stop the old
+server, run `audit head`, take the backup, and give the head with
+`--discarded` on the new host, so that the record says nothing was
+discarded.
 
 ## Restore in place
 
@@ -237,7 +321,16 @@ Setting aside is a rename and takes no space, but the restore needs room
 for the restored data next to the set-aside data (`sudo du -sh
 /srv/easyrmm` shows how much).
 
-1. Stop the deployment, in the `deploy/` directory it runs from:
+1. Stop the deployment, in the `deploy/` directory it runs from. First
+   stop the server (and any server on another host) and save the audit
+   log's head, to give it after the restore:
+
+   ```bash
+   sudo docker compose stop server
+   sudo docker compose run --rm --no-deps server audit head | tee audit-head.before-restore
+   ```
+
+   It prints `<id>:<entryHash>`. Then:
 
    ```bash
    sudo docker compose down
@@ -278,8 +371,10 @@ for the restored data next to the set-aside data (`sudo du -sh
    from restoring the files in step 1, in the same directory, with the
    release files the backup was made with. With `manual` TLS and the
    certificate files in the data root (`/srv/easyrmm/tls`), they went
-   aside with it; copy them back if they are still current. Everything
-   done after the backup is lost.
+   aside with it; copy them back if they are still current. Before it
+   starts the server, give the audit step the head you saved in step 1:
+   `audit restored --discarded $(cat audit-head.before-restore)`.
+   Everything done after the backup is lost.
 
 4. If the restore fails, put the set-aside deployment back, in the
    directory you restored in:
@@ -312,7 +407,11 @@ for the restored data next to the set-aside data (`sudo du -sh
    ```
 
    It starts as it stopped in step 1, with the same database and `.env`.
-   Keep the failed restore to find out what went wrong.
+   Keep the failed restore to find out what went wrong. Before the full
+   start, read the restored deployment's head with `audit head` (its server
+   stopped), then, with only PostgreSQL up (`docker compose up -d
+   postgres`), run `audit restored --discarded <that head>`, so that the
+   IDs after the way back are above those the failed restore wrote.
 
 5. Once the restored deployment works and you will not go back, delete
    the set-aside data root and `.env`:

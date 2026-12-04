@@ -311,6 +311,30 @@ describe("alert policies", () => {
     expect(within(again).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
   });
 
+  it("adds degradation policies: a rise over a fixed window, no minutes (ADR-0065, slice 6)", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p10", (r.body as { name: string }).name) }) });
+    renderApp("/settings?tab=alert-policies");
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const dialog = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(dialog).getByLabelText(/Name/), "Disks getting worse");
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "disk_errors_rising");
+    const rise = within(dialog).getByLabelText("Rise of at least");
+    expect(rise).toHaveValue(5);
+    expect(within(dialog).queryByLabelText(/Minutes|For/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/last 7 days/)).toBeInTheDocument();
+    await user.clear(rise);
+    await user.type(rise, "1001");
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    expect(within(dialog).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "battery_falling");
+    expect(within(dialog).getByLabelText("Rise of at least")).toHaveValue(5);
+    expect(within(dialog).getByText(/last 30 days/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(1));
+    expect(server.callsTo("POST /alert-policies")[0]!.body).toMatchObject({ kind: "battery_falling", threshold: 5, minutes: 30 });
+  });
+
   it("adds a remote access policy with minutes and no threshold (ADR-0069)", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p9", (r.body as { name: string }).name) }) });
@@ -337,6 +361,40 @@ describe("alert policies", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
     await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(1));
     expect(server.call("POST /alert-policies").body).toMatchObject({ kind: "agent_silent", threshold: null, minutes: 20 });
+  });
+
+  it("adds a log detection policy: a counted one takes matches and minutes, the others neither (ADR-0060)", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({ ...adminRoutes(), "POST /alert-policies": (r) => ({ status: 201, body: alertPolicy("p10", (r.body as { name: string }).name) }) });
+    renderApp("/settings?tab=alert-policies");
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const dialog = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(dialog).getByLabelText(/Name/), "Log clears");
+    await user.selectOptions(within(dialog).getByLabelText("Watch for"), "log");
+    // The first detection does not count: no threshold, no minutes, and its own severity.
+    expect(within(dialog).queryByLabelText("At least")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/A Windows event log was cleared/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Add policy" }));
+    await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(1));
+    expect(server.call("POST /alert-policies").body).toMatchObject({ kind: "log", checkName: "log_cleared", threshold: null, minutes: 1, severity: "critical" });
+
+    await user.click(await screen.findByRole("button", { name: "New policy" }));
+    const again = await screen.findByRole("dialog", { name: "New alert policy" });
+    await user.type(within(again).getByLabelText(/Name/), "Brute force");
+    await user.selectOptions(within(again).getByLabelText("Watch for"), "log");
+    await user.selectOptions(within(again).getByLabelText("Detection"), "failed_signins");
+    const matches = within(again).getByLabelText("At least");
+    expect(matches).toHaveValue(20);
+    expect(within(again).getByLabelText("For")).toHaveValue(10);
+    await user.clear(matches);
+    await user.type(matches, "1001");
+    await user.click(within(again).getByRole("button", { name: "Add policy" }));
+    expect(within(again).getByText("Use a whole count from 1 to 1,000.")).toBeInTheDocument();
+    await user.clear(matches);
+    await user.type(matches, "50");
+    await user.click(within(again).getByRole("button", { name: "Add policy" }));
+    await waitFor(() => expect(server.callsTo("POST /alert-policies")).toHaveLength(2));
+    expect(server.callsTo("POST /alert-policies")[1]!.body).toMatchObject({ kind: "log", checkName: "failed_signins", threshold: 50, minutes: 10, severity: "warning" });
   });
 
   it("shows the server's complaint about a field", async () => {

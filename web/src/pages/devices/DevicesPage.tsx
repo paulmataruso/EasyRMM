@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon, Users } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -14,6 +14,7 @@ import { MoveDialog } from "../../nav/MoveDialog";
 import { endDrag, startDrag } from "../../nav/move";
 import { DiskHealthCell } from "./DeviceDisks";
 import { deviceDiskHealth, DISK_FILTERS } from "./diskHealthText";
+import { HardwareHealthCell } from "./DeviceHardwareHealth";
 import { HardeningCell } from "./hardeningParts";
 import { PatchingAgentCell, PatchingAgentSelect, patchingMissing } from "./patchingAgent";
 import { PostureCell } from "./PosturePanel";
@@ -21,7 +22,9 @@ import { POSTURE_FILTERS } from "./postureText";
 import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
 import { RestartDialog } from "../patching/PatchDialogs";
+import { ForceRestartDialog } from "../patching/ForceRestartDialog";
 import { BulkTagDialog } from "./BulkTagDialog";
+import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
 
 /** The server's cap on one list response (devices.MaxList). */
@@ -40,12 +43,13 @@ export function DevicesPage() {
   const status = url.get("status");
   const hardening = url.get("hardening");
   const diskHealth = url.get("diskHealth");
+  const hardwareHealth = url.get("hardwareHealth");
   const compliance = url.get("compliance");
   const posture = url.get("posture");
   const settings = url.get("settings");
   const patchingAgent = url.get("patchingAgent");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || compliance || posture || settings || patchingAgent);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings || patchingAgent);
 
   const params = {
     q: search || undefined,
@@ -55,6 +59,7 @@ export function DevicesPage() {
     status: status || undefined,
     hardening: hardening || undefined,
     diskHealth: diskHealth || undefined,
+    hardwareHealth: hardwareHealth || undefined,
     compliance: compliance || undefined,
     posture: posture || undefined,
     settings: settings || undefined,
@@ -69,11 +74,15 @@ export function DevicesPage() {
   const canMove = can("device.edit");
   // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
   const canPatch = can("patch.manage");
-  const canPick = canMove || canPatch;
+  const canPick = canMove || canPatch || can("registry.edit");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
   const [restarting, setRestarting] = useState(false);
+  const [forcing, setForcing] = useState(false);
   const [tagging, setTagging] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  // The registry editor's bulk change (ADR-0067): for those who may edit the registry somewhere; each device is checked.
+  const canRegistry = can("registry.edit");
   useEffect(() => {
     setChosen((prev) => {
       const ids = new Set(list.items.map((d) => d.id));
@@ -105,6 +114,7 @@ export function DevicesPage() {
   // The both-agents column shows when a device lacks its patching agent, or when the list filters by it.
   const showPatchingAgent = Boolean(patchingAgent) || list.items.some((d) => patchingMissing(d.patchingAgent));
   const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
+  const showHardwareHealth = Boolean(hardwareHealth) || list.items.some((d) => d.hardwareHealth !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
 
   return (
@@ -127,10 +137,16 @@ export function DevicesPage() {
         <PatchingAgentSelect value={patchingAgent} onChange={(v) => url.set({ patchingAgent: v })} />
         <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
+        <HardwareHealthSelect value={hardwareHealth} onChange={(v) => url.set({ hardwareHealth: v })} />
         {can("compliance.view") && <ComplianceSelect value={compliance} onChange={(v) => url.set({ compliance: v })} />}
         {picked.length > 0 && (
           <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(picked)}>
             Move {plural(picked.length, "device")} to…
+          </Button>
+        )}
+        {canRegistry && picked.length > 0 && (
+          <Button icon={<Users className="size-4" aria-hidden />} onClick={() => setRegistering(true)}>
+            Change registry on {plural(picked.length, "device")}
           </Button>
         )}
         {canPatch && picked.length > 0 && (
@@ -138,6 +154,11 @@ export function DevicesPage() {
             <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
               Restart {plural(picked.length, "device")}
             </Button>
+            {can("patch.force_restart") && (
+              <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setForcing(true)}>
+                Restart {plural(picked.length, "device")} now…
+              </Button>
+            )}
             <Button icon={<TagIcon className="size-4" aria-hidden />} onClick={() => setTagging(true)}>
               Tag {plural(picked.length, "device")}
             </Button>
@@ -145,6 +166,8 @@ export function DevicesPage() {
         )}
       </Toolbar>
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
+      {registering && <BulkChangeDialog open onClose={() => setRegistering(false)} targets={[{ kind: "devices", devices: picked }]} />}
+      <ForceRestartDialog open={forcing} onClose={() => setForcing(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
 
@@ -191,6 +214,7 @@ export function DevicesPage() {
                         <SortButton sort={sort} onChange={(next) => url.set({ sort: next })} />
                       </th>
                     )}
+                    {showHardwareHealth && <th className="hidden lg:table-cell">Hardware</th>}
                     {showPatchingAgent && <th className="hidden lg:table-cell">Patching agent</th>}
                     {showPosture && <th className="hidden lg:table-cell">Security</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
@@ -251,6 +275,11 @@ export function DevicesPage() {
                       {showDiskHealth && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <DiskHealthCell device={d} />
+                        </td>
+                      )}
+                      {showHardwareHealth && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <HardwareHealthCell device={d} />
                         </td>
                       )}
                       {showPatchingAgent && (
@@ -378,6 +407,24 @@ function DiskHealthSelect({ value, onChange }: { value: string; onChange: (v: st
     <Field label="Disk health" htmlFor={id} className="min-w-40">
       <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Any disk health</option>
+        {DISK_FILTERS.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** Devices by the health of the rest of their hardware (ADR-0065): batteries, memory errors, sensors, power supplies, RAID.
+ * Unavailable and Unsupported find a device with any item in that state. */
+function HardwareHealthSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <Field label="Hardware health" htmlFor={id} className="min-w-40">
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any hardware health</option>
         {DISK_FILTERS.map((f) => (
           <option key={f.value} value={f.value}>
             {f.label}

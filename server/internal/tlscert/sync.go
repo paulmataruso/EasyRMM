@@ -176,7 +176,7 @@ func (s *Service) tick(ctx context.Context, lead interface {
 }) {
 	// Everyone follows storage and applies MeshCentral's waiting certificate;
 	// only the scheduler makes attempts.
-	for _, n := range s.set.Names {
+	for _, n := range s.names() {
 		if err := s.syncName(ctx, n); err != nil && !errors.Is(err, errNoCertificate) {
 			s.deps.Log.Warn("tls: syncing a certificate failed", "name", n, "error", err)
 		}
@@ -195,13 +195,13 @@ func (s *Service) tick(ctx context.Context, lead interface {
 		s.deps.Log.Warn("tls: the ACME account is not established; no attempt is made", "error", err)
 		return
 	}
-	for _, n := range s.set.Names {
+	for _, n := range s.names() {
 		if ctx.Err() != nil {
 			return
 		}
 		s.consider(ctx, n)
 	}
-	for _, n := range s.set.Names {
+	for _, n := range s.names() {
 		s.evaluate(ctx, n)
 	}
 }
@@ -279,7 +279,7 @@ func (s *Service) listen(ctx context.Context) {
 			if _, err := conn.Exec(ctx, `LISTEN `+notifyChannel); err != nil {
 				return
 			}
-			for _, n := range s.set.Names { // after a reconnection, compare at once
+			for _, n := range s.names() { // after a reconnection, compare at once
 				_ = s.syncName(ctx, n)
 			}
 			for {

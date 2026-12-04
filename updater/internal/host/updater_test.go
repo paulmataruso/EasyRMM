@@ -560,7 +560,7 @@ func TestRollback(t *testing.T) {
 	if s := plan.Loss.String(); !strings.Contains(s, "2 devices") || !strings.Contains(s, "desk-1, desk-2") {
 		t.Errorf("loss %q", s)
 	}
-	if err := h.u.Rollback(ctx, "root on the host", false); err != nil {
+	if err := h.u.Rollback(ctx, "root on the host", false, false); err != nil {
 		t.Fatal(err)
 	}
 	st := h.state()
@@ -579,7 +579,7 @@ func TestRollback(t *testing.T) {
 	if _, err := h.u.PlanRollback(ctx, false); !errors.Is(err, errNoRollback) {
 		t.Errorf("after the rollback: %v", err)
 	}
-	if err := h.u.Rollback(ctx, "x", false); !errors.Is(err, errNoRollback) {
+	if err := h.u.Rollback(ctx, "x", false, false); !errors.Is(err, errNoRollback) {
 		t.Errorf("a second rollback: %v", err)
 	}
 	// Automatic upgrades skip the version rolled back.
@@ -603,7 +603,7 @@ func TestRollbackRefused(t *testing.T) {
 	if _, err := h.u.PlanRollback(ctx, false); err == nil || !strings.Contains(err.Error(), "until") {
 		t.Errorf("after 24 hours: %v", err)
 	}
-	if err := h.u.Rollback(ctx, "x", false); err == nil || !strings.Contains(err.Error(), "until") {
+	if err := h.u.Rollback(ctx, "x", false, false); err == nil || !strings.Contains(err.Error(), "until") {
 		t.Errorf("after 24 hours: %v", err)
 	}
 	h.now = h.now.Add(-time.Hour)
@@ -616,13 +616,13 @@ func TestRollbackRefused(t *testing.T) {
 	// With the server down, only .env says so.
 	running := h.docker.running
 	h.docker.running = map[string]string{}
-	for _, err := range []error{h.u.Rollback(ctx, "x", false), planErr(h.u.PlanRollback(ctx, false))} {
+	for _, err := range []error{h.u.Rollback(ctx, "x", false, false), planErr(h.u.PlanRollback(ctx, false))} {
 		if err == nil || !strings.Contains(err.Error(), "the server says unknown, .env names v1.1.1, the updater last brought up v1.1.0, not v1.1.0 alone") {
 			t.Errorf("upgraded by hand, the server down: %v", err)
 		}
 	}
 	h.docker.running = running
-	for _, err := range []error{h.u.Rollback(ctx, "x", false), planErr(h.u.PlanRollback(ctx, false))} {
+	for _, err := range []error{h.u.Rollback(ctx, "x", false, false), planErr(h.u.PlanRollback(ctx, false))} {
 		if err == nil || !strings.Contains(err.Error(), "the server says v1.1.1, .env names v1.1.1, the updater last brought up v1.1.1, not v1.1.0 alone") {
 			t.Errorf("upgraded by hand since: %v", err)
 		}
@@ -631,7 +631,7 @@ func TestRollbackRefused(t *testing.T) {
 	// acted on either.
 	writeFile(t, envPath, env, 0o600)
 	h.docker.serverSays = "v1.0.0"
-	if err := h.u.Rollback(ctx, "x", false); err == nil || !strings.Contains(err.Error(), "the server says it runs v1.0.0, and the deployment's .env names v1.1.0") {
+	if err := h.u.Rollback(ctx, "x", false, false); err == nil || !strings.Contains(err.Error(), "the server says it runs v1.0.0, and the deployment's .env names v1.1.0") {
 		t.Errorf("a server misreporting its version: %v", err)
 	}
 	h.docker.serverSays = ""
@@ -648,7 +648,7 @@ func TestRollbackRefused(t *testing.T) {
 	if err := os.Remove(filepath.Join(b.Dir, "backup.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.u.Rollback(ctx, "x", false); err == nil || !strings.Contains(err.Error(), "not complete") {
+	if err := h.u.Rollback(ctx, "x", false, false); err == nil || !strings.Contains(err.Error(), "not complete") {
 		t.Errorf("an incomplete backup: %v", err)
 	}
 }
@@ -664,7 +664,7 @@ func TestUpgradeLock(t *testing.T) {
 	if err := h.upgrade(Request{}); err == nil || !strings.Contains(err.Error(), "another attempt") {
 		t.Errorf("while locked: %v", err)
 	}
-	if err := h.u.Rollback(context.Background(), "x", false); err == nil || !strings.Contains(err.Error(), "another attempt") {
+	if err := h.u.Rollback(context.Background(), "x", false, false); err == nil || !strings.Contains(err.Error(), "another attempt") {
 		t.Errorf("while locked: %v", err)
 	}
 	unlock()

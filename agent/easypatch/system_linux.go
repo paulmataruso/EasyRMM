@@ -15,6 +15,9 @@ import (
 // linuxAgent is where the EasyPatch agent's .deb and .rpm install it.
 const linuxAgent = "/opt/easypatch/easypatch-agent"
 
+// binaryPath is the installed EasyPatch agent.
+func binaryPath() string { return linuxAgent }
+
 func platform() System {
 	return linuxSystem{euid: os.Geteuid, systemd: "/run/systemd/system", agent: linuxAgent}
 }

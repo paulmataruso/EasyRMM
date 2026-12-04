@@ -123,6 +123,23 @@ func (s *Service) Acknowledge(ctx context.Context, c access.Caller, id uuid.UUID
 	})
 }
 
+// RaiseNotice opens, or updates the detail of, a notice for an organization,
+// or for the platform when org is nil (a syslog destination that stopped
+// receiving, ADR-0060).
+func (s *Service) RaiseNotice(ctx context.Context, org *uuid.UUID, kind, subject, title, detail string) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return openNotice(ctx, tx, org, kind, subject, title, detail)
+	})
+}
+
+// ResolveNotice resolves the notice open for a thing of an organization, or of
+// the platform when org is nil.
+func (s *Service) ResolveNotice(ctx context.Context, org *uuid.UUID, kind, subject string) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return resolveNotice(ctx, tx, org, kind, subject)
+	})
+}
+
 // RaisePlatformNotice opens, or updates the detail of, a notice about the
 // platform itself (no organization): a certificate that is failing or about
 // to expire (ADR-0055). Super administrators see it; the journal records it.

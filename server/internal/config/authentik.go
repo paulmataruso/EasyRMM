@@ -31,6 +31,10 @@ type Authentik struct {
 	// Upstream is Authentik's plain-HTTP listener on loopback, where the
 	// edge forwards the sign-in name.
 	Upstream string
+	// NamesDir is where the server writes the console's names for
+	// authentik-setup (ADR-0061, slice 6): `primary` and, during a move,
+	// `old`. "" writes nothing.
+	NamesDir string
 }
 
 // Enabled reports whether Authentik is part of the deployment.
@@ -52,6 +56,7 @@ func (c *Config) loadAuthentik(l *loader) {
 		Hostname:   strings.ToLower(strings.TrimSuffix(l.str("EASYRMM_AUTHENTIK_HOSTNAME", ""), ".")),
 		AdminEmail: strings.ToLower(l.str("EASYRMM_AUTHENTIK_ADMIN_EMAIL", "")),
 		Upstream:   l.orDefault("EASYRMM_AUTHENTIK_UPSTREAM", DefaultAuthentikUpstream),
+		NamesDir:   l.str("EASYRMM_AUTHENTIK_NAMES_DIR", ""),
 	}
 	if a.Enabled() {
 		a.ClientSecret = l.secret("EASYRMM_AUTHENTIK_CLIENT_SECRET")

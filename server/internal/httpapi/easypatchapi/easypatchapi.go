@@ -62,6 +62,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/patching/install", a.install)
 	r("POST /api/v1/patching/restart/plan", a.planRestart)
 	r("POST /api/v1/patching/restart", a.restart)
+	r("POST /api/v1/patching/restart/force", a.forceRestart)
 	r("POST /api/v1/patching/agent-install", a.installAgent)
 	r("POST /api/v1/patching/stop", a.stopPatching)
 	r("POST /api/v1/patching/allow", a.allowPatching)
@@ -342,6 +343,15 @@ func (a *API) restart(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := a.svc.Restart(r.Context(), httpapi.Caller(r), in)
+	return ok(w, res, err)
+}
+
+func (a *API) forceRestart(w http.ResponseWriter, r *http.Request) error {
+	var in easypatch.ForceRestartInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.ForceRestart(r.Context(), httpapi.Caller(r), in)
 	return ok(w, res, err)
 }
 

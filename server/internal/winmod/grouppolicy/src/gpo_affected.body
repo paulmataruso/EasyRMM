@@ -1,0 +1,54 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $id = ([string]$g.Id).ToLowerInvariant()
+    $computers = New-Object 'System.Collections.Generic.HashSet[string]'
+    $users = New-Object 'System.Collections.Generic.HashSet[string]'
+    $rows = @()
+    $cut = $false
+    foreach ($t in (Get-LinkTargets $c)) {
+        if ([string]$t.kind -eq 'site') { continue }
+        $found = $null
+        foreach ($l in @((Get-TargetLinks $t $c).links)) {
+            if ([string]$l.gpoId -eq $id) { $found = $l }
+        }
+        if ($null -eq $found) { continue }
+        $nc = 0
+        $nu = 0
+        if ($found.enabled -eq $true) {
+            $s = Get-DirSearcher ([string]$t.dn) $c
+            $s.Filter = '(&(objectCategory=computer)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))'
+            [void]$s.PropertiesToLoad.Add('distinguishedName')
+            $res = $s.FindAll()
+            try { foreach ($r in $res) { if ($computers.Count -lt 200000) { [void]$computers.Add([string]$r.Properties['distinguishedname'][0]) } else { $cut = $true }; $nc++ } } finally { $res.Dispose() }
+            $s2 = Get-DirSearcher ([string]$t.dn) $c
+            $s2.Filter = '(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))'
+            [void]$s2.PropertiesToLoad.Add('distinguishedName')
+            $res2 = $s2.FindAll()
+            try { foreach ($r in $res2) { if ($users.Count -lt 200000) { [void]$users.Add([string]$r.Properties['distinguishedname'][0]) } else { $cut = $true }; $nu++ } } finally { $res2.Dispose() }
+        }
+        $rows += [ordered]@{ target = [string]$t.dn; name = [string]$t.name; kind = [string]$t.kind; enabled = ($found.enabled -eq $true); enforced = ($found.enforced -eq $true); computers = [int]$nc; users = [int]$nu }
+    }
+    $sites = 0
+    foreach ($t in (Get-LinkTargets $c)) {
+        if ([string]$t.kind -eq 'site') {
+            foreach ($l in @((Get-SiteLinks $t $c).links)) { if ([string]$l.gpoId -eq $id) { $sites++ } }
+        }
+    }
+    $apply = @()
+    $everyone = $false
+    foreach ($e in @(Get-GPPermission -Guid $id -All @common)) {
+        if ([string]$e.Permission -eq 'GpoApply' -and (Get-Prop $e 'Denied') -ne $true) {
+            if ($e.Trustee.Sid.Value -eq 'S-1-5-11') { $everyone = $true }
+            $apply += [ordered]@{ name = [string]$e.Trustee.Name; sid = [string]$e.Trustee.Sid.Value }
+        }
+    }
+    $wmi = ''
+    $f = Get-Prop $g 'WmiFilter'
+    if ($null -ne $f) { $wmi = Get-Text $f 'Name' }
+    Write-Result $true ([ordered]@{ gpoId = $id; computers = [int]$computers.Count; users = [int]$users.Count; links = @($rows); siteLinks = [int]$sites; everyone = $everyone; applyTo = @($apply); wmiFilter = $wmi; cut = $cut }) $null $null
+} catch {
+    Stop-ForError $_
+}

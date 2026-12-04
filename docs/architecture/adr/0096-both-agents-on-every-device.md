@@ -90,7 +90,11 @@ them; they are not judged by the check.
 * The install step of Repair is queued work, not an `agent_repairs` row: its
   progress is the device's check (waiting, installing, failed with the
   reason, linked), which the device page follows.
-* Not done: telling Debian from Red Hat devices in the package warning (it
-  says there is no package at all for a platform and processor, not that the
-  engine lacks only the `.rpm`); an alert (as opposed to a banner) for a device
-  that stays without its agent.
+* Added 2026-12-03: the package warning tells a `.deb` gap from an `.rpm` gap
+  (a Linux device is judged by the format of its package manager, dpkg or
+  rpm; an unknown one by either), and a device that stays without a linked
+  agent for 4 hours raises the alert `patching_agent_missing` ("EasyPatch agent
+  missing"). It belongs to no policy: the patching service notes since when a
+  device has lacked its agent (`patching_agent_gaps`), opens the alert past the
+  grace, and resolves it when the agent is linked or the device no longer needs
+  one. Notification rules match it by the condition of that name.

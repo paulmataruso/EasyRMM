@@ -160,7 +160,7 @@ func (s *Service) StartSession(ctx context.Context, c access.Caller, sessionID, 
 	if err != nil {
 		return nil, fmt.Errorf("remote: recording session grant: %w", err)
 	}
-	u := *s.cfg.MeshURL
+	u := *s.meshURL.Load()
 	u.Path = LaunchPath
 	u.RawQuery = url.Values{"t": {token}}.Encode()
 	l.URL = u.String()
@@ -288,7 +288,10 @@ func (s *Service) Redeem(ctx context.Context, token string) (*Redemption, error)
 	if err != nil {
 		return nil, err
 	}
-	login, err := meshcentral.LoginToken(s.cfg.LoginKey, accountID(userID), now)
+	s.keyMu.RLock()
+	key := s.cfg.LoginKey
+	s.keyMu.RUnlock()
+	login, err := meshcentral.LoginToken(key, accountID(userID), now)
 	if err != nil {
 		return nil, err
 	}

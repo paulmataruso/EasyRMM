@@ -39,6 +39,11 @@ type Scope struct {
 	// ReadOrgs lets site-scoped users read (only read) the organization
 	// records their sites belong to.
 	ReadOrgs []uuid.UUID
+	// RestrictedOrgs and RestrictedSites are where the caller holds
+	// doc.view_restricted, which the policies of restricted pages check
+	// (ADR-0066, slice 4).
+	RestrictedOrgs  []uuid.UUID
+	RestrictedSites []uuid.UUID
 }
 
 // System is the unrestricted scope for internal work. Request handlers must
@@ -161,8 +166,11 @@ func applyScope(ctx context.Context, tx pgx.Tx, s Scope) error {
 		set_config('easyrmm.scope_all', $1, true),
 		set_config('easyrmm.scope_orgs', $2, true),
 		set_config('easyrmm.scope_sites', $3, true),
-		set_config('easyrmm.scope_read_orgs', $4, true)`,
-		all, uuidArrayLiteral(s.Orgs), uuidArrayLiteral(s.Sites), uuidArrayLiteral(s.ReadOrgs))
+		set_config('easyrmm.scope_read_orgs', $4, true),
+		set_config('easyrmm.scope_restricted_orgs', $5, true),
+		set_config('easyrmm.scope_restricted_sites', $6, true)`,
+		all, uuidArrayLiteral(s.Orgs), uuidArrayLiteral(s.Sites), uuidArrayLiteral(s.ReadOrgs),
+		uuidArrayLiteral(s.RestrictedOrgs), uuidArrayLiteral(s.RestrictedSites))
 	if err != nil {
 		return fmt.Errorf("database: applying scope: %w", err)
 	}

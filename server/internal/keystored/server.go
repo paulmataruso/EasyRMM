@@ -121,6 +121,7 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 	}
 	defer func() {
 		zero(req.Passphrase)
+		zero(req.Current)
 		zero(req.Code)
 		zero(req.File) // a recovery file may carry its code
 	}()
@@ -137,7 +138,8 @@ func (s *Server) serveConn(c net.Conn, admin bool) {
 // the host's journal's, through the process log.
 func (s *Server) journal(req *keystore.Request, resp *keystore.Response) {
 	switch req.Op {
-	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpRewrapOrgKey, keystore.OpResealEscrow:
+	case keystore.OpStatus, keystore.OpLog, keystore.OpReadEscrow, keystore.OpReadCredential, keystore.OpRewrapOrgKey, keystore.OpResealEscrow,
+		keystore.OpResealCredential, keystore.OpExportCredentials, keystore.OpImportCredentials:
 		return
 	}
 	res := "ok"
@@ -204,6 +206,19 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Plaintext: pt}
+	case keystore.OpReadCredential:
+		if admin || req.Context == nil {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not a valid request"}
+		}
+		c := req.Context
+		pt, err := s.KS.ReadCredential(CredentialRequest{
+			RequestID: req.ID, Record: req.Record, Wrapped: req.WrappedPrivate, Enc: req.Enc, Ciphertext: req.Ciphertext,
+			Context: escrowcrypto.Context{Org: c.Org, Device: c.Device, Volume: c.Volume, Protector: c.Protector, OrgKey: c.OrgKey},
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Plaintext: pt}
 	case keystore.OpRewrapOrgKey:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
@@ -228,6 +243,44 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 			return errResp(err)
 		}
 		return keystore.Response{OK: true, Enc: enc, Ciphertext: ct}
+	case keystore.OpResealCredential:
+		if admin || req.Context == nil || req.NewContext == nil {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not a valid request"}
+		}
+		o, n := req.Context, req.NewContext
+		enc, ct, err := s.KS.ResealCredential(ResealCredentialRequest{
+			RequestID: req.ID, Record: req.Record, OldWrapped: req.WrappedPrivate, NewWrapped: req.NewWrapped,
+			Old: escrowcrypto.Context{Org: o.Org, Device: o.Device, Volume: o.Volume, Protector: o.Protector, OrgKey: o.OrgKey},
+			New: escrowcrypto.Context{Org: n.Org, Device: n.Device, Volume: n.Volume, Protector: n.Protector, OrgKey: n.OrgKey},
+			Enc: req.Enc, Ciphertext: req.Ciphertext,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Enc: enc, Ciphertext: ct}
+	case keystore.OpExportCredentials:
+		if admin {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
+		}
+		recs, err := s.KS.ExportCredentials(ExportRequest{
+			RequestID: req.ID, Org: req.Org, Keys: req.Keys, Passphrase: req.Passphrase, Salt: req.Salt, Batch: req.Batch, Records: req.Records,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Records: recs}
+	case keystore.OpImportCredentials:
+		if admin {
+			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
+		}
+		recs, err := s.KS.ImportCredentials(ImportRequest{
+			RequestID: req.ID, Org: req.Org, SourceOrg: req.Record, KeyID: req.KeyID, Wrapped: req.WrappedPrivate,
+			Passphrase: req.Passphrase, Salt: req.Salt, Records: req.Records,
+		})
+		if err != nil {
+			return errResp(err)
+		}
+		return keystore.Response{OK: true, Records: recs}
 	case keystore.OpLog:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
@@ -250,7 +303,7 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 		}
 		return keystore.Response{OK: true, Result: result}
 	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm,
-		keystore.OpWebRecoveryFile, keystore.OpWebRestore:
+		keystore.OpWebRecoveryFile, keystore.OpWebRestore, keystore.OpWebChangeProtection:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
 		}
@@ -335,6 +388,12 @@ func (s *Server) console(req *keystore.Request) keystore.Response {
 		return keystore.Response{OK: true, File: b}
 	case keystore.OpWebRestore:
 		if err := s.KS.RestoreFromConsole(req.Mode, req.Passphrase, req.Code, req.File); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
+	case keystore.OpWebChangeProtection:
+		if err := s.KS.ChangeProtection(req.Mode, req.Passphrase, req.Current); err != nil {
 			return errResp(err)
 		}
 		st := s.status()

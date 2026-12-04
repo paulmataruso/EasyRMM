@@ -333,7 +333,7 @@ func TestInterruptedRollback(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = h.u.Rollback(ctx, "root on the host", false)
+		_ = h.u.Rollback(ctx, "root on the host", false, false)
 	}()
 	<-done
 	h.docker.fail = nil
@@ -377,7 +377,7 @@ func TestRollbackFailedStopsTheUpdater(t *testing.T) {
 			t.Errorf("%+v: %v", req, err)
 		}
 	}
-	if err := h.u.Rollback(ctx, "x", false); err == nil || !strings.Contains(err.Error(), "--deployment-repaired") {
+	if err := h.u.Rollback(ctx, "x", false, false); err == nil || !strings.Contains(err.Error(), "--deployment-repaired") {
 		t.Errorf("rollback: %v", err)
 	}
 	if _, err := h.u.PlanRollback(ctx, false); err == nil || !strings.Contains(err.Error(), "--deployment-repaired") {
@@ -657,7 +657,7 @@ func TestRepairedKeepsADirectoryInUse(t *testing.T) {
 	var log bytes.Buffer
 	h.u.Log = slog.New(slog.NewTextHandler(&log, nil))
 	// A rollback acts after settling, and there is none to do.
-	if err := h.u.Rollback(ctx, "root on the host", true); !errors.Is(err, errNoRollback) {
+	if err := h.u.Rollback(ctx, "root on the host", true, false); !errors.Is(err, errNoRollback) {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := os.Stat(failedRoot); err != nil || !strings.Contains(log.String(), "containers run from the failed version's directory: it is left, and tidying removes it once nothing does") {

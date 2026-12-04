@@ -104,6 +104,9 @@ type PackageGap struct {
 	Platform string `json:"platform"`
 	// Arch is the device's architecture as its EasyRMM agent reports it.
 	Arch string `json:"arch"`
+	// Format is "deb" or "rpm" for a Linux gap that only the devices of that
+	// family feel (the engine has the other package), "" otherwise.
+	Format string `json:"format,omitempty"`
 	// Devices counts the enrolled devices of patched organizations that run
 	// it; Without how many of them have no linked EasyPatch agent.
 	Devices int `json:"devices"`
@@ -128,16 +131,21 @@ func (s *Service) PackageGaps(ctx context.Context, c access.Caller) ([]PackageGa
 	}
 	var groups []PackageGap
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT d.platform, coalesce(d.agent_arch, ''), count(*), count(*) FILTER (WHERE pa.state <> 'linked')
+		// A Linux device that reports dpkg takes the .deb, one that reports rpm
+		// takes the .rpm; any other is judged by either.
+		rows, err := tx.Query(ctx, `SELECT d.platform, coalesce(d.agent_arch, ''),
+				CASE WHEN d.platform = 'linux' THEN CASE di.package_manager WHEN 'dpkg' THEN 'deb' WHEN 'rpm' THEN 'rpm' ELSE '' END ELSE '' END AS format,
+				count(*), count(*) FILTER (WHERE pa.state <> 'linked')
 			FROM devices d `+devices.PatchingAgentJoin+`
-			WHERE pa.state <> 'not_applicable' GROUP BY 1, 2 ORDER BY 1, 2`)
+			LEFT JOIN device_inventory di ON di.device_id = d.id
+			WHERE pa.state <> 'not_applicable' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var g PackageGap
-			if err := rows.Scan(&g.Platform, &g.Arch, &g.Devices, &g.Without); err != nil {
+			if err := rows.Scan(&g.Platform, &g.Arch, &g.Format, &g.Devices, &g.Without); err != nil {
 				return err
 			}
 			groups = append(groups, g)
@@ -152,20 +160,43 @@ func (s *Service) PackageGaps(ctx context.Context, c access.Caller) ([]PackageGa
 		s.noteError(err)
 		return out, nil
 	}
+	return gapsOf(groups, pkgs), nil
+}
+
+// gapsOf keeps the groups the engine's packages do not cover, most devices
+// first. A group with a package format needs that format; one without needs
+// any.
+func gapsOf(groups []PackageGap, pkgs []AgentPackage) []PackageGap {
+	out := []PackageGap{}
 	for _, g := range groups {
 		arch := agentproto.EasyPatchArch(g.Arch)
-		if arch != "" && len(choosePackages(pkgs, "https://engine.invalid", g.Platform, arch)) > 0 {
+		if arch != "" && covered(pkgs, g.Platform, arch, g.Format) {
 			continue
 		}
 		g.Message = gapMessage(g, arch)
 		out = append(out, g)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Devices > out[j].Devices })
-	return out, nil
+	return out
+}
+
+func covered(pkgs []AgentPackage, platform, arch, format string) bool {
+	for _, p := range choosePackages(pkgs, "https://engine.invalid", platform, arch) {
+		if format == "" || p.Format == format {
+			return true
+		}
+	}
+	return false
 }
 
 func gapMessage(g PackageGap, arch string) string {
 	what := platformName(g.Platform) + " " + g.Arch
+	switch g.Format {
+	case agentproto.EasyPatchDeb:
+		what = "Debian and Ubuntu Linux (.deb) " + g.Arch
+	case agentproto.EasyPatchRPM:
+		what = "Red Hat and Fedora Linux (.rpm) " + g.Arch
+	}
 	if arch == "" {
 		what = platformName(g.Platform) + " on " + orUnknown(g.Arch) + " processors"
 	}

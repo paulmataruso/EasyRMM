@@ -728,6 +728,20 @@ The owner confirmed (2026-11-23):
   case. The service's `Request(target)` stays because the plan and automatic
   repairs build on it, not as an API.
 
+  **Amended 2026-12-03 (decided in review): the button everywhere, with its
+  steps.** The 2026-11-26 button lived on the device page only, and each
+  agent's repair showed as its own card. Now **Repair** is also an item in the
+  device row's menu (the right-click and "..." menu that every nav tree
+  shares), shown wherever the caller may repair some agent of the device
+  (`canRepair`), in the same place on every section. It opens the same dialog.
+  After the press the dialog stays open and shows, live, each step and its
+  result: the EasyPatch install or link check (as the server answered it) and
+  each started repair's steps with the agent that carries them. The device page
+  shows the same list (`RepairStatus`) in place of the three per-agent cards,
+  which are removed. No API, permission or audit change: the plan, the
+  endpoints, `device.edit` / `patch.manage` and `device.repair_plan` stay as
+  above.
+
   *Diagnostics into the Logs tab.* Slice R3 kept a step's diagnostics on
   `agent_repairs.diagnostics`, waiting for the agent log table. They now go
   into `agent_log_records` as records of the EasyPatch agent (the only carrier
@@ -792,6 +806,19 @@ ADR-0080's tables (migrations `00063` to `00065`): `quick_assist_links` and
 `quick_assist_sessions` is the record of help given under the Quick Assist
 organization and stays with it when the device later moves (installed
 permanently, then placed elsewhere); Quick Assist ends the session itself.
+
+### Amended 2026-12-03 (decided in review), tables of rc.14
+
+Exported event log files (`eventlog_files`), a domain controller's ADMX
+manifest, syncs and Group Policy edit plans (`gpo_admx_manifest`,
+`gpo_admx_syncs`, `gpo_edit_plans`) and registry changes
+(`registry_changes`) are records of what an organization's people did, like
+`job_runs`: they stay with that organization after a move. The log settings
+(`log_settings`), the ADMX files (`gpo_admx_files`) and the syslog destinations
+(`syslog_destinations`) belong to their organization (owned). A computer's
+record of a missing EasyPatch agent (`patching_agent_gaps`) and a partial ADMX
+fetch (`gpo_admx_partial`, a scratch table with no organization) are its own
+facts and follow it.
 
 ### Amended 2026-11-26 (decided in review), keystore tables
 
@@ -916,3 +943,14 @@ check. The plan (`installPatching`) says so before it asks and the outcome
 (`patching`) says what the step did. A missing agent is not "down", so it
 never changes the decision table above; an install already under way is
 refused as running.
+
+### Amended 2026-12-03 (decided in review): the three Logs-tab known issues
+
+Checked against the code: all three are built. Entries of every source come
+out in time order, newest first, with the record id as the tie-break (migration
+`00046`; `merged_order_integration_test.go`). A repair's diagnostics are
+records of the device's log (migration `00047`). MeshAgent writes no log of its
+connection, so the agent records what it observes as source `meshagent` and the
+server adds MeshCentral's connect and disconnect of the node as
+`origin=meshcentral` ([agent-logs.md](../../operations/agent-logs.md)); more
+cannot be shown, since MeshCentral keeps no per-node log beyond those events.

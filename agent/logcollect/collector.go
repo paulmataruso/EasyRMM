@@ -3,6 +3,7 @@ package logcollect
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
@@ -33,6 +34,8 @@ type Collector struct {
 	BatchEvents      int
 	MaxBlocksPerPass int
 	Now              func() time.Time
+	// policy is the organization's source settings, read before each pass.
+	policy *Policy
 }
 
 func (c *Collector) log() *slog.Logger {
@@ -65,9 +68,16 @@ func (c *Collector) Pass(ctx context.Context) int {
 	if lookback <= 0 {
 		lookback = 24 * time.Hour
 	}
+	if p, err := LoadPolicy(c.Spool.Dir); err != nil {
+		c.log().Warn("the source settings in the spool are not valid; the defaults apply", "error", err)
+		c.policy = nil
+	} else {
+		c.policy = p
+	}
+	c.Spool.Priority = c.policy.Priority
 	cursors := c.Spool.LoadCursors()
 	written := 0
-	for _, r := range c.Readers {
+	for _, r := range append(append([]Reader{}, c.Readers...), c.policy.Readers()...) {
 		for budget > 0 && ctx.Err() == nil {
 			cur := cursors[r.Name()]
 			evs, next, err := r.Read(ctx, cur, c.now().Add(-lookback), batch)
@@ -103,12 +113,17 @@ func (c *Collector) seal(evs []logblock.Event) (int, error) {
 	by := map[string][]logblock.Event{}
 	var order []string
 	for _, e := range evs {
-		e = Redact(e)
+		if !c.keep(e) {
+			continue
+		}
+		e = Redact(c.policy.Treat(e))
 		if _, ok := by[e.Source]; !ok {
 			order = append(order, e.Source)
 		}
 		by[e.Source] = append(by[e.Source], e)
 	}
+	// Priority sources are sealed first, so that they also go first.
+	sort.SliceStable(order, func(i, j int) bool { return c.policy.Priority(order[i]) && !c.policy.Priority(order[j]) })
 	n := 0
 	for _, src := range order {
 		b, err := logblock.Seal(src, logblock.ClassFor(src), by[src])
@@ -125,6 +140,14 @@ func (c *Collector) seal(evs []logblock.Event) (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// keep applies the default filters, tuned by the organization's settings.
+func (c *Collector) keep(e logblock.Event) bool {
+	if c.policy == nil {
+		return KeepEvent(e)
+	}
+	return c.policy.Keep(e)
 }
 
 // Run passes every interval until ctx ends.

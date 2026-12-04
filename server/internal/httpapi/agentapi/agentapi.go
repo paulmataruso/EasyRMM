@@ -299,6 +299,7 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("POST /api/agent/v1/jobs/{run}/start", httpapi.Handle(a.signed(a.start)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/live-output", httpapi.Handle(a.signedLimit(agentproto.MaxLiveBody, a.liveOutput)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/result", httpapi.Handle(a.signedLimit(agentproto.MaxResultBody, a.result)))
+		mux.Handle("POST /api/agent/v1/jobs/{run}/files", httpapi.Handle(a.signedLimit(agentproto.MaxFileChunkBody, a.jobFile)))
 	}
 	if a.inv != nil {
 		mux.Handle("POST "+agentproto.PathInventory, httpapi.Handle(a.signedWith(agentproto.MaxInventoryBody, a.inventories, a.inventory)))
@@ -369,6 +370,10 @@ var (
 		Message: "That batch of log blocks is not valid."}
 	errLogStoreDown = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "logs_unavailable",
 		Message: "The log store is not available.", RetryAfter: time.Minute}
+	// errLogStoreFull is a store short of room (ADR-0060): the agent keeps its
+	// spool and tries again, as for a store that is down.
+	errLogStoreFull = &httpapi.Error{Status: http.StatusServiceUnavailable, Code: "logs_full",
+		Message: "The log store is not taking logs now.", RetryAfter: 5 * time.Minute}
 	errBadLogs = &httpapi.Error{Status: http.StatusBadRequest, Code: "logs_invalid",
 		Message: "The log batch is not valid."}
 	errTooFrequent = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited",
@@ -686,8 +691,14 @@ func (a *API) heartbeat(w http.ResponseWriter, r *http.Request, d *agents.Device
 	if origin, err := agentproto.MoveTarget("https://" + r.Host); err == nil {
 		// Which address the agent used, for the console's view of a move
 		// (ADR-0061); never a reason to fail the heartbeat.
-		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin); err != nil {
+		if err := a.svc.NoteOrigin(r.Context(), d.ID, origin, in.Caps); err != nil {
 			a.log.Warn("agent: recording the address failed", "error", err, "device_id", d.ID)
+		}
+	}
+	if m := in.MeshAgent; m != nil && m.Installed {
+		// Where its MeshAgent connects, for step 5 of a move (ADR-0061).
+		if err := a.svc.NoteMeshHost(r.Context(), d.ID, strings.ToLower(m.Host)); err != nil {
+			a.log.Warn("agent: recording MeshAgent's host failed", "error", err, "device_id", d.ID)
 		}
 	}
 	if a.moves != nil && out.Uninstall == nil {
@@ -797,6 +808,8 @@ func (a *API) collectedLogs(w http.ResponseWriter, r *http.Request, d *agents.De
 		return httpapi.ErrNotFound
 	case errors.Is(err, logstore.ErrBadBatch):
 		return errBadCollected
+	case errors.Is(err, logstore.ErrFull):
+		return errLogStoreFull
 	case err != nil:
 		a.log.Warn("storing collected logs failed", "device_id", d.ID, "error", err)
 		return errLogStoreDown
@@ -857,6 +870,28 @@ func (a *API) result(w http.ResponseWriter, r *http.Request, d *agents.Device, b
 		return err
 	}
 	if err := a.jobs.Result(r.Context(), d.ID, run, in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// jobFile keeps one chunk of a file a run hands back (ADR-0068, slice 5). The
+// body is the chunk, raw; the query says which file and which chunk.
+func (a *API) jobFile(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	run, err := uuid.Parse(r.PathValue("run"))
+	if err != nil {
+		return errRunNotFound
+	}
+	q := r.URL.Query()
+	index, e1 := strconv.Atoi(q.Get("index"))
+	total, e2 := strconv.Atoi(q.Get("total"))
+	size, e3 := strconv.ParseInt(q.Get("size"), 10, 64)
+	if e1 != nil || e2 != nil || e3 != nil {
+		return httpapi.BadRequest("The chunk's position or size is not a number.")
+	}
+	up := jobs.FileUpload{Name: q.Get("name"), Index: index, Total: total, Size: size, SHA256: q.Get("sha256")}
+	if err := a.jobs.StageFile(r.Context(), d.ID, run, up, body); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

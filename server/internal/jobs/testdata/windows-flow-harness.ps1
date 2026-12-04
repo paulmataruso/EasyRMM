@@ -6,12 +6,14 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
 param([string]$Script, [string]$Settings)
 $ErrorActionPreference = 'Stop'
 $ErSettingsJson = [IO.File]::ReadAllText($Settings)
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
 $names = @('ErAllModules', 'ErOptionModule', 'ErListOptions', 'ErReportOnly', 'ErTaskName', 'ErTaskPath', 'ErProtectedFolder', 'ErInheritedFile',
-    'ErFirewallDefaults', 'ErFirewallKeys', 'ErFirewallBase', 'ErRdpKey', 'ErRuleGroup', 'ErRestartIds')
+    'ErFirewallDefaults', 'ErFirewallKeys', 'ErFirewallBase', 'ErRdpKey', 'ErRuleGroup', 'ErRestartIds',
+    'ErAsrKey', 'ErReputationRules', 'ErHarvestTaskName', 'ErLsaDays', 'ErFirewallDays', 'ErHarvestMaxValues', 'ErHarvestLog', 'ErLsaIfeo', 'ErLockWaitMinutes')
 foreach ($st in $ast.EndBlock.Statements) {
     if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
         Invoke-Expression $st.Extent.Text
@@ -44,6 +46,8 @@ function Set-ErRegistryData {
     $script:Reg["$Path|$Name"] = @{ Data = $Data; Kind = $Kind }
 }
 function Remove-ErRegistryData { param([string]$Path, [string]$Name) $script:Reg.Remove("$Path|$Name") }
+function Get-ErMissingKeys { param([string]$Path) return , @() }
+function Remove-ErEmptyKeys { param($Keys) }
 function Resolve-ErRegistryOwner { return $null }
 function Resolve-ErSecurityOwner { return $null }
 function Get-ErModuleGate { return $null }
@@ -95,7 +99,12 @@ function Read-ErFirewall {
 }
 function Set-ErFirewallValue { param([string]$FwProfile, [string]$Property, $Data) $script:Fw["$FwProfile|$Property"] = [string]$Data }
 function Clear-ErFirewallValue { param([string]$FwProfile, [string]$Property) $script:Fw.Remove("$FwProfile|$Property"); $script:FwCleared += "$FwProfile|$Property" }
-function Get-ErRuleSpecs { param([string]$FwProfile) return @(@{ name = "r1-$FwProfile"; protocol = 'TCP'; port = 3389 }, @{ name = "r2-$FwProfile"; protocol = 'ICMPv4'; port = 8 }) }
+function Get-ErRuleSpecs {
+    param([string]$FwProfile, [string[]]$Harvested = @())
+    $s = @(@{ name = "r1-$FwProfile"; protocol = 'TCP'; port = 3389 }, @{ name = "r2-$FwProfile"; protocol = 'ICMPv4'; port = 8 })
+    foreach ($h in $Harvested) { $s += @{ name = "h-$FwProfile-$h"; protocol = 'TCP'; port = 1 } }
+    return $s
+}
 function Add-ErRule { param([string]$FwProfile, $Spec) $script:FwRules += $Spec.name }
 function Remove-ErRules { param($Rec) foreach ($n in @($Rec.rules)) { if ($n) { $script:FwRules = @($script:FwRules | Where-Object { $_ -ne $n }) } } }
 function Get-ErFeatures { return $script:Feat }
@@ -110,6 +119,22 @@ function Test-ErRdpSetting {
     return New-ErSetting $Def $(if ($v.Exists -and [int]$v.Data -ge 3) { 'in_place' } else { 'not_in_place' }) $shown '>= 3'
 }
 function Set-ErRdpValue { param([string]$Name, $Data) $script:Reg["$ErRdpKey|$Name"] = @{ Data = [uint32]$Data; Kind = 'DWord' } }
+# The harvest's task, LSA's audit mode, the agents' files and what Defender
+# reports of per-rule exclusions are tables here.
+$script:Harv = @{ registered = $false }
+$script:LsaAudit = $true
+$script:AgentFiles = @()
+$script:MergeOff = $false
+$script:ExActive = $true
+$script:Stale = @()
+function Register-ErHarvest { param($Harvest) $script:Harv.registered = $true }
+function Unregister-ErHarvest { $script:Harv.registered = $false }
+function Get-ErLsaAuditMode { return $script:LsaAudit }
+function Get-ErAgentFiles { return @($script:AgentFiles) }
+function Test-ErLocalMergeOff { return $script:MergeOff }
+function Test-ErRuleExclusionsActive { param($Rule, $Files) return $script:ExActive }
+function Get-ErStaleAgents { param($Files, $After) return @($script:Stale) }
+function Get-Service { [CmdletBinding()] param($Name) return [pscustomobject]@{ Name = 'EasyRMMAgent' } }
 function Show { param($Name, $Value) "${Name}: $Value" }
 function Get-Reg { param($Name) $m = $script:Reg.Keys | Where-Object { $_ -like "*|$Name" }; if ($m) { return [string]$script:Reg[$m].Data } return 'absent' }
 function Get-Setting { param($Module, $Id) return @($Module.settings | Where-Object { $_.id -eq $Id })[0] }
@@ -388,3 +413,267 @@ $m = Invoke-ErUndo 'defender' @() $man $now
 Show 'mde outcome' $m.outcome
 Show 'mde pua' $script:Mp.PUAProtection
 $ErCannotTell = @()
+
+# 22. A server profile that is off: without firewall-server it is left; with it, step one turns the profile on
+# with inbound allowed, logging on and the harvest started; step two waits for the harvest, then blocks.
+$script:Reg.Clear(); $ErCannotTell = @()
+$ErPlatform.Client = $false; $ErPlatform.Build = 26100; $ErPlatform.Role = 'member_server'
+$script:Fw.Clear(); $script:Fw['Public|Enabled'] = 'False'; $script:FwRules = @(); $script:FwCleared = @()
+$ErOptions = @{}
+$man = New-ErManifest
+$m = Invoke-ErApply 'firewall' @('firewall-public-enabled') $man $now (New-Object System.Collections.ArrayList)
+Show 'two-step no option' (Get-Setting $m 'firewall-public-enabled').outcome
+$ErOptions = @{ 'firewall-server' = $true }
+$c22 = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'firewall' @('firewall-public-enabled', 'firewall-public-inbound') $man $now $c22
+Show 'step1 outcome' $m.outcome
+Show 'step1 changed' ($c22 -join ',')
+Show 'step1 inbound' (Get-Setting $m 'firewall-public-inbound').outcome
+Show 'step1 enabled' $script:Fw['Public|Enabled']
+Show 'step1 log allowed' $script:Fw['Public|LogAllowed']
+Show 'step1 log size' $script:Fw['Public|LogMaxSizeKilobytes']
+Show 'step1 default inbound' $script:Fw['Public|DefaultInboundAction']
+Show 'step1 rules' $script:FwRules.Count
+Show 'step1 harvest' (@($man.harvest.serves) -join ',')
+Show 'step1 task' $script:Harv.registered
+Show 'step1 records' (@($man.modules['firewall'].settings.Keys | Sort-Object) -join ',')
+$man = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$c22 = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'firewall' @('firewall-public-enabled', 'firewall-public-inbound') $man $now $c22
+Show 'step2 early' (Get-Setting $m 'firewall-public-inbound').outcome
+Show 'step2 early note' ((Get-Setting $m 'firewall-public-inbound').note.Substring(0, 66))
+$man.harvest.fw = @{ Public = @{ coverageFrom = (Format-ErUtc (Get-Date).AddDays(-15)); ports = @{ 'TCP|8080' = $true }; gaps = @() } }
+$m = Invoke-ErApply 'firewall' @('firewall-public-enabled', 'firewall-public-inbound') $man $now $c22
+Show 'step2 outcome' $m.outcome
+Show 'step2 inbound' (Get-Setting $m 'firewall-public-inbound').outcome
+Show 'step2 default inbound' $script:Fw['Public|DefaultInboundAction']
+Show 'step2 rules' ($script:FwRules -join ',')
+Show 'step2 harvest left' $man.ContainsKey('harvest')
+Show 'step2 task' $script:Harv.registered
+$m = Invoke-ErUndo 'firewall' @() $man $now
+Show 'step undo' $m.outcome
+Show 'step undo enabled' $script:Fw['Public|Enabled']
+Show 'step undo configured' (($script:Fw.Keys | Where-Object { $_ -ne 'Public|Enabled' }) -join ',')
+Show 'step undo rules' $script:FwRules.Count
+Show 'step undo records' $man.modules.Count
+
+# 22b. ports-checked goes on before the harvest has covered its days; an undo in between ends the harvest.
+$script:Fw.Clear(); $script:Fw['Public|Enabled'] = 'False'
+$man = New-ErManifest
+$ErOptions = @{ 'firewall-server' = $true }
+[void](Invoke-ErApply 'firewall' @('firewall-public-enabled') $man $now (New-Object System.Collections.ArrayList))
+$ErOptions = @{ 'firewall-server' = $true; 'ports-checked' = $true }
+$m = Invoke-ErApply 'firewall' @('firewall-public-inbound') $man $now (New-Object System.Collections.ArrayList)
+Show 'ports-checked inbound' (Get-Setting $m 'firewall-public-inbound').outcome
+Show 'ports-checked default inbound' $script:Fw['Public|DefaultInboundAction']
+$man = New-ErManifest
+$script:Fw.Clear(); $script:Fw['Public|Enabled'] = 'False'
+$ErOptions = @{ 'firewall-server' = $true }
+[void](Invoke-ErApply 'firewall' @('firewall-public-enabled') $man $now (New-Object System.Collections.ArrayList))
+$m = Invoke-ErUndo 'firewall' @('firewall-public-enabled') $man $now
+Show 'undo ends harvest' ($man.ContainsKey('harvest') -or $script:Harv.registered)
+$ErOptions = @{}
+
+# 23. LSA protection waits for the harvest: the first apply starts it (and audit mode), then it judges.
+$ErPlatform.Client = $true; $ErPlatform.Build = 26200; $ErPlatform.Role = 'workstation'
+$script:Reg.Clear(); $script:LsaAudit = $false
+$man = New-ErManifest
+$c23 = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') $man $now $c23
+$lsa = Get-Setting $m 'lsa-protection-value'
+Show 'lsa1 outcome' $lsa.outcome
+Show 'lsa1 note' $lsa.note.Substring(0, 32)
+Show 'lsa1 restart' $m.restart
+Show 'lsa1 audit level' (Get-Reg 'AuditLevel')
+Show 'lsa1 RunAsPPL' (Get-Reg 'RunAsPPL')
+Show 'lsa1 harvest' (@($man.harvest.serves) -join ',')
+Show 'lsa1 task' $script:Harv.registered
+Show 'lsa1 audit set' ($null -ne $man.harvest.lsa.auditSetAt)
+$man = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$script:LsaAudit = $true
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') $man $now (New-Object System.Collections.ArrayList)
+Show 'lsa2 note' ((Get-Setting $m 'lsa-protection-value').note)
+$man.harvest.lsa = @{ coverageFrom = (Format-ErUtc (Get-Date).AddDays(-8)); plugins = @{ '3065 \Device\HarddiskVolume3\x\plug.dll' = 't' }; gaps = @() }
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') $man $now (New-Object System.Collections.ArrayList)
+Show 'lsa3 note' ((Get-Setting $m 'lsa-protection-value').note.Substring(0, 60))
+$man.harvest.lsa.plugins = @{}
+$c23 = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') $man $now $c23
+Show 'lsa4 outcome' $m.outcome
+Show 'lsa4 changed' ($c23 -join ',')
+Show 'lsa4 RunAsPPL' (Get-Reg 'RunAsPPL')
+Show 'lsa4 restart' $m.restart
+Show 'lsa4 harvest left' $man.ContainsKey('harvest')
+Show 'lsa4 task' $script:Harv.registered
+Show 'lsa4 records' (@($man.modules['lsa-protection'].settings.Keys | Sort-Object) -join ',')
+$m = Invoke-ErUndo 'lsa-protection' @() $man $now
+Show 'lsa undo' $m.outcome
+Show 'lsa undo RunAsPPL' (Get-Reg 'RunAsPPL')
+Show 'lsa undo AuditLevel' (Get-Reg 'AuditLevel')
+Show 'lsa undo restart' $m.restart
+Show 'lsa undo records' $man.modules.Count
+$ErOptions = @{ 'lsa-uefi-lock' = $true }
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') (New-ErManifest) $now (New-Object System.Collections.ArrayList)
+Show 'lsa uefi' (Get-Setting $m 'lsa-protection-value').outcome
+$ErOptions = @{}
+$ErPlatform.Client = $false
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') (New-ErManifest) $now (New-Object System.Collections.ArrayList)
+Show 'lsa server' (Get-Setting $m 'lsa-protection-value').note.Substring(0, 60)
+$ErPlatform.Client = $true
+$script:Reg['HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy|VerifiedAndReputablePolicyState'] = @{ Data = [uint32]1; Kind = 'DWord' }
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') (New-ErManifest) $now (New-Object System.Collections.ArrayList)
+Show 'lsa smart app control' (Get-Setting $m 'lsa-protection-value').note.Substring(0, 36)
+$ErOptions = @{ 'lsa-unaudited' = $true }
+$m = Invoke-ErApply 'lsa-protection' @('lsa-protection-value') (New-ErManifest) $now (New-Object System.Collections.ArrayList)
+Show 'lsa unaudited' (Get-Setting $m 'lsa-protection-value').outcome
+$ErOptions = @{}
+$script:Reg.Clear()
+
+# 24. The reputation rules block only after per-rule exclusions for the agents are in place and every agent
+# started after them.
+$script:Asr.Clear(); $ErOptions = @{ 'asr-block' = @('01443614-cd74-433a-b99e-2ecdc07bfc25') }
+$script:AgentFiles = @('C:\Program Files\EasyRMM\Agent\easyrmm-agent.exe', 'C:\Program Files\EasyRMM\MeshAgent\meshagent.exe')
+$script:Stale = @('meshagent.exe')
+$rule = '01443614-cd74-433a-b99e-2ecdc07bfc25'
+$script:ExActive = $false
+$man = New-ErManifest
+$m = Invoke-ErApply 'asr' @('asr-prevalence') $man $now (New-Object System.Collections.ArrayList)
+Show 'excl not honoured' (Get-Setting $m 'asr-prevalence').outcome
+Show 'excl not honoured value' (Get-Reg $rule)
+$script:ExActive = $true
+$script:MergeOff = $true
+$m = Invoke-ErApply 'asr' @('asr-prevalence') $man $now (New-Object System.Collections.ArrayList)
+Show 'excl merge off' (Get-Setting $m 'asr-prevalence').note.Substring(0, 40)
+$script:MergeOff = $false
+$c24 = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'asr' @('asr-prevalence') $man $now $c24
+Show 'excl step1' (Get-Setting $m 'asr-prevalence').outcome
+Show 'excl changed' ($c24 -join ',')
+Show 'excl value' (Get-Reg $rule)
+Show 'excl enabled' (Get-Reg 'ExploitGuard_ASR_ASROnlyPerRuleExclusions')
+Show 'excl rule' $script:Asr.ContainsKey($rule)
+Show 'excl records' (@($man.modules['asr'].settings.Keys | Sort-Object) -join ',')
+$man = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$m = Invoke-ErApply 'asr' @('asr-prevalence') $man $now (New-Object System.Collections.ArrayList)
+Show 'excl stale' ((Get-Setting $m 'asr-prevalence').note.Substring(0, 52))
+$script:Stale = @()
+$m = Invoke-ErApply 'asr' @('asr-prevalence') $man $now (New-Object System.Collections.ArrayList)
+Show 'excl step2' (Get-Setting $m 'asr-prevalence').outcome
+Show 'excl rule blocks' $script:Asr[$rule]
+$m = Invoke-ErUndo 'asr' @() $man $now
+Show 'excl undo' $m.outcome
+Show 'excl undone value' (Get-Reg $rule)
+Show 'excl undone enabled' (Get-Reg 'ExploitGuard_ASR_ASROnlyPerRuleExclusions')
+Show 'excl undone rule' $script:Asr.ContainsKey($rule)
+$ErOptions = @{}
+$script:AgentFiles = @()
+
+# 25. The harvest run: LSA's audit events with their continuity across runs and starts.
+$t0 = [datetime]::Parse('2026-12-01T00:00:00Z', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+$script:Boot = $t0
+$script:Ci = @{ Read = $true; Enabled = $true; NewestId = '100'; NewestTime = $t0.AddSeconds(5); OldestTime = $t0.AddSeconds(3); Error = '' }
+$script:CiKnown = $true
+$script:Plugins = @()
+function Get-ErBootTime { return $script:Boot }
+function Get-ErCiLogInfo { return $script:Ci }
+function Test-ErCiRecord { param([string]$Id, [string]$Time) return $script:CiKnown }
+function Get-ErCiPlugins { param([datetime]$Since) return @{ Read = $true; Values = @($script:Plugins); Error = '' } }
+$man = New-ErManifest
+$script:ErManifest = $man
+$script:LsaAudit = $true
+Start-ErHarvest 'lsa'
+$hv = $man.harvest
+$hv.startedAt = Format-ErUtc $t0
+Set-ErHarvestEnd $hv $t0
+Show 'run1' (Invoke-ErHarvestRun $man $t0.AddHours(1))
+Show 'run1 since' $hv.lsa.coverageFrom
+Show 'run1 wait' $hv.lsa.waitForBoot
+$st = Get-ErHarvestStatus $man 'lsa' $t0.AddDays(3)
+Show 'run1 status' "$($st.state) $($st.days) of $($st.needDays)"
+$script:Plugins = @('3066 \Device\HarddiskVolume3\Windows\x.dll')
+$script:Ci.NewestId = '120'
+Show 'run2' (Invoke-ErHarvestRun $man $t0.AddHours(2))
+Show 'run2 plugins' (@($hv.lsa.plugins.Keys) -join ',')
+$script:Plugins = @()
+$script:CiKnown = $false
+[void](Invoke-ErHarvestRun $man $t0.AddHours(3))
+$st = Get-ErHarvestStatus $man 'lsa' $t0.AddDays(5)
+Show 'gap status' "$($st.state) $($st.days)"
+Show 'gap text' $st.gaps[0]
+$script:CiKnown = $true
+$script:Boot = $t0.AddDays(2)
+$script:Ci.OldestTime = $t0.AddDays(2).AddSeconds(1)
+[void](Invoke-ErHarvestRun $man $t0.AddDays(2).AddHours(1))
+$st = Get-ErHarvestStatus $man 'lsa' $t0.AddDays(4)
+Show 'restart status' "$($st.state) $($st.days) $($hv.lsa.coverageFrom)"
+$script:Boot = $t0.AddDays(3)
+$script:LsaAudit = $false
+[void](Invoke-ErHarvestRun $man $t0.AddDays(3).AddHours(1))
+$st = Get-ErHarvestStatus $man 'lsa' $t0.AddDays(4)
+Show 'audit off status' "$($st.state) $($st.days)"
+Show 'audit off gap' $st.gaps[-1]
+$script:LsaAudit = $true
+$script:Boot = $t0.AddDays(4)
+[void](Invoke-ErHarvestRun $man $t0.AddDays(4).AddHours(1))
+$st = Get-ErHarvestStatus $man 'lsa' $t0.AddDays(12)
+Show 'ready status' "$($st.state) $($st.days) of $($st.needDays)"
+Show 'end date' $hv.endsAt
+Show 'run past end' (Invoke-ErHarvestRun $man $t0.AddDays(60))
+Show 'ended' "$($hv.ended) $($script:Harv.registered)"
+Stop-ErHarvest 'lsa'
+Show 'stopped' "$($man.ContainsKey('harvest')) $($script:Harv.registered)"
+
+# 26. The harvest run: the firewall's log, read only in complete lines, across a rotation, a gap and logging off.
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('er-harvest-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($dir)
+$log = Join-Path $dir 'pfirewall.log'
+$script:FwInfo = @{ Read = $true; LogAllowed = $true; File = $log; Error = '' }
+function Get-ErFirewallLogInfo { param([string]$FwProfile) return $script:FwInfo }
+function New-LogLine { param($Proto, $Port, $Flags = '-', $Action = 'ALLOW', $Path = 'RECEIVE') return "2026-12-03 10:00:00 $Action $Proto 10.0.0.5 10.0.0.9 50000 $Port 0 $Flags 0 0 0 - - - $Path 4" }
+function Write-Log {
+    param($File, [string[]]$Lines, [switch]$Append, [switch]$NoEnd)
+    $text = ($Lines -join "`r`n") + $(if ($NoEnd) { '' } else { "`r`n" })
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
+    if ($Append) { $fs = [IO.File]::Open($File, 'Append'); $fs.Write($bytes, 0, $bytes.Length); $fs.Dispose() } else { [IO.File]::WriteAllBytes($File, $bytes) }
+}
+$man = New-ErManifest
+$script:ErManifest = $man
+Start-ErHarvest 'fw:Public'
+$hv = $man.harvest
+$hv.startedAt = Format-ErUtc $t0
+$pre = '#Version: 1.5', '#Software: Microsoft Windows Firewall', '#Time Format: Local', '#Fields: date time action protocol src-ip dst-ip src-port dst-port size tcpflags tcpsyn tcpack tcpwin icmptype icmpcode info path'
+# Windows leaves a run of NUL bytes before the first line.
+$pad = [string][char]0 * 30
+Write-Log $log (@($pre) + @('') + @(($pad + (New-LogLine TCP 443)), (New-LogLine TCP 50001), (New-LogLine UDP 5353), (New-LogLine UDP 55555), '2026-12-03 10:00:00 ALLOW UDP 127.0.0.1 239.255.255.250 53674 1900 0 - - - - - - - RECEIVE 4', (New-LogLine TCP 80 - 'DROP'), (New-LogLine TCP 25 - ALLOW SEND), (New-LogLine ICMP 0 - ALLOW RECEIVE)))
+Show 'fw run1' (Invoke-ErHarvestRun $man $t0.AddHours(1))
+$f = $hv.fw['Public']
+Show 'fw ports' (@($f.ports.Keys | Sort-Object) -join ',')
+Show 'fw since is the start' ($f.coverageFrom -eq $hv.startedAt)
+Write-Log $log @((New-LogLine TCP 3389 S), (New-LogLine TCP 445 S)) -Append
+Write-Log $log @((New-LogLine TCP 8443 S)) -Append -NoEnd
+[void](Invoke-ErHarvestRun $man $t0.AddHours(2))
+Show 'fw ports 2 (a partial line waits)' (@($f.ports.Keys | Sort-Object) -join ',')
+Write-Log $log @('') -Append
+[void](Invoke-ErHarvestRun $man $t0.AddHours(3))
+Show 'fw ports 3' (@($f.ports.Keys | Sort-Object) -join ',')
+Show 'fw gaps' @($f.gaps | Where-Object { $_ }).Count
+# The log rotates: the old one is beside it, a new one starts.
+Write-Log $log @((New-LogLine TCP 9000 S)) -Append
+Move-Item -LiteralPath $log -Destination ($log + '.old') -Force
+Write-Log $log @($pre[0], (New-LogLine TCP 9001 S))
+[void](Invoke-ErHarvestRun $man $t0.AddHours(4))
+Show 'fw ports after rotation' (@($f.ports.Keys | Sort-Object) -join ',')
+Show 'fw gaps after rotation' @($f.gaps | Where-Object { $_ }).Count
+# The log is cleared: a gap, which restarts the window.
+Remove-Item -LiteralPath ($log + '.old') -Force
+Write-Log $log @($pre[0], (New-LogLine TCP 9002 S))
+[void](Invoke-ErHarvestRun $man $t0.AddHours(5))
+Show 'fw gaps after clear' @($f.gaps | Where-Object { $_ }).Count
+Show 'fw gap text' $f.gaps[0].Substring(21)
+Show 'fw window restarts' ($f.coverageFrom -eq (Format-ErUtc $t0.AddHours(5)))
+$script:FwInfo = @{ Read = $true; LogAllowed = $false; File = $log; Error = '' }
+[void](Invoke-ErHarvestRun $man $t0.AddHours(6))
+Show 'fw logging off' (@($f.gaps | Where-Object { $_ }).Count.ToString() + ' ' + [bool]$f.coverageFrom)
+$st = Get-ErHarvestStatus $man 'fw:Public' $t0.AddDays(30)
+Show 'fw status' "$($st.state) $($st.values)"
+Remove-Item -LiteralPath $dir -Recurse -Force

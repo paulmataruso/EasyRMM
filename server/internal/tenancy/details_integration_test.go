@@ -284,7 +284,7 @@ func TestDeletingDocumentation(t *testing.T) {
 		t.Fatal(err)
 	}
 	deleted := e.details("site.delete")
-	if b, _ := json.Marshal(deleted[0].Details["documentation"]); string(b) != `{"contacts":2,"places":1}` {
+	if b, _ := json.Marshal(deleted[0].Details["documentation"]); string(b) != `{"addresses":0,"attachments":0,"contacts":2,"credentials":0,"pages":0,"places":1,"references":0,"subnets":0,"vlans":0}` {
 		t.Fatalf("the deletion's record %+v", deleted[0].Details)
 	}
 
@@ -296,7 +296,7 @@ func TestDeletingDocumentation(t *testing.T) {
 	if err := e.svc.DeleteOrganization(ctx, e.sys, w.orgA.ID, docs.Counts{"contacts": 1}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := json.Marshal(e.details("organization.delete")[0].Details["documentation"]); string(b) != `{"contacts":1,"places":0}` {
+	if b, _ := json.Marshal(e.details("organization.delete")[0].Details["documentation"]); string(b) != `{"addresses":0,"attachments":0,"contacts":1,"credentials":0,"pages":0,"places":0,"references":0,"subnets":0,"vlans":0}` {
 		t.Fatalf("the organization's deletion record %s", b)
 	}
 	err = e.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {

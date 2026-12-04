@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CollectedLogEvent, CollectedLogPage, CollectedLogTimeline } from "../../api/types";
@@ -38,6 +38,7 @@ function routes(session: ReturnType<typeof sessionView>, logs: CollectedLogPage)
     "GET /devices/:id/metrics": ok(history()),
     "GET /devices/:id/collected-logs": ok(logs),
     "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
+    "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
   } as Parameters<typeof installFakeApi>[0];
 }
 
@@ -60,6 +61,20 @@ describe("the Collected logs tab", () => {
     expect(screen.getByRole("group", { name: "Events by time" })).toBeInTheDocument();
     await user.click(within(list).getAllByRole("button", { name: "Details" })[0]!);
     expect(within(list).getByText("nginx.service")).toBeInTheDocument();
+  });
+
+  it("shows events per day by event ID for a Windows computer", async () => {
+    const win = device("d1", "PC-01", { platform: "windows", agent: AGENT, canUpdateAgent: true });
+    const today = new Date().toISOString().slice(0, 10);
+    installFakeApi({
+      ...routes(TECH, page([event("x")])),
+      "GET /devices/:id": ok(win),
+      "GET /devices/:id/collected-logs/trends": ok({ days: [{ day: today, source: "windows.security", id: "4624", events: 12 }] }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=collected");
+    const list = await screen.findByRole("list", { name: "Events per day by event ID" });
+    expect(within(list).getByText("Windows security 4624")).toBeInTheDocument();
+    expect(within(list).getByText("12")).toBeInTheDocument();
   });
 
   it("searches and filters on the server, and says when nothing matches", async () => {
@@ -133,5 +148,24 @@ describe("collectedSourceName", () => {
   it("reads a source as words", () => {
     expect(collectedSourceName("windows.security")).toBe("Windows security");
     expect(collectedSourceName("linux.journal")).toBe("Linux journal");
+  });
+});
+
+describe("deleting a device's collected logs", () => {
+  it("is offered to organization administrators and deletes after a confirmation", async () => {
+    const user = userEvent.setup();
+    const ADMIN = sessionView({ isSuperAdmin: false, permissions: ["org.view", "org.manage", "site.view", "device.view", "device.edit", "log.view"] });
+    const server = installFakeApi({ ...routes(ADMIN, page([event("nginx started")])), "DELETE /devices/:id/logs/purge": ok({ blocks: 3, events: 42 }) });
+    renderApp("/devices/d1?tab=collected");
+    await user.click(await screen.findByRole("button", { name: /Delete this device's collected logs/ }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => expect(server.callsTo("DELETE /devices/:id/logs/purge")).toHaveLength(1));
+  });
+
+  it("is not offered to a technician", async () => {
+    installFakeApi(routes(TECH, page([event("nginx started")])));
+    renderApp("/devices/d1?tab=collected");
+    await screen.findByRole("list", { name: "Collected log events" });
+    expect(screen.queryByRole("button", { name: /Delete this device's collected logs/ })).not.toBeInTheDocument();
   });
 });

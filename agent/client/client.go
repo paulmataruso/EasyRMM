@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,6 +110,9 @@ func New(o Options) (*Client, error) {
 // transport builds the HTTP transport that trusts the system's roots, or, with
 // a CA file, that file alone, or, with trustSystem too, both (ADR-0055). The
 // plain cases use Go's own verification; only the two together need ours.
+// A DNS name is always reached through both (ADR-0055, 5b1): the file is the
+// internal authority of an IP address, and a name may carry a public
+// certificate, as when a deployment moves from an address to a name.
 func transport(caFile string, trustSystem bool, host string) (*http.Transport, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -121,6 +126,9 @@ func transport(caFile string, trustSystem bool, host string) (*http.Transport, e
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(pem) {
 		return nil, fmt.Errorf("%s holds no PEM certificates", caFile)
+	}
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err != nil {
+		trustSystem = true // a DNS name
 	}
 	if !trustSystem {
 		t.TLSClientConfig.RootCAs = pool
@@ -475,6 +483,24 @@ func (c *Client) LiveOutput(ctx context.Context, runID string, r agentproto.Live
 		return err
 	}
 	resp, err := c.do(ctx, http.MethodPost, agentproto.PathJobLiveOutput(runID), body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
+// UploadFileChunk posts one chunk of a file a run hands back (ADR-0068, slice
+// 5): chunk number index of total, of a file called name whose whole is size
+// bytes with the given SHA-256.
+func (c *Client) UploadFileChunk(ctx context.Context, runID, name string, index, total int, size int64, sha string, chunk []byte) error {
+	q := url.Values{}
+	q.Set("name", name)
+	q.Set("index", strconv.Itoa(index))
+	q.Set("total", strconv.Itoa(total))
+	q.Set("size", strconv.FormatInt(size, 10))
+	q.Set("sha256", sha)
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathJobFile(runID)+"?"+q.Encode(), chunk, true)
 	if err != nil {
 		return err
 	}

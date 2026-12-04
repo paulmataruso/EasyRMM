@@ -65,7 +65,10 @@ type Inputs struct {
 	// Server role with a printer is the role in use, though nothing is
 	// shared yet.
 	PrintQueue bool
-	Defender   Defender
+	// PrintFeature: the Print Server role service (Win32_ServerFeature ID 135) is installed. A fresh print server has no
+	// printer, port or share yet, and the print module is how the first is added.
+	PrintFeature bool
+	Defender     Defender
 	// GroupPolicyModule: the GroupPolicy PowerShell module (GPMC) is installed.
 	GroupPolicyModule bool
 }
@@ -100,7 +103,7 @@ func Evaluate(in Inputs) []agentproto.Role {
 	if server && running("LanmanServer") && in.Shares > 0 {
 		add(agentproto.RoleFileServer, agentproto.RolePresent, "")
 	}
-	if server && running("Spooler") && (in.PrintShared || in.PrintQueue) {
+	if server && running("Spooler") && (in.PrintFeature || in.PrintShared || in.PrintQueue) {
 		add(agentproto.RolePrintServer, agentproto.RolePresent, "")
 	}
 	switch {

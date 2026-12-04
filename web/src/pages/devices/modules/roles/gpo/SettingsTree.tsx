@@ -41,7 +41,7 @@ function Node({ node, depth }: { node: SettingNode; depth: number }) {
 function Half({ title, cfg, term }: { title: string; cfg: ReportConfig; term: string }) {
   const exts = cfg.extensions
     .map((e) => ({ ...e, settings: filterNodes(e.settings, term) }))
-    .filter((e) => e.settings.length > 0 || (!term && e.noApi));
+    .filter((e) => e.settings.length > 0 || (!term && Boolean(e.note)));
   return (
     <Card title={title} actions={<Badge tone={cfg.enabled ? "ok" : "warn"}>{cfg.enabled ? "Applies" : "Disabled"}</Badge>}>
       {exts.length === 0 ? (
@@ -53,9 +53,7 @@ function Half({ title, cfg, term }: { title: string; cfg: ReportConfig; term: st
               <summary className="cursor-pointer text-sm font-medium">
                 {e.name || e.kind || "Settings"} <span className="text-xs text-muted">({e.settings.length})</span>
               </summary>
-              {e.noApi && (
-                <p className="mt-1 text-xs text-muted">Read-only here: no supported API changes this. Use the Group Policy Management Console.</p>
-              )}
+              {Boolean(e.note) && <p className="mt-1 text-xs text-muted">{e.note}</p>}
               <ul className="mt-1">
                 {e.settings.map((s, j) => (
                   <Node key={j} node={s} depth={0} />

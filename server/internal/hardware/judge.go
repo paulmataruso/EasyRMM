@@ -34,6 +34,7 @@ const (
 	RuleReallocated      = "reallocated_sectors"
 	RulePending          = "pending_sectors"
 	RuleUncorrectable    = "uncorrectable_sectors"
+	RuleSelfTest         = "self_test_failed"
 )
 
 // WearLimit is the percentage of rated endurance used at which a disk is a
@@ -284,6 +285,24 @@ func judge(d *agentproto.DiskHealth) reading {
 			set(c.name, StateWarning, c.rule)
 		default:
 			set(c.name, StateHealthy, "")
+		}
+	}
+
+	// The drive's own self-test (ADR-0065, slice 7): the latest test that
+	// completed. A failure is a verdict of its own, so it fails the disk
+	// even where the SMART status could not be read; a pass is reported and
+	// does not make the disk healthy by itself.
+	if v, ok := read(d.SelfTest); ok {
+		if v == agentproto.SelfTestFailed {
+			r.judged = true
+			text := "the drive's own self-test failed"
+			if h, ok := read(d.SelfTestHours); ok {
+				text += fmt.Sprintf(" (at %d power-on hours)", h)
+			}
+			j.add(StateFailing, RuleSelfTest, text)
+			set("selfTest", StateFailing, RuleSelfTest)
+		} else {
+			set("selfTest", StateHealthy, "")
 		}
 	}
 

@@ -1,9 +1,13 @@
 # ADR-0067: Remote Windows registry editor
 
-* Status: Accepted (2026-11-21, after an independent review). Slice 1
-  (read-only: browsing, search and export through F2's fixed-script kinds) is
-  implemented. Not built: slice 2 (writes, backup and undo) and slice 3
-  (import).
+* Status: Accepted (2026-11-21, after an independent review).
+  Implemented in part: slice 1 (reading), slice 2 (writes, backup, undo,
+  reveal, data removal and the warnings of a prepare) and slice 3 (import, with
+  its differences and its rollback), with the amendments at the end ("Slices 2
+  and 3 as built" and "What slices 2 and 3 left, built"). Slice 4 (bulk
+  changes and bulk import) is built on ADR-0064's targets (organization, site,
+  group, or devices chosen one by one), with its console dialogs (see "Bulk
+  changes as built").
 * Nothing here was decided by the owner. Everything marked as decided was
   decided in review, and the owner can overturn it; the
   [owner questions](#owner-questions) list what is the owner's.
@@ -1666,3 +1670,207 @@ above; where the code showed a better shape, this is what was built.
   the engine's unit test with a fake backend. A binary value is sent once,
   as `base64`, never again as `raw`, so that a 1 MiB value fits in the result
   file.
+
+### Slices 2 and 3 as built
+*Amended 2026-12-03 (decided in review).* Writes and import follow the
+Decision above. Where the code showed a better shape, or a part waits on
+something not built, this is what was built.
+
+* **Capability.** Writes are input version 2 of the builtin: the agent lists
+  `builtin.registry.v2` in `accepts`, and the server sends `prepare` and
+  `registry_change` to no agent without it (an older agent still reads).
+* **Operations.** `prepare` (a `registry_query` operation, read by its asker
+  only) and `change` (the `registry_change` kind, which takes the device's
+  change lock: a change waits while another change or a hardening apply or
+  undo of the device is sent or running, and a hardening apply or undo waits
+  for a change; reads never wait). A change is a list of items: `create_key`,
+  `set_value`, `delete_value`, `delete_key`, and, from undo, `restore_key`
+  and `remove_created_key`. Renaming, copying and permissions are not offered,
+  as the Decision says; a value is renamed by creating the new name and
+  deleting the old.
+* **Checks on the computer.** Each item is walked to its key one name at a
+  time, as a read is; refused by the rules, by the kernel's name and by a
+  loaded copy of SAM or SECURITY; refused as protected unless the signed
+  input carries `protectedConfirmed` (the key's own kernel name is checked for
+  a delete, the parent's and the new name for a create); compared with what
+  the person saw (`expect`: a value's type and the SHA-256 of its data, or
+  absent, or the key's last-write time); backed up and flushed; made through a
+  handle opened for that step only; read back. A value of a type the editor
+  does not write is not changed. `stopOnError` (imports) skips the items after
+  the first that is not made.
+* **Protected paths** are in `internal/registryrules` (`Protected`), one list
+  for the server and the agent. The server asks for step-up and the typed
+  name of the device, then writes `protectedConfirmed` into the signed input.
+  Creating `HKLM\SOFTWARE\<name>` is not protected; deleting it is (a key one
+  or two levels under a root).
+* **Audit.** `registry.change` is written when a change is created: device,
+  hive, view, each item's action, path, value name and the new type, size and
+  number, string data only on a protected path, whether the session stepped
+  up, and the change an undo undoes. The before and after of what happened
+  come with the result, as `registry.change_result` (system actor; the person
+  in `askedBy`): per item the outcome, the type and size before and after, the
+  number for DWORD and QWORD, and string data before and after on protected
+  paths, never for a masked name. `registry.import` replaces
+  `registry.change` for an import (counts, the first 20 paths, the file's size).
+  `registry.change_view` is written when a change's result is read.
+* **Changes** are rows of `registry_changes` (written once, no data), one per
+  item, listed on the device's Changes card for holders of `registry.view`;
+  undo is offered to holders of `registry.edit` and `job.view_sensitive` while
+  the run's result is kept and nothing undid it.
+* **Undo** builds a change from the stored backup that expects the state the
+  change left; `anyway` drops that. (As first built, a masked value's data was not
+  kept and a change that overwrote or deleted one could not be undone; the masked
+  store now keeps it: see "What slices 2 and 3 left, built".) A masked value the
+  person types is written, and recorded with its type and size only.
+* **Import** is parsed on the server (`.reg` version 5.00 in UTF-16LE or UTF-8,
+  or ASCII `REGEDIT4`, up to 256 KiB and 2,000 operations, one hive; link and
+  other types refused naming the line). Every key on the way to a value is
+  made if missing, and `"name"=-` and `[-key]` are fine when there is nothing to
+  delete (`ensure`). The import is one change that stops at the first item not
+  made. (As first built the preview showed only the operations, `hex(0)` was
+  refused and nothing was put back; see the next section.)
+* **Not built:** bulk changes (slice 4).
+
+### What slices 2 and 3 left, built
+*Amended 2026-12-03 (decided in review).* The parts the first amendment listed as
+not built, except bulk changes, which wait for ADR-0064's targets (its slice 4 is
+not on main: `jobs.go` still takes `DeviceIDs` only).
+
+* **The masked store** (`registry_masked_values`, migration 00140). The agent
+  keeps a masked value's data in its backup lines (`masked: true` and `data`;
+  in a deleted key's tree too) and never anywhere else. When the result arrives
+  the server moves each such value into the store, in the same transaction, and
+  keeps a `ref` in its place; inputs, results, backups, change views and `.reg`
+  downloads hold the reference. The server's own rules decide what is masked, so
+  data of a name the agent did not mask is moved too, and data of a name the
+  server does not mask is not kept apart. The runtime role cannot read `data`;
+  three functions (all answering only under the system scope, with the caller's
+  scopes passed in as ADR-0063's do) are the only way to it: the delivery of an
+  undo, a reveal, and a data removal.
+* **Undo of a masked value.** `agentproto.InverseItem` is the one place that
+  reverses an item; for a masked value it yields a reference (`dataRef` on a set,
+  `ref` in a restored tree). The undo's stored input holds the reference; the
+  claim expands it into the signed payload for that delivery, and the agent runs
+  nothing that still holds one. Creating such an undo needs step-up (not the
+  device's name unless a key is also protected), is recorded with
+  `steppedUp`, and never shows the data. If the data is gone (retention, a
+  removal) the undo is refused, or, between creation and delivery, the run fails as
+  any run whose input is no longer kept. A backup from an agent that did not send
+  the data is *not kept*, as before.
+* **Reveal** is the `reveal` operation (input version 2, so an agent without
+  `builtin.registry.v2` is sent none). Creating the read needs step-up and
+  `registry.view`; the agent reads the one masked value and sends its data once;
+  the server keeps it in the store and the result holds a reference. Showing it
+  is a second call (`POST /api/v1/registry/masked/{ref}/reveal`) to a definer
+  function that checks `registry.view` and `job.view_sensitive` at the value's
+  site, the stepped-up session and, for a value read from the computer, that the
+  caller asked, and records `registry.reveal` (device, path, value name, type, size,
+  `steppedUp`; never data) in the same transaction. A masked backup in a change
+  is revealed the same way, by anyone holding those permissions. A refusal is
+  recorded as denied, once per caller and value in 10 minutes. The console
+  shows a **Reveal** button on masked values for holders of `job.view_sensitive`,
+  and drops what it showed when the dialog closes.
+* **`registry.data_remove`** (`POST /api/v1/jobs/{id}/registry/remove-data`): the
+  change's input, every run's result and its masked values at once, so undo goes
+  with them; the rows of `registry_changes` stay. It needs `registry.edit`,
+  `job.manage` and `job.view_sensitive` at every run's site, a finished change,
+  and a caller who is not the change's author (the console says so and points
+  to another administrator). The record holds the sizes removed.
+* **The warnings of a prepare** are in the prepare's line. *Owner*: the agent writes
+  the values' HKLM paths (the one value of a value prepare, or up to 200 values
+  under a key) into a request file and starts ADR-0054's reader
+  (`winpolicy.Query()`) as Windows PowerShell 5.1, a child of its own program in a
+  folder of its own, with 20 seconds of the prepare's 30; the answer is the worst
+  of the values: an owner and its policy, none, or *cannot tell* with the reader's
+  fixed reasons, or its note where it could not run (exit 3, no PowerShell, too
+  slow). No warning is given for a key outside HKLM. *Hardening*: the agent reads
+  `%ProgramData%\EasyRMM\Hardening\manifest.json` (from Windows' known folder) and
+  names the modules whose `settings` list the value (or a value under the key).
+  The reader takes 16 to 18 seconds on the Windows 11 test VM, so the console asks
+  for the prepare with `skipWarnings` first, opens the form, and asks for the
+  warnings in a second prepare while the form is open (they appear when they
+  arrive; a change can be saved without waiting for them).
+  Neither stops the change; the dialog shows them (*set by Group Policy (policy …); it
+  will set this back*, *the owner cannot be told*, *Windows hardening set this;
+  changing it leaves hardening's undo for this value*).
+* **The import's preview compares with the computer.** The preview call parses the
+  file as before and also starts a read (`preview`, input version 2, asked by the
+  person who previews, read through the same result route) carrying each
+  operation's action, path, name, type and the SHA-256 of its data, never the
+  data. The agent opens each item as a change would and answers *added*,
+  *changed*, *deleted*, *unchanged* or *not compared*, with the protected keys, the
+  current type and size of a changed value, and the owner and hardening warnings of
+  every value it would change (one reader run for the whole file). The console
+  shows the counts and a column beside each operation; if the comparison cannot
+  be made (an older agent, an offline device, another read waiting) the preview
+  lists the operations and says why. The import does not wait for it.
+* **`hex(0)`** (`REG_NONE`) is imported and written. Confirmed on Windows 11 with
+  the agent's own `RegSetValueEx` call: the type is kept, the data is read back
+  as written, and the backup restores it. `EditableType` and `CheckData` take it
+  (as bytes); the console's edit form does not offer it, but an existing `REG_NONE`
+  value can be overwritten by an import and put back by undo.
+* **A failed import puts back what it made**, as the Import section asks. When an
+  item with `stopOnError` is not made, the agent reverses the items it made, last
+  first, from the backups it keeps in memory (the same `InverseItem`, through
+  the same checks as any item, expecting what the import left), writes one
+  `rollback` line for each, and ends. A key the run created may be removed again
+  although deleting there is protected: it is the run's own. An item that cannot
+  be put back (it changed since, Windows denied) stays made, says so on its
+  line, and is undone from the Changes card as before. The server keeps an item that
+  was put back as `rolled_back` (not a change that stands, so no Undo), and an undo
+  of the import skips it.
+* **The Registry tree has a right-click menu** (`RowMenu`, the same component as
+  the device tree's), also from the keyboard (the Menu key or Shift+F10). A key
+  offers Refresh, New key, New value, Delete key, Import .reg, Export .reg and
+  Export JSON, for the key that was pressed and with the same dialogs as the buttons
+  above the values; a value row offers Read, Reveal, Edit and Delete. What a row
+  offers depends on the row and on what the caller may do (`registry.edit`,
+  `job.view_sensitive`), as the other trees' menus do.
+* **A masked value's typed data is behind a reference** (built later; see "Bulk
+  changes as built"). A reveal of a value over 1 MiB is refused.
+* **Still not built.** Bulk changes by organization, site or group, and the
+  console for bulk changes (ADR-0064's targets).
+
+### Bulk changes as built
+
+* **The typed secret of a masked value is kept apart.** When a change is
+  created, the data a person typed for a masked value is moved into
+  `registry_masked_values` and the stored input holds a `dataRef`, as an undo's
+  input does; the delivery puts the data into the signed payload only
+  (`detachMasked`, `easyrmm_registry_masked_put`, migration 00141). The function
+  takes data only for a registry change created in the same transaction, with one
+  run that has not started, and takes the organization, site and device from that
+  run. A test (`TestMaskedSecretTypedForAChangeIsNeverKeptInClear`) searches every
+  table of the database but the store, the API answers and the log for the typed
+  secret and finds none.
+* **Bulk change** (`POST /api/v1/registry/bulk-change`): one change on 2 to 500
+  devices named one by one, with ADR-0064's rule for named devices (a device that
+  cannot take it refuses the whole job, naming it). Step-up for every job and the
+  number of devices typed (`confirmCount`); that confirms a protected key too. A
+  masked value cannot be set in bulk (its data would sit in one input for many
+  devices). One run per device, each backing up first and reporting before and
+  after; the wait for an offline device is one hour; a device with a change open
+  refuses the job. One `registry.change` record per organization with
+  `deviceCount`, and one change row per device.
+* **Undo on all** (`POST /api/v1/jobs/{id}/registry/undo-all`): step-up, then one
+  undo per device from its own backup and with its own check; a device whose change
+  cannot be undone is skipped and named in the answer.
+* **Targets** (built after): the change takes ADR-0064's selection as well as
+  named devices: `selection: {kind: organization | site | group, id}` and the
+  number that will run it as `confirmCount`. Devices the change cannot reach are
+  left out and counted (see ADR-0064, "Targets as built"); the job keeps the
+  selection for display.
+* **Bulk import:** `file` (a .reg file, base64) in place of `items`, on the same
+  targets. The server reads it once; every device makes its operations in order,
+  stops at the first that is not made and puts back what it made. One
+  `registry.import` record per organization (counts and paths, never data). A
+  masked value in the file refuses the job, as for a change.
+* **Undo on all** asks for the number of devices too (`confirmCount`).
+* **Console:** the **Change on many devices** dialog from the Registry tab (the
+  button, and the key menu), from the Devices list (the chosen devices) and from
+  the tree's menu on an organization, a site or a group (**Change registry**); it
+  shows the counts before running, the .reg file's effect, and asks for step-up
+  and the number typed. **Undo on all** is on the job's page and in the dialog
+  after it starts.
+* **Not built:** a per-device preview of what a bulk change would find; a bulk
+  change on devices chosen by tag or filter.

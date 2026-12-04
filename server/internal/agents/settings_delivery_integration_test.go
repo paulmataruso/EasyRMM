@@ -145,7 +145,7 @@ func TestDocumentsCarryOnlyKeysAndValuesTheReportAllows(t *testing.T) {
 	// A key the server does not know is left out; so is one reported at
 	// version 0, which no schema of the server's is at or below.
 	f.clock = f.clock.Add(time.Second)
-	p := beat(map[string]int{hbKey: 1, "logs.collect": 1})
+	p := beat(map[string]int{hbKey: 1, "logs.future": 1})
 	if p == nil || len(p.Settings) != 1 || string(p.Settings[hbKey]) != "60" {
 		t.Fatalf("an unknown key: %+v", p)
 	}

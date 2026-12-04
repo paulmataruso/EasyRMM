@@ -15,7 +15,18 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/logdetections"
 )
+
+// checkValues are the values of a rule's checks filter: the disk health checks
+// and the log detections (ADR-0060).
+func checkValues() []string {
+	out := []string{"failing", "errors", "pending", "wear", "temperature"}
+	for _, d := range logdetections.Defs {
+		out = append(out, d.Key)
+	}
+	return out
+}
 
 // Rule sources, and the dimensions' modes (ADR-0053, "Device alert rules").
 const (
@@ -76,7 +87,10 @@ type Rule struct {
 	ReminderHours  int         `json:"reminderHours"`
 	IgnoreWindows  bool        `json:"ignoreWindows"`
 	GroupOutages   bool        `json:"groupOutages"`
-	ChannelIDs     []uuid.UUID `json:"channelIds"`
+	// SingleAlerts sends each alert to a Slack or Teams channel on its own,
+	// not in a digest.
+	SingleAlerts bool        `json:"singleAlerts"`
+	ChannelIDs   []uuid.UUID `json:"channelIds"`
 	// MatchesNothing is set when a list was emptied by deletions: the rule
 	// stays in list mode and matches nothing.
 	MatchesNothing bool      `json:"matchesNothing"`
@@ -134,36 +148,12 @@ func (r *Rule) Matches(s Subject) bool {
 	if !valueMatches(r.DeviceKinds, s.Kind) || !valueMatches(r.Severities, s.Severity) || !valueMatches(r.Conditions, s.Condition) {
 		return false
 	}
-	if s.Condition == "disk_health" && !valueMatches(r.Checks, s.Check) {
+	// The checks filter holds a disk health check or a log detection, by the
+	// alert's condition.
+	if (s.Condition == "disk_health" || s.Condition == "log") && !valueMatches(r.Checks, s.Check) {
 		return false
 	}
 	return true
-}
-
-// DeviceKind is a device's kind: what someone set, else what the agent
-// reported, else what its operating system's description says; "" when none
-// of them does (ADR-0053).
-func DeviceKind(set, reported *string, osDescription, platform string) string {
-	for _, p := range []*string{set, reported} {
-		if p != nil && (*p == "server" || *p == "workstation") {
-			return *p
-		}
-	}
-	switch platform {
-	case "windows":
-		if strings.Contains(strings.ToLower(osDescription), "windows server") {
-			return "server"
-		}
-		return "workstation"
-	case "linux":
-		return "server"
-	case "macos":
-		return "workstation"
-	}
-	if strings.Contains(strings.ToLower(osDescription), "windows server") {
-		return "server"
-	}
-	return ""
 }
 
 var conditionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
@@ -248,7 +238,7 @@ func (s *Service) cleanRule(in Rule, owner uuid.UUID) (Rule, error) {
 	if in.Conditions, err = cleanValues("conditions", in.Conditions, nil); err != nil {
 		return in, err
 	}
-	if in.Checks, err = cleanValues("checks", in.Checks, []string{"failing", "errors", "pending", "wear", "temperature"}); err != nil {
+	if in.Checks, err = cleanValues("checks", in.Checks, checkValues()); err != nil {
 		return in, err
 	}
 	switch {
@@ -266,13 +256,13 @@ func (s *Service) cleanRule(in Rule, owner uuid.UUID) (Rule, error) {
 
 // ruleCols reads a rule's row.
 const ruleCols = `r.id, r.organization_id, r.source, r.name, r.enabled, r.orgs_mode, r.sites_mode, r.groups_mode, r.device_kinds, r.severities,
-	r.conditions, r.checks, r.wait_minutes, r.on_resolve, r.on_acknowledge, r.reminder_hours, r.ignore_windows, r.group_outages, r.created_at, r.updated_at`
+	r.conditions, r.checks, r.wait_minutes, r.on_resolve, r.on_acknowledge, r.reminder_hours, r.ignore_windows, r.group_outages, r.single_alerts, r.created_at, r.updated_at`
 
 func scanRule(row pgx.Row) (Rule, error) {
 	var r Rule
 	var dk, sev, cond, chk []string
 	if err := row.Scan(&r.ID, &r.OrganizationID, &r.Source, &r.Name, &r.Enabled, &r.Organizations.Mode, &r.Sites.Mode, &r.Groups.Mode, &dk, &sev, &cond, &chk,
-		&r.WaitMinutes, &r.OnResolve, &r.OnAcknowledge, &r.ReminderHours, &r.IgnoreWindows, &r.GroupOutages, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.WaitMinutes, &r.OnResolve, &r.OnAcknowledge, &r.ReminderHours, &r.IgnoreWindows, &r.GroupOutages, &r.SingleAlerts, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return r, err
 	}
 	r.Platform = r.OrganizationID == nil
@@ -467,19 +457,19 @@ func ruleDetails(r Rule) map[string]any {
 func writeRule(ctx context.Context, tx pgx.Tx, id uuid.UUID, owner uuid.UUID, in Rule, create bool, by *uuid.UUID) error {
 	if create {
 		if _, err := tx.Exec(ctx, `INSERT INTO notification_rules (id, organization_id, owner, source, name, enabled, orgs_mode, sites_mode, groups_mode, device_kinds,
-				severities, conditions, checks, wait_minutes, on_resolve, on_acknowledge, reminder_hours, ignore_windows, group_outages, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+				severities, conditions, checks, wait_minutes, on_resolve, on_acknowledge, reminder_hours, ignore_windows, group_outages, single_alerts, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			id, orgPtr(owner), owner, in.Source, in.Name, in.Enabled, in.Organizations.Mode, in.Sites.Mode, in.Groups.Mode, arrayOf(in.DeviceKinds),
 			arrayOf(in.Severities), arrayOf(in.Conditions), arrayOf(in.Checks), in.WaitMinutes, in.OnResolve, in.OnAcknowledge, in.ReminderHours,
-			in.IgnoreWindows, in.GroupOutages, by); err != nil {
+			in.IgnoreWindows, in.GroupOutages, in.SingleAlerts, by); err != nil {
 			return err
 		}
 	} else if _, err := tx.Exec(ctx, `UPDATE notification_rules SET source = $2, name = $3, enabled = $4, orgs_mode = $5, sites_mode = $6, groups_mode = $7,
 			device_kinds = $8, severities = $9, conditions = $10, checks = $11, wait_minutes = $12, on_resolve = $13, on_acknowledge = $14,
-			reminder_hours = $15, ignore_windows = $16, group_outages = $17 WHERE id = $1`,
+			reminder_hours = $15, ignore_windows = $16, group_outages = $17, single_alerts = $18 WHERE id = $1`,
 		id, in.Source, in.Name, in.Enabled, in.Organizations.Mode, in.Sites.Mode, in.Groups.Mode, arrayOf(in.DeviceKinds),
 		arrayOf(in.Severities), arrayOf(in.Conditions), arrayOf(in.Checks), in.WaitMinutes, in.OnResolve, in.OnAcknowledge, in.ReminderHours,
-		in.IgnoreWindows, in.GroupOutages); err != nil {
+		in.IgnoreWindows, in.GroupOutages, in.SingleAlerts); err != nil {
 		return err
 	}
 	return writeLists(ctx, tx, id, owner, in)

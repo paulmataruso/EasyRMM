@@ -80,6 +80,74 @@ func nvmeAnswer(b []byte, n uint32, want uint32) ([]byte, error) {
 }
 
 const (
+	// protocolCommandHeader is STORAGE_PROTOCOL_COMMAND up to its Command
+	// member (twenty DWORDs); the NVMe command, 64 bytes, follows.
+	protocolCommandHeader = 80
+	nvmeSQESize           = 64
+	// protocolCommandStructSize is sizeof(STORAGE_PROTOCOL_COMMAND), which
+	// its Length field holds: the header and the member's first element,
+	// padded.
+	protocolCommandStructSize = 84
+	// storageProtocolStructureVersion is STORAGE_PROTOCOL_STRUCTURE_VERSION.
+	storageProtocolStructureVersion = 1
+	// protocolSpecificNVMeAdmin is STORAGE_PROTOCOL_SPECIFIC_NVME_ADMIN_COMMAND.
+	protocolSpecificNVMeAdmin = 1
+	// protocolCommandTimeout is the command's time limit in seconds.
+	protocolCommandTimeout = 30
+
+	// STORAGE_PROTOCOL_STATUS values.
+	protocolStatusSuccess      = 0x1
+	protocolStatusError        = 0x2
+	protocolStatusNotSupported = 0xFF
+)
+
+// nvmeStartCommand builds IOCTL_STORAGE_PROTOCOL_COMMAND's buffer, in and out,
+// for a command that starts a self-test (checked by the caller): a
+// STORAGE_PROTOCOL_COMMAND for the NVMe admin command set, and the 64-byte
+// submission queue entry after it, whose opcode, namespace and CDW10 are the
+// command's. No data moves either way.
+func nvmeStartCommand(c nvmeCommand) []byte {
+	le := binary.LittleEndian
+	b := make([]byte, protocolCommandHeader+nvmeSQESize)
+	le.PutUint32(b[0:], storageProtocolStructureVersion)
+	le.PutUint32(b[4:], protocolCommandStructSize)
+	le.PutUint32(b[8:], protocolTypeNVMe)
+	le.PutUint32(b[24:], nvmeSQESize)            // CommandLength
+	le.PutUint32(b[40:], protocolCommandTimeout) // TimeOutValue
+	le.PutUint32(b[56:], protocolSpecificNVMeAdmin)
+	sqe := b[protocolCommandHeader:]
+	sqe[0] = c.opcode
+	le.PutUint32(sqe[4:], c.nsid)
+	le.PutUint32(sqe[40:], c.cdw10)
+	le.PutUint32(sqe[44:], c.cdw11)
+	le.PutUint32(sqe[48:], c.cdw12)
+	le.PutUint32(sqe[52:], c.cdw13)
+	le.PutUint32(sqe[56:], c.cdw14)
+	le.PutUint32(sqe[60:], c.cdw15)
+	return b
+}
+
+// nvmeStartAnswer reads the buffer the call returned, n bytes: the structure's
+// ReturnStatus (at 16) and, for an error, the NVMe status in ErrorCode (at
+// 20).
+func nvmeStartAnswer(b []byte, n uint32) error {
+	le := binary.LittleEndian
+	if n < protocolCommandHeader || int(n) > len(b) {
+		return badAnswer("protocol command: %d bytes returned", n)
+	}
+	switch status, code := le.Uint32(b[16:]), le.Uint32(b[20:]); status {
+	case protocolStatusSuccess:
+		return nil
+	case protocolStatusError:
+		return deviceRefused("NVMe status %03Xh", code&0x7FF)
+	case protocolStatusNotSupported:
+		return driverRefused("the storage driver does not take NVMe protocol commands")
+	default:
+		return ioError("protocol command status %02Xh", status)
+	}
+}
+
+const (
 	// ataPassThroughSize is ATA_PASS_THROUGH_EX on 64-bit Windows: Length,
 	// AtaFlags, PathId, TargetId, Lun, ReservedAsUchar, DataTransferLength,
 	// TimeOutValue, ReservedAsUlong, DataBufferOffset (a ULONG_PTR, at 24),

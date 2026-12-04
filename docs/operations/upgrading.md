@@ -133,6 +133,47 @@ deployment is stopped; from a bundle, restore in the previous release's
 too. Everything done after the backup is lost. The upgraded deployment is
 set aside, not deleted, and is the way back if the restore fails.
 
+Going back to a release from before the audit log kept its IDs across
+restores (ADR-0062) needs one more step, because that release takes IDs
+from the sequence alone and would repeat the ones the newer release used,
+and has no `audit restored` to record the restore. Before `down`, stop the
+newer server (`docker compose stop server`) and save its head from the
+newer release's image:
+
+```bash
+docker compose run --rm --no-deps server audit head   # <id>:<hash>
+```
+
+After loading the dumps and before starting, in the restored database, one
+command does both things the older release cannot: it moves the sequence
+past that head and the clock, and it appends `audit_log.restored` through
+the older release's own append, naming the saved head as discarded. Give
+the saved `<id>:<hash>` (or `<id>:none`) as `saved`:
+
+```bash
+docker compose exec -T -u postgres postgres psql -p 15432 -d easyrmm \
+  -v ON_ERROR_STOP=1 -v saved='<saved id>:<saved hash>' <<'SQL'
+SELECT setval('public.audit_log_id_seq', greatest(split_part(:'saved', ':', 1)::bigint,
+    coalesce((SELECT max(id) FROM public.audit_log), 0),
+    coalesce(pg_sequence_last_value('public.audit_log_id_seq'::regclass), 0),
+    (extract(epoch FROM clock_timestamp()) * 1000000)::bigint), true);
+SELECT public.easyrmm_audit_append(now(), 'system', NULL, 'audit restored', NULL, NULL, NULL,
+    'audit_log.restored', 'audit_log', '', 'success', NULL, '', jsonb_build_object(
+        'detectedBy', 'operator',
+        'resumesAfter', (SELECT jsonb_build_object('id', a.id,
+            'occurredAt', to_char(a.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+            'entryHash', encode(a.entry_hash, 'hex')) FROM public.audit_log a ORDER BY a.id DESC LIMIT 1),
+        'discarded', jsonb_build_object('lastId', split_part(:'saved', ':', 1)::bigint,
+            'entryHash', nullif(split_part(:'saved', ':', 2), 'none')),
+        'nothingDiscarded', false,
+        'forwarding', (SELECT coalesce(jsonb_agg(jsonb_build_object('destination', host || ':' || port,
+            'restoredPosition', last_id)), '[]'::jsonb) FROM public.syslog_destinations WHERE carries_audit)));
+SQL
+```
+
+The record is in the log and goes to a collector like any restore's. Once
+you upgrade again, **Verify integrity** lists it.
+
 Agents that already updated keep the new build until the server tells them
 otherwise. With **Automatically**, the restored server puts its own build
 back on them.

@@ -34,6 +34,9 @@ type Observation struct {
 	// Authorities are the SHA-256 fingerprints of the certificates in the
 	// agent's ca.pem (heartbeats only); nil when the request carried none.
 	Authorities []string
+	// PatchAuthority is the fingerprint of the authority the device's EasyPatch
+	// agent holds, "none", or "" when the request carried none.
+	PatchAuthority string
 	// SignedAt is the time of the signed request: a report is stored only when
 	// it is newer than the stored one, so that a poll held open while a
 	// heartbeat moved the device never writes its older report over it.
@@ -90,7 +93,30 @@ func (r *Ring) Observe(ctx context.Context, tx pgx.Tx, o Observation) error {
 			return err
 		}
 	}
+	if validPatchAuthority(o.PatchAuthority) {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET patch_agent_authority = $2
+			WHERE id = $1 AND patch_agent_authority IS DISTINCT FROM $2`, o.Device, o.PatchAuthority); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// validPatchAuthority reports whether s is what an agent reports for its
+// EasyPatch agent's authority: "none" or a SHA-256 in lowercase hex.
+func validPatchAuthority(s string) bool {
+	if s == "none" {
+		return true
+	}
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Ring) observeKeys(ctx context.Context, tx pgx.Tx, o Observation) error {

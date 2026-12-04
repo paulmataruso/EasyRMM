@@ -188,6 +188,7 @@ internal static class Cli
                 lastAuthFailureCode = state?.LastAuthFailureCode,
                 jobs = state?.Jobs.Select(j => new { jobId = j.Job.JobId, type = j.Job.Type.ToString(), state = j.RunState.ToString(), j.Phase }).ToList(),
                 queuedReports = outboxCount,
+                capabilities = CliCapabilities.All,
             };
             Console.WriteLine(JsonSerializer.Serialize(payload, IndentedJson));
             return error is null ? ExitSuccess : ExitFailure;
@@ -225,6 +226,94 @@ internal static class Cli
         }
 
         return ExitSuccess;
+    }
+
+    // ================================================================== set-server
+
+    /// <summary>
+    /// <c>set-server https://rmm.example.com</c>: the server this agent talks to changes (EasyRMM moved to another name).
+    /// The agent checks in at the new address with its own credential first, and nothing changes when the engine there
+    /// does not accept it. The certificate authority and proxy it was given stay. EasyRMM's agent runs this when the
+    /// deployment moves; it is also safe to run by hand (ADR-0061).
+    /// </summary>
+    public static async Task<int> SetServerAsync(string[] args)
+    {
+        if (args.Length != 1)
+        {
+            throw new CliUsageException("Usage: EasyPatch.Agent.exe set-server https://rmm.example.com");
+        }
+
+        Uri target;
+        try
+        {
+            target = ApiClientAccessor.NormalizeServerUrl(args[0], requireHttps: true);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new CliUsageException(ex.ParamName is null ? ex.Message : ex.Message.Replace($" (Parameter '{ex.ParamName}')", string.Empty, StringComparison.Ordinal));
+        }
+
+        if (!SecureStorage.IsElevated())
+        {
+            Console.Error.WriteLine("error: 'set-server' must be run from an elevated (Administrator) prompt or as SYSTEM.");
+            return ExitNotElevated;
+        }
+
+        var existing = TryReadState(out var readError);
+        if (existing is not { Status: AgentEnrollmentStatus.Active })
+        {
+            Console.Error.WriteLine(readError is null ? "error: this computer is not enrolled, so there is no server to change." : $"error: {readError}");
+            return ExitFailure;
+        }
+
+        if (SameServer(existing.ServerUrl, target))
+        {
+            Console.WriteLine($"This agent already talks to {existing.ServerUrl}.");
+            EnsureServiceRunning();
+            return ExitSuccess;
+        }
+
+        var dataDirectory = AgentComposition.DataDirectory;
+        StopServiceIfRunning();
+        try
+        {
+            SecureStorage.SecureDataDirectory(dataDirectory);
+            using var instanceLock = AgentInstanceLock.TryAcquire(dataDirectory, TimeSpan.FromSeconds(60));
+            if (instanceLock is null)
+            {
+                Console.Error.WriteLine("error: another EasyPatch agent process is running and could not be stopped.");
+                return ExitBusy;
+            }
+
+            using var loggerFactory = CreateCliLoggerFactory(dataDirectory);
+            using var runtime = AgentComposition.CreateRuntime(loggerFactory);
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                await runtime.SwitchServerAsync(target, timeout.Token);
+            }
+            catch (AgentApiException ex)
+            {
+                Console.Error.WriteLine($"error: {target} did not accept this agent: {ex.Message}");
+                Console.Error.WriteLine("Nothing was changed.");
+                return ex is AgentTransientException ? ExitDeferred : ExitRejected;
+            }
+            catch (OperationCanceledException)
+            {
+                Console.Error.WriteLine($"error: {target} did not answer in time. Nothing was changed.");
+                return ExitDeferred;
+            }
+
+            // The proxy and the authority the agent was given are read back and kept.
+            var current = new RegistryBootstrapConfigSource().Read();
+            RegistryBootstrapConfigSource.Write(new BootstrapConfig(target.ToString(), null, current.ProxyUrl, current.ServerCaCertificate));
+            Console.WriteLine($"This agent now talks to {target} (it was {existing.ServerUrl}).");
+            return ExitSuccess;
+        }
+        finally
+        {
+            EnsureServiceRunning();
+        }
     }
 
     // ================================================================== unenroll
@@ -287,6 +376,8 @@ internal static class Cli
                                         Enroll this computer with an enrollment token.
                                         The token may be passed in {TokenEnvironmentVariable} instead of --token.
               status [--json]           Show enrollment and agent status.
+              set-server <url>          Change the server this agent talks to (https only). The agent checks in at
+                                        the new address first and changes nothing if that fails.
               unenroll [--reason <text>]
                                         Notify the server (best effort) and delete the agent identity.
               defender add|remove|status

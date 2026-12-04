@@ -174,3 +174,17 @@ export function sizeText(n: number | undefined): string {
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(0)} KiB`;
   return `${n} B`;
 }
+
+/** The IDs and ranges as a person types them (the other way from parseIds): "41, 100-200, -7036". */
+export function idsToText(ids: EventlogIdRange[], exclude: EventlogIdRange[]): string {
+  const one = (r: EventlogIdRange, neg: boolean) => `${neg ? "-" : ""}${r.from}${r.to && r.to !== r.from ? `-${r.to}` : ""}`;
+  return [...ids.map((r) => one(r, false)), ...exclude.map((r) => one(r, true))].join(", ");
+}
+
+/** The providers a person typed: several are separated by a semicolon, since a name may hold a comma. */
+export function providerList(text: string): string[] {
+  return text
+    .split(";")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}

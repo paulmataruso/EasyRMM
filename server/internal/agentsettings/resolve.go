@@ -92,6 +92,17 @@ type Effective struct {
 // A stored value that no longer parses (the catalog changed under it) is
 // ignored, so the next one down, or the default, applies.
 func (k Key) Resolve(rows []Row, l Limits) Effective {
+	if k.JSON {
+		for len(rows) > 0 {
+			r := Pick(rows)
+			if _, err := k.Check(r.Value, l); err != nil {
+				rows = without(rows, r)
+				continue
+			}
+			return Effective{Value: r.Value, From: r.source(), Set: r.Value}
+		}
+		return Effective{}
+	}
 	for len(rows) > 0 {
 		r := Pick(rows)
 		n, err := parseInt(r.Value)

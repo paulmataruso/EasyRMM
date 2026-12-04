@@ -16,13 +16,13 @@ func TestMeshServerIsWhatMeshCentralWritesInEverySettingsFile(t *testing.T) {
 	} {
 		u, _ := url.Parse(in)
 		s.SetMeshServer(u)
-		if s.meshServer != want {
-			t.Errorf("%s: %q, want %q", in, s.meshServer, want)
+		if got := s.meshServer.Load(); got == nil || *got != want {
+			t.Errorf("%s: %v, want %q", in, got, want)
 		}
 	}
 	s.SetMeshServer(nil)
-	if s.meshServer != "" {
-		t.Errorf("remote access off still names %q", s.meshServer)
+	if got := s.meshServer.Load(); got != nil {
+		t.Errorf("remote access off still names %q", *got)
 	}
 	// Remote access unavailable to a device names nothing, so its agent changes nothing.
 	u, _ := url.Parse("https://mesh.rmm.example.com")

@@ -231,6 +231,14 @@ echo "Checking the updater's hold ..."
 status=$work/data/updater/status
 [ "$(as_root stat -c '%U %a' "$status")" = "root 755" ] ||
   { echo "setup.sh --upgrade did not make $status root's, mode 755" >&2; exit 1; }
+# The deployment's tree holds the updater's units, the requests pair too: setup.sh
+# installs them from deploy/updater, and the console's Upgrade and Roll back reach
+# a host only through that pair. (This host has no updater binary, so setup.sh
+# installs no unit here; what a release ships is what is checked.)
+for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path; do
+  [ -f "$deploy/updater/$unit" ] ||
+    { echo "the deployment's tree has no updater/$unit" >&2; exit 1; }
+done
 for service in server easypatch-worker; do
   mount=$(as_root docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/easyrmm-updater"}}{{.Source}} {{.RW}}{{end}}{{end}}' \
     "$(compose ps -q "$service")")

@@ -1,0 +1,40 @@
+try {
+    if (Test-DomainJoined) { Stop-With 'domain_joined' 'This computer is joined to a domain, whose policy overrides the local one. Change the domain''s GPO instead.' }
+    $dir = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    try {
+        # The change arrives as a small INF of only the settings to set, gzipped in base64; the server checked each against its catalogue.
+        $gz = [System.Convert]::FromBase64String([string]$p.inf)
+        $in = New-Object System.IO.MemoryStream(, $gz)
+        $un = New-Object System.IO.Compression.GZipStream($in, [System.IO.Compression.CompressionMode]::Decompress)
+        $out = New-Object System.IO.MemoryStream
+        $un.CopyTo($out)
+        $un.Dispose()
+        $delta = $out.ToArray()
+        if ($delta.Length -gt 65536) { Stop-With 'too_large' 'The change is too large.' }
+        if ((Get-HexHash $delta) -ne [string]$p.infSha256) { Stop-With 'hash_mismatch' 'The change that arrived is not the one the server checked. Nothing was changed.' }
+        $before = Export-LocalSecurity $dir 'before.inf'
+        $cfg = Join-Path $dir 'change.inf'
+        [System.IO.File]::WriteAllBytes($cfg, $delta)
+        $db = Join-Path $dir 'change.sdb'
+        secedit.exe /configure /db $db /cfg $cfg /areas SECURITYPOLICY /quiet | Out-Null
+        if ($LASTEXITCODE -ne 0) { Stop-With 'secedit_failed' 'secedit could not apply the change. The local security policy was not changed by EasyRMM.' }
+        $after = Export-LocalSecurity $dir 'after.inf'
+        $wantLines = @((Get-NormalText $delta) -split "`n")
+        $haveLines = @((Get-NormalText $after) -split "`n")
+        $missing = 0
+        foreach ($l in $wantLines) { if ($l -ne '' -and -not $l.StartsWith('[') -and -not ($haveLines -ccontains $l)) { $missing++ } }
+        $notes = @()
+        if ($missing -gt 0) { $notes += 'Some settings read back differently from what was set; check them in the local security policy.' }
+        $result = [ordered]@{
+            summary = (Format-Text 'Changed the local security policy of {0}.' ([string](Get-CimInstance -ClassName Win32_ComputerSystem).Name) ''); before = [ordered]@{ file = (Get-HexHash $before).Substring(0, 12) }
+            after = [ordered]@{ file = (Get-HexHash $after).Substring(0, 12) }; verified = ($missing -eq 0); notes = @($notes)
+        }
+        Write-Result $true $result $null $null
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
+    }
+} catch {
+    Stop-ForError $_
+}

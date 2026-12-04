@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,10 @@ type RegistryQueryInput struct {
 	Term       string                     `json:"term"`
 	Depth      int                        `json:"depth"`
 	MaxMatches int                        `json:"maxMatches"`
+	// SkipWarnings, for a prepare, leaves out the owner and hardening
+	// warnings (the ownership reader takes seconds); a second prepare asks
+	// for them.
+	SkipWarnings bool `json:"skipWarnings"`
 }
 
 // RegistryRun is what a new read answers: the run to follow, and the key
@@ -68,7 +73,10 @@ func normalizeRegistryInput(in RegistryQueryInput) (agentproto.RegistryInput, er
 	out := agentproto.RegistryInput{
 		V: agentproto.RegistryInputVersion, Op: in.Op, Hive: in.Hive, View: in.View, Path: in.Path, ValueName: in.ValueName,
 		Cursor: in.Cursor, MaxSubkeys: in.MaxSubkeys, MaxValues: in.MaxValues, Term: in.Term, Depth: in.Depth,
-		MaxMatches: in.MaxMatches, Rules: registryrules.Version,
+		MaxMatches: in.MaxMatches, Rules: registryrules.Version, SkipWarnings: in.SkipWarnings,
+	}
+	if in.Op == agentproto.RegOpPrepare || in.Op == agentproto.RegOpReveal {
+		out.V = agentproto.RegistryWriteVersion
 	}
 	if out.View == "" {
 		out.View = string(registryrules.View64)
@@ -117,6 +125,8 @@ func registryAudit(in agentproto.RegistryInput) map[string]any {
 	}
 	d := map[string]any{"hive": in.Hive, "view": in.View, "path": path, "operation": in.Op}
 	switch in.Op {
+	case agentproto.RegOpPreview:
+		d["items"] = len(in.Preview)
 	case agentproto.RegOpSearch:
 		d["termLength"] = len([]rune(in.Term))
 		d["depth"], d["maxMatches"] = in.Depth, in.MaxMatches
@@ -136,6 +146,13 @@ func (s *Service) CreateRegistryQuery(ctx context.Context, c access.Caller, in R
 	if err != nil {
 		return nil, err
 	}
+	return s.createQuery(ctx, c, in.DeviceID, input)
+}
+
+// createQuery starts a read, a prepare, a reveal or a preview from an input
+// that has been checked.
+func (s *Service) createQuery(ctx context.Context, c access.Caller, device uuid.UUID, input agentproto.RegistryInput) (*RegistryRun, error) {
+	in := RegistryQueryInput{DeviceID: device}
 	kind := Kinds[KindRegistryQuery]
 	if r := input.Refused(); r != nil {
 		s.recordRegistryRefusal(ctx, c, in.DeviceID, input, r)
@@ -159,8 +176,20 @@ func (s *Service) CreateRegistryQuery(ctx context.Context, c access.Caller, in R
 	}
 	r := rule{perm: rbac.PermRegistryView, verb: "read the registry", platforms: kind.Platforms, runsOn: "The registry editor runs on",
 		requires: kind.needs(), what: "the registry editor", cannot: "open the registry editor"}
+	if input.Op == agentproto.RegOpPrepare || input.Op == agentproto.RegOpReveal || input.Op == agentproto.RegOpPreview {
+		// A prepare, a reveal and a preview are read by a build that takes the writes.
+		sp.alsoRequires = []string{agentproto.CapBuiltin(agentproto.BuiltinRegistry, agentproto.RegistryWriteVersion)}
+		r.requires = append(r.requires, sp.alsoRequires...)
+		r.cannot = "edit the registry (it is too old: update the agent)"
+		if input.Op == agentproto.RegOpPreview {
+			r.cannot = "compare an import with the computer (it is too old: update the agent)"
+		}
+		if input.Op == agentproto.RegOpReveal {
+			r.cannot = "reveal a masked value (it is too old: update the agent)"
+		}
+	}
 	ids := []uuid.UUID{in.DeviceID}
-	job, err := s.create(ctx, c, ids, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
+	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)
 		if err != nil {
 			return nil, err
@@ -168,6 +197,16 @@ func (s *Service) CreateRegistryQuery(ctx context.Context, c access.Caller, in R
 		for _, t := range ts {
 			if !devscope.Allowed(t.org) {
 				return nil, apperr.Invalid("deviceIds", t.name+" is in an organization that is outside the development scope, where registry reads are not made.")
+			}
+		}
+		if input.Op == agentproto.RegOpReveal {
+			// Reading a masked value out of the computer is a reveal: the
+			// session must have stepped up, as it must to see the value.
+			if s.stepUp == nil {
+				return nil, apperr.Invalid("op", "Step-up is not available, so a masked value cannot be revealed.")
+			}
+			if err := s.stepUp.VerifyStepUp(ctx); err != nil {
+				return nil, err
 			}
 		}
 		var open int
@@ -234,6 +273,14 @@ type RegistryResultView struct {
 	Matches      []agentproto.RegMatch   `json:"matches,omitempty"`
 	End          *agentproto.RegEnd      `json:"end,omitempty"`
 	Refused      []agentproto.RegRefused `json:"refused,omitempty"`
+	// The writes: what a prepare found, and a change's backups and outcomes.
+	Prep     *agentproto.RegPrep     `json:"prep,omitempty"`
+	Backups  []agentproto.RegBackup  `json:"backups,omitempty"`
+	Outcomes []agentproto.RegOutcome `json:"outcomes,omitempty"`
+	// Rollbacks are the items an import put back after a later one failed.
+	Rollbacks []agentproto.RegRollback `json:"rollbacks,omitempty"`
+	// Diffs are a preview's items: what an import would do to each.
+	Diffs []agentproto.RegDiff `json:"diffs,omitempty"`
 	// ExportKeys counts an export's keys; the file is downloaded.
 	ExportKeys   int `json:"exportKeys,omitempty"`
 	ExportValues int `json:"exportValues,omitempty"`
@@ -346,6 +393,8 @@ func (s *Service) readRegistry(ctx context.Context, c access.Caller, id uuid.UUI
 		view.ReadAt = finished
 	}
 	view.Key, view.Subkeys, view.Values, view.Matches, view.End, view.Refused = parsed.Key, parsed.Subkeys, parsed.Values, parsed.Matches, parsed.End, parsed.Refused
+	view.Prep, view.Backups, view.Outcomes, view.Rollbacks = parsed.Prep, parsed.Backups, parsed.Outcomes, parsed.Rollbacks
+	view.Diffs = parsed.Diffs
 	view.Complete = view.Complete && parsed.End != nil
 	for _, x := range parsed.XKeys {
 		view.ExportKeys++
@@ -456,7 +505,11 @@ func (s *Service) recordRegistryResult(ctx context.Context, tx pgx.Tx, device, r
 	if len(refused) > 0 {
 		return fail("The agent's result held a path EasyRMM refuses, so it was not kept.")
 	}
+	if err := s.moveMasked(ctx, tx, run, inp, res); err != nil {
+		return true, err
+	}
 	maskResult(res)
+	maskChange(inp, res)
 	stored := make([]json.RawMessage, 0, len(lines))
 	for i := range lines {
 		// A masked value's data may have been dropped: write the lines again
@@ -471,9 +524,14 @@ func (s *Service) recordRegistryResult(ctx context.Context, tx pgx.Tx, device, r
 	if err != nil {
 		return true, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE job_runs SET result = $2, result_stored_at = now(), result_complete = $3
-		WHERE id = $1 AND result_removed_at IS NULL`, run, doc, res.End != nil && res.End.Complete && !in.ResultCut)
-	return true, err
+	if _, err = tx.Exec(ctx, `UPDATE job_runs SET result = $2, result_stored_at = now(), result_complete = $3
+		WHERE id = $1 AND result_removed_at IS NULL`, run, doc, res.End != nil && res.End.Complete && !in.ResultCut); err != nil {
+		return true, err
+	}
+	if inp.Op == agentproto.RegOpChange {
+		return true, s.storeChange(ctx, tx, run, inp, res)
+	}
+	return true, nil
 }
 
 // refusedPath is a path a result shows to be refused.
@@ -569,6 +627,10 @@ func checkRegistryResult(in agentproto.RegistryInput, res *agentproto.RegistryRe
 		return registryrules.ValidateNames(p) == nil
 	}
 	switch in.Op {
+	case agentproto.RegOpPrepare, agentproto.RegOpChange:
+		return checkChangeResult(in, res)
+	case agentproto.RegOpPreview:
+		return checkPreviewResult(in, res)
 	case agentproto.RegOpList:
 		if len(res.Subkeys) > in.MaxSubkeys || len(res.Values) > in.MaxValues {
 			return errors.New("it has more subkeys or values than the page asked for")
@@ -576,7 +638,7 @@ func checkRegistryResult(in agentproto.RegistryInput, res *agentproto.RegistryRe
 		if len(res.Matches)+len(res.XKeys) > 0 {
 			return errors.New("it holds lines a list does not")
 		}
-	case agentproto.RegOpValue:
+	case agentproto.RegOpValue, agentproto.RegOpReveal:
 		if len(res.Values) > 1 || len(res.Subkeys) > 0 || len(res.Matches)+len(res.XKeys) > 0 {
 			return errors.New("it holds more than the value asked for")
 		}
@@ -674,6 +736,29 @@ func resultOrder(res *agentproto.RegistryResult) []any {
 		out = append(out, v)
 	}
 	for _, v := range res.XKeys {
+		out = append(out, v)
+	}
+	if res.Prep != nil {
+		out = append(out, *res.Prep)
+	}
+	// A backup goes before its item's outcome, as the agent wrote them.
+	for _, o := range res.Outcomes {
+		for _, b := range res.Backups {
+			if b.I == o.I {
+				out = append(out, b)
+			}
+		}
+		out = append(out, o)
+	}
+	for _, b := range res.Backups {
+		if !slices.ContainsFunc(res.Outcomes, func(o agentproto.RegOutcome) bool { return o.I == b.I }) {
+			out = append(out, b)
+		}
+	}
+	for _, v := range res.Diffs {
+		out = append(out, v)
+	}
+	for _, v := range res.Rollbacks {
 		out = append(out, v)
 	}
 	for _, v := range res.Refused {

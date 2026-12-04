@@ -34,6 +34,13 @@ type fnode struct {
 	link      string
 	denied    bool
 	lastWrite time.Time
+	denyWrite bool
+	sddl      string
+	sddlFails bool
+	// Failures a test makes a write have.
+	setErr, delValErr, createErr, delKeyErr, valuesErr error
+	badReadback, ghostValue, ghostKey                  bool
+	childKernel                                        string
 }
 
 type fake struct {
@@ -41,6 +48,10 @@ type fake struct {
 	opened   []string
 	hivelist []HiveFile
 	labels   map[string]string
+	clock    time.Time
+	onSet    func()
+	// setErrAll fails every value write; sddlSetErr every permissions write.
+	setErrAll, sddlSetErr error
 }
 
 func newFake() *fake {
@@ -104,6 +115,9 @@ func (k *fkey) SubkeyNames() ([]string, error) {
 	return out, nil
 }
 func (k *fkey) ValueNames() ([]string, error) {
+	if k.n.valuesErr != nil {
+		return nil, k.n.valuesErr
+	}
 	var out []string
 	for n := range k.n.vals {
 		out = append(out, n)
@@ -149,6 +163,9 @@ func (k *fkey) Close()                     {}
 func run(t *testing.T, f *fake, in agentproto.RegistryInput, o Options) (*agentproto.RegistryResult, []byte) {
 	t.Helper()
 	in.V, in.Rules = 1, 1
+	if in.Op == "change" || in.Op == "prepare" || in.Op == "reveal" || in.Op == "preview" {
+		in.V = agentproto.RegistryWriteVersion
+	}
 	if in.View == "" {
 		in.View = "64"
 	}

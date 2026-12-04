@@ -226,9 +226,14 @@ type Runner struct {
 	// instruction calls.
 	Instructions InstructionLog
 	Record       agentproto.InstructionRecorder
-	// Authorities are the SHA-256 fingerprints of the certificates in the
-	// ca.pem the agent loaded, sent with the key report (ADR-0057).
-	Authorities []string
+	// Authorities returns the SHA-256 fingerprints of the certificates in the
+	// ca.pem the agent trusts now, sent with the key report (ADR-0057); it is
+	// asked at each heartbeat, since a trust instruction changes the file. Nil
+	// reports none.
+	Authorities func() []string
+	// PatchAuthority returns the authority the EasyPatch agent holds
+	// (agentproto.HeartbeatRequest.PatchAuthority); nil reports none.
+	PatchAuthority func() string
 	// Metrics measures the device for each heartbeat; nil sends none.
 	Metrics func(ctx context.Context) agentproto.Metrics
 	// Accepts is the job capabilities this build takes, sent with each
@@ -283,6 +288,9 @@ type Runner struct {
 	// reading (2 min); HardwareEvery is the wait between readings (30
 	// min), each plus up to HardwareJitter (1 min).
 	HardwareFirst, HardwareEvery, HardwareJitter time.Duration
+	// hardwareNow carries a request for a reading at once (the heartbeat
+	// answer's ReadHardware), made in defaults.
+	hardwareNow chan struct{}
 	// Defender keeps the Microsoft Defender exclusions (ADR-0070) and
 	// Installed hashes the installed programs; nil never does. Both run
 	// only where the server's last answer allowed it.
@@ -355,6 +363,9 @@ type Runner struct {
 func (r *Runner) RefreshInventory() { r.invStale.Store(true) }
 
 func (r *Runner) defaults() {
+	if r.hardwareNow == nil {
+		r.hardwareNow = make(chan struct{}, 1)
+	}
 	if r.MinWake == 0 {
 		r.MinWake = time.Second
 	}
@@ -537,7 +548,12 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		// process's first heartbeat, since no answer has been seen.
 		req.Caps = append(req.Caps, r.JobKeys.Caps()...)
 		req.JobKeys = r.JobKeys.Report()
-		req.Authorities = r.Authorities
+		if r.Authorities != nil {
+			req.Authorities = r.Authorities()
+		}
+		if r.PatchAuthority != nil {
+			req.PatchAuthority = r.PatchAuthority()
+		}
 		req.KeyRefused = r.JobKeys.Refusal()
 		if r.Instructions != nil {
 			req.InstructionLog = r.Instructions.Report(r.instrFeature)
@@ -576,8 +592,17 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		r.OnJobsWaiting()
 	}
 	r.defendAnswered(resp.Defender)
-	if resp.RescanRoles && r.Roles != nil {
+	rescanned := resp.RescanRoles && r.Roles != nil
+	if rescanned {
 		r.Roles.Rescan()
+	}
+	if resp.ReadHardware && r.Hardware != nil {
+		// A person asked for a reading: the loop reads now. One request waits
+		// at most; a second while it waits changes nothing.
+		select {
+		case r.hardwareNow <- struct{}{}:
+		default:
+		}
 	}
 	if r.Update != nil {
 		r.Update.Reached()
@@ -612,6 +637,11 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		return next, nil
 	}
 	soon := time.Duration(0)
+	if rescanned {
+		// The report that asked for the rescan carried the old roles: the fresh read goes out in the next heartbeat, soon, not
+		// an interval later.
+		soon = r.ReportWithin
+	}
 	if r.Settings != nil {
 		// The document is handled after the answer's key hand-over, so one
 		// signed with a new key verifies. The next heartbeat comes soon after
@@ -924,10 +954,14 @@ func (r *Runner) save() {
 func (r *Runner) hardwareLoop(ctx context.Context) {
 	wait := r.HardwareFirst
 	for {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-time.After(wait):
+		case <-timer.C:
+		case <-r.hardwareNow:
+			timer.Stop()
 		}
 		r.sendHardware(ctx)
 		wait = r.hardwareWait()

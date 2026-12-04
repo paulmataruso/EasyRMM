@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -162,13 +163,18 @@ func TestAuditRollbackSQL(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT encode(entry_hash, 'hex') FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
-	if head.LastID != 3 || head.Head != want {
-		t.Fatalf("head %+v, want 3 and %s", head, want)
+	var newest int64
+	if err := db.QueryRow(ctx, `SELECT max(id) FROM audit_log`).Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if head.LastID != newest || head.Head != want {
+		t.Fatalf("head %+v, want %d and %s", head, newest, want)
 	}
 
-	// The discarded database had written up to ID 10; the restored one
-	// stops at 3. The rollback's record comes after 10 and keeps the chain.
-	discarded := &auditHead{LastID: 10, Head: strings.Repeat("ab", 32)}
+	// The discarded database had written up to an ID a little ahead of the
+	// restored one's; the rollback's record comes after it and keeps the
+	// chain.
+	discarded := &auditHead{LastID: newest + 10, Head: strings.Repeat("ab", 32)}
 	taken := time.Date(2026, 11, 21, 3, 0, 0, 0, time.UTC)
 	if err := d.recordRollback(ctx, "/d", discarded, rollbackRecord{From: "v1.1.0", To: "v1.0.0", Reason: "it's \"broken\"; DROP TABLE x", BackupTaken: taken}); err != nil {
 		t.Fatal(err)
@@ -178,12 +184,14 @@ func TestAuditRollbackSQL(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT id, action, actor_label, target_id, details::text FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&id, &action, &actor, &target, &details); err != nil {
 		t.Fatal(err)
 	}
-	if id != 11 || action != "updater.rolled_back" || actor != "easyrmm-updater" || target != "v1.1.0" {
+	if id <= newest+10 || action != "updater.rolled_back" || actor != "easyrmm-updater" || target != "v1.1.0" {
 		t.Errorf("record %d %s %s %s", id, action, actor, target)
 	}
 	var rec rollbackRecord
 	if err := json.Unmarshal([]byte(details), &rec); err != nil || rec.DiscardedHead != discarded.Head || rec.DiscardedLastID == nil ||
-		*rec.DiscardedLastID != 10 || rec.Reason != `it's "broken"; DROP TABLE x` || !rec.BackupTaken.Equal(taken) {
+		*rec.DiscardedLastID != newest+10 || rec.Discarded == nil || rec.Discarded.LastID != newest+10 ||
+		rec.Discarded.EntryHash == nil || *rec.Discarded.EntryHash != discarded.Head || rec.FirstAfterID != nil ||
+		!strings.Contains(details, `"resumesAfter": {"id": `+strconv.FormatInt(newest, 10)) || !strings.Contains(details, `"forwarding": []`) || rec.Reason != `it's "broken"; DROP TABLE x` || !rec.BackupTaken.Equal(taken) {
 		t.Errorf("details %s (%v)", details, err)
 	}
 	var checked int64
@@ -194,19 +202,20 @@ func TestAuditRollbackSQL(t *testing.T) {
 	if bad != nil {
 		t.Errorf("the chain breaks at %d", *bad)
 	}
+	rolled := id
 	appendAudit(t, db, 1)
-	if err := db.QueryRow(ctx, `SELECT max(id) FROM audit_log`).Scan(&id); err != nil || id != 12 {
-		t.Errorf("the next record is %d (%v)", id, err)
+	if err := db.QueryRow(ctx, `SELECT max(id) FROM audit_log`).Scan(&id); err != nil || id <= rolled {
+		t.Errorf("the next record is %d, after %d (%v)", id, rolled, err)
 	}
 
-	// Unknown: a million past the highest ID.
+	// Unknown: a million past the highest ID, or the clock.
 	if err := d.recordRollback(ctx, "/d", nil, rollbackRecord{From: "v1.2.0", To: "v1.1.0", Reason: "x", BackupTaken: taken}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(ctx, `SELECT id, details::text FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&id, &details); err != nil {
 		t.Fatal(err)
 	}
-	if id != 12+unknownHeadMargin+1 || !strings.Contains(details, `"discardedHead": "unknown"`) {
+	if id <= rolled+unknownHeadMargin || !strings.Contains(details, `"discardedHead": "unknown"`) || !strings.Contains(details, `"discarded": null`) {
 		t.Errorf("unknown head: %d %s", id, details)
 	}
 	// A discarded database below the restored one moves nothing back.
@@ -261,5 +270,151 @@ func TestLossSinceSQL(t *testing.T) {
 	}
 	if loss, err = d.lossSince(ctx, "/d", time.Now().Add(time.Hour)); err != nil || loss.DeviceCount != 0 || loss.Audit != 0 {
 		t.Errorf("nothing after: %+v, %v", loss, err)
+	}
+}
+
+func TestReadGuardsSQL(t *testing.T) {
+	ctx := context.Background()
+	db, r := migrated(t)
+	d := Docker{R: r}
+	want := func(live bool, jobKey, move, authority int64) {
+		t.Helper()
+		g, err := d.readGuards(ctx, "/d", live)
+		if err != nil || g.JobKey == nil || g.Move == nil || g.Authority == nil || *g.JobKey != jobKey || *g.Move != move || *g.Authority != authority {
+			t.Fatalf("live %v: %+v, %v; want %d|%d|%d", live, g, err, jobKey, move, authority)
+		}
+	}
+	// A database in which nothing happened is at the baselines.
+	want(false, 1, 0, 0)
+	want(true, 1, 0, 0)
+	key := func(gen int64, seed, cutOver bool) {
+		t.Helper()
+		sealed, deleted := "x", "NULL"
+		if !seed {
+			sealed, deleted = "", "now()"
+		}
+		cut := "NULL"
+		if cutOver {
+			cut = "now()"
+		}
+		sql := `INSERT INTO job_keys (generation, public_key, sealed_seed, reason, cut_over_at, seed_deleted_at)
+			VALUES ($1::bigint, decode(lpad(to_hex($1::bigint), 64, '0'), 'hex'), nullif($2::text, ''), 'planned', ` + cut + `, ` + deleted + `)`
+		if _, err := db.Exec(ctx, sql, gen, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key(1, false, true)
+	key(5, true, true)
+	key(9, true, false) // a rotation under way: made, not cut over to
+	// The backup records the newest key whose seed is held; live, the floor.
+	want(false, 9, 0, 0)
+	want(true, 5, 0, 0)
+	if _, err := db.Exec(ctx, `INSERT INTO name_moves (generation, from_console, to_console, started_via) VALUES (1796000000000, 'a.example', 'b.example', 'console')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('tls.internal_ca.generation', to_jsonb(1796000000123::bigint))`); err != nil {
+		t.Fatal(err)
+	}
+	want(true, 5, 1796000000000, 1796000000123)
+}
+
+func TestServersNotHeldSQL(t *testing.T) {
+	ctx := context.Background()
+	db, r := migrated(t)
+	d := Docker{R: r}
+	count := func() int {
+		t.Helper()
+		n, err := d.serversNotHeld(ctx, "/d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("no servers: %d", n)
+	}
+	exec(`INSERT INTO server_instances (id, version, held, seen_at) VALUES ('a', '1.0', true, now()), ('b', '1.0', false, now())`)
+	if n := count(); n != 1 {
+		t.Errorf("one not held: %d", n)
+	}
+	// One not seen for three minutes is gone, held or not; a held one counts for nothing.
+	exec(`INSERT INTO server_instances (id, version, held, seen_at) VALUES ('c', '1.0', false, now() - interval '3 minutes')`)
+	if n := count(); n != 1 {
+		t.Errorf("a stale instance counted: %d", n)
+	}
+	exec(`UPDATE server_instances SET held = true WHERE id = 'b'`)
+	if n := count(); n != 0 {
+		t.Errorf("all held: %d", n)
+	}
+	// A connection named plain easyrmm-server is a server from before ADR-0057.
+	u, _ := url.Parse(os.Getenv("EASYRMM_TEST_DATABASE_URL"))
+	u.Path = "/" + r.database
+	cfg, err := pgx.ParseConfig(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RuntimeParams["application_name"] = "easyrmm-server"
+	old, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 1 {
+		t.Errorf("a plain connection: %d", n)
+	}
+	old.Close(ctx)
+	// A database from before server_instances answers -1: its servers are all plain.
+	exec(`DROP TABLE server_instances`)
+	if n := count(); n != -1 {
+		t.Errorf("no server_instances: %d", n)
+	}
+}
+
+// The locked read waits for a change that holds the ring's lock or the
+// move's, and gives up at the lock timeout, which is a value that cannot be
+// read; with the locks free it reads and counts again.
+func TestReadGuardsLockedSQL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for lock_timeout")
+	}
+	ctx := context.Background()
+	db, r := migrated(t)
+	d := Docker{R: r}
+	g, notHeld, err := d.readGuardsIn(ctx, "/d", true, true)
+	if err != nil || notHeld != 0 || g.JobKey == nil || *g.JobKey != 1 {
+		t.Fatalf("free: %+v %d %v", g, notHeld, err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO server_instances (id, version, held) VALUES ('x', '1.0', false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, notHeld, err = d.readGuardsIn(ctx, "/d", true, true); err != nil || notHeld != 1 {
+		t.Fatalf("a server not held: %d %v", notHeld, err)
+	}
+	for name, lock := range map[string]int64{"the ring's lock": ringLock, "the move's lock": moveLock} {
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, lock); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_, _, err = d.readGuardsIn(ctx, "/d", true, true)
+		_ = tx.Rollback(ctx)
+		if err == nil || time.Since(start) < 5*time.Second {
+			t.Errorf("%s held: %v after %v", name, err, time.Since(start))
+		}
+		// The unlocked read (the backup's, the console's plan) never waits for them.
+		tx, _ = db.Begin(ctx)
+		_, _ = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, lock)
+		if _, err := d.readGuards(ctx, "/d", true); err != nil {
+			t.Errorf("%s held, unlocked read: %v", name, err)
+		}
+		_ = tx.Rollback(ctx)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrettext"
 )
 
 // Contact priorities.
@@ -64,6 +65,9 @@ type ContactInput struct {
 	Note        string     `json:"note"`
 	Priority    string     `json:"priority"`
 	Emergency   bool       `json:"emergency"`
+	// AcknowledgeSecrets says the person saw the lines of the note that look
+	// like secrets and saves anyway.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 // ContactPatch changes the fields it names. A contact stays where it is:
@@ -77,6 +81,9 @@ type ContactPatch struct {
 	Note        *string `json:"note"`
 	Priority    *string `json:"priority"`
 	Emergency   *bool   `json:"emergency"`
+	// AcknowledgeSecrets says the person saw the lines of the note that look
+	// like secrets and saves anyway.
+	AcknowledgeSecrets bool `json:"acknowledgeSecrets"`
 }
 
 // contactFields are a contact's editable values, in their API names.
@@ -372,6 +379,10 @@ func (s *Service) CreateContact(ctx context.Context, c access.Caller, orgID uuid
 	if err := f.check(); err != nil {
 		return nil, err
 	}
+	secretLines := secrettext.Lines("", f.note)
+	if len(secretLines) > 0 && !in.AcknowledgeSecrets {
+		return nil, secrettext.Conflict("a note", secretLines)
+	}
 	var id uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if err := lockLevel(ctx, tx, orgID, in.SiteID); err != nil {
@@ -403,7 +414,11 @@ func (s *Service) CreateContact(ctx context.Context, c access.Caller, orgID uuid
 		}
 		set := f.changed(contactFields{priority: PriorityNone})
 		x := &Contact{ID: id, OrganizationID: orgID, SiteID: in.SiteID}
-		return s.audit.Write(ctx, tx, contactEvent(c, "contact.create", x, contactDetails(set, f, demoted)))
+		d := contactDetails(set, f, demoted)
+		if len(secretLines) > 0 {
+			d["secretLinesAcknowledged"] = len(secretLines)
+		}
+		return s.audit.Write(ctx, tx, contactEvent(c, "contact.create", x, d))
 	})
 	if err != nil {
 		return nil, mapContactWriteError(err)
@@ -464,6 +479,10 @@ func (s *Service) UpdateContact(ctx context.Context, c access.Caller, id uuid.UU
 	if err := checked.check(); err != nil {
 		return nil, err
 	}
+	secretLines := secrettext.Lines(cur.Note, checked.note)
+	if len(secretLines) > 0 && !p.AcknowledgeSecrets {
+		return nil, secrettext.Conflict("a note", secretLines)
+	}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		// The level is the contact's for good: a contact never moves.
 		if err := lockLevel(ctx, tx, cur.OrganizationID, cur.SiteID); err != nil {
@@ -493,7 +512,11 @@ func (s *Service) UpdateContact(ctx context.Context, c access.Caller, id uuid.UU
 		if err := s.recordDemotion(ctx, tx, c, demoted, id); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, contactEvent(c, "contact.update", cur, contactDetails(fields, f, demoted)))
+		d := contactDetails(fields, f, demoted)
+		if len(secretLines) > 0 && slices.Contains(fields, "note") {
+			d["secretLinesAcknowledged"] = len(secretLines)
+		}
+		return s.audit.Write(ctx, tx, contactEvent(c, "contact.update", cur, d))
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()

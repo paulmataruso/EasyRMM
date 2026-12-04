@@ -289,6 +289,12 @@ func deref(n *int, def int) int {
 // a restart of chosen devices; a restart of every device of an organization
 // or site (All) leaves it out.
 func (s *Service) Restart(ctx context.Context, c access.Caller, in RestartInput) (ActionResult, error) {
+	return s.restart(ctx, c, in, "patch.restart", nil, false)
+}
+
+// restart is Restart with the audit action and more audit details of its
+// caller (a forced restart records its own).
+func (s *Service) restart(ctx context.Context, c access.Caller, in RestartInput, action string, more map[string]any, force bool) (ActionResult, error) {
 	_, cl, err := s.operable(ctx)
 	if err != nil {
 		return ActionResult{}, err
@@ -299,6 +305,8 @@ func (s *Service) Restart(ctx context.Context, c access.Caller, in RestartInput)
 	if err := in.normalize(s.now()); err != nil {
 		return ActionResult{}, err
 	}
+	// A forced restart is its own job even when one is queued already.
+	in.Force = force
 	always := in.Condition == conditionAlways
 	plan, targets, err := s.planRestart(ctx, c, cl, in.Targets, always, false)
 	if err != nil {
@@ -335,6 +343,9 @@ func (s *Service) Restart(ctx context.Context, c access.Caller, in RestartInput)
 		}
 	}
 	details := map[string]any{"condition": "only if a restart is pending", "mode": restartModeText(in.RestartOptions)}
+	for k, v := range more {
+		details[k] = v
+	}
 	if always {
 		details["condition"] = "always"
 	}
@@ -352,14 +363,14 @@ func (s *Service) Restart(ctx context.Context, c access.Caller, in RestartInput)
 	}
 	if !in.All {
 		actx := s.as(ctx, c, RoleAdmin, orgsOf(devices)...)
-		err = s.bulk(ctx, c, devices, &res, "patch.restart", details, func(ids []uuid.UUID) (BulkResult, error) { return send(actx, ids) })
+		err = s.bulk(ctx, c, devices, &res, action, details, func(ids []uuid.UUID) (BulkResult, error) { return send(actx, ids) })
 		s.fleet.clear()
 		return res, err
 	}
 	sc := &scope{view: *plan.Scope, devices: devices}
 	request := uuid.New()
 	details["patchAll"], details["requestId"] = sc.view.where(), request.String()
-	res.Batches, err = s.batches(ctx, c, devices, &res, "patch.restart", details, send, nil)
+	res.Batches, err = s.batches(ctx, c, devices, &res, action, details, send, nil)
 	s.fleet.clear()
 	extra := map[string]any{"restarted": len(devices), "serversLeftOut": len(unconfirmed)}
 	rctx, cancel := detached(ctx)

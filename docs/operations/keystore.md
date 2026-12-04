@@ -21,6 +21,12 @@ against a real BitLocker volume yet.**
 * The device page shows, for each volume, whether its recovery key is
   *missing*, *pending*, *verified*, *stale* or in *conflict*.
 * Escrow is off until the keystore is set up and its recovery proved.
+* It also holds the key that seals the [credentials](credentials.md) you store
+  for a customer (a key pair of its own for each organization, never the one
+  that opens recovery keys). An Organization Administrator can rotate that key
+  and export or import the credentials as an encrypted file from the
+  organization's Credentials tab; the keystore does each inside itself and
+  counts the exported records against its own limits.
 
 ## Setting it up
 
@@ -114,8 +120,41 @@ recovery file, or the bundles again, after upgrading.
 
 A restored keystore knows only the versions the file had. Recovery keys that
 were escrowed under a version made after the file are not readable until a
-file with that version is restored. Checking every device's escrow again after
-a restore is not built.
+file with that version is restored.
+
+### Checking the recovery keys after a restore
+
+After a restore from this page, EasyRMM has the keystore open every recovery
+key it holds, to see that it still opens. **Settings → Keystore → Recovery
+keys after a restore** says, for each computer, which keys are fine and which
+are not:
+
+* **fine**: the restored keystore opens it.
+* **escrow it again**: it does not open. The computer's protector probably
+  changed after the backup was made. Choose **Ask this device to escrow
+  again** (or **Ask every device**). Each such key is sent again the next time
+  the computer reports, which needs it to be online; the page shows *waiting
+  for the device* until it has.
+* **cannot be opened**: the key that protects the organization's recovery
+  keys was not brought back, because the restore file lacks a key version. Sending the key again cannot help. Restore a
+  recovery file that has every version.
+
+If you restored at the host (`easyrmm-keystore restore`), or want a second
+look, choose **Check every recovery key again**. The keystore must be open.
+These steps need the same permission and step-up as the rest of this page and
+are in the audit log (`keystore.recheck_started`, `keystore.recheck_failed`,
+`keystore.reescrow_requested`). No key is shown or sent.
+
+### Changing how the key is protected
+
+With the keystore open, **Change how the key is protected** (Settings →
+Keystore) moves it between the security chip, a passphrase and the key file,
+or to a new passphrase, with no restore. A keystore protected by a passphrase
+asks for it first. The keystore seals its keys again itself; they are never
+shown. The recovery code and the recovery file do not change and still restore
+it. The keystore must be open, so after a restart unseal it first. The change
+is in the audit log (`keystore.change_protection`, with the new protection and
+never a passphrase).
 
 ### Who can, and what passes through the server
 
@@ -124,7 +163,7 @@ Administrator), after a step-up, and each of these is in the audit log
 (`keystore.set_up`, `keystore.unseal`, `keystore.recovery_confirm`,
 `keystore.recovery_verify`, `keystore.bundle_download`,
 `keystore.recovery_file_download`, `keystore.restore`, `keystore.start_over`,
-`keystore.new_version`)
+`keystore.new_version`, `keystore.change_protection`)
 without the passphrase or the code. The keystore itself counts wrong
 passphrases and codes from the console: after 5 within 10 minutes it refuses
 another until the oldest is 10 minutes old.

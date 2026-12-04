@@ -107,7 +107,7 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 			_, err := f.ring.Finish(f.ctx, FinishInput{BackupTaken: true, Now: true, By: HostBy()})
 			return err
 		},
-		"forget": func() error { _, err := f.ring.Forget(f.ctx, 1, HostBy()); return err },
+		"forget": func() error { _, err := f.ring.Forget(f.ctx, 1, HostBy(), false); return err },
 		"sweep":  func() error { _, err := f.ring.SweepSeeds(f.ctx); return err },
 		"replace lost": func() error {
 			_, _, err := f.ring.ReplaceLost(f.ctx, HostBy())

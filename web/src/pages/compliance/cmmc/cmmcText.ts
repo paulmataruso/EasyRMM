@@ -50,11 +50,16 @@ export const GATE_WORDS: Record<Gate["outcome"], { label: string; tone: Tone }> 
 export const EXPORTS: { format: string; label: string; hint: string }[] = [
   { format: "bundle", label: "Everything (ZIP)", hint: "The plan, the plan of action, the CSV files, the PDF and a list of each file's SHA-256." },
   { format: "pdf", label: "Report (PDF)", hint: "Score range, scope, requirements, plan of action and the system security plan." },
-  { format: "oscal-ssp", label: "System security plan (OSCAL JSON)", hint: "NIST OSCAL 1.1.2." },
-  { format: "oscal-poam", label: "Plan of action (OSCAL JSON)", hint: "NIST OSCAL 1.1.2. Needs at least one item." },
+  { format: "oscal-ssp", label: "System security plan (OSCAL JSON)", hint: "NIST OSCAL 1.2.3." },
+  { format: "oscal-poam", label: "Plan of action (OSCAL JSON)", hint: "NIST OSCAL 1.2.3. Needs at least one item." },
+  { format: "oscal-results", label: "Assessment results (OSCAL JSON)", hint: "NIST OSCAL 1.2.3. One finding for each objective that has a determination." },
   { format: "requirements-csv", label: "Requirements (CSV)", hint: "One row per requirement." },
   { format: "poam-csv", label: "Plan of action (CSV)", hint: "One row per item." },
 ];
+
+export const NEEDS_OBJECTIVES = "Needs a determination per objective";
+export const NEEDS_OBJECTIVES_WHY =
+  "A determination was recorded for the whole requirement, before NIST's assessment objectives were added. It no longer counts: each objective needs its own.";
 
 export const NOT_POSTED = "EasyRMM never posts a score to SPRS. A person does that, after their own review.";
 export const POAM_NOTE =

@@ -84,7 +84,8 @@ func TestLargestReportFits(t *testing.T) {
 	}
 	facts := []*Fact{&d.CriticalWarning, &d.SMARTStatus, &d.Thresholds, &d.Temperature, &d.TemperatureLimit, &d.Wear,
 		&d.AvailableSpare, &d.AvailableSpareThreshold, &d.MediaErrors, &d.ReallocatedSectors, &d.PendingSectors,
-		&d.UncorrectableSectors, &d.DriveErrors, &d.PowerOnHours, &d.DataWritten, &d.UnsafeShutdowns, &d.PowerMode}
+		&d.UncorrectableSectors, &d.DriveErrors, &d.PowerOnHours, &d.DataWritten, &d.UnsafeShutdowns, &d.PowerMode,
+		&d.SelfTest, &d.SelfTestHours}
 	for _, f := range facts {
 		*f = fact
 	}

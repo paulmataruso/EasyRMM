@@ -27,6 +27,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r := func(pattern string, h httpapi.HandlerFunc) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
+	a.registerCredentials(r)
+	a.registerCredentialKeys(r)
 	r("GET /api/v1/devices/{id}/escrow", a.device)
 	r("GET /api/v1/keystore", a.status)
 	r("POST /api/v1/devices/{id}/escrow/read", a.read)
@@ -50,6 +52,13 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/keystore/versions", a.newVersion)
 	r("GET /api/v1/keystore/recovery-file", a.recoveryFile)
 	r("POST /api/v1/keystore/restore", a.restore)
+	r("POST /api/v1/keystore/change-protection", a.changeProtection)
+	// Checking every escrowed key against the restored keystore, and asking
+	// the devices whose key does not open to escrow it again (ADR-0081,
+	// amended 2026-12-03).
+	r("GET /api/v1/keystore/escrow-check", a.escrowCheck)
+	r("POST /api/v1/keystore/escrow-check", a.recheck)
+	r("POST /api/v1/keystore/escrow-check/escrow-again", a.escrowAgain)
 }
 
 // rotateKey makes a new escrow key for the organization and has the keystore
@@ -395,5 +404,64 @@ func (a *API) newVersion(w http.ResponseWriter, r *http.Request) error {
 	}
 	noStore(w)
 	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{"version": version})
+	return nil
+}
+
+// changeProtection seals the keystore's keys again under another protection.
+// The answer is the keystore's status: no key, no passphrase.
+func (a *API) changeProtection(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		Mode       string `json:"mode"`
+		Passphrase string `json:"passphrase"`
+		Current    string `json:"current"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	out, err := a.svc.ChangeProtection(r.Context(), httpapi.Caller(r), b.Mode, []byte(b.Passphrase), []byte(b.Current))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// escrowCheck reports where the re-check of every escrowed key stands.
+func (a *API) escrowCheck(w http.ResponseWriter, r *http.Request) error {
+	out, err := a.svc.RecheckResults(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// recheck starts the re-check of every escrowed key.
+func (a *API) recheck(w http.ResponseWriter, r *http.Request) error {
+	n, err := a.svc.RecheckEscrow(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]any{"records": n})
+	return nil
+}
+
+// escrowAgain asks the devices whose key did not open to escrow it again.
+func (a *API) escrowAgain(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		DeviceID *uuid.UUID `json:"deviceId"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	n, err := a.svc.EscrowAgain(r.Context(), httpapi.Caller(r), b.DeviceID)
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusAccepted, map[string]any{"records": n})
 	return nil
 }

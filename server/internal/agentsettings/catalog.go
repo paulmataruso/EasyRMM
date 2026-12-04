@@ -12,9 +12,11 @@ package agentsettings
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -68,6 +70,12 @@ type Key struct {
 	// never less (a change that would narrow a key is a new key). Ordered by
 	// version.
 	Schemas []Schema
+	// JSON marks a key whose value is a document, not a whole number (the
+	// log sources, ADR-0060). It has no default and no bounds: with nothing
+	// set, the key is left out of the agent's document and the agent's
+	// built-in behavior applies. A higher scope's value is replaced whole
+	// by a lower one's.
+	JSON bool
 }
 
 // Schema is one version of a key's value schema (ADR-0058, "Unknown and
@@ -140,7 +148,69 @@ var catalog = []Key{{
 	},
 	Floor:   func(l Limits) int { return l.MinHeartbeatSeconds },
 	Schemas: []Schema{{Version: 1, Check: intSchema(MinHeartbeatSeconds, MaxHeartbeatSeconds)}},
-}}
+},
+	onOffKey(LogsConfigureKey, "Configure logging",
+		"1 sets the computer's own logging (audit policy, log sizes, script block logging; auditd rules and a persistent journal on Linux). "+
+			"Nothing leaves the computer for it. Group Policy and other owners always win. 0 puts back what was changed.", 0),
+	onOffKey(LogsCollectKey, "Collect logs into EasyRMM",
+		"1 lets the agent collect security-relevant logs and upload them. Turning it off deletes what the agent had not sent.", 0),
+	onOffKey(LogsCommandLinesKey, "Command lines in process events",
+		"1 records the command line of every process in Windows' Security log (event 4688), for its administrators and Event Log Readers. "+
+			"Used only where Configure logging is on. 0 leaves the value as it was.", 1),
+	{
+		Name: LogsSourcesKey, Title: "Log sources",
+		Line: "Which logs the collector keeps: built-in sources on or off, event codes added or dropped, a lowest level, priority sources, " +
+			"and up to ten sources of your own (a Windows channel, or a systemd unit or syslog identifier). Nothing set keeps the defaults.",
+		JSON:  true,
+		SetAt: []Scope{ScopePlatform, ScopeOrganization}, EnforceAt: []Scope{ScopePlatform},
+		Permission: func(s Scope) rbac.Permission {
+			if s == ScopePlatform {
+				return rbac.PermSettingsManage
+			}
+			return rbac.PermOrgManage
+		},
+		Schemas: []Schema{{Version: 1, Check: func(raw json.RawMessage) error {
+			_, err := agentproto.ParseLogSources(raw)
+			return err
+		}}},
+	},
+	onOffKey(LogsDomainControllersKey, "Configure logging on domain controllers",
+		"1 lets Configure logging set audit policy on domain controllers, where the domain's policy normally owns it. Their logs are collected either way.", 0),
+}
+
+// LogsSourcesKey tunes what the collector keeps (ADR-0060, "What is
+// collected"): its value is a document, agentproto.LogSources.
+const LogsSourcesKey = agentproto.LogsSourcesKey
+
+// The logging keys (ADR-0060, slice 4). Each is an on/off switch, 1 or 0.
+const (
+	// LogsConfigureKey lets the agent set the computer's own logging.
+	LogsConfigureKey = "logs.configure"
+	// LogsCollectKey lets the agent collect logs and send them to EasyRMM.
+	LogsCollectKey = "logs.collect"
+	// LogsCommandLinesKey turns on command lines in process creation events.
+	LogsCommandLinesKey = "logs.command_lines"
+	// LogsDomainControllersKey lets Configure logging set audit policy on
+	// domain controllers, where the domain owns it.
+	LogsDomainControllersKey = "logs.domain_controllers"
+)
+
+// onOffKey is a switch key: 0 or 1, set at every scope, enforced by the
+// platform and organizations, written with the same rights as every key.
+func onOffKey(name, title, line string, def int) Key {
+	return Key{
+		Name: name, Title: title, Line: line, Default: def, Min: 0, Max: 1,
+		SetAt:     []Scope{ScopePlatform, ScopeOrganization, ScopeSite, ScopeDevice},
+		EnforceAt: []Scope{ScopePlatform, ScopeOrganization},
+		Permission: func(s Scope) rbac.Permission {
+			if s == ScopePlatform {
+				return rbac.PermSettingsManage
+			}
+			return rbac.PermDeviceConfigure
+		},
+		Schemas: []Schema{{Version: 1, Check: intSchema(0, 1)}},
+	}
+}
 
 // Catalog is every key, in the order the console lists them.
 func Catalog() []Key { return append([]Key(nil), catalog...) }
@@ -182,6 +252,19 @@ func (k Key) Lowest(l Limits) int {
 // and returns it in its canonical form. A value that is not an integer, or
 // is out of bounds, is refused with the reason.
 func (k Key) Check(raw json.RawMessage, l Limits) (json.RawMessage, error) {
+	if k.JSON {
+		if len(k.Schemas) == 0 {
+			return nil, errors.New("this setting has no schema")
+		}
+		if err := k.Schemas[len(k.Schemas)-1].Check(raw); err != nil {
+			return nil, err
+		}
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, raw); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(buf.Bytes()), nil
+	}
 	n, err := parseInt(raw)
 	if err != nil {
 		return nil, err

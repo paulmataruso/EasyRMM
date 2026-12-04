@@ -109,6 +109,7 @@ type fixture struct {
 	held    bool
 	ipInst  bool
 	trusts  []bool
+	names   []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -137,7 +138,12 @@ func newFixture(t *testing.T) *fixture {
 			return svc.Token(), nil
 		},
 		OnTrust: func(_, _ string, trusted bool) { f.trusts = append(f.trusts, trusted) },
-		Now:     func() time.Time { return f.now },
+		Names: func(_ context.Context, n []string) error {
+			f.names = n
+			return nil
+		},
+		Configured: func(h string) bool { return h == "rmm.example.net" },
+		Now:        func() time.Time { return f.now },
 	})
 	f.svc = svc
 	uid := f.id(`INSERT INTO users (email, display_name) VALUES ('s@example.com', 's') RETURNING id`)
@@ -314,11 +320,6 @@ func TestAddNameDevScopeAndGuards(t *testing.T) {
 	f.device(out, time.Hour)
 	defer devscope.Set(in)()
 
-	f.ipInst = false
-	if err := f.svc.Add(f.ctx, f.actor, console, ""); !errors.Is(err, tlsaddname.ErrNotIPInstall) {
-		t.Fatalf("a DNS install: %v", err)
-	}
-	f.ipInst = true
 	if err := f.svc.Add(f.ctx, f.actor, "rmm.example.com", "mesh.other.org"); !errors.Is(err, tlsaddname.ErrNotSameSite) {
 		t.Fatalf("another site: %v", err)
 	}
@@ -337,5 +338,36 @@ func TestResolverFailureIsNotReachable(t *testing.T) {
 	delete(f.dns, console)
 	if err := f.svc.Add(f.ctx, f.actor, console, mesh); !errors.Is(err, tlsaddname.ErrNotReachable) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A DNS install adds a pair to move to it (ADR-0061): the certificate service
+// and the edge learn the names, agents are not asked about the authority, a
+// name the server serves already is refused, and Remove clears the names.
+func TestAddNameOnADNSInstall(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.org("In"), time.Hour)
+	_ = dev
+	f.ipInst = false
+	if err := f.svc.Add(f.ctx, f.actor, "rmm.example.net", ""); !errors.Is(err, tlsaddname.ErrConfigured) {
+		t.Fatalf("a name served already: %v", err)
+	}
+	if err := f.svc.Add(f.ctx, f.actor, console, mesh); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.names) != 2 || f.names[0] != console {
+		t.Fatalf("names handed over: %v", f.names)
+	}
+	if len(f.asker.ids) != 0 {
+		t.Errorf("agents were asked about the authority on a DNS install: %v", f.asker.ids)
+	}
+	if c, m, ok := f.svc.Pair(); !ok || c != console || m != mesh {
+		t.Errorf("pair: %q %q %v", c, m, ok)
+	}
+	if err := f.svc.Remove(f.ctx, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.names) != 0 {
+		t.Errorf("names after remove: %v", f.names)
 	}
 }

@@ -25,7 +25,7 @@ Do not assume that Wazuh's implementation automatically establishes that all CIS
 
 Design our compliance engine around independently authored security controls.
 
-The system should be capable of evaluating operating systems, applications, network devices, and infrastructure against multiple security frameworks.
+The system should be capable of evaluating operating systems, applications, and infrastructure (network devices are out of scope: decided 2026-12-03, this project does nothing with them) against multiple security frameworks.
 
 Initial frameworks of interest:
 

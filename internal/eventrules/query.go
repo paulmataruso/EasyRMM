@@ -78,7 +78,7 @@ func BuildQuery(in Input, channel string, o QueryOptions) (string, error) {
 	if o.Record > 0 {
 		conds = append(conds, "EventRecordID="+strconv.FormatInt(o.Record, 10))
 	}
-	if in.Op == OpQuery {
+	if Filters(in.Op) {
 		if len(in.Levels) > 0 {
 			var ls []string
 			for _, l := range in.Levels {
@@ -155,7 +155,7 @@ func BuildQuery(in Input, channel string, o QueryOptions) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(`<QueryList><Query Id="0" Path="` + path.String() + `"><Select Path="` + path.String() + `">` + selEsc + `</Select>`)
-	if in.Op == OpQuery && len(in.ExcludeIDs) > 0 {
+	if Filters(in.Op) && len(in.ExcludeIDs) > 0 {
 		var ids []string
 		for _, r := range in.ExcludeIDs {
 			ids = append(ids, idTest(r))

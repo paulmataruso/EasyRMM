@@ -7,6 +7,9 @@ import { Alert, Badge, buttonClasses, cx, EmptyState, ErrorState, Field, Select,
 import { ScoreLine } from "./ScoreLine";
 import { REQUIREMENT_STATUS } from "./complianceText";
 
+/** The frameworks whose requirements apply as one set (NIST 800-171 Revision 2 and the two CMMC levels), so a profile means something. */
+const PROFILE_FRAMEWORKS = ["nist-800-171r2", "cmmc-l2", "cmmc-l1"];
+
 /**
  * A framework's results (ADR-0078, section 7), for the organization or for one computer. A requirement says what a scan
  * could check: "checked: all in-scope computers meet", "checked: does not meet" or "not assessed". The frameworks offered
@@ -23,6 +26,7 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
   const [only, setOnly] = useState(true);
   const { canAt } = useAuth();
   // Only a framework of public documents that EasyRMM ships is a catalog, and only for who may export.
+  const profileOk = PROFILE_FRAMEWORKS.includes(key);
   const catalogOk = !deviceId && canAt("compliance.export", { organizationId }) && frameworks.find((f) => f.framework === key)?.licenceClass === "PUBLIC_DOMAIN";
 
   if (packs.isPending) return <Spinner />;
@@ -55,6 +59,16 @@ export function FrameworkResults({ organizationId, deviceId }: { organizationId:
             title="The framework's requirements, with their assessment objectives where NIST gives them, as an OSCAL catalog (JSON)."
           >
             Download OSCAL catalog
+          </a>
+        )}
+        {catalogOk && profileOk && (
+          <a
+            className={cx(buttonClasses("secondary"), "mb-0.5")}
+            href={`${API_BASE}/organizations/${organizationId}/compliance/frameworks/${key}/oscal-profile`}
+            download
+            title="The requirements that apply, chosen from the catalog, as an OSCAL profile (JSON). Download the catalog too: the profile points to it."
+          >
+            Download OSCAL profile
           </a>
         )}
       </div>

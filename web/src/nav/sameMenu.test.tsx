@@ -13,7 +13,7 @@ const SESSION = sessionView({
   permissions: ["org.view", "site.view", "site.manage", "device.view", "device.edit", "alert.view", "script.view", "script.run", "job.view", "patch.view"],
 });
 const AGENT: DeviceAgent = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: ["job.pwsh"], powerShell7: true };
-const DB01 = device("d1", "DB-01", { agent: AGENT, canRunScripts: true });
+const DB01 = device("d1", "DB-01", { agent: AGENT, canRunScripts: true, canReconnectRemote: true });
 // No remote access on this one: nothing to connect to, wherever the tree is.
 const KIOSK = device("d2", "KIOSK", { agent: AGENT, canRunScripts: true, remoteAgent: false });
 
@@ -26,6 +26,8 @@ function routes() {
     "GET /devices": ok({ items: [DB01, KIOSK] }),
     "GET /devices/:id": (r: FakeRequest) => ok([DB01, KIOSK].find((d) => d.id === r.params.id)),
     "GET /scripts": ok({ items: [] }),
+    "GET /devices/:id/repair-plan": ok({ down: ["meshagent"], repairs: [], later: null, running: null, installPatching: false, summary: "The EasyRMM agent will restart MeshAgent." }),
+    "GET /devices/:id/repairs": ok({ items: [] }),
     "GET /devices/:id/script-runs": ok({ items: [] }),
     "GET /alerts/devices": ok({ items: [] }),
     "GET /jobs": ok({ items: [] }),
@@ -61,7 +63,7 @@ describe("a device's row in the tree", () => {
     // The right-click menu: the same items in the same order, whatever the section.
     fireEvent.contextMenu(row);
     const menu = screen.getByRole("menu", { name: "Actions for DB-01" });
-    expect(within(menu).getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Run script", "Move to…", "Quick connect"]);
+    expect(within(menu).getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Run script", "Repair", "Move to…", "Quick connect"]);
 
     // And Quick connect opens its panel here, without leaving the page.
     await user.click(within(menu).getByRole("menuitem", { name: "Quick connect" }));
@@ -69,6 +71,14 @@ describe("a device's row in the tree", () => {
     expect(within(panel).getByRole("button", { name: "Remote desktop" })).toBeInTheDocument();
     expect(screen.getByTestId("location").textContent).toBe(path);
     await user.keyboard("{Escape}");
+
+    // Repair opens the same dialog as the device page's button, here, without leaving the page.
+    fireEvent.contextMenu(row);
+    await user.click(within(screen.getByRole("menu", { name: "Actions for DB-01" })).getByRole("menuitem", { name: "Repair" }));
+    const repair = await screen.findByRole("dialog", { name: "Repair DB-01" });
+    expect(await within(repair).findByTestId("repair-plan")).toBeInTheDocument();
+    await user.click(within(repair).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("location").textContent).toBe(path);
 
     // A device without remote access has the menu's other items and no Quick connect, here as anywhere.
     const kiosk = within(tree).getByRole("treeitem", { name: /^KIOSK/ });

@@ -8,6 +8,7 @@ import { KeystoreAlerts } from "../../components/KeystoreAlerts";
 import { keystoreNotice } from "../devices/DeviceRecoveryKeys";
 import { Alert, Badge, Button, Card, ErrorState, Field, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
+import { KeystoreEscrowCheck } from "./KeystoreEscrowCheck";
 import { useKeystoreSetup, type KeystoreSetup } from "./keystoreSetup";
 
 // Settings > Keystore (ADR-0081, amended 2026-11-30): the keystore is set up, opened after a restart and kept from
@@ -833,6 +834,85 @@ function NewVersion() {
   );
 }
 
+/**
+ * Changes how the keystore's key is protected on this server, with no restore: from the security chip to a passphrase,
+ * to a new passphrase, and so on. The keystore must be open, and a passphrase keystore is given its current passphrase.
+ * The keys are sealed again inside the keystore and are never shown.
+ */
+function ChangeProtection({ status }: { status: KeystoreStatus }) {
+  const [open, setOpen] = useState(false);
+  const p = useProtection(status.tpmAvailable === true);
+  const [current, setCurrent] = useState("");
+  const [problem, setProblem] = useState("");
+  const change = useApiMutation(
+    (vars: { mode: Mode; passphrase: string; current: string }) => api.post<KeystoreStatus>("/keystore/change-protection", vars),
+    {
+      invalidate: ["/keystore"],
+      onSuccess: () => {
+        setOpen(false);
+        setCurrent("");
+        p.setPassphrase("");
+        p.setConfirm("");
+      },
+    },
+  );
+  const needsCurrent = status.mode === "passphrase";
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const wrong =
+      (needsCurrent && !current && "Enter the passphrase the keystore has now.") ||
+      (p.mode === status.mode && p.mode !== "passphrase" && "The key is protected that way already.") ||
+      p.problem();
+    setProblem(wrong || "");
+    if (!wrong) change.mutate({ mode: p.mode, passphrase: p.sent, current: needsCurrent ? current : "" });
+  };
+
+  if (!open) {
+    return (
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Change how the key is protected
+      </Button>
+    );
+  }
+  return (
+    <form className="flex flex-col gap-4 border-t border-line pt-4" onSubmit={submit}>
+      <h3 className="text-sm font-medium">Change how the keystore's key is protected</h3>
+      <p className="text-sm text-muted">
+        The keystore seals its keys again under the protection you choose. The recovery code and the recovery file stay the same and
+        still restore it. Nothing is shown or sent: the keys stay inside the keystore.
+      </p>
+      {needsCurrent && (
+        <TextField
+          type="password"
+          label="Current passphrase"
+          hint="Proves that you know what protects the keystore now."
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          error={fieldError(change.error, "current")}
+          autoComplete="current-password"
+        />
+      )}
+      <ProtectionFields
+        p={p}
+        tpmAvailable={status.tpmAvailable === true}
+        legend="How the key is protected from now on"
+        passphraseError={fieldError(change.error, "passphrase")}
+      />
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <InlineError error={change.error} fields={["passphrase", "current"]} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={change.isPending}>
+          {change.isPending ? "Changing…" : "Change the protection"}
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: boolean }) {
   const [checking, setChecking] = useState<KeystoreKekVersion | null>(null);
   const notice = keystoreNotice({
@@ -907,6 +987,7 @@ function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: bool
         <div className="flex flex-wrap gap-2">
           <RecoveryFileLater version={status.primary || status.versions[0]!.version} />
           {status.state === "unsealed" && <NewVersion />}
+          {status.state === "unsealed" && status.mode && <ChangeProtection status={status} />}
         </div>
       )}
       <CheckDialog version={checking} onClose={() => setChecking(null)} />
@@ -991,6 +1072,11 @@ export function KeystoreTab() {
   return (
     <div className="flex flex-col gap-4">
       <Card title="Keystore">{body}</Card>
+      {!setup && q.data && q.data.state !== "unavailable" && q.data.state !== "uninitialised" && q.data.recoveryVerified && (
+        <Card title="Recovery keys after a restore">
+          <KeystoreEscrowCheck open={q.data.state === "unsealed"} />
+        </Card>
+      )}
       <Card title="Keystore alerts">
         <KeystoreAlerts canResolve />
       </Card>

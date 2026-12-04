@@ -36,12 +36,102 @@ Open a GPO's **Settings**. Under the settings tree is **Registry policies and pr
 Types: String, ExpandString, DWord (0 to 4294967295), QWord, Binary (hexadecimal pairs, for example `0A1B`) and MultiString (one
 item per line).
 
-Not here yet: a list of settings by name from the Microsoft templates (ADMX), Security Settings, scripts, the firewall,
-Preferences other than registry values, and the local policy editor. Use the Group Policy Management Console for those.
+## Administrative templates
+
+Open a GPO's **Settings**. **Administrative templates** shows every setting as the Group Policy Management Editor does.
+
+1. Press **Load the templates**. The console copies the controller's template files (the domain's central store if it has one,
+   else the controller's own PolicyDefinitions folder, in English) to the server in pieces, a few minutes the first time. Only
+   files that changed are copied after that. The controller's files are only read. Press **Load again** after you add a
+   template to the central store: it appears with no release of ours.
+2. Find a setting by its name, a word of its explanation or its registry path. Pick Computer or User, a category on the left, and
+   **Configured only** to see what this GPO sets.
+3. Click a setting. Choose Not configured, Enabled (with its options) or Disabled. **Review and save** shows the registry
+   changes, then asks for a reason and your second factor, as any change does.
+4. **Extra registry settings** lists the values in this GPO that no loaded template describes, and edits them by key.
+
+**Backups: Compare with now** lists what differs in registry policy between a backup and the GPO as it is now.
+
+A GPO's **Details** says how many computers and users it reaches (before security filtering and the WMI filter, which are named).
+**Modeling** lists which GPOs would apply to a computer and a user placed in containers you name. Resultant Set of Policy for a real
+computer is not here.
+
+## Security settings, audit policy and scripts
+
+Open a GPO's **Settings**. **Security settings, audit policy and scripts** has four tabs.
+
+- **Security options**: account, lockout and Kerberos policy, user rights (who has each right, as security identifiers) and the
+  common security options. Change one, or take it out of the GPO (Not configured).
+- **Groups, services, permissions**: restricted groups, a service's startup mode, and permissions on a registry key or a file.
+- **Audit policy**: what each of the 60 audit subcategories audits. Change several, then save once.
+- **Scripts**: startup, shutdown, logon and logoff scripts, in order. A script can be kept in the GPO (you paste its text, which is
+  shown in full before it is saved) or at a path the computers can reach.
+
+No Group Policy command edits these, so a change is made the way Microsoft's security baselines are applied: the GPO is backed up,
+the changed files are put in a copy, and the copy is imported. EasyRMM never writes SYSVOL. **Review and save** shows the lines that
+change, then asks for a reason and your second factor. A backup is kept first. If someone changed the GPO since you read it, nothing is
+written. When the import is done the controller reads the GPO back; if the domain did not keep the change as written, the answer says
+so and the Backups list restores the GPO. A second person approves a change to a Default policy or a GPO linked at the domain root, the
+Domain Controllers OU or a site, as for any change; the approver's console sends the change to the controller before it runs.
+
+## Firewall
+
+In the same card, **Firewall** lists a GPO's Windows Defender Firewall rules and the Domain, Private and Public profiles. **Add a rule**,
+**Change** or **Remove** one, or **Change** a profile (on or off, default inbound and outbound action, logging). A change uses
+Microsoft's own GPO session for the firewall, keeps a backup of the GPO first, and is checked, approved and audited like any other change.
+
+If saving a rule that way fails on your domain, open **Rules by import**. It reads the rules from a backup of the GPO and puts the changed list back
+with Microsoft's import, with the same review, backup and checks as Security Settings. It takes the same fields. It does not offer
+connection security rules, and a rule whose text this editor cannot read is kept as it is.
+
+## Preferences
+
+In the same card, **Preferences** lists the items of each preference file the GPO has (Drive Maps, Files, Printers, Scheduled Tasks and
+so on), each with its action and its item-level targeting. **Disable** or **Enable**, **Copy**, **Up** and **Down** (the order they
+apply in), **Remove**, and **Change**: its name, its properties as name and value, and its targeting as filters joined with AND or OR,
+each with NOT. **Add an item** makes a new one: choose the type (Drive maps, Printers, Files, Folders, Environment variables, Ini files,
+Shortcuts, Network shares, Services, Local users and groups, Data sources, Devices, Registry items or Applications), give it a name and its
+properties as name and value (the attribute names Microsoft's specification MS-GPPREF gives the kind, such as action, path and letter for a drive
+map), and its targeting. If the GPO has no file of that type yet it is made. A copy of an item is another way to add one. Scheduled Tasks and the
+other types whose settings are nested are not offered; use the Group Policy Management Console for them. If a computer does not receive an item
+whose file EasyRMM made, open the GPO in the Group Policy Management Console and save it once. EasyRMM never writes
+a password: an item that holds a stored password is flagged, cannot be changed or copied here, and can be removed.
+
+## Areas that are not edited here
+
+A GPO's settings list shows every area the GPO has. Some are **read-only for good**: no supported command changes them (Software
+Installation, wired and wireless network policies, IP security policies, Public Key policies, Network List Manager). A GPO that has them
+is safe to change in the other areas. Others have a supported way that EasyRMM does not build yet (Policy-based QoS, the Name Resolution
+Policy Table, AppLocker, Folder Redirection). Each says which under its name. Use the Group Policy Management Console for them.
+
+## Local policy (a computer outside a domain)
+
+Every Windows computer's page that is not a domain controller has a **Local policy** tab (for someone with the Group Policy view
+permission). It shows the computer's own Security Settings and, below them, its own administrative templates with the state of its local
+policy files.
+
+- **Security settings**: the same typed settings as for a GPO (password and lockout policy, user rights, security options). **Change** one,
+  **Review and apply** to see the lines that change, give a reason and your second factor. The change is made with Microsoft's
+  `secedit` and read back. It changes the computer's local security database; it shows in the local security policy tool but is not a
+  Group Policy object. Only a computer that is **not joined to a domain** can be changed (a domain's GPO would override it); on a joined
+  computer the tab is a read-only view and says so. The local policies for Administrators, for non-Administrators and for one user are
+  not offered.
+- **Administrative templates of this computer**: the computer's own template files are copied (press **Load the templates**), and each
+  setting shows whether the computer's local policy files set it. On a computer that is not joined to a domain, open a setting and
+  **Review and save** to change it: the change is made through Microsoft's local policy object, the policy is saved and read back, and
+  it needs a reason and your second factor like the Security settings.
+- **What applies to this computer**: the Group Policy objects that reached the computer (in the order they win), why one did not apply
+  (it could not be read, access was denied, a security or WMI filter left the computer out, or its link is disabled), how each part ran,
+  and the template settings that took effect. It is read on the computer itself with `gpresult`, for the computer's settings only (a
+  user's need that user's session). Press **Read again** to refresh it.
+
+There is no second-person approval for a local change. Use the Group Policy Management Console for those.
 Software Installation, wired and wireless network policies and IP Security policies have no supported write API; they are shown
 read-only.
 
 ## What has been tested
 
-Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). None has run on a real
-domain controller yet. The first run on a test domain, in a test OU, is still to do.
+Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
+scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
+The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall scripts, `local_secedit_read`, `local_secedit_apply`, `local_policy_apply`, `pol_read` and `modeling` have not run on a domain controller or a test computer yet. `gpo_affected`'s site walk, `rsop_read` and the template-copy scripts have run on a real domain controller (read-only). The first run
+on a test domain, in a test OU, is still to do.

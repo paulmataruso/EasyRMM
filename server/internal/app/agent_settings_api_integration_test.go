@@ -87,7 +87,8 @@ func TestAgentSettingsAPI(t *testing.T) {
 		} `json:"items"`
 	}
 	admin.expect(http.StatusOK, "GET", "/api/v1/agent-settings/keys", nil, &keys)
-	if len(keys.Items) != 1 || keys.Items[0].Key != "agent.heartbeat_seconds" || keys.Items[0].Permissions["device"] != "device.configure" || keys.Items[0].Permissions["platform"] != "settings.manage" {
+	// The heartbeat is the first key; the log settings (ADR-0060) follow it.
+	if len(keys.Items) < 1 || keys.Items[0].Key != "agent.heartbeat_seconds" || keys.Items[0].Permissions["device"] != "device.configure" || keys.Items[0].Permissions["platform"] != "settings.manage" {
 		t.Fatalf("keys: %+v", keys)
 	}
 
@@ -107,7 +108,7 @@ func TestAgentSettingsAPI(t *testing.T) {
 			t.Fatalf("%s after set: %+v", scope, e)
 		}
 		l := list(admin, base)
-		if l.Scope != scope || len(l.Items) != 1 || l.Items[0].Set == nil || l.Items[0].Set.Value != v || !l.Items[0].CanWrite {
+		if l.Scope != scope || len(l.Items) < 1 || l.Items[0].Set == nil || l.Items[0].Set.Value != v || !l.Items[0].CanWrite {
 			t.Fatalf("%s listing: %+v", scope, l)
 		}
 	}

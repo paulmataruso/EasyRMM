@@ -425,6 +425,9 @@ func (w *Worker) run(ctx context.Context, rec record, p agentproto.JobPayload) {
 	streamCtx, stopStream := context.WithCancel(ctx)
 	go w.stream(streamCtx, rec.RunID, live)
 	runCtx := withLive(ctx, live)
+	if u, ok := w.Client.(fileUploader); ok {
+		runCtx = withUploader(runCtx, u)
+	}
 	// Only a server that reads a longer result gets one (ADR-0064, "Full
 	// output"); the level is the last heartbeat answer's.
 	if c, ok := w.Client.(interface{ Level() int }); ok && c.Level() >= agentproto.ProtocolFullOutput {

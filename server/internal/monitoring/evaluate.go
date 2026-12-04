@@ -120,26 +120,28 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 			}
 			r.Resolved += int(tag.RowsAffected())
 		}
-		opened, resolved, err := evaluateDisks(ctx, tx, now)
-		r.Opened += opened
+		more, resolved, err := evaluateDisks(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = evaluateHardware(ctx, tx, now)
-		r.Opened += opened
+		more, resolved, err = evaluateHardware(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = s.evaluateRemote(ctx, tx, now, floor)
-		r.Opened += opened
+		n, resolved, err = s.evaluateRemote(ctx, tx, now, floor)
+		r.Opened += n
 		r.Resolved += resolved
 		if err != nil {
 			return err
 		}
-		opened, resolved, err = s.evaluateModules(ctx, tx, now)
-		r.Opened += opened
+		n, resolved, err = s.evaluateModules(ctx, tx, now)
+		r.Opened += n
 		r.Resolved += resolved
 		return err
 	})
@@ -179,7 +181,7 @@ func reconcile(ctx context.Context, tx pgx.Tx, now time.Time, policyID uuid.UUID
 			FROM alerts a
 			JOIN devices d ON d.id = a.device_id
 			LEFT JOIN alert_policies p ON p.id = a.policy_id
-			WHERE a.status <> 'resolved' AND a.kind <> 'repair_failed' AND ($2::uuid IS NULL OR a.policy_id = $2)
+			WHERE a.status <> 'resolved' AND a.kind NOT IN ('repair_failed', 'compliance_fix_failed', 'compliance_scan_stale', 'patching_agent_missing', 'log_cleared') AND ($2::uuid IS NULL OR a.policy_id = $2)
 		)
 		UPDATE alerts a SET status = 'resolved', resolved_at = $1, resolution = stale.reason
 		FROM stale WHERE a.id = stale.id AND stale.reason IS NOT NULL`, now, nullUUID(policyID))

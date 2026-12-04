@@ -62,6 +62,9 @@ func Read(ctx context.Context) (Inputs, error) {
 		}
 	}
 	in.PrintShared, in.PrintQueue = printerState()
+	if server := in.ProductType == ProductServer || in.ProductType == ProductController; server && in.Services["Spooler"] == Running {
+		in.PrintFeature = queryPrintFeature(ctx)
+	}
 	in.GroupPolicyModule = groupPolicyModuleInstalled()
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
@@ -167,6 +170,22 @@ func printerState() (shared, queue bool) {
 		}
 	}
 	return shared, queue
+}
+
+// printFeatureScript asks Win32_ServerFeature (Windows Server only) for the Print Server role service, ID 135.
+const printFeatureScript = `$ErrorActionPreference='Stop'; if (@(Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135').Count -gt 0) { 'yes' } else { 'no' }`
+
+// queryPrintFeature says whether the Print Server role service is installed; a failed query says no.
+func queryPrintFeature(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, defenderBudget)
+	defer cancel()
+	exe, err := windows.KnownFolderPath(windows.FOLDERID_System, 0)
+	if err != nil {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", printFeatureScript) //nolint:gosec // fixed command
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
 }
 
 const defenderScript = `$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | Select-Object -First 1 AMRunningMode,AMProductVersion | ConvertTo-Json -Compress`
