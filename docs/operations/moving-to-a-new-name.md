@@ -45,6 +45,8 @@ Each single sign-on provider accepts a return to a redirect URI only after you r
 
 Providers set up before the move keep working at the name they were registered for.
 
+Single sign-on through SAML follows the same rule as OpenID Connect. Each name has its own entity ID and assertion consumer URL, shown under **SAML by name** on the Single sign-on tab. Register them at the identity provider, then press **Test at** next to the name; a sign-in that works there confirms it. Step 4 waits for every enabled SAML provider as it does for OpenID Connect ones.
+
 ## Step 4: browsers
 
 When the new name works for every provider, press **Redirect browsers**. The old console name then sends every browser to the same page on the new name. People sign in again there, because a sign-in belongs to one name. IP addresses are never redirected: they stay the way in when DNS fails.

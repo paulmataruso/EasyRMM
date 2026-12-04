@@ -1,6 +1,6 @@
 # ADR-0061: what was left after slices 1 to 8
 
-Branch `feat/rename-rest`, based on `release/1.0.0-rc.14`. No migration.
+Branch `feat/rename-rest`, based on `release/1.0.0-rc.14`. Migrations `96001` and `96002` (the integrator renumbers them).
 
 ## Finding
 
@@ -19,15 +19,24 @@ The ROADMAP's "Next up" item 4 is stale: slices 2 and 5 to 8 were already built 
 * Integration (PostgreSQL): `app` `TestCertRetirerFollowsStepFive` (a real move through step 5, key keeps the name), `agents` `TestARefusedConfirmationRaisesANotice`.
 * .NET: `SwitchServerTests` (7) pass in `mcr.microsoft.com/dotnet/sdk:10.0` (slice 2's `set-server`).
 
+## Second round: the three items left, decided in review (ADR amended)
+
+* **SAML by console name and "Test at"** (migration 96001, `saml_confirmed_names`). Each name has its own entity ID and assertion consumer URL; the request names the name it started at and the flow remembers it; a completed sign-in confirms the name; `SAMLStartAt` sends a browser to a confirmed name; providers at first start are confirmed at their registered name (`SeedConfirmed`); step 4 waits for enabled SAML providers (`UnconfirmedAt`); `?test=1` starts at the name being tested. Metadata is served for the name it is read at. The Single sign-on tab has "SAML by name". Before this the SAML start redirected to the `.env` name, so after step 5 it would have hit a retired name.
+* **`NOTIFY` on `name_moves`** (migration 96002, a statement trigger). `namemoves.Service.Listen` drops the cached moves at once on any change from any server and after each reconnection; the cache lasts a minute while listening, five seconds otherwise.
+* **Trust instruction for a host other than the agent's origin.** `TrustPayload.TargetHost` and `TargetChains`, capability `tls.trust.host.v1`; the agent verifies them for the target name with the trust it would have there and widens on a pass; `origin` may be an IP address when a target host is present. The server sends it only to an agent that announced the capability. An IP-address agent could not be asked before.
+
+Proven: unit (`agentproto`, `agent/trust`, web `samlNames.test.tsx`); integration on PostgreSQL (`sso` SAML names and sign-in confirmation, `namemoves` listening across two services, `tlstrust` target host to an IP-address agent). Not proven: a real identity provider at a second name, or a real agent moving to a name by this path (the move's gate still checks capability only, not these answers).
+
 ## Not done
 
 * `scripts/drill/backup-restore.sh --new-name` and `scripts/e2e/` were not extended: they exist already for the ADR's proofs and need the full compose stack, a certificate authority and an hour's wait.
-* SAML names and "Test at" for SAML; `NOTIFY` on `name_moves` (a 5 second cache stands in); a trust instruction for a host other than the agent's origin; the host command `names move --to-env` (left out on purpose: no host step).
+* The host command `names move --to-env` (left out on purpose: no host step).
 * Not run on a real machine: no Windows MeshAgent or real browser. `scripts/ci/check-coverage.sh` was not run over the whole profile.
 
 ## CHANGELOG
 
 ```
+- **SAML has an entity ID and assertion consumer URL for each console name, confirmed by a sign-in and tested with **Test at**; every server hears a move change at once; an agent on an IP address can be asked to verify and trust the new name** (migrations 96001 and 96002).
 - **After step 5 of a move, the old name's certificate is no longer renewed** (unless a
   security key is registered under it), and a computer that cannot trust the new address
   raises a notice for super administrators (`device.address_refuse`). Step 5's card says
