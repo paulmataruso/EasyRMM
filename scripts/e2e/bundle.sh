@@ -231,6 +231,14 @@ echo "Checking the updater's hold ..."
 status=$work/data/updater/status
 [ "$(as_root stat -c '%U %a' "$status")" = "root 755" ] ||
   { echo "setup.sh --upgrade did not make $status root's, mode 755" >&2; exit 1; }
+# setup.sh --upgrade installed the updater's units, the requests pair too: the
+# console's Upgrade and Roll back reach the host only through it.
+for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path; do
+  as_root test -f "/etc/systemd/system/$unit" ||
+    { echo "setup.sh --upgrade did not install /etc/systemd/system/$unit" >&2; exit 1; }
+done
+[ "$(as_root systemctl is-enabled easyrmm-updater-requests.path 2> /dev/null || true)" = enabled ] ||
+  { echo "setup.sh --upgrade did not enable easyrmm-updater-requests.path" >&2; exit 1; }
 for service in server easypatch-worker; do
   mount=$(as_root docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/easyrmm-updater"}}{{.Source}} {{.RW}}{{end}}{{end}}' \
     "$(compose ps -q "$service")")
