@@ -44,6 +44,17 @@ func TestHTTPSharedRDPCredential(t *testing.T) {
 		t.Fatal("the shared level starts on")
 	}
 	wantStatus(t, admin.do("PUT", settings, map[string]bool{"sharedEnabled": true}), http.StatusUnauthorized, "step_up_required")
+	// An organization that is not an id, and a body that is not the switch, are refused before anything is read.
+	notAnID := "/api/v1/organizations/not-an-id/rdp-credentials-settings"
+	if r := admin.do("GET", notAnID, nil); r.status < 400 || r.status >= 500 {
+		t.Fatalf("GET of an organization that is not an id: %d", r.status)
+	}
+	if r := admin.do("PUT", notAnID, map[string]bool{"sharedEnabled": true}); r.status < 400 || r.status >= 500 {
+		t.Fatalf("PUT of an organization that is not an id: %d", r.status)
+	}
+	if r := admin.do("PUT", settings, "on"); r.status < 400 || r.status >= 500 {
+		t.Fatalf("a switch that is not an object: %d", r.status)
+	}
 	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, secret, time.Now().Add(30*time.Second))}, nil)
 
 	// Off: a shared credential is refused.

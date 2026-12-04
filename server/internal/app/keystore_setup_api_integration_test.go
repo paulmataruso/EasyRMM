@@ -109,6 +109,22 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	}
 	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminTOTP, time.Now().Add(30*time.Second))}, nil)
 
+	// The setup form's suggested passphrase; restoring lost versions needs a code and a recovery file; a retired
+	// escrow key is named by its id, and one nobody has is refused.
+	var suggested struct {
+		Passphrase string `json:"passphrase"`
+	}
+	admin.expect(http.StatusOK, "POST", "/api/v1/keystore/passphrase", nil, &suggested)
+	if suggested.Passphrase == "" {
+		t.Fatal("no passphrase suggested")
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/restore-lost", map[string]string{"code": "", "file": ""}), http.StatusUnprocessableEntity, "validation_failed")
+	somewhere := "/api/v1/organizations/00000000-0000-4000-8000-0000000000aa/keystore/retired-keys/"
+	wantStatus(t, admin.do("POST", somewhere+"not-a-key/destroy", nil), http.StatusNotFound, "not_found")
+	if r := admin.do("POST", somewhere+"00000000-0000-4000-8000-0000000000bb/destroy", nil); r.status < 400 || r.status >= 500 {
+		t.Fatalf("destroying a retired key nobody has: %d", r.status)
+	}
+
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/init", map[string]string{"mode": "passphrase", "passphrase": "too short"}), http.StatusUnprocessableEntity, "validation_failed")
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/init", map[string]string{"mode": "", "passphrase": pass}), http.StatusUnprocessableEntity, "validation_failed")
 	wantStatus(t, admin.do("POST", "/api/v1/keystore/init", map[string]string{"mode": "tpm"}), http.StatusConflict, "keystore_refused")

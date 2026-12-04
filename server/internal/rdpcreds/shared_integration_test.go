@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -35,10 +37,28 @@ func TestSharedLevel(t *testing.T) {
 	boss, _ := f.user("boss@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	siteAdmin, _ := f.user("site@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme})
 	tech, techID := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme})
-	_, viewerID := f.user("viewer@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
+	viewer, viewerID := f.user("viewer@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
 	outsider, _ := f.user("out@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.globex})
+	super, _ := f.user("root@example.com", rbac.Assignment{Role: rbac.RoleSuperAdmin})
 	dev := f.device(f.acme, f.hq, "srv1", "windows")
 	linux := f.device(f.acme, f.hq, "lin1", "linux")
+
+	// The switch is read by those who see the organization; it is set by a person, of an organization that exists.
+	if _, err := f.svc.SharedSetting(f.ctx, outsider, f.acme); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another organization's administrator read the switch: %v", err)
+	}
+	if err := f.svc.SetShared(f.ctx, access.System("test"), f.acme, true); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("the system set the switch: %v", err)
+	}
+	if err := f.svc.SetShared(f.ctx, super, uuid.New(), true); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("the switch of an organization nobody has: %v", err)
+	}
+	if _, err := f.svc.Save(f.ctx, viewer, dev, shared(testPassword)); err == nil {
+		t.Error("a read-only person saved a shared credential")
+	}
+	if _, err := f.svc.Capabilities(f.ctx, boss, uuid.New()); err == nil {
+		t.Error("the rights on a device nobody has")
+	}
 
 	// Off by default: nobody saves one, and nobody is offered one.
 	if on, err := f.svc.SharedEnabled(f.ctx, f.acme); err != nil || on {

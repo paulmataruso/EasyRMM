@@ -274,6 +274,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 syslog_out=$work/syslog.log
 syslog_ns_out=$work/syslog-ns.log
 webhook_out=$work/webhook.log
+# Made here, so that this user reads what the receiver in the namespace (root) appends.
+: > "$syslog_ns_out"
 "$work/logreceiver" syslog --listen "$syslog_addr" --cert "$work/receiver.pem" --key "$work/receiver.key" --out "$syslog_out" &
 receivers+=($!)
 "$work/logreceiver" webhook --listen "$webhook_addr" --out "$webhook_out" &

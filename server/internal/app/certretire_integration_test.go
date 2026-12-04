@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -63,4 +64,34 @@ func TestCertRetirerFollowsStepFive(t *testing.T) {
 	if len(got()) != 0 {
 		t.Fatalf("a name with a key under it is kept: %v", got())
 	}
+
+	// Run applies the list at once and keeps going until its context ends.
+	keys["old.example.test"] = false
+	applied := make(retireChan, 1)
+	r.tls = applied
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { r.Run(runCtx); close(done) }()
+	if names := <-applied; !slices.Equal(names, []string{"old.example.test"}) {
+		t.Errorf("Run applied %v", names)
+	}
+	stop()
+	<-done
+
+	// A read that fails is logged and applies nothing.
+	r.keys = func(context.Context, string) (bool, error) { return false, errors.New("the keys cannot be read") }
+	if _, err := r.retired(ctx); err == nil {
+		t.Error("a failed read of the keys was not an error")
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	r.Run(gone)
+	if len(applied) != 0 {
+		t.Errorf("a failed read applied %v", <-applied)
+	}
 }
+
+// retireChan hands each list Run applies to the test.
+type retireChan chan []string
+
+func (c retireChan) SetRetired(n []string) { c <- n }
