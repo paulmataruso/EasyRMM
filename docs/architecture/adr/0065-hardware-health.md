@@ -102,9 +102,42 @@
       reaches the state by the next reading, so a scheduled test needs no second
       job. A schedule is a person's standing request, so "never on their own"
       still holds.
-    **Not built**: the NVMe device self-test through `nvme-cli` on Linux (the
-    script's `smartctl -t` drives NVMe), the self-test facts for disks read only
-    through `smartctl`, and the parse of `chkdsk`'s and the memory test's output.
+    Amended 2026-12-04 (the rest of slice 7, decided in review):
+    * **NVMe self-test on Linux** goes through `nvme-cli` (`nvme device-self-test
+      <controller> --self-test-code=1|2`, `nvme self-test-log`) where it is
+      installed, on the controller's character device (`nvme0` for `nvme0n1`);
+      without it the script falls back to `smartctl` as before. Exit status of
+      `nvme` other than 0 fails the run. Never installed by EasyRMM.
+    * **Self-test facts for disks read through `smartctl`.** The fixed command
+      gains `-l selftest` (a read); the answer's `ata_smart_self_test_log` or
+      `nvme_self_test_log` is turned into the same `selfTest` and `selfTestHours`
+      facts (latest completed test; aborted and running skipped; none is
+      `no_self_test`) by the code that reads the drive's own log.
+    * **`chkdsk /scan` and the memory test are read.** When a `chkdsk` or
+      `memtest_result` run ends, the server reads its output and keeps the
+      outcome as a hardware item of kind `diagnostic` (key `chkdsk:C:` or
+      `memtest`; healthy, failing or unknown; never healthy when the output has
+      no verdict). The scan's script now ends well when chkdsk finished its scan
+      (it prints "Windows has scanned the file system..."), so that the outcome
+      is state: a volume with a problem is *failing* in the console. (Earlier a
+      problem failed the run; a scan that did not finish still does.) A scan that
+      found bad sectors is a problem even where the file system is consistent. A
+      memory test that found errors is a hardware error: the item's metric is 1
+      and the `hardware_errors` alert counts it; a clean test makes it 0. The
+      clean `chkdsk` wording was read on Windows 11; the wording for a volume with
+      problems and the Memory Diagnostic's events (1201 no errors, 1202 errors)
+      are from Microsoft's documentation, not from a failing computer. Migration
+      `96501`.
+    * **USB and bridged disks** are asked through `smartctl`, which keeps its own
+      database of USB bridges and sends ATA pass-through only to ones it knows
+      (so EasyRMM keeps no bridge memory of its own); this now also holds on
+      **Windows** (`smartctl.exe` in its usual places, `/dev/pdN` for
+      `PhysicalDriveN`). Where `smartctl` is not installed a USB disk stays
+      *unavailable* (`usb_bridge`).
+    **Not built**: a Windows disk read through `smartctl` has no probe of its
+    own beyond that (the bus-type rules are unchanged), and the memory test's
+    result is read only when a person runs *memtest_result* (no automatic read
+    after the restart).
   * **Power supplies and the management controller (slice 8)**: SMBIOS type
     39 (a supply's location, maker, model, rated watts in watts, status; the
     serial number is never read) on both systems; on Linux, the kernel's IPMI
@@ -115,7 +148,25 @@
     Redfish: only SMBIOS type 42 is read, to say that the controller offers
     Redfish to the computer, which needs credentials EasyRMM does not have;
     **Redfish over the network, Windows' IPMI (WMI) and vendors' tools are not
-    built**, and each needs its own decision.
+    built**, and each needs its own decision (Redfish: ADR-0097, proposed;
+    StorCLI and PERCCLI for RAID: built, below).
+  * **Hardware RAID controllers (slice 8)**, amended 2026-12-04: where an
+    operator installed the maker's tool (StorCLI `storcli64`, Dell PERCCLI
+    `perccli64`, found by name and in their usual folders on Linux and
+    Windows), the agent runs two commands that only show, `/call show all J` and
+    `/call/eall/sall show all J`, and reports each controller (status, cache
+    memory errors, battery or cache vault), virtual drive (Optl, Pdgd, Dgrd,
+    OfLn) and physical drive (Onln, Offln, UBad, Rbld, GHS, JBOD and the like, with
+    media errors, other errors, predicted failures and the SMART alert flag). The
+    server judges them in one table (`hardware/hwraid.go`): an unknown word is a
+    warning, a count the tool did not give is not known and never zero, and a
+    failing virtual drive or drive adds 1 to the `hardware_errors` alert's count.
+    Where a disk sits behind a controller and no tool is installed the section is
+    *unavailable* (`no_raid_tool`) and says which tool to install. New item kinds
+    `raid_controller`, `raid_volume`, `raid_drive` (migration `96501`). The
+    parser is proven on fixtures built from the makers' published output shape,
+    not on a controller the lab has; the controller's own tools are never
+    installed or given anything but a `show`.
   * **`smartctl` (slice 8)**: on Linux, where an operator installed it, for
     disks the readers cannot reach (USB bridge, SCSI/SAS/SATA adapters),
     run read-only and without waking a disk; ATA and NVMe answers only, with

@@ -168,6 +168,9 @@ type raidShowAll struct {
 // raidCount reads a number the tool may print as a number or a string; -1 when it
 // is neither.
 func raidCount(raw json.RawMessage) int64 {
+	if string(bytes.TrimSpace(raw)) == "null" {
+		return -1
+	}
 	var n int64
 	if json.Unmarshal(raw, &n) == nil {
 		return n

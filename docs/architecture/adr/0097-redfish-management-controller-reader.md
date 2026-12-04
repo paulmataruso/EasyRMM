@@ -1,0 +1,129 @@
+# ADR-0097: Reading a server's management controller over Redfish
+
+* Status: Proposed (2026-12-04). Not built. Written first, as ADR-0065 asks
+  ("each needs its own decision"); the build waits for the decisions marked
+  *To decide* below.
+* Builds on: ADR-0065 (hardware health, slice 8: SMBIOS type 42 says only that
+  a controller offers Redfish; in-band IPMI), ADR-0081 and ADR-0079 (the
+  keystore and the credentials it holds), ADR-0063 (who sees output).
+* Numbering: 0097 was the next free number on this branch; the integrator
+  renumbers if another branch took it.
+
+## Context
+A server's management controller (BMC: Dell iDRAC, HPE iLO, Lenovo XClarity
+Controller, Supermicro BMC) knows what the operating system does not: power
+supply and fan faults, temperatures at the chassis, RAID controller and drive
+health behind a controller the agent cannot see, memory faults the firmware
+has logged. ADR-0065 reads what it can from inside the computer: SMBIOS, the
+kernel's IPMI device, StorCLI/PERCCLI. Two gaps are left:
+
+* A computer whose IPMI device is not there or not loaded (Windows has no
+  in-band IPMI reader here).
+* Anything the in-band path does not carry: sensor thresholds the vendor set,
+  vendor drive and controller health, the system event log.
+
+Redfish (DMTF DSP0266, a REST API over HTTPS with JSON bodies) is the
+standard way to read all of it, and every current BMC offers it. The cost is
+that it needs **the controller's address and an account on the controller**,
+which EasyRMM does not have and the in-band readers never needed.
+
+## What Redfish gives (read from the DMTF standard and its public mockups)
+All reads are `GET`. The paths are the same across vendors; the content of each
+resource differs in places, so each parser is written against samples from the
+vendors named above, not against the standard alone.
+
+| Need | Resource | Fields read |
+|---|---|---|
+| The computer and its overall health | `/redfish/v1/Systems/{id}` | `Status.Health` and `Status.HealthRollup` (OK, Warning, Critical), `PowerState`, `Model`, `BiosVersion` |
+| Temperatures and fans | `/redfish/v1/Chassis/{id}/Thermal` (older) or `ThermalSubsystem` (2020+) | `Temperatures[].ReadingCelsius`, `UpperThresholdCritical`, `Fans[].Reading`, each `Status` |
+| Power supplies | `/redfish/v1/Chassis/{id}/Power` (older) or `PowerSubsystem/PowerSupplies` | `PowerSupplies[].Status`, `LineInputVoltage`, `PowerCapacityWatts` |
+| Drives and RAID controllers | `/redfish/v1/Systems/{id}/Storage/{id}` and `Drives/{id}` | `Drives[].Status`, `PredictedMediaLifeLeftPercent`, `FailurePredicted`; `StorageControllers[].Status`; `Volumes[].Status` |
+| Memory | `/redfish/v1/Systems/{id}/Memory/{id}` | `Status`, `ErrorCorrection` |
+| The controller's log | `LogServices/*/Entries` | `Severity`, `Created`, `Message` (a bounded, recent window) |
+
+Every resource carries `Status` = `{State, Health, HealthRollup}`. EasyRMM
+maps `OK` to *healthy*, `Warning` to *warning*, `Critical` to *failing*, and
+any other value or a missing `Status` to *unknown*, never to healthy (the same
+rule as every other reader in ADR-0065). The items land in the existing
+`device_hardware_items` kinds (`psu`, `sensor`, `controller`, `raid_*`) with the
+route `redfish`, so the console and the alerts need no new concept; a fact read
+by two routes (an in-band IPMI sensor and the same sensor over Redfish) is
+shown once, Redfish winning where it answers, and the route is shown.
+
+## Decision
+**Read-only, through the agent, with credentials the keystore holds.**
+
+1. **Who talks to the controller: an agent, not the server.** A BMC sits on a
+   management network that the EasyRMM server usually cannot reach and that
+   should not be opened to it. The agent of the computer the BMC belongs to
+   reaches it over the host interface (Redfish host interface, SMBIOS type 42,
+   already detected) where the computer offers it, or over the management
+   network where it is routed. For a controller no managed computer can reach
+   the agent of a chosen computer on that network is its **reader** (one
+   per controller, chosen in the console).
+2. **Credentials.** One account per controller, with the *read-only* role
+   (Redfish `ReadOnly`; iDRAC "Read Only"; iLO "Login" only), kept in the
+   keystore as a credential of a new type `bmc` (ADR-0081's levels apply:
+   organization or site). The console's connection test warns when the account is
+   not read-only (see 5). The secret reaches the agent only for a reading: it is sent
+   sealed with the job that carries the reading, held in memory for the run and
+   never written to disk or to the agent's log.
+3. **Session, not Basic.** The agent opens a Redfish session
+   (`POST /redfish/v1/SessionService/Sessions`), reads with the session token
+   and deletes the session (`DELETE` of the session) at the end. Where the
+   controller offers no session service the agent falls back to HTTP Basic.
+4. **TLS.** A BMC's certificate is usually self-signed. The console shows the
+   certificate's SHA-256 fingerprint on first connection and the operator
+   *trusts that fingerprint* (stored with the credential); a later change of
+   fingerprint stops the reading and says so. No "ignore certificate errors"
+   switch.
+5. **Only reads.** The agent sends `GET` (and the session `POST`/`DELETE`
+   above) and nothing else: no `Actions`, no `PATCH`, no `PUT`. The path list is
+   fixed in the agent and checked before each request, as the disk commands
+   are (ADR-0065's command lists). A "Test connection" in the console reads
+   `/redfish/v1/`, the role of the account (`/redfish/v1/AccountService`) and
+   warns when the account is not read-only.
+6. **Bounded.** One reading every 30 minutes (the hardware loop), a 20-second
+   limit per request, 2 MiB per body, at most 16 chassis and 128 drives per
+   controller; a controller that is slow or off yields *unknown* with a reason
+   (`timeout`, `io_error`), not an old healthy.
+7. **Audit and permission.** Adding, changing or testing a controller's
+   credentials needs `credential.edit` at the site and step-up; each is audited
+   (`device.bmc_credential`) without the secret. Reading the health needs
+   nothing more than seeing the device.
+8. **Vendors.** The first slice supports the common read paths above on Dell
+   iDRAC 9, HPE iLO 5 and 6, and Supermicro X11 and later; each vendor gets
+   fixtures from its published API reference or the DMTF mockups, and nothing
+   vendor-specific is guessed. A controller that answers in a shape the parser
+   does not know is *unknown* (`bad_answer`), never healthy.
+
+## Fixtures and proof
+No test controller exists in the lab (the vCenter test VMs have none). The
+parsers are built from public samples (the DMTF Redfish mockups, and the
+examples in the vendors' API references) kept under `agent/hardware/testdata/`, and proven on a real
+controller only when the owner gives access to one. Until then the reader
+is **tests only**, and the console says "read through Redfish" only for
+readings that came from a controller.
+
+## To decide (owner)
+* Whether the reader is the host's own agent only (host interface, no
+  credentials: Dell and HPE offer it) or may also be a chosen agent on the
+  management network (needs the credentials above). The host-interface-only
+  case is a smaller first slice and adds no stored secret.
+* Whether EasyRMM may create the read-only account itself through Redfish
+  (needs an administrator account once; this ADR does not do it).
+* Whether the controller's log is read (privacy of event text, bounded) in the
+  first slice or later.
+
+## Consequences
+* The hardware tab gains servers' own view of power, cooling, RAID and memory
+  where the in-band readers see nothing; the cost is a credential per
+  controller, which is why it is opt-in per controller.
+* A new credential type and a new agent reader (an HTTPS client with a pinned
+  fingerprint) are added; neither exists today.
+* Nothing here changes a controller: it never reboots, resets, updates
+  firmware or clears a log.
+
+## Not decided here
+Writing to a controller (power actions, boot device, virtual media), firmware
+updates and IPMI over the network (LAN+) are not part of this record.
