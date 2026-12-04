@@ -39,61 +39,105 @@ follows when these have been run there, or fixed:
 * Importing a standalone EasyPatch on a real server with a DNS move, and
   with a Windows agent. The import is tested only from 1.10.0 with a Linux
   agent; 1.4 to 1.9 are accepted but untested.
+* On the test domain: the Group Policy and server-role change paths through
+  an agent (AppLocker, delegation and the nested preference types on a GPO a
+  client applies, the domain controller fixes of compliance), and with a
+  second domain controller: replication, a read-only controller, the choice
+  of controller and DHCP failover.
+* Hardware: a RAID controller read through StorCLI or PERCCLI, a management
+  controller over Redfish (iDRAC, iLO), `nvme-cli`'s self-test, `chkdsk` of a
+  volume with problems and the memory test's events
+  ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
+  [ADR-0098](docs/architecture/adr/0098-redfish-management-controller-reader.md)).
+* The host watchdog's reboot of a host whose disk went read-only, and its
+  `pg_amcheck` on a real deployment
+  ([ADR-0097](docs/architecture/adr/0097-the-host-watchdog.md)); `setup.sh
+  --upgrade` refusing a jump over a required release.
+* On Windows: the posture facts the agent collects (Secure Boot, TPM,
+  accounts), the compliance guard rules and renames through the agent,
+  BitLocker with a TPM and a PIN, a Windows Backup or File History event, and
+  a sign-in with a shared saved RDP credential.
 
 ## Done
 
-Built and merged, in 1.0.0-rc.14 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.15 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
-* **Hardening**: Linux check, apply and undo through the API, and the check
-  in the console ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)); Windows
-  check, apply and undo (registry, security-policy and SMB settings) and the
-  console, with the connectivity guard
-  ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)).
-* **Updates and certificates**: the self-updater and its console
-  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)); Let's Encrypt in one step, names
-  and moves ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md)); signed
-  settings ([ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md)); job
-  key rotation through the API
-  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)).
+* **Hardening**: Linux and Windows check, apply and undo, in the console and
+  through the API, with the connectivity guard; a check of many devices at
+  once ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md),
+  [ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md)).
+* **The host**: the self-updater and its console
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)), with required
+  upgrade stops; the host watchdog
+  ([ADR-0097](docs/architecture/adr/0097-the-host-watchdog.md)); Let's Encrypt
+  in one step ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md));
+  moving to a new name, all of it
+  ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)); signed
+  settings ([ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md));
+  job key rotation, its console page and incident drill
+  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md)); the audit
+  log across restores ([ADR-0062](docs/architecture/adr/0062-the-audit-log-across-restores.md)).
 * **The agent**: the live channel ([ADR-0059](docs/architecture/adr/0059-the-agents-websocket-channel.md));
   packages (DEB, RPM, MSI; [ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md));
   self-recovery and the start watchdog
   ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md)); Defender exclusions at
   install, always-current hashes and MeshAgent beside a client's own
   ([ADR-0070](docs/architecture/adr/0070-defender-exclusions-at-install.md),
-  [ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md), PR #121, PR #122);
-  one device tree, device moves, agent logs and cross-path recovery
-  ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)).
+  [ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md));
+  one device tree, device moves, agent logs, recovery from either agent and
+  the one Repair button
+  ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md));
+  both agents on every device ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md));
+  removing one device or many ([ADR-0050](docs/architecture/adr/0050-removing-a-device.md)).
 * **Notifications and records**: the mailer, Microsoft 365 mail and
-  notification channels ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md));
-  disk health ([ADR-0065](docs/architecture/adr/0065-hardware-health.md)); the customer record
-  and assets ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md)); log
-  collection, first slices ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md)); the
-  new name, first slices ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
+  notification channels, Slack and Teams
+  ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md));
+  hardware health with disks, RAID controllers and management controllers
+  over Redfish ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
+  [ADR-0098](docs/architecture/adr/0098-redfish-management-controller-reader.md));
+  customer documentation, assets and credentials
+  ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md));
+  log collection, forwarding, detections and the Logs page
+  ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md)).
 * **Windows modules** ([ADR-0073](docs/architecture/adr/0073-windows-management-modules.md)):
   Defender, Active Directory, DNS, DHCP, Certificate Services, file shares,
   print server, Windows backup, LAPS, NTP, WinRM, Windows Firewall, the
-  registry editor (read-only) and the event viewer (on demand), and Group
-  Policy management (read-only settings;
-  [ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+  registry editor with writes and import
+  ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md)), the
+  event viewer and event log management
+  ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md)), and Group
+  Policy management and editing: Administrative Templates, security
+  settings, preferences, firewall, AppLocker, name resolution and connection
+  security rules, delegation and Folder Redirection
+  ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
 * **Compliance and posture**: the control library, CMMC and NIST
-  SP 800-171 assessment with SSP, POA&M and OSCAL, HIPAA, indicative GDPR
-  and a CIS cross-reference ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md));
-  the endpoint security posture score
+  SP 800-171 assessment with SSP, POA&M and OSCAL, HIPAA, NIST 800-53, CSF,
+  SOC 2, PCI DSS, ISO 27001, Essential Eight, Cyber Essentials, Linux
+  baselines and STIG packs (ANSSI-BP-028 held for review), indicative GDPR
+  and a CIS cross-reference; fixes with typed agreement item by item,
+  lock-out guards and domain controller fixes; the Compliance and Disks
+  reports ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)); the
+  endpoint security posture score
   ([ADR-0082](docs/architecture/adr/0082-endpoint-security-posture.md)).
-* **Other**: Quick Assist ([ADR-0080](docs/architecture/adr/0080-quick-assist.md)); the
-  keystore and recovery keys ([ADR-0081](docs/architecture/adr/0081-the-keystore.md)); saved
-  RDP credentials ([ADR-0079](docs/architecture/adr/0079-saved-rdp-credentials.md)); PowerShell 7
-  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md)); alert suppressions;
-  API keys; Linux firewall management; script editor autocomplete; private
-  software installers ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md));
-  the visual automation engine, with device triggers and delays that survive a restart
-  ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md)); the built-in script library of 211 scripts
-  ([ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)); both agents on every device ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md)); hardware health beyond disks, Slack and Teams channels, the job key page, Linux hardening apply and undo in the console, the rest of Windows hardening, the server roles' completion pass, the NIST 800-53, CSF and SOC 2 packs, event log management, registry-based Group Policy editing; the patching engine's first-check-in 500 and MeshCentral's database growth fixed; the remote desktop
-  single-monitor fix; the Patching tree scoping a group, site, organization
-  or device; patching improvements (PR #100, #102, #103, #112).
+* **Other**: Quick Assist and its second engine, Direct
+  ([ADR-0080](docs/architecture/adr/0080-quick-assist.md),
+  [ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md)); the
+  keystore and recovery keys, with generated passphrases and partial restores
+  ([ADR-0081](docs/architecture/adr/0081-the-keystore.md)); saved RDP
+  credentials, personal and shared
+  ([ADR-0079](docs/architecture/adr/0079-saved-rdp-credentials.md)); PowerShell 7 and
+  jobs that resolve a group or a tag at each run
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md)); alert
+  suppressions; API keys; Linux firewall management; the script editor's
+  completion; private software installers
+  ([ADR-0092](docs/architecture/adr/0092-private-software-installers.md)); the visual
+  automation engine ([ADR-0093](docs/architecture/adr/0093-visual-automation-engine.md));
+  the built-in script library of 211 scripts
+  ([ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md)); patching:
+  bulk tags, forced restarts outside the policy, remove and hold in one step,
+  and the Patching tree scoping a group, site, organization or device.
 
 ## Next up
 
@@ -103,20 +147,17 @@ In this order, roughly:
    session's Details show where the wait is). The second engine, Direct, is
    built and chosen in the console
    ([ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md));
-   it has not run on a real Windows computer.
+   it has not run on a real Windows computer used by a person.
 2. **Coverage floors**: raise the packages that fall short of their floors in
    `scripts/ci/check-coverage.sh`; never lower a floor.
-3. **Server role module gaps**: what is left of each role's depth after the
-   completion pass (every change path there is proven by tests only;
-   [ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
-4. **Renaming, slices 5 to 8**: MeshCentral's move, sign-in and browsers,
-   passkeys on the new name, removing the old name; slice 2 (the EasyPatch
-   agent's `set-server`) needs a .NET SDK
-   ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md)).
+3. **The runs on real computers** listed under *Before 1.0.0*, on the
+   vCenter test machines and the test domain.
 
 Waiting on the owner: **code signing** (on hold; own-certificate signing
-needs an ADR, [CODE_SIGNING.md](CODE_SIGNING.md)) and **clearing the CIS and
-GDPR packs**.
+needs an ADR, [CODE_SIGNING.md](CODE_SIGNING.md)), with the operator's signed
+MSI and the compliance packs' manifest key; **clearing the CIS, GDPR, ANSSI,
+PCI DSS, ISO 27001, Essential Eight and Cyber Essentials packs** and a second
+person's review of SOC 2; the keystore's **Shamir unseal or HSM**.
 
 ## After 1.0.0
 
@@ -124,41 +165,34 @@ Not built. Each feature gets its ADR before its code; the plans are
 [the feature plan](docs/architecture/feature-plan.md) and
 [the MSP feature plan](docs/architecture/feature-plan-msp.md).
 
--3. **A single Repair button** that works out what is down and uses
-   whichever agent is still running to fix MeshAgent or the other agent.
-   Recovery from either side exists
-   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)); the one
-   button over it does not.
--2. **Registry writes and import**
-   ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md)) and **the event viewer's
-   presets, saved searches, files and collected mode** ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md)).
--1. **Group Policy editing, the rest**: the Administrative Templates engine,
-   security settings, preferences
-   ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md),
-   slices 2 to 7). Only registry-based settings are written today.
-0. **More frameworks**: PCI DSS, ISO 27001, Essential Eight, Cyber Essentials, Linux
-   baselines and STIG packs for Ubuntu 22.04/24.04 and RHEL 8/9 are built (ANSSI-BP-028 held for review). Network devices are out of scope (decided 2026-12-03). Risky fixes show a warning and need typed
-   agreement for each item; every check records its provenance and licence
-   ([compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md)).
-1. **Log collection, the rest**: configuring logging, the other sources,
-   forwarding, detections and the Logs page
-   ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slices 4 to 10).
-2. **The job key's incident drill and guide**
-   ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md), slice 4).
-3. **The audit log across restores** ([ADR-0062](docs/architecture/adr/0062-the-audit-log-across-restores.md)).
-4. **Hardware health, the rest** ([ADR-0065](docs/architecture/adr/0065-hardware-health.md),
-   slices 6, 7, 9 and the rest of 8) and **customer documentation beyond the record**
-   ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md), slices 3 to 7).
-5. **The operator's signed MSI**
-   ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 7) and **Authenticode
-   signing** of the Windows agents with a certificate of EasyRMM's own. On
-   hold.
+1. **Signing**: the operator's signed MSI
+   ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 7),
+   Authenticode signing of the Windows agents with a certificate of EasyRMM's
+   own, and agents built for an Authenticode variant
+   ([ADR-0049](docs/architecture/adr/0049-operators-sign-windows-agents.md)). On hold.
+2. **Quick Assist Direct, further**: a relay of its own process, WebRTC and
+   H.264, XShm, Wayland
+   ([ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md)).
+3. **Group Policy, what is left**: Policy-based QoS (the store failed on the
+   test controller), bulk modeling, the Control Panel preference type, and
+   making a GPO's first preference file of a type or its first redirection
+   (the import drops them; made in the Group Policy Management Console today)
+   ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+4. **Compliance**: PCI DSS sub-requirements as items, after the pack's
+   licence review ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)).
+5. **Windows Backup on desktops**: `backup_overdue` and "held until a
+   success" need File History's success event, which is not documented
+   ([ADR-0077](docs/architecture/adr/0077-windows-backup.md)).
+6. **Management controllers**: a warning when a controller's account is not
+   read-only ([ADR-0098](docs/architecture/adr/0098-redfish-management-controller-reader.md)).
+7. **Needs a decision first**: a repair that enrolls a device again
+   ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md),
+   against ADR-0096's rule never to enrol again), organization and site
+   columns on the agents' device state
+   ([ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md)).
 
 Also after 1.0.0:
 
-* **Patching**: giving or taking a tag from many devices at once, forcing a
-  restart outside the policy, and removing and holding an update in one
-  step.
 * **macOS.** There is no EasyRMM agent for macOS. The EasyPatch agent's
   macOS build is experimental and not released; before it is:
   * enroll a real Mac and run scans, installs, restarts and a self-update end

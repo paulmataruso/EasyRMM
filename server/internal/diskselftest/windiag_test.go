@@ -9,7 +9,7 @@ import (
 // No PowerShell is installed where this runs, so the Windows script is checked
 // by what it says: its four actions and nothing else, a volume scan that only
 // reads, a memory test that only sets the boot sequence once. It has run on no
-// Windows computer (see docs/notes/feat-hardware-health.md).
+// Windows computer (ADR-0065).
 func TestWindowsDiagnosticScriptIsReadOnlyAndSmall(t *testing.T) {
 	for _, want := range []string{
 		"'chkdsk' {", "'memtest' {", "'memtest_cancel' {", "'memtest_result' {", "default { Write-Output \"Unknown action: $action\"; exit 2 }",

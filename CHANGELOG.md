@@ -6,6 +6,177 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.15] - 2026-12-04
+
+### Added
+
+- **A host watchdog** ([guide](docs/operations/watchdog.md),
+  [ADR-0097](docs/architecture/adr/0097-the-host-watchdog.md); migration 00176). `easyrmm-updater watchdog` runs every
+  minute beside the updater (`easyrmm-watchdog.timer`, installed by `setup.sh` and by upgrades). It restarts a service
+  that has been unhealthy for 3 minutes (with a backoff, at most 3 times an hour, then it stops and reports), reboots a
+  host whose root filesystem went read-only once the disk reads again (at most once in 6 hours, never twice for one
+  failure), and checks PostgreSQL with `pg_amcheck` after an unclean stop. **Settings → Updates → Watchdog** has a
+  switch for each action (all on), the last events and an optional heartbeat address that the server calls every
+  minute; a recovery shows as a banner until acknowledged, with an audit record by the system and a notice through the
+  notification channels.
+- **Server hardware read from its management controller over Redfish**
+  ([guide](docs/operations/hardware-health.md),
+  [ADR-0098](docs/architecture/adr/0098-redfish-management-controller-reader.md); migrations 00184 to 00188). A site
+  nominates one computer whose agent reads the site's controllers, read-only, with an account kept in the keystore
+  (credential kind `bmc`, opened only for the reader and audited per opening) and the controller's certificate pinned
+  on first use. Power supplies, fans, temperatures, storage, memory modules and batteries become hardware items of the
+  computer; the new alert kind `server_hardware` (on, critical) holds while one fails. A controller always belongs to a
+  device: one added without a computer gets an agentless server record. The site's **Server hardware** tab lists the
+  controllers, their readings and event log, with **Read now** and a pin reset (step-up, audited); the linked
+  computer's Hardware tab has a controller card.
+- **Hardware health, the rest** ([ADR-0065](docs/architecture/adr/0065-hardware-health.md); migrations 00182 and
+  00183). On Linux the NVMe self-test uses `nvme-cli` when installed; disks read through `smartctl` carry their
+  self-test results; Windows `chkdsk /scan` and the memory test are read into hardware items (a volume with problems or
+  a memory test with errors fails); hardware RAID controllers are read through StorCLI or PERCCLI (read-only `show`
+  commands) with cards for the controller, virtual drives and drives; USB and bridged disks are asked through
+  `smartctl` on Windows too. The new alert kind `raid_degraded` (on, critical) holds while an md array, a virtual drive
+  or a drive fails.
+- **Group Policy editing, the rest** ([guide](docs/operations/group-policy.md),
+  [ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md); migration 00189):
+  - preference items of Scheduled Tasks (with a task's triggers and actions), Folder Options, Power Options, Internet
+    Settings, Network Options, Start Menu and Regional Options, in a file the GPO has;
+  - Name Resolution Policy Table rules and connection security (IPsec) rules, on the Network policy tab;
+  - a GPO's delegation: SYSTEM, Domain Admins and Enterprise Admins keep full control, and a change that leaves nobody
+    able to edit or read the GPO is refused;
+  - AppLocker rules (path, publisher, hash), Microsoft's default rules and each collection's enforcement mode; a change
+    that would block a whole collection is refused;
+  - Folder Redirection, in a GPO that already has a redirection file.
+- **Compliance, the rest** ([guide](docs/operations/compliance.md),
+  [ADR-0078](docs/architecture/adr/0078-compliance-engine.md),
+  [ADR-0082](docs/architecture/adr/0082-endpoint-security-posture.md); migrations 00190 to 00192):
+  - an organization's selected packs limit every summary, the site's Compliance card, the Devices list column and its
+    filter, and the reports;
+  - a **Compliance** report (one row a computer) and a **Disks** report (one row a disk) under Reports, with CSV;
+  - Compliance, Defender and Backup columns and filters on the Devices list and a group's page, for whoever may view
+    that module on the computer;
+  - a lock-out guard of a fix (the firewall two-step, lockout exposure, a domain controller, deny-logon rights, the last
+    administrator) is lifted item by item with a typed agreement, recorded on the item and the audit record;
+  - new hardening settings and controls: disabling the built-in Administrator, deny-logon rights (network,
+    interactive, Remote Desktop, service, batch) that add accounts and never remove one, and renaming the built-in
+    Administrator and Guest to a name agreed in the fix; the script refuses a change that would lock out every
+    administrator or the agent;
+  - domain controller checks judged from the Active Directory module's results on the chosen controller (FSMO roles,
+    services running), and a tier 3 fix for four domain controller controls through the GPO
+    "EasyRMM Compliance - Domain Controllers" (sent only to the chosen controller; the Default policies are never
+    written; security-template settings say where to change them in the Group Policy Management Console);
+  - a tier 3 fix for `win.bitlocker.protected` that hands over to the BitLocker module (refused with no TPM; the escrow
+    check runs before a job exists);
+  - posture checks collected by the agent: Secure Boot, TPM, privileged accounts, insecure accounts and inactive
+    accounts (Windows; the first four on Linux too);
+  - the OSCAL assessment plan (`oscal-ap`), and signing of a pack's manifest (`packlint -genkey`, `-sign`, `-verify`);
+  - ISO/IEC 27001 clauses 4.1 to 10.2 and the Essential Eight maturity level targets as items of their packs.
+- **Collected logs and the event viewer, the rest**
+  ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md),
+  [ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md); migrations 00178 and 00179, log store 90626 to
+  90629):
+  - priority sources are sent first, as a stream of their own; an older agent or server works as before;
+  - moving a device to another organization offers to delete its earlier collected logs after 7 days: audited, listed
+    on the device's Logs tab and cancelable there, ended if the device comes back;
+  - **Logging status** on the Collected logs tab: Configure logging item by item, the state of `linux.file`, and each
+    source's delay, last event, count, gaps and drops;
+  - **Deliveries** of a syslog destination: its last 50 batches and test messages, sent or failed;
+  - the event viewer's card shows each log's use against its limit, the free space of its disk, a notice from 80% full,
+    and the settings Group Policy owns; a **Trend** of each count over 30 days.
+- **Scheduled tasks and bulk changes by selection**
+  ([ADR-0064](docs/architecture/adr/0064-remote-powershell-management.md),
+  [ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md); migration 00180). A scheduled script task keeps
+  its device group or tag and resolves it again at every run; a run that finds more devices than were confirmed is held
+  (shown as skipped, with the reason) until the task is saved with the new number. Devices can be chosen by tag in the
+  scheduled task form and the registry's bulk change. A task over 500 devices runs as jobs of at most 500 under one run.
+- **Defender, Windows Backup, Active Directory and the Linux firewall**
+  ([ADR-0074](docs/architecture/adr/0074-defender-management.md),
+  [ADR-0077](docs/architecture/adr/0077-windows-backup.md),
+  [ADR-0075](docs/architecture/adr/0075-active-directory.md),
+  [ADR-0090](docs/architecture/adr/0090-linux-firewall-management.md); migration 00181):
+  - Defender refuses a second scan while one is queued or running (`409 scan_running`), and a change to a setting,
+    rule or exclusion that the computer's read of the last 5 minutes says a policy or Tamper Protection owns
+    (`409 managed_by_policy`);
+  - the Backup tab has an **Events** card (the last 7 days of Windows Server Backup's and File History's errors, never
+    an event's text) and three alert kinds, all off by default: `backup_not_installed`, `backup_event_failed` and
+    `file_history_failed`;
+  - the server refuses an Active Directory change sent to a controller other than the one chosen for its domain
+    (`409 not_chosen_controller`);
+  - a user's sign-in name (UPN) and account expiry can be set, or the expiry removed, and a new user can get an expiry
+    date;
+  - DNS **Delete stale records now** and DHCP **Restart service** on the Server cards (tier 3, confirmed by the
+    computer's name);
+  - BitLocker can be turned on with a TPM and a PIN;
+  - **Remove extra rules** on a Linux firewall removes the EasyRMM rules its template no longer holds: preview first,
+    loopback, established and SSH rules never removed, the computer's name typed and a step-up, and an automatic revert
+    after 90 seconds unless **Keep the change**.
+- **The keystore and saved RDP credentials**
+  ([ADR-0081](docs/architecture/adr/0081-the-keystore.md),
+  [ADR-0079](docs/architecture/adr/0079-saved-rdp-credentials.md); migration 00177):
+  - **Generate six words for me** in the console's setup, restore and change-protection forms, and
+    `easyrmm-keystore init --generate` and `restore --generate` at the host (EFF word list, credited in
+    `THIRD_PARTY_NOTICES.md`);
+  - a partial restore at the host (`easyrmm-keystore restore --file FILE --versions 2,3`); Settings → Keystore names
+    the versions left out and the organizations whose key reads are off until a later restore brings them back;
+  - an old KEK version can be destroyed from the console once no key uses it and 30 days have passed (recovery code,
+    step-up, audit), and a retired organization escrow key from the organization's Recovery keys tab;
+  - a shared saved RDP credential per computer, off until an organization administrator turns it on (organization tab
+    **Remote access**), with the permissions `device.rdp_credentials.use` and `device.rdp_credentials.manage_shared`; a
+    person's own credential is chosen first;
+  - saved RDP credentials are sealed again under the current secrets key within the hour of a key rotation.
+- **Moving to a new name, the rest** ([guide](docs/operations/moving-to-a-new-name.md),
+  [ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md); migrations 00173 to 00175). SAML has an entity ID
+  and assertion consumer URL for each console name, confirmed by a sign-in and tested with **Test at**; every server
+  hears a change to a move at once; an agent enrolled on an IP address can be asked to verify and trust the new name,
+  and step 1 lists the computers that would not trust it (**Start anyway** overrides). After step 5 the old name's
+  certificate is no longer renewed (unless a security key is registered under it), a confirmation that does not verify
+  raises the notice `address_refused`, and step 5's card says where to get new install commands.
+- **Devices list: remove or check many at once.** **Remove N devices…** removes up to 200 chosen devices, each on its
+  own, after the number is typed and a step-up, with one audit record
+  ([ADR-0050](docs/architecture/adr/0050-removing-a-device.md)); **Check hardening on N devices** sends one job per
+  platform for a choice of Windows and Linux computers
+  ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
+- **Tab completion in the script editor, for every language**
+  ([ADR-0091](docs/architecture/adr/0091-script-editor-autocomplete.md)). One match is inserted; several extend to what
+  they share or open the list. With nothing to complete, Tab indents and Shift+Tab outdents; Escape then Tab leaves
+  the editor. Python 3 and POSIX sh have their own lists, and a script's inputs complete in each language's syntax.
+
+### Changed
+
+- **Downloading a run's output or a job's `output.zip` asks for the second factor** (step-up;
+  [ADR-0063](docs/architecture/adr/0063-who-sees-job-output-and-arguments.md)). Reading output on the page is
+  unchanged.
+- **`setup.sh --upgrade` refuses to jump over a required release**: the bundle names it in `deploy/upgrade-from`
+  ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md)).
+- **Notifications** ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md)): a webhook that answers 413
+  gets the delivery split in two, once; a policy change's hold now outlasts a server restart.
+- **Group Policy no longer offers to make the first preference file of a type or a GPO's first redirection**: the
+  import it relies on drops such a file. The console says to make the first one in the Group Policy Management
+  Console.
+- **Failing RAID items count in `raid_degraded`**, not in `hardware_errors`.
+- **The Quick Assist link page** gives a Windows PowerShell command to check a runner's SHA-256 beside the
+  `sha256sum` one.
+- **The release bundle and its checks carry the watchdog's units** beside the updater's and the requests pair.
+
+### Fixed
+
+- **Defender's full and custom scans could never start**: their time limits (24 and 6 hours) were above the 4 hours
+  a job may have. Both are now 4 hours, and the catalog refuses a longer limit.
+- **Every Group Policy edit through a backup and import failed** under strict mode, reading a property the plan leaves
+  out when false.
+- **The compliance fix queue looked for a domain controller under the wrong role name** (`active_directory` instead of
+  `ad_ds`).
+- **A log store restored from an older backup** no longer counts its unhandled matches into alerts a second time.
+- **The release manifest named no required upgrade stop**: the bundle script read an empty first line of
+  `scripts/release/upgrade-from`.
+- **A keystore restored in place keeps its record of destroyed KEK versions**, so a destroyed version's number is
+  never made again.
+- **The AppLocker scripts leave no empty staging folder** under ProgramData.
+
+### Security
+
+- Fifteen open code-scanning alerts were read against the code; none is a vulnerability. A test now pins the
+  updater's refusal of a bundle entry that would leave its folder.
+
 ## [1.0.0-rc.14] - 2026-12-03
 
 ### Added

@@ -158,10 +158,9 @@ except for the new check scripts of C3 (the agent runs scripts it is sent).
 * **F. Licensing layer**: classification, provenance, the pack loader's
   checks and the build-time check (section 10).
 
-*Network infrastructure* (the profile in the requirements) has no executor:
-EasyRMM has no collector for switches or firewalls. The profile exists as a
-manual-assessment profile (attestation per control) until a collector does
-(*decided in review*; no agent or network scanner is promised here).
+*Network infrastructure* (the profile in the requirements) is out of scope:
+this project does nothing with network devices (amended 2026-12-04; no
+profile, collector or scanner is built for them).
 
 ### 3. Data model, mapping model, licence metadata, packs
 
