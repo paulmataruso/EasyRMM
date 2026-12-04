@@ -1,12 +1,12 @@
 // Pieces shared by the script, job and device pages (ADR-0017).
 import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Download } from "lucide-react";
 import { useApi } from "../../api/hooks";
 import type { Job, PatchStatus, RunStatus, Script, Shell } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { CopyButton } from "../../components/Copy";
-import { Alert, Badge, buttonClasses, cx, Dot, Field, Input, Select } from "../../components/ui";
+import { DownloadButton } from "../../components/DownloadButton";
+import { Alert, Badge, cx, Dot, Field, Input, Select } from "../../components/ui";
 import { descriptionParagraphs, jobState, RUN_STATUS, STATUS_ORDER } from "./scriptText";
 import { selfPatching } from "./selfPatching";
 
@@ -204,7 +204,7 @@ export function CodeView({ code, label, className }: { code: string; label: stri
   );
 }
 
-/** One output stream of a run; download is where the server sends it as a file, offered when the stream has something. */
+/** One output stream of a run; download is the file the server sends (behind a second factor), offered when the stream has something. */
 export function OutputView({
   title,
   text,
@@ -216,7 +216,7 @@ export function OutputView({
   text: string | undefined;
   truncated: boolean;
   emptyLabel: string;
-  download?: string;
+  download?: { path: string; params: Record<string, string> };
 }) {
   const id = useId();
   return (
@@ -228,10 +228,7 @@ export function OutputView({
         {text ? (
           <div className="flex items-center gap-1.5">
             {download && (
-              <a href={download} download aria-label={`Download ${title.toLowerCase()}`} className={buttonClasses("secondary", "sm")}>
-                <Download className="size-3.5" aria-hidden />
-                Download
-              </a>
+              <DownloadButton path={download.path} params={download.params} label="Download" ariaLabel={`Download ${title.toLowerCase()}`} />
             )}
             <CopyButton text={text} />
           </div>

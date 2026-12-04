@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { CircleStop, Download, RotateCcw, Undo2 } from "lucide-react";
 import { api, API_BASE } from "../../api/client";
+import { DownloadButton } from "../../components/DownloadButton";
 import { auditedRead, useApi, useApiMutation, usePrefetch } from "../../api/hooks";
 import type { HardeningJob, Job, JobArguments, JobRun, Script, SoftwareAction } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -95,10 +96,7 @@ export function JobDetailPage() {
                   Download results (CSV)
                 </a>
                 {j.canDownloadOutput && (
-                  <a href={`${API_BASE}/jobs/${encodeURIComponent(j.id)}/output.zip`} download className={buttonClasses("secondary", "sm")}>
-                    <Download className="size-3.5" aria-hidden />
-                    Download output (ZIP)
-                  </a>
+                  <DownloadButton path={`/jobs/${encodeURIComponent(j.id)}/output.zip`} label="Download output (ZIP)" />
                 )}
               </div>
             }

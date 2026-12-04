@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -44,7 +45,7 @@ func zipFiles(t *testing.T, b []byte) map[string]string {
 // recorded (ADR-0064).
 func TestJobDownloadsAPI(t *testing.T) {
 	h := newHarness(t, false)
-	admin, _ := setUp(t, h)
+	admin, adminSecret := setUp(t, h)
 	acme := orgID(t, admin, "Acme")
 	var hq, branch, globex, plant idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ", "timezone": "UTC"}, &hq)
@@ -58,7 +59,9 @@ func TestJobDownloadsAPI(t *testing.T) {
 	signIn := func(email string, assignments ...map[string]any) *client {
 		invite(t, h, admin, email, assignments)
 		c := h.client()
-		c.signIn(email, "a long and unusual passphrase", "")
+		secret := c.signIn(email, "a long and unusual passphrase", "")
+		// Every download of output needs a stepped-up session (ADR-0063).
+		c.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, secret, time.Now().Add(30*time.Second))}, nil)
 		return c
 	}
 	tech := signIn("tess@acme.example", map[string]any{"role": "technician", "organizationId": acme, "siteId": hq.ID})
@@ -73,6 +76,18 @@ func TestJobDownloadsAPI(t *testing.T) {
 		"scriptId": sc.ID, "deviceIds": []string{hqPC.id, branchPC.id, plantPC.id},
 	}, &job)
 	hqRun := hqPC.runIt(t, "hq "+outputMarker+"\n")
+	// A session that has not stepped up is refused every download of
+	// output, and what it reads on the page is not asked for it
+	// (ADR-0063); then it steps up, as everyone below does.
+	for _, path := range []string{"/api/v1/job-runs/" + hqRun + "/output?download=stdout", "/api/v1/jobs/" + job.ID + "/output.zip"} {
+		r := admin.do("GET", path, nil)
+		wantStatus(t, r, http.StatusUnauthorized, "step_up_required")
+		if strings.Contains(string(r.body), outputMarker) {
+			t.Errorf("%s: a refused download holds output", path)
+		}
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/job-runs/"+hqRun+"/output", nil, nil)
+	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminSecret, time.Now().Add(30*time.Second))}, nil)
 	branchPC.runIt(t, "branch "+outputMarker+"\n")
 	plantRun := plantPC.runIt(t, "plant "+outputMarker+"\n")
 
@@ -274,14 +289,16 @@ func TestJobDownloadsAPI(t *testing.T) {
 // recorded, and another person is not held back (ADR-0064).
 func TestJobOutputZipLimit(t *testing.T) {
 	h := newHarness(t, false)
-	admin, _ := setUp(t, h)
+	admin, adminSecret := setUp(t, h)
 	acme := orgID(t, admin, "Acme")
 	var hq idObj
 	admin.expect(http.StatusCreated, "POST", "/api/v1/organizations/"+acme+"/sites", map[string]string{"name": "HQ", "timezone": "UTC"}, &hq)
 	pc := enrollAt(t, h, admin, hq.ID, "hq-01")
 	invite(t, h, admin, "tess@acme.example", []map[string]any{{"role": "technician", "organizationId": acme, "siteId": hq.ID}})
 	tech := h.client()
-	tech.signIn("tess@acme.example", "a long and unusual passphrase", "")
+	techSecret := tech.signIn("tess@acme.example", "a long and unusual passphrase", "")
+	tech.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, techSecret, time.Now().Add(30*time.Second))}, nil)
+	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminSecret, time.Now().Add(30*time.Second))}, nil)
 
 	var sc scriptView
 	admin.expect(http.StatusCreated, "POST", "/api/v1/scripts", map[string]any{"name": "Collect", "shell": "bash", "body": "echo"}, &sc)

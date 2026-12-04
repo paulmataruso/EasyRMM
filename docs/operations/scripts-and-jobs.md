@@ -274,7 +274,11 @@ Output and results can be downloaded as files
 ([ADR-0064](../architecture/adr/0064-remote-powershell-management.md)).
 Each output download is a read like opening the run's page: it needs
 `job.view_sensitive` at the run's site and is recorded, each time, as
-*Downloaded job output*, with what was downloaded.
+*Downloaded job output*, with what was downloaded. A file of output also
+asks you to confirm with your second factor (the same box as for other
+sensitive actions) if you have not done so in the last few minutes; the
+download starts once you have. Reading the output on the page does not
+ask for it. The results CSV holds no output and does not ask.
 
 | Where | Button | What you get | Needs |
 | --- | --- | --- | --- |

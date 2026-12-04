@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { ChevronDown, ChevronRight, ScrollText } from "lucide-react";
-import { API_BASE } from "../../api/client";
 import { auditedRead, useApi, useList } from "../../api/hooks";
 import type { DeviceScriptRun, JobRunOutput } from "../../api/types";
 import { Button, EmptyState, ErrorState, Spinner, TableWrap } from "../../components/ui";
@@ -199,7 +198,7 @@ export function RunOutputPanel({ run: r, only = false }: { run: DeviceScriptRun;
   } else if (output.isError) {
     body = <ErrorState error={output.error} onRetry={() => void output.refetch()} compact />;
   } else {
-    const download = (what: "stdout" | "stderr") => `${API_BASE}/job-runs/${encodeURIComponent(r.id)}/output?download=${what}`;
+    const download = (what: "stdout" | "stderr") => ({ path: `/job-runs/${encodeURIComponent(r.id)}/output`, params: { download: what } });
     body = (
       <div className="flex flex-col gap-4">
         <OutputView title="Standard output" text={output.data.stdout} truncated={output.data.stdoutTruncated} emptyLabel="Nothing was written to standard output." download={download("stdout")} />

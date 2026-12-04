@@ -2096,6 +2096,13 @@ the twelve", each when its inputs exist.
     audit log page shows `credential.reveal` and `credential.copy` by the
     Technician, and none of its details holds the marker; search for the
     marker finds nothing; the CSV export lacks it.
+* **The documentation tabs in the browser** (`web/e2e/docs-tabs.spec.ts`,
+  after `console.spec.ts`): on a new site, a page from the Documentation
+  tab, a password manager reference from the Credentials tab and a file
+  from the Files tab; then deleting the site lists what it holds (a page,
+  a reference, a file) and goes through once confirmed. Credentials need
+  the keystore, which that server does not run: their count in the
+  deletion is covered by the integration tests.
 * **Real systems**: slice 2 on the owner's test instance with its real
   devices, before the guide calls it verified; slice 3's previews in
   Chromium, Firefox and Safari; slice 7's *Copy* in the same three.

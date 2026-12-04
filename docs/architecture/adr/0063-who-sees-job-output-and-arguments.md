@@ -251,10 +251,17 @@ the run's error and in the server's log.
   database). If the record cannot be written, nothing is returned.
   Answers are `Cache-Control: no-store`, as every JSON answer already is
   (`httpapi.WriteJSON`).
-* **Downloads** are not built (the console has *Copy* only). When they
-  are, they use the output endpoint with `?download=stdout` or
-  `?download=stderr`, with the same checks and a record that says it was
-  a download.
+* **Downloads** (built with ADR-0064) use the output endpoint with
+  `?download=stdout`, `?download=stderr` or `?download=json`, and a job's
+  `output.zip`, with the same checks and a record that says it was a
+  download. *Decided in review:* a download also needs a stepped-up
+  session (ADR-0055). It answers `401 step_up_required` first, before
+  anything is read or recorded, and the console asks for the second factor
+  and sends the request again. Reading output on the page does not need it,
+  for the reason under *Not chosen*: a file is what leaves the console and
+  can be kept, passed on or searched, which the page cannot. The
+  console fetches the file with its step-up-aware download and saves it, so
+  its download buttons are buttons, not links.
 
 ### In the database
 *Decided in review.*
@@ -735,8 +742,9 @@ Said plainly here and in the guide:
 * **A click to reveal each run's output.** Every read is already a
   request made on purpose and recorded. A click adds a step to every look
   at a failed run, and no information.
-* **Step-up authentication** (ADR-0055, not built) to read output. Too
-  heavy for routine troubleshooting. It belongs to the recovery-key
+* **Step-up authentication** (ADR-0055) to read output on the page. Too
+  heavy for routine troubleshooting. It is asked for downloads of output
+  (*Decided in review*, under Auditing reads) and for the recovery-key
   keystore.
 * **Sealing output at rest** with the server's key. The server must open
   it to show it, and the backup set holds the key, so it would protect

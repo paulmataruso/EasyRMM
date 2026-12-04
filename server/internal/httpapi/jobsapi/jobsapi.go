@@ -32,13 +32,15 @@ var errTooManyZips = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "r
 
 // API serves the script and job routes.
 type API struct {
-	svc  *jobs.Service
-	zips *auth.KeyedLimiter
+	svc      *jobs.Service
+	zips     *auth.KeyedLimiter
+	sessions *httpapi.Sessions
 }
 
-// New builds the API.
-func New(svc *jobs.Service) *API {
-	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers)}
+// New builds the API; sessions asks for the step-up that a download of
+// output needs (ADR-0063).
+func New(svc *jobs.Service, sessions *httpapi.Sessions) *API {
+	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers), sessions: sessions}
 }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
@@ -443,6 +445,11 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if q := r.URL.Query(); q.Has("download") {
+		// A file of output leaves the console, so it needs a fresh second
+		// factor; reading it on the page does not (ADR-0063).
+		if err := a.sessions.StepUp(r); err != nil {
+			return err
+		}
 		f, err := a.svc.DownloadOutput(r.Context(), httpapi.Caller(r), id, q.Get("download"))
 		if err != nil {
 			return err
@@ -483,6 +490,9 @@ func writeFile(w http.ResponseWriter, f *jobs.File, contentType string) {
 func (a *API) jobOutputZip(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
+		return err
+	}
+	if err := a.sessions.StepUp(r); err != nil {
 		return err
 	}
 	c := httpapi.Caller(r)
