@@ -39,6 +39,29 @@ with a comma, or `none`). The server applies it once, when the platform's two
 switches were never set; from then on the console owns them, and a changed
 `.env` value does nothing. **Upgrades** have no initial value: nothing is
 configured or collected until a super administrator turns the switches on.
+The log store itself is on after every upgrade from rc.15
+([Upgrading from rc.15](upgrading.md#upgrading-from-rc15)).
+
+## The log store
+
+Collected logs are kept in a PostgreSQL database of their own, the log store
+(`logs-postgres` in Compose), outside the data root. It is on in every
+installation: `setup.sh`, on a new install and on `--upgrade`, makes its three
+passwords in `.env` (`EASYRMM_LOGS_DB_*_PASSWORD`), and `docker compose up -d`
+starts it and the server migrates it. There is no switch and no step at the
+host. A password already in `.env` is kept, and a second `setup.sh --upgrade`
+changes nothing.
+
+If the store is down, EasyRMM goes on without collected logs: the Logs page
+says the store is not available ([Logs page](logs-page.md#troubleshooting)),
+and an upgrade is never rolled back over it. **Keep `.env`**: the passwords
+apply when the store's directory is first made, and a new `.env` cannot open an
+old store. To use another PostgreSQL server, set `EASYRMM_LOGS_DATABASE_URL`
+and `EASYRMM_LOGS_DATABASE_MIGRATION_URL` in `.env`
+([Docker](../deployment/docker.md)).
+
+The updater does not back the store up; see
+[Backup and restore](backup-restore.md#the-log-store).
 
 ## What Configure logging changes
 

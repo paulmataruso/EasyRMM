@@ -217,6 +217,16 @@ for _ in $(seq 1 150); do
 done
 curl -fsS http://127.0.0.1:18081/readyz > /dev/null || { echo "EasyRMM did not become ready" >&2; exit 1; }
 curl -fsS http://127.0.0.1:18180/health/ready > /dev/null || { echo "the patching engine did not become ready" >&2; exit 1; }
+# The log store (ADR-0060) is on in a fresh install, with no host step: setup.sh made its passwords,
+# Compose started it, and it answers. (The console's /api/v1/logs pages answer 200 in the Playwright run.)
+[ "$(compose ps --status running --services | grep -cx logs-postgres)" = 1 ] ||
+  { echo "the log store (logs-postgres) is not running" >&2; exit 1; }
+for _ in $(seq 1 30); do
+  as_root docker exec "$project-logs-postgres-1" pg_isready -h 127.0.0.1 -p 15433 -U postgres > /dev/null 2>&1 && break
+  sleep 1
+done
+as_root docker exec "$project-logs-postgres-1" pg_isready -h 127.0.0.1 -p 15433 -U postgres > /dev/null ||
+  { echo "the log store does not accept connections" >&2; exit 1; }
 
 # --- Only the edge beyond loopback ---------------------------------------------
 sleep 5

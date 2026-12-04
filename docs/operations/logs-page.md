@@ -82,7 +82,7 @@ you may see them somewhere in it.
 
 | What you see | What to check |
 |---|---|
-| "The log store is not available" | The log database is down or not yet migrated; the rest of EasyRMM works. A platform notice says so |
+| "The log store is not available" | The log database is down or not yet migrated; the rest of EasyRMM works. A platform notice says so. It starts with the deployment and needs no step at the host ([The log store](log-collection.md#the-log-store)); on a deployment that came from rc.15 it starts after `setup.sh --upgrade` and `docker compose up -d`, or the console's Upgrade ([Upgrading from rc.15](upgrading.md#upgrading-from-rc15)) |
 | No events for a computer you expect | Its collector and **Configure logging** are on ([Collecting logs](log-collection.md)), and its source is collected |
 | "This range holds more than one search can open" | Choose a shorter range, a site or a source |
 | "Two searches are already running" | Stop one in **Your searches**, or wait |

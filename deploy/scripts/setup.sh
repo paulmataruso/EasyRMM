@@ -547,6 +547,13 @@ umask 077
 fill_secret EASYPATCH_DB_OWNER_PASSWORD "$(openssl rand -hex 32)"
 fill_secret EASYPATCH_DB_APP_PASSWORD "$(openssl rand -hex 32)"
 fill_secret EASYRMM_PATCHING_KEY "$(openssl rand -base64 32)"
+# The log store's passwords (ADR-0060): logs-postgres is a service of every
+# deployment, and Compose builds the server's connection strings from the
+# passwords (the strings hold characters the updater's .env rules refuse). A
+# deployment that set EASYRMM_LOGS_DATABASE_URL itself keeps its own server.
+fill_secret EASYRMM_LOGS_DB_SUPERUSER_PASSWORD "$(openssl rand -hex 32)"
+fill_secret EASYRMM_LOGS_DB_OWNER_PASSWORD "$(openssl rand -hex 32)"
+fill_secret EASYRMM_LOGS_DB_APP_PASSWORD "$(openssl rand -hex 32)"
 # Settings from before the patching engine always ran here: it no longer
 # has a switch, nor its services a profile.
 if grep -q '^EASYRMM_PATCHING=' .env; then
@@ -734,6 +741,8 @@ fi
 logs_root_prepare() {
   local root="${EASYRMM_LOGS_ROOT:-${data_root}-logs}" need=$((2 * 1024 * 1024 * 1024)) avail total floor
   install -d -m 0755 "$root" || return 0
+  # PostgreSQL's data directory, as the main database's: uid 70 in the image.
+  install -d -m 0700 -o 70 -g 70 "$root/postgres" || return 0
   [[ ! -s "$root/ballast" ]] || return 0
   avail=$(df --output=avail -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')
   total=$(df --output=size -B1 "$root" 2>/dev/null | tail -n1 | tr -d ' ')

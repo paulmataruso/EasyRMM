@@ -2293,6 +2293,42 @@ Each merges and is verified on its own, after F1 and F2.
       goes on), the loopback and namespace syslog receivers and a webhook burst of
       200. Proven in CI only; the receivers were run on a development machine.
 
+## Amendment: the log store is on by default (decided in review, 2026-12-04)
+
+rc.15 left the log store off on every real install: `logs-postgres` was behind
+the `logs` profile, `setup.sh` made no passwords for it, and `.env` had no
+connection strings, so every `/logs` and `/collected-logs` call answered
+`503 logs_unavailable`. Turning it on took a step at the host, which breaks the
+rule that every operator task is done in the console. Now:
+
+* **`logs-postgres` is a normal service**, with no profile, rather than a
+  profile `setup.sh` adds to `COMPOSE_PROFILES`. A profile is state that the
+  updater and an operator's `.env` must keep right; a plain service starts
+  wherever Compose starts, the console's Upgrade included, and `check-bundle.sh`
+  can assert it.
+* **`setup.sh` makes `EASYRMM_LOGS_DB_SUPERUSER_PASSWORD`, `_OWNER_PASSWORD` and
+  `_APP_PASSWORD`** with `fill_secret`, on a new install and on `--upgrade`:
+  an existing value is kept, and a second run changes nothing. It makes the
+  store's `postgres/` directory for the image's uid 70 as well.
+* **Compose builds the server's two connection strings from the passwords**
+  (to loopback port 15433, as `easyrmm_logs_app` and `easyrmm_logs_owner`),
+  as it does for the main database. `.env` does not hold them, because they
+  contain `?` and `=`, which the updater's `.env` rules refuse. Setting
+  `EASYRMM_LOGS_DATABASE_URL` and `EASYRMM_LOGS_DATABASE_MIGRATION_URL` in
+  `.env` still wins, for another server.
+* **The updater starts the store but never waits for it** (`Docker.Start`): the
+  held start and a rollback's start wait for the other services, so a store
+  that does not come up never rolls an upgrade back, as the log store section
+  above says.
+* **Backups are unchanged**: the updater's backup does not hold the store
+  (it is outside the data root), a rollback keeps it, and
+  [backup-restore.md](../../operations/backup-restore.md#the-log-store) says what
+  an operator gets and gives the optional `pg_dump`.
+* **Not built, still as designed above**: the store's identity
+  (`EASYRMM_LOGS_STORE_ID`), `logs-db-init`, `setup.sh --adopt-logs-store`
+  and the finished-restore marker. The passwords are set once, by the image's
+  first start; they are not set again from `.env` at each start.
+
 ## What changed from the plan
 * **The store is a PostgreSQL instance of its own, outside the data
   root**, not a database in the shared one: the updater's copy could not
