@@ -1,0 +1,4 @@
+function Test-DomainJoined {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    return ($cs.PartOfDomain -eq $true)
+}

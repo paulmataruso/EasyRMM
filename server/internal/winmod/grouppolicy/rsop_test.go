@@ -41,12 +41,13 @@ func TestRsopSampleDecodes(t *testing.T) {
 	}
 }
 
-// ADR-0076: no request value reaches a parameter that names another computer, and this script has no request value at all.
-func TestRsopScriptNamesNoComputerAndTakesNoParameter(t *testing.T) {
+// ADR-0076: no request value reaches a parameter that names another computer. The one parameter is a user (DOMAIN\name), checked by the
+// server and again by the script, and it is one argument to gpresult, never part of a command line or a computer name.
+func TestRsopScriptNamesNoComputerAndTakesOnlyAUser(t *testing.T) {
 	c := catalog(t)
 	a, _ := c.Lookup("group_policy.rsop_read")
-	if len(a.Params) != 0 || a.Changes {
-		t.Errorf("rsop_read takes no parameter and changes nothing: %+v", a)
+	if len(a.Params) != 1 || a.Params[0].Name != "user" || a.Params[0].Required || a.Params[0].Pattern == nil || a.Changes {
+		t.Errorf("rsop_read takes one optional parameter, user, and changes nothing: %+v", a)
 	}
 	b, err := scriptFS.ReadFile("scripts/rsop_read.ps1")
 	if err != nil {
@@ -55,12 +56,31 @@ func TestRsopScriptNamesNoComputerAndTakesNoParameter(t *testing.T) {
 	s := string(b)
 	// the body is what follows the shared helpers
 	body := s[strings.Index(s, "try {\n    # The resultant set"):]
-	for _, banned := range []string{"-ComputerName", "-Computer ", "-CimSession", "-Server", "/s ", "$p.", "Invoke-Expression"} {
+	for _, banned := range []string{"-ComputerName", "-Computer ", "-CimSession", "-Server", "/s ", "Invoke-Expression"} {
 		if strings.Contains(body, banned) {
 			t.Errorf("rsop_read's body holds %q", banned)
 		}
 	}
-	if !strings.Contains(body, "gpresult.exe /scope computer /x $file /f") {
-		t.Error("gpresult is called with the fixed command line")
+	if strings.Count(body, "$p.") != 1 || !strings.Contains(body, "$user = [string]$p.user") {
+		t.Error("the user is the only request value the body reads")
+	}
+	if !strings.Contains(body, "gpresult.exe /scope computer /x $file /f") || !strings.Contains(body, "gpresult.exe /scope user /user $user /x $file /f") {
+		t.Error("gpresult is called with the two fixed command lines")
+	}
+	if strings.Contains(s, "$fn_LASTEXITCODE") || !strings.Contains(s, "function Test-DomainJoined") {
+		t.Error("rsop_read uses Test-DomainJoined, so it carries it")
+	}
+}
+
+func TestRsopUserIsOneDomainAccountName(t *testing.T) {
+	for _, ok := range []string{`CORP\jsmith`, `corp.example\j.smith-2`, `EXAMPLE\Jo Smith`, `CORP\svc$`} {
+		if !rsopUser.MatchString(ok) {
+			t.Errorf("%q is a user", ok)
+		}
+	}
+	for _, bad := range []string{``, `jsmith`, `CORP\`, `\jsmith`, `CORP\/x`, `CORP\a b"`, `/s\x`, `-x\y`, `CORP\a;b`, "CORP\\a\n", `CORP\a\b`, `CORP\$(x)`, `CORP\a|b`, `CORP\a&b`, `CORP\a'b`} {
+		if rsopUser.MatchString(bad) {
+			t.Errorf("%q must be refused", bad)
+		}
 	}
 }

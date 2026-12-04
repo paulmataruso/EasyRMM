@@ -1,6 +1,7 @@
 package grouppolicy
 
 import (
+	"regexp"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -10,7 +11,12 @@ import (
 // gpresult can name another computer (-Computer, /s), and ADR-0076 forbids a request value reaching a parameter that names a machine. So
 // no script names one: rsop_read runs gpresult.exe on the computer it is sent to, with a fixed command line, and the server sends it only
 // to a device of the organization that the caller may use the module on. A computer's result is a job on that computer's own agent.
-// It reads the computer scope; the user scope needs a signed-in user's session, which a service does not have.
+// It reads the computer scope, or, when a user is named (DOMAIN\name), that user's scope as the computer holds it: gpresult /scope user /user
+// needs no session of the user, only that the user has signed in to the computer once (amendment 40, decided in review).
+
+// rsopUser is DOMAIN\name: a NetBIOS domain name and an account name, with no slash, quote, space around the parts or leading
+// punctuation, so the value is one safe argument to gpresult. The script checks the same pattern again.
+var rsopUser = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}\\[A-Za-z0-9][A-Za-z0-9._ $-]{0,63}$`)
 
 // RsopGPO is a GPO as gpresult lists it for the computer: its link, its order and why it did or did not apply.
 type RsopGPO struct {
@@ -55,6 +61,8 @@ type RsopPolicy struct {
 
 // Rsop is group_policy.rsop_read's result.
 type Rsop struct {
+	Scope            string          `json:"scope"`
+	User             string          `json:"user"`
 	Computer         string          `json:"computer"`
 	Domain           string          `json:"domain"`
 	Site             string          `json:"site"`
@@ -72,7 +80,8 @@ type Rsop struct {
 }
 
 func rsopActions() []winmod.Action {
-	a := read("rsop_read", "Read the resultant set of policy of a computer", 120)
+	a := read("rsop_read", "Read the resultant set of policy of a computer or of a user on it", 120,
+		winmod.Param{Name: "user", Type: winmod.Text, Max: 128, Pattern: rsopUser})
 	a.Decode, a.Freshness = winmod.Typed[Rsop](), time.Minute
 	return []winmod.Action{a}
 }

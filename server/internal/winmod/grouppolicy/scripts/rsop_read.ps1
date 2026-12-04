@@ -596,21 +596,36 @@ function Get-FwRows([string]$fn_Store, [string]$fn_OnlyName) {
 function Test-TemplatePath([string]$fn_Rel) {
     return ($fn_Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
 }
+function Test-DomainJoined {
+    $fn_cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    return ($fn_cs.PartOfDomain -eq $true)
+}
 
 try {
     # The resultant set of policy of this computer, read where it is made: gpresult.exe on the computer itself writes the XML of what
-    # applied, and this script keeps a summary of it. Nothing names another computer (ADR-0076's rule), no parameter reaches the command
-    # line, and nothing is changed.
+    # applied, and this script keeps a summary of it. Nothing names another computer (ADR-0076's rule) and nothing is changed. With no
+    # parameter it reads the computer scope. With "user" (DOMAIN\name, checked by the server and again here) it reads that user's scope
+    # as this computer holds it (/scope user /user), which needs no session of the user; the name is one argument, never a command line.
+    $user = ''
+    if (Test-Param 'user') { $user = [string]$p.user }
+    if ($user -ne '' -and $user -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}\\[A-Za-z0-9][A-Za-z0-9._ $-]{0,63}$') { Stop-With 'invalid_user' 'The user must be written as DOMAIN\name.' }
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) (Join-Text 'easyrmm-rsop-' ([guid]::NewGuid().ToString('N')))
     [void](New-Item -ItemType Directory -Path $dir -Force)
     try {
         $file = Join-Path $dir 'rsop.xml'
-        $out = & gpresult.exe /scope computer /x $file /f 2>&1
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-With 'gpresult_failed' 'gpresult could not read the resultant set of policy of this computer.' }
+        if ($user -eq '') {
+            $out = & gpresult.exe /scope computer /x $file /f 2>&1
+        } else {
+            $out = & gpresult.exe /scope user /user $user /x $file /f 2>&1
+        }
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            if ($user -ne '') { Stop-With 'gpresult_failed' 'gpresult could not read the resultant set of policy of this user on this computer. The user must have signed in to it at least once.' }
+            Stop-With 'gpresult_failed' 'gpresult could not read the resultant set of policy of this computer.'
+        }
         $xml = New-Object System.Xml.XmlDocument
         $xml.XmlResolver = $null
         $xml.Load($file)
-        $cr = $xml.Rsop.ComputerResults
+        if ($user -eq '') { $cr = $xml.Rsop.ComputerResults } else { $cr = $xml.Rsop.UserResults }
         $xsi = 'http://www.w3.org/2001/XMLSchema-instance'
         $gpos = @()
         foreach ($g in @($cr.GPO)) {
@@ -658,8 +673,11 @@ try {
             }
         }
         $groups = @($cr.SecurityGroup).Count
+        $computerName = [string]$cr.Name
+        $scope = 'computer'
+        if ($user -ne '') { $computerName = [System.Environment]::MachineName; $scope = 'user' }
         Write-Result $true ([ordered]@{
-            computer = [string]$cr.Name; domain = [string]$cr.Domain; site = [string]$cr.Site; som = [string]$cr.SOM; readTime = [string]$xml.Rsop.ReadTime
+            scope = $scope; user = $user; computer = $computerName; domain = [string]$cr.Domain; site = [string]$cr.Site; som = [string]$cr.SOM; readTime = [string]$xml.Rsop.ReadTime
             slowLink = ([string]$cr.SlowLink -eq 'true'); domainJoined = (Test-DomainJoined); gpos = @($gpos); searched = @($searched); extensions = @($ext)
             policies = @($policies); policiesCut = $cut; registrySettings = $registrySettings; securityGroups = $groups
         }) $null $null
