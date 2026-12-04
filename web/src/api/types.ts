@@ -1596,7 +1596,9 @@ export type WindowsHardeningSwitch =
   | "uacBuiltinAdmin"
   | "denyUserElevation"
   | "winrmBasicOff"
-  | "spoolerOff";
+  | "spoolerOff"
+  | "denyLogonRisk"
+  | "lastAdminRisk";
 
 export interface HardeningOptions extends Partial<Record<WindowsHardeningSwitch, boolean>> {
   /** Ports and ranges the firewall leaves open besides those in use. */

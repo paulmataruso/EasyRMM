@@ -60,6 +60,9 @@ type WindowsHardeningOptions struct {
 	DenyUserElevation      bool     `json:"denyUserElevation,omitempty"`
 	WinRMBasicOff          bool     `json:"winrmBasicOff,omitempty"`
 	SpoolerOff             bool     `json:"spoolerOff,omitempty"`
+	// DenyLogonRisk and LastAdminRisk lift the guards of the sign-in rights and of disabling the built-in Administrator (ADR-0073).
+	DenyLogonRisk bool `json:"denyLogonRisk,omitempty"`
+	LastAdminRisk bool `json:"lastAdminRisk,omitempty"`
 }
 
 // windowsSwitch is an option without a value: its argument, its module
@@ -84,6 +87,8 @@ var windowsSwitches = []windowsSwitch{
 	{"deny-user-elevation", "uac", "denyUserElevation", func(o *HardeningOptions) bool { return o.DenyUserElevation }},
 	{"winrm-basic-off", "winrm", "winrmBasicOff", func(o *HardeningOptions) bool { return o.WinRMBasicOff }},
 	{"spooler-off", "printing", "spoolerOff", func(o *HardeningOptions) bool { return o.SpoolerOff }},
+	{"deny-logon-risk", "accounts", "denyLogonRisk", func(o *HardeningOptions) bool { return o.DenyLogonRisk }},
+	{"last-admin-risk", "accounts", "lastAdminRisk", func(o *HardeningOptions) bool { return o.LastAdminRisk }},
 }
 
 // platform is the job's platform; jobs made before Windows have none and
@@ -123,7 +128,8 @@ func (h *Hardening) validate(f apperr.Fields) {
 func (o WindowsHardeningOptions) anyWindows() bool {
 	return o.ASRBlock != nil || o.PortsChecked || o.FirewallServer || o.DomainController ||
 		o.DefenderServerRealtime || o.SmartScreenBlock || o.CloudBlockHigh || o.LSAUEFILock || o.LSAUnaudited ||
-		o.LockoutExposed || o.UACEnable || o.UACBuiltinAdmin || o.DenyUserElevation || o.WinRMBasicOff || o.SpoolerOff
+		o.LockoutExposed || o.UACEnable || o.UACBuiltinAdmin || o.DenyUserElevation || o.WinRMBasicOff || o.SpoolerOff ||
+		o.DenyLogonRisk || o.LastAdminRisk
 }
 
 // checkWindows validates a Windows request and puts its modules and

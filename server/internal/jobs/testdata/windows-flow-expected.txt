@@ -42,6 +42,20 @@ sec lockout: 10
 sec undo: undone
 sec length undone: 7
 sec lockout undone: 0
+guard outcome: applied
+guard changed: accounts-deny-interactive
+guard network: Left: SeDenyNetworkLogonRight would name every local account, which includes the only administrators here. WinRM would stop working. Use deny-logon-risk to go on.
+guard admin: Left: no other enabled account is in the local Administrators group, so disabling the built-in Administrator could leave no one able to administer this computer. Use last-admin-risk to go on.
+guard interactive: S-1-5-32-546
+guard admin value: 1
+other admin changed: accounts-admin-disabled,accounts-deny-network
+other admin network: S-1-5-113,S-1-5-32-546,S-1-5-9
+other admin value: 0
+other admin undo: undone
+other admin network undone: S-1-5-9
+other admin value undone: 1
+lifted changed: accounts-admin-disabled,accounts-deny-network
+lifted admin value: 0
 smb outcome: applied
 smb value: False
 smb undo: undone

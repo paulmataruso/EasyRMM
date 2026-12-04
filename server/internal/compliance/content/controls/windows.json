@@ -578,6 +578,438 @@
       "review_state": "none"
     },
     {
+      "id": "win.accounts.admin-disabled",
+      "version": 1,
+      "title": "The built-in Administrator account disabled",
+      "description": "The built-in Administrator account disabled.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-admin-disabled"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-admin-disabled."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Administrator account disabled. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-admin-disabled"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-admin-disabled"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-admin-disabled"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-network",
+      "version": 1,
+      "title": "Guests and local administrator accounts denied access from the network",
+      "description": "Guests and local administrator accounts denied access from the network.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-network"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-network."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests and local administrator accounts denied access from the network. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-network"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-network"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-network"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-interactive",
+      "version": 1,
+      "title": "Guests denied log on locally",
+      "description": "Guests denied log on locally.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-interactive"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-interactive."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on locally. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-interactive"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-interactive"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-interactive"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-rdp",
+      "version": 1,
+      "title": "Guests and local accounts denied log on through Remote Desktop Services",
+      "description": "Guests and local accounts denied log on through Remote Desktop Services.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-rdp"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-rdp."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests and local accounts denied log on through Remote Desktop Services. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-rdp"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-rdp"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-rdp"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-service",
+      "version": 1,
+      "title": "Guests denied log on as a service",
+      "description": "Guests denied log on as a service.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-service"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-service."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on as a service. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-service"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-service"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-service"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-batch",
+      "version": 1,
+      "title": "Guests denied log on as a batch job",
+      "description": "Guests denied log on as a batch job.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-batch"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-batch."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on as a batch job. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-batch"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-batch"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-batch"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
       "id": "win.accounts.blank-passwords",
       "version": 1,
       "title": "Blank passwords only at the console",

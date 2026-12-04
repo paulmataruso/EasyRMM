@@ -1,0 +1,79 @@
+package fix
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func keysOf(gs []Guard) []string {
+	out := []string{}
+	for _, g := range gs {
+		out = append(out, g.Key)
+	}
+	return out
+}
+
+// The sign-in rights and last administrator guards belong to their own settings, not to the whole accounts module.
+func TestGuardsOfSettings(t *testing.T) {
+	for setting, want := range map[string][]string{
+		"accounts-min-length":       {"lockout_exposed"},
+		"accounts-deny-network":     {"lockout_exposed", "deny_logon"},
+		"accounts-deny-batch":       {"lockout_exposed", "deny_logon"},
+		"accounts-admin-disabled":   {"lockout_exposed", "last_admin"},
+		"accounts-lockout-duration": {"lockout_exposed"},
+	} {
+		if got := keysOf(guardsOf("windows", "accounts", setting, false)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", setting, got, want)
+		}
+	}
+	if got := guardsOf("linux", "accounts", "accounts-deny-network", false); len(got) != 0 {
+		t.Errorf("linux: %v", got)
+	}
+	for _, k := range []string{"deny_logon", "last_admin"} {
+		if !slices.Contains(GuardKeys(), k) {
+			t.Errorf("%s is not a guard key", k)
+		}
+	}
+}
+
+func guardItem(dev uuid.UUID, setting string) loaded {
+	r := &itemRow{applyRef: json.RawMessage(`{"settings":["` + setting + `"]}`)}
+	r.ID, r.DeviceID, r.DeviceName, r.Title, r.Platform = uuid.New(), dev, "HQ-WIN", setting, "windows"
+	return loaded{itemRow: r}
+}
+
+// One guard's switch covers every item it is offered to; guards of other settings in the module do not tie them.
+func TestCheckLiftsPerGuard(t *testing.T) {
+	dev := uuid.New()
+	deny, admin, minLen := guardItem(dev, "accounts-deny-network"), guardItem(dev, "accounts-admin-disabled"), guardItem(dev, "accounts-min-length")
+	typed := Agreement{Agreed: true, Typed: "hq-win"}
+	lift := func(it loaded, keys ...string) map[string][]string { return map[string][]string{it.ID.String(): keys} }
+
+	// Lifting the sign-in guard for the deny item and nothing for the others is fine.
+	if err := checkLifts([]loaded{deny, admin, minLen}, lift(deny, "deny_logon"), typed); err != nil {
+		t.Errorf("a lift of one setting's guard: %v", err)
+	}
+	// A guard offered to two items must be lifted for both.
+	deny2 := guardItem(dev, "accounts-deny-rdp")
+	if err := checkLifts([]loaded{deny, deny2}, lift(deny, "deny_logon"), typed); err == nil {
+		t.Error("deny_logon lifted for one of two items it holds")
+	}
+	both := map[string][]string{deny.ID.String(): {"deny_logon"}, deny2.ID.String(): {"deny_logon"}}
+	if err := checkLifts([]loaded{deny, deny2}, both, typed); err != nil {
+		t.Errorf("deny_logon for both: %v", err)
+	}
+	// A guard of one setting is not offered to another.
+	if err := checkLifts([]loaded{minLen}, lift(minLen, "last_admin"), typed); err == nil {
+		t.Error("last_admin lifted on a setting it does not hold")
+	}
+	// A lift needs the computer's name.
+	if err := checkLifts([]loaded{admin}, lift(admin, "last_admin"), Agreement{Agreed: true}); err == nil {
+		t.Error("a lift without the name")
+	}
+	if err := checkLifts([]loaded{admin}, lift(admin, "last_admin"), typed); err != nil {
+		t.Errorf("last_admin with the name: %v", err)
+	}
+}
