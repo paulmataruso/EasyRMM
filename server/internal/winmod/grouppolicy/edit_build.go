@@ -104,6 +104,8 @@ type EditRequest struct {
 	Preferences []PrefFileEdit `json:"preferences,omitempty"`
 	// Firewall changes the firewall rules in the GPO's Registry.pol (the import route, firewall_import.go).
 	Firewall []FwRuleEdit `json:"firewall,omitempty"`
+	// Redirection changes Folder Redirection in the GPO's fdeploy1.ini (redirect.go).
+	Redirection []RedirectEdit `json:"redirection,omitempty"`
 }
 
 // PrefOp is one change to an item of a preference file: "update" (name, properties, enabled or disabled, filters), "remove", "duplicate"
@@ -205,8 +207,10 @@ func BuildEdit(req EditRequest, files map[string][]byte) (*EditOutput, error) {
 		err = editPreferences(set, req.Preferences)
 	case AreaFirewall:
 		err = editFirewall(set, req.Firewall)
+	case AreaRedirection:
+		err = editRedirection(set, req.Redirection)
 	default:
-		return nil, bad("Choose security, audit, scripts, preferences or firewall.")
+		return nil, bad("Choose security, audit, scripts, preferences, firewall or redirection.")
 	}
 	if err != nil {
 		return nil, bad(err.Error())

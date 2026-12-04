@@ -809,6 +809,39 @@ describe("the administrative templates", () => {
     });
   });
 
+  it("redirects a folder and previews the change through the edit plan", async () => {
+    const DOCS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}";
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true,
+      folders: [{ guid: DOCS, name: "Documents" }, { guid: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", name: "Desktop" }],
+      entries: [{ folder: DOCS, folderName: "Documents", sid: "S-1-1-0", mode: "path", fullPath: "\\\\fs\\home\\%USERNAME%", parentFolder: "", relativePath: "", excludeFolders: [], moveContents: true, exclusive: false, relocateOnMove: false, flags: "1001" }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "redirection", diff: [] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Folder redirection" }));
+    expect(await screen.findByText("Documents", { selector: "td" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Redirect a folder…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Redirect a folder" });
+    const go = within(dialog).getByRole("button", { name: "Review and save…" });
+    expect(go).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Folder"), "Desktop");
+    await userEvent.type(within(dialog).getByLabelText("Path"), "C:\\local");
+    expect(within(dialog).getByText(/The destination is a UNC path/)).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Path"));
+    await userEvent.type(within(dialog).getByLabelText("Path"), "\\\\fs\\desk\\%USERNAME%");
+    await userEvent.click(go);
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "redirection",
+      redirection: [{ op: "set", folder: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", sid: "S-1-1-0", mode: "path", fullPath: "\\\\fs\\desk\\%USERNAME%", moveContents: true, exclusive: true }],
+    });
+  });
+
   it("offers no security change to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {

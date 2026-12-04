@@ -6,7 +6,7 @@ import { failureText, runWinmod } from "../../winmod";
 import { MODULE } from "./gpoText";
 import type { GpoVersion } from "./types";
 
-export type Area = "security" | "audit" | "scripts" | "preferences" | "firewall";
+export type Area = "security" | "audit" | "scripts" | "preferences" | "firewall" | "redirection";
 
 export interface Versions {
   computer: GpoVersion;
@@ -103,6 +103,7 @@ export interface EditRequest {
   scripts?: { kind: string; entries: { cmd: string; params: string; powershell: boolean; body?: string }[] }[];
   preferences?: { file: string; create?: string; ops: Record<string, unknown>[] }[];
   firewall?: { name: string; remove?: boolean; fields: Record<string, string | boolean> }[];
+  redirection?: Record<string, unknown>[];
 }
 
 export interface DiffLine {
