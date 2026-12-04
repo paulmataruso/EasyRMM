@@ -2384,6 +2384,8 @@ export type ReportName =
   | "health"
   | "alerts"
   | "security"
+  | "compliance"
+  | "disks"
   | "contacts"
   | "patch-compliance"
   | "patch-installations";

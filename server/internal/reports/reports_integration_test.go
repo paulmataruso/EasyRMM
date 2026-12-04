@@ -403,6 +403,12 @@ func TestReportLimitsAndChecks(t *testing.T) {
 	}
 	f.exec(`INSERT INTO contacts (organization_id, site_id, name) VALUES ($1, NULL, 'Ann Example'), ($1, $2, 'Bob Example'), ($3, $4, 'Gail Example')`,
 		f.acme, f.hq, f.globex, f.plant)
+	f.complianceResult(f.acme, a, "c.one", "in_place", "1 day")
+	f.complianceResult(f.acme, b, "c.one", "in_place", "1 day")
+	f.complianceResult(f.globex, g, "c.one", "in_place", "1 day")
+	f.disk(a, "a", "sda", "healthy", false)
+	f.disk(b, "a", "sda", "healthy", false)
+	f.disk(g, "a", "sda", "healthy", false)
 
 	// Rows are checked against the caller's permissions even when the data
 	// scope would let them through.
