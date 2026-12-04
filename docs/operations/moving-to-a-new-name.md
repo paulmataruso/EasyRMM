@@ -29,6 +29,8 @@ A move does not change `.env`: the server cannot write the host's files. Once th
 
 If `.env` names a pair that no move explains (you edited it, or restored an older one), nothing moves by itself. The page offers **Move to the names in .env**, which is an ordinary step 1 with the same checks. The page also lists the servers that share the database and the names their `.env` gives, and **Forget** removes the record of one that has not been seen for 30 days. `setup.sh --upgrade` warns when `.env` differs from the running server.
 
+The move is refused, with the list, while a computer's agent would not trust the new name: one on an IP address that needs an update first, one whose answer for the name failed or has not come, or one that has not said what it trusts. Update those agents, or press **Start anyway** to move without them.
+
 ## Step 2: remote access
 
 When most computers have moved, press **Move remote access**. MeshCentral restarts under the new remote access name. This ends every open remote session, and the page says so before you confirm.

@@ -411,6 +411,16 @@ install command, sign-in) until step 4, and serves agents until step 5.
   build is sent one (an older one refuses fields it does not know). One
   target host goes in an instruction; the answer is recorded against the
   device's row for that name as any chain's is.
+  Step 1's gate counts these too (decided in review, 2026-12-04): a
+  computer whose agent can follow a move but would not trust the new name
+  is listed with its reason, and **Start anyway** takes the step over it:
+  an agent on an IP address without `tls.trust.host.v1`; one whose answer
+  for the name failed or has not come; one that trusts only its CA file and
+  has not been asked; one that has said nothing about what it trusts. A
+  computer already on the name, or on a name and trusting the system's roots,
+  is not counted. The server cannot know the new name before it is typed, so
+  these are checked when the move is started and shown with the refusal; the
+  page then offers **Start anyway**.
 * **Agents waiting for approval** keep asking on the old address, which
   serves enrollment until step 5; once approved, they move like the others.
 

@@ -294,12 +294,12 @@ func (s *Service) Heartbeat(ctx context.Context, d Device, b Beat) *agentproto.S
 }
 
 func (s *Service) saveState(ctx context.Context, tx pgx.Tx, device uuid.UUID, b Beat) error {
-	_, err := tx.Exec(ctx, `INSERT INTO device_tls_state AS t (device_id, origin, agent_sha256, capable, capable_at)
-		VALUES ($1, $2, $3, true, now())
+	_, err := tx.Exec(ctx, `INSERT INTO device_tls_state AS t (device_id, origin, agent_sha256, capable, capable_at, host_capable)
+		VALUES ($1, $2, $3, true, now(), $4)
 		ON CONFLICT (device_id) DO UPDATE SET origin = EXCLUDED.origin, agent_sha256 = EXCLUDED.agent_sha256,
-			capable_at = CASE WHEN t.capable THEN t.capable_at ELSE now() END, capable = true, updated_at = now()
-		WHERE t.origin <> EXCLUDED.origin OR t.agent_sha256 <> EXCLUDED.agent_sha256 OR NOT t.capable`,
-		device, truncate(b.Origin, 253), truncate(b.AgentSHA256, 64))
+			capable_at = CASE WHEN t.capable THEN t.capable_at ELSE now() END, capable = true, host_capable = EXCLUDED.host_capable, updated_at = now()
+		WHERE t.origin <> EXCLUDED.origin OR t.agent_sha256 <> EXCLUDED.agent_sha256 OR NOT t.capable OR t.host_capable <> EXCLUDED.host_capable`,
+		device, truncate(b.Origin, 253), truncate(b.AgentSHA256, 64), slices.Contains(b.Caps, agentproto.CapTrustHost))
 	return err
 }
 

@@ -27,6 +27,8 @@ The ROADMAP's "Next up" item 4 is stale: slices 2 and 5 to 8 were already built 
 
 Proven: unit (`agentproto`, `agent/trust`, web `samlNames.test.tsx`); integration on PostgreSQL (`sso` SAML names and sign-in confirmation, `namemoves` listening across two services, `tlstrust` target host to an IP-address agent). Not proven: a real identity provider at a second name, or a real agent moving to a name by this path (the move's gate still checks capability only, not these answers).
 
+Step 1's gate (migration 96003, `device_tls_state.host_capable`): `namemoves.CannotTrust` lists computers that can follow a move but would not trust the new name, each with its reason; `StartBlockers` adds one line naming up to five; Start anyway overrides it. The page, after a refusal, offers **Start anyway**. Tested in `namemoves` (nine device shapes) and the web. The `./internal/database` integration package passed to completion (see the report).
+
 ## Not done
 
 * `scripts/drill/backup-restore.sh --new-name` and `scripts/e2e/` were not extended: they exist already for the ADR's proofs and need the full compose stack, a certificate authority and an hour's wait.
