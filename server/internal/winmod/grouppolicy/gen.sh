@@ -26,6 +26,8 @@ for body in src/*.body; do
     case "$name" in local_*) prefix < src/lib_local.txt ;; esac
     # The registry-based local policy's helpers (the IGroupPolicyObject interop) are part of its one script only.
     case "$name" in local_policy_apply) prefix < src/lib_local_policy.txt ;; esac
+    # The network policy helpers (QoS, name resolution policy, connection security rules, delegation) are part of those scripts only.
+    case "$name" in qos_*|nrpt_*|ipsec_*|perm_*) prefix < src/lib_netpol.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"
 done
 {

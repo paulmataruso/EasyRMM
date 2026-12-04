@@ -1,0 +1,120 @@
+# Network policy in a GPO (ADR-0083 amendment 41): Policy-based QoS, the Name Resolution Policy Table, connection security (IPsec) rules and
+# delegation. Each uses a cmdlet that names the GPO: NetQos and NetSecurity take "-PolicyStore <domain>\<GPO>" (and NetSecurity a GPO
+# session), DnsClient takes "-GpoName", GroupPolicy takes the GPO and a trustee. Nothing here writes a file under SYSVOL.
+function Import-NetQosModule {
+    Import-Module -Name NetQos -ErrorAction SilentlyContinue
+    if ($null -eq (Get-Module -Name NetQos)) {
+        Stop-With 'module_missing' 'The NetQos PowerShell module is not installed on this computer.'
+    }
+}
+function Import-DnsClientModule {
+    Import-Module -Name DnsClient -ErrorAction SilentlyContinue
+    if ($null -eq (Get-Module -Name DnsClient)) {
+        Stop-With 'module_missing' 'The DnsClient PowerShell module is not installed on this computer.'
+    }
+}
+function Get-IntProp($o, [string]$Name) {
+    $v = Get-Prop $o $Name
+    if ($null -eq $v) { return -1 }
+    try { return [int64]$v } catch { return -1 }
+}
+function ConvertTo-QosRow($q) {
+    return [ordered]@{
+        name = [string]$q.Name; networkProfile = (Get-Text $q 'NetworkProfile'); precedence = [int](Get-IntProp $q 'Precedence')
+        user = (Get-Text $q 'UserMatchCondition'); appPath = (Get-Text $q 'AppPathNameMatchCondition'); ipProtocol = (Get-Text $q 'IPProtocolMatchCondition')
+        srcPortStart = [int](Get-IntProp $q 'IPSrcPortStartMatchCondition'); srcPortEnd = [int](Get-IntProp $q 'IPSrcPortEndMatchCondition')
+        dstPortStart = [int](Get-IntProp $q 'IPDstPortStartMatchCondition'); dstPortEnd = [int](Get-IntProp $q 'IPDstPortEndMatchCondition')
+        srcPrefix = (Get-Text $q 'IPSrcPrefixMatchCondition'); dstPrefix = (Get-Text $q 'IPDstPrefixMatchCondition')
+        dscp = [int](Get-IntProp $q 'DSCPAction'); priority8021 = [int](Get-IntProp $q 'PriorityValue8021Action'); throttleRate = (Get-IntProp $q 'ThrottleRateAction')
+    }
+}
+function Get-QosRows([string]$Store, [string]$OnlyName) {
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($q in @(Get-NetQosPolicy -PolicyStore $Store)) {
+        if ($OnlyName -ne '' -and -not ([string]$q.Name).Equals($OnlyName, 'OrdinalIgnoreCase')) { continue }
+        $rows.Add((ConvertTo-QosRow $q))
+    }
+    return $rows.ToArray()
+}
+function Get-QosText($row) {
+    if ($null -eq $row) { return 'not there' }
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ([int]$row.dscp -ge 0) { $parts.Add((Join-Text 'DSCP ' ([string]$row.dscp))) }
+    if ([int]$row.priority8021 -ge 0) { $parts.Add((Join-Text '802.1p ' ([string]$row.priority8021))) }
+    if ([int64]$row.throttleRate -ge 0) { $parts.Add((Join-Text 'throttle bits/s ' ([string]$row.throttleRate))) }
+    if ($parts.Count -eq 0) { $parts.Add('no action') }
+    return (Join-Text (Join-Text ([string]$row.name) ': ') ([string]::Join(', ', $parts.ToArray())))
+}
+function ConvertTo-NrptRow($r) {
+    return [ordered]@{
+        name = [string]$r.Name; displayName = (Get-Text $r 'DisplayName'); comment = (Get-Text $r 'Comment')
+        namespace = (Join-Values (Get-Prop $r 'Namespace')); nameServers = (Join-Values (Get-Prop $r 'NameServers'))
+        dnssec = ((Get-Text $r 'DnsSecEnabled') -eq 'True'); dnssecValidation = ((Get-Text $r 'DnsSecValidationRequired') -eq 'True')
+        directAccess = ((Get-Text $r 'DirectAccessEnabled') -eq 'True')
+    }
+}
+function Get-NrptRows($g, [hashtable]$c, [string]$OnlyName) {
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @(Get-DnsClientNrptRule -GpoName ([string]$g.DisplayName) -Server ([string]$c.Server))) {
+        if ($OnlyName -ne '' -and -not ([string]$r.Name).Equals($OnlyName, 'OrdinalIgnoreCase')) { continue }
+        $rows.Add((ConvertTo-NrptRow $r))
+    }
+    return $rows.ToArray()
+}
+function Get-NrptText($row) {
+    if ($null -eq $row) { return 'not there' }
+    $servers = [string]$row.nameServers
+    if ($servers -eq '') { $servers = 'no name server' }
+    return (Join-Text (Join-Text ([string]$row.namespace) ' -> ') $servers)
+}
+function ConvertTo-IpsecRow($r, $ports, $addrs) {
+    $key = [string]$r.Name
+    $pf = $ports[$key]
+    $af = $addrs[$key]
+    $row = [ordered]@{
+        name = $key; displayName = [string]$r.DisplayName; description = (Get-Text $r 'Description'); enabled = ([string]$r.Enabled -eq 'True'); profile = [string]$r.Profile
+        mode = (Get-Text $r 'Mode'); inbound = (Get-Text $r 'InboundSecurity'); outbound = (Get-Text $r 'OutboundSecurity')
+        protocol = ''; localPort = ''; remotePort = ''; localAddress = ''; remoteAddress = ''
+    }
+    if ($null -ne $pf) { $row.protocol = [string]$pf.Protocol; $row.localPort = (Join-Values $pf.LocalPort); $row.remotePort = (Join-Values $pf.RemotePort) }
+    if ($null -ne $af) { $row.localAddress = (Join-Values $af.LocalAddress); $row.remoteAddress = (Join-Values $af.RemoteAddress) }
+    return $row
+}
+function Get-IpsecRows([string]$Store, [string]$OnlyName) {
+    $ports = Get-FilterMap (Get-NetFirewallPortFilter -PolicyStore $Store)
+    $addrs = Get-FilterMap (Get-NetFirewallAddressFilter -PolicyStore $Store)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @(Get-NetIPsecRule -PolicyStore $Store)) {
+        if ($OnlyName -ne '' -and [string]$r.Name -ne $OnlyName) { continue }
+        $rows.Add((ConvertTo-IpsecRow $r $ports $addrs))
+    }
+    return $rows.ToArray()
+}
+function Get-IpsecText($row) {
+    if ($null -eq $row) { return 'not there' }
+    $state = 'disabled'
+    if ($row.enabled -eq $true) { $state = 'enabled' }
+    $text = Join-Text (Join-Text 'in ' ([string]$row.inbound)) (Join-Text ', out ' ([string]$row.outbound))
+    return (Join-Text $text (Join-Text ' ' $state))
+}
+# A delegation level of a trustee in a GPO, or 'None'.
+function Get-TrusteeLevel($perms, [string]$Sid) {
+    foreach ($e in @($perms)) {
+        if ((Get-Prop $e 'Denied') -eq $true) { continue }
+        if ([string]$e.Trustee.Sid.Value -eq $Sid) { return [string]$e.Permission }
+    }
+    return 'None'
+}
+# A principal the GPO cannot lose its edit rights for: SYSTEM, Domain Admins and Enterprise Admins.
+function Test-KeepsFullControl([string]$Sid) {
+    return ($Sid -eq 'S-1-5-18' -or $Sid.EndsWith('-512') -or $Sid.EndsWith('-519'))
+}
+# After a delegation change somebody other than the trustee must still be able to edit, delete and set permissions on the GPO.
+function Test-SomeoneElseOwns($perms, [string]$ExceptSid) {
+    foreach ($e in @($perms)) {
+        if ((Get-Prop $e 'Denied') -eq $true) { continue }
+        if ([string]$e.Trustee.Sid.Value -eq $ExceptSid) { continue }
+        if ([string]$e.Permission -eq 'GpoEditDeleteModifySecurity') { return $true }
+    }
+    return $false
+}

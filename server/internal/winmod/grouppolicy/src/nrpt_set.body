@@ -1,0 +1,40 @@
+try {
+    Import-GroupPolicyModule
+    Import-DnsClientModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $name = ''
+    if (Test-Param 'ruleName') { $name = [string]$p.ruleName }
+    $old = $null
+    if ($name -ne '') {
+        $found = @(Get-NrptRows $g $c $name)
+        if ($found.Count -eq 0) { Stop-With 'not_found' 'The GPO has no name resolution rule of that name.' }
+        $old = $found[0]
+    }
+    $a = @{}
+    if (Test-Param 'namespace') { $a['Namespace'] = @(([string]$p.namespace).Split(',')) }
+    if (Test-Param 'nameServers') { $a['NameServers'] = @(([string]$p.nameServers).Split(',')) }
+    if (Test-Param 'comment') { $a['Comment'] = [string]$p.comment }
+    if (Test-Param 'displayName') { $a['DisplayName'] = [string]$p.displayName }
+    if (Test-Param 'dnssec') { $a['DnsSecEnable'] = ($p.dnssec -eq $true) }
+    if (Test-Param 'dnssecValidation') { $a['DnsSecValidationRequired'] = ($p.dnssecValidation -eq $true) }
+    $backup = Save-GpoBackup $g 'a name resolution policy change' $c
+    $gpoName = [string]$g.DisplayName
+    $server = [string]$c.Server
+    if ($name -eq '') {
+        [void](Add-DnsClientNrptRule -GpoName $gpoName -Server $server @a)
+    } else {
+        [void](Set-DnsClientNrptRule -Name $name -GpoName $gpoName -Server $server @a)
+    }
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $now = $null
+    foreach ($r in @(Get-NrptRows $g $c '')) {
+        if (($name -ne '' -and [string]$r.name -eq $name) -or ($name -eq '' -and [string]$r.namespace -eq ([string]$p.namespace).Replace(' ', ''))) { $now = $r }
+    }
+    Write-Changed (Format-Text 'Saved a name resolution rule in {0}.' ([string]$g.DisplayName) '') ([ordered]@{ rule = (Get-NrptText $old) }) ([ordered]@{ rule = (Get-NrptText $now) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

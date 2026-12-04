@@ -1,0 +1,21 @@
+try {
+    Import-GroupPolicyModule
+    Import-DnsClientModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $name = [string]$p.ruleName
+    $found = @(Get-NrptRows $g $c $name)
+    if ($found.Count -eq 0) { Stop-With 'not_found' 'The GPO has no name resolution rule of that name.' }
+    $old = $found[0]
+    $backup = Save-GpoBackup $g 'a name resolution policy change' $c
+    $gpoName = [string]$g.DisplayName
+    $server = [string]$c.Server
+    [void](Remove-DnsClientNrptRule -Name $name -GpoName $gpoName -Server $server -Force)
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    Write-Changed (Format-Text 'Removed a name resolution rule from {0}.' ([string]$g.DisplayName) '') ([ordered]@{ rule = (Get-NrptText $old) }) ([ordered]@{ rule = 'not there' }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}
