@@ -26,5 +26,5 @@ Base: `release/1.0.0-rc.14`. Migrations: main `96602_log_device_purges.sql`; log
 - A pending purge is shown read-only, with who asked and when, to the manager of the organization the device is in now; cancel stays with the old organization's manager.
 
 ## Not done, and why
-- The bundle story's Playwright steps that set a destination to the receivers (selectors cannot be checked without CI). The *Deliveries* view and `EASYRMM_BUNDLE_*` receiver variables are there for it.
-- No vitest for the Deliveries dialog.
+- The bundle story step (`web/e2e-bundle/bundle.spec.ts`, destination, test message, Deliveries, receiver file) is typechecked but CI-only: it needs the whole bundle (Docker, ports 80/443, root), so it was not run locally.
+- (Deliveries dialog: vitest added in `forwarding.test.tsx`.)
