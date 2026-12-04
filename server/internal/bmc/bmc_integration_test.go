@@ -208,8 +208,12 @@ func TestControllersEndToEnd(t *testing.T) {
 		t.Fatalf("created = %+v %v", linked, err)
 	}
 	alone, err := f.svc.Create(f.ctx, f.admin, f.hq, bmc.Input{Name: "Spare", Address: "10.0.0.6", CredentialID: &linked.CredentialID})
-	if err != nil || alone.DeviceID != nil {
+	// A controller with no computer gets a server record without an agent, named after its host.
+	if err != nil || alone.DeviceID == uuid.Nil || !alone.Agentless || alone.DeviceName != "10.0.0.6" {
 		t.Fatalf("standalone = %+v %v", alone, err)
+	}
+	if n := f.count(`SELECT count(*) FROM devices WHERE id = $1 AND site_id = $2 AND role = 'server' AND agent_public_key IS NULL AND hostname = '10.0.0.6'`, alone.DeviceID, f.hq); n != 1 {
+		t.Fatalf("the server record: %d rows", n)
 	}
 	_, err = f.svc.Create(f.ctx, f.admin, f.hq, bmc.Input{Name: "Again", Address: "10.0.0.7", DeviceID: &srv, CredentialID: &linked.CredentialID})
 	wantKind(t, err, apperr.KindConflict, "a second controller on one computer")
@@ -303,9 +307,10 @@ func TestControllersEndToEnd(t *testing.T) {
 	}
 
 	// Changing the address pins anew; unlinking keeps the record; a new password reaches the keystore.
-	addr, standalone, pw := "10.0.0.50", "", "pw-2"
-	x2, err := f.svc.Update(f.ctx, f.admin, linked.ID, bmc.Patch{Address: &addr, DeviceID: &standalone, Password: &pw})
-	if err != nil || x2.Pin != "" || x2.DeviceID != nil || x2.Address != "10.0.0.50" || f.creds.sec[linked.CredentialID] != "pw-2" {
+	srv2 := f.device(f.hq, "srv-2")
+	addr, pw := "10.0.0.50", "pw-2"
+	x2, err := f.svc.Update(f.ctx, f.admin, linked.ID, bmc.Patch{Address: &addr, DeviceID: &srv2, Password: &pw})
+	if err != nil || x2.Pin != "" || x2.DeviceID != srv2 || x2.Address != "10.0.0.50" || f.creds.sec[linked.CredentialID] != "pw-2" {
 		t.Fatalf("update = %+v %v", x2, err)
 	}
 	if n := f.count(`SELECT count(*) FROM audit_log WHERE action IN ('bmc.create', 'bmc.update', 'site.bmc_reader') AND details::text LIKE '%pw-%'`); n != 0 {

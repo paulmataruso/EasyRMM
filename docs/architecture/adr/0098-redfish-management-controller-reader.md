@@ -118,8 +118,8 @@ taken in review, not the owner's words.
   server's device record, deduplicated by entry id. Power supply, fan,
   temperature and battery health become hardware items that feed the existing
   alerts.
-* **Linking:** a BMC can be linked to an existing device, or listed as a
-  standalone "server hardware" record.
+* **Linking:** a BMC can be linked to an existing device, or, without one, to a server record
+  without an agent made for it (see "No standalone path").
 * **Fixtures:** from the DMTF Redfish mockups (BSD-3-Clause, attributed in
   `testdata`). Not yet fetched (see Status).
 
@@ -151,8 +151,8 @@ Built after that (decided in review, 2026-12-04):
   `/bmcs/{id}/read`, `/devices/{id}/bmc`). Every change needs `site.manage` at the
   site and step-up (the credential's own `doc.manage` applies to a new
   account); each is audited without a secret. A controller is linked to a computer of
-  the same site (one controller a computer) or stands alone; the last reading is
-  kept on the row, so a standalone record has something to show. At most 32 a site.
+  the same site (one controller a computer) or to a server record without an agent made for it; the last
+  reading is also kept on the row. At most 32 a site.
 * **The reader job** is not a job but a second pass of the agent's hardware
   loop (`agent/bmcreader`): after each hardware reading (30 minutes, and when
   a person asks) the agent posts `/api/agent/v1/bmc/targets`; the server answers
@@ -171,10 +171,7 @@ Built after that (decided in review, 2026-12-04):
   existing temperature, fan and power cards.
 * **Alert:** `server_hardware` (migration `96505`): one alert a computer while
   controller-reported power supplies, fans or temperatures are failing; default on,
-  critical. Counted from the Redfish items only (in-band items do not count). A
-  standalone record has no computer, so it raises none. The controller's
-  batteries are not read (the parsers do not carry them), so battery state stays
-  with the in-band reader.
+  critical. Counted from the Redfish items only (in-band items do not count). Batteries, memory and storage were added later (see below).
 
 * **Storage, memory and batteries** (decided in review, migration `96506`): the
   agent also reads the system's Storage (controllers, volumes, drives), Memory
@@ -188,10 +185,12 @@ Built after that (decided in review, 2026-12-04):
   DMTF `public-localstorage` mockup (storage, volumes, drive, memory) and
   `public-rackmount1` (battery).
 
-Not built: alerts for a standalone record. Alerts belong to a device
-(`alerts.device_id`, row security, notifications and reports all key on it); an
-alert without a device is a change across the alert model, not done here. The
-record shows its state and the failing items in the console instead.
+* **No standalone path** (decided in review, migration `96507`): a controller
+  always belongs to a device. Added without a computer, it gets a server record
+  without an agent (role server, platform other) in its site, named after the
+  controller's host name; standalone records that existed became such records.
+  Alerts, row security, notifications and reports work on it unchanged
+  (`bmcs.device_id` is NOT NULL, ON DELETE CASCADE).
 Proven by tests on the mockup's files, a TLS test controller and a throwaway
 Postgres only; no real BMC has been read.
 

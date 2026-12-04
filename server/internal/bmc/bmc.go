@@ -103,13 +103,16 @@ type Event struct {
 // BMC is one controller with its last reading. The account's secret and user
 // name are never in it.
 type BMC struct {
-	ID           uuid.UUID  `json:"id"`
-	SiteID       uuid.UUID  `json:"siteId"`
-	Name         string     `json:"name"`
-	Address      string     `json:"address"`
-	CredentialID uuid.UUID  `json:"credentialId"`
-	DeviceID     *uuid.UUID `json:"deviceId"`
-	DeviceName   string     `json:"deviceName"`
+	ID           uuid.UUID `json:"id"`
+	SiteID       uuid.UUID `json:"siteId"`
+	Name         string    `json:"name"`
+	Address      string    `json:"address"`
+	CredentialID uuid.UUID `json:"credentialId"`
+	DeviceID     uuid.UUID `json:"deviceId"`
+	DeviceName   string    `json:"deviceName"`
+	// Agentless is true when the computer is the record made for the controller
+	// (it has no EasyRMM agent).
+	Agentless bool `json:"agentless"`
 	// Pin is the pinned certificate's SHA-256, empty before the first reading;
 	// Seen is the last one the controller presented. PinChanged is true when
 	// the controller now presents another one, which stops the reading.
@@ -137,7 +140,9 @@ type SiteView struct {
 	Items          []BMC      `json:"items"`
 }
 
-// Input is a new controller. Either CredentialID names an account of kind
+// Input is a new controller. DeviceID names the computer it belongs to; without
+// one, a server record without an agent is made in the site, named after the
+// controller's host name. Either CredentialID names an account of kind
 // controller that exists, or Username and Password make a new one.
 type Input struct {
 	Name         string     `json:"name"`
@@ -148,12 +153,12 @@ type Input struct {
 	Password     string     `json:"password"`
 }
 
-// Patch changes what it names. DeviceID "" makes the record standalone. A
-// username or password changes the account the controller uses.
+// Patch changes what it names. A username or password changes the account the
+// controller uses.
 type Patch struct {
 	Name         *string    `json:"name"`
 	Address      *string    `json:"address"`
-	DeviceID     *string    `json:"deviceId"`
+	DeviceID     *uuid.UUID `json:"deviceId"`
 	CredentialID *uuid.UUID `json:"credentialId"`
 	Username     *string    `json:"username"`
 	Password     *string    `json:"password"`
@@ -275,15 +280,15 @@ func (s *Service) manage(ctx context.Context, c access.Caller, st *site) error {
 	return s.stepUp.VerifyStepUp(ctx)
 }
 
-const columns = `b.id, b.site_id, b.name, b.address, b.credential_id, b.device_id, coalesce(d.name, ''), b.pin_sha256, b.seen_sha256,
+const columns = `b.id, b.site_id, b.name, b.address, b.credential_id, b.device_id, d.name, d.agent_public_key IS NULL, b.pin_sha256, b.seen_sha256,
 	b.last_read_at, b.last_state, b.last_reason, b.last_detail, b.last_model, b.last_power, b.last_health, b.last_items, b.last_events`
 
-const from = ` FROM bmcs b LEFT JOIN devices d ON d.id = b.device_id `
+const from = ` FROM bmcs b JOIN devices d ON d.id = b.device_id `
 
 func scan(row pgx.Row) (BMC, error) {
 	var x BMC
 	var items, events []byte
-	err := row.Scan(&x.ID, &x.SiteID, &x.Name, &x.Address, &x.CredentialID, &x.DeviceID, &x.DeviceName, &x.Pin, &x.Seen,
+	err := row.Scan(&x.ID, &x.SiteID, &x.Name, &x.Address, &x.CredentialID, &x.DeviceID, &x.DeviceName, &x.Agentless, &x.Pin, &x.Seen,
 		&x.ReadAt, &x.State, &x.Reason, &x.Detail, &x.Model, &x.PowerState, &x.Health, &items, &events)
 	if err != nil {
 		return x, err
@@ -365,9 +370,7 @@ func (s *Service) get(ctx context.Context, c access.Caller, id uuid.UUID) (*BMC,
 func (s *Service) event(c access.Caller, action string, st *site, x *BMC, d map[string]any) audit.Event {
 	e := audit.Event{Actor: c.Actor, Action: action, Outcome: audit.Success, OrganizationID: st.org, SiteID: st.id,
 		TargetType: "bmc", TargetID: x.ID.String(), Details: d}
-	if x.DeviceID != nil {
-		e.DeviceID = *x.DeviceID
-	}
+	e.DeviceID = x.DeviceID
 	return e
 }
 
@@ -483,8 +486,22 @@ func (s *Service) Create(ctx context.Context, c access.Caller, siteID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	x := &BMC{ID: uuid.New(), DeviceID: in.DeviceID}
+	x := &BMC{ID: uuid.New()}
+	made2 := in.DeviceID == nil
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		device := in.DeviceID
+		if device == nil {
+			// An agentless server record in the site: alerts, notifications and
+			// reports work on it as on any device.
+			var id uuid.UUID
+			host := hostOf(addr)
+			if err := tx.QueryRow(ctx, `INSERT INTO devices (organization_id, site_id, name, hostname, platform, role)
+				VALUES ($1, $2, $3, $3, 'other', 'server') RETURNING id`, st.org, siteID, host).Scan(&id); err != nil {
+				return err
+			}
+			device = &id
+		}
+		x.DeviceID = *device
 		var n int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM bmcs WHERE site_id = $1`, siteID).Scan(&n); err != nil {
 			return err
@@ -493,10 +510,10 @@ func (s *Service) Create(ctx context.Context, c access.Caller, siteID uuid.UUID,
 			return apperr.Conflict("too_many_controllers", fmt.Sprintf("A site lists at most %d controllers.", agentproto.MaxBMCsPerSite))
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO bmcs (id, organization_id, site_id, name, address, credential_id, device_id, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, x.ID, st.org, siteID, name, addr, cred, in.DeviceID, c.Actor.Label); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, x.ID, st.org, siteID, name, addr, cred, *device, c.Actor.Label); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, s.event(c, ActionCreate, st, x, map[string]any{"linked": in.DeviceID != nil, "newAccount": made}))
+		return s.audit.Write(ctx, tx, s.event(c, ActionCreate, st, x, map[string]any{"newRecord": made2, "newAccount": made}))
 	})
 	if err != nil {
 		if made {
@@ -507,6 +524,15 @@ func (s *Service) Create(ctx context.Context, c access.Caller, siteID uuid.UUID,
 		return nil, mapUnique(err)
 	}
 	return s.byID(ctx, c, x.ID)
+}
+
+// hostOf is the host part of a controller's address, for the name of its
+// server record.
+func hostOf(addr string) string {
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		addr = h
+	}
+	return strings.Trim(addr, "[]")
 }
 
 func mapUnique(err error) error {
@@ -542,20 +568,11 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 			return nil, err
 		}
 	}
-	if p.DeviceID != nil {
-		device = nil
-		if *p.DeviceID != "" {
-			d, err := uuid.Parse(*p.DeviceID)
-			if err != nil {
-				return nil, apperr.Invalid("deviceId", "Choose a computer of this site.")
-			}
-			if cur.DeviceID == nil || *cur.DeviceID != d {
-				if err := s.linkable(ctx, c, st.id, d, id); err != nil {
-					return nil, err
-				}
-			}
-			device = &d
+	if p.DeviceID != nil && *p.DeviceID != cur.DeviceID {
+		if err := s.linkable(ctx, c, st.id, *p.DeviceID, id); err != nil {
+			return nil, err
 		}
+		device = *p.DeviceID
 	}
 	if p.CredentialID != nil {
 		if cred, _, err = s.account(ctx, c, st, name, p.CredentialID, "", ""); err != nil {
@@ -587,7 +604,7 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 			return err
 		}
 		return s.audit.Write(ctx, tx, s.event(c, ActionUpdate, st, cur, map[string]any{
-			"renamed": name != cur.Name, "addressChanged": moved, "linked": device != nil, "accountChanged": cred != cur.CredentialID,
+			"renamed": name != cur.Name, "addressChanged": moved, "relinked": device != cur.DeviceID, "accountChanged": cred != cur.CredentialID,
 			"credentialEdited": p.Username != nil || p.Password != nil}))
 	})
 	if err != nil {
@@ -765,8 +782,8 @@ func (s *Service) record(ctx context.Context, reader, id uuid.UUID, rep *agentpr
 	found := true
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var pin string
-		var linked *uuid.UUID
-		var sameSite *bool
+		var linked uuid.UUID
+		var sameSite bool
 		err := tx.QueryRow(ctx, `SELECT b.pin_sha256, b.device_id, (SELECT d.site_id = b.site_id FROM devices d WHERE d.id = b.device_id)
 			FROM bmcs b JOIN sites s ON s.id = b.site_id JOIN devices rd ON rd.id = s.bmc_reader_device_id AND rd.site_id = s.id
 			WHERE b.id = $1 AND s.bmc_reader_device_id = $2 FOR UPDATE OF b`, id, reader).Scan(&pin, &linked, &sameSite)
@@ -789,9 +806,9 @@ func (s *Service) record(ctx context.Context, reader, id uuid.UUID, rep *agentpr
 			trunc(rep.Model, 200), trunc(rep.PowerState, 32), trunc(rep.Health, 32), itemsJSON, eventsJSON); err != nil {
 			return err
 		}
-		device = linked
-		if sameSite == nil || !*sameSite {
-			device = nil
+		// A computer that was moved to another site no longer holds the reading.
+		if sameSite {
+			device = &linked
 		}
 		return nil
 	})

@@ -12,7 +12,7 @@ const NEWPIN = "b2".repeat(32);
 
 function bmc(over: Partial<Bmc> = {}): Bmc {
   return {
-    id: "b1", siteId: "s1", name: "Rack 1 iDRAC", address: "10.0.0.5", credentialId: "c1", deviceId: "d1", deviceName: "srv-1", pin: PIN, seen: PIN, pinChanged: false,
+    id: "b1", siteId: "s1", name: "Rack 1 iDRAC", address: "10.0.0.5", credentialId: "c1", deviceId: "d1", deviceName: "srv-1", agentless: false, pin: PIN, seen: PIN, pinChanged: false,
     readAt: "2026-12-04T10:00:00Z", state: "read", reason: "", detail: "", model: "PowerEdge R740", powerState: "On", health: "OK",
     items: [{ kind: "psu", label: "PSU 1", state: "healthy" }, { kind: "sensor", label: "Inlet temp", state: "failing", detail: "92 C is over the limit" }],
     events: [{ severity: "critical", created: "2026-12-04T09:00:00Z", message: "Fan 2 failed" }], route: "redfish", ...over,
@@ -41,11 +41,12 @@ function routes(view: SiteBmcs, extra: Record<string, ReturnType<typeof ok>> = {
 
 describe("the Server hardware tab", () => {
   it("lists the controllers with their state and opens the reading", async () => {
-    installFakeApi(routes({ readerDeviceId: "d2", readerName: "reader-pc", canManage: false, items: [bmc(), bmc({ id: "b2", name: "Spare", deviceId: null, deviceName: "", pin: "", seen: "", state: "", readAt: null, items: [], events: [] })] }));
+    installFakeApi(routes({ readerDeviceId: "d2", readerName: "reader-pc", canManage: false, items: [bmc(), bmc({ id: "b2", name: "Spare", deviceId: "d9", deviceName: "10.0.0.6", agentless: true, pin: "", seen: "", state: "", readAt: null, items: [], events: [] })] }));
     renderApp("/sites/s1?tab=server-hardware");
     const main = within(await screen.findByRole("main"));
-    expect(await main.findByRole("link", { name: "srv-1" })).toHaveAttribute("href", "/devices/d1?tab=hardware");
-    expect(main.getByText("Standalone record")).toBeInTheDocument();
+    expect(await main.findByRole("link", { name: "srv-1" })).toHaveAttribute("href", "/devices/d1");
+    expect(main.getByRole("link", { name: "10.0.0.6" })).toHaveAttribute("href", "/devices/d9");
+    expect(main.getByText("server record, no agent")).toBeInTheDocument();
     expect(main.getByText("Not read yet")).toBeInTheDocument();
     expect(main.getByText(/Reader:/)).toBeInTheDocument();
     // A person who may not manage sees no way to change anything.

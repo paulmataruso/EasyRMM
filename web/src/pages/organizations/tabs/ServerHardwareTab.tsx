@@ -53,7 +53,7 @@ export function ServerHardwareTab({ level, id }: LevelTabProps) {
           <BmcTable site={site} siteId={id} onEdit={(bmc) => setDialog({ bmc })} />
         )}
       </Card>
-      <BmcDialog siteId={id} devices={withAgent} state={dialog} onClose={() => setDialog(null)} />
+      <BmcDialog siteId={id} devices={devices.items} state={dialog} onClose={() => setDialog(null)} />
     </div>
   );
 }
@@ -214,13 +214,10 @@ function BmcRows({ bmc, shown, onToggle, canManage, canRead, onEdit, onRemove, o
         </td>
         <td className="hidden font-mono text-xs sm:table-cell">{bmc.address}</td>
         <td>
-          {bmc.deviceId ? (
-            <Link to={`/devices/${bmc.deviceId}?tab=hardware`} className="hover:text-accent hover:underline">
-              {bmc.deviceName}
-            </Link>
-          ) : (
-            <span className="text-muted">Standalone record</span>
-          )}
+          <Link to={`/devices/${bmc.deviceId}`} className="hover:text-accent hover:underline">
+            {bmc.deviceName}
+          </Link>
+          {bmc.agentless && <span className="ml-1.5 text-xs text-muted">server record, no agent</span>}
         </td>
         <td>
           <BmcStateBadge bmc={bmc} />
@@ -332,9 +329,9 @@ function BmcDialog({ siteId, devices, state, onClose }: { siteId: string; device
           value={form.deviceId}
           onChange={(e) => set("deviceId", e.target.value)}
           error={fieldError(save.error, "deviceId")}
-          hint="Link the controller to the server it belongs to, or keep it as a standalone server hardware record. Changing the address pins the certificate again."
+          hint="Link the controller to the server it belongs to. Without one, a server record without an agent is made, named after the controller's host name, so its alerts work like any computer's. Changing the address pins the certificate again."
         >
-          <option value="">Standalone server hardware record</option>
+          {!bmc && <option value="">A new server record (no agent)</option>}
           {devices.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}

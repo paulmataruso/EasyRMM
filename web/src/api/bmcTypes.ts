@@ -26,9 +26,11 @@ export interface Bmc {
   /** host or host:port. */
   address: string;
   credentialId: string;
-  /** The computer it belongs to; null for a standalone "server hardware" record. */
-  deviceId: string | null;
+  /** The computer it belongs to: a computer of the site, or the server record without an agent made for the controller. */
+  deviceId: string;
   deviceName: string;
+  /** The computer is the record made for the controller (it has no EasyRMM agent). */
+  agentless: boolean;
   /** The pinned certificate's SHA-256, empty before the first reading. */
   pin: string;
   /** The last certificate the controller presented. */
@@ -68,7 +70,6 @@ export interface BmcInput {
 export interface BmcPatch {
   name?: string;
   address?: string;
-  /** "" makes the record standalone. */
   deviceId?: string;
   credentialId?: string;
   username?: string;

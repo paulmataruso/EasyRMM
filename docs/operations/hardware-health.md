@@ -232,12 +232,14 @@ done in the console, on the site's **Server hardware** tab:
    password is sealed in the keystore like every credential; revealing it needs
    your second factor and is recorded, and the reader is given it for one
    reading only, never keeping it.
-3. **Link it to a computer** (the server it belongs to), or leave it as a
-   standalone *server hardware* record. A linked controller's temperatures,
+3. **Link it to a computer** (the server it belongs to), or leave the choice at
+   *A new server record*: EasyRMM then makes a server in the site without an
+   agent, named after the controller's host name, and links the controller to it
+   like to any computer. A linked controller's temperatures,
    fans and power supplies appear on that computer's Hardware tab, marked as read
    through Redfish, next to what the computer reports itself (a supply read both
    ways shows twice, with its source), and its event log entries are kept once
-   each. A standalone record shows its reading on the Server hardware tab only.
+   each. A server record without an agent shows the controller card on its page.
 4. **The certificate is pinned on first use.** A controller's certificate is
    usually self-signed. The first reading pins its SHA-256 fingerprint, shown on
    the controller's row. If the controller later presents another certificate,
@@ -258,8 +260,8 @@ controller uses cannot be deleted until the controller is removed.
 computer) opens when the number of failing power supplies, fans and
 temperatures that the controller reports reaches its threshold, and resolves
 when none is. It counts what a controller reports over Redfish only, for a
-computer a controller is linked to; a standalone record raises no alert, as it
-has no computer to alert on (alerts belong to a computer). It counts failing power
+computer a controller is linked to, a server record without an agent included, so
+alerts, notifications and reports work as for any computer. It counts failing power
 supplies, fans, temperatures, memory modules, batteries and storage controllers.
 Failing volumes and drives that the controller reports count in the *RAID
 degraded* alert. A drive that predicts its failure is failing; a drive with 10%
