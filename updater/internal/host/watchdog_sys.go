@@ -21,6 +21,9 @@ import (
 // disk and systemd.
 type SystemWatchdog struct {
 	Docker Docker
+	// Project is the Compose project whose containers are looked at;
+	// "easyrmm" unless a drill runs its own.
+	Project string
 	// ProbeFiles are files read back from the disk to see that it answers.
 	ProbeFiles []string
 	// MarkerPath is the file, on a filesystem that is memory, that says a
@@ -42,6 +45,13 @@ func NewSystemWatchdog(d Docker) *SystemWatchdog {
 	}
 }
 
+func (s *SystemWatchdog) project() string {
+	if s.Project != "" {
+		return s.Project
+	}
+	return Project
+}
+
 func isEROFS(err error) bool { return errors.Is(err, syscall.EROFS) }
 
 // Containers lists the containers of the Compose project whose working
@@ -49,7 +59,7 @@ func isEROFS(err error) bool { return errors.Is(err, syscall.EROFS) }
 // not the watchdog's to touch.
 func (s *SystemWatchdog) Containers(ctx context.Context, dir string) ([]Container, error) {
 	const format = `{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.State}}|{{.Status}}`
-	out, err := s.Docker.R.Run(ctx, "", nil, "ps", "-a", "--filter", "label=com.docker.compose.project="+Project, "--format", format)
+	out, err := s.Docker.R.Run(ctx, "", nil, "ps", "-a", "--filter", "label=com.docker.compose.project="+s.project(), "--format", format)
 	if err != nil {
 		return nil, err
 	}
