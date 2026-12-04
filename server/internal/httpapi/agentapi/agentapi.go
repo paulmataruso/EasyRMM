@@ -32,6 +32,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/bmc"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -62,6 +63,7 @@ type API struct {
 	jobs     *jobs.Service
 	inv      *inventory.Service
 	hw       *hardware.Service
+	bmc      *bmc.Service
 	logs     *agentlogs.Service
 	collect  *logstore.Store
 	logPost  LogPosture
@@ -237,6 +239,12 @@ func (a *API) WithHardware(hw *hardware.Service) *API {
 	return a
 }
 
+// WithBMC serves the BMC reader's two requests (ADR-0098).
+func (a *API) WithBMC(b *bmc.Service) *API {
+	a.bmc = b
+	return a
+}
+
 // WithAgentLogs stores agents' log records in logs and has heartbeats carry
 // how to log (ADR-0069).
 func (a *API) WithAgentLogs(logs *agentlogs.Service) *API {
@@ -306,6 +314,10 @@ func (a *API) Handler() http.Handler {
 	}
 	if a.hw != nil {
 		mux.Handle("POST "+agentproto.PathHardware, httpapi.Handle(a.signedWith(agentproto.MaxHardwareBody, a.hardware, a.hardwareReport)))
+	}
+	if a.bmc != nil {
+		mux.Handle("POST "+agentproto.PathBMCTargets, httpapi.Handle(a.signedWith(agentproto.MaxHardwareBody, a.hardware, a.bmcTargets)))
+		mux.Handle("POST "+agentproto.PathBMCReadings, httpapi.Handle(a.signedWith(agentproto.MaxBMCBody, a.hardware, a.bmcReadings)))
 	}
 	if a.logs != nil {
 		mux.Handle("POST "+agentproto.PathAgentLogs, httpapi.Handle(a.signedWith(agentproto.MaxLogBody, a.logLimit, a.agentLogs)))
@@ -774,6 +786,31 @@ func (a *API) hardwareReport(w http.ResponseWriter, r *http.Request, d *agents.D
 		return &httpapi.Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type", Message: "Send the request body as application/json."}
 	}
 	if err := a.hw.Record(r.Context(), d.ID, body); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// bmcTargets gives a site's BMC reader its controllers and their accounts, the
+// accounts for this reading only. Any other device is answered with none.
+func (a *API) bmcTargets(w http.ResponseWriter, r *http.Request, d *agents.Device, _ []byte) error {
+	out, err := a.bmc.Targets(r.Context(), d.ID)
+	if err != nil {
+		return mapError(err)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// bmcReadings stores the readings a site's BMC reader made.
+func (a *API) bmcReadings(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in agentproto.BMCReadings
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	if err := a.bmc.Record(r.Context(), d.ID, in); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

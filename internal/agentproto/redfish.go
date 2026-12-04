@@ -42,3 +42,43 @@ type RedfishEvent struct {
 	Message  string    `json:"message"`
 	Code     string    `json:"code,omitempty"`
 }
+
+// The BMC reader's two requests (ADR-0098). The agent a site nominates asks
+// for its controllers, with the accounts to read them, and sends one reading
+// of each back. A device that is not the site's reader is answered with no
+// targets. Both are signed POSTs; a server without them answers 404.
+const (
+	PathBMCTargets  = "/api/agent/v1/bmc/targets"
+	PathBMCReadings = "/api/agent/v1/bmc/readings"
+	// MaxBMCsPerSite bounds the list of one site, and so one request.
+	MaxBMCsPerSite = 32
+	// MaxBMCBody bounds the readings request.
+	MaxBMCBody = 8 << 20
+)
+
+// BMCTarget is one controller to read: where it is, the account, and the
+// certificate pinned for it (empty before the first reading). The password is
+// held in memory for the reading and never written or logged.
+type BMCTarget struct {
+	ID       string `json:"id"`
+	Address  string `json:"address"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Pin      string `json:"pin,omitempty"`
+}
+
+// BMCTargets answers PathBMCTargets.
+type BMCTargets struct {
+	Targets []BMCTarget `json:"targets"`
+}
+
+// BMCReading is one controller's reading, for the target of the same ID.
+type BMCReading struct {
+	ID     string        `json:"id"`
+	Report RedfishReport `json:"report"`
+}
+
+// BMCReadings is the body of PathBMCReadings.
+type BMCReadings struct {
+	Readings []BMCReading `json:"readings"`
+}

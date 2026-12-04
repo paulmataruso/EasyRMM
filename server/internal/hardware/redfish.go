@@ -38,6 +38,19 @@ func redfishSeverity(s string) string {
 	return "unknown"
 }
 
+// JudgeRedfish judges a reading's items as RecordRedfish stores them, and
+// maps its events' severities, for a record that has no device to hold them
+// (a standalone server-hardware record).
+func JudgeRedfish(rep *agentproto.RedfishReport) (items []Item, severities []string) {
+	if rep == nil || rep.State != agentproto.FactRead {
+		return nil, nil
+	}
+	for _, e := range rep.Events {
+		severities = append(severities, redfishSeverity(e.Severity))
+	}
+	return redfishItems(rep), severities
+}
+
 // redfishItems judges what a reading carries. A reading that was not read
 // carries no items (the old ones stay, and the section says why in the
 // controller's own row, written by the caller).
