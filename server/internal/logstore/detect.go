@@ -254,6 +254,23 @@ func (s *Store) ReplayAbove(ctx context.Context, id int64) (int64, error) {
 	return n, err
 }
 
+// MarkHandledUpTo marks every detection at or below id handled. A store
+// restored from an older backup holds matches the main database already counted
+// into alerts (its position is above them) but the backup had not yet handled:
+// they are not counted again.
+func (s *Store) MarkHandledUpTo(ctx context.Context, id int64) (int64, error) {
+	if !s.Ready() {
+		return 0, ErrUnavailable
+	}
+	var n int64
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE log_detections SET handled_at = now(), explained = '' WHERE id <= $1 AND handled_at IS NULL`, id)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n, err
+}
+
 // Leader is the advisory lock that lets one server run the evaluator at a
 // time, held in the store.
 func (s *Store) Leader(key int64) *database.Leader { return s.db.Leader(key) }
