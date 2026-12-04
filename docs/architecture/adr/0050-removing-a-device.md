@@ -116,6 +116,22 @@ for ever.
 * A computer that stays off for more than 90 days after a forced removal
   keeps its agents; they get `device_unknown` from then on, and someone
   uninstalls them there.
-* **Not covered**: bulk removal from the device list (later, on the same
-  path), and removing an organization's or site's devices with it (sites
-  with devices still cannot be deleted).
+* **Not covered**: removing an organization's or site's devices with it
+  (sites with devices still cannot be deleted).
+
+## Amended 2026-12-04 (decided in review): bulk removal
+* **Remove devices** on the device list takes the chosen devices the person
+  may remove (`canRemove`; any others are left out and the dialog says how
+  many). `POST /api/v1/devices/bulk-removal` with `{deviceIds, force}` does,
+  for each device, what the single route does: ask the agent to uninstall,
+  or, with *Remove them now* (`force`), remove it at once. It takes 200
+  devices at most and ignores a repeated id.
+* **A second factor and a typed count.** The route needs step-up (the single
+  routes do not: one device is easy to see; many are not), and the dialog asks
+  for `remove N` typed, so that a list that changed under the person is noticed.
+* **Each device on its own.** A device the caller may not remove, or that is
+  gone, is listed with the reason and the others still are. Each device keeps
+  its own audit record (`device.removal_request`, `device.remove`), and one
+  record, `device.bulk_removal`, holds the counts and whether it was forced.
+* Tests: `TestBulkDeviceRemovalAPI` (step-up first, a repeated and an unknown
+  id, asked then forced, the audit counts) and `bulkRemoval.test.tsx`.

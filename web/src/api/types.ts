@@ -773,6 +773,14 @@ export interface DeviceRemovalResult {
   device?: Device;
 }
 
+/** What removing several devices at once did (ADR-0050), one result per device. */
+export interface DevicesBulkRemovalOutcome {
+  asked: number;
+  removed: number;
+  failed: number;
+  results: { id: string; name?: string; ok: boolean; status?: "asked" | "removed"; code?: string; message?: string }[];
+}
+
 /** A removed Windows device whose EasyRMM MeshAgent may remain on the computer (ADR-0071). */
 export interface LeftBehindDevice {
   id: string;
