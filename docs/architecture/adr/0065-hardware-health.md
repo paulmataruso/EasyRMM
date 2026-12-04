@@ -161,7 +161,7 @@
     media errors, other errors, predicted failures and the SMART alert flag). The
     server judges them in one table (`hardware/hwraid.go`): an unknown word is a
     warning, a count the tool did not give is not known and never zero, and a
-    failing virtual drive or drive adds 1 to the `hardware_errors` alert's count.
+    failing virtual drive or drive (and a failing md array) is counted by its own alert kind, `raid_degraded` (one alert a device, critical, on by default, migration `96502`).
     Where a disk sits behind a controller and no tool is installed the section is
     *unavailable* (`no_raid_tool`) and says which tool to install. New item kinds
     `raid_controller`, `raid_volume`, `raid_drive` (migration `96501`). The
