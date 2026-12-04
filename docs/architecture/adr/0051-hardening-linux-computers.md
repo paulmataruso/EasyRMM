@@ -673,3 +673,7 @@ hardening the operator wanted, unseen.
   their owner designs.
 * The script changes with EasyRMM releases. Undo reads the manifest's
   format version, so a later release can undo what an earlier one applied.
+
+## Amendment 2026-12-04 (decided in review): checking many devices at once
+
+A job runs one script, so one hardening job covers one platform. The Devices list's *Check hardening on N devices* button splits the chosen devices into one job per platform (Linux with its recommended modules, Windows with all of its modules) and starts both. Computers that are neither, or have no agent, are listed as left out. A check changes nothing, so it needs only script.run. Apply and undo stay one device at a time.

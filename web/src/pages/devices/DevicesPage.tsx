@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, ScanSearch, Tag as TagIcon, Users } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -23,6 +23,7 @@ import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
 import { RestartDialog } from "../patching/PatchDialogs";
 import { ForceRestartDialog } from "../patching/ForceRestartDialog";
+import { BulkHardeningCheckDialog } from "./BulkHardeningCheckDialog";
 import { BulkTagDialog } from "./BulkTagDialog";
 import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
@@ -74,13 +75,15 @@ export function DevicesPage() {
   const canMove = can("device.edit");
   // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
   const canPatch = can("patch.manage");
-  const canPick = canMove || canPatch || can("registry.edit");
+  const canCheckHardening = can("script.run");
+  const canPick = canMove || canPatch || can("registry.edit") || canCheckHardening;
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [tagging, setTagging] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [hardening2, setHardening2] = useState(false);
   // The registry editor's bulk change (ADR-0067): for those who may edit the registry somewhere; each device is checked.
   const canRegistry = can("registry.edit");
   useEffect(() => {
@@ -149,6 +152,11 @@ export function DevicesPage() {
             Change registry on {plural(picked.length, "device")}
           </Button>
         )}
+        {canCheckHardening && picked.length > 0 && (
+          <Button icon={<ScanSearch className="size-4" aria-hidden />} onClick={() => setHardening2(true)}>
+            Check hardening on {plural(picked.length, "device")}
+          </Button>
+        )}
         {canPatch && picked.length > 0 && (
           <>
             <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setRestarting(true)}>
@@ -167,6 +175,7 @@ export function DevicesPage() {
       </Toolbar>
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
       {registering && <BulkChangeDialog open onClose={() => setRegistering(false)} targets={[{ kind: "devices", devices: picked }]} />}
+      {hardening2 && <BulkHardeningCheckDialog open onClose={() => setHardening2(false)} devices={picked} onDone={() => setChosen(new Set())} />}
       <ForceRestartDialog open={forcing} onClose={() => setForcing(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
