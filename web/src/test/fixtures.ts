@@ -148,6 +148,9 @@ export function device(id: string, name: string, extra: Partial<Device> = {}): D
     diskHealth: null,
     hardwareHealth: null,
     posture: null,
+    compliance: null,
+    defender: null,
+    backup: null,
     ...extra,
   };
 }

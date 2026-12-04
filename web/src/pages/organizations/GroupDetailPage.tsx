@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Pencil, Trash2 } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList } from "../../api/hooks";
+import { BackupCell, ComplianceCell, DefenderCell } from "../devices/SecurityColumns";
 import type { Device, DeviceGroupDetail } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
@@ -127,6 +128,10 @@ export function GroupDetailPage() {
 
 function Overview({ group: g }: { group: DeviceGroupDetail }) {
   const devices = useList<Device>("/devices", { groupId: g.id });
+  // The same columns as the Devices list, shown when a device in the group has one.
+  const showCompliance = devices.items.some((d) => d.compliance !== null);
+  const showDefender = devices.items.some((d) => d.defender !== null);
+  const showBackup = devices.items.some((d) => d.backup !== null);
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
       <div className="xl:col-span-2">
@@ -156,6 +161,9 @@ function Overview({ group: g }: { group: DeviceGroupDetail }) {
                     <th>Device</th>
                     <th>Status</th>
                     <th>System</th>
+                    {showCompliance && <th>Compliance</th>}
+                    {showDefender && <th>Defender</th>}
+                    {showBackup && <th>Backup</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -170,6 +178,21 @@ function Overview({ group: g }: { group: DeviceGroupDetail }) {
                         <Badge tone={d.online ? "ok" : "neutral"}>{d.online ? "Online" : "Offline"}</Badge>
                       </td>
                       <td className="max-w-md truncate text-muted">{d.osDescription || d.platform}</td>
+                      {showCompliance && (
+                        <td className="whitespace-nowrap">
+                          <ComplianceCell device={d} />
+                        </td>
+                      )}
+                      {showDefender && (
+                        <td className="whitespace-nowrap">
+                          <DefenderCell device={d} />
+                        </td>
+                      )}
+                      {showBackup && (
+                        <td className="whitespace-nowrap">
+                          <BackupCell device={d} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

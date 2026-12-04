@@ -595,6 +595,12 @@ export interface Device {
   hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
+  /** Its stored compliance results in the packs its organization selected (ADR-0078); null where there are none or the viewer may not see them. */
+  compliance: { failing: number; total: number; checkedAt: string } | null;
+  /** Defender's state: protected, passive, off, tamper_off or signatures_old (ADR-0074); null where nothing is stored. */
+  defender: string | null;
+  /** Its Windows backup's state: ok, stale, failed, overdue or not_configured (ADR-0077); null where it has none. */
+  backup: string | null;
 }
 
 /** The compliance engine's words for a result (ADR-0078, section 9), which security posture shares. */

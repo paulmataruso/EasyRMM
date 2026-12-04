@@ -77,9 +77,11 @@ func (s *Service) summarize(ctx context.Context, c access.Caller, org, site, dev
 				return apperr.NotFound()
 			}
 		}
+		// Only what the organization's selected packs reach counts (ADR-0078, section 7), unless it selected none.
 		rows, err := tx.Query(ctx, `SELECT r.device_id, r.control_id, r.state, r.checked_at FROM compliance_results r JOIN devices d ON d.id = r.device_id
 			WHERE r.organization_id = $1 AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR d.site_id = $2)
-			AND ($3 = '00000000-0000-0000-0000-000000000000'::uuid OR r.device_id = $3)`, org, site, device)
+			AND ($3 = '00000000-0000-0000-0000-000000000000'::uuid OR r.device_id = $3)
+			AND `+compliance.SelectedSQL+``, org, site, device)
 		if err != nil {
 			return err
 		}
