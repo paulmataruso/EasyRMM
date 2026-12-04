@@ -460,3 +460,12 @@ func (t *TargetCounts) Widened(confirmed int) error {
 
 // CheckConfirmed refuses a resolved selection that holds none, too many, or another number than was confirmed.
 func (t *TargetCounts) CheckConfirmed(confirm int) error { return t.confirmed(confirm) }
+
+// CheckConfirmedInBatches is CheckConfirmed for a scheduled task, which splits what it resolves into jobs of at most
+// MaxDevices under the one confirmed number: more than a job holds is allowed.
+func (t *TargetCounts) CheckConfirmedInBatches(confirm int) error {
+	if t.WillRun > MaxDevices && confirm == t.WillRun {
+		return nil
+	}
+	return t.confirmed(confirm)
+}

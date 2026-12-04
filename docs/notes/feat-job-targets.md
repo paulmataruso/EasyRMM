@@ -22,10 +22,14 @@ Integration tests against PostgreSQL: `jobs` (`TestSelectionByTagAndPwshCounts`,
 `schedule` (`TestSelectionResolvedAtEachRun`: shrink, grow held, wrong and right confirmation, devices replace the
 selection). vitest: `registryBulk.test.tsx` (by tag), `taskSelection.test.tsx`. No real computer used.
 
-## Not done
-- "Filter" selections beyond tag (e.g. a saved device filter): only tag was built; the device list has no stored filter.
-- Patching-engine tags (EasyPatch) are a different store; not selectable.
-- A workflow's run-script action stays one device (its event's); no selection there.
-- Batches past 500 devices; the Run script dialog still picks tags only through the registry dialog (script run
-  dialog takes group/site/organization as before).
+## Also built
+- A scheduled task whose selection resolves to more than 500 devices is confirmed once and run as jobs of at most 500
+  under the same run and the same audit record (`CheckConfirmedInBatches`; `schedule` test
+  `TestSelectionPastOneJobRunsInBatches`). One-off jobs still hold 500.
+
+## Not done (decided in review)
+- Saved device filters: the console has none (only saved log searches), so there is nothing to select by; skipped.
+- Patching-engine (EasyPatch) tags are a different store; not selectable. Decided in review.
+- A workflow's run-script action stays on the one device of its event; no multi-device action. Decided in review.
+- The Run script dialog takes group/site/organization as before; tags are chosen in the registry dialog and tasks.
 - Held runs show in run history as skipped with the reason; no separate state or alert.

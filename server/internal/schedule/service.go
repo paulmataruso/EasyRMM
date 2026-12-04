@@ -895,7 +895,7 @@ func (s *Service) confirmSelection(ctx context.Context, c access.Caller, script 
 	if err != nil {
 		return err
 	}
-	return counts.CheckConfirmed(confirm)
+	return counts.CheckConfirmedInBatches(confirm)
 }
 
 // updateSelection sets or re-confirms the selection of a script task.
