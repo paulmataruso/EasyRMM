@@ -81,7 +81,78 @@ func redfishItems(rep *agentproto.RedfishReport) []Item {
 		seen[it.Kind+it.Key] = true
 		items = append(items, it)
 	}
+	for i, p := range rep.Parts {
+		if i == agentproto.MaxRedfishParts {
+			break
+		}
+		it, ok := judgePart(p)
+		if !ok || seen[it.Kind+it.Key] {
+			continue
+		}
+		seen[it.Kind+it.Key] = true
+		items = append(items, it)
+	}
 	return items
+}
+
+var partKinds = map[string]string{
+	agentproto.PartController: KindBMCController, agentproto.PartVolume: KindBMCVolume, agentproto.PartDrive: KindBMCDrive,
+	agentproto.PartMemory: KindBMCMemory, agentproto.PartBattery: KindBMCBattery,
+}
+
+// lifeLeftWarning is the media life left, in percent, at or under which a
+// drive is a warning.
+const lifeLeftWarning = 10
+
+// judgePart judges one part the controller reported: its health word maps to
+// healthy, warning or failing, and anything else (no word, or one not known) is
+// unknown, never healthy. A drive that predicts its failure is failing.
+func judgePart(p agentproto.RedfishPart) (Item, bool) {
+	kind := partKinds[p.Kind]
+	label := txt(p.Name)
+	id := txt(p.ID)
+	if kind == "" || (label == "" && id == "") {
+		return Item{}, false
+	}
+	if id == "" {
+		id = label
+	}
+	if label == "" {
+		label = id
+	}
+	it := Item{Kind: kind, Key: "redfish:" + id, Label: label, Facts: map[string]any{"source": "redfish"}}
+	if p.Model != "" {
+		it.Facts["model"] = txt(p.Model)
+	}
+	if p.CapacityBytes > 0 {
+		it.Facts["capacityBytes"] = p.CapacityBytes
+	}
+	if p.Detail != "" {
+		it.Facts["detail"] = txt(p.Detail)
+	}
+	if p.LifeLeftPercent != nil && *p.LifeLeftPercent >= 0 && *p.LifeLeftPercent <= 100 {
+		it.Facts["lifeLeftPercent"] = *p.LifeLeftPercent
+	}
+	switch strings.ToLower(strings.TrimSpace(p.Health)) {
+	case "ok":
+		it.State = StateHealthy
+	case "warning":
+		it.State, it.Detail = StateWarning, "The controller reports a warning."
+	case "critical":
+		it.State, it.Detail = StateFailing, "The controller reports a critical status."
+	default:
+		it.State, it.Reason = StateUnknown, agentproto.ReasonNotValid
+	}
+	if p.Kind == agentproto.PartDrive {
+		switch {
+		case p.FailurePredicted:
+			it.State, it.Detail = StateFailing, "The drive predicts that it will fail."
+			it.Facts["failurePredicted"] = true
+		case p.LifeLeftPercent != nil && *p.LifeLeftPercent <= lifeLeftWarning && it.State == StateHealthy:
+			it.State, it.Detail = StateWarning, "The drive's media has 10% of its life left or less."
+		}
+	}
+	return it, true
 }
 
 // RecordRedfish stores one reading of a controller for a device: it replaces
@@ -100,7 +171,8 @@ func (s *Service) RecordRedfish(ctx context.Context, deviceID uuid.UUID, rep *ag
 		}
 		var b pgx.Batch
 		b.Queue(`DELETE FROM device_hardware_items WHERE device_id = $1 AND
-			((kind = 'sensor' AND item_key LIKE '%:redfish/%') OR (kind = 'psu' AND item_key LIKE 'redfish:%'))`, deviceID)
+			((kind = 'sensor' AND item_key LIKE '%:redfish/%') OR (kind = 'psu' AND item_key LIKE 'redfish:%')
+			 OR kind IN ('bmc_controller', 'bmc_volume', 'bmc_drive', 'bmc_memory', 'bmc_battery'))`, deviceID)
 		for _, it := range items {
 			facts, err := json.Marshal(it.Facts)
 			if err != nil {

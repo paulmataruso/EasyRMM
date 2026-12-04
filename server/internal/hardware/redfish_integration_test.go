@@ -78,3 +78,46 @@ func TestRecordRedfish(t *testing.T) {
 		t.Error("a failed reading removed the items")
 	}
 }
+
+// Storage, memory and battery parts of a reading become items of their own
+// kinds, judged by the controller's word (no word is unknown, never healthy; a
+// drive that predicts its failure is failing), and the next reading replaces
+// them.
+func TestRecordRedfishParts(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.acme, f.hq, "srv-parts")
+	life := 5
+	rep := &agentproto.RedfishReport{Section: agentproto.Section{State: agentproto.FactRead}, Parts: []agentproto.RedfishPart{
+		{Kind: agentproto.PartController, ID: "1/0", Name: "RAID", Health: "OK"},
+		{Kind: agentproto.PartVolume, ID: "1", Name: "Virtual Disk 1", Health: "Warning", Detail: "RAID1"},
+		{Kind: agentproto.PartDrive, ID: "d1", Name: "Drive 1", Health: "OK", FailurePredicted: true},
+		{Kind: agentproto.PartDrive, ID: "d2", Name: "Drive 2", Health: "OK", LifeLeftPercent: &life},
+		{Kind: agentproto.PartMemory, ID: "DIMM1", Name: "DIMM 1", Health: "Critical"},
+		{Kind: agentproto.PartBattery, ID: "B1", Name: "Battery 1"},
+		{Kind: "other", ID: "x", Name: "x", Health: "OK"},
+	}}
+	if _, err := f.svc.RecordRedfish(f.ctx, dev, rep); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"bmc_controller": "healthy", "bmc_volume": "warning", "bmc_memory": "failing", "bmc_battery": "unknown"}
+	for kind, state := range want {
+		if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind = $2 AND state = $3 AND item_key LIKE 'redfish:%'`, dev, kind, state); n != 1 {
+			t.Errorf("%s in state %s: %d items", kind, state, n)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind = 'bmc_drive' AND (
+		(item_key = 'redfish:d1' AND state = 'failing') OR (item_key = 'redfish:d2' AND state = 'warning'))`, dev); n != 2 {
+		t.Errorf("%d drives judged as expected, want 2", n)
+	}
+	if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind LIKE 'bmc\_%'`, dev); n != 6 {
+		t.Errorf("%d bmc items, want 6", n)
+	}
+	// The next reading replaces them.
+	rep.Parts = rep.Parts[:1]
+	if _, err := f.svc.RecordRedfish(f.ctx, dev, rep); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind LIKE 'bmc\_%'`, dev); n != 1 {
+		t.Errorf("%d bmc items after the second reading, want 1", n)
+	}
+}

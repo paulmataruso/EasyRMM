@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +66,33 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/redfish/v1/Systems":
 		write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Systems/437XR1138R2"}]}`))
 	case p == "/redfish/v1/Systems/437XR1138R2":
-		write(fx(c.t, "system.json"))
+		// The rackmount mockup's system, with the links the localstorage mockup's system has.
+		var sys map[string]any
+		if err := json.Unmarshal(fx(c.t, "system.json"), &sys); err != nil {
+			c.t.Fatal(err)
+		}
+		sys["Storage"] = map[string]string{"@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage"}
+		sys["Memory"] = map[string]string{"@odata.id": "/redfish/v1/Systems/437XR1138R2/Memory"}
+		b, _ := json.Marshal(sys)
+		write(b)
+	case p == "/redfish/v1/Systems/437XR1138R2/Storage":
+		write(fx(c.t, "storage_collection.json"))
+	case p == "/redfish/v1/Systems/437XR1138R2/Storage/1":
+		write(fx(c.t, "storage_1.json"))
+	case p == "/redfish/v1/Systems/437XR1138R2/Storage/1/Volumes":
+		write(fx(c.t, "volumes.json"))
+	case p == "/redfish/v1/Systems/437XR1138R2/Storage/1/Volumes/1":
+		write(fx(c.t, "volume_1.json"))
+	case p == "/redfish/v1/Chassis/1U/Drives/35D38F11ACEF7BD3":
+		write(fx(c.t, "drive_1.json"))
+	case p == "/redfish/v1/Systems/437XR1138R2/Memory":
+		write(fx(c.t, "memory_collection.json"))
+	case p == "/redfish/v1/Systems/437XR1138R2/Memory/DIMM1":
+		write(fx(c.t, "memory_dimm1.json"))
+	case p == "/redfish/v1/Chassis/1U/PowerSubsystem/Batteries":
+		write(fx(c.t, "batteries.json"))
+	case p == "/redfish/v1/Chassis/1U/PowerSubsystem/Batteries/Module1":
+		write(fx(c.t, "battery_1.json"))
 	case p == "/redfish/v1/Systems/437XR1138R2/LogServices":
 		write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Systems/437XR1138R2/LogServices/Log1"}]}`))
 	case p == "/redfish/v1/Systems/437XR1138R2/LogServices/Log1":
@@ -91,7 +118,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/redfish/v1/Chassis/1U/ThermalSubsystem/Fans/CPU1":
 		write(fx(c.t, "fan_cpu1.json"))
 	case p == "/redfish/v1/Chassis/1U/PowerSubsystem":
-		write([]byte(`{"PowerSupplies":{"@odata.id":"/redfish/v1/Chassis/1U/PowerSubsystem/PowerSupplies"}}`))
+		write([]byte(`{"PowerSupplies":{"@odata.id":"/redfish/v1/Chassis/1U/PowerSubsystem/PowerSupplies"},"Batteries":{"@odata.id":"/redfish/v1/Chassis/1U/PowerSubsystem/Batteries"}}`))
 	case p == "/redfish/v1/Chassis/1U/PowerSubsystem/PowerSupplies":
 		write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Chassis/1U/PowerSubsystem/PowerSupplies/Bay1"}]}`))
 	case p == "/redfish/v1/Chassis/1U/PowerSubsystem/PowerSupplies/Bay1":
@@ -147,6 +174,23 @@ func TestReadThroughASession(t *testing.T) {
 	if len(rep.Events) != 2 || rep.Events[0].ID != "1" || rep.Events[0].Severity != "Critical" || rep.Events[0].Created.Year() != 2012 {
 		t.Errorf("events %+v", rep.Events)
 	}
+	// Storage and memory (the localstorage mockup) and the battery (rackmount1's).
+	kinds := map[string]agentproto.RedfishPart{}
+	for _, p := range rep.Parts {
+		kinds[p.Kind+"/"+p.ID] = p
+	}
+	if p := kinds["controller/1/0"]; p.Name != "Contoso Integrated RAID" || p.Health != "OK" || p.Model != "12Gbs Integrated RAID" {
+		t.Errorf("controller %+v of %+v", p, rep.Parts)
+	}
+	if p := kinds["volume/1"]; p.Detail != "RAID1" || p.CapacityBytes != 899527000064 || p.Health != "OK" {
+		t.Errorf("volume %+v", p)
+	}
+	if p := kinds["drive/35D38F11ACEF7BD3"]; p.Model != "C123" || p.FailurePredicted || p.CapacityBytes != 899527000064 {
+		t.Errorf("drive %+v", p)
+	}
+	if p := kinds["memory/DIMM1"]; p.Detail != "MultiBitECC" || p.CapacityBytes != 32768<<20 {
+		t.Errorf("memory %+v", p)
+	}
 	if !c.deleted {
 		t.Error("the session was not deleted")
 	}
@@ -167,6 +211,16 @@ func TestReadFallsBackToBasicAndSubsystems(t *testing.T) {
 	}
 	if len(rep.Sensors) != 1 || rep.Sensors[0].Kind != agentproto.SensorFan || len(rep.Supplies) != 1 {
 		t.Errorf("sensors %+v supplies %+v", rep.Sensors, rep.Supplies)
+	}
+	// The battery (rackmount1's PowerSubsystem), found through the subsystem.
+	var bat *agentproto.RedfishPart
+	for i := range rep.Parts {
+		if rep.Parts[i].Kind == agentproto.PartBattery {
+			bat = &rep.Parts[i]
+		}
+	}
+	if bat == nil || bat.ID != "Module1" || bat.Health != "OK" || bat.LifeLeftPercent == nil || *bat.LifeLeftPercent != 91 {
+		t.Errorf("battery %+v of %+v", bat, rep.Parts)
 	}
 }
 

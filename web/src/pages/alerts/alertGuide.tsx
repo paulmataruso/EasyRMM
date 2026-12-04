@@ -126,7 +126,7 @@ export function alertGuide(a: Kind): AlertGuide {
       };
     case "server_hardware":
       return {
-        means: `${a.threshold ?? 1} or more power supplies, fans or temperatures that the server's management controller reports are failing: a supply has lost its input or failed, a fan has stopped, or a temperature is over its critical limit.`,
+        means: `${a.threshold ?? 1} or more power supplies, fans, temperatures, memory modules, batteries or storage controllers that the server's management controller reports are failing: a supply has failed, a fan has stopped, a temperature is over its critical limit, a memory module has faults, or a battery or storage controller is critical. Failing volumes and drives count in RAID degraded.`,
         next: [
           "The controller card on the server's Hardware tab names each item with the state the controller gives, and its event log says what happened and when.",
           "Replace a failed supply or fan, or find what blocks the airflow, before a second failure takes the server down.",

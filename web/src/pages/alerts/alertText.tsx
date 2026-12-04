@@ -178,7 +178,7 @@ export function conditionText(c: Condition): string {
     case "raid_degraded":
       return `${(c.threshold ?? 1).toLocaleString()} or more RAID arrays, virtual drives or drives failing`;
     case "server_hardware":
-      return `${(c.threshold ?? 1).toLocaleString()} or more power supplies, fans or temperatures failing at the management controller`;
+      return `${(c.threshold ?? 1).toLocaleString()} or more power supplies, fans, temperatures, memory modules, batteries or storage controllers failing at the management controller`;
     case "battery_falling":
       return `A battery whose wear rose ${c.threshold ?? 0} points or more in 30 days`;
     case "disk_wear_rising":

@@ -176,9 +176,22 @@ Built after that (decided in review, 2026-12-04):
   batteries are not read (the parsers do not carry them), so battery state stays
   with the in-band reader.
 
-Still not built: storage (drives and RAID behind a controller) and memory
-resources, which the mockup folder used here does not carry in the shapes needed
-(`public-localstorage` is the next source).
+* **Storage, memory and batteries** (decided in review, migration `96506`): the
+  agent also reads the system's Storage (controllers, volumes, drives), Memory
+  and the chassis' PowerSubsystem batteries, bounded (128 drives, 64 volumes a
+  storage, 128 modules, 256 parts), into `RedfishPart`s; the server judges them
+  as items of kinds `bmc_controller`, `bmc_volume`, `bmc_drive`, `bmc_memory`,
+  `bmc_battery` (keys `redfish:<id>`; Critical is failing, Warning warning, no
+  word unknown; a drive that predicts failure is failing, one with 10% media life
+  or less a warning). Failing volumes and drives count in `raid_degraded`; failing
+  controllers, memory modules and batteries in `server_hardware`. Fixtures: the
+  DMTF `public-localstorage` mockup (storage, volumes, drive, memory) and
+  `public-rackmount1` (battery).
+
+Not built: alerts for a standalone record. Alerts belong to a device
+(`alerts.device_id`, row security, notifications and reports all key on it); an
+alert without a device is a change across the alert model, not done here. The
+record shows its state and the failing items in the console instead.
 Proven by tests on the mockup's files, a TLS test controller and a throwaway
 Postgres only; no real BMC has been read.
 

@@ -283,16 +283,33 @@ func TestServerHardwareAlert(t *testing.T) {
 	}
 	set("psu", "redfish:PSU 1", "failing")
 	set("sensor", "temperature:redfish/Inlet", "failing")
+	set("bmc_battery", "redfish:Module1", "failing")
+	// A failing drive at the controller is a RAID alert's, not this one's.
+	set("bmc_drive", "redfish:d1", "failing")
 	if r := f.evaluate(); r.Opened != 1 {
 		t.Fatalf("failing %+v", r)
 	}
-	if a := f.diskAlert(dev, "Server hardware failing", ""); a == nil || a.Value != 2 || a.Detail != "2 power supplies, fans or temperatures at the management controller are failing" {
+	if a := f.diskAlert(dev, "Server hardware failing", ""); a == nil || a.Value != 3 || a.Detail != "3 power supplies, fans, temperatures, memory modules, batteries or storage controllers at the management controller are failing" {
 		t.Errorf("alert %+v", a)
 	}
 	set("psu", "redfish:PSU 1", "healthy")
 	set("sensor", "temperature:redfish/Inlet", "healthy")
+	set("bmc_battery", "redfish:Module1", "healthy")
 	if r := f.evaluate(); r.Resolved != 1 {
 		t.Fatalf("repaired %+v", r)
+	}
+}
+
+// A failing volume or drive that a management controller reports is counted by
+// the RAID alert.
+func TestRedfishDrivesCountInTheRAIDAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindRAIDDegraded)
+	dev := f.device(f.acme, f.hq, "srv-05", 0)
+	f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+		VALUES ($1, 'bmc_drive', 'redfish:d1', 'Drive 1', 'failing', '', '', '{}', now())`, dev)
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing drive %+v", r)
 	}
 }
 

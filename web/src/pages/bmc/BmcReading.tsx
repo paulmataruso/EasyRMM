@@ -4,7 +4,15 @@ import { formatDateTime, formatRelative } from "../../lib/format";
 import { stateWords } from "../devices/diskHealthText";
 import { hwReasonText } from "../devices/hardwareHealthText";
 
-const KIND_LABELS: Record<string, string> = { sensor: "Temperature or fan", psu: "Power supply" };
+const KIND_LABELS: Record<string, string> = {
+  sensor: "Temperature or fan",
+  psu: "Power supply",
+  bmc_controller: "Storage controller",
+  bmc_volume: "Volume",
+  bmc_drive: "Drive",
+  bmc_memory: "Memory module",
+  bmc_battery: "Battery",
+};
 const SEVERITY: Record<BmcEvent["severity"], { label: string; tone: Tone }> = {
   ok: { label: "OK", tone: "ok" },
   warning: { label: "Warning", tone: "warn" },

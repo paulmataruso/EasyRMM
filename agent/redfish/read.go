@@ -52,6 +52,14 @@ func (c *Client) Read(ctx context.Context) *agentproto.RedfishReport {
 	for _, ch := range chassis {
 		rep.Sensors = append(rep.Sensors, c.sensors(ctx, ch)...)
 		rep.Supplies = append(rep.Supplies, c.supplies(ctx, ch)...)
+		rep.Parts = append(rep.Parts, c.batteries(ctx, ch)...)
+	}
+	for _, s := range systems {
+		rep.Parts = append(rep.Parts, c.storage(ctx, s)...)
+		rep.Parts = append(rep.Parts, c.memory(ctx, s)...)
+	}
+	if len(rep.Parts) > agentproto.MaxRedfishParts {
+		rep.Parts = rep.Parts[:agentproto.MaxRedfishParts]
 	}
 	rep.Fingerprint = c.Fingerprint()
 	rep.Section = agentproto.Section{State: agentproto.FactRead}

@@ -13,6 +13,17 @@ const SourceRedfish = "redfish"
 // Limits the server holds to as well.
 const (
 	MaxRedfishEvents = 200
+	// MaxRedfishParts bounds the storage, memory and battery parts of one reading.
+	MaxRedfishParts = 256
+)
+
+// The kinds of RedfishPart.
+const (
+	PartController = "controller"
+	PartVolume     = "volume"
+	PartDrive      = "drive"
+	PartMemory     = "memory"
+	PartBattery    = "battery"
 )
 
 // RedfishReport is one reading of one controller. Section.State is FactRead
@@ -30,6 +41,28 @@ type RedfishReport struct {
 	Sensors  []Sensor       `json:"sensors,omitempty"`
 	Supplies []PowerSupply  `json:"supplies,omitempty"`
 	Events   []RedfishEvent `json:"events,omitempty"`
+	// Parts are the storage controllers, volumes and drives, the memory modules
+	// and the batteries the controller reports.
+	Parts []RedfishPart `json:"parts,omitempty"`
+}
+
+// RedfishPart is one storage controller, volume, drive, memory module or
+// battery as the controller reports it. Health is the controller's own word (OK,
+// Warning, Critical, or empty); the server judges it, an unknown one is never OK.
+type RedfishPart struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Health string `json:"health,omitempty"`
+	Model  string `json:"model,omitempty"`
+	// CapacityBytes of a volume, drive or memory module; 0 when not given.
+	CapacityBytes int64 `json:"capacityBytes,omitempty"`
+	// RAIDType of a volume (RAID1), ErrorCorrection of a memory module.
+	Detail string `json:"detail,omitempty"`
+	// LifeLeftPercent of a drive's media or a battery's health; nil when not given.
+	LifeLeftPercent *int `json:"lifeLeftPercent,omitempty"`
+	// FailurePredicted: the drive says it is about to fail.
+	FailurePredicted bool `json:"failurePredicted,omitempty"`
 }
 
 // RedfishEvent is one entry of the controller's System Event Log. ID is the

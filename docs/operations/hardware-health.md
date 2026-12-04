@@ -259,8 +259,11 @@ computer) opens when the number of failing power supplies, fans and
 temperatures that the controller reports reaches its threshold, and resolves
 when none is. It counts what a controller reports over Redfish only, for a
 computer a controller is linked to; a standalone record raises no alert, as it
-has no computer to alert on. Battery state is read in-band (see above); the
-controller's batteries are not read.
+has no computer to alert on (alerts belong to a computer). It counts failing power
+supplies, fans, temperatures, memory modules, batteries and storage controllers.
+Failing volumes and drives that the controller reports count in the *RAID
+degraded* alert. A drive that predicts its failure is failing; a drive with 10%
+of its media life left or less is a warning.
 
 **Limits.** At most 32 controllers a site; 20 seconds a request, 2 MiB an
 answer, at most 16 chassis. A controller that is off or slow shows *Not read*
@@ -272,7 +275,7 @@ controller only, not on a real controller.
 
 * **Vendors' tools** (Dell, HPE, Lenovo) and **Windows' IPMI** (a WMI
   provider): not read. Each needs a decision of its own (a second exception to
-  the no-WMI rule). **Storage and memory over Redfish** are not read yet.
+  the no-WMI rule). **Redfish** storage, memory and batteries are read (see below).
 * **Processor temperatures and fans on Windows**: no kernel driver is
   installed, and no documented interface gives them to a service. A graphics
   card's temperature is read, where its driver gives one.

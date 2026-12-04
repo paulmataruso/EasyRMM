@@ -425,7 +425,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                   : kind === "battery"
                   ? "Opens when a battery has lost this percentage of its design capacity, and resolves when it is 2 points under it. Read from each report the agent sends, every 30 minutes."
                   : kind === "server_hardware"
-                    ? "Opens when this many power supplies, fans or temperatures that the server's management controller reports over Redfish are in a failing state, and resolves when none is. Read when the site's BMC reader reads the controller, every 30 minutes. 1 to 1,000."
+                    ? "Opens when this many power supplies, fans, temperatures, memory modules, batteries or storage controllers that the server's management controller reports over Redfish are in a failing state, and resolves when none is. Read when the site's BMC reader reads the controller, every 30 minutes. 1 to 1,000."
                   : kind === "raid_degraded"
                     ? "Opens when this many RAID arrays, virtual drives or drives are in a failing state, and resolves when none is. Read from each hardware report, every 30 minutes. 1 to 1,000."
                   : kind === "hardware_errors"

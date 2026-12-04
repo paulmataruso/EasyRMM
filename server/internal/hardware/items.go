@@ -34,6 +34,15 @@ const (
 	KindRAID         = "raid"
 	KindPSU          = "psu"
 	KindController   = "controller"
+	// The parts a management controller reports over Redfish (ADR-0098), with
+	// keys that start "redfish:": its storage controllers, volumes and drives,
+	// memory modules and batteries. They are kept apart from the in-band kinds,
+	// whose cards expect their own facts; the alerts count them.
+	KindBMCController = "bmc_controller"
+	KindBMCVolume     = "bmc_volume"
+	KindBMCDrive      = "bmc_drive"
+	KindBMCMemory     = "bmc_memory"
+	KindBMCBattery    = "bmc_battery"
 	// KindDiagnostic holds the outcome of a Windows diagnostic: the memory test
 	// (key "memtest"), read from the System log by the agent, and a volume scan
 	// ("chkdsk:C:"), read from a run's output (diskselftest/diag.go).

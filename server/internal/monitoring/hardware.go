@@ -35,9 +35,10 @@ const (
 	// number at least the policy's count, and resolves when none is.
 	KindRAIDDegraded = "raid_degraded"
 	// KindServerHardware is one alert a device: it opens when power supplies,
-	// fans or temperatures that the server's management controller reports over
-	// Redfish (ADR-0098) in a failing state number at least the policy's count,
-	// and resolves when none is.
+	// fans, temperatures, memory modules, batteries or storage controllers that
+	// the server's management controller reports over Redfish (ADR-0098) in a
+	// failing state number at least the policy's count, and resolves when none
+	// is. Its volumes and drives count in raid_degraded.
 	KindServerHardware = "server_hardware"
 )
 
@@ -71,13 +72,14 @@ const hardwareFactsSQL = `WITH vals AS (
 		UNION ALL
 		SELECT device_id, 'raid_degraded', '', '', count(*) FILTER (WHERE state = 'failing')
 		FROM device_hardware_items
-		WHERE kind IN ('raid', 'raid_volume', 'raid_drive') AND item_key <> ''
+		WHERE (kind IN ('raid', 'raid_volume', 'raid_drive') AND item_key <> '' OR kind IN ('bmc_volume', 'bmc_drive'))
 		  AND received_at > $1::timestamptz - make_interval(secs => $2)
 		GROUP BY device_id
 		UNION ALL
 		SELECT device_id, 'server_hardware', '', '', count(*) FILTER (WHERE state = 'failing')
 		FROM device_hardware_items
-		WHERE ((kind = 'sensor' AND item_key LIKE '%:redfish/%') OR (kind = 'psu' AND item_key LIKE 'redfish:%'))
+		WHERE ((kind = 'sensor' AND item_key LIKE '%:redfish/%') OR (kind = 'psu' AND item_key LIKE 'redfish:%')
+		       OR kind IN ('bmc_controller', 'bmc_memory', 'bmc_battery'))
 		  AND received_at > $1::timestamptz - make_interval(secs => $2)
 		GROUP BY device_id
 	)
@@ -137,7 +139,7 @@ func hardwareDetail(f *hardwareFact) string {
 		return fmt.Sprintf("%.0f RAID arrays, virtual drives or drives are failing", f.value)
 	}
 	if f.kind == KindServerHardware {
-		return fmt.Sprintf("%.0f power supplies, fans or temperatures at the management controller are failing", f.value)
+		return fmt.Sprintf("%.0f power supplies, fans, temperatures, memory modules, batteries or storage controllers at the management controller are failing", f.value)
 	}
 	return fmt.Sprintf("%.0f uncorrected hardware errors", f.value)
 }
