@@ -597,6 +597,12 @@ export interface Device {
   hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
+  /** Its stored compliance results in the packs its organization selected (ADR-0078); null where there are none or the viewer may not see them. */
+  compliance: { failing: number; total: number; checkedAt: string } | null;
+  /** Defender's state: protected, passive, off, tamper_off or signatures_old (ADR-0074); null where nothing is stored. */
+  defender: string | null;
+  /** Its Windows backup's state: ok, stale, failed, overdue or not_configured (ADR-0077); null where it has none. */
+  backup: string | null;
 }
 
 /** The compliance engine's words for a result (ADR-0078, section 9), which security posture shares. */
@@ -2402,6 +2408,8 @@ export type ReportName =
   | "health"
   | "alerts"
   | "security"
+  | "compliance"
+  | "disks"
   | "contacts"
   | "patch-compliance"
   | "patch-installations";
@@ -4880,6 +4888,13 @@ export interface FixWarning {
   sha256: string;
 }
 
+/** A lock-out guard of the Windows hardening script that a typed agreement may lift, item by item (ADR-0078). */
+export interface FixGuard {
+  key: string;
+  title: string;
+  lifts: string;
+}
+
 export interface FixItem {
   id: string;
   organizationId: string;
@@ -4897,6 +4912,9 @@ export interface FixItem {
   expected: unknown;
   warning: FixWarning | null;
   preconditions: string[];
+  /** The lock-out guards a typed agreement may lift for this item, and the ones its fix was agreed to without (ADR-0078). */
+  guards: FixGuard[];
+  liftedGuards: string[];
   undoKind: "restore_backup" | "reverse_action" | "none";
   needsRestart: boolean;
   requirements: { framework: string; id: string }[];

@@ -106,11 +106,15 @@ type Item struct {
 	Expected   json.RawMessage `json:"expected"`
 	// Warning is the text the item is agreed under; Preconditions are
 	// shown with it and recorded with the agreement.
-	Warning       *content.Warning `json:"warning"`
-	Preconditions []string         `json:"preconditions"`
-	UndoKind      string           `json:"undoKind"`
-	NeedsRestart  bool             `json:"needsRestart"`
-	Requirements  []Requirement    `json:"requirements"`
+	Warning *content.Warning `json:"warning"`
+	// Guards are the lock-out guards a typed agreement may lift for this item, and LiftedGuards the ones its fix
+	// was agreed to without (ADR-0078, "Lock-out guards").
+	Guards        []Guard       `json:"guards"`
+	LiftedGuards  []string      `json:"liftedGuards"`
+	Preconditions []string      `json:"preconditions"`
+	UndoKind      string        `json:"undoKind"`
+	NeedsRestart  bool          `json:"needsRestart"`
+	Requirements  []Requirement `json:"requirements"`
 	// ApplyBlocked says why no Apply is offered ("" when it is).
 	ApplyBlocked string `json:"applyBlocked"`
 	// RequiresTyped, RequiresStepUp and RequiresApproval are what a fix of
@@ -141,6 +145,8 @@ type itemRow struct {
 	declWhy   *string
 	declExp   *time.Time
 	declBy    *uuid.UUID
+	// isDC says the computer holds the Active Directory role.
+	isDC bool
 }
 
 // itemSelect reads an item with its device. An item stays with the
@@ -149,7 +155,8 @@ type itemRow struct {
 const itemSelect = `SELECT i.id, i.organization_id, i.device_id, d.name, coalesce(c.platforms->>'os', d.platform), i.control_id, i.control_version,
 		coalesce(c.title, i.control_id), coalesce(c.severity, ''), i.tier, i.state, i.observed, i.expected, i.apply_job_id, i.undo_job_id,
 		i.outcome, i.fail_reason, i.decline_kind, i.decline_reason, i.decline_expires, i.declined_by, i.requested_by, i.created_at, i.updated_at,
-		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id
+		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id,
+		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'ad_ds' LIMIT 1), false)
 	FROM compliance_fix_items i JOIN devices d ON d.id = i.device_id AND d.organization_id = i.organization_id
 	LEFT JOIN compliance_controls c ON c.id = i.control_id AND c.version = i.control_version`
 
@@ -157,7 +164,10 @@ func scanItem(rows pgx.Rows) (*itemRow, error) {
 	var r itemRow
 	err := rows.Scan(&r.ID, &r.OrgID, &r.DeviceID, &r.DeviceName, &r.Platform, &r.ControlID, &r.Version, &r.Title, &r.Severity, &r.Tier,
 		&r.State, &r.Observed, &r.Expected, &r.ApplyJobID, &r.UndoJobID, &r.Outcome, &r.FailReason, &r.declKind, &r.declWhy, &r.declExp,
-		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID)
+		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID, &r.LiftedGuards, &r.isDC)
+	if r.LiftedGuards == nil {
+		r.LiftedGuards = []string{}
+	}
 	return &r, err
 }
 
@@ -196,6 +206,7 @@ func (s *Service) finish(r *itemRow, approval []string) Item {
 	it.RequiresStepUp = it.RequiresStepUp || it.Tier == T3
 	it.RequiresApproval = slices.Contains(approval, it.Tier)
 	it.Preconditions = preconditions(r)
+	it.Guards = r.guardsFor()
 	if _, why := r.setting(); why != "" {
 		it.ApplyBlocked = why
 	}

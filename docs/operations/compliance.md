@@ -37,6 +37,22 @@ The organization's tab, a site's card, a computer's Compliance tab and each fram
 share of the controls in place, worked out the same way as the security score on the Devices page. A
 result that is unknown or too old counts as not in place. Here every control weighs the same.
 
+## Where the result shows
+
+Only controls that the packs your organization selected reach are counted: the controls of a selected pack, the ones a
+selected framework maps, and the ones its profiles list. If the organization selected no pack, everything counts.
+The same count is on the site's card, the **Compliance** column and "Compliance: failing" filter of the Devices list (and
+a group's page), and the **Compliance** report. The Devices list also has **Defender** and **Backup** columns and filters
+(needs attention, or one state), read from the last stored status of each; they send nothing to the computers.
+
+## Lifting a guard
+
+Some fixes are held back by a guard on purpose: the firewall change that waits for the ports in use to be confirmed,
+the account lockout that is not set where failed sign-ins from public addresses were seen, and the refusal to change a
+domain controller. In the fix dialog, an item that has such a guard shows **Lift: ...** with what it lets happen. Choose
+it only for that item. Lifting a guard needs the computer's name typed, works on one computer at a time, and is written
+to the audit log and the agreement. Items of the same computer in the same group of settings lift the same guards.
+
 ## Download an OSCAL catalog
 
 Under **Results by framework**, **Download OSCAL catalog** saves the chosen framework as an OSCAL
@@ -55,7 +71,9 @@ the two files in one folder. For CMMC each control carries a `level` property (1
 Open an assessment's **Exports** tab for the OSCAL files: the system security plan, the plan of action
 and **Assessment results**. The assessment results hold one finding for each objective that has a
 determination (satisfied or not satisfied). An objective with no determination yet has no finding; the
-file's remarks say how many there are. EasyRMM does not write an OSCAL assessment plan.
+file's remarks say how many there are. **Assessment plan** saves the requirements to assess and the scope as an OSCAL
+assessment plan, which the results file names as the plan it imports. The **Everything** ZIP holds the plan, the results
+and the system security plan under the names they import each other by.
 
 **Needs a determination per objective.** NIST's assessment objectives (SP 800-171A) were added to the
 requirements after some drafts were started. If a draft recorded a determination for the whole of a

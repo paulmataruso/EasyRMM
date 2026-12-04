@@ -28,6 +28,16 @@ func (s *Service) recordSettingResults(ctx context.Context, tx pgx.Tx, device, j
 	return nil
 }
 
+// WindowsSettingModule is the hardening module a Windows setting belongs to.
+func WindowsSettingModule(id string) (string, bool) {
+	for _, s := range windowsSettings {
+		if s.ID == id {
+			return s.Module, true
+		}
+	}
+	return "", false
+}
+
 // WindowsSettingTier is the risk tier (0 to 3) the server holds a Windows
 // setting to, which the fix queue's tier table must agree with.
 func WindowsSettingTier(id string) (int, bool) {

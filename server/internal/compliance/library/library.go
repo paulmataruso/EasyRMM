@@ -173,6 +173,7 @@ func GenerateWindows() File {
 		}
 		f.Controls = append(f.Controls, c)
 	}
+	f.Controls = append(f.Controls, winmodControls()...)
 	return f
 }
 
@@ -192,6 +193,42 @@ func GenerateLinux() File {
 		f.Controls = append(f.Controls, c)
 	}
 	return f
+}
+
+// winmodControl builds a control the winmod executor reads: the stored result of a Windows module's read action,
+// judged by one fact in it (ADR-0078, section 4). It is report-only, as the module's reads are; where it has no fix it
+// says what a person does.
+func winmodControl(id, title, severity string, ref compliance.WinmodRef, remediation string) compliance.Control {
+	return compliance.Control{
+		ID: id, Version: 1, Title: title, Description: title + ".", Platforms: raw(map[string]any{"os": "windows"}),
+		Scopes: []string{"domain_controller"}, Severity: severity,
+		Executor: compliance.ExecWinmod, ExecutorRef: raw(ref),
+		Detect:         raw(map[string]any{"summary": "Read from the " + ref.Module + " module's " + ref.Action + " result, for the controller chosen for the domain."}),
+		Expected:       raw(map[string]any{"state": compliance.StateInPlace}),
+		ApplySupported: false, UndoKind: compliance.UndoNone, RiskTier: compliance.TierReport, Preconditions: []string{},
+		Author: author, LicenceClass: compliance.ClassOriginal, ReviewState: compliance.ReviewNone,
+		ApplyRef: json.RawMessage("null"), UndoRef: json.RawMessage("null"), Remediation: remediation,
+		Provenance: compliance.Provenance{
+			Author: author, AuthoredOn: authoredOn,
+			Method:   "written from vendor documentation and observed behavior of the directory; the check is EasyRMM's own Active Directory read",
+			Sources:  []compliance.Locate{{SourceID: "easyrmm-hardening", Locator: "active directory module " + ref.Action}},
+			Reviewer: "pending second-person review", LicenceClass: compliance.ClassOriginal,
+		},
+	}
+}
+
+// winmodControls are the controls the winmod executor reads. They are the findings of the Active Directory module's
+// health read that the hardening module "dc" does not read itself (it reads replication, SYSVOL and the rest on the
+// controller; these are read through the chosen controller by the directory's own tools).
+func winmodControls() []compliance.Control {
+	return []compliance.Control{
+		winmodControl("win.ad.fsmo-roles", "Every operations master role has a holder", "high",
+			compliance.WinmodRef{Module: "active_directory", Action: "health_read", Path: "checks[name=fsmo].state", Op: compliance.OpCheckOK},
+			"Seize or transfer the operations master role that has no holder, with the directory's own tools, from a healthy controller. EasyRMM only reports it."),
+		winmodControl("win.ad.services-running", "The services a domain controller needs are running", "high",
+			compliance.WinmodRef{Module: "active_directory", Action: "health_read", Path: "checks[name=services].state", Op: compliance.OpCheckOK},
+			"Start the stopped directory service, and find why it stopped. EasyRMM only reports it."),
+	}
 }
 
 func detectText(s jobs.SettingInfo) string {
@@ -315,6 +352,10 @@ func Validate(f File) []error {
 		if !c.ApplySupported && !isNull(c.ApplyRef) {
 			add(c, "an apply reference without a fix")
 		}
+		if c.Executor == compliance.ExecWinmod {
+			validateWinmod(c, add)
+			continue
+		}
 		if c.Executor != compliance.ExecHardening {
 			continue
 		}
@@ -342,6 +383,24 @@ func Validate(f File) []error {
 		}
 	}
 	return errs
+}
+
+// validateWinmod checks a winmod control's reference: a module and action, a path, a known way to judge it, no fix.
+func validateWinmod(c compliance.Control, add func(compliance.Control, string, ...any)) {
+	var ref compliance.WinmodRef
+	if err := json.Unmarshal(c.ExecutorRef, &ref); err != nil || ref.Module == "" || ref.Action == "" || ref.Path == "" {
+		add(c, "executor_ref is not a module, an action and a path")
+		return
+	}
+	if !slices.Contains([]string{compliance.OpEq, compliance.OpLte, compliance.OpGte, compliance.OpCheckOK}, ref.Op) {
+		add(c, "unknown way to judge the fact: %q", ref.Op)
+	}
+	if ref.Op != compliance.OpCheckOK && ref.Want == nil {
+		add(c, "op %s needs a value to compare with", ref.Op)
+	}
+	if c.ApplySupported {
+		add(c, "a winmod control has no fix")
+	}
 }
 
 func isNull(b json.RawMessage) bool { return len(b) == 0 || string(b) == "null" }

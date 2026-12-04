@@ -28,6 +28,7 @@ import { BulkTagDialog } from "./BulkTagDialog";
 import { BulkRemoveDialog } from "./BulkRemoveDialog";
 import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
+import { BackupCell, BackupSelect, ComplianceCell, DefenderCell, DefenderSelect } from "./SecurityColumns";
 
 /** The server's cap on one list response (devices.MaxList). */
 const MAX_DEVICES = 5000;
@@ -48,10 +49,12 @@ export function DevicesPage() {
   const hardwareHealth = url.get("hardwareHealth");
   const compliance = url.get("compliance");
   const posture = url.get("posture");
+  const defender = url.get("defender");
+  const backup = url.get("backup");
   const settings = url.get("settings");
   const patchingAgent = url.get("patchingAgent");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings || patchingAgent);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || defender || backup || settings || patchingAgent);
 
   const params = {
     q: search || undefined,
@@ -64,6 +67,8 @@ export function DevicesPage() {
     hardwareHealth: hardwareHealth || undefined,
     compliance: compliance || undefined,
     posture: posture || undefined,
+    defender: defender || undefined,
+    backup: backup || undefined,
     settings: settings || undefined,
     patchingAgent: patchingAgent || undefined,
   };
@@ -121,6 +126,10 @@ export function DevicesPage() {
   // The both-agents column shows when a device lacks its patching agent, or when the list filters by it.
   const showPatchingAgent = Boolean(patchingAgent) || list.items.some((d) => patchingMissing(d.patchingAgent));
   const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
+  // Compliance, Defender and backup show when the list has a device with one, or when it filters by it.
+  const showCompliance = Boolean(compliance) || list.items.some((d) => d.compliance !== null);
+  const showDefender = Boolean(defender) || list.items.some((d) => d.defender !== null);
+  const showBackup = Boolean(backup) || list.items.some((d) => d.backup !== null);
   const showHardwareHealth = Boolean(hardwareHealth) || list.items.some((d) => d.hardwareHealth !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
 
@@ -145,6 +154,8 @@ export function DevicesPage() {
         <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
         <HardwareHealthSelect value={hardwareHealth} onChange={(v) => url.set({ hardwareHealth: v })} />
+        {can("defender.view") && <DefenderSelect value={defender} onChange={(v) => url.set({ defender: v })} />}
+        {can("backup.view") && <BackupSelect value={backup} onChange={(v) => url.set({ backup: v })} />}
         {can("compliance.view") && <ComplianceSelect value={compliance} onChange={(v) => url.set({ compliance: v })} />}
         {picked.length > 0 && (
           <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(picked)}>
@@ -242,6 +253,9 @@ export function DevicesPage() {
                     {showHardwareHealth && <th className="hidden lg:table-cell">Hardware</th>}
                     {showPatchingAgent && <th className="hidden lg:table-cell">Patching agent</th>}
                     {showPosture && <th className="hidden lg:table-cell">Security</th>}
+                    {showCompliance && <th className="hidden lg:table-cell">Compliance</th>}
+                    {showDefender && <th className="hidden lg:table-cell">Defender</th>}
+                    {showBackup && <th className="hidden lg:table-cell">Backup</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
                     {canMove && (
                       <th className="w-10">
@@ -315,6 +329,21 @@ export function DevicesPage() {
                       {showPosture && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <PostureCell posture={d.posture} />
+                        </td>
+                      )}
+                      {showCompliance && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <ComplianceCell device={d} />
+                        </td>
+                      )}
+                      {showDefender && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <DefenderCell device={d} />
+                        </td>
+                      )}
+                      {showBackup && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <BackupCell device={d} />
                         </td>
                       )}
                       {linux && (

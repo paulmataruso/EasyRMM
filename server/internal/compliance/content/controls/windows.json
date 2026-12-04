@@ -11387,6 +11387,108 @@
       },
       "licence_class": "ORIGINAL",
       "review_state": "none"
+    },
+    {
+      "id": "win.ad.fsmo-roles",
+      "version": 1,
+      "title": "Every operations master role has a holder",
+      "description": "Every operations master role has a holder.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "domain_controller"
+      ],
+      "severity": "high",
+      "executor": "winmod",
+      "executor_ref": {
+        "module": "active_directory",
+        "action": "health_read",
+        "path": "checks[name=fsmo].state",
+        "op": "check_ok"
+      },
+      "detect": {
+        "summary": "Read from the active_directory module's health_read result, for the controller chosen for the domain."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Seize or transfer the operations master role that has no holder, with the directory's own tools, from a healthy controller. EasyRMM only reports it.",
+      "apply_ref": null,
+      "undo_ref": null,
+      "apply_supported": false,
+      "undo_kind": "none",
+      "risk_tier": "T0",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the directory; the check is EasyRMM's own Active Directory read",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "active directory module health_read"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.ad.services-running",
+      "version": 1,
+      "title": "The services a domain controller needs are running",
+      "description": "The services a domain controller needs are running.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "domain_controller"
+      ],
+      "severity": "high",
+      "executor": "winmod",
+      "executor_ref": {
+        "module": "active_directory",
+        "action": "health_read",
+        "path": "checks[name=services].state",
+        "op": "check_ok"
+      },
+      "detect": {
+        "summary": "Read from the active_directory module's health_read result, for the controller chosen for the domain."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Start the stopped directory service, and find why it stopped. EasyRMM only reports it.",
+      "apply_ref": null,
+      "undo_ref": null,
+      "apply_supported": false,
+      "undo_kind": "none",
+      "risk_tier": "T0",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the directory; the check is EasyRMM's own Active Directory read",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "active directory module health_read"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
     }
   ]
 }

@@ -21,8 +21,8 @@ func objectiveTarget(nist, obj string) (kind, target string) {
 // Results writes the determinations of an assessment as OSCAL assessment-results: one result holding a finding
 // for each objective that has a determination (satisfied or not). An objective not yet determined has no finding,
 // since OSCAL has no word for "unknown"; the result's remarks say how many there are. The reviewed controls are
-// the requirements of the assessment. EasyRMM writes no OSCAL assessment plan, so import-ap says so rather than
-// pointing at a file that does not exist.
+// the requirements of the assessment. import-ap names the assessment plan EasyRMM writes (Plan), which the
+// bundle carries beside the results.
 func Results(r *report.Report) ([]byte, error) {
 	controls := []any{}
 	findings := []any{}
@@ -78,8 +78,8 @@ func Results(r *report.Report) ([]byte, error) {
 		"uuid":     id(r.AssessmentID, "assessment-results"),
 		"metadata": metadata(r, "assessment results"),
 		"import-ap": map[string]any{
-			"href":    "assessment-plan.oscal.json",
-			"remarks": "EasyRMM does not write an OSCAL assessment plan; the scope and plan are in the assessment itself and its system security plan.",
+			"href":    PlanFileName,
+			"remarks": "The assessment plan EasyRMM exports for the same assessment.",
 		},
 		"results": []any{result},
 	}}

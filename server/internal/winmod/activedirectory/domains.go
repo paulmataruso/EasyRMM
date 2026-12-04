@@ -299,6 +299,22 @@ func (s *Service) assemble(ctx context.Context, org uuid.UUID, rows []domainRow,
 	return out
 }
 
+// Chosen lists the controller chosen for each domain of an organization, for the compliance scan (ADR-0078): one
+// computer for each domain that has one that qualifies. It reads stored snapshots and sends no job.
+func (s *Service) Chosen(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error) {
+	d, err := s.Read(ctx, access.System("compliance"), org)
+	if err != nil {
+		return nil, err
+	}
+	var out []uuid.UUID
+	for _, dom := range d.Domains {
+		if dom.Chosen != nil {
+			out = append(out, *dom.Chosen)
+		}
+	}
+	return out, nil
+}
+
 // Pin sets, or with a nil device clears, the controller an organization
 // prefers for a domain. It needs ad.manage on the organization; the device
 // must be an enrolled controller of the organization. The pin is a

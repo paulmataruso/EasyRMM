@@ -17,6 +17,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -224,6 +225,12 @@ type Device struct {
 	// many controls fail or cannot be told. Nil for a device posture does
 	// not cover (no EasyRMM agent, or neither Linux nor Windows).
 	Posture *posture.Summary `json:"posture"`
+	// Compliance, Defender and Backup are the list columns of ADR-0078, 0074 and 0077: what is stored of the
+	// computer's compliance results, Defender's state and its backup's state. Nil where nothing is stored or the
+	// caller may not see it.
+	Compliance *ComplianceCell `json:"compliance"`
+	Defender   *string         `json:"defender"`
+	Backup     *string         `json:"backup"`
 
 	// MeshNodeID is MeshCentral's node identifier, empty without MeshAgent.
 	MeshNodeID string `json:"-"`
@@ -329,6 +336,9 @@ type Query struct {
 	// Settings is "" or SettingsNotApplied: the devices whose agent has not
 	// applied the settings issued for it (ADR-0058).
 	Settings string
+	// Defender is "" or one of the Defender* filters (ADR-0074); Backup is "" or one of the Backup* filters (ADR-0077).
+	Defender string
+	Backup   string
 }
 
 // SettingsNotApplied is Query.Settings's one value.
@@ -551,6 +561,9 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	if !posture.ValidFilter(q.Posture) {
 		return nil, apperr.Invalid("posture", "Use meets, does_not_meet or cannot_tell.")
 	}
+	if err := checkSecurityFilters(q); err != nil {
+		return nil, err
+	}
 	if q.PatchingAgent != "" && q.PatchingAgent != PatchingMissing {
 		return nil, apperr.Invalid("patchingAgent", "Use missing.")
 	}
@@ -558,7 +571,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 		return nil, apperr.Invalid("settings", "Use not_applied.")
 	}
 	limit := MaxList
-	if q.Posture != "" {
+	if q.Posture != "" || q.Defender != "" || q.Backup != "" {
 		limit = maxPostureScan
 	}
 	switch q.DiskHealth {
@@ -586,7 +599,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 				WHEN 'in_place' THEN hc.device_id IS NOT NULL AND NOT coalesce(hs.states ?| $7::text[], false)
 				WHEN 'unchecked' THEN d.platform IN ('linux', 'windows') AND d.enrolled_at IS NOT NULL AND hc.device_id IS NULL
 				ELSE true END
-			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.device_id = d.id AND cr.state = ANY ($12::text[])))
+			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results r WHERE r.device_id = d.id AND r.state = ANY ($12::text[]) AND `+compliance.SelectedSQL+`))
 			  AND ($13 = '' OR EXISTS (SELECT 1 FROM agent_device_state ads WHERE ads.device_id = d.id AND ads.not_applied_heartbeats >= $14))
 			  AND ($15 = '' OR pa.state = ANY ($16::text[]))
 			  AND CASE $8
@@ -624,7 +637,10 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return s.attachPosture(ctx, tx, &out, q.Posture)
+		if err := s.attachPosture(ctx, tx, &out, q.Posture); err != nil {
+			return err
+		}
+		return s.attachSecurity(ctx, c, tx, &out, q)
 	})
 	return out, err
 }

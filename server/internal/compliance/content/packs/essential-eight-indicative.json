@@ -114,6 +114,318 @@
     "strategy": 8,
     "indicative": true
    }
+  },
+  {
+   "req_id": "E8-1.ML1",
+   "parent_id": "E8-1",
+   "title_own": "Application control: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 1,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-1.ML2",
+   "parent_id": "E8-1",
+   "title_own": "Application control: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 1,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-1.ML3",
+   "parent_id": "E8-1",
+   "title_own": "Application control: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 1,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-2.ML1",
+   "parent_id": "E8-2",
+   "title_own": "Patching of applications: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 2,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-2.ML2",
+   "parent_id": "E8-2",
+   "title_own": "Patching of applications: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 2,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-2.ML3",
+   "parent_id": "E8-2",
+   "title_own": "Patching of applications: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 2,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-3.ML1",
+   "parent_id": "E8-3",
+   "title_own": "Office macro settings: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 3,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-3.ML2",
+   "parent_id": "E8-3",
+   "title_own": "Office macro settings: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 3,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-3.ML3",
+   "parent_id": "E8-3",
+   "title_own": "Office macro settings: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 3,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-4.ML1",
+   "parent_id": "E8-4",
+   "title_own": "Hardening of user applications: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 4,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-4.ML2",
+   "parent_id": "E8-4",
+   "title_own": "Hardening of user applications: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 4,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-4.ML3",
+   "parent_id": "E8-4",
+   "title_own": "Hardening of user applications: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 4,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-5.ML1",
+   "parent_id": "E8-5",
+   "title_own": "Restriction of administrative privileges: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 5,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-5.ML2",
+   "parent_id": "E8-5",
+   "title_own": "Restriction of administrative privileges: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 5,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-5.ML3",
+   "parent_id": "E8-5",
+   "title_own": "Restriction of administrative privileges: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 5,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-6.ML1",
+   "parent_id": "E8-6",
+   "title_own": "Patching of operating systems: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 6,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-6.ML2",
+   "parent_id": "E8-6",
+   "title_own": "Patching of operating systems: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 6,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-6.ML3",
+   "parent_id": "E8-6",
+   "title_own": "Patching of operating systems: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 6,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-7.ML1",
+   "parent_id": "E8-7",
+   "title_own": "Multi-factor authentication: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 7,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-7.ML2",
+   "parent_id": "E8-7",
+   "title_own": "Multi-factor authentication: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 7,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-7.ML3",
+   "parent_id": "E8-7",
+   "title_own": "Multi-factor authentication: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 7,
+    "maturity_level": 3,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-8.ML1",
+   "parent_id": "E8-8",
+   "title_own": "Regular backups: target maturity level 1",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 8,
+    "maturity_level": 1,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-8.ML2",
+   "parent_id": "E8-8",
+   "title_own": "Regular backups: target maturity level 2",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 8,
+    "maturity_level": 2,
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "E8-8.ML3",
+   "parent_id": "E8-8",
+   "title_own": "Regular backups: target maturity level 3",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "strategy": 8,
+    "maturity_level": 3,
+    "indicative": true
+   }
   }
  ],
  "objectives": [],
@@ -209,7 +521,7 @@
   "provenance": {
    "author": "EasyRMM",
    "authored_on": "2026-12-03",
-   "method": "The eight strategies are named in EasyRMM's own short words. The maturity levels and their conditions are not listed and not scored: which level an organisation reaches is for an assessor to decide. Mappings were written by EasyRMM from each strategy's general purpose and the setting's vendor documentation. A strategy with no mapping is marked no_check_yet because a computer could be checked but no check exists. Every mapping is related only: a setting bears on a strategy, it does not prove it. Held for review: the licence terms of the Australian Signals Directorate's publication are unread.",
+   "method": "The eight strategies are named in EasyRMM's own short words. Each strategy has three level targets (maturity level 1 to 3), named by number and strategy only. The conditions of a level are not listed and the levels are not scored: which level an organisation reaches is for an assessor to decide, so every level target is organisational. Mappings were written by EasyRMM from each strategy's general purpose and the setting's vendor documentation. A strategy with no mapping is marked no_check_yet because a computer could be checked but no check exists. Every mapping is related only: a setting bears on a strategy, it does not prove it. Held for review: the licence terms of the Australian Signals Directorate's publication are unread.",
    "sources": [
     {
      "source_id": "essential-eight",

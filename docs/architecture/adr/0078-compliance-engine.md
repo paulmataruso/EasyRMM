@@ -1232,3 +1232,68 @@ controls), `essential-eight-indicative` (the 8 strategies, maturity levels not s
 standard text; each is `review_state: needed` with its source recorded, so a commercial build refuses it
 until the review is cleared. Mappings reuse existing controls and are `related` only. Network-device
 baselines are out of scope (decided 2026-12-03: this project does nothing with network devices).
+
+*Built (compliance-rest, part 3, 2026-12-04, decided in review):* what the C2 notes called "not built here", the winmod
+executor, typed lifting of a lock-out guard, the OSCAL assessment plan and the signing writer.
+
+* **The site card, the Devices list and the Reports row count the selected packs.** `compliance.SelectedSQL` (one condition,
+  used by the org, site and computer summaries, the Devices list's column and its "failing" filter, and the Compliance
+  report) keeps a result when its control is held by a pack the organization selected, mapped by a selected framework
+  or cross-reference pack, or listed by a selected pack's profile. An organization that selected no pack is not limited, so
+  an earlier scan's result is not hidden by a missing choice. The **Compliance report** (`GET /reports/compliance`,
+  needs `compliance.view`) has one row per computer: results, meet, do not meet, cannot tell, too old to count, the shared
+  score and the newest result. The Devices list and a group's page have a **Compliance** column (not meeting, or meets, and
+  when read) beside the Defender and backup columns (ADR-0074, ADR-0077).
+* **A typed agreement lifts a lock-out guard item by item.** The guards stay the default. An item of a Windows computer
+  lists the guards that apply to its setting (`guards`): the firewall two-step (`ports_checked`, firewall settings), the
+  account lockout exposure guard (`lockout_exposed`, account settings) and the domain controller refusal (`domain_controller`,
+  on a computer with the Active Directory role). The apply request names, for an item, the guards it lifts (`lifts`); each
+  needs the computer's name typed whatever the tier, one computer at a time, and items of one computer that share a
+  module lift the same guards because the script's switch is the module's. Each lift is a switch the hardening job
+  already has, so no script changed. It is kept on the item (`lifted_guards`, so an approval carries it and an undo of a
+  domain controller fix is made with the switch the script's undo accepts), on the agreement row, and in the audit events
+  `compliance.fix.agreed` and `compliance.fix.dispatched`. Guards that are not switches of the script (deny-logon rights,
+  disabling or renaming an account, the 30 days of evidence for the built-in Administrator) are still not liftable here:
+  the script does not have the switch.
+* **The winmod executor.** A control with `executor: "winmod"` has the reference `{module, action, path, op, want}`: the scan
+  reads the result the module stored for that action (`windows_module_snapshots`) and judges one fact (`eq`, `lte`, `gte`,
+  or `check_ok` for a module's own finding: ok and not applicable are in place, warning is partly, critical is not in
+  place; a path that leads nowhere is unknown). It is read for the controller the Active Directory module chose for each
+  domain (ADR-0075, section 3; `activedirectory.Service.Chosen`), and only when that controller is among the scan's
+  computers. The scan starts no module job: the module's own schedule keeps the result fresh, the result carries the
+  time the module read it, and the organization's freshness window makes it stale. A module that has not read yet is
+  unknown. The library has two such controls, `win.ad.fsmo-roles` and `win.ad.services-running`, in the
+  `win-domain-controller` profile; the others of C4 are read by the hardening module `dc` on the controller. **Still not
+  built:** a fix for any domain controller control (a change to a domain's policy needs a winmod write action under this
+  queue's agreement and the protected-account guard of ADR-0073) and the BitLocker fix (the BitLocker action keeps its own
+  flow, with the escrow, on the computer's page).
+* **OSCAL assessment plan.** The export format `oscal-ap` writes the plan the results' `import-ap` names: the
+  requirements as reviewed controls, the scope grouped by category as assessment subjects, and one task. It imports
+  `ssp.oscal.json`. Validated against NIST's 1.2.3 assessment-plan schema, vendored unchanged. The bundle now holds
+  `assessment-plan.oscal.json` and `assessment-results.oscal.json` beside the system security plan, so each import resolves.
+* **Signing of packs.** `packlint -genkey -key-file k` makes a key (written 0600, never over a file), `packlint -sign
+  -key-file k` (or `EASYRMM_PACK_SIGNING_KEY`) checks the content for the edition and writes `manifest.sig`, and `packlint
+  -verify -pubkey hex` checks it. The source tree carries an empty `manifest.sig`, which the loader reads as unsigned, so the
+  release build writes the signature there before it compiles. Who holds the key and when the release script signs is
+  still the owner's decision (code signing is on hold).
+* **Packs itemised.** The ISO/IEC 27001 pack lists the management system clauses 4.1 to 10.2 by number with EasyRMM's own short
+  titles (30, all organisational); the Essential Eight pack has the three maturity level targets of each strategy (24,
+  all organisational: which level an organisation reaches is for an assessor). **PCI DSS sub-requirements are not
+  itemised:** the numbers of about 250 sub-requirements are not in a source this repository holds, and the pack's licence
+  review is open, so listing them from memory would put unchecked numbers in front of an assessor.
+
+*Amended 2026-12-04 (decided in review): the three items left open by compliance-rest part 3.* Not built; fresh builders build
+them on the existing fix queue, its agreement, step-up and audit.
+
+* **Domain controller fixes.** A fix never edits the Default Domain Policy or the Default Domain Controllers Policy. It writes
+  to an EasyRMM-owned GPO, "EasyRMM Compliance - Domain Controllers", created if missing and linked to the Domain Controllers
+  OU, through ADR-0083's existing backup and Import-GPO path (never a direct SYSVOL write). It runs only on the controller
+  chosen for the domain (`activedirectory.Service.Chosen`) and is refused on any other computer. It has a preview, step-up
+  and an audit row.
+* **BitLocker.** The fix queue hands off to the existing EnableBitLocker flow. The order is: escrow the recovery key to the
+  server and confirm it is stored, then encrypt. It is refused when the computer has no TPM, or when escrow fails.
+* **Guards.** The deny-logon, built-in Administrator disable and rename rules are in ADR-0073's amendment of this date. Each is
+  a guard with a typed lift, like `ports_checked`, `lockout_exposed` and `domain_controller`.
+* **Proof.** On the vCenter test domain only, through `run_on.py`, with names prefixed `EasyRMM-P1-`: link a test GPO only to OU
+  `EasyRMM-Test`, test guards only with a throwaway local account on the domain Windows 11 VM, check WinRM after each step, never
+  enable BitLocker for real on a VM (prove the no-TPM refusal and the escrow-first order in tests), and remove everything made.

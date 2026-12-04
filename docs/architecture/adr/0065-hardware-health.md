@@ -15,7 +15,8 @@
     thinned and kept as `device_disk_health_samples` are (`EASYRMM_METRICS_RETENTION`,
     then one a day for `EASYRMM_HARDWARE_RETENTION`). The console draws the last
     30 days with `TimeChart`. The *Device health* report has the hardware
-    columns (amended 2026-12-03, below); a separate disk report is not built.
+    columns (amended 2026-12-03, below). A **Disks** report (one row per disk: health and why, temperature, wear, power-on hours,
+    last self-test, when read) was added 2026-12-04, with the same health word as the Disks tab; a disk its agent no longer lists is left out.
   * **Degradation alerts (slice 6)**, amended 2026-12-03: three kinds,
     `disk_errors_rising` (reallocated sectors plus media errors up by the
     threshold in 7 days), `disk_wear_rising` and `battery_falling` (points of

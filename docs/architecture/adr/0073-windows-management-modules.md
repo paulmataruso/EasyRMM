@@ -764,3 +764,16 @@ Amended 2026-11-26 (decided in review, while building slices 8 and 9):
 * **Audit.** A read started this way is audited as a manual one is (`winmod.<action>`, and `.result`), with `automatic: true` in its details. The scheduled sweep's reads are marked the same.
 * **Polling.** A run in flight is looked at every 700 ms (it was 1 to 1.5 s); nothing is polled once it ends. The console has no push channel for runs (no SSE or websocket to the browser), so this stays polling.
 * **Measured** (test database, see `TestReadPathTimings`): job made and audited 0.18 s on a cold start, claimed by the agent 0.04 s, result stored 0.02 s, the console's look at the run 0.005 s, a later tab open from the stored result 0.02 s. On the owner's instance the run on the computer (PowerShell) is 2.6 to 4.1 s of a 3.0 to 4.6 s read; the rest was the console's poll. The scripts still look for their module with `Get-Module -ListAvailable` before `Import-Module`; replacing it is a change to every pinned script and was not made without a Windows measurement.
+
+*Amended 2026-12-04 (decided in review): guard rules for the lock-out guards ADR-0078 lets a typed agreement lift.*
+Each rule is a guard of the Windows hardening script, refuses by default, and has a typed lift item by item
+(ADR-0078, "Lock-out guards"). Not built yet; a builder adds the script switch, the guard key and the tests.
+
+* **Deny-logon rights** (`SeDenyInteractiveLogonRight`, `SeDenyRemoteInteractiveLogonRight`, `SeDenyNetworkLogonRight`,
+  `SeDenyServiceLogonRight`, `SeDenyBatchLogonRight`): refuse a value that names `BUILTIN\Administrators`, `S-1-5-18`
+  (SYSTEM), the agent's service account, or any account that is the only enabled member of local Administrators. On a
+  domain controller the same rule applies to Domain Admins and Enterprise Admins. `SeDenyNetworkLogonRight` must also never name
+  Administrators or Remote Management Users, because that cuts WinRM.
+* **Disabling the built-in Administrator (RID 500):** refused unless at least one other enabled account is in local
+  Administrators (on a domain controller, in Domain Admins).
+* **Renaming an account:** always allowed. The new name is shown in the result and written in the audit row.

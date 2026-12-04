@@ -76,6 +76,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) error {
 	items, err := a.svc.List(r.Context(), httpapi.Caller(r), devices.Query{
 		OrganizationID: org, SiteID: site, GroupID: group, Ungrouped: q.Get("ungrouped") == "true", Search: q.Get("q"), Status: q.Get("status"), Hardening: q.Get("hardening"),
 		DiskHealth: q.Get("diskHealth"), HardwareHealth: q.Get("hardwareHealth"), Compliance: q.Get("compliance"), Posture: q.Get("posture"), Settings: q.Get("settings"), PatchingAgent: q.Get("patchingAgent"),
+		Defender: q.Get("defender"), Backup: q.Get("backup"),
 	})
 	if err != nil {
 		return err

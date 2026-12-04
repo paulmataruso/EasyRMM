@@ -72,6 +72,23 @@ export const REPORTS: ReportInfo[] = [
     search: { label: "Device", placeholder: "Name or host name" },
   },
   {
+    name: "compliance",
+    label: "Compliance",
+    description:
+      "Each computer's stored compliance results in the packs its organization selected: how many meet, do not meet or cannot be told, and how many are too old to count. It reads stored results and starts no scan.",
+    permission: "compliance.view",
+    filters: ["platform", "search"],
+    search: { label: "Device", placeholder: "Name or host name" },
+  },
+  {
+    name: "disks",
+    label: "Disks",
+    description: "Each disk of each computer with its health, temperature, wear, power-on hours and last self-test, as its agent last read it.",
+    permission: "device.view",
+    filters: ["platform", "search"],
+    search: { label: "Device", placeholder: "Name or host name" },
+  },
+  {
     name: "contacts",
     label: "Contacts",
     description: "The customers' contacts, organization by organization: who to call, how, and who is primary or for emergencies.",

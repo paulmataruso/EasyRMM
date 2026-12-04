@@ -855,3 +855,8 @@ It returns, for at most 100 events, newest first: the product (`wsb` or `file_hi
 ### Built, and proven where
 
 Built as designed. Proven: the script on a real Windows Server 2025 domain controller and on a real domain-joined Windows 11 computer (read-only, 2026-12-04; both logs exist and held no events, so the output is `events: []`, kept in `testdata/real`), the alert rules and the sweep on PostgreSQL, the panel by vitest. **Not proven:** the parse of a real event (the logs held none), the ids 4, 5, 19 and 49, and File History's level filter on a computer where File History runs.
+
+*Built (compliance-rest, 2026-12-04):* the group column and filter. The Devices list and a group's page show **Backup**
+(backed up, stale, failed, overdue, not configured) from the stored `windows_backup.status`, in the Backup card's own words
+and thresholds, with the filter "needs attention" (failed, overdue or not configured). It needs `backup.view` on the
+computer and sends no job.
