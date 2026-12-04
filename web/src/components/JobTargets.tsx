@@ -5,13 +5,17 @@ import { plural } from "../lib/format";
 import { Alert, InlineError, SelectField, Spinner, TextField } from "./ui";
 
 /** An organization, a site or a device group, or devices named one by one: what a job is for (ADR-0064, Targets). */
-export type JobTarget = { kind: "devices"; devices: { id: string; name: string }[] } | { kind: "organization" | "site" | "group"; id: string; label: string };
+export type JobTarget =
+  | { kind: "devices"; devices: { id: string; name: string }[] }
+  | { kind: "organization" | "site" | "group"; id: string; label: string }
+  /** The devices of an organization (id) that carry a tag. */
+  | { kind: "tag"; id: string; tag: string; label: string };
 
 /** What a preview is asked for: a registry change (with a .reg file, base64, for an import), or one script. */
 export type PreviewFor = { purpose: "registry"; file?: string } | { purpose: "script"; scriptId: string };
 
 /** The selection of a target, or null for devices named one by one. */
-export const selectionOf = (t: JobTarget) => (t.kind === "devices" ? null : { kind: t.kind, id: t.id });
+export const selectionOf = (t: JobTarget) => (t.kind === "devices" ? null : t.kind === "tag" ? { kind: t.kind, id: t.id, tag: t.tag } : { kind: t.kind, id: t.id });
 
 export const targetText = (t: JobTarget) => (t.kind === "devices" ? plural(t.devices.length, "chosen device") : t.label);
 
@@ -19,7 +23,7 @@ export const targetText = (t: JobTarget) => (t.kind === "devices" ? plural(t.dev
  * What a selection resolves to for a kind of job, and which devices it leaves out. Devices named one by one have no
  * selection to count; with a .reg file, the answer says what the file does.
  */
-export function previewTargets(selection: { kind: string; id: string } | null, what: PreviewFor): Promise<TargetPreview> {
+export function previewTargets(selection: { kind: string; id: string; tag?: string } | null, what: PreviewFor): Promise<TargetPreview> {
   return api.post<TargetPreview>("/job-targets/preview", {
     ...(selection ? { selection } : {}),
     purpose: what.purpose,
@@ -47,7 +51,7 @@ export function useTargetPreview(open: boolean, target: JobTarget, what: Preview
   const [n, setN] = useState(0);
   const [answer, setAnswer] = useState<{ for: string; counts: TargetPreview | null; error: unknown } | null>(null);
   const importing = what?.purpose === "registry" && !!what.file;
-  const askKey = `${selection ? `${selection.kind}:${selection.id}` : "devices"}:${n}:${what ? (what.purpose === "script" ? what.scriptId : (what.file?.length ?? 0)) : "-"}`;
+  const askKey = `${selection ? `${selection.kind}:${selection.id}:${selection.tag ?? ""}` : "devices"}:${n}:${what ? (what.purpose === "script" ? what.scriptId : (what.file?.length ?? 0)) : "-"}`;
   const asks = open && what !== null && (selection !== null || importing);
   useEffect(() => {
     if (!asks || !what) return;

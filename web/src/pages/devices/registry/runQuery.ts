@@ -1,5 +1,5 @@
 import { api, ApiError } from "../../../api/client";
-import type { JobTarget } from "../../../components/JobTargets";
+import { selectionOf, type JobTarget } from "../../../components/JobTargets";
 import type { RegistryBulkRun, RegistryChangeItem, RegistryChangeRequest, RegistryChangeRun, RegistryHive, RegistryUndoAllResult, RegistryView, RegistryDataRemoved, RegistryQuery, RegistryResult, RegistryRevealed, RegistryRun } from "../../../api/types";
 
 /** How often a read is asked about, and how long one is waited for: the run's own limits are 2 minutes queued and 60 seconds running. */
@@ -64,7 +64,7 @@ export function removeChangeData(jobId: string): Promise<RegistryDataRemoved> {
  * refuses when the selection now resolves to another number.
  */
 export function startBulkChange(target: JobTarget, req: { hive?: RegistryHive; view: RegistryView; items?: RegistryChangeItem[]; file?: string; confirmCount: number }): Promise<RegistryBulkRun> {
-  const who = target.kind === "devices" ? { deviceIds: target.devices.map((d) => d.id) } : { selection: { kind: target.kind, id: target.id } };
+  const who = target.kind === "devices" ? { deviceIds: target.devices.map((d) => d.id) } : { selection: selectionOf(target) };
   return api.post<RegistryBulkRun>("/registry/bulk-change", { ...who, ...req });
 }
 

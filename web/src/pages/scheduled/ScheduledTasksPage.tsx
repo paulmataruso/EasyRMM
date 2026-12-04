@@ -4,6 +4,7 @@ import { CalendarClock, Pause, Pencil, Play, Plus, History, XCircle } from "luci
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations, useSites } from "../../api/hooks";
 import type {
+  DeviceGroup,
   MaintenanceWindow,
   MissedRunRule,
   ScheduleKind,
@@ -19,6 +20,7 @@ import type {
 } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { selectionOf, TypedCount, useTargetPreview, type JobTarget } from "../../components/JobTargets";
 import { useToast } from "../../components/Toast";
 import {
   Alert,
@@ -329,11 +331,27 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
   const [windowId, setWindowId] = useState(task?.windowId ?? "");
   const [stagger, setStagger] = useState(task?.staggerMinutes ?? 0);
   const [onlyOnline, setOnlyOnline] = useState(task?.onlyIfOnline ?? false);
+  // Which devices a script task runs on, found again at each run: all of them here, a device group, or a tag.
+  const held = task?.targets.selection;
+  const [devices, setDevices] = useState<"all" | "group" | "tag">(held?.kind === "group" || held?.kind === "tag" ? held.kind : "all");
+  const [groupId, setGroupId] = useState(held?.kind === "group" ? held.id : "");
+  const [tag, setTag] = useState(held?.kind === "tag" ? (held.tag ?? "") : "");
+  const [typed, setTyped] = useState("");
   const windows = useApi<{ windows: MaintenanceWindow[] }>(
     organizationId ? `/organizations/${organizationId}/maintenance-windows` : null,
     { siteId: siteId || undefined, purpose: "tasks" },
   );
   const sites = useSites(organizationId || null);
+  const groups = useList<DeviceGroup>(devices === "group" && siteId ? `/sites/${siteId}/device-groups` : null);
+  const tagged = tag.trim();
+  const picked: JobTarget | null =
+    devices === "group" && groupId
+      ? { kind: "group", id: groupId, label: `Group ${groups.items.find((g) => g.id === groupId)?.name ?? ""}`.trim() }
+      : devices === "tag" && tagged && organizationId
+        ? { kind: "tag", id: organizationId, tag: tagged, label: `Tag ${tagged}` }
+        : null;
+  const counts = useTargetPreview(stepKind === "script" && !!scriptId, picked ?? { kind: "devices", devices: [] }, stepKind === "script" && scriptId ? { purpose: "script", scriptId } : null);
+  const selecting = stepKind === "script" && devices !== "all";
   // The scripts the server accepts for a task here: the shared ones (the built-in library among them), the
   // organization's own, and the site's own when the task is for one site.
   const library = useList<Script>(organizationId ? "/scripts" : null);
@@ -357,6 +375,8 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
         return api.patch<ScheduledTask>(`/scheduled-tasks/${task.id}`, {
           name,
           ...(stepKind === "script" ? { scriptId: scriptId || undefined, scriptArgs, repin } : { step }),
+          ...(stepKind === "script" && selecting && picked ? { selection: selectionOf(picked), confirmCount: counts.willRun } : {}),
+          ...(stepKind === "script" && !selecting && held ? { deviceIds: [] } : {}),
           schedule,
           missedRunRule: rule,
           waitHours,
@@ -374,6 +394,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
         step,
         ...(stepKind === "script" ? { scriptId, scriptArgs } : { scriptArgs: [] }),
         deviceIds: [],
+        ...(stepKind === "script" && selecting && picked ? { selection: selectionOf(picked) as NonNullable<ScheduledTaskInput["selection"]>, confirmCount: counts.willRun } : {}),
         schedule,
         missedRunRule: rule,
         waitHours,
@@ -394,6 +415,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (selecting && (!picked || counts.willRun === 0 || typed.trim() !== String(counts.willRun))) return;
     const schedule: TaskSchedule = { kind };
     if (kind !== "interval") schedule.at = at;
     if (kind === "once") schedule.date = date;
@@ -470,7 +492,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
             error={fieldError(save.error, "scriptId")}
             withPlatform
             current={task?.scriptId ? { id: task.scriptId, name: task.scriptName || "The script that no longer exists" } : undefined}
-            hint="Pinned by its SHA-256 when you save; an upgrade of EasyRMM that changes a built-in script moves the pin with it. Devices are picked at each run: every device here the script can run on."
+            hint="Pinned by its SHA-256 when you save; an upgrade of EasyRMM that changes a built-in script moves the pin with it. Devices are picked at each run: every device here the script can run on, or the group or tag chosen below."
           />
           {task?.scriptMissing && scriptId === task.scriptId && (
             <Alert tone="danger" title="The script no longer exists">
@@ -485,6 +507,59 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
               </label>
             </Alert>
           )}
+          <Field label="Devices" htmlFor="st-devices" hint="Found again at each run. A run that finds more devices than you confirmed here is held, never widened.">
+            <Select
+              id="st-devices"
+              value={devices}
+              onChange={(e) => {
+                setDevices(e.target.value as typeof devices);
+                setTyped("");
+              }}
+            >
+              <option value="all">Every device here that can run it</option>
+              <option value="group" disabled={!siteId && !task}>
+                A device group (choose a site above)
+              </option>
+              <option value="tag">Devices with a tag</option>
+            </Select>
+          </Field>
+          {devices === "group" && (
+            <Field label="Device group" htmlFor="st-group">
+              <Select
+                id="st-group"
+                value={groupId}
+                onChange={(e) => {
+                  setGroupId(e.target.value);
+                  setTyped("");
+                }}
+              >
+                <option value="">Choose a group</option>
+                {groups.items.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          {devices === "tag" && (
+            <TextField
+              label="Tag"
+              value={tag}
+              maxLength={64}
+              onChange={(e) => {
+                setTag(e.target.value);
+                setTyped("");
+              }}
+            />
+          )}
+          {selecting && picked && counts.current?.counts?.summary !== undefined && (
+            <Alert tone={counts.willRun > 0 ? "info" : "warn"} title={`${counts.current.counts.selected ?? 0} in ${counts.current.counts.label ?? "the selection"}`}>
+              {counts.current.counts.summary}
+              {task?.targets.confirmed !== undefined && counts.willRun > task.targets.confirmed && ` The task was saved for ${task.targets.confirmed}; runs are held until you save it with the new number.`}
+            </Alert>
+          )}
+          {selecting && picked && <TypedCount willRun={counts.willRun} value={typed} onChange={setTyped} disabled={counts.reading} />}
           <Field label="Arguments" htmlFor="st-args" hint="One per line.">
             <textarea id="st-args" className="input font-mono text-sm" rows={2} value={args} onChange={(e) => setArgs(e.target.value)} />
           </Field>
