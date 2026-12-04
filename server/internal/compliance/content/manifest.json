@@ -22,6 +22,16 @@
    "sha256": "27536d0e321668a850829a626ca87113ef4c13e4fbc84096bdcd3aa07844d5ba"
   },
   {
+   "path": "packs/anssi-bp-028.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "anssi-bp-028",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "bb2006f02bb0e9c5150d0921d2040e7c31c3dd3bd9e89fb0352c90b5a78a0488"
+  },
+  {
    "path": "packs/cis-xref.json",
    "kind": "pack",
    "licence_class": "ORIGINAL",
@@ -149,7 +159,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "bccadcbc5e5f48e2cfac012d955df77307fb0c3d5d1d4003cd7096e2b3c20831"
+   "sha256": "c44aa483c008b565fa07155f25e1e5eae0c053581f7c21a911be72524752d33f"
   },
   {
    "path": "packs/soc2-tsc-indicative.json",
@@ -182,6 +192,46 @@
    "sha256": "34dcdebd1313c9751c95d217d2bb002feaac9770a650ec681b73160fec379603"
   },
   {
+   "path": "packs/stig-rhel-8.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "ca231539b3e0716e62504d5aff2c9065cb2749fe7748929950e0f6fff76c512f"
+  },
+  {
+   "path": "packs/stig-rhel-9.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "c050f3eaa7b859816763d71032f9ab0b1f31fbebc609e0a7b1629ad2191a8ce1"
+  },
+  {
+   "path": "packs/stig-ubuntu-2204.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "f934e9360915af3ca9b21024f6a8a9c55476361db5b3ba143e60f1380733e255"
+  },
+  {
+   "path": "packs/stig-ubuntu-2404.json",
+   "kind": "pack",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "source_id": "complianceascode-content",
+   "review_state": "none",
+   "author": "EasyRMM",
+   "derived_from_content": false,
+   "sha256": "4973b10498a20a7e717336ed3103da88bc2bceb8a6d6dda1604bfb0e250f4b25"
+  },
+  {
    "path": "packs/stig-windows-11.json",
    "kind": "pack",
    "licence_class": "PUBLIC_DOMAIN",
@@ -209,7 +259,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "3eb8c35d9a7600a0eea2cffcfd429656fad6db7ea3e107a14265fc5d33cc5e65"
+   "sha256": "202f9f87d476d11920e0f8d61ba77e0a03e3578badf3e9a1d9a65b3e6ae2b280"
   }
  ]
 }

@@ -1,0 +1,6172 @@
+{
+ "pack": {
+  "key": "stig-rhel-9",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "DISA STIG for Red Hat Enterprise Linux 9, V2R10 (ids only)",
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "source_id": "complianceascode-content",
+  "review_state": "none"
+ },
+ "framework": {
+  "key": "stig-rhel-9",
+  "version": "V2R10",
+  "title": "DISA STIG for Red Hat Enterprise Linux 9, V2R10, rule ids",
+  "publisher": "DISA",
+  "source_id": "disa-stig",
+  "text_policy": "ids_only"
+ },
+ "requirements": [
+  {
+   "req_id": "RHEL-09-271011",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271011: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211010: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211015: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211020: login banner",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211030: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211035: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211040: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211045: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211050: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-211055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-211055: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212010: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212015: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212020: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212025: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212030: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212035: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212040: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212045: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212050: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-212055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-212055: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213010: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213015: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213020: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213025: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213030: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213035: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213040: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213045: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213050: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213055: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213060: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213065: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213070: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213075: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213080: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-213085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213085: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213090: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213095: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213100: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213105: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213110: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-213115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-213115: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214010: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214015: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214020: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214025: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214030: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-214035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-214035: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215015: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215020: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215025: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215035: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215040: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-215045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215045: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215050: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215055: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215060: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215070: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215075: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215080: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215085: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215090: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215095: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215100: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215101",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215101: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-215105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-215105: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231010: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231015: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231020: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231025: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231030: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231035: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231040: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231045: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231050: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231055: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231065: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231070: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231075: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231080: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231085: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231090: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231095: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231100: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231105: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231110: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231115: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231120: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231125: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231130",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231130: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231135",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231135: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231140",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231140: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231145",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231145: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231150",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231150: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231155",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231155: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231160",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231160: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231165",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231165: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231170",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231170: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231175",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231175: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231180",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231180: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231185",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231185: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-231190",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231190: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231195",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231195: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "RHEL-09-231200",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-231200: mount option or separate partition",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232010: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232015: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232020: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232025: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232030: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232035: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232040: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232045: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232050: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232055: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-232060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232060: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232065: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-232070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232070: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232075: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-232080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232080: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232085: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232090: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232095: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232100: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232103",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232103: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232104",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232104: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232105: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232110: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232115: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232120: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232125: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232130",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232130: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232135",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232135: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232140",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232140: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232145",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232145: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232150",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232150: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232155",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232155: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232160",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232160: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232165",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232165: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232170",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232170: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232175",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232175: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232180",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232180: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232185",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232185: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232190",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232190: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232195",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232195: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232200",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232200: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232205",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232205: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232210",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232210: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232215",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232215: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232220",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232220: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232225",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232225: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232230",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232230: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232235",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232235: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232240",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232240: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232245",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232245: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232250",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232250: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232255",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232255: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232260",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232260: mandatory access control",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-232270",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-232270: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-251010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-251015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251015: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-251020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251020: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-251030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251030: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-251035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251035: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-251040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251040: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-251045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-251045: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-252015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252015: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-252020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252020: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-252025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252025: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "RHEL-09-252030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252030: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "RHEL-09-252035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252035: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252040: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252045: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252050: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252060: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252065: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252070: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-252075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-252075: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-253010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253010: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253015: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253020: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253025: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253030: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253035: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253040: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253045: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253050: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253055: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-253060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253060: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-253065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253065: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253070: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-253075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-253075: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-254010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254010: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-254015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254015: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-254020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254020: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-254025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254025: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-254030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254030: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-254035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254035: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-254040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-254040: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255015: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255020: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255025: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255030: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255035: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255040: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255045: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255050: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255064",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255064: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255065: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255070: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255075: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255080: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255085: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255090: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255095: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255100: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255105: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255110: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255115: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255120: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255125: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255135",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255135: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255140",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255140: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255145",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255145: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255150",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255150: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255155",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255155: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-255160",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255160: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255165",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255165: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-255175",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-255175: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271010: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271015: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271020: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271025: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271030: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271035: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271040: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271045: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271050: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271055: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271060: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271065: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271070: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271075: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271080: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271085: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271090: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271095: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271100: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271105: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271110: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-271115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-271115: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291010: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-291015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291015: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291020: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291025: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291030: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291035: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-291040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-291040: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411010: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411015: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411020: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411025: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411030: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411035: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411040: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411045: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411050: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411055: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411060: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411065: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411070: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411075: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-411080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411080: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-411085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411085: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411090: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411095: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411100: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411105: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-411110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-411110: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412035: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412040: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412045: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-412050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412050: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412055: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412060: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412065: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412070: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-412080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-412080: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-431010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431010: mandatory access control",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "RHEL-09-431015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431015: mandatory access control",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-431016",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431016: mandatory access control",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-431020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431020: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-431025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431025: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-431030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-431030: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432015: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432020: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432025: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432030: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-432035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-432035: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-433010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-433010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-433015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-433015: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-433016",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-433016: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611010: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611025: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611030: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-611035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611035: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-611040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611040: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611045: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611050: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611055: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611060: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611065: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611070: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611075: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611080: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611085: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611090: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611100: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611105: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611110: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611115: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611120: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611125: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611130",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611130: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611135",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611135: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611140",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611140: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611145",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611145: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611155",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611155: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611160",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611160: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611165",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611165: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611170",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611170: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611175",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611175: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611180",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611180: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611185",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611185: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611190",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611190: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611195",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611195: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-611200",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-611200: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-631010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-631010: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-631015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-631015: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-631020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-631020: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-651010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-651015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651015: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-651020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651020: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-651025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651025: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-651030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651030: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-651035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-651035: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652015: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652020: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652025: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652030: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652040: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652045: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652050: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652055: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-652060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-652060: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653010: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-653015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653015: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-653020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653020: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653025: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653030: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653035: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653040: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653045: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653050: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653055: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653060: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653065: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653070: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653075: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653080: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653085: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653090: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653095: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653100: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653105: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653110: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653120: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653125: other service or policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-653130",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-653130: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654010: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654015: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654020: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654025: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654030: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654035",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654035: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654040",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654040: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654045",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654045: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654050: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654055: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654060",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654060: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654065",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654065: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654070",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654070: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654075",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654075: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654080",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654080: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654085",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654085: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654090",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654090: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654095",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654095: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654097",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654097: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654100",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654100: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654105",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654105: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654110",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654110: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654115",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654115: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654120",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654120: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654125",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654125: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654130",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654130: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654135",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654135: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654140",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654140: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654145",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654145: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654150",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654150: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654155",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654155: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654160",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654160: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654165",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654165: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654170",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654170: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654175",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654175: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654176",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654176: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654180",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654180: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654185",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654185: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654190",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654190: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654195",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654195: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654200",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654200: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654205",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654205: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654210",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654210: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654215",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654215: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654220",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654220: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654225",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654225: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654230",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654230: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654235",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654235: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654240",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654240: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654245",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654245: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654250",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654250: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654255",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654255: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-654265",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654265: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654270",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654270: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-654275",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-654275: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-671010",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-671010: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-671015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-671015: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-671020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-671020: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-671025",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-671025: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-672015",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-672015: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-672020",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-672020: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "RHEL-09-672030",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-672030: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "RHEL-09-672050",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-672050: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "RHEL-09-672055",
+   "parent_id": null,
+   "title_own": "Rule RHEL-09-672055: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "RHEL-09-213010",
+   "control_ids": [
+    "linux.kernel.kernel-dmesg-restrict"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213025",
+   "control_ids": [
+    "linux.kernel.kernel-kptr-restrict"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213030",
+   "control_ids": [
+    "linux.kernel.fs-protected-hardlinks"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213035",
+   "control_ids": [
+    "linux.kernel.fs-protected-symlinks"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213060",
+   "control_ids": [
+    "linux.kernel-modules.sctp"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213065",
+   "control_ids": [
+    "linux.kernel-modules.tipc"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213075",
+   "control_ids": [
+    "linux.kernel.kernel-unprivileged-bpf-disabled"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-213080",
+   "control_ids": [
+    "linux.kernel.kernel-yama-ptrace-scope"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-215040",
+   "control_ids": [
+    "linux.services.telnet"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-215105",
+   "control_ids": [
+    "linux.ssh.crypto-policy"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-231110",
+   "control_ids": [
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nodev"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-231115",
+   "control_ids": [
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.noexec"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-231120",
+   "control_ids": [
+    "linux.shared-memory.fstab",
+    "linux.shared-memory.nosuid"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-231190",
+   "control_ids": [
+    "linux.luks.root-encrypted"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-231195",
+   "control_ids": [
+    "linux.kernel-modules.cramfs"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-232055",
+   "control_ids": [
+    "linux.permissions.etc-group"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-232065",
+   "control_ids": [
+    "linux.permissions.etc-gshadow"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-232075",
+   "control_ids": [
+    "linux.permissions.etc-passwd"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-232270",
+   "control_ids": [
+    "linux.permissions.etc-shadow"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-251010",
+   "control_ids": [
+    "linux.host-firewall.running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-251015",
+   "control_ids": [
+    "linux.host-firewall.enabled"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-251020",
+   "control_ids": [
+    "linux.host-firewall.default-deny"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-252010",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-252015",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-252020",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-252025",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-252030",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253010",
+   "control_ids": [
+    "linux.kernel.net-ipv4-tcp-syncookies"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253015",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-accept-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253020",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-accept-source-route"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253025",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-log-martians"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253030",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-default-log-martians"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253035",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-rp-filter"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253040",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-default-accept-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253045",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-default-accept-source-route"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253050",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-default-rp-filter"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253065",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-send-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-253070",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-default-send-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-254015",
+   "control_ids": [
+    "linux.kernel.net-ipv6-conf-all-accept-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-254020",
+   "control_ids": [
+    "linux.kernel.net-ipv6-conf-all-accept-source-route"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-254035",
+   "control_ids": [
+    "linux.kernel.net-ipv6-conf-default-accept-redirects"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-254040",
+   "control_ids": [
+    "linux.kernel.net-ipv6-conf-default-accept-source-route"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255040",
+   "control_ids": [
+    "linux.ssh.permit-empty-passwords"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255045",
+   "control_ids": [
+    "linux.ssh.permit-root-login"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255064",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255065",
+   "control_ids": [
+    "linux.ssh.ciphers",
+    "linux.ssh.crypto-policy"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255070",
+   "control_ids": [
+    "linux.ssh.crypto-policy",
+    "linux.ssh.macs"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255075",
+   "control_ids": [
+    "linux.ssh.crypto-policy",
+    "linux.ssh.macs"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255095",
+   "control_ids": [
+    "linux.ssh.client-alive-count-max"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255100",
+   "control_ids": [
+    "linux.ssh.client-alive-interval"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255115",
+   "control_ids": [
+    "linux.permissions.etc-ssh-sshd-config"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-255155",
+   "control_ids": [
+    "linux.ssh.x11-forwarding"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-291010",
+   "control_ids": [
+    "linux.usb-storage.kept-from-loading"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-411075",
+   "control_ids": [
+    "linux.lockout.deny-threshold"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-411080",
+   "control_ids": [
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-412045",
+   "control_ids": [
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-431010",
+   "control_ids": [
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-431015",
+   "control_ids": [
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-611030",
+   "control_ids": [
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-611035",
+   "control_ids": [
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-651010",
+   "control_ids": [
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-installed"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-651015",
+   "control_ids": [
+    "linux.integrity.aide-daily"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-653010",
+   "control_ids": [
+    "linux.audit.service"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-653015",
+   "control_ids": [
+    "linux.audit.service"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654010",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654030",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654075",
+   "control_ids": [
+    "linux.audit.rules-kernel-modules"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654080",
+   "control_ids": [
+    "linux.audit.rules-kernel-modules"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654085",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654090",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654095",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654100",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654105",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654110",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654115",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654120",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654125",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654130",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654135",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654140",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654145",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654150",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654155",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654160",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654165",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654170",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654175",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654176",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654180",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654185",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654190",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654195",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654200",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654205",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654210",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654215",
+   "control_ids": [
+    "linux.audit.rules-sudoers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654220",
+   "control_ids": [
+    "linux.audit.rules-sudoers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654225",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654230",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654235",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654240",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654245",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654250",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-654255",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-672020",
+   "control_ids": [
+    "linux.ssh.crypto-policy"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "RHEL-09-672030",
+   "control_ids": [
+    "linux.ssh.crypto-policy"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "Rule ids were read from DISA's STIG as ComplianceAsCode lists them, with the rule names that say what each id is about; mappings to EasyRMM's own controls were written by EasyRMM by area. No STIG text, check or fix text is carried; the titles are EasyRMM's.",
+   "sources": [
+    {
+     "source_id": "disa-stig",
+     "locator": "RHEL 9 STIG V2R10, rule ids"
+    },
+    {
+     "source_id": "complianceascode-content",
+     "locator": "products/rhel9/controls/stig_rhel9.yml (sha256 822b1a41f96437c2)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ATTRIBUTION_REQUIRED"
+  }
+ }
+}

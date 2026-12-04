@@ -1,0 +1,2819 @@
+{
+ "pack": {
+  "key": "stig-ubuntu-2404",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "DISA STIG for Canonical Ubuntu 24.04 LTS, V1R6 (ids only)",
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "source_id": "complianceascode-content",
+  "review_state": "none"
+ },
+ "framework": {
+  "key": "stig-ubuntu-2404",
+  "version": "V1R6",
+  "title": "DISA STIG for Canonical Ubuntu 24.04 LTS, V1R6, rule ids",
+  "publisher": "DISA",
+  "source_id": "disa-stig",
+  "text_policy": "ids_only"
+ },
+ "requirements": [
+  {
+   "req_id": "UBTU-24-100010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100010: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100020",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100020: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100030",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100030: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100040",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100040: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100050",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100050: a package that must be absent",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100100",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100100: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100110",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100110: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100120",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100120: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100130",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100130: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100200",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100200: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100300: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100310: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100400",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100400: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100410",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100410: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100450",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100450: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100500",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100500: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100510",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100510: mandatory access control",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100600",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100600: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100650",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100650: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100660",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100660: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100700",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100700: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100800",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100800: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100810",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100810: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100820",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100820: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100830",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100830: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100840",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100840: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100850",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100850: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100860",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100860: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-100900",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100900: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-100910",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-100910: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-101000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-101000: a package that must be present",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-102000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-102000: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-102010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-102010: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200000: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200020",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200020: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200040",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200040: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200041",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200041: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200042",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200042: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200043",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200043: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200060",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200060: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200090",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200090: logging",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200250",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200250: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200260",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200260: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200270",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200270: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200280",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200280: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200290",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200290: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200300: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200310: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200320",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200320: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200580",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200580: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200610",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200610: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "UBTU-24-200640",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200640: login banner",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200650",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200650: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200660",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200660: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-200680",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-200680: login banner",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300001",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300001: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300006",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300006: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300007",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300007: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300008",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300008: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300009",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300009: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300010: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300011",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300011: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300012",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300012: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300013",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300013: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300014",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300014: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300016",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300016: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300017",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300017: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300019",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300019: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300020",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300020: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300021",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300021: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300022",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300022: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "UBTU-24-300023",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300023: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300025",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300025: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300026",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300026: desktop or console setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300027",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300027: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300028",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300028: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300029",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300029: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300030",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300030: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-300031",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300031: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I"
+   }
+  },
+  {
+   "req_id": "UBTU-24-300039",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300039: kernel module or core dumps",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-300041",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-300041: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400000: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400020",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400020: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400030",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400030: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400060",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400060: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400110",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400110: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-400220",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400220: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400260",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400260: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400270",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400270: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400280",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400280: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400290",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400290: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400300: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400310: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400320",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400320: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400330",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400330: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400340",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400340: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400360",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400360: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400370",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400370: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400375",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400375: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400380",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400380: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-400400",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-400400: account and password setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-500010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-500010: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-500050",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-500050: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600000: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600010: ssh setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600030",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600030: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600060",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600060: smart card or directory sign-in",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600070",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600070: a service that must run or stay off",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600090",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600090: operating system setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600130",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600130: sudo setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600140",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600140: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600150",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600150: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600160",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600160: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600180",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600180: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600190",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600190: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-600200",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600200: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-600230",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-600230: network filtering",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700010",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700010: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700020",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700020: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700030",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700030: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700040",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700040: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700050",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700050: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700060",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700060: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700070",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700070: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700080",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700080: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700090",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700090: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700100",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700100: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700110",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700110: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700120",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700120: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700130",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700130: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700140",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700140: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700150",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700150: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700300: boot loader and boot-time setting",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700310: kernel parameter",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700320",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700320: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-700400",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-700400: software updates and package trust",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT I",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900040",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900040: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900050",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900050: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900060",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900060: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900070",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900070: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900080",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900080: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900090",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900090: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900100",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900100: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900110",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900110: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900120",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900120: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900130",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900130: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900140",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900140: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900150",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900150: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900160",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900160: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900170",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900170: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900180",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900180: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900190",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900190: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900200",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900200: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900210",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900210: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900220",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900220: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900230",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900230: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900240",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900240: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900250",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900250: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900260",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900260: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900270",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900270: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900280",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900280: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900290",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900290: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900300: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900310: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900320",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900320: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900330",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900330: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900340",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900340: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900350",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900350: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900510",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900510: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900520",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900520: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900540",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900540: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900590",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900590: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900600",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900600: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900610",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900610: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900730",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900730: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900740",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900740: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900750",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900750: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II"
+   }
+  },
+  {
+   "req_id": "UBTU-24-900920",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900920: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900950",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900950: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900960",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900960: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-900980",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-900980: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901220",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901220: time service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT III",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901230",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901230: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901240",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901240: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901250",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901250: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901260",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901260: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901270",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901270: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901280",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901280: ownership or mode of a file or directory",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901300",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901300: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901310",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901310: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901350",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901350: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-901380",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-901380: audit daemon and log files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-909000",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-909000: audit rule",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "UBTU-24-909890",
+   "parent_id": null,
+   "title_own": "Rule UBTU-24-909890: file integrity check (aide)",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "stig_category": "CAT II",
+    "no_check_yet": true
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "UBTU-24-100030",
+   "control_ids": [
+    "linux.services.telnet"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100040",
+   "control_ids": [
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100100",
+   "control_ids": [
+    "linux.integrity.aide-installed"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100110",
+   "control_ids": [
+    "linux.integrity.aide-baseline"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100120",
+   "control_ids": [
+    "linux.integrity.aide-daily"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100300",
+   "control_ids": [
+    "linux.host-firewall.running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100310",
+   "control_ids": [
+    "linux.host-firewall.running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100400",
+   "control_ids": [
+    "linux.audit.service"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100410",
+   "control_ids": [
+    "linux.audit.service"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100500",
+   "control_ids": [
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100510",
+   "control_ids": [
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100700",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100820",
+   "control_ids": [
+    "linux.ssh.ciphers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100830",
+   "control_ids": [
+    "linux.ssh.macs"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100840",
+   "control_ids": [
+    "linux.ssh.kex"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100850",
+   "control_ids": [
+    "linux.ssh.ciphers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-100860",
+   "control_ids": [
+    "linux.ssh.macs"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200280",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200290",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200300",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200310",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200320",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200580",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-200610",
+   "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-300022",
+   "control_ids": [
+    "linux.ssh.x11-forwarding"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-300031",
+   "control_ids": [
+    "linux.ssh.permit-empty-passwords"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-300039",
+   "control_ids": [
+    "linux.usb-storage.kept-from-loading"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-400110",
+   "control_ids": [
+    "linux.ssh.permit-root-login"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600000",
+   "control_ids": [
+    "linux.ssh.client-alive-count-max"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600010",
+   "control_ids": [
+    "linux.ssh.client-alive-interval"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600090",
+   "control_ids": [
+    "linux.luks.root-encrypted"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600140",
+   "control_ids": [
+    "linux.kernel.kernel-dmesg-restrict"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600160",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600180",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-600190",
+   "control_ids": [
+    "linux.kernel.net-ipv4-tcp-syncookies"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900070",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900080",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900090",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900100",
+   "control_ids": [
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900110",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900120",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900170",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900180",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900190",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900200",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900220",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900250",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900260",
+   "control_ids": [
+    "linux.audit.rules-accounts"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900270",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900280",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900290",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900300",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900310",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900320",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900330",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900340",
+   "control_ids": [
+    "linux.audit.rules-kernel-modules"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900350",
+   "control_ids": [
+    "linux.audit.rules-kernel-modules"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900510",
+   "control_ids": [
+    "linux.audit.rules-sudoers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900520",
+   "control_ids": [
+    "linux.audit.rules-sudoers"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900730",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900740",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  },
+  {
+   "req_id": "UBTU-24-900750",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this rule; its wanted value is EasyRMM's own and may differ from the STIG's. Related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "Rule ids were read from DISA's STIG as ComplianceAsCode lists them, with the rule names that say what each id is about; mappings to EasyRMM's own controls were written by EasyRMM by area. No STIG text, check or fix text is carried; the titles are EasyRMM's.",
+   "sources": [
+    {
+     "source_id": "disa-stig",
+     "locator": "Ubuntu 24.04 LTS STIG V1R6, rule ids"
+    },
+    {
+     "source_id": "complianceascode-content",
+     "locator": "controls/stig_ubuntu2404.yml (sha256 4e4680036c028b8d)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ATTRIBUTION_REQUIRED"
+  }
+ }
+}

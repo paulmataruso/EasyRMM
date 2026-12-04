@@ -2805,6 +2805,934 @@
      "params": {}
     }
    ]
+  },
+  {
+   "key": "linux-debian-ubuntu-baseline",
+   "version": "2026.1",
+   "title": "Linux baseline for Debian and Ubuntu",
+   "platform": {
+    "os": "linux",
+    "family": "debian"
+   },
+   "framework_key": null,
+   "controls": [
+    {
+     "control_id": "linux.ssh.permit-root-login",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.permit-empty-passwords",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.login-grace-time",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.x11-forwarding",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.client-alive-interval",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.client-alive-count-max",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.max-sessions",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.crypto-policy",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.ciphers",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.kex",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.macs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.password-authentication",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.kbd-interactive-authentication",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.table",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.ports-open",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.rules-file",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.unit-enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.installed",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.sshd-jail",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.maxretry",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.findtime",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.bantime",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.bantime-increment",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.ban-action",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.trusted-ranges",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-send-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-send-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-all-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-default-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-all-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-default-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-tcp-syncookies",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-log-martians",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-log-martians",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-rp-filter",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-rp-filter",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-dmesg-restrict",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-kptr-restrict",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-yama-ptrace-scope",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-unprivileged-bpf-disabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-hardlinks",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-symlinks",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-fifos",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-regular",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.service",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-accounts",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-sudoers",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-ssh",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-pam",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-time",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-kernel-modules",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-mounts",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-privileged-commands",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-passwd",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-group",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-shadow",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-gshadow",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-ssh-sshd-config",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-crontab",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-hourly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-daily",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-weekly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-monthly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-d",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.grub-cfg",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.telnet",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rsh",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rlogin",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rexec",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.finger",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.talk",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.ypserv",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.dccp",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.sctp",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.rds",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.tipc",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.cramfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.freevxfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.hfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.hfsplus",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.jffs2",
+     "params": {}
+    },
+    {
+     "control_id": "linux.usb-storage.kept-from-loading",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.use-pty",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.logfile",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.logrotate",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.file-mode",
+     "params": {}
+    },
+    {
+     "control_id": "linux.time.service-running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.time.service-enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.nodev",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.nosuid",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.noexec",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.fstab",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.apparmor",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.apparmor-profiles",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-installed",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-excludes",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-baseline",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-daily",
+     "params": {}
+    },
+    {
+     "control_id": "linux.lockout.faillock-active",
+     "params": {}
+    },
+    {
+     "control_id": "linux.lockout.deny-threshold",
+     "params": {}
+    },
+    {
+     "control_id": "linux.luks.root-encrypted",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.default-deny",
+     "params": {}
+    },
+    {
+     "control_id": "linux.selinux-apparmor.enforcing",
+     "params": {}
+    },
+    {
+     "control_id": "linux.auto-updates.enabled",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "key": "linux-rhel-baseline",
+   "version": "2026.1",
+   "title": "Linux baseline for RHEL, Rocky, Alma and Fedora",
+   "platform": {
+    "os": "linux",
+    "family": "rhel"
+   },
+   "framework_key": null,
+   "controls": [
+    {
+     "control_id": "linux.ssh.permit-root-login",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.permit-empty-passwords",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.login-grace-time",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.x11-forwarding",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.client-alive-interval",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.client-alive-count-max",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.max-sessions",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.crypto-policy",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.ciphers",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.kex",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.macs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.password-authentication",
+     "params": {}
+    },
+    {
+     "control_id": "linux.ssh.kbd-interactive-authentication",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.table",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.ports-open",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.rules-file",
+     "params": {}
+    },
+    {
+     "control_id": "linux.firewall.unit-enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.installed",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.sshd-jail",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.maxretry",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.findtime",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.bantime",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.bantime-increment",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.ban-action",
+     "params": {}
+    },
+    {
+     "control_id": "linux.fail2ban.trusted-ranges",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-send-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-send-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-all-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-default-accept-redirects",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-all-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv6-conf-default-accept-source-route",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-tcp-syncookies",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-log-martians",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-log-martians",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-all-rp-filter",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.net-ipv4-conf-default-rp-filter",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-dmesg-restrict",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-kptr-restrict",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-yama-ptrace-scope",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.kernel-unprivileged-bpf-disabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-hardlinks",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-symlinks",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-fifos",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel.fs-protected-regular",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.service",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-accounts",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-sudoers",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-ssh",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-pam",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-time",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-kernel-modules",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-mounts",
+     "params": {}
+    },
+    {
+     "control_id": "linux.audit.rules-privileged-commands",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-passwd",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-group",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-shadow",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-gshadow",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-ssh-sshd-config",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-crontab",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-hourly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-daily",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-weekly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-monthly",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.etc-cron-d",
+     "params": {}
+    },
+    {
+     "control_id": "linux.permissions.grub-cfg",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.telnet",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rsh",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rlogin",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.rexec",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.finger",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.talk",
+     "params": {}
+    },
+    {
+     "control_id": "linux.services.ypserv",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.dccp",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.sctp",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.rds",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.tipc",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.cramfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.freevxfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.hfs",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.hfsplus",
+     "params": {}
+    },
+    {
+     "control_id": "linux.kernel-modules.jffs2",
+     "params": {}
+    },
+    {
+     "control_id": "linux.usb-storage.kept-from-loading",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.use-pty",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.logfile",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.logrotate",
+     "params": {}
+    },
+    {
+     "control_id": "linux.sudo.file-mode",
+     "params": {}
+    },
+    {
+     "control_id": "linux.time.service-running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.time.service-enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.nodev",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.nosuid",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.noexec",
+     "params": {}
+    },
+    {
+     "control_id": "linux.shared-memory.fstab",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.selinux-mode",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.selinux-config",
+     "params": {}
+    },
+    {
+     "control_id": "linux.mac.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-installed",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-excludes",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-baseline",
+     "params": {}
+    },
+    {
+     "control_id": "linux.integrity.aide-daily",
+     "params": {}
+    },
+    {
+     "control_id": "linux.lockout.faillock-active",
+     "params": {}
+    },
+    {
+     "control_id": "linux.lockout.deny-threshold",
+     "params": {}
+    },
+    {
+     "control_id": "linux.luks.root-encrypted",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.running",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.enabled",
+     "params": {}
+    },
+    {
+     "control_id": "linux.host-firewall.default-deny",
+     "params": {}
+    },
+    {
+     "control_id": "linux.selinux-apparmor.enforcing",
+     "params": {}
+    },
+    {
+     "control_id": "linux.auto-updates.enabled",
+     "params": {}
+    }
+   ]
   }
  ],
  "mapping_defaults": {

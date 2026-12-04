@@ -147,7 +147,8 @@ func TestNoticeRegeneratesAndListsAttribution(t *testing.T) {
 	if err != nil || !strings.Contains(n, att) || !strings.Contains(n, "CC-BY-4.0") {
 		t.Errorf("%q, %v", n, err)
 	}
-	if n, _ := content.Notice(content.FS); !strings.Contains(n, "No third-party content") {
+	// The embedded content carries one attributed source: ComplianceAsCode's BSD-3-Clause STIG control files (the Linux STIG packs).
+	if n, _ := content.Notice(content.FS); !strings.Contains(n, "ComplianceAsCode/content") || !strings.Contains(n, "BSD-3-Clause") {
 		t.Errorf("%q", n)
 	}
 }
