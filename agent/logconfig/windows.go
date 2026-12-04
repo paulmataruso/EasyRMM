@@ -147,7 +147,7 @@ func (w *Windows) regGet(ctx context.Context, key, name string) (int, bool) {
 			if strings.HasPrefix(strings.ToLower(f[2]), "0x") {
 				base = 16
 			}
-			n, err := strconv.ParseInt(s, base, 64)
+			n, err := strconv.ParseInt(s, base, 32)
 			return int(n), err == nil
 		}
 	}

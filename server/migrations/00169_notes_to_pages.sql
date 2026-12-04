@@ -15,32 +15,30 @@ DO $$
 DECLARE
     rec record;
 BEGIN
-    CREATE TEMPORARY TABLE moved_notes (page_id uuid, organization_id uuid, site_id uuid, body text) ON COMMIT DROP;
-
+    -- No temporary table: the role that runs migrations need not hold the
+    -- privilege to make one. The pages this migration makes are the ones
+    -- authored by `migration` and titled Notes; none exists before it.
     WITH src AS (
         SELECT o.id AS org, NULL::uuid AS site, o.notes
           FROM organizations o WHERE btrim(o.notes) <> ''
         UNION ALL
         SELECT s.organization_id, s.id, s.notes
           FROM sites s WHERE btrim(s.notes) <> ''
-    ), made AS (
-        INSERT INTO doc_pages (organization_id, site_id, title, format, body, created_by, updated_by)
-        SELECT org, site, 'Notes', 'text', notes, 'migration', 'migration' FROM src
-        RETURNING id, organization_id, site_id, body
     )
-    INSERT INTO moved_notes SELECT id, organization_id, site_id, body FROM made;
+    INSERT INTO doc_pages (organization_id, site_id, title, format, body, created_by, updated_by)
+    SELECT org, site, 'Notes', 'text', notes, 'migration', 'migration' FROM src;
 
     INSERT INTO doc_page_revisions (page_id, organization_id, number, title, format, body, size_bytes, sha256, author_name, note)
     SELECT page_id, organization_id, 1, 'Notes', 'text', body, octet_length(body), sha256(convert_to(body, 'UTF8')),
            'migration', 'Moved from the notes field'
-      FROM moved_notes;
+      FROM (SELECT id AS page_id, organization_id, site_id, body FROM doc_pages WHERE created_by = 'migration' AND title = 'Notes') moved_notes;
 
     -- Terms: the title and every line that does not look like a secret. The
     -- patterns are those of internal/secrettext; a note with a private key
     -- block is indexed by its title alone.
     INSERT INTO doc_search_terms (organization_id, site_id, restricted, term, page_id)
     SELECT m.organization_id, m.site_id, false, t.term, m.page_id
-      FROM moved_notes m
+      FROM (SELECT id AS page_id, organization_id, site_id, body FROM doc_pages WHERE created_by = 'migration' AND title = 'Notes') m
       CROSS JOIN LATERAL (
         SELECT DISTINCT term FROM (
             SELECT unnest(tsvector_to_array(to_tsvector('simple', 'Notes' || E'\n' || CASE
@@ -57,7 +55,7 @@ BEGIN
         ) x WHERE octet_length(term) <= 64 LIMIT 10000
       ) t;
 
-    FOR rec IN SELECT organization_id, count(*) AS n FROM moved_notes GROUP BY organization_id LOOP
+    FOR rec IN SELECT organization_id, count(*) AS n FROM (SELECT id AS page_id, organization_id, site_id, body FROM doc_pages WHERE created_by = 'migration' AND title = 'Notes') moved_notes GROUP BY organization_id LOOP
         PERFORM public.easyrmm_audit_append(now(), 'system', NULL, 'migration', rec.organization_id, NULL, NULL,
             'doc_page.create', 'organization', rec.organization_id::text, 'success', NULL, '',
             jsonb_build_object('count', rec.n, 'source', 'notes', 'title', 'Notes'));
