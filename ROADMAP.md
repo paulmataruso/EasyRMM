@@ -136,8 +136,8 @@ Not built. Each feature gets its ADR before its code; the plans are
    security settings, preferences
    ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md),
    slices 2 to 7). Only registry-based settings are written today.
-0. **More frameworks**: later PCI DSS, ISO 27001, Essential Eight, Cyber Essentials; Linux
-   baselines. Network devices are out of scope (decided 2026-12-03). Risky fixes show a warning and need typed
+0. **More frameworks**: PCI DSS, ISO 27001, Essential Eight, Cyber Essentials, Linux
+   baselines and STIG packs for Ubuntu 22.04/24.04 and RHEL 8/9 are built (ANSSI-BP-028 held for review). Network devices are out of scope (decided 2026-12-03). Risky fixes show a warning and need typed
    agreement for each item; every check records its provenance and licence
    ([compliance engine](docs/architecture/requirements/2026-11-24-compliance-engine.md)).
 1. **Log collection, the rest**: configuring logging, the other sources,

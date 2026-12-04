@@ -186,6 +186,19 @@ All notable changes to this project are documented here. The format follows
   old whole-requirement determination no longer counts says **Needs a
   determination per objective**, with **Copy "met" to each objective**
   (audited, overwrites nothing).
+- **Compliance: Linux baselines, STIG packs and ANSSI-BP-028**
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md),
+  [ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)). Two baselines
+  cover the whole Linux control library: one for Debian and Ubuntu, one for
+  RHEL, Rocky, Alma and Fedora. Each leaves out the other family's mandatory
+  access control (AppArmor or SELinux), so a computer is never marked down for
+  a check that cannot apply to it; the fixes keep their tier warnings and the
+  typed agreement. DISA STIG packs for Ubuntu 22.04 and 24.04 and RHEL 8 and 9
+  carry rule ids with EasyRMM's own titles; the rules that match an EasyRMM
+  Linux control are mapped `related`, the rest say `no_check_yet`.
+  ANSSI-BP-028 v2.0 (80 recommendations, 17 mapped) is added and held for
+  review. New attributed sources are ComplianceAsCode/content (BSD-3-Clause)
+  and ANSSI-BP-028 (Licence Ouverte 2.0), listed in the notices.
 - **Event logs: search, files and trends**
   ([guide](docs/operations/event-log-search.md),
   [ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md); migration
@@ -429,6 +442,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **A Linux baseline only scans its own family.** A Debian and Ubuntu or RHEL
+  family profile scans the Linux computers of that family; a computer whose
+  family cannot be told is scanned. When no chosen computer fits, the scan is
+  refused and says which family the profile is for
+  ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md)).
 - **Forgetting a job key waits for the devices.** The server refuses to forget
   a key while a device trusts it and has not reported the newest key yet (or
   never reported), and says how many; the console offers **Forget it anyway**,
