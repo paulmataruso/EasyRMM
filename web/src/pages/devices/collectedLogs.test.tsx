@@ -39,6 +39,7 @@ function routes(session: ReturnType<typeof sessionView>, logs: CollectedLogPage)
     "GET /devices/:id/collected-logs": ok(logs),
     "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
     "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
+    "GET /logs/scheduled-purges": ok({ items: [] }),
   } as Parameters<typeof installFakeApi>[0];
 }
 

@@ -22,6 +22,8 @@ export interface MoveResult {
   unchanged: number;
   otherOrganization: number;
   canceledRuns: number;
+  /** How many devices had their earlier collected logs set to be deleted after seven days. */
+  logPurgesRequested?: number;
 }
 
 /** What a move changes for a device, widest first. */
@@ -67,14 +69,16 @@ export function consequences(devices: Movable[], t: MoveTarget): string[] {
 export interface MoveRequest {
   devices: Movable[];
   target: MoveTarget;
+  /** Delete the collected logs a device leaves in its old organization, after seven days (ADR-0060). */
+  purgeOldLogs?: boolean;
 }
 
 /** POST /devices/move, then everything a device's place shows refreshes. */
 export function useMoveDevices(onDone?: (r: MoveResult, req: MoveRequest) => void) {
   return useApiMutation(
-    (req: MoveRequest) => api.post<MoveResult>("/devices/move", { deviceIds: req.devices.map((d) => d.id), siteId: req.target.siteId, groupId: req.target.groupId }),
+    (req: MoveRequest) => api.post<MoveResult>("/devices/move", { deviceIds: req.devices.map((d) => d.id), siteId: req.target.siteId, groupId: req.target.groupId, ...(req.purgeOldLogs && { purgeOldLogs: true }) }),
     {
-      invalidate: ["/devices", "/device-tree", "/alerts", "/jobs", "/job-runs", "/sites", "/organizations", "/patching", "/audit"],
+      invalidate: ["/devices", "/device-tree", "/alerts", "/jobs", "/job-runs", "/sites", "/organizations", "/patching", "/audit", "/logs/scheduled-purges"],
       onSuccess: (r, req) => onDone?.(r, req),
     },
   );
@@ -85,7 +89,8 @@ export function movedText(r: MoveResult, req: MoveRequest): string {
   const where = req.target.groupName ? `${req.target.siteName} / ${req.target.groupName}` : req.target.siteName;
   if (r.moved === 0) return `Already in ${where}.`;
   const who = r.moved === 1 && req.devices.length === 1 ? req.devices[0]!.name : `${r.moved.toLocaleString()} ${noun(r.moved, "device", "devices")}`;
-  return `${who} moved to ${where}.`;
+  const purge = r.logPurgesRequested ? " Its earlier collected logs are deleted in 7 days unless you cancel." : "";
+  return `${who} moved to ${where}.${purge}`;
 }
 
 /** Drag and drop carries the devices in a type of its own, so nothing else is taken for a device. */

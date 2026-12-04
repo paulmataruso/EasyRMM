@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,7 +28,16 @@ type MoveInput struct {
 	SiteID    uuid.UUID   `json:"siteId"`
 	// GroupID is a device group of the site; nil puts the devices in none.
 	GroupID *uuid.UUID `json:"groupId"`
+	// PurgeOldLogs asks that the collected logs a device moved to another
+	// organization leaves behind be deleted after LogPurgeDelay, unless the
+	// request is canceled first (ADR-0060). It needs org.manage on the old
+	// organization, which a move to another organization needs already.
+	PurgeOldLogs bool `json:"purgeOldLogs,omitempty"`
 }
+
+// LogPurgeDelay is how long a requested purge of a moved device's earlier logs
+// waits, so that a mistake can be canceled.
+const LogPurgeDelay = 7 * 24 * time.Hour
 
 // MoveResult says how many devices moved and how many were already there.
 type MoveResult struct {
@@ -38,6 +48,9 @@ type MoveResult struct {
 	// CanceledRuns is how many queued job runs of the old organizations were
 	// canceled with them.
 	CanceledRuns int `json:"canceledRuns"`
+	// LogPurgesRequested is how many devices had their earlier collected logs
+	// set to be deleted after seven days.
+	LogPurgesRequested int `json:"logPurgesRequested"`
 }
 
 // SetAudit gives the service the audit log device moves are recorded in.
@@ -273,11 +286,45 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 		"toSite": tgtSite, "toGroup": tgtGroup, "toOrganizationId": tgtOrg.String(), "toSiteId": in.SiteID.String(),
 		"fromOrganizationId": m.org.String(), "fromSiteId": m.site.String(),
 	}
+	// A purge still waiting for the logs of the organization the device is
+	// entering would delete the logs it is about to collect there.
+	if m.otherOrg {
+		tag, err := tx.Exec(ctx, `DELETE FROM log_device_purges WHERE device_id = $1 AND organization_id = $2`, m.id, tgtOrg)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() > 0 {
+			if err := s.audit.Write(ctx, tx, audit.Event{
+				Actor: c.Actor, Action: "logs.purge_canceled", Outcome: audit.Success,
+				OrganizationID: tgtOrg, DeviceID: m.id, TargetType: "device", TargetID: m.id.String(),
+				Details: map[string]any{"device": m.name, "reason": "the device came back to the organization"},
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	if m.otherOrg {
 		res.OtherOrganization++
 		canceled, err := s.leaveOrganization(ctx, tx, c, m)
 		if err != nil {
 			return err
+		}
+		if in.PurgeOldLogs {
+			due := time.Now().Add(LogPurgeDelay).UTC()
+			if _, err := tx.Exec(ctx, `INSERT INTO log_device_purges (device_id, organization_id, device_name, organization_name, requested_by, due_at)
+				VALUES ($1, $2, $3, $4, $5, $6)
+				ON CONFLICT (device_id, organization_id) DO UPDATE SET due_at = excluded.due_at, requested_by = excluded.requested_by, requested_at = now()`,
+				m.id, m.org, m.name, m.orgName, c.Actor.Label, due); err != nil {
+				return err
+			}
+			if err := s.audit.Write(ctx, tx, audit.Event{
+				Actor: c.Actor, Action: "logs.purge_requested", Outcome: audit.Success,
+				OrganizationID: m.org, SiteID: m.site, DeviceID: m.id, TargetType: "device", TargetID: m.id.String(),
+				Details: map[string]any{"device": m.name, "organization": m.orgName, "due": due.Format(time.RFC3339)},
+			}); err != nil {
+				return err
+			}
+			res.LogPurgesRequested++
 		}
 		res.CanceledRuns += canceled
 		details["canceledRuns"] = canceled
