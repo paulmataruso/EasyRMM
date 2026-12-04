@@ -224,6 +224,33 @@ describe("a .reg file on many devices", () => {
   });
 });
 
+describe("the bulk change by tag", () => {
+  it("counts and changes the devices of the organization that carry a typed tag", async () => {
+    const user = userEvent.setup();
+    const tagged: TargetCounts = { ...COUNTS, kind: "tag", id: "o1", tag: "kiosk", label: "Tag kiosk in Northwind Traders", selected: 2, willRun: 2, leftOut: [], summary: "2 devices: all will run it." };
+    const server = installFakeApi(
+      routes(EDITOR, {
+        "POST /job-targets/preview": (req: { body?: { selection?: { kind: string } } }) => ({ status: 200, body: req.body?.selection?.kind === "tag" ? tagged : COUNTS }),
+        "POST /registry/bulk-change": ok({ jobId: "j8", runs: [], devices: 2, items: 1, protected: false, expiresAt: "2026-12-03T11:00:00Z" }),
+      }),
+    );
+    renderApp("/devices/d1?tab=registry");
+    await user.type(await screen.findByLabelText("Address"), "HKLM\\SOFTWARE\\Vendor{enter}");
+    await screen.findByText("Count");
+    await user.click(screen.getByRole("button", { name: "Change on many devices…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change the registry on many devices" });
+    await user.type(within(dialog).getByLabelText("Or the devices with a tag"), "kiosk");
+    await within(dialog).findByText(tagged.summary);
+    await user.type(within(dialog).getByLabelText("Value name"), "Level");
+    await user.selectOptions(within(dialog).getByLabelText("Type"), "4");
+    await user.clear(within(dialog).getByLabelText("Data"));
+    await user.type(within(dialog).getByLabelText("Data"), "5");
+    await user.type(within(dialog).getByLabelText(/Type 2, the number of devices/), "2");
+    await user.click(within(dialog).getByRole("button", { name: "Change 2 devices" }));
+    await waitFor(() => expect(server.call("POST /registry/bulk-change").body).toMatchObject({ selection: { kind: "tag", id: "o1", tag: "kiosk" }, confirmCount: 2 }));
+  });
+});
+
 describe("the tree's menu", () => {
   it("offers Change registry on an organization, a site and a group, and opens the dialog with it", async () => {
     const user = userEvent.setup();

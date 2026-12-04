@@ -58,6 +58,7 @@ const (
 // Scripts is what the scheduler needs of the script library and jobs.
 type Scripts interface {
 	GetScript(ctx context.Context, c access.Caller, id uuid.UUID) (*jobs.Script, error)
+	ResolveScriptSelection(ctx context.Context, c access.Caller, scriptID uuid.UUID, sel jobs.Selection) ([]uuid.UUID, *jobs.TargetCounts, error)
 	CreateJob(ctx context.Context, c access.Caller, in jobs.JobInput) (*jobs.Job, error)
 	CreateSoftwareJob(ctx context.Context, c access.Caller, in jobs.SoftwareInput) (*jobs.Job, error)
 	CreateMaintenanceJob(ctx context.Context, c access.Caller, in jobs.MaintenanceInput) (*jobs.Job, error)
@@ -181,8 +182,14 @@ type Principals interface {
 // Targets picks the devices a task runs on, at each run: the listed
 // devices, or when none are listed every device of the task's site (or
 // organization) the script can run on.
+//
+// A script task can instead keep a selection (an organization, a site, a device group or a tag) that is resolved
+// again at each run (ADR-0064, Targets). Confirmed is the number of devices the person confirmed when saving it; a run
+// that resolves to more is held, never widened.
 type Targets struct {
-	DeviceIDs []uuid.UUID `json:"deviceIds"`
+	DeviceIDs []uuid.UUID     `json:"deviceIds"`
+	Selection *jobs.Selection `json:"selection,omitempty"`
+	Confirmed int             `json:"confirmed,omitempty"`
 }
 
 // Task is a scheduled script job.
@@ -325,17 +332,21 @@ type Input struct {
 	SiteID         *uuid.UUID `json:"siteId"`
 	// StepKind is script (the default), software, restart, shutdown or
 	// service; Step says more of the others.
-	StepKind       string      `json:"stepKind"`
-	Step           Step        `json:"step"`
-	ScriptID       uuid.UUID   `json:"scriptId"`
-	ScriptArgs     []string    `json:"scriptArgs"`
-	DeviceIDs      []uuid.UUID `json:"deviceIds"`
-	Schedule       Schedule    `json:"schedule"`
-	MissedRunRule  string      `json:"missedRunRule"`
-	WaitHours      int         `json:"waitHours"`
-	WindowID       *uuid.UUID  `json:"windowId"`
-	StaggerMinutes int         `json:"staggerMinutes"`
-	OnlyIfOnline   bool        `json:"onlyIfOnline"`
+	StepKind   string      `json:"stepKind"`
+	Step       Step        `json:"step"`
+	ScriptID   uuid.UUID   `json:"scriptId"`
+	ScriptArgs []string    `json:"scriptArgs"`
+	DeviceIDs  []uuid.UUID `json:"deviceIds"`
+	// Selection, instead of DeviceIDs, is resolved again at each run; ConfirmCount is the number of devices the
+	// person saw it resolve to now (script tasks only).
+	Selection      *jobs.Selection `json:"selection"`
+	ConfirmCount   int             `json:"confirmCount"`
+	Schedule       Schedule        `json:"schedule"`
+	MissedRunRule  string          `json:"missedRunRule"`
+	WaitHours      int             `json:"waitHours"`
+	WindowID       *uuid.UUID      `json:"windowId"`
+	StaggerMinutes int             `json:"staggerMinutes"`
+	OnlyIfOnline   bool            `json:"onlyIfOnline"`
 }
 
 // Patch edits a task; nil fields stay. Saving makes the editor the owner,
@@ -344,13 +355,17 @@ type Patch struct {
 	Name *string `json:"name"`
 	// Step replaces the step of a task of the same kind: the kind cannot
 	// change; make a new task for that.
-	Step          *Step        `json:"step"`
-	ScriptID      *uuid.UUID   `json:"scriptId"`
-	ScriptArgs    *[]string    `json:"scriptArgs"`
-	DeviceIDs     *[]uuid.UUID `json:"deviceIds"`
-	Schedule      *Schedule    `json:"schedule"`
-	MissedRunRule *string      `json:"missedRunRule"`
-	WaitHours     *int         `json:"waitHours"`
+	Step       *Step        `json:"step"`
+	ScriptID   *uuid.UUID   `json:"scriptId"`
+	ScriptArgs *[]string    `json:"scriptArgs"`
+	DeviceIDs  *[]uuid.UUID `json:"deviceIds"`
+	// Selection replaces the devices with a selection resolved at each run. ConfirmCount, with or without a new
+	// Selection, confirms what the task's selection resolves to now: it is how a held task is released.
+	Selection     *jobs.Selection `json:"selection"`
+	ConfirmCount  *int            `json:"confirmCount"`
+	Schedule      *Schedule       `json:"schedule"`
+	MissedRunRule *string         `json:"missedRunRule"`
+	WaitHours     *int            `json:"waitHours"`
 	// WindowID holds the task to a window; ClearWindow lifts the hold.
 	WindowID       *uuid.UUID `json:"windowId"`
 	ClearWindow    bool       `json:"clearWindow"`
@@ -474,6 +489,10 @@ func (s *Service) Create(ctx context.Context, c access.Caller, in Input) (*Task,
 		f.Check(in.ScriptID == uuid.Nil && len(in.ScriptArgs) == 0, "scriptId", "Only a script step takes a script or arguments.")
 	}
 	f.Check(len(in.DeviceIDs) <= jobs.MaxDevices, "deviceIds", "Choose fewer devices, or none for all.")
+	if in.Selection != nil {
+		f.Check(in.StepKind == StepScript, "selection", "Only a script task can keep a selection.")
+		f.Check(len(in.DeviceIDs) == 0, "selection", "Choose devices or a selection, not both.")
+	}
 	now := s.now()
 	sched, err := in.Schedule.Clean(now)
 	if err != nil {
@@ -505,6 +524,13 @@ func (s *Service) Create(ctx context.Context, c access.Caller, in Input) (*Task,
 	if in.DeviceIDs == nil {
 		in.DeviceIDs = []uuid.UUID{}
 	}
+	targets := Targets{DeviceIDs: in.DeviceIDs}
+	if in.Selection != nil {
+		if err := s.confirmSelection(ctx, c, *scriptID, *in.Selection, in.ConfirmCount); err != nil {
+			return nil, err
+		}
+		targets.Selection, targets.Confirmed = in.Selection, in.ConfirmCount
+	}
 	var out *Task
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var tz string
@@ -533,7 +559,7 @@ func (s *Service) Create(ctx context.Context, c access.Caller, in Input) (*Task,
 			script_args, target_query, timezone, missed_run_rule, wait_hours, owner_id, next_run_at, window_id, stagger_minutes, only_if_online,
 			step_kind, step)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
-			in.OrganizationID, in.SiteID, in.Name, sched, scriptID, scriptSHA, in.ScriptArgs, Targets{DeviceIDs: in.DeviceIDs}, tz,
+			in.OrganizationID, in.SiteID, in.Name, sched, scriptID, scriptSHA, in.ScriptArgs, targets, tz,
 			in.MissedRunRule, in.WaitHours, c.Actor.ID, next, in.WindowID, in.StaggerMinutes, in.OnlyIfOnline, in.StepKind, in.Step).Scan(&id); err != nil {
 			return err
 		}
@@ -607,7 +633,12 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 			t.ScriptArgs = *p.ScriptArgs
 		}
 		if p.DeviceIDs != nil {
-			t.Targets.DeviceIDs = *p.DeviceIDs
+			t.Targets = Targets{DeviceIDs: *p.DeviceIDs}
+		}
+		if p.Selection != nil || p.ConfirmCount != nil {
+			if err := s.updateSelection(ctx, c, t, p); err != nil {
+				return err
+			}
 		}
 		if p.MissedRunRule != nil {
 			t.MissedRunRule = *p.MissedRunRule
@@ -856,4 +887,38 @@ func nullText(s string) any {
 		return nil
 	}
 	return s
+}
+
+// confirmSelection checks that a selection resolves, for the caller now, to the number of devices confirmed.
+func (s *Service) confirmSelection(ctx context.Context, c access.Caller, script uuid.UUID, sel jobs.Selection, confirm int) error {
+	_, counts, err := s.scripts.ResolveScriptSelection(ctx, c, script, sel)
+	if err != nil {
+		return err
+	}
+	return counts.CheckConfirmed(confirm)
+}
+
+// updateSelection sets or re-confirms the selection of a script task.
+func (s *Service) updateSelection(ctx context.Context, c access.Caller, t *Task, p Patch) error {
+	if t.StepKind != StepScript || t.ScriptID == nil {
+		return apperr.Invalid("selection", "Only a script task can keep a selection.")
+	}
+	sel := t.Targets.Selection
+	if p.Selection != nil {
+		if p.DeviceIDs != nil && len(*p.DeviceIDs) > 0 {
+			return apperr.Invalid("selection", "Choose devices or a selection, not both.")
+		}
+		sel = p.Selection
+	}
+	if sel == nil {
+		return apperr.Invalid("selection", "This task has devices, not a selection. Choose a selection first.")
+	}
+	if p.ConfirmCount == nil {
+		return apperr.Invalid("confirmCount", "Say how many devices you confirmed.")
+	}
+	if err := s.confirmSelection(ctx, c, *t.ScriptID, *sel, *p.ConfirmCount); err != nil {
+		return err
+	}
+	t.Targets = Targets{DeviceIDs: []uuid.UUID{}, Selection: sel, Confirmed: *p.ConfirmCount}
+	return nil
 }

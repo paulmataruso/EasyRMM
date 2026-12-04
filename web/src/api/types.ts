@@ -1853,7 +1853,7 @@ export interface JobInput {
   /** 0 is the server's default (24 hours). */
   waitHours: number;
   /** An organization, a site or a device group in place of deviceIds; confirmCount is the number that will run it. */
-  selection?: { kind: "organization" | "site" | "group"; id: string };
+  selection?: { kind: "organization" | "site" | "group" | "tag"; id: string; tag?: string };
   confirmCount?: number;
 }
 
@@ -5628,8 +5628,10 @@ export interface TargetLeftOut {
 }
 
 export interface TargetCounts {
-  kind: "organization" | "site" | "group";
+  kind: "organization" | "site" | "group" | "tag";
   id: string;
+  /** The tag of a tag selection; its id is the organization. */
+  tag?: string;
   label: string;
   selected: number;
   willRun: number;
@@ -5669,6 +5671,7 @@ export interface TargetDevice {
 export interface JobSelection {
   kind: TargetCounts["kind"];
   id: string;
+  tag?: string;
   label: string;
   counts: TargetCounts;
 }
@@ -6104,7 +6107,8 @@ export interface ScheduledTask {
    */
   scriptMissing: boolean;
   scriptArgs: string[];
-  targets: { deviceIds: string[] };
+  /** The devices named, or the selection resolved again at each run with the number of devices confirmed for it. */
+  targets: { deviceIds: string[]; selection?: { kind: "organization" | "site" | "group" | "tag"; id: string; tag?: string }; confirmed?: number };
   timezone: string;
   missedRunRule: MissedRunRule;
   waitHours: number;
@@ -6134,6 +6138,9 @@ export interface ScheduledTaskInput {
   scriptId?: string;
   scriptArgs: string[];
   deviceIds: string[];
+  /** A group or a tag instead of every device here (script tasks); confirmCount is the number it resolves to now. */
+  selection?: { kind: "group" | "tag"; id: string; tag?: string };
+  confirmCount?: number;
   schedule: TaskSchedule;
   missedRunRule: MissedRunRule;
   waitHours: number;

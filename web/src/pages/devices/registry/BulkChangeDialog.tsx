@@ -48,8 +48,14 @@ export function parseKey(text: string, hive: RegistryHive): { hive: RegistryHive
  * is prepared per device: each device backs up first, makes the change, reads it back and reports, and "Undo on all"
  * reverses it. A masked value is set on one device at a time.
  */
-export function BulkChangeDialog({ open, onClose, targets, initial }: { open: boolean; onClose: () => void; targets: JobTarget[]; initial?: { hive: RegistryHive; path: string[] } }) {
+export function BulkChangeDialog({ open, onClose, targets: given, initial }: { open: boolean; onClose: () => void; targets: JobTarget[]; initial?: { hive: RegistryHive; path: string[] } }) {
   const [which, setWhich] = useState(0);
+  // The devices of the organization that carry a tag, when a tag is typed: that is the target then.
+  const [tag, setTag] = useState("");
+  const found = given.find((t) => t.kind === "organization");
+  const org = found && found.kind !== "devices" ? found : undefined;
+  const tagged = tag.trim();
+  const targets = useMemo((): JobTarget[] => (org && tagged ? [{ kind: "tag", id: org.id, tag: tagged, label: `Tag ${tagged} in ${org.label.replace(/^Organization /, "")}` }] : given), [given, org, tagged]);
   const target = targets[Math.min(which, targets.length - 1)]!;
   const [op, setOp] = useState<Op>("set_value");
   const [hive, setHive] = useState<RegistryHive>(initial?.hive ?? "HKLM");
@@ -176,6 +182,18 @@ export function BulkChangeDialog({ open, onClose, targets, initial }: { open: bo
               }}
               state={state}
             />
+            {org && (
+              <TextField
+                label="Or the devices with a tag"
+                hint="Every device of the organization that carries this tag. Leave empty to use the choice above."
+                value={tag}
+                maxLength={64}
+                onChange={(e) => {
+                  setTag(e.target.value);
+                  setTyped("");
+                }}
+              />
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <SelectField label="What to do" value={op} onChange={(e) => setOp(e.target.value as Op)}>
                 {OPS.map((o) => (
