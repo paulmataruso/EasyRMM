@@ -229,14 +229,14 @@ describe("the Directory tab", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText(/Saved/);
     const sets = () => api.callsTo("POST /devices/:id/winmod/:action").filter((c) => c.params.action === "active_directory.user_set");
-    expect(sets()[0].body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", upn: "ann@new.test", accountExpires: "2032-05-06" }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
+    expect(sets()[0]!.body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", upn: "ann@new.test", accountExpires: "2032-05-06" }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
     await userEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
     await userEvent.click(within(screen.getByText("Ann Ordinary").closest("tr")!).getByRole("button", { name: "Edit" }));
     const again = await screen.findByRole("dialog");
     await userEvent.click(await within(again).findByRole("checkbox", { name: /Remove the expiry/ }));
     await userEvent.click(within(again).getByRole("button", { name: "Save" }));
     await within(again).findByText(/Saved/);
-    expect(sets()[1].body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", noExpiry: true }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
+    expect(sets()[1]!.body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", noExpiry: true }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
   });
 
   it("lists computers without offering a change to a domain controller, and shows the privileged groups to those who may", async () => {

@@ -4577,6 +4577,19 @@ export interface KeystoreStatus {
   consoleSetup?: boolean;
   /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
   kekUsage?: { version: number; keys: number }[];
+  /** For each version older than the one in use: whether it may be destroyed yet. */
+  kekRetention?: KeystoreKekRetention[];
+  /** Versions destroyed on purpose. */
+  destroyed?: { version: number; destroyedAt: string }[];
+}
+
+/** One old KEK version's retention: kept while a key uses it and for 30 days after a newer one took over. */
+export interface KeystoreKekRetention {
+  version: number;
+  keys: number;
+  supersededAt?: string;
+  destroyableAfter?: string;
+  destroyable: boolean;
 }
 
 /**

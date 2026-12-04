@@ -100,6 +100,7 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 		{"GET", "/api/v1/keystore/bundles/1", nil},
 		{"POST", "/api/v1/keystore/start-over", nil},
 		{"POST", "/api/v1/keystore/versions", nil},
+		{"POST", "/api/v1/keystore/versions/1/destroy", map[string]string{"code": "0000"}},
 		{"POST", "/api/v1/keystore/change-protection", map[string]string{"mode": "file", "current": pass}},
 		{"POST", "/api/v1/keystore/escrow-check", nil},
 		{"POST", "/api/v1/keystore/escrow-check/escrow-again", map[string]any{}},
@@ -209,6 +210,11 @@ func TestKeystoreSetUpThroughTheAPI(t *testing.T) {
 	if st := status(); len(st.Versions) != 2 || st.Primary != 1 {
 		t.Fatalf("after a new version: %+v", st)
 	}
+	// An old version is destroyed only when a newer one is in use: here the
+	// first is the one in use, and the number is not one the keystore has.
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/versions/1/destroy", map[string]string{"code": "0000"}), http.StatusConflict, "keystore_version_not_old")
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/versions/x/destroy", map[string]string{"code": "0000"}), http.StatusNotFound, "not_found")
+	wantStatus(t, admin.do("POST", "/api/v1/keystore/versions/1/destroy", map[string]string{"code": ""}), http.StatusUnprocessableEntity, "validation_failed")
 
 	// The record of it all, and nothing secret in it.
 	var actions, withSecret string

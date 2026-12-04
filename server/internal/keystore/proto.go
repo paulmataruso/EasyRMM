@@ -38,6 +38,10 @@ const (
 	OpResealEscrow = "reseal_escrow"
 )
 
+// OpDestroyVersion is the log's name for destroying an old KEK version (the
+// console asks with OpWebDestroyVersion).
+const OpDestroyVersion = "destroy_version"
+
 // Console operations: the server relays them from the HTTP API to the service
 // socket, so that the keystore is set up, opened and kept from the console
 // with no command at the host (ADR-0081, amended 2026-11-30). The server asks
@@ -57,6 +61,9 @@ const (
 	OpWebReset = "web_reset"
 	// OpWebNewVersion makes the next KEK version (OpNewVersion).
 	OpWebNewVersion = "web_new_version"
+	// OpWebDestroyVersion destroys an old KEK version: Version and the
+	// recovery Code. The server has checked that no key still uses it.
+	OpWebDestroyVersion = "web_destroy_version"
 	// OpWebRecoveryFile returns everything a restore needs but the recovery
 	// code: the recovery salt and every KEK version's bundle.
 	OpWebRecoveryFile = "web_recovery_file"
@@ -279,6 +286,8 @@ type Status struct {
 	// recovery verified.
 	Primary  int          `json:"primary"`
 	Versions []KEKVersion `json:"versions"`
+	// Destroyed are the versions destroyed on purpose, with when.
+	Destroyed []DestroyedVersion `json:"destroyed,omitempty"`
 	// RecoveryVerified says the primary version's recovery was proved.
 	RecoveryVerified bool `json:"recoveryVerified"`
 	// Detail is the reason in words when the state is not unsealed, such as
@@ -303,3 +312,9 @@ const (
 	OrgReadsPerDay    = 50
 	TotalReadsPerHour = 30
 )
+
+// DestroyedVersion is a KEK version that was destroyed on purpose.
+type DestroyedVersion struct {
+	Version     int       `json:"version"`
+	DestroyedAt time.Time `json:"destroyedAt"`
+}

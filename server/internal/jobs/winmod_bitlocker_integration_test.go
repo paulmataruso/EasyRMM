@@ -36,6 +36,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/keystored"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
 )
@@ -60,6 +61,10 @@ type bitlockerSim struct {
 	pwSeq    int
 	// atEncrypt is called, with the lock released, when encryption starts.
 	atEncrypt func(volume string)
+	// pinOK is the computer's startup-PIN policy; pins are the PINs the agent
+	// gave WMI.
+	pinOK bool
+	pins  []string
 }
 
 type simVolume struct {
@@ -108,7 +113,7 @@ func (s *bitlockerSim) RecoveryPassword(_ context.Context, volumeID, protectorID
 func (s *bitlockerSim) Preconditions(context.Context) (escrow.Preconditions, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return escrow.Preconditions{Computer: s.computer, DomainController: s.dc, TPMReady: s.tpm, EditionAllows: true, RebootPending: s.reboot}, nil
+	return escrow.Preconditions{Computer: s.computer, DomainController: s.dc, TPMReady: s.tpm, EditionAllows: true, RebootPending: s.reboot, StartupPINAllowed: s.pinOK}, nil
 }
 
 func (s *bitlockerSim) Volume(_ context.Context, letter string) (*escrow.VolumeInfo, error) {
@@ -166,6 +171,16 @@ func (s *bitlockerSim) AddTPMProtector(_ context.Context, volumeID string) error
 	v := s.byID(volumeID)
 	v.tpmProt = true
 	s.log("add_tpm:" + v.letter)
+	return nil
+}
+
+func (s *bitlockerSim) AddTPMPINProtector(_ context.Context, volumeID, pin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.byID(volumeID)
+	v.tpmProt = true
+	s.pins = append(s.pins, pin)
+	s.log("add_tpm_pin:" + v.letter)
 	return nil
 }
 
@@ -235,7 +250,13 @@ func bitlockerFx(t *testing.T) *bitlockerFixture {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.svc.SetWinmod(cat, modules.New(f.db, audit.New(f.db, time.Now), log), nil)
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	sealer, err := secrets.NewSealer(secrets.Key{ID: "k1", Raw: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.SetWinmod(cat, modules.New(f.db, audit.New(f.db, time.Now), log), sealer)
 	f.svc.SetStepUp(stepUpStub{})
 
 	// A real keystore on a real socket, in file mode.
@@ -425,7 +446,7 @@ func TestBitLockerEnableEscrowsAndVerifiesBeforeEncrypting(t *testing.T) {
 		t.Fatalf("result: %+v %v", res, err)
 	}
 	var got bitlocker.Enable
-	if err := json.Unmarshal(res.Data, &got); err != nil || got != (bitlocker.Enable{Volume: "C:", Escrow: "verified", Encryption: "started", Mode: "used_space"}) {
+	if err := json.Unmarshal(res.Data, &got); err != nil || got != (bitlocker.Enable{Volume: "C:", Escrow: "verified", Encryption: "started", Mode: "used_space", Protector: "tpm"}) {
 		t.Fatalf("data: %s %v", res.Data, err)
 	}
 	// The order the ADR fixes, and the verified record already stored when
@@ -458,6 +479,75 @@ func TestBitLockerEnableEscrowsAndVerifiesBeforeEncrypting(t *testing.T) {
 	}
 	if b.count(`SELECT count(*) FROM job_runs WHERE stdout_bytes + stderr_bytes > 0`) != 0 {
 		t.Error("raw output was kept")
+	}
+}
+
+// The starting PIN of a TPM-and-PIN enable is a secret: sealed apart, delivered
+// to the agent once, given to WMI, and in no audit row, job row or result.
+func TestBitLockerEnableWithAStartupPIN(t *testing.T) {
+	b := bitlockerFx(t)
+	b.sim.pinOK = true
+	pinned := `{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin","pin":"482915"}`
+	res, err := b.enable(pinned, enableConfirm)
+	if err != nil || res.OK == nil || !*res.OK {
+		t.Fatalf("result: %+v %v", res, err)
+	}
+	var got bitlocker.Enable
+	if err := json.Unmarshal(res.Data, &got); err != nil || got.Protector != "tpm_pin" || got.Encryption != "started" {
+		t.Fatalf("data: %s %v", res.Data, err)
+	}
+	if ev := b.sim.eventsString(); ev != "add_recovery_password:C:,add_tpm_pin:C:,encrypt:C::used_only=true" {
+		t.Fatalf("events: %s", ev)
+	}
+	if len(b.sim.pins) != 1 || b.sim.pins[0] != "482915" {
+		t.Fatalf("the PIN WMI was given: %v", b.sim.pins)
+	}
+	for table, col := range map[string]string{"audit_log": "details::text", "jobs": "params::text", "winmod_job_secrets": "name"} {
+		if n := b.str(`SELECT count(*)::text FROM ` + table + ` WHERE ` + col + ` LIKE '%482915%'`); n != "0" {
+			t.Errorf("the PIN is in %s rows of %s", n, table)
+		}
+	}
+	if n := b.count(`SELECT count(*) FROM winmod_job_secrets`); n != 0 {
+		t.Errorf("%d sealed secrets are left after delivery", n)
+	}
+}
+
+// Refusals that change nothing: a PIN the console would not send, one without
+// the protector, the protector without a PIN, and a computer whose policy does
+// not allow a PIN at start.
+func TestBitLockerEnablePINRefusals(t *testing.T) {
+	b := bitlockerFx(t)
+	run := func(params string) error {
+		_, err := b.svc.RunWinmod(b.ctx, b.admin, WinmodInput{DeviceID: b.dev, Action: "bitlocker.enable", Params: json.RawMessage(params), Confirm: enableConfirm})
+		return err
+	}
+	for _, p := range []string{
+		`{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin","pin":"12345"}`,
+		`{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin","pin":"123456789012345678901"}`,
+		`{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin","pin":"12ab56"}`,
+		`{"computer":"HQ-PC","volume":"C:","protector":"usb"}`,
+	} {
+		if err := run(p); err == nil {
+			t.Errorf("%s was accepted", p)
+		}
+	}
+	if n := b.count(`SELECT count(*) FROM jobs WHERE kind = 'winmod'`); n != 0 {
+		t.Fatalf("%d jobs after refusals", n)
+	}
+	// Right in form, wrong for the computer or the protector: the agent refuses
+	// before it changes anything.
+	for name, params := range map[string]string{
+		"a PIN with the TPM":   `{"computer":"HQ-PC","volume":"C:","protector":"tpm","pin":"482915"}`,
+		"no PIN":               `{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin"}`,
+		"policy forbids a PIN": `{"computer":"HQ-PC","volume":"C:","protector":"tpm_pin","pin":"482915"}`,
+	} {
+		res, err := b.enable(params, enableConfirm)
+		if err != nil || res.OK == nil || *res.OK {
+			t.Errorf("%s: %+v %v", name, res, err)
+		}
+		if ev := b.sim.eventsString(); ev != "" {
+			t.Errorf("%s changed the computer: %s", name, ev)
+		}
 	}
 }
 

@@ -248,6 +248,9 @@ type PlatformStatus struct {
 	// KEKUsage says how many organization keys each KEK version still wraps;
 	// a version with none is needed only by backups that retain it.
 	KEKUsage []KEKUse `json:"kekUsage"`
+	// KEKRetention says, for each version older than the one in use, whether
+	// it may be destroyed yet.
+	KEKRetention []KEKRetention `json:"kekRetention"`
 }
 
 // Platform returns the keystore's status for a caller who may manage
@@ -258,5 +261,5 @@ func (s *Service) Platform(ctx context.Context, c access.Caller) (PlatformStatus
 	}
 	st := s.RefreshStatus(ctx)
 	use, err := s.KEKUsage(ctx)
-	return PlatformStatus{Status: st, KEKUsage: use}, err
+	return PlatformStatus{Status: st, KEKUsage: use, KEKRetention: retentionOf(st, use, s.now())}, err
 }

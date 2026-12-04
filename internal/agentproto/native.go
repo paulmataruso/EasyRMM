@@ -32,6 +32,22 @@ type BitLockerEnableParams struct {
 	Volume string `json:"volume"`
 	// Encryption is "used_space" (the default) or "full".
 	Encryption string `json:"encryption,omitempty"`
+	// Protector is "tpm" (the default) or "tpm_pin": the TPM and a starting
+	// PIN the person types at every start.
+	Protector string `json:"protector,omitempty"`
+	// Pin is the one-time starting PIN of "tpm_pin" (6 to 20 digits). It
+	// reaches the agent as a sealed secret of the job, goes in-process to
+	// WMI and is never logged, kept or sent back.
+	Pin string `json:"pin,omitempty"`
+}
+
+// String hides the PIN, so a log line that prints the parameters cannot show it.
+func (p BitLockerEnableParams) String() string {
+	pin := ""
+	if p.Pin != "" {
+		pin = "(secret)"
+	}
+	return "{computer:" + p.Computer + " volume:" + p.Volume + " encryption:" + p.Encryption + " protector:" + p.Protector + " pin:" + pin + "}"
 }
 
 // BitLockerEnableResult is the data of a successful NativeBitLockerEnable.
@@ -40,6 +56,8 @@ type BitLockerEnableResult struct {
 	Escrow     string `json:"escrow"`
 	Encryption string `json:"encryption"`
 	Mode       string `json:"mode"`
+	// Protector is the protector added beside the recovery password: "tpm" or "tpm_pin".
+	Protector string `json:"protector,omitempty"`
 }
 
 // NativeResult is the one result line of a native handler: ok with data, or

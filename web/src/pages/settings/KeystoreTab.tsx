@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { api, ApiError } from "../../api/client";
-import type { KeystoreInitResponse, KeystoreKekVersion, KeystoreRecoveryFile, KeystoreStatus } from "../../api/types";
+import type { KeystoreInitResponse, KeystoreKekRetention, KeystoreKekVersion, KeystoreRecoveryFile, KeystoreStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { KeystoreAlerts } from "../../components/KeystoreAlerts";
@@ -801,6 +801,68 @@ function RecoveryFileLater({ version }: { version: number }) {
   );
 }
 
+/**
+ * Destroys an old key version: its sealed key and its recovery bundle go, so a backup that holds keys wrapped by it can
+ * no longer be opened. Allowed once no key uses the version and 30 days have passed since a newer one took over; the
+ * recovery code is typed.
+ */
+function DestroyVersion({ version, retention }: { version: number; retention: KeystoreKekRetention }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const destroy = useApiMutation((vars: { code: string }) => api.post<{ version: number }>(`/keystore/versions/${version}/destroy`, vars), {
+    invalidate: ["/keystore"],
+    onSuccess: () => {
+      setCode("");
+      setOpen(false);
+    },
+  });
+  const why = retention.keys > 0
+    ? `${retention.keys} organization ${retention.keys === 1 ? "key is" : "keys are"} still wrapped by it.`
+    : retention.destroyableAfter
+      ? `Kept until ${formatDateTime(retention.destroyableAfter)}, in case a backup needs it.`
+      : "";
+  return (
+    <div className="flex flex-col gap-1">
+      <div>
+        <Button variant="danger-ghost" onClick={() => setOpen(true)} disabled={!retention.destroyable}>
+          Destroy version {version}
+        </Button>
+      </div>
+      {!retention.destroyable && why && <span className="text-xs text-muted">{why}</span>}
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Destroy key version ${version}?`}
+        description="Its key and recovery bundle are removed for good. A backup made while it was in use can no longer be opened by this keystore. It needs a second factor."
+      >
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            destroy.mutate({ code: code.trim() });
+          }}
+        >
+          <TextField
+            label="Recovery code"
+            hint="Type the code you saved. Dashes and spaces do not matter."
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            error={fieldError(destroy.error, "code")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <InlineError error={destroy.error} fields={["code"]} />
+          <div>
+            <Button type="submit" variant="danger" disabled={destroy.isPending || code.trim() === ""}>
+              {destroy.isPending ? "Destroying…" : `Destroy version ${version}`}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}
+
 function NewVersion() {
   const [open, setOpen] = useState(false);
   const make = useApiMutation(() => api.post<{ version: number }>("/keystore/versions"), {
@@ -969,6 +1031,9 @@ function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: bool
                       <div className="flex flex-wrap items-start gap-2">
                         <BundleButton version={v.version} />
                         {!v.recoveryVerifiedAt && <StartUsing version={v} />}
+                        {status.kekRetention?.find((r) => r.version === v.version) && (
+                          <DestroyVersion version={v.version} retention={status.kekRetention.find((r) => r.version === v.version)!} />
+                        )}
                         {v.recoveryVerifiedAt && v.proof === "self_check" && (
                           <Button variant="ghost" onClick={() => setChecking(v)}>
                             Check the recovery code (version {v.version})

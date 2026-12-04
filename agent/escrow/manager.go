@@ -47,6 +47,10 @@ type Preconditions struct {
 	// RebootPending: a restart is waiting, which would end a started
 	// encryption's first step badly.
 	RebootPending bool
+	// StartupPINAllowed: the computer's policy lets BitLocker ask for a PIN at
+	// start (Group Policy "Require additional authentication at startup" is on
+	// and allows a TPM with a PIN). Without it Windows refuses the protector.
+	StartupPINAllowed bool
 }
 
 // Manager changes BitLocker. On Windows it calls Win32_EncryptableVolume
@@ -63,6 +67,8 @@ type Manager interface {
 	DeleteProtector(ctx context.Context, volumeID, protectorID string) error
 	// AddTPMProtector adds the TPM protector.
 	AddTPMProtector(ctx context.Context, volumeID string) error
+	// AddTPMPINProtector adds the TPM-and-PIN protector with a starting PIN.
+	AddTPMPINProtector(ctx context.Context, volumeID, pin string) error
 	// StartEncryption starts encrypting; usedSpaceOnly encrypts only the space
 	// in use.
 	StartEncryption(ctx context.Context, volumeID string, usedSpaceOnly bool) error
@@ -270,6 +276,9 @@ const (
 	codeTPMProtector    = "tpm_protector_failed"
 	codeEncrypt         = "encrypt_failed"
 	codeBadParams       = "bad_params"
+	codePINPolicy       = "startup_pin_not_allowed"
+	protectorTPM        = "tpm"
+	protectorTPMPIN     = "tpm_pin"
 	enableUsedSpace     = "used_space"
 	enableFull          = "full"
 	enableResultVersion = agentproto.NativeBitLockerEnableVersion
@@ -306,6 +315,22 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 	default:
 		return fail(codeBadParams, "The encryption mode is not one this agent knows.")
 	}
+	protector := p.Protector
+	switch {
+	case protector == "":
+		protector = protectorTPM
+		fallthrough
+	case protector == protectorTPM:
+		if p.Pin != "" {
+			return fail(codeBadParams, "A PIN was sent, but the TPM protector takes none.")
+		}
+	case protector == protectorTPMPIN:
+		if !validPIN(p.Pin) {
+			return fail(codeBadParams, "The starting PIN must be 6 to 20 digits.")
+		}
+	default:
+		return fail(codeBadParams, "The protector is not one this agent knows.")
+	}
 	key, pub := a.currentKey()
 	if key == nil {
 		return fail(codeNotReady, "The agent has no escrow key from the server that is current, so no recovery password can be escrowed. Nothing was changed.")
@@ -336,6 +361,8 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 		return fail(codeTPM, "There is no TPM that is present, enabled and ready. Nothing was changed.")
 	case pre.RebootPending:
 		return fail(codeReboot, "A restart is pending; restart the computer and try again. Nothing was changed.")
+	case protector == protectorTPMPIN && !pre.StartupPINAllowed:
+		return fail(codePINPolicy, "This computer's policy does not let BitLocker ask for a PIN at start. Turn on \"Require additional authentication at startup\" with a TPM and PIN allowed, then try again. Nothing was changed.")
 	}
 	vol, err := a.Manager.Volume(ctx, p.Volume)
 	switch {
@@ -381,8 +408,14 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 		}
 		return fail(codeUnverified, "The server did not verify the escrowed recovery password ("+ans.State+"). Encryption was not started.")
 	}
-	// (d) the TPM protector, then (e) encryption.
-	if err := a.Manager.AddTPMProtector(ctx, vol.ID); err != nil {
+	// (d) the TPM protector (with the PIN when asked), then (e) encryption.
+	var tpmErr error
+	if protector == protectorTPMPIN {
+		tpmErr = a.Manager.AddTPMPINProtector(ctx, vol.ID, p.Pin)
+	} else {
+		tpmErr = a.Manager.AddTPMProtector(ctx, vol.ID)
+	}
+	if tpmErr != nil {
 		return fail(codeTPMProtector, "The recovery password is escrowed, but the TPM protector could not be added. Encryption was not started.")
 	}
 	if err := a.Manager.StartEncryption(ctx, vol.ID, mode == enableUsedSpace); err != nil {
@@ -390,7 +423,7 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 	}
 	a.forceReport()
 	return agentproto.NativeResult(enableResultVersion, agentproto.BitLockerEnableResult{
-		Volume: p.Volume, Escrow: agentproto.EscrowVerified, Encryption: "started", Mode: mode,
+		Volume: p.Volume, Escrow: agentproto.EscrowVerified, Encryption: "started", Mode: mode, Protector: protector,
 	}, "", "")
 }
 
@@ -423,4 +456,18 @@ func (a *Agent) removeLUKS(ctx context.Context, n agentproto.EscrowNeed) {
 		}
 	}
 	a.luks.sent, a.luks.lastRead = nil, time.Time{}
+}
+
+// validPIN says whether a starting PIN is 6 to 20 digits: what the default
+// policy allows, and the only form the console offers.
+func validPIN(pin string) bool {
+	if len(pin) < 6 || len(pin) > 20 {
+		return false
+	}
+	for _, c := range pin {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

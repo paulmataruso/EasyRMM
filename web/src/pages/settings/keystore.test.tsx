@@ -507,6 +507,45 @@ describe("Settings > Keystore, set up from the console", () => {
     expect(server.call("POST /keystore/confirm-recovery").body).toEqual({ version: 2 });
   });
 
+  it("destroys an old key version with the recovery code, once nothing needs it", async () => {
+    const user = userEvent.setup();
+    const v2: KeystoreStatus["versions"][number] = { version: 2, mode: "passphrase", state: "active", open: true, createdAt: "2026-10-01T19:00:00Z", recoveryVerifiedAt: "2026-10-01T19:00:00Z" };
+    const TWO: KeystoreStatus = {
+      ...PROVED,
+      primary: 2,
+      versions: [PROVED.versions[0]!, v2],
+      kekUsage: [{ version: 2, keys: 3 }],
+      kekRetention: [{ version: 1, keys: 0, supersededAt: "2026-10-01T19:00:00Z", destroyableAfter: "2026-10-31T19:00:00Z", destroyable: true }],
+    };
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(TWO) }));
+    server.on("POST /keystore/versions/:version/destroy", (req) =>
+      (req.body as { code: string }).code === CODE ? ok({ version: 1 }) : fail(422, "validation_failed", "Some fields need attention.", { code: "The recovery code does not open this version." }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Destroy version 1" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Destroy key version 1?" }));
+    await user.type(dialog.getByLabelText("Recovery code"), "not the code");
+    await user.click(dialog.getByRole("button", { name: "Destroy version 1" }));
+    expect(await dialog.findByText("The recovery code does not open this version.")).toBeInTheDocument();
+    await user.clear(dialog.getByLabelText("Recovery code"));
+    await user.type(dialog.getByLabelText("Recovery code"), CODE);
+    await user.click(dialog.getByRole("button", { name: "Destroy version 1" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/versions/:version/destroy")).toHaveLength(2));
+    expect(server.callsTo("POST /keystore/versions/:version/destroy")[1]!.params.version).toBe("1");
+  });
+
+  it("does not offer to destroy a key version that keys still use or that is still kept", async () => {
+    const v2: KeystoreStatus["versions"][number] = { version: 2, mode: "passphrase", state: "active", open: true, createdAt: "2026-10-01T19:00:00Z", recoveryVerifiedAt: "2026-10-01T19:00:00Z" };
+    const base: KeystoreStatus = { ...PROVED, primary: 2, versions: [PROVED.versions[0]!, v2], kekUsage: [{ version: 1, keys: 2 }] };
+    const used = { ...base, kekRetention: [{ version: 1, keys: 2, destroyable: false }] };
+    installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(used) }));
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByRole("button", { name: "Destroy version 1" })).toBeDisabled();
+    expect(main.getByText("2 organization keys are still wrapped by it.")).toBeInTheDocument();
+  });
+
   it("makes the recovery file later, from the code typed and checked", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(PROVED), "GET /keystore/recovery-file": ok(EXPORT) }));
