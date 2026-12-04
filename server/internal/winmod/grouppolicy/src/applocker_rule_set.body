@@ -1,0 +1,47 @@
+try {
+    Import-GroupPolicyModule
+    Import-AppLockerModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $ldap = Get-GpoLdap $g $c
+    $text = Get-DomainPolicyText $ldap
+    Assert-PolicyUnchanged $text
+    $vb = Get-Versions $g
+    $doc = ConvertTo-PolicyDocument $text
+    $rc = Get-RuleCollection $doc ([string]$p.collection) $true
+    $kind = [string]$p.kind
+    $id = ''
+    if (Test-Param 'ruleId') { $id = [string]$p.ruleId }
+    $rule = $null
+    $before = 'not there'
+    if ($id -ne '') {
+        foreach ($r in @($rc.ChildNodes)) {
+            if ($r.NodeType -eq 'Element' -and ([string]$r.GetAttribute('Id')).Equals($id, 'OrdinalIgnoreCase')) { $rule = $r }
+        }
+        if ($null -eq $rule) { Stop-With 'not_found' 'The policy has no rule of that identifier.' }
+        $row = ConvertTo-RuleRow $rule ([string]$p.collection)
+        $before = Join-Text (Join-Text ([string]$row.action) ' ') (Join-Text ([string]$row.kind) (Join-Text ' ' ([string]$row.condition)))
+        # A rule's kind is part of what it is: changing it is a new rule.
+        if ($rule.LocalName -cne (Get-RuleElementName $kind)) { Stop-With 'conflict' 'A rule keeps its kind. Add a new rule instead.' }
+    } else {
+        $id = [guid]::NewGuid().ToString()
+        $rule = New-RuleElement $doc $kind $id
+        [void]$rc.AppendChild($rule)
+    }
+    $rule.SetAttribute('Name', [string]$p.name)
+    $rule.SetAttribute('Description', [string]$p.description)
+    $rule.SetAttribute('UserOrGroupSid', [string]$p.sid)
+    $rule.SetAttribute('Action', [string]$p.action)
+    Set-RuleConditions $doc $rule $kind
+    $backup = Save-GpoBackup $g 'an AppLocker change' $c
+    Save-DomainPolicy $doc $ldap
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $nowDoc = ConvertTo-PolicyDocument (Get-DomainPolicyText $ldap)
+    $found = $false
+    foreach ($row in @(Get-PolicyRows $nowDoc)) { if (([string]$row.id).Equals($id, 'OrdinalIgnoreCase')) { $found = $true } }
+    if (-not $found) { Stop-With 'not_verified' 'The rule was not found in the policy after the change. Restore the backup taken before it.' }
+    Write-Changed (Format-Text 'Saved the AppLocker rule {0} in {1}.' ([string]$p.name) ([string]$g.DisplayName)) ([ordered]@{ rule = $before }) ([ordered]@{ rule = (Join-Text (Join-Text ([string]$p.action) ' ') (Join-Text $kind ' saved')); summary = (Get-PolicySummary $nowDoc) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

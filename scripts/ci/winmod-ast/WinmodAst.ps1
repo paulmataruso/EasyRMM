@@ -10,7 +10,8 @@
 #   iex             no Invoke-Expression or iex, and no [scriptblock]::Create, InvokeScript or ExpandString.
 #   command-param   no -Command or -EncodedCommand on a command (and -c, -ec on powershell, pwsh and cmd).
 #   add-type        Add-Type takes literal text only.
-#   filter          -Filter, -LDAPFilter and -FilterXPath take a literal only (a user value is never put in a filter).
+#   filter          -Filter, -LDAPFilter and -FilterXPath take a literal only (a user value is never put in a filter). The AppLocker
+#                   cmdlets' -Ldap (a GPO's LDAP path, not a filter) is the one exemption, for Get-/Set-AppLockerPolicy only.
 #   string-build    no expandable string, "+", "-f" or "-join" that includes $p or a variable assigned from it.
 #   dynamic-command no call operator or dot-sourcing of anything but a literal name (or a script block literal).
 #   remote-param    no -ComputerName, -CimSession, -Server or -Session from $p (ADR-0076).
@@ -160,7 +161,9 @@ function Test-WinmodScript {
             $pn = $el.ParameterName
             $isCommand = ($pn -ieq 'Command') -or ($pn -ieq 'EncodedCommand') -or ($shell -and (Test-WinmodParamName $el @('Command', 'EncodedCommand', 'ec') 1))
             if ($isCommand) { & $add $c 'command-param' "-$pn passes text to be run as code" }
-            if (Test-WinmodParamName $el @('Filter', 'LDAPFilter', 'FilterXPath')) {
+            # The AppLocker cmdlets' own -Ldap names a GPO's LDAP path; it is not an abbreviation of -LDAPFilter (ADR-0083 amendment 43).
+            $isAppLockerLdap = ($lower -eq 'get-applockerpolicy' -or $lower -eq 'set-applockerpolicy') -and ($pn -ieq 'Ldap')
+            if (-not $isAppLockerLdap -and (Test-WinmodParamName $el @('Filter', 'LDAPFilter', 'FilterXPath'))) {
                 if (-not (Test-WinmodLiteral (Get-WinmodParamArgument $c $el))) { & $add $c 'filter' "-$pn takes a literal only; a filter is never built from a value" }
             }
             if (Test-WinmodParamName $el @('ComputerName', 'CimSession', 'Server', 'Session') 3) {

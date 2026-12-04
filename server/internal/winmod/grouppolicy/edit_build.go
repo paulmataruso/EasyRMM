@@ -104,6 +104,8 @@ type EditRequest struct {
 	Preferences []PrefFileEdit `json:"preferences,omitempty"`
 	// Firewall changes the firewall rules in the GPO's Registry.pol (the import route, firewall_import.go).
 	Firewall []FwRuleEdit `json:"firewall,omitempty"`
+	// Redirection changes Folder Redirection in the GPO's fdeploy1.ini (redirect.go).
+	Redirection []RedirectEdit `json:"redirection,omitempty"`
 }
 
 // PrefOp is one change to an item of a preference file: "update" (name, properties, enabled or disabled, filters), "remove", "duplicate"
@@ -119,15 +121,16 @@ type PrefOp struct {
 	Delta    int           `json:"delta,omitempty"`
 	// Kind is the inner element of an "add" (Drive, SharedPrinter, ...): a new item, with the class identifiers of MS-GPPREF.
 	Kind string `json:"kind,omitempty"`
+	// Nested is the elements inside the item's Properties (a task's triggers, a TaskV2's task); on an "update" a non-nil list replaces
+	// them. ItemAttrs sets attributes of the item itself (image, desc, userContext, removePolicy, bypassErrors).
+	Nested    *[]gpp.XML `json:"nested,omitempty"`
+	ItemAttrs []gpp.Attr `json:"itemAttrs,omitempty"`
 }
 
 // PrefFileEdit is the changes to one preference file, named by its path under the GPO's tree.
 type PrefFileEdit struct {
-	File string `json:"file"`
-	// Create names the preference type (a key of gpp.Kinds) when the file is not in the GPO yet: the file is made, and the item of an
-	// "add" goes in it. The path must be the one MS-GPPREF names for the type.
-	Create string   `json:"create,omitempty"`
-	Ops    []PrefOp `json:"ops"`
+	File string   `json:"file"`
+	Ops  []PrefOp `json:"ops"`
 }
 
 // DiffLine is a line a plan adds or removes, in a file.
@@ -201,8 +204,10 @@ func BuildEdit(req EditRequest, files map[string][]byte) (*EditOutput, error) {
 		err = editPreferences(set, req.Preferences)
 	case AreaFirewall:
 		err = editFirewall(set, req.Firewall)
+	case AreaRedirection:
+		err = editRedirection(set, req.Redirection)
 	default:
-		return nil, bad("Choose security, audit, scripts, preferences or firewall.")
+		return nil, bad("Choose security, audit, scripts, preferences, firewall or redirection.")
 	}
 	if err != nil {
 		return nil, bad(err.Error())
@@ -492,10 +497,11 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 		var f *gpp.File
 		var err error
 		if !ok {
-			if f, err = newPrefFile(fe); err != nil {
-				return err
-			}
-		} else if f, err = gpp.Parse(b); err != nil {
+			// Import-GPO takes from a backup only the files its Backup.xml lists, so a preference file made here is dropped (found on a test
+			// domain, ADR-0083 amendment 44): the first item of a type is made in the Group Policy Management Console.
+			return fmt.Errorf("%s is not in this GPO. EasyRMM cannot make the first file of a type, because an import ignores it. Make the first item in the Group Policy Management Console", fe.File)
+		}
+		if f, err = gpp.Parse(b); err != nil {
 			return fmt.Errorf("%s could not be read: %w", fe.File, err)
 		}
 		if len(fe.Ops) == 0 || len(fe.Ops) > 100 {
@@ -505,6 +511,9 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 			switch op.Op {
 			case "update":
 				err = f.Update(op.UID, op.Name, op.Set, op.Unset, op.Disabled, op.Filters)
+				if err == nil && (op.Nested != nil || len(op.ItemAttrs) > 0) {
+					err = updateNested(f, op)
+				}
 			case "remove":
 				err = f.Remove(op.UID)
 			case "duplicate":
@@ -516,7 +525,11 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 				if op.Filters != nil {
 					fl = *op.Filters
 				}
-				err = f.Add(op.Kind, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name, op.Set, op.Disabled != nil && *op.Disabled, fl)
+				var nested []gpp.XML
+				if op.Nested != nil {
+					nested = *op.Nested
+				}
+				err = f.AddNested(op.Kind, "{"+strings.ToUpper(uuid.NewString())+"}", op.Name, op.ItemAttrs, op.Set, nested, op.Disabled != nil && *op.Disabled, fl)
 			default:
 				err = fmt.Errorf("a change is update, remove, duplicate, move or add")
 			}
@@ -529,16 +542,16 @@ func editPreferences(set *fileSet, edits []PrefFileEdit) error {
 	return nil
 }
 
-// newPrefFile starts a preference file that is not in the GPO: only for a type of MS-GPPREF's table, at the path the specification names
-// for it, and with the side the type allows.
-func newPrefFile(fe PrefFileEdit) (*gpp.File, error) {
-	k, ok := gpp.FindKind(fe.Create)
-	if !ok {
-		return nil, fmt.Errorf("%s is not in the GPO; name the preference type to make it", fe.File)
+// updateNested applies the nested part of an "update": a new tree for the Properties element (when one is sent) and the item's own
+// attributes. A request that sends only attributes keeps the tree the item has.
+func updateNested(f *gpp.File, op PrefOp) error {
+	if op.Nested != nil {
+		return f.SetNested(op.UID, op.ItemAttrs, *op.Nested)
 	}
-	side := strings.SplitN(fe.File, "/", 2)[0]
-	if fe.File != k.Path(side) || (k.UserOnly && side != "User") {
-		return nil, fmt.Errorf("%s is not where %s are kept", fe.File, k.Label)
+	for _, it := range f.Items() {
+		if strings.EqualFold(it.UID, op.UID) {
+			return f.SetNested(op.UID, op.ItemAttrs, it.Nested)
+		}
 	}
-	return gpp.NewFile(k), nil
+	return fmt.Errorf("the file has no item %s", op.UID)
 }

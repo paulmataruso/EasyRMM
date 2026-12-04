@@ -1,6 +1,6 @@
 # ADR-0083: Group Policy management and editing
 
-* Status: Proposed (2026-11-26). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
+* Status: Proposed (2026-11-26). Amendments 40 to 44 (2026-12-04): preference types with nested XML, name resolution policy, connection security rules, delegation changes, AppLocker and Folder Redirection, run against a throwaway GPO on the test domain (amendment 44 says what was proven and what was found). Slice 1 built (2026-11-26). Slice 2 built (2026-12-03): the registry editor (policies and
   preferences by key), the ADMX/ADML engine with the chunked copy of the controller's PolicyDefinitions, the catalogue cache, the
   `Registry.pol` reader, search, the settings diff, affected counts and modeling (RSoP for a real computer is not built, see the
   slice 2 amendments, part 2). Slice 3 built (2026-12-03): Security Settings, advanced audit policy and scripts through backup, typed edit of the copy and Import-GPO (not yet run on a domain). Slice 4 built (2026-12-03): the firewall through Microsoft's NetSecurity GPO session (not yet run on a domain). Slice 5 built (2026-12-03): Group Policy Preferences items and item-level targeting, in existing preference files (not yet run on a domain). Slice 6 built as far as no domain allows (2026-12-03): every other area is classified, read-only or not built, with the console saying which. Slice 7 built (2026-12-03): the local policy editor for Security Settings and, off a domain, for registry-based policy through IGroupPolicyObject (amendment 36, not run on Windows yet). Amendments 35 to 39: the firewall import route, RSoP of a real computer, new preference items and files, and the `gpo_affected` site fix.
@@ -903,3 +903,61 @@ Each is *Amended 2026-12-03 (decided in review)*.
     replaced by synthetic ADMX and ADML files written for the tests (the same features: a shared base file with categories and `supportedOn` definitions, `using`
     prefixes, enums with number and text values, decimals with limits, text boxes, presentations, class Both), and the fetch outputs are built from them; the
     listing page `admx_manifest_page0.txt` holds only names, sizes and hashes.
+
+## Amendments made in the final wave (2026-12-04)
+
+Each is *Amended 2026-12-04 (decided in review)*. Amendment 44 records the run on the test domain and corrects what the earlier ones say where it found them wrong.
+
+40. **The preference types with nested XML are handled, with the formats of [MS-GPPREF].** Amendment 38 left out Scheduled Tasks, Folder Options, Power Options,
+    Internet Settings, Network Options, Start Menu and Regional Options. They are now in `gpp.Kinds` with the outer and inner element names and class
+    identifiers of section 2.2.1.1.2, the paths of section 2.2.1 and the elements of the examples in section 4. Most keep their settings as attributes of `Properties`;
+    Scheduled Tasks keep `<Triggers>` inside it and a TaskV2 a whole Task Scheduler document; Internet Settings keep their values as elements. `gpp.XML` (`nested.go`) carries those elements
+    in and out: checked for element and attribute names, size (400 elements, 10 deep, 4,096 characters of text), no password in a name or an attribute, and text or children but not both.
+    `PrefOp` has `nested` (on `add`, and on `update` where it replaces the tree) and `itemAttrs` (`image`, `desc`, `userContext`, `removePolicy`, `bypassErrors` of the item itself).
+    Control Panel is not offered: the specification names no setting for it. The test domain's GPOs have no preferences, so no real XML of these types could be read: the formats are the
+    specification's examples. **Amendment 44 narrows this:** new files cannot be made, so these types are edited only in a GPO that already has the file.
+41. **Name resolution policy, connection security rules and delegation are changed through the cmdlets that name the GPO.** `nrpt_list`, `nrpt_set`, `nrpt_remove` use DnsClient with
+    `-GpoName` (and `-Server` of the controller the script runs on); `ipsec_list`, `ipsec_set`, `ipsec_remove` use the NetSecurity GPO session of the firewall (`Open-NetGPO`, `New-` or
+    `Set-NetIPsecRule`, `Save-NetGPO`) and may add a Kerberos computer authentication set in the same session; `perm_set` and `perm_remove` use `Set-GPPermission`. Each change goes through the
+    gates of every change (step-up, typed reason, versions, automatic backup, approval for a Default policy or a GPO linked at the domain root, to Domain Controllers or a site, audit with the text
+    before and after). **Safeguards (decided in review):** a connection security rule that requires authentication and covers every address is refused unless the request says
+    `acknowledgeAllTraffic`; only Transport mode is offered. Delegation: the script refuses to lower or remove SYSTEM, Domain Admins or Enterprise Admins (`protected_trustee`), refuses a
+    change that leaves nobody with full control (`no_owner`) or nobody with Read or Apply (`no_reader`, MS16-072), and removing a permission is confirmed by typing the GPO's name.
+    **Policy-based QoS (an earlier version of this amendment) is not built:** see amendment 44.
+42. **Folder Redirection is edited through the backup and import path.** A new area, `redirection`, of `backup_read`, the plan and `backup_edit`: the file is `User\Documents & Settings\fdeploy1.ini`,
+    Version One of [MS-GPFR] (section 2.2.2): a version section, a `Folder_Redirection` section of `GUID=SIDs` pairs, one `GUID_SID` section per pair with a hexadecimal `Flags` and the
+    `FullPath`, `ParentFolder`, `RelativePath` and `ExcludeFolders` keys, with the flags and folder GUIDs of sections 2.2.2.2.1 and 1.9. `redirect.go` reads it into entries and applies `set` and
+    `remove`: lines it does not know, the file's encoding and flag bits it does not own are kept, SIDs are appended (the first matching group applies). The older `fdeploy.ini` is not touched.
+    The path check of the script (`Test-EditPath`) allows `&` in a name (the folder is `Documents & Settings`); a path is only ever data (amendment 44, security check), which re-pins every script. Migration
+    `967xx_gpo_edit_plans_redirection` adds the area to the plan table's check. **The file must already be in the GPO** (amendment 44). *Not proven:* no GPO on the test domain has an
+    `fdeploy1.ini`, and none can be made without the Group Policy Management Console, so no redirection was imported or read back, and the form of the version key is unanswered (the specification's prose says
+    `VersionNumber`, its example `version`; an existing file's is kept). The example's `Flags=4001` with a path and no 0x1000 flag is read as "other options" and not changed.
+43. **AppLocker is edited with Microsoft's AppLocker cmdlets.** `applocker_list` reads the policy with `Get-AppLockerPolicy -Domain -Ldap <LDAP path of the GPO> -Xml` and returns the collections, their
+    modes, the rules and the SHA-256 of the policy text; `applocker_rule_set`, `applocker_rule_remove`, `applocker_mode_set` and `applocker_defaults` change the policy's XML with the XML object model (never by
+    building text from a parameter) and write it with `Set-AppLockerPolicy -XmlPolicy <file in the agent's staging folder> -Ldap`. Every change names the hash it read (`baseSha256`) and is refused as
+    `changed_meanwhile` if the policy is no longer that. A policy that cannot be read is never taken for an empty one. Rules by path, publisher and file hash are typed; other kinds are listed and can be removed.
+    **Safeguards (decided in review):** enforcing a collection, or removing the last Allow rule for Administrators of an enforced collection, is refused (`would_block_all`). The repository's AST check read `-Ldap` as an
+    abbreviation of `-LDAPFilter` and banned it; it now exempts the AppLocker cmdlets' own `-Ldap`, with a fixture for it and one that keeps it banned elsewhere. *Proven in amendment 44.*
+44. **Run against a throwaway GPO on the test domain (2026-12-04), and what it found.** A GPO `EasyRMM-Proof-<date>` was made on the test domain controller, linked only to the `EasyRMM-Test` OU, and the catalogue
+    scripts were run on it the way the agent runs them (a JSON document on standard input). It and a second throwaway GPO were then unlinked and deleted and the domain's Win11 computer refreshed. Results:
+    * **Version bumps: yes.** The directory and SYSVOL versions rose by one for each name resolution rule change, connection security rule change, AppLocker change and `backup_edit`
+      (an import also raised the user version by one).
+    * **Name resolution, connection security, AppLocker: proven** (add, list, change, remove; the real object read back). A rule's text before and after is in the answer. The default rules, an audit-mode change, a refusal to enforce a
+      collection with no Administrators rule, a refusal of a stale hash, and a rule whose path is `C:\Tools & More\*` (stored as written, nothing run) all behaved as designed. A connection security rule for a remote
+      address is read back as `172.16.0.0/255.255.255.0`. Delegation: a change to the level a principal already had read back correctly; the refusals were not run on a principal that exists in the domain.
+    * **Editing an existing preference file: proven, including on a client.** An item of an existing `Registry.xml` was changed and copied through `backup_read`, the plan engine, `edit_stage` and `backup_edit`
+      (`verified`), and the Win11 computer, after `gpupdate /force`, wrote the changed value (`proof-by-easyrmm`) for an item whose action is Replace. The same refresh applied the AppLocker audit-mode policy there.
+    * **Import-GPO ignores a preference file its backup does not list.** A new `ScheduledTasks.xml` put in the working copy was not imported (`verified` false). Listing it in `Backup.xml` (the extension list and the
+      `GroupPolicyExtension` entries, with the extension and tool GUIDs read from the controller's registry) made `Import-GPO` fail with an access violation in GPMC's own code in every variant tried; changing only
+      the extension list text was imported without error but copied nothing. **So EasyRMM does not make a file the GPO lacks** (the `create` field and `gpp.NewFile` are gone: a change names a file that is in the GPO, or is refused with
+      "make the first item in the Group Policy Management Console"). This corrects amendments 16, 23 and 38, and applies to Folder Redirection too. Preference types whose file cannot be made this way can only be handled
+      once the GPO has the file, which means the nested-XML types (Scheduled Tasks and the rest) could not be run for real: no GPO had one, and none can be made without the console.
+    * **Policy-based QoS is not offered.** `New-NetQosPolicy -PolicyStore "<domain>\<GPO>"` failed with "The system cannot find the file specified" on this controller for every form of the store name tried, also for a GPO
+      that has a registry policy file; reading (`Get-NetQosPolicy`) worked and returned nothing. The QoS scripts, actions, tab and tests were removed. The long-tail note says it is not editable here, and why.
+    * **Two bugs the run found, fixed.** `backup_edit` read the manifest's `delete` property directly, which does not exist when false (the Go side omits it), so under strict mode **every** `backup_edit` failed since slice 3;
+      it now reads it with `Get-Prop`. And `New-NetQosPolicy` refuses -1 for an action, so unset values are not passed (moot after the QoS removal). The "before" summary of `applocker_defaults` was computed after the change.
+    * **Security check on `&` in a path.** Every place a request path reaches PowerShell was read: it is JSON on standard input, then a parameter or a string argument of a cmdlet (`Join-Path`, `GetFullPath`, `ReadAllBytes`,
+      `SetAttribute`, the INI text), and the two native programs the scripts run (`secedit.exe`, `gpresult.exe`) take paths the script made in its own staging folder, not a request value. No script uses the call operator on a
+      variable, `Invoke-Expression`, `Start-Process`, `cmd`, or builds a command line. Tests pin this for every script, and pin the path check with `C:\a & calc.exe`, traversals, drives, quotes, `$(...)`, backticks, `|`, `;` and line breaks.
+    * **Not answered:** whether `Import-GPO` keeps an `fdeploy1.ini` and the form of its version key (no GPO has one); whether a client processes the nested-XML preference types (no GPO could have one).
+    * **Not built:** bulk modeling, the Control Panel preference type, policy-based QoS.

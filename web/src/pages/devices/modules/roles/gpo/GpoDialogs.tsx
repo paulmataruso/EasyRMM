@@ -258,3 +258,37 @@ export function RestoreDialog({ device, backup, current, onClose }: Base & { bac
 }
 
 export type DetailGpo = GpoDetail;
+
+const LEVELS: [string, string][] = [
+  ["GpoRead", "Read"],
+  ["GpoApply", "Read and apply group policy"],
+  ["GpoEdit", "Edit settings"],
+  ["GpoEditDeleteModifySecurity", "Edit settings, delete and change security"],
+];
+
+/** Who may read, apply or edit a GPO (delegation, ADR-0083 amendment 41): Set-GPPermission with the level chosen. */
+export function PermSetDialog({ device, gpo, trustee, onClose }: Base & { gpo: Gpo; trustee: Trustee | null }) {
+  const [sid, setSid] = useState(trustee?.sid ?? "");
+  const [level, setLevel] = useState(trustee?.permission && LEVELS.some(([v]) => v === trustee.permission) ? trustee.permission : "GpoRead");
+  const ok = /^S-1-\d{1,10}(-\d{1,10}){1,15}$/.test(sid.trim());
+  return (
+    <GpoChangeDialog device={device} title={trustee ? `Change the permission of ${trustee.name}` : `Add a permission to ${gpo.name}`} label="Save" valid={ok} onClose={onClose}
+      op={{ action: "perm_set", params: { id: gpo.id, trustee: sid.trim(), level, ...expect(gpo) }, subject: `${gpo.name}: ${trustee?.name ?? sid.trim()} ${level}` }} defaultName={dflt(gpo)}>
+      <TextField label="Security identifier (SID) of a user or group" value={sid} onChange={(e) => setSid(e.target.value)} placeholder="S-1-5-21-…" required disabled={Boolean(trustee)}
+        hint="Find a SID in the Directory view." />
+      <SelectField label="Permission" value={level} onChange={(e) => setLevel(e.target.value)}>
+        {LEVELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </SelectField>
+      <p className="text-xs text-muted">SYSTEM, Domain Admins and Enterprise Admins keep full control. The change is refused when it would leave nobody able to edit the GPO or nobody who can read it. A backup is kept first.</p>
+    </GpoChangeDialog>
+  );
+}
+
+export function PermRemoveDialog({ device, gpo, trustee, onClose }: Base & { gpo: Gpo; trustee: Trustee }) {
+  return (
+    <GpoChangeDialog device={device} title={`Remove ${trustee.name} from the delegation of ${gpo.name}`} label="Remove" danger onClose={onClose}
+      op={{ action: "perm_remove", params: { id: gpo.id, name: gpo.name, trustee: trustee.sid, ...expect(gpo) }, confirmSubject: gpo.name, subject: `${gpo.name}: ${trustee.name}` }} defaultName={dflt(gpo)}>
+      <p className="text-sm">{trustee.name} loses every permission it has on this GPO. The change is refused when it would leave nobody able to edit the GPO or nobody who can read it.</p>
+    </GpoChangeDialog>
+  );
+}

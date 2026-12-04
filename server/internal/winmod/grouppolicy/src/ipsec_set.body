@@ -1,0 +1,55 @@
+try {
+    Import-GroupPolicyModule
+    Import-NetSecurityModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $store = Get-PolicyStore $g $c
+    $name = ''
+    if (Test-Param 'ruleName') { $name = [string]$p.ruleName }
+    $old = $null
+    if ($name -ne '') {
+        $found = @(Get-IpsecRows $store $name)
+        if ($found.Count -eq 0) { Stop-With 'not_found' 'The GPO has no connection security rule of that name.' }
+        $old = $found[0]
+    }
+    $backup = Save-GpoBackup $g 'a connection security rule change' $c
+    $session = Open-NetGPO -PolicyStore $store
+    $a = @{}
+    if (Test-Param 'description') { $a['Description'] = [string]$p.description }
+    if (Test-Param 'enabled') { if ($p.enabled -eq $true) { $a['Enabled'] = 'True' } else { $a['Enabled'] = 'False' } }
+    if (Test-Param 'profile') { $a['Profile'] = [string]$p.profile }
+    if (Test-Param 'mode') { $a['Mode'] = [string]$p.mode }
+    if (Test-Param 'inbound') { $a['InboundSecurity'] = [string]$p.inbound }
+    if (Test-Param 'outbound') { $a['OutboundSecurity'] = [string]$p.outbound }
+    if (Test-Param 'protocol') { $a['Protocol'] = [string]$p.protocol }
+    if (Test-Param 'localPort') { $a['LocalPort'] = @(([string]$p.localPort).Split(',')) }
+    if (Test-Param 'remotePort') { $a['RemotePort'] = @(([string]$p.remotePort).Split(',')) }
+    if (Test-Param 'localAddress') { $a['LocalAddress'] = @(([string]$p.localAddress).Split(',')) }
+    if (Test-Param 'remoteAddress') { $a['RemoteAddress'] = @(([string]$p.remoteAddress).Split(',')) }
+    if ((Test-Param 'auth') -and [string]$p.auth -eq 'KerberosComputer') {
+        # A new authentication set: the computer, with Kerberos V5, in the same GPO.
+        $setName = Join-Text '{' (Join-Text ([guid]::NewGuid().ToString().ToUpperInvariant()) '}')
+        $proposal = New-NetIPsecAuthProposal -Machine -Kerberos
+        [void](New-NetIPsecPhase1AuthSet -Name $setName -DisplayName 'EasyRMM computer Kerberos' -Proposal $proposal -GPOSession $session)
+        $a['Phase1AuthSet'] = $setName
+    }
+    if ($name -eq '') {
+        [void](New-NetIPsecRule -DisplayName ([string]$p.displayName) -GPOSession $session @a)
+    } elseif (Test-Param 'displayName') {
+        [void](Set-NetIPsecRule -IPsecRuleName $name -NewDisplayName ([string]$p.displayName) -GPOSession $session @a)
+    } else {
+        [void](Set-NetIPsecRule -IPsecRuleName $name -GPOSession $session @a)
+    }
+    Save-NetGPO -GPOSession $session
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $now = $null
+    foreach ($r in @(Get-IpsecRows $store '')) {
+        if (($name -ne '' -and [string]$r.name -eq $name) -or ($name -eq '' -and [string]$r.displayName -eq [string]$p.displayName)) { $now = $r }
+    }
+    Write-Changed (Format-Text 'Saved a connection security rule in {0}.' ([string]$g.DisplayName) '') ([ordered]@{ rule = (Get-IpsecText $old) }) ([ordered]@{ rule = (Get-IpsecText $now) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

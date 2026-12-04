@@ -1,0 +1,29 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    if (-not ([string]$g.DisplayName).Equals([string]$p.name, 'OrdinalIgnoreCase')) { Stop-With 'name_mismatch' 'The name typed is not this GPO''s name.' }
+    Assert-Versions $g
+    $sid = [string]$p.trustee
+    if (Test-KeepsFullControl $sid) {
+        Stop-With 'protected_trustee' 'SYSTEM, Domain Admins and Enterprise Admins keep full control of a GPO. Change another principal.'
+    }
+    $t = Resolve-Trustee $sid $c
+    $perms = @(Get-GPPermission -Guid ([string]$p.id) -All @common)
+    $was = Get-TrusteeLevel $perms $sid
+    if ($was -eq 'None') { Stop-With 'not_found' 'That principal has no permission on this GPO.' }
+    if (-not (Test-SomeoneElseOwns $perms $sid)) {
+        Stop-With 'no_owner' 'That would leave nobody who can edit this GPO and change its permissions.'
+    }
+    if (-not (Test-AppliesToSomeone $perms $sid $false)) {
+        Stop-With 'no_reader' 'That would leave no principal with Read or Apply on this GPO, and it would stop applying to computers and users. Add a group that can read it first.'
+    }
+    $vb = Get-Versions $g
+    $backup = Save-GpoBackup $g 'a delegation change' $c
+    [void](Set-GPPermission -Guid ([string]$p.id) -TargetName ([string]$t.Name) -TargetType ([string]$t.Type) -PermissionLevel None -Replace @common)
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    Write-Changed (Format-Text 'Removed {0} from the permissions of {1}.' ([string]$t.Name) ([string]$g.DisplayName)) ([ordered]@{ permission = $was }) ([ordered]@{ permission = 'None' }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

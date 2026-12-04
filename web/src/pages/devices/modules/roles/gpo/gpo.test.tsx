@@ -656,6 +656,50 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
   });
 
+  it("changes name resolution and connection security rules, and refuses an unscoped Require", async () => {
+    const NRPT = { gpoId: BASELINE.id, truncated: false, rules: [{ name: "{1A2B3C4D-0000-4000-8000-000000000001}", displayName: "", comment: "", namespace: ".corp.test", nameServers: "10.0.0.2", dnssec: false, dnssecValidation: false, directAccess: false }] };
+    const IPSEC = { gpoId: BASELINE.id, truncated: false, rules: [] };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.nrpt_list": NRPT, "group_policy.ipsec_list": IPSEC }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Network policy" }));
+    expect(screen.queryByRole("radio", { name: "QoS" })).toBeNull();
+    const nrow = (await screen.findByText(".corp.test", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(nrow).getByRole("button", { name: "Remove" }));
+    const rm = await screen.findByRole("dialog", { name: "Remove a name resolution rule" });
+    await userEvent.type(within(rm).getByLabelText(/Why/), "The old zone is gone");
+    await userEvent.click(within(rm).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(winmod(api, "group_policy.nrpt_remove")).toBeTruthy());
+    expect(winmod(api, "group_policy.nrpt_remove")!.body).toMatchObject({ params: { ruleName: "{1A2B3C4D-0000-4000-8000-000000000001}" } });
+
+    await userEvent.click(screen.getByRole("radio", { name: "Connection security" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add a rule…" }));
+    const ip = await screen.findByRole("dialog", { name: "Add a connection security rule" });
+    await userEvent.type(within(ip).getByLabelText(/^Name/), "Servers authenticate");
+    await userEvent.selectOptions(within(ip).getByLabelText("Inbound traffic"), "Require");
+    expect(within(ip).getByText(/Requiring authentication for all traffic can cut computers off/)).toBeInTheDocument();
+    expect(within(ip).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(within(ip).getByLabelText("Remote addresses"), "10.0.0.0/24");
+    await userEvent.type(within(ip).getByLabelText(/Why/), "Authenticate server traffic");
+    await userEvent.click(within(ip).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.ipsec_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.ipsec_set")!.body).toMatchObject({ params: { displayName: "Servers authenticate", inbound: "Require", remoteAddress: "10.0.0.0/24", auth: "KerberosComputer", mode: "Transport" } });
+  });
+
+  it("changes and removes a permission in the delegation list", async () => {
+    const api = installFakeApi(routes(admin, RESULTS));
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Details" }));
+    const dlg = await screen.findByRole("dialog");
+    const da = (await within(dlg).findByText("Domain Admins", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(da).getByRole("button", { name: "Change" }));
+    const set = await screen.findByRole("dialog", { name: "Change the permission of Domain Admins" });
+    await userEvent.selectOptions(within(set).getByLabelText("Permission"), "GpoEdit");
+    await userEvent.type(within(set).getByLabelText(/Why/), "Test the safeguard");
+    await userEvent.click(within(set).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.perm_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.perm_set")!.body).toMatchObject({ params: { id: BASELINE.id, trustee: "S-1-5-21-1-2-3-512", level: "GpoEdit" } });
+  });
+
   it("changes a firewall rule by the import route when the session route is not wanted", async () => {
     const FW = { gpoId: BASELINE.id, truncated: false, profiles: [], rules: [] };
     const MODEL = {
@@ -719,11 +763,12 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.backup_edit")!.body).toMatchObject({ params: { area: "preferences", parts: 1 } });
   });
 
-  it("adds a preference item and makes the file when the GPO has none", async () => {
+  it("adds a preference item to a file the GPO has, and offers no new file", async () => {
     const MODEL = {
-      versions: { computer: ver(3), user: ver(0) }, files: [],
+      versions: { computer: ver(3), user: ver(0) },
+      files: [{ file: "User/Preferences/Drives/Drives.xml", side: "User", group: "Drives", items: [] }],
       kinds: [
-        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", userOnly: true, items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
+        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
         { key: "Files", label: "Files", dir: "Files", file: "Files.xml", items: [{ name: "File", clsid: "{50BE44C8-567A-4ed1-B1D0-9234FE1F38AF}" }] },
       ],
     };
@@ -739,14 +784,94 @@ describe("the administrative templates", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add a preference item" });
     const go = within(dialog).getByRole("button", { name: "Review and save…" });
     expect(go).toBeDisabled();
-    expect(within(dialog).getByLabelText("Applies to")).toBeDisabled();
+    expect(within(dialog).queryByText("Files")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "S:");
     await userEvent.click(go);
     await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
     expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
       gpoId: BASELINE.id, area: "preferences",
-      preferences: [{ file: "User/Preferences/Drives/Drives.xml", create: "Drives", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
+      preferences: [{ file: "User/Preferences/Drives/Drives.xml", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
     });
+  });
+
+  it("says the first preference item of a GPO is made in the console", async () => {
+    installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok({ versions: { computer: ver(3), user: ver(0) }, files: [], kinds: [] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    expect(await screen.findByText(/Make the first item of a type in the Group Policy Management Console/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add an item…" })).toBeNull();
+  });
+
+  it("redirects a folder and previews the change through the edit plan", async () => {
+    const DOCS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}";
+    const MODEL = {
+      versions: { computer: ver(3), user: ver(0) }, hasFile: true,
+      folders: [{ guid: DOCS, name: "Documents" }, { guid: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", name: "Desktop" }],
+      entries: [{ folder: DOCS, folderName: "Documents", sid: "S-1-1-0", mode: "path", fullPath: "\\\\fs\\home\\%USERNAME%", parentFolder: "", relativePath: "", excludeFolders: [], moveContents: true, exclusive: false, relocateOnMove: false, flags: "1001" }],
+    };
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok(MODEL),
+        "POST /devices/:id/gpo/edit/plan": ok({ transferId: "99999999-9999-9999-9999-999999999999", parts: 1, zipSha256: "a".repeat(64), summary: "1 file(s) change", versions: { computer: ver(3), user: ver(0) }, area: "redirection", diff: [] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Folder redirection" }));
+    expect(await screen.findByText("Documents", { selector: "td" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Redirect a folder…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Redirect a folder" });
+    const go = within(dialog).getByRole("button", { name: "Review and save…" });
+    expect(go).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Folder"), "Desktop");
+    await userEvent.type(within(dialog).getByLabelText("Path"), "C:\\local");
+    expect(within(dialog).getByText(/The destination is a UNC path/)).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Path"));
+    await userEvent.type(within(dialog).getByLabelText("Path"), "\\\\fs\\desk\\%USERNAME%");
+    await userEvent.click(go);
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
+    expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
+      gpoId: BASELINE.id, area: "redirection",
+      redirection: [{ op: "set", folder: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", sid: "S-1-1-0", mode: "path", fullPath: "\\\\fs\\desk\\%USERNAME%", moveContents: true, exclusive: true }],
+    });
+  });
+
+  it("adds an AppLocker rule and an enforcement mode against the policy it read", async () => {
+    const SHA = "b".repeat(64);
+    const LIST = {
+      gpoId: BASELINE.id, found: true, sha256: SHA, truncated: false,
+      collections: [{ collection: "Exe", mode: "AuditOnly", rules: 1 }, { collection: "Msi", mode: "NotConfigured", rules: 0 }, { collection: "Script", mode: "NotConfigured", rules: 0 }, { collection: "Dll", mode: "NotConfigured", rules: 0 }, { collection: "Appx", mode: "NotConfigured", rules: 0 }],
+      rules: [{ collection: "Exe", id: "11111111-1111-4111-8111-111111111111", name: "Allow Program Files", description: "", sid: "S-1-1-0", action: "Allow", kind: "path", condition: "%PROGRAMFILES%\\*" }],
+    };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.applocker_list": LIST }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "AppLocker" }));
+    expect(await screen.findByText("Allow Program Files")).toBeInTheDocument();
+    const execRow = screen.getByText("Executable files", { selector: "td" }).closest("tr")!;
+    await userEvent.click(within(execRow).getByRole("button", { name: "Add a rule…" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add an AppLocker rule" });
+    const save = within(dlg).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(dlg).getByLabelText(/^Name/), "Allow Contoso");
+    await userEvent.type(within(dlg).getByLabelText("Path"), "%PROGRAMFILES%\\Contoso\\*");
+    await userEvent.type(within(dlg).getByLabelText(/Why/), "Allow the line of business program");
+    await userEvent.click(save);
+    await waitFor(() => expect(winmod(api, "group_policy.applocker_rule_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.applocker_rule_set")!.body).toMatchObject({
+      params: { id: BASELINE.id, collection: "Exe", baseSha256: SHA, name: "Allow Contoso", sid: "S-1-1-0", action: "Allow", kind: "path", path: "%PROGRAMFILES%\\Contoso\\*" },
+    });
+
+    await userEvent.click(within(execRow).getByRole("button", { name: "Change mode…" }));
+    const md = await screen.findByRole("dialog", { name: "Executable files: enforcement" });
+    await userEvent.selectOptions(within(md).getByLabelText("Mode"), "Enabled");
+    expect(within(md).getByText(/blocks whatever no Allow rule covers/)).toBeInTheDocument();
+    await userEvent.type(within(md).getByLabelText(/Why/), "Enforce after the audit period");
+    await userEvent.click(within(md).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.applocker_mode_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.applocker_mode_set")!.body).toMatchObject({ params: { collection: "Exe", mode: "Enabled", baseSha256: SHA } });
   });
 
   it("offers no security change to someone with gpo.view only", async () => {
