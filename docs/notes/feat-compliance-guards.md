@@ -1,7 +1,7 @@
 # feat/compliance-guards (P1b, guard rules and BitLocker): notes for the changelog
 
 Based on `origin/feat/compliance-rest` (af3f7fa6, which already holds the P1B ADR amendments; mine are "Built" notes that say where the build differs).
-Migration: `97401_compliance_guards_signin.sql` (the integrator renumbers). Not built here: the domain controller fixes (a later builder).
+Migration: `97401_compliance_guards_signin.sql` (the integrator renumbers). Part 2 (renaming, domain controller fixes) is below.
 
 ## What was built
 
@@ -46,3 +46,30 @@ Migration: `97401_compliance_guards_signin.sql` (the integrator renumbers). Not 
 - Group members of Administrators are not expanded (a group is not counted as an enabled administrator, so the guards refuse more, never less).
 - The BitLocker volume is fixed to `C:`; the TPM check reads the last inventory, and the agent checks again.
 - Playwright was not run (no new spec).
+
+## Part 2: renaming and domain controller fixes (merged feat/gpo-rest first)
+
+- **Renaming:** settings `accounts-rename-admin`/`-guest` (tier 2), script options `rename-admin=NAME`/`rename-guest=NAME`, Go options
+  `RenameAdmin`/`RenameGuest`, fix request `names` per item, migration `97402_compliance_fix_new_name.sql` (the name is kept so an
+  approval renames to the agreed name), console field in the fix dialog. The name is in the job options (audit row) and the result value.
+- **Domain controller fixes:** new Group Policy module action `group_policy.dc_compliance_apply` (script `dc_compliance_apply`, pinned;
+  `pins.go` has one new line). It writes one of four registry settings with `Set-GPRegistryValue` into "EasyRMM Compliance - Domain
+  Controllers" (created if missing, linked to the Domain Controllers OU), refusing the Default policies. Four `win.dc.*` controls now
+  have a tier 3 fix (warning `warn.t3.dc.v1`); the queue refuses a computer that is not the chosen controller (`SetControllers`, wired in
+  `app.go`). Preview: the control's preconditions state key, value and GPO.
+- **Security-template settings (decided in review): not written.** On a controller the items are not offered; the console shows
+  "Fix in Group Policy Management" and the exact GPMC path (`fix/template.go`).
+- Fixed: `96701_gpo_edit_plans_redirection.sql` from feat/gpo-rest had no goose markers, so no test database could migrate; added them.
+- Counts in `engine_integration_test.go` updated (299 controls, 184 Windows controls).
+
+### Proven where (part 2)
+- Tests: PowerShell 7 flow harness for renaming (no name skips, name applies, undo restores); Go unit tests (names, options, template paths);
+  PostgreSQL integration for the domain controller path (not chosen refused with nothing recorded, chosen creates the module job with the
+  setting and audit row, template settings blocked with the path).
+- **Test domain (DC 172.16.0.73):** the generated `dc_compliance_apply.ps1` ran on the controller with three constants changed (GPO name
+  `EasyRMM-P1-DC-Compliance`, link target OU `EasyRMM-Test`, staging folder `C:\Windows\Temp\EasyRMM-P1-7f3a91`): it created the GPO,
+  wrote `SupportedEncryptionTypes` (Kerberos policy key) and `LDAPServerIntegrity`, read both back with `Get-GPRegistryValue`, and linked
+  to `EasyRMM-Test` only (Domain Controllers OU links unchanged). Then the link, the GPO and the folder were removed; the DC holds only
+  the two Default policies and the pre-existing `EasyRMM-Test-GPO`. Nothing under ProgramData or Program Files was touched.
+- Not proven: the real name and the Domain Controllers OU link, a Group Policy refresh applying the values on a controller, the module
+  action through the agent, and the rename on a real computer (the VM has no agent; renaming is not worth risking WinRM).

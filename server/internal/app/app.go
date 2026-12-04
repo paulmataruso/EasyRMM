@@ -469,7 +469,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.AgentLogs = agentlogs.New(db, auditLog, cfg.AgentLogRetentionDays, log)
 	d.Modules = modules.New(db, auditLog, log)
 	// The compliance scan reads a domain's controls from the controller chosen for it (ADR-0075, section 3).
-	d.Compliance.SetControllers(activedirectory.New(db, d.Modules, auditLog))
+	adCtl := activedirectory.New(db, d.Modules, auditLog)
+	d.Compliance.SetControllers(adCtl)
+	d.ComplianceFix.SetControllers(adCtl)
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).

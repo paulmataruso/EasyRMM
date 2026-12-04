@@ -1309,3 +1309,23 @@ them on the existing fix queue, its agreement, step-up and audit.
   key, waits for the server to verify it, and only then encrypts. A refusal by the gate puts the item back to open and is audited
   (`compliance.fix.dispatch_failed`). The volume is `C:`, used space only. A job that ends well marks the item applied and the re-scan
   says whether the volume is protected.
+
+*Built 2026-12-04, part 2 (decided in review): domain controller fixes and renaming.*
+
+* **Domain controller fixes.** The four registry-based controls (`win.dc.kerberos-types`, `kdc-default-types`, `ldap-signing`,
+  `ldap-channel-binding`) have a tier 3 fix with its own warning (`warn.t3.dc.v1`). It runs the Group Policy module's new action
+  `group_policy.dc_compliance_apply`, which writes the value with `Set-GPRegistryValue` into the GPO "EasyRMM Compliance - Domain
+  Controllers" (created if missing, linked to the Domain Controllers OU) and refuses the Default policies. The queue refuses
+  any computer but the controller chosen for the domain (`not_chosen`, before anything is recorded). The preview is the control's
+  preconditions: the exact key, value and GPO. Step-up, the typed name and the audit row (`winmod.group_policy.dc_compliance_apply`
+  with the setting) are the framework's. No undo from the queue: the module keeps a backup before each change, and the Group Policy
+  tab restores it.
+* **Security-template settings are not written (decided in review).** User rights, security options and account policies live in
+  GptTmpl.inf. The GPO import path drops a file the backup does not list, and editing `Backup.xml` crashed the Group Policy Management
+  Console on the test domain, so no safe write was found. On a domain controller these items are not offered; the console shows
+  "Fix in Group Policy Management" with the exact path (for example "... Security Settings > Account Policies > Password Policy >
+  Minimum password length"). A server refuses the fix too (`not_offered`).
+* **Renaming.** `accounts-rename-admin` and `accounts-rename-guest` (secedit `NewAdministratorName` and `NewGuestName`, tier 2). The fix
+  asks for the new name (1 to 20 letters, digits, spaces, dots, dashes, underscores; not the old name). It goes to the script as
+  `rename-admin=NAME`, is kept on the item (migration 97402) so an approval renames to the agreed name, and is in the job's options
+  and so in the audit row; the setting's result value is the new name.

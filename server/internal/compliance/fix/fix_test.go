@@ -19,6 +19,7 @@ type libControl struct {
 	ApplyRef       *struct {
 		Kind     string   `json:"kind"`
 		Action   string   `json:"action"`
+		Setting  string   `json:"setting"`
 		Settings []string `json:"settings"`
 	} `json:"apply_ref"`
 	ExecutorRef struct {
@@ -180,9 +181,10 @@ func TestLinuxHasNoPerControlFix(t *testing.T) {
 		}
 		if c.Platforms.OS == "windows" && c.ApplySupported && c.ApplyRef != nil && c.ApplyRef.Kind == "winmod" {
 			// The BitLocker fix is handed to the module's action, with the T3 agreement and its own warning.
-			if c.ID != "win.bitlocker.protected" || c.ApplyRef.Action != "bitlocker.enable" || c.RiskTier != T3 || c.UndoKind != "none" ||
-				c.WarningID == nil || *c.WarningID != "warn.t3.bitlocker.v1" {
-				t.Errorf("%s: the module hand-off is only BitLocker's, at T3, with its own warning and no undo", c.ID)
+			bl := c.ID == "win.bitlocker.protected" && c.ApplyRef.Action == "bitlocker.enable" && c.WarningID != nil && *c.WarningID == "warn.t3.bitlocker.v1"
+			dc := strings.HasPrefix(c.ID, "win.dc.") && c.ApplyRef.Action == "group_policy.dc_compliance_apply" && c.ApplyRef.Setting != "" && c.WarningID != nil && *c.WarningID == "warn.t3.dc.v1"
+			if !(bl || dc) || c.RiskTier != T3 || c.UndoKind != "none" {
+				t.Errorf("%s: the module hand-off is only BitLocker's or a domain controller registry setting's, at T3, with its own warning and no undo", c.ID)
 			}
 			continue
 		}

@@ -46,6 +46,7 @@ var activeStates = []string{StateOpen, StateAwaiting, StateApplying, StateApplie
 type Service struct {
 	db       *database.DB
 	jobs     *jobs.Service
+	chosen   engine.Controllers
 	eng      *engine.Service
 	audit    *audit.Logger
 	log      *slog.Logger
@@ -65,6 +66,9 @@ func New(db *database.DB, j *jobs.Service, eng *engine.Service, auditLog *audit.
 	eng.SetOnScanDone(s.onScanDone)
 	return s, nil
 }
+
+// SetControllers gives the queue the source of the controller chosen for each domain: a domain controller fix is made there only.
+func (s *Service) SetControllers(c engine.Controllers) { s.chosen = c }
 
 // SetStepUp gives the queue the step-up check. Without one, a change of
 // tier 3 is refused (ADR-0078: T3 is disabled until step-up ships).
@@ -177,8 +181,10 @@ func scanItem(rows pgx.Rows) (*itemRow, error) {
 // applyRef is the part of a control's apply reference the queue reads.
 type applyRef struct {
 	// Kind is "hardening" (or empty) or "winmod": a fix handed to a Windows module's action (BitLocker).
-	Kind     string   `json:"kind"`
-	Action   string   `json:"action"`
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+	// Setting is the one setting a module action writes (the domain controller GPO fix).
+	Setting  string   `json:"setting"`
 	Platform string   `json:"platform"`
 	Modules  []string `json:"modules"`
 	Settings []string `json:"settings"`
@@ -228,6 +234,11 @@ func (s *Service) finish(r *itemRow, approval []string) Item {
 	it.NeedsName = r.renameOption() != ""
 	if _, why := r.setting(); why != "" {
 		it.ApplyBlocked = why
+	}
+	if r.isDC && it.ApplyBlocked == "" && r.winmodAction() == "" {
+		if sid, _ := r.setting(); sid != "" {
+			it.ApplyBlocked = templateBlock(sid)
+		}
 	}
 	if r.declKind != nil {
 		it.Decline = &Decline{Kind: *r.declKind, Reason: strVal(r.declWhy), ExpiresAt: r.declExp, By: r.declBy}

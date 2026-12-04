@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -1054,7 +1055,9 @@ func TestC4ControlsAreInTheLibrary(t *testing.T) {
 			t.Errorf("%s: %v", w.id, err)
 			continue
 		}
-		if module != "dc" || setting != w.setting || tier != "T0" || apply || scope != "domain_controller" {
+		// The four registry-based controls have a tier 3 fix through the Group Policy module (ADR-0078, amended 2026-12-04).
+		fixed := slices.Contains([]string{"dc-ldap-signing", "dc-ldap-channel-binding", "dc-kerberos-types", "dc-kdc-default-types"}, w.setting)
+		if module != "dc" || setting != w.setting || fixed != apply || tier != map[bool]string{true: "T3", false: "T0"}[fixed] || scope != "domain_controller" {
 			t.Errorf("%s: %s %s %s %v %s", w.id, module, setting, tier, apply, scope)
 		}
 		for _, r := range w.reqs {
@@ -1068,7 +1071,7 @@ func TestC4ControlsAreInTheLibrary(t *testing.T) {
 	if n := f.n(`SELECT count(*) FROM compliance_controls WHERE id LIKE 'win.dc.%'`); n != 21 {
 		t.Errorf("%d domain controller controls, want 21", n)
 	}
-	if n := f.n(`SELECT count(*) FROM compliance_controls WHERE id LIKE 'win.dc.%' AND (apply_supported OR remediation_text NOT LIKE '%EasyRMM%')`); n != 0 {
+	if n := f.n(`SELECT count(*) FROM compliance_controls WHERE id LIKE 'win.dc.%' AND ((apply_supported AND apply_ref->>'kind' IS DISTINCT FROM 'winmod') OR remediation_text NOT LIKE '%EasyRMM%')`); n != 0 {
 		t.Errorf("%d domain controller controls with a fix or without advice", n)
 	}
 	if n := f.n(`SELECT count(*) FROM compliance_profile_controls WHERE profile_key = 'win-domain-controller'`); n != 26 {

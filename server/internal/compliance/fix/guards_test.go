@@ -3,6 +3,7 @@ package fix
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -77,6 +78,26 @@ func TestCheckLiftsPerGuard(t *testing.T) {
 	}
 	if err := checkLifts([]loaded{admin}, lift(admin, "last_admin"), typed); err != nil {
 		t.Errorf("last_admin with the name: %v", err)
+	}
+}
+
+// A security template setting on a controller says where it is set; a setting the queue writes another way says nothing.
+func TestTemplateBlock(t *testing.T) {
+	for id, want := range map[string]string{
+		"accounts-min-length":       "Account Policies > Password Policy > Minimum password length",
+		"accounts-lockout-duration": "Account Lockout Policy > Account lockout duration",
+		"accounts-deny-network":     "User Rights Assignment > Deny access to this computer from the network",
+		"accounts-admin-disabled":   "Security Options > Accounts: Administrator account status",
+		"accounts-rename-guest":     "Security Options > Accounts: Rename guest account",
+	} {
+		if got := templateBlock(id); !strings.Contains(got, want) || !strings.Contains(got, "Group Policy Management") {
+			t.Errorf("%s: %q", id, got)
+		}
+	}
+	for _, id := range []string{"autoplay-autorun", "dc-kerberos-types", "nonexistent"} {
+		if got := templateBlock(id); got != "" {
+			t.Errorf("%s: %q", id, got)
+		}
 	}
 }
 

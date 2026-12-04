@@ -12,6 +12,7 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"applocker_rule_set":    "1e98337ee18ae3616cab160b94eeedb68e41ab4ec50e7ee546ba27b316b18514",
 	"backup_edit":           "4e406d02fb6599fce41be82366f26e3b23314489931aaa6b878e990f013a262c",
 	"backup_read":           "95492b74376de94376acf523c038fe1ca4067cfd003773e6a32b9150c0ab89a9",
+	"dc_compliance_apply":   "1f1fab76f0fd8c04a14d0dc7592afe94fc04c8382de733249effcf82d98bcad6",
 	"edit_stage":            "06c62b245c7ea335abade9c67efc8766f7f96194a984e003a56deb198d3a2f0f",
 	"fw_list":               "708b34d2f2e83d1b1c2761200a7172d1995367c46cf3c6cceac75107f98cd9df",
 	"fw_profile_set":        "e06dfd8e0acc78ee45acc148d1eeae4d2277e50dc7c7294862c606b5598c33d5",

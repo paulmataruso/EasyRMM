@@ -110,3 +110,20 @@ are, and **Remove old records** deletes them after a confirmation and a fresh st
 
 Assessments, attestations and audit entries are never removed. The removal is written to the audit log
 with how many records it took. It cannot be undone.
+
+## Domain controllers
+
+On a domain controller, a fix for a registry-based setting (Kerberos encryption types, LDAP signing, LDAP channel binding) writes
+into EasyRMM's own Group Policy object, "EasyRMM Compliance - Domain Controllers". It is created if it is missing and linked to the
+Domain Controllers OU, and it reaches every domain controller at the next refresh. EasyRMM never edits the Default Domain Policy or the
+Default Domain Controllers Policy. The fix is made only on the controller chosen for the domain (Active Directory page), needs the
+computer's name typed and your second factor, and the dialog shows the exact value that is written. To undo it, restore the earlier
+version of the object from the computer's Group Policy tab.
+
+Settings kept in a security template (user rights, account policies, security options) are not written by EasyRMM on a domain
+controller. The queue shows "Fix in Group Policy Management" with the exact path to change there.
+
+## Renaming the built-in accounts
+
+The controls "The built-in Administrator account renamed" and "The built-in Guest account renamed" ask for the new name in the fix
+dialog. Renaming is always allowed; the new name is in the result and in the audit log.

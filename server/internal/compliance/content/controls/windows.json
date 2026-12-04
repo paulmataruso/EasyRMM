@@ -10947,13 +10947,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Domain controller: LDAP server signing requirements to Require signing in the Default Domain Controllers Policy. Clients that send unsigned binds stop working, so check the directory's LDAP events first. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-ldap-signing"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters\\LDAPServerIntegrity = 2 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -10997,13 +11006,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Domain controller: LDAP server channel binding token requirements to Always in the Default Domain Controllers Policy. Older clients that cannot bind to the channel stop working. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-ldap-channel-binding"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters\\LdapEnforceChannelBinding = 2 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -11047,13 +11065,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Network security: Configure encryption types allowed for Kerberos to AES128 and AES256 only in Group Policy, after finding what still uses RC4. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-kerberos-types"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Kerberos\\Parameters\\SupportedEncryptionTypes = 24 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -11097,13 +11124,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set the KDC's DefaultDomainSupportedEncTypes to AES only after finding which accounts and services still need RC4. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-kdc-default-types"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\KDC\\DefaultDomainSupportedEncTypes = 24 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",

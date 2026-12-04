@@ -1,0 +1,14 @@
+{
+  "id": "warn.t3.dc.v1",
+  "version": 1,
+  "tier": "T3",
+  "title": "A change to the domain controllers' Group Policy reaches every domain controller",
+  "paragraphs": [
+    "This writes one setting into EasyRMM's own Group Policy object for the domain controllers. It does not edit the Default Domain Policy or the Default Domain Controllers Policy. The object is created if it is missing and linked to the Domain Controllers OU, so the setting reaches every domain controller at the next Group Policy refresh.",
+    "A wrong value can stop sign-ins or directory queries for people and programs that still use older methods. Read what is written in the list below before you agree.",
+    "It is done on the one controller chosen for the domain, and refused on any other. You must type the computer's name and confirm it is you with your second factor."
+  ],
+  "undoNote": "Undo is not done from here. Restore the earlier version of the object from the computer's Group Policy tab: EasyRMM keeps a backup before each change.",
+  "typedRequired": true,
+  "stepUpRequired": true
+}

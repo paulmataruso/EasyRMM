@@ -206,6 +206,11 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 			_, why := it.setting()
 			return nil, apperr.Conflict("not_offered", why)
 		}
+		if it.isDC && it.winmodAction() == "" {
+			if why := templateBlock(it.sid); why != "" {
+				return nil, apperr.Conflict("not_offered", why)
+			}
+		}
 	}
 	if err := checkLifts(items, in.Lifts, in.Agreement); err != nil {
 		return nil, err
