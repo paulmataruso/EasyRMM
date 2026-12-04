@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0-rc.15] - 2026-12-04
 
+Ships with patching engine 1.13.10 (no engine change; the version moves with the release).
+
 ### Added
 
 - **A host watchdog** ([guide](docs/operations/watchdog.md),

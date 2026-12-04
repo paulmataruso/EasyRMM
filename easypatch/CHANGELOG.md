@@ -5,6 +5,16 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.10] - 2026-12-04
+
+Released with EasyRMM 1.0.0-rc.15.
+
+### Changed
+
+- No change to the engine or the agents. The version moves with EasyRMM 1.0.0-rc.15, because each release publishes
+  the engine's images from its own commit.
+- The Windows Defender CI check's note on what is tested by hand points to ADR-0070 (the note it named was removed).
+
 ## [1.13.9] - 2026-12-03
 
 Released with EasyRMM 1.0.0-rc.14.
