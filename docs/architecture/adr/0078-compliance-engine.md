@@ -1281,3 +1281,19 @@ executor, typed lifting of a lock-out guard, the OSCAL assessment plan and the s
   all organisational: which level an organisation reaches is for an assessor). **PCI DSS sub-requirements are not
   itemised:** the numbers of about 250 sub-requirements are not in a source this repository holds, and the pack's licence
   review is open, so listing them from memory would put unchecked numbers in front of an assessor.
+
+*Amended 2026-12-04 (decided in review): the three items left open by compliance-rest part 3.* Not built; fresh builders build
+them on the existing fix queue, its agreement, step-up and audit.
+
+* **Domain controller fixes.** A fix never edits the Default Domain Policy or the Default Domain Controllers Policy. It writes
+  to an EasyRMM-owned GPO, "EasyRMM Compliance - Domain Controllers", created if missing and linked to the Domain Controllers
+  OU, through ADR-0083's existing backup and Import-GPO path (never a direct SYSVOL write). It runs only on the controller
+  chosen for the domain (`activedirectory.Service.Chosen`) and is refused on any other computer. It has a preview, step-up
+  and an audit row.
+* **BitLocker.** The fix queue hands off to the existing EnableBitLocker flow. The order is: escrow the recovery key to the
+  server and confirm it is stored, then encrypt. It is refused when the computer has no TPM, or when escrow fails.
+* **Guards.** The deny-logon, built-in Administrator disable and rename rules are in ADR-0073's amendment of this date. Each is
+  a guard with a typed lift, like `ports_checked`, `lockout_exposed` and `domain_controller`.
+* **Proof.** On the vCenter test domain only, through `run_on.py`, with names prefixed `EasyRMM-P1-`: link a test GPO only to OU
+  `EasyRMM-Test`, test guards only with a throwaway local account on the domain Windows 11 VM, check WinRM after each step, never
+  enable BitLocker for real on a VM (prove the no-TPM refusal and the escrow-first order in tests), and remove everything made.
