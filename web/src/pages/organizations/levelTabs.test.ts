@@ -29,6 +29,13 @@ describe("visibleTabs", () => {
     expect(ids("organization", [])).toEqual(["overview"]);
   });
 
+  it("shows Server hardware at a site to whoever may view the site, after Network (ADR-0098)", () => {
+    expect(ids("site", ["site.view"])).toEqual(["overview", "server-hardware"]);
+    expect(ids("site", ["site.view", "doc.view"], false)).toEqual(["overview", "assets", "documentation", "credentials", "files", "network", "server-hardware"]);
+    expect(ids("organization", ["site.view"])).toEqual(["overview"]);
+    expect(ids("group", ["site.view"])).toEqual([]);
+  });
+
   it("shows only Overview to a viewer with no further permission", () => {
     expect(ids("organization", [])).toEqual(["overview"]);
     expect(ids("site", [])).toEqual(["overview"]);

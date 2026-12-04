@@ -21,6 +21,7 @@ import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
 import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
+import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
@@ -111,6 +112,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "doc.view",
     levels: ["organization", "site"],
     component: NetworkTab,
+  },
+  {
+    // The site's BMC reader and its management controllers, read over Redfish (ADR-0098).
+    id: "server-hardware",
+    label: "Server hardware",
+    permission: "site.view",
+    levels: ["site"],
+    component: ServerHardwareTab,
   },
   {
     // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
