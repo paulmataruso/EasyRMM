@@ -84,6 +84,8 @@ type API struct {
 	requests    *auth.KeyedLimiter
 	inventories *auth.KeyedLimiter
 	hardware    *auth.KeyedLimiter
+	// bmcRead limits the BMC reader's two requests (ADR-0098) as the hardware reports' are.
+	bmcRead     *auth.KeyedLimiter
 	logLimit    *auth.KeyedLimiter
 	collectLim  *auth.KeyedLimiter
 	upgrades    *auth.KeyedLimiter
@@ -166,6 +168,7 @@ func New(svc *agents.Service, builds *agents.Builds, addresses []Address, ca []b
 		requests:    auth.NewKeyedLimiter(requestEvery, requestBurst, maxTracked),
 		inventories: auth.NewKeyedLimiter(inventoryEvery, inventoryBurst, maxTracked),
 		hardware:    auth.NewKeyedLimiter(hardwareEvery, hardwareBurst, maxTracked),
+		bmcRead:     auth.NewKeyedLimiter(hardwareEvery, hardwareBurst, maxTracked),
 		logLimit:    auth.NewKeyedLimiter(logEvery, logBurst, maxTracked),
 		collectLim:  auth.NewKeyedLimiter(collectedEvery, collectedBurst, maxTracked),
 		upgrades:    auth.NewKeyedLimiter(agentproto.ChannelUpgradeEvery, agentproto.ChannelUpgradeBurst, maxTracked),
@@ -316,8 +319,8 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("POST "+agentproto.PathHardware, httpapi.Handle(a.signedWith(agentproto.MaxHardwareBody, a.hardware, a.hardwareReport)))
 	}
 	if a.bmc != nil {
-		mux.Handle("POST "+agentproto.PathBMCTargets, httpapi.Handle(a.signedWith(agentproto.MaxHardwareBody, a.hardware, a.bmcTargets)))
-		mux.Handle("POST "+agentproto.PathBMCReadings, httpapi.Handle(a.signedWith(agentproto.MaxBMCBody, a.hardware, a.bmcReadings)))
+		mux.Handle("POST "+agentproto.PathBMCTargets, httpapi.Handle(a.signedWith(agentproto.MaxHardwareBody, a.bmcRead, a.bmcTargets)))
+		mux.Handle("POST "+agentproto.PathBMCReadings, httpapi.Handle(a.signedWith(agentproto.MaxBMCBody, a.bmcRead, a.bmcReadings)))
 	}
 	if a.logs != nil {
 		mux.Handle("POST "+agentproto.PathAgentLogs, httpapi.Handle(a.signedWith(agentproto.MaxLogBody, a.logLimit, a.agentLogs)))

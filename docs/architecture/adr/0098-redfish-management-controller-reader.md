@@ -1,7 +1,8 @@
 # ADR-0098: Reading a server's management controller over Redfish
 
-* Status: Accepted in review (2026-12-04); not built. Written first, as
-  ADR-0065 asks ("each needs its own decision").
+* Status: Accepted in review (2026-12-04); built except storage and memory
+  resources (see "Status of the build"). Written first, as ADR-0065 asks
+  ("each needs its own decision").
 * Builds on: ADR-0065 (hardware health, slice 8: SMBIOS type 42 says only that
   a controller offers Redfish; in-band IPMI), ADR-0081 and ADR-0079 (the
   keystore and the credentials it holds), ADR-0063 (who sees output).
@@ -137,17 +138,49 @@ Built, in this order of the plan:
   becomes sensor and `psu` items (chip and source `redfish`, judged by the same
   rules; the in-band items stay) and hardware events kept once by entry id.
 
-Not built, and needed before an operator can use it:
-* the `bmc` credential type in the keystore, with step-up reveal and audit;
-* the nomination of a site's BMC reader and the BMC list (linked to a device, or
-  a standalone "server hardware" record; a migration);
-* the reader job that gives the reader its addresses and secrets and posts the
-  reading to `RecordRedfish`, and the pin's show and reset in the console;
-* console pages for the events and the controller list; storage (drives and RAID
-  behind a controller) and memory resources, which the mockup folder used here
-  does not carry in the shapes needed (`public-localstorage` is the next source).
-Proven by tests on the mockup's files and a TLS test controller only; no real
-BMC has been read.
+Built after that (decided in review, 2026-12-04):
+* **The `bmc` credential kind** (migration `96504`): sealed like the others;
+  the generic reveal (step-up, reason, limits, audit) is unchanged. The one other
+  use is `keystore.ReadForReader`, for the system caller only, for a credential of
+  kind bmc only, audited per opening (`credential.reveal`, actor "bmc reader",
+  with the reader's device) in the transaction that asks the keystore. A
+  credential a controller uses cannot be deleted.
+* **The reader's nomination and the BMC list** (`sites.bmc_reader_device_id`,
+  table `bmcs`; package `server/internal/bmc`, routes `/api/v1/sites/{id}/bmcs`,
+  `/sites/{id}/bmc-reader`, `/bmcs/{id}`, `/bmcs/{id}/pin/reset`,
+  `/bmcs/{id}/read`, `/devices/{id}/bmc`). Every change needs `site.manage` at the
+  site and step-up (the credential's own `doc.manage` applies to a new
+  account); each is audited without a secret. A controller is linked to a computer of
+  the same site (one controller a computer) or stands alone; the last reading is
+  kept on the row, so a standalone record has something to show. At most 32 a site.
+* **The reader job** is not a job but a second pass of the agent's hardware
+  loop (`agent/bmcreader`): after each hardware reading (30 minutes, and when
+  a person asks) the agent posts `/api/agent/v1/bmc/targets`; the server answers
+  only the site's nominated reader, with each controller's address, pin and the
+  account opened for this reading (never written to a job row, so no secret sits
+  in the database beside the job); the agent reads each controller with
+  `agent/redfish` and posts the readings to `/api/agent/v1/bmc/readings`. A
+  controller whose account cannot be opened shows *Not read: access denied*.
+* **Pinning on first use:** the first reading that reads pins the certificate; a
+  failed reading that presented another one records it as seen, and the console
+  shows both. **Reset the pin** (step-up, audited with both fingerprints) clears it;
+  changing the address clears it too.
+* **Console:** the site's *Server hardware* tab (reader, list, add, edit,
+  remove, read now, pin reset, the reading, the event log) and a controller card on
+  the linked computer's Hardware tab, which also shows the Redfish items in the
+  existing temperature, fan and power cards.
+* **Alert:** `server_hardware` (migration `96505`): one alert a computer while
+  controller-reported power supplies, fans or temperatures are failing; default on,
+  critical. Counted from the Redfish items only (in-band items do not count). A
+  standalone record has no computer, so it raises none. The controller's
+  batteries are not read (the parsers do not carry them), so battery state stays
+  with the in-band reader.
+
+Still not built: storage (drives and RAID behind a controller) and memory
+resources, which the mockup folder used here does not carry in the shapes needed
+(`public-localstorage` is the next source).
+Proven by tests on the mockup's files, a TLS test controller and a throwaway
+Postgres only; no real BMC has been read.
 
 ## Consequences
 * The hardware tab gains servers' own view of power, cooling, RAID and memory

@@ -39,13 +39,11 @@ each status comes from: *Firmware (SMBIOS)* or *Management controller, read
 now*. A server that shows a supply only from the firmware is not proof that
 the supply is fine.
 
-**EasyRMM reads the management controller from inside the computer only.**
-It does not log in to a controller over the network, so it keeps and needs no
-controller password. Redfish, where the controller offers it to the computer
-through its host interface, needs credentials EasyRMM does not have: the card
-says *Unavailable: the controller offers Redfish to this computer, which needs
-credentials EasyRMM does not have*. Vendors' tools (Dell's iDRAC Service
-Module, HPE's Agentless Management Service, Lenovo's XClarity) are not read.
+**From inside the computer, EasyRMM reads the management controller without
+a password** (IPMI, in-band). To read what only the controller knows, see
+*Reading a server's management controller over Redfish* below, which needs an
+account on the controller. Vendors' tools (Dell's iDRAC Service Module, HPE's
+Agentless Management Service, Lenovo's XClarity) are not read.
 
 **smartctl** is used on Linux, where an operator has installed it, for disks
 EasyRMM's own readers cannot reach (behind a USB bridge, or a SAS, SCSI or
@@ -214,11 +212,67 @@ card (also for `disk.selftest`, signed jobs, each asks first and is recorded as
   again, **Show last result** prints the Memory Diagnostic's events from the
   System log.
 
+## Reading a server's management controller over Redfish
+
+A server's management controller (BMC: Dell iDRAC, HPE iLO, Lenovo XClarity,
+Supermicro) knows its power supplies, fans, temperatures and event log better
+than the operating system does. EasyRMM reads them over Redfish, with
+**read-only** requests (ADR-0098). It never changes a controller. Everything is
+done in the console, on the site's **Server hardware** tab:
+
+1. **Choose the BMC reader.** One computer of the site with an EasyRMM agent, on
+   the same network as the controllers. Its agent reads every controller of
+   the site over HTTPS, every 30 minutes and when you press **Read now**. Any
+   other computer is told there is nothing to read.
+2. **Add each controller**: a name, its address (host name or IP address, with
+   `:port` if it is not 443), and an account. On the controller, make the
+   account with the **read-only** role (iDRAC "Read Only", iLO "Login" only,
+   Redfish `ReadOnly`). Type the user name and password, or choose an account
+   of kind *Controller account* that is already stored under Credentials. The
+   password is sealed in the keystore like every credential; revealing it needs
+   your second factor and is recorded, and the reader is given it for one
+   reading only, never keeping it.
+3. **Link it to a computer** (the server it belongs to), or leave it as a
+   standalone *server hardware* record. A linked controller's temperatures,
+   fans and power supplies appear on that computer's Hardware tab, marked as read
+   through Redfish, next to what the computer reports itself (a supply read both
+   ways shows twice, with its source), and its event log entries are kept once
+   each. A standalone record shows its reading on the Server hardware tab only.
+4. **The certificate is pinned on first use.** A controller's certificate is
+   usually self-signed. The first reading pins its SHA-256 fingerprint, shown on
+   the controller's row. If the controller later presents another certificate,
+   reading stops and the row says *Certificate changed*, with both fingerprints.
+   If you know why (new certificate, firmware update), press **Reset the
+   certificate pin**; the next reading pins the new one. Changing the address
+   also resets it. There is no "ignore certificate errors" switch.
+
+Adding, changing and removing a controller, nominating the reader and resetting
+a pin all ask for your second factor and are in the audit log
+(`bmc.create`, `bmc.update`, `bmc.delete`, `bmc.pin_reset`, `site.bmc_reader`),
+without a password. Every time the reader opens an account the keystore's read
+is recorded (`credential.reveal`, by the system, with the reader's computer).
+Removing a controller keeps its account under Credentials; an account a
+controller uses cannot be deleted until the controller is removed.
+
+**Alerts.** The alert *Server hardware failing* (on by default, critical, one a
+computer) opens when the number of failing power supplies, fans and
+temperatures that the controller reports reaches its threshold, and resolves
+when none is. It counts what a controller reports over Redfish only, for a
+computer a controller is linked to; a standalone record raises no alert, as it
+has no computer to alert on. Battery state is read in-band (see above); the
+controller's batteries are not read.
+
+**Limits.** At most 32 controllers a site; 20 seconds a request, 2 MiB an
+answer, at most 16 chassis. A controller that is off or slow shows *Not read*
+with the reason, never an old *OK*. A shape the parser does not know is
+*unknown*. The reader has been tested on DMTF mockup files and a stand-in
+controller only, not on a real controller.
+
 ## What is not read yet
 
-* **Redfish over the network, vendors' tools** (Dell, HPE, Lenovo) and
-  **Windows' IPMI** (a WMI provider): not read. Each needs a decision of its
-  own (credentials, or a second exception to the no-WMI rule).
+* **Vendors' tools** (Dell, HPE, Lenovo) and **Windows' IPMI** (a WMI
+  provider): not read. Each needs a decision of its own (a second exception to
+  the no-WMI rule). **Storage and memory over Redfish** are not read yet.
 * **Processor temperatures and fans on Windows**: no kernel driver is
   installed, and no documented interface gives them to a service. A graphics
   card's temperature is read, where its driver gives one.
