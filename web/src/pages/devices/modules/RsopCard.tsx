@@ -10,12 +10,15 @@ export interface RsopGPO {
   filterAllowed: boolean; accessDenied: boolean; versionDirectory: number; versionSysvol: number;
 }
 export interface Rsop {
-  computer: string; domain: string; site: string; som: string; readTime: string; slowLink: boolean; domainJoined: boolean;
+  scope?: "computer" | "user"; user?: string; computer: string; domain: string; site: string; som: string; readTime: string; slowLink: boolean; domainJoined: boolean;
   gpos: RsopGPO[]; searched: { path: string; type: string; order: number }[];
   extensions: { name: string; id: string; end: string; status: string; error: number }[];
   policies: { gpo: string; precedence: number; name: string; state: string; category: string }[]; policiesCut: boolean;
   registrySettings: number; securityGroups: number;
 }
+
+/** A user as gpresult takes it: DOMAIN\name. The server checks the same pattern; this only saves a round trip. */
+export const RSOP_USER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}\\[A-Za-z0-9][A-Za-z0-9._ $-]{0,63}$/;
 
 /** Why a GPO did or did not apply to the computer, in the words an operator uses. */
 export function gpoOutcome(g: RsopGPO): { text: string; tone: "ok" | "warn" | "danger" } {
@@ -29,16 +32,25 @@ export function gpoOutcome(g: RsopGPO): { text: string; tone: "ok" | "warn" | "d
 /**
  * What applies to this computer, read on the computer itself: the GPOs that reached it and why the others did not, how each
  * client-side extension ran, and the administrative-template settings that took effect. gpresult runs on the computer with a fixed
- * command line; no other computer can be named (ADR-0076). The computer's settings only: a user's need that user's session.
+ * command line; no other computer can be named (ADR-0076). With a user named (DOMAIN\name) it shows what applies to that user on this
+ * computer instead; the user must have signed in to it once.
  */
 export function RsopCard({ device }: { device: Device }) {
-  const read = useWinmodRead<Rsop>(device.id, `${MODULE}.rsop_read`, {});
+  const [userText, setUserText] = useState("");
+  const [user, setUser] = useState("");
+  const read = useWinmodRead<Rsop>(device.id, `${MODULE}.rsop_read`, user ? { user } : {});
   const [match, setMatch] = useState("");
+  const typed = userText.trim();
+  const userBad = typed !== "" && !RSOP_USER.test(typed);
   const d = read.data?.data ?? null;
   const gpos = [...(d?.gpos ?? [])].sort((a, b) => (a.applied === 0 ? 999 : a.applied) - (b.applied === 0 ? 999 : b.applied));
   const policies = (d?.policies ?? []).filter((p) => match.trim() === "" || `${p.name} ${p.category} ${p.gpo}`.toLowerCase().includes(match.trim().toLowerCase()));
   return (
-    <Card title="What applies to this computer">
+    <Card title={user ? `What applies to ${user} on this computer` : "What applies to this computer"}>
+      <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (!userBad) setUser(typed); }}>
+        <TextField label="Show one user instead (DOMAIN\name)" value={userText} onChange={(e) => setUserText(e.target.value)} error={userBad ? "Write it as DOMAIN\\name." : undefined} />
+        <Button size="sm" type="submit" disabled={userBad || typed === user}>{typed === "" ? "Show the computer" : "Show this user"}</Button>
+      </form>
       <InlineError error={read.error} />
       {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
       {read.data?.lost && <Alert tone="warn">{read.data.lost}</Alert>}
@@ -46,7 +58,7 @@ export function RsopCard({ device }: { device: Device }) {
       {d && (
         <div className="flex flex-col gap-4">
           <p className="text-xs text-muted">
-            Read from the computer {d.readTime ? `at ${new Date(d.readTime).toLocaleString()}` : ""}. Site {d.site || "none"}; searched {d.searched.map((s) => s.path).join(", ") || "its own policy only"}.
+            Read from the computer{d.scope === "user" ? ` for ${d.user}` : ""} {d.readTime ? `at ${new Date(d.readTime).toLocaleString()}` : ""}. Site {d.site || "none"}; searched {d.searched.map((s) => s.path).join(", ") || "its own policy only"}.
             {d.slowLink && " It is on a slow link."}
           </p>
           <section aria-label="Group Policy objects">

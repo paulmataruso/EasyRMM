@@ -23,6 +23,19 @@ $script:WmcDynamic = @{
     'Remove-Item'   = @('Stream')
 }
 $script:WmcCache = @{}
+# Role-module cmdlets that a runner without that role's tools cannot resolve: the module and the pattern its nouns follow. A
+# Verb-Noun command a script calls that is neither defined in the script nor resolved by Get-Command nor matched here is a
+# finding ("undefined"): it would fail on a computer with "is not recognized" (the rsop_read script once called a helper only
+# some scripts carried). The patterns are module-wide, so a typo inside a role module's own nouns is caught only where the module is installed.
+$script:WmcRoleModules = [ordered]@{
+    GroupPolicy         = '^GP'
+    ActiveDirectory     = '^AD'
+    DnsServer           = '^DnsServer'
+    DhcpServer          = '^Dhcp'
+    ADCSAdministration  = '^CA[A-Z]'
+    ADCSDeployment      = '^Adcs'
+    WindowsServerBackup = '^WB'
+}
 
 # PowerShell 7 hides a Windows-PowerShell-only module (GroupPolicy, ActiveDirectory) from -ListAvailable unless the edition
 # check is skipped; it then loads through the Windows PowerShell compatibility session.
@@ -61,6 +74,16 @@ function Get-WinmodCommandParams([string]$Name) {
     }
     $script:WmcCache[$Name] = $result
     return $result
+}
+
+# A command name that is fine without metadata: not Verb-Noun (a native program such as gpresult.exe, a path), something
+# Get-Command resolves that has no parameter metadata (an application, a cmdlet whose metadata failed), or a role-module command.
+function Test-WinmodResolvable([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z]+-[A-Za-z][A-Za-z0-9]*$') { return $true }
+    if ($null -ne (Get-Command -Name $Name -ErrorAction SilentlyContinue)) { return $true }
+    $noun = $Name.Substring($Name.IndexOf('-') + 1)
+    foreach ($re in $script:WmcRoleModules.Values) { if ($noun -cmatch $re) { return $true } }
+    return $false
 }
 
 # Does a written parameter name (a case-insensitive unique prefix is allowed) name one of these?
@@ -145,6 +168,10 @@ function Test-WinmodCommandFile([string]$Path, [hashtable]$Unresolved) {
         } else {
             $info = Get-WinmodCommandParams $name
             if ($null -eq $info) {
+                if (-not (Test-WinmodResolvable $name)) {
+                    $out.Add("${Path}:$($cmd.Extent.StartLineNumber): undefined: $name is not defined in the script, not a command here, and not a role-module command")
+                    continue
+                }
                 if (-not $Unresolved.ContainsKey($name)) { $Unresolved[$name] = 0 }
                 $Unresolved[$name]++
                 continue
