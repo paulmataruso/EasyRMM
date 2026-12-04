@@ -109,7 +109,7 @@ func parseMounts(r io.Reader) ([]Mount, error) {
 
 // WriteProbe writes a byte below dir, syncs it and removes it.
 func (s *SystemWatchdog) WriteProbe(dir string) error {
-	f, err := os.OpenFile(filepath.Join(dir, ".watchdog-probe"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, ".watchdog-probe"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // a fixed name below the watchdog's own directory
 	if err != nil {
 		return err
 	}

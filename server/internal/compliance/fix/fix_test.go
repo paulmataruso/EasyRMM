@@ -183,7 +183,7 @@ func TestLinuxHasNoPerControlFix(t *testing.T) {
 			// The BitLocker fix is handed to the module's action, with the T3 agreement and its own warning.
 			bl := c.ID == "win.bitlocker.protected" && c.ApplyRef.Action == "bitlocker.enable" && c.WarningID != nil && *c.WarningID == "warn.t3.bitlocker.v1"
 			dc := strings.HasPrefix(c.ID, "win.dc.") && c.ApplyRef.Action == "group_policy.dc_compliance_apply" && c.ApplyRef.Setting != "" && c.WarningID != nil && *c.WarningID == "warn.t3.dc.v1"
-			if !(bl || dc) || c.RiskTier != T3 || c.UndoKind != "none" {
+			if (!bl && !dc) || c.RiskTier != T3 || c.UndoKind != "none" {
 				t.Errorf("%s: the module hand-off is only BitLocker's or a domain controller registry setting's, at T3, with its own warning and no undo", c.ID)
 			}
 			continue

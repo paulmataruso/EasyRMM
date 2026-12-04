@@ -34,7 +34,7 @@ type diagnosticRow struct {
 }
 
 // diagnosticFor reads a finished run's output into a row; ok is false for an
-// action that keeps nothing (scheduling or cancelling the memory test, a
+// action that keeps nothing (scheduling or canceling the memory test, a
 // drive self-test).
 func diagnosticFor(action, volume, stdout string) (row diagnosticRow, ok bool) {
 	switch action {
@@ -85,8 +85,8 @@ func diagnosticFor(action, volume, stdout string) (row diagnosticRow, ok bool) {
 // result's transaction.
 func recordDiagnostic(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) error {
 	var p struct{ Action, Volume string }
-	if json.Unmarshal(r.Payload, &p) != nil {
-		return nil
+	if err := json.Unmarshal(r.Payload, &p); err != nil {
+		return nil //nolint:nilerr // a payload this server did not write keeps nothing; the run's own result stands
 	}
 	row, ok := diagnosticFor(p.Action, p.Volume, r.Stdout)
 	if !ok {

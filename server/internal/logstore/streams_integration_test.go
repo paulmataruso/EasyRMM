@@ -43,7 +43,7 @@ func TestIngestKeepsTwoStreamsApart(t *testing.T) {
 	}
 }
 
-// An agent that sends no stream gets the old behaviour, and the position of
+// An agent that sends no stream gets the old behavior, and the position of
 // both streams moves with it, so that it can start to send two.
 func TestIngestOneStreamMovesBothPositions(t *testing.T) {
 	f := newFx(t)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -71,12 +70,13 @@ func (c *Client) client() *http.Client {
 			MinVersion: tls.VersionTLS12,
 			// A controller's certificate is usually self-signed: it is checked
 			// against the pin instead of a chain (ADR-0098, decision 4).
-			InsecureSkipVerify: true, //nolint:gosec // VerifyPeerCertificate pins the certificate
-			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-				if len(raw) == 0 {
+			// VerifyConnection runs on every handshake, a resumed one too.
+			InsecureSkipVerify: true, //nolint:gosec // VerifyConnection pins the certificate
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				if len(cs.PeerCertificates) == 0 {
 					return errors.New("no certificate")
 				}
-				sum := sha256.Sum256(raw[0])
+				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
 				fp := hex.EncodeToString(sum[:])
 				c.mu.Lock()
 				c.fingerprint = fp
@@ -92,14 +92,21 @@ func (c *Client) client() *http.Client {
 	return c.http
 }
 
-func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, []byte, error) {
+// answer is what do read of a response: its status, headers and body.
+type answer struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body []byte) (answer, error) {
 	u, err := url.Parse(c.Base)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return nil, nil, errors.New("the controller's address must be https://host")
+		return answer{}, errors.New("the controller's address must be https://host")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.Base, "/")+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, nil, err
+		return answer{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("OData-Version", "4.0")
@@ -117,17 +124,17 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, nil, err
+		return answer{}, err
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, nil, err
+		return answer{}, err
 	}
 	if len(b) > maxBody {
-		return nil, nil, errors.New("the answer is larger than 2 MiB")
+		return answer{}, errors.New("the answer is larger than 2 MiB")
 	}
-	return resp, b, nil
+	return answer{status: resp.StatusCode, header: resp.Header, body: b}, nil
 }
 
 // get reads one resource. Only paths of the readable form are asked.
@@ -135,33 +142,33 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	if !readable.MatchString(path) || strings.Contains(path, "..") {
 		return nil, fmt.Errorf("refusing to read %q", path)
 	}
-	resp, b, err := c.do(ctx, http.MethodGet, path, nil)
+	a, err := c.do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: status %d", path, resp.StatusCode)
+	if a.status != http.StatusOK {
+		return nil, fmt.Errorf("%s: status %d", path, a.status)
 	}
-	return b, nil
+	return a.body, nil
 }
 
 // open starts a session, or falls back to Basic where the controller has no
 // session service (ADR-0098, decision 3).
 func (c *Client) open(ctx context.Context) error {
 	body, _ := json.Marshal(map[string]string{"UserName": c.Username, "Password": c.Password})
-	resp, _, err := c.do(ctx, http.MethodPost, "/redfish/v1/SessionService/Sessions", body)
+	a, err := c.do(ctx, http.MethodPost, "/redfish/v1/SessionService/Sessions", body)
 	if err != nil {
 		return err
 	}
-	switch resp.StatusCode {
+	switch a.status {
 	case http.StatusCreated, http.StatusOK:
-		tok := resp.Header.Get("X-Auth-Token")
+		tok := a.header.Get("X-Auth-Token")
 		if tok == "" {
 			return errors.New("the controller made a session and gave no token")
 		}
 		c.mu.Lock()
 		c.token = tok
-		if loc := resp.Header.Get("Location"); readableSession(loc) {
+		if loc := a.header.Get("Location"); readableSession(loc) {
 			c.sessionURL = loc
 		}
 		c.mu.Unlock()
@@ -197,5 +204,5 @@ func (c *Client) close(ctx context.Context) {
 	if u, err := url.Parse(loc); err == nil {
 		loc = u.Path
 	}
-	_, _, _ = c.do(ctx, http.MethodDelete, loc, nil)
+	_, _ = c.do(ctx, http.MethodDelete, loc, nil)
 }

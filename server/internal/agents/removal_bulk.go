@@ -70,8 +70,8 @@ func (s *Service) BulkRemoval(ctx context.Context, c access.Caller, ids []uuid.U
 				res.Status, err = s.RequestRemoval(ctx, c, id)
 			}
 		}
-		switch {
-		case err == nil:
+		switch err {
+		case nil:
 			res.OK = true
 			if res.Status == RemovalAsked {
 				out.Asked++

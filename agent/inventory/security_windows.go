@@ -3,6 +3,7 @@
 package inventory
 
 import (
+	"errors"
 	"os"
 	"time"
 	"unsafe"
@@ -70,7 +71,7 @@ const (
 func tpm() *agentproto.TPMFacts {
 	var info tbsDeviceInfo
 	r, _, _ := procTbsiGetDeviceInfo.Call(unsafe.Sizeof(info), uintptr(unsafe.Pointer(&info)))
-	switch uint32(r) {
+	switch uint32(r) { //nolint:gosec // an HRESULT-style status in the low 32 bits
 	case tbsSuccess:
 		t := &agentproto.TPMFacts{Present: true}
 		switch info.TPMVersion {
@@ -127,7 +128,7 @@ func localUsers() ([]winUser, error) {
 		var buf *byte
 		var read, total uint32
 		err := windows.NetUserEnum(nil, 2, filterNormalAccount, &buf, maxPreferredLength, &read, &total, &resume)
-		more := err == windows.ERROR_MORE_DATA
+		more := errors.Is(err, windows.ERROR_MORE_DATA)
 		if err != nil && !more {
 			return nil, err
 		}
@@ -151,7 +152,7 @@ func localUsers() ([]winUser, error) {
 type localGroupMembersInfo3 struct{ DomainAndName *uint16 }
 
 // localAdministrators lists the members of the local Administrators group, by "DOMAIN\name". The group is found by its
-// well-known name's translation, so a computer that renamed or localised it is still read.
+// well-known name's translation, so a computer that renamed or localized it is still read.
 func localAdministrators() ([]string, error) {
 	sid, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {

@@ -13,6 +13,13 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
+// The System log's query for the Memory Diagnostic's results (memtest.go), and
+// how many are read: only the newest matters.
+const (
+	memTestQuery     = `*[System[Provider[@Name='Microsoft-Windows-MemoryDiagnostics-Results']]]`
+	memTestMaxEvents = 8
+)
+
 // wheaMaxEvents bounds how many events one reading counts: a flood of
 // corrected errors need not be read to the end to be a flood.
 const wheaMaxEvents = 5000

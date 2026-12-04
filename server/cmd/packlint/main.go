@@ -108,7 +108,7 @@ func generateKey(path string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "packlint:", err)
 		return 1
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the path the person running packlint named
 	if err != nil {
 		fmt.Fprintln(stderr, "packlint:", err)
 		return 1

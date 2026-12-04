@@ -81,6 +81,6 @@ func TestChangesAreGuardedAndScansShareOneSlot(t *testing.T) {
 		}
 	}
 	if a, _ := c.Lookup("defender.scan_cancel"); a.OneAtATime != "" {
-		t.Error("cancelling must be allowed while a scan runs")
+		t.Error("canceling must be allowed while a scan runs")
 	}
 }

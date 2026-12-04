@@ -100,7 +100,7 @@ const (
 	OpWebNewVersion = "web_new_version"
 	// OpWebDestroyVersion destroys an old KEK version: Version and the
 	// recovery Code. The server has checked that no key still uses it.
-	OpWebDestroyVersion = "web_destroy_version"
+	OpWebDestroyVersion = "web_destroy_version" //nolint:gosec // an operation name, not a credential
 	// OpWebRecoveryFile returns everything a restore needs but the recovery
 	// code: the recovery salt and every KEK version's bundle.
 	OpWebRecoveryFile = "web_recovery_file"

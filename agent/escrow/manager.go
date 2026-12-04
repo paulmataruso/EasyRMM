@@ -316,15 +316,15 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 		return fail(codeBadParams, "The encryption mode is not one this agent knows.")
 	}
 	protector := p.Protector
-	switch {
-	case protector == "":
+	switch protector {
+	case "":
 		protector = protectorTPM
 		fallthrough
-	case protector == protectorTPM:
+	case protectorTPM:
 		if p.Pin != "" {
 			return fail(codeBadParams, "A PIN was sent, but the TPM protector takes none.")
 		}
-	case protector == protectorTPMPIN:
+	case protectorTPMPIN:
 		if !validPIN(p.Pin) {
 			return fail(codeBadParams, "The starting PIN must be 6 to 20 digits.")
 		}

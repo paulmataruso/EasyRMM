@@ -54,7 +54,7 @@ func TestScheduledPurgeIsSeenReadOnlyByTheNewOrganizationsManager(t *testing.T) 
 	}
 	// The new organization's manager cannot cancel it: for them it is not there.
 	if err := f.svc.CancelScheduledPurge(f.ctx, newAdmin, got0ID(t, f, dev)); err == nil {
-		t.Fatal("the new organization's manager cancelled it")
+		t.Fatal("the new organization's manager canceled it")
 	}
 	if err := f.svc.CancelScheduledPurge(f.ctx, oldAdmin, got0ID(t, f, dev)); err != nil {
 		t.Fatal(err)

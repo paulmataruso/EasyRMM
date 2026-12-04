@@ -38,10 +38,10 @@ func templateBlock(setting string) string {
 		return ""
 	}
 	path := ""
-	switch {
-	case kind == "secedit":
+	switch kind {
+	case "secedit":
 		path = accountPolicyPaths[key]
-	case kind == "custom":
+	case "custom":
 		for _, p := range secedit.Privileges {
 			if p.Name == key {
 				path = "Local Policies > User Rights Assignment > " + p.Label

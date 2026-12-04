@@ -31,11 +31,12 @@ func TestUploaderSendsPriorityFirstOnceTheServerKeepsTwoStreams(t *testing.T) {
 		}
 		calls = append(calls, c)
 		ack := agentproto.CollectedAck{Streams: 2}
-		if c.streams[0] == agentproto.StreamPriority {
+		switch c.streams[0] {
+		case agentproto.StreamPriority:
 			ack.PrioritySeq = c.seqs[len(c.seqs)-1]
-		} else if c.streams[0] == "other" {
+		case "other":
 			ack.Seq = c.seqs[len(c.seqs)-1]
-		} else {
+		default:
 			// The first request, before the server has said anything: one stream.
 			ack.Seq, ack.PrioritySeq = c.seqs[len(c.seqs)-1], c.seqs[len(c.seqs)-1]
 		}

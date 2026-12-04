@@ -14,13 +14,6 @@ import (
 // found memory errors (Microsoft's documentation; not read on a computer that
 // ran the test).
 
-// The System log's query for the test's results, and how many are read: only
-// the newest matters.
-const (
-	memTestQuery     = `*[System[Provider[@Name='Microsoft-Windows-MemoryDiagnostics-Results']]]`
-	memTestMaxEvents = 8
-)
-
 // Event IDs of the result.
 const (
 	memTestNoErrors = 1201

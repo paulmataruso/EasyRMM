@@ -390,19 +390,25 @@ type UpdateInput struct {
 	HeartbeatURL *string `json:"heartbeatUrl"`
 }
 
+// invalidAddress is a refusal of a heartbeat address, worded for the person
+// who typed it and shown as it is.
+type invalidAddress string
+
+func (e invalidAddress) Error() string { return string(e) }
+
 // ValidateHeartbeatURL checks a heartbeat address and returns it with its
 // host, for display.
 func ValidateHeartbeatURL(raw string) (string, string, error) {
 	raw = strings.TrimSpace(raw)
 	if len(raw) > 2000 {
-		return "", "", errors.New("The address is longer than 2000 characters.")
+		return "", "", invalidAddress("The address is longer than 2000 characters.")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
-		return "", "", errors.New("Enter a web address that starts with https:// (or http://).")
+		return "", "", invalidAddress("Enter a web address that starts with https:// (or http://).")
 	}
 	if u.User != nil {
-		return "", "", errors.New("Put no user name or password in the address; use the token the service gives in its path.")
+		return "", "", invalidAddress("Put no user name or password in the address; use the token the service gives in its path.")
 	}
 	return raw, u.Host, nil
 }

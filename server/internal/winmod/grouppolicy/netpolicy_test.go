@@ -10,7 +10,7 @@ func TestNetworkPolicyChangesRunThroughTheGates(t *testing.T) {
 	for _, a := range netPolicyActions() {
 		short := strings.TrimPrefix(a.Name, "group_policy.")
 		if _, ok := c.Lookup(a.Name); !ok {
-			t.Errorf("%s is not in the catalogue", a.Name)
+			t.Errorf("%s is not in the catalog", a.Name)
 		}
 		if !a.Changes {
 			continue

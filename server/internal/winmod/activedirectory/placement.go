@@ -3,6 +3,7 @@ package activedirectory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -34,11 +35,14 @@ func (s *Service) CheckPlacement(ctx context.Context, org, device uuid.UUID, a w
 		var raw []byte
 		if err := tx.QueryRow(ctx, `SELECT st.data FROM windows_module_snapshots st
 			WHERE st.device_id = $1 AND st.action = 'active_directory.status' AND st.params_hash = ''`, device).Scan(&raw); err != nil {
-			return nil // not read yet: it has no domain to belong to
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // not read yet: it has no domain to belong to
+			}
+			return err
 		}
 		var st Status
-		if json.Unmarshal(raw, &st) != nil || st.DomainSID == "" {
-			return nil
+		if err := json.Unmarshal(raw, &st); err != nil || st.DomainSID == "" {
+			return nil //nolint:nilerr // a status that does not parse names no domain: the server cannot tell, so it does not refuse
 		}
 		var err error
 		d, err = s.domainOf(ctx, tx, org, st.DomainSID)

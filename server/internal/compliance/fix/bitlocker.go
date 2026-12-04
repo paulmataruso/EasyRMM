@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/google/uuid"
@@ -44,7 +45,7 @@ func (s *Service) preflight(ctx context.Context, items []loaded) error {
 		var raw []byte
 		err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 			err := tx.QueryRow(ctx, `SELECT data->'security'->'tpm' FROM device_inventory WHERE device_id = $1`, it.DeviceID).Scan(&raw)
-			if err == pgx.ErrNoRows {
+			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
 			return err

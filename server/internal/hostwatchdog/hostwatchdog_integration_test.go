@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -236,7 +237,7 @@ func TestHeartbeatSetNeedsStepUpAndIsCalled(t *testing.T) {
 	defer recv.Close()
 	url := recv.URL + "/ping/secret-token"
 	denied := &testStepUpError{}
-	if _, err := f.svc.Update(f.ctx, f.actor, UpdateInput{HeartbeatURL: &url}, func() error { return denied }); err != denied {
+	if _, err := f.svc.Update(f.ctx, f.actor, UpdateInput{HeartbeatURL: &url}, func() error { return denied }); !errors.Is(err, denied) {
 		t.Fatalf("without step-up: %v", err)
 	}
 	if v, _ := f.svc.Get(f.ctx); v.Settings.HeartbeatConfigured {

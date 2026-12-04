@@ -20,6 +20,9 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/eventrules"
 )
 
+// policyKeyBase is where Group Policy keeps the settings of the event logs.
+const policyKeyBase = `SOFTWARE\Policies\Microsoft\Windows\EventLog`
+
 // The Windows backend: the Event Log API of wevtapi.dll, loaded lazily as
 // kernel32.dll is, with no cgo. A query handle belongs to the thread that made
 // it, so Run is called on a locked thread (RunFiles).

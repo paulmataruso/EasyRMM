@@ -237,7 +237,7 @@ func (p TrustPayload) validate() error {
 		return bad("id")
 	case p.DeviceID == "" || len(p.DeviceID) > 64:
 		return bad("device")
-	case !validHost(p.Origin) && !(p.TargetHost != "" && validAddr(p.Origin)):
+	case !validHost(p.Origin) && (p.TargetHost == "" || !validAddr(p.Origin)):
 		return bad("origin")
 	case p.TargetHost != "" && (!validHost(p.TargetHost) || p.TargetHost == p.Origin):
 		return bad("target host")
