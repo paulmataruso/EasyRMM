@@ -275,9 +275,12 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 		sb.t.Fatal(err)
 	}
 	_ = os.Remove(sb.log)
+	_ = os.Remove(sb.log + ".loaded")
+	_ = os.MkdirAll(filepath.Join(sb.dir, "units"), 0o755)
 	cmd := exec.Command(bash, append([]string{file}, args...)...)
 	cmd.Env = []string{"EASYRMM_FW_PATH=" + sb.dir, "FAKE_LOG=" + sb.log, "HOME=" + sb.dir,
-		"EASYRMM_FW_STATE=" + filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE=" + filepath.Join(sb.dir, "etc", "firewall.nft")}
+		"EASYRMM_FW_STATE=" + filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE=" + filepath.Join(sb.dir, "etc", "firewall.nft"),
+		"EASYRMM_FW_UNIT_DIR=" + filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE=" + filepath.Join(sb.dir, "hardening.nft")}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		sb.t.Fatalf("script: %v\n%s", err, out)
@@ -322,11 +325,12 @@ func TestScriptNoFirewall(t *testing.T) {
 func TestScriptUFWRules(t *testing.T) {
 	sb := newSandbox(t, map[string]string{"ufw": fakeUFW})
 	r, _ := sb.run("rules", "time-limit=120")
-	if !r.OK || r.Backend != "ufw" || !r.Active || r.Rules == nil || len(*r.Rules) != 3 {
+	if !r.OK || r.Backend != "ufw" || !r.Active || r.Rules == nil || len(*r.Rules) != 2 {
 		t.Fatalf("%+v", r)
 	}
+	// The IPv4 and IPv6 lines of one rule are listed as one.
 	rules := *r.Rules
-	if rules[0].ID != "22/tcp ALLOW IN 10.0.0.0/8" || rules[2].Raw != "443/tcp (v6) ALLOW IN Anywhere (v6)" {
+	if rules[0].ID != "22/tcp ALLOW IN 10.0.0.0/8" || rules[1].ID != "443/tcp ALLOW IN Anywhere" {
 		t.Errorf("rules %+v", rules)
 	}
 	if !slices.Equal(r.Profiles, []string{"OpenSSH", "Nginx Full"}) {
@@ -359,8 +363,14 @@ func TestScriptUFWChanges(t *testing.T) {
 	}
 	// Removal finds the rule's number by its text, not by a stale number.
 	r, calls = sb.run("rule_remove", "id=443/tcp ALLOW IN Anywhere")
-	if !r.OK || !strings.Contains(calls, "ufw --force delete 2") {
+	// Both the IPv4 line (2) and its IPv6 twin (3) go, the higher number first.
+	if !r.OK || !strings.Contains(calls, "ufw --force delete 3\nufw --force delete 2\n") {
 		t.Errorf("remove: %+v\n%s", r, calls)
+	}
+	// The IPv6 line alone is removed by its own text, the IPv4 line stays.
+	r, calls = sb.run("rule_remove", "id=443/tcp (v6) ALLOW IN Anywhere (v6)")
+	if !r.OK || !strings.Contains(calls, "ufw --force delete 3\n") || strings.Contains(calls, "delete 2") {
+		t.Errorf("v6 remove: %+v\n%s", r, calls)
 	}
 	r, calls = sb.run("rule_remove", "id=9999/tcp ALLOW IN Anywhere")
 	if r.OK || strings.Contains(calls, "delete") || r.Rules == nil {
@@ -540,12 +550,14 @@ func TestScriptIsBash(t *testing.T) {
 // fakeNFTExtras is an nftables whose own table holds rules EasyRMM tagged: two that may go, and four that must
 // stay (loopback, established connections, SSH, and an address with an SSH session open), plus one nobody tagged.
 const fakeNFTExtras = `
+# the old shared table is gone on this computer
+case "$*" in *" inet easyrmm") exit 1 ;; esac
 case "$1 $2" in
-  "list tables") echo "table inet easyrmm" ;;
+  "list tables") echo "table inet easyrmm_fw" ;;
   "--version ") echo "nftables v1.0.9" ;;
   "list table")
 cat <<'EOT'
-table inet easyrmm {
+table inet easyrmm_fw {
 	chain input {
 		type filter hook input priority -10; policy accept;
 		tcp dport 8443 accept comment "easyrmm:0123456789ab old"
@@ -561,7 +573,7 @@ EOT
 ;;
   "-a list")
 cat <<'EOT'
-table inet easyrmm { # handle 7
+table inet easyrmm_fw { # handle 7
 	chain input { # handle 1
 		type filter hook input priority -10; policy accept;
 		tcp dport 8443 accept comment "easyrmm:0123456789ab old" # handle 11
@@ -633,7 +645,7 @@ func TestScriptPruneNeverRemovesWhatKeepsAComputerReachable(t *testing.T) {
 		t.Fatalf("%+v\n%s", r, calls)
 	}
 	for _, h := range []string{"11", "12"} {
-		if !strings.Contains(calls, "nft delete rule inet easyrmm input handle "+h) {
+		if !strings.Contains(calls, "nft delete rule inet easyrmm_fw input handle "+h) {
 			t.Errorf("handle %s was not removed:\n%s", h, calls)
 		}
 	}

@@ -98,3 +98,23 @@ them; they are not judged by the check.
   device has lacked its agent (`patching_agent_gaps`), opens the alert past the
   grace, and resolves it when the agent is linked or the device no longer needs
   one. Notification rules match it by the condition of that name.
+
+## Amendment 2026-12-04 (decided in review): enrollment queues the install
+
+A proof on Ubuntu 24.04 found that a device enrolled by `install.sh`, with a
+token or by approval, had no EasyPatch agent (`missing`) until Repair was
+pressed: the sweep only queues installs for organizations with automatic
+installs, which is off by default. `install.ps1` does not install the second
+agent either; on Windows the same sweep does it, so Windows had the same gap.
+
+The server now queues the install when it creates the device, for every
+platform and both ways in (`agents.queuePatchingAgents`, after a site token
+enrolls or an approval is decided). The row is the same as an automatic
+install (`automatic`, waiting), whether or not the organization has automatic
+installs on; that setting still governs the sweep's retries and the
+reinstall of a removed agent. Nothing is queued when the organization has no
+patching organization, the platform is not Windows or Linux, the processor has
+no package, or the computer is a Quick Assist one; the check shows why.
+The device has no inventory when it enrolls, so a waiting install is held
+back at the heartbeat until the first inventory exists (the install needs it
+to know there is no agent) instead of failing. No install script changes.

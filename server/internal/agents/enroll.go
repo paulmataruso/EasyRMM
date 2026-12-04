@@ -104,6 +104,7 @@ func (s *Service) enrollOnce(ctx context.Context, ip netip.Addr, hash, key []byt
 	if added != uuid.Nil {
 		if id, err := uuid.Parse(out.DeviceID); err == nil {
 			s.emit("device_added", added, id)
+			s.queuePatchingAgents(ctx, []uuid.UUID{id})
 		}
 	}
 	if out.Pending != nil {

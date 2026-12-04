@@ -670,6 +670,7 @@ func (s *Service) Approve(ctx context.Context, c access.Caller, in ApproveInput)
 		return nil, err
 	}
 	out.Skipped = skipped(in.IDs, out.Decided)
+	s.queuePatchingAgents(ctx, out.Devices)
 	s.waits.notify(keys...)
 	for _, id := range out.Devices {
 		s.emit("device_added", orgID, id)

@@ -677,3 +677,15 @@ hardening the operator wanted, unseen.
 ## Amendment 2026-12-04 (decided in review): checking many devices at once
 
 A job runs one script, so one hardening job covers one platform. The Devices list's *Check hardening on N devices* button splits the chosen devices into one job per platform (Linux with its recommended modules, Windows with all of its modules) and starts both. Computers that are neither, or have no agent, are listed as left out. A check changes nothing, so it needs only script.run. Apply and undo stay one device at a time.
+
+## Amendment 2026-12-04 (decided in review): the Linux firewall module has its own table
+
+Until rc.15 the firewall module (ADR-0090) also used `inet easyrmm`, and
+hardening's undo, which deletes the table, wiped the module's rules. The
+module now uses `inet easyrmm_fw` and its own unit (`easyrmm-fw-rules.service`).
+This step keeps `inet easyrmm`, its rules file and `easyrmm-firewall.service`,
+and its code is unchanged: apply and undo touch only what hardening made. The
+module moves its own rules out of `inet easyrmm` the first time it runs on a
+computer that had them there (ADR-0090's amendment); hardening's rules in that
+table stay. An `accept` in the module's table does not open a port that
+this step's table drops.

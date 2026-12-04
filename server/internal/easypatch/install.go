@@ -367,6 +367,15 @@ func (s *Service) agentHeartbeat(ctx context.Context, deviceID uuid.UUID, st *ag
 		if st.Busy != "" || s.signer == nil {
 			return nil, nil
 		}
+		// A device queued when it enrolled has no inventory yet, and the
+		// install needs it to know the device has no EasyPatch agent: it
+		// waits for the first one rather than failing (ADR-0096).
+		inventoried := false
+		if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM device_inventory WHERE device_id = $1)`, deviceID).Scan(&inventoried)
+		}); err != nil || !inventoried {
+			return nil, err
+		}
 		return s.send(ctx, deviceID)
 	}
 	return nil, nil
