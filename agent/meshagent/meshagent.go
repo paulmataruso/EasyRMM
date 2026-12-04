@@ -590,8 +590,37 @@ func (m *Manager) Remove(ctx context.Context) error {
 	}
 	if m.Windows {
 		removeRegistry(WindowsService)
+		// A MeshAgent process that outlived its service (another installer's
+		// copy, a child) holds meshagent.exe open: end what runs it from this
+		// folder first, so that the folder can go.
+		m.endImage()
 	}
-	return os.RemoveAll(m.Dir)
+	return removeAllRetrying(ctx, m.Dir)
+}
+
+// removeAttempts and removeWait bound how long Remove waits for a file that is
+// still in use (a process that just ended, a scan) to be let go of.
+var (
+	removeAttempts = 30
+	removeWait     = 500 * time.Millisecond
+)
+
+// removeAllRetrying deletes dir, trying again while files are in use. When it
+// cannot, the error says that the folder is left whole as far as it could not
+// be emptied, not half-removed without a word.
+func removeAllRetrying(ctx context.Context, dir string) error {
+	var err error
+	for i := 0; i < removeAttempts; i++ {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w (gave up: %w)", err, ctx.Err())
+		case <-time.After(removeWait):
+		}
+	}
+	return fmt.Errorf("%w (still in use after %d tries; what could not be removed is left in %s)", err, removeAttempts, dir)
 }
 
 // WithServiceName sets meshServiceName in MeshAgent's settings. Windows

@@ -370,10 +370,11 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 		agentType *int
 		online    bool
 		lastSeen  *time.Time
+		otherAt   *time.Time // when the holder enrolled
 	)
-	err := tx.QueryRow(ctx, `SELECT id, site_id, name, agent_public_key IS NOT NULL, mesh_agent_type, remote_online, last_seen_at
+	err := tx.QueryRow(ctx, `SELECT id, site_id, name, agent_public_key IS NOT NULL, mesh_agent_type, remote_online, last_seen_at, enrolled_at
 		FROM devices WHERE mesh_node_id = $1 FOR UPDATE`, f.meshNode).
-		Scan(&otherID, &otherSite, &otherName, &enrolled, &agentType, &online, &lastSeen)
+		Scan(&otherID, &otherSite, &otherName, &enrolled, &agentType, &online, &lastSeen, &otherAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		// MeshCentral has not reported the node yet; its next device sync
@@ -392,7 +393,22 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 	}
 	details := map[string]any{"device": f.hostname}
 	if enrolled {
-		_, err = tx.Exec(ctx, `UPDATE devices SET mesh_node_id = NULL, mesh_agent_type = NULL, remote_online = false WHERE id = $1`, otherID)
+		// The same computer enrolled twice: the older record is the one that
+		// is replaced, whichever of the two reports the node now (an old
+		// process may still run beside the new enrollment).
+		older, newer := otherID, d.ID
+		if replaced, err := s.isOlder(ctx, tx, d.ID, otherID, otherAt); err != nil {
+			return false, err
+		} else if replaced {
+			// This device is the older one: it does not take the node back.
+			return false, s.markReplaced(ctx, tx, d.ID, otherID)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE devices SET mesh_node_id = NULL, mesh_agent_type = NULL, remote_online = false WHERE id = $1`, older); err != nil {
+			return false, err
+		}
+		if err = s.markReplaced(ctx, tx, older, newer); err != nil {
+			return false, err
+		}
 		details["previousDevice"], details["previousDeviceId"] = otherName, otherID.String()
 	} else {
 		// Sessions started on the discovered device now belong to this one.
@@ -426,6 +442,43 @@ func (s *Service) link(ctx context.Context, tx pgx.Tx, d *Device, f facts, ip ne
 		Details: details,
 	})
 	return err == nil, err
+}
+
+// isOlder says whether device id enrolled before the holder of the node.
+func (s *Service) isOlder(ctx context.Context, tx pgx.Tx, id, holder uuid.UUID, holderAt *time.Time) (bool, error) {
+	var mine *time.Time
+	if err := tx.QueryRow(ctx, `SELECT enrolled_at FROM devices WHERE id = $1`, id).Scan(&mine); err != nil {
+		return false, err
+	}
+	if mine == nil || holderAt == nil {
+		return false, nil
+	}
+	return mine.Before(*holderAt), nil
+}
+
+// markReplaced records that device older was replaced by the enrollment
+// newer, the same computer enrolled again, once: its last check-in stops
+// counting as online, and it is audited.
+func (s *Service) markReplaced(ctx context.Context, tx pgx.Tx, older, newer uuid.UUID) error {
+	var (
+		org, site uuid.UUID
+		name      string
+	)
+	err := tx.QueryRow(ctx, `UPDATE devices SET replaced_at = now(), replaced_by_device_id = $2,
+			remote_online = false, mesh_node_id = NULL, mesh_agent_type = NULL
+		WHERE id = $1 AND replaced_at IS NULL RETURNING organization_id, site_id, name`, older, newer).Scan(&org, &site, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.audit.Write(ctx, tx, audit.Event{
+		Actor:  audit.SystemActor("enrollment"),
+		Action: "device.replaced", Outcome: audit.Success,
+		OrganizationID: org, SiteID: site, DeviceID: older, TargetType: "device", TargetID: older.String(),
+		Details: map[string]any{"device": name, "replacedBy": newer.String()},
+	})
 }
 
 // keepNode lets a device linked to a MeshAgent node keep it when the node

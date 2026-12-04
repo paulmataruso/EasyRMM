@@ -267,7 +267,7 @@ export function DevicesPage() {
                         {d.osDescription || platformName(d.platform)}
                       </td>
                       <td className="hidden whitespace-nowrap text-muted sm:table-cell" title={formatDateTime(d.lastSeenAt)}>
-                        {d.online ? "Now" : formatRelative(d.lastSeenAt)}
+                        {d.replaced ? "Replaced" : d.online ? "Now" : formatRelative(d.lastSeenAt)}
                       </td>
                       <td className="hidden max-w-52 truncate text-muted xl:table-cell" title="The address the agent last reached the server on">
                         {d.agent?.server ? d.agent.server.replace(/^https:\/\//, "") : "—"}

@@ -586,6 +586,8 @@ export interface Device {
   canRemove: boolean;
   /** The removal under way, while the device waits for its agent to uninstall itself (ADR-0050). */
   removal: DeviceRemoval | null;
+  /** Set when the same computer enrolled again and this is the older record; it never counts as online (ADR-0056). */
+  replaced?: DeviceReplaced | null;
   /** What hardening jobs found here, summed up; null until one reported (ADR-0051). */
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
@@ -758,6 +760,13 @@ export interface HardeningSummary {
 export type HardeningFilter = "attention" | "in_place" | "unchecked";
 
 /** A device's removal, while its agent has not confirmed it (ADR-0050). */
+/** A device record replaced by a newer enrollment of the same computer. */
+export interface DeviceReplaced {
+  at: string;
+  /** The newer record; null once it was removed. */
+  by: string | null;
+}
+
 export interface DeviceRemoval {
   requestedAt: string;
   /** When a heartbeat answer first carried the instruction; null until the agent checks in. */
