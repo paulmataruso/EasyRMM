@@ -198,6 +198,16 @@ func Label(id string) string {
 		return "Disk encryption state"
 	case DefenderHealth:
 		return "Defender health"
+	case SecureBootControl:
+		return "Secure Boot"
+	case TPMControl:
+		return "TPM"
+	case PrivilegedAccounts:
+		return "Privileged accounts"
+	case AccountSettingsControl:
+		return "Account settings"
+	case InactiveAccounts:
+		return "Inactive accounts"
 	}
 	s := strings.ReplaceAll(id, "-", " ")
 	if s == "" {
@@ -420,6 +430,32 @@ func Load(ctx context.Context, tx pgx.Tx, refs []Ref, now time.Time) (map[uuid.U
 		return nil, err
 	}
 
+	// The account and firmware facts the agent put in its inventory (security.go), with when it arrived.
+	type facts struct {
+		data    []byte
+		virtual string
+		taken   time.Time
+	}
+	secFacts := map[uuid.UUID]facts{}
+	rows, err = tx.Query(ctx, `SELECT device_id, data->'security', coalesce(data->'system'->>'virtualization', ''), received_at
+		FROM device_inventory WHERE device_id = ANY ($1) AND jsonb_typeof(data->'security') = 'object'`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var d uuid.UUID
+		var f facts
+		if err := rows.Scan(&d, &f.data, &f.virtual, &f.taken); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		secFacts[d] = f
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
 	for _, id := range ids {
 		r := byID[id]
 		var items []rollup.Item
@@ -495,6 +531,13 @@ func Load(ctx context.Context, tx pgx.Tx, refs []Ref, now time.Time) (map[uuid.U
 			items = append(items, rollup.Item{ID: DefenderHealth, Label: Label(DefenderHealth), Weight: weights[DefenderHealth],
 				Result: rollup.Result{State: dst, CheckedAt: sn.taken}, Detail: ddetail})
 			see(sn.taken)
+		}
+		if f, ok := secFacts[id]; ok {
+			sec := securityItems(f.data, r.Platform, f.virtual, f.taken)
+			items = append(items, sec...)
+			if len(sec) > 0 {
+				see(f.taken)
+			}
 		}
 		items = applyOverrides(items, overrides[r.Org])
 		po := &Posture{Score: rollup.ScoreOf(items, now, orgs[r.Org])}

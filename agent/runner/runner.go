@@ -757,6 +757,7 @@ func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 		icancel()
 		if !newFields {
 			inv.PowerShell = nil
+			inv.Security = nil
 		}
 		b, err := json.Marshal(inv)
 		if err != nil {
