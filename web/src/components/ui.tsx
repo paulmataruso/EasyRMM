@@ -363,6 +363,8 @@ export interface TabDef {
   id: string;
   label: ReactNode;
   hidden?: boolean;
+  /** Shown before the label in a vertical list. */
+  icon?: ReactNode;
 }
 
 export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; active: string; onChange: (id: string) => void; className?: string }) {
@@ -440,10 +442,11 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cx(
-              "flex w-full items-center gap-1.5 rounded-md border-l-2 px-3 py-1.5 text-left text-sm transition-colors",
+              "flex w-full items-center gap-2.5 rounded-md border-l-2 px-3 py-1.5 text-left text-sm transition-colors",
               selected ? "border-accent bg-accent-soft font-medium text-fg" : "border-transparent text-muted hover:bg-hover hover:text-fg",
             )}
           >
+            {tab.icon}
             <span className="truncate">{tab.label}</span>
           </button>
         );

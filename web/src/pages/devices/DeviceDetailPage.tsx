@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, ExternalLink, MoveRight, Play, Server } from "lucide-react";
+import { AppWindow, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
@@ -86,6 +86,31 @@ function NotConnected({ device: d }: { device: Device }) {
     </>
   );
 }
+
+/** An icon per section, from the set the main sidebar uses. A section with none here gets the generic one. */
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard,
+  hardware: Cpu,
+  software: Package,
+  asset: Tag,
+  docs: FileText,
+  patches: ShieldPlus,
+  hardening: ShieldCheck,
+  firewall: Flame,
+  logs: Terminal,
+  registry: ListTree,
+  eventlog: ScrollText,
+  ntp: Clock,
+  winrm: Workflow,
+  laps: KeyRound,
+  localpolicy: SlidersHorizontal,
+  settings: Settings,
+  compliance: ClipboardCheck,
+  security: ShieldHalf,
+  roles: Server,
+  backup: DatabaseBackup,
+  history: History,
+};
 
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
@@ -227,8 +252,8 @@ export function DeviceDetailPage() {
       {hasAgent && (
         <>
           <SideNav>
-            <div className="flex flex-col gap-3 p-3">
-              <div className="px-1">
+            <div className="flex flex-col">
+              <div className="flex h-14 shrink-0 flex-col justify-center border-b border-line px-4">
                 <div className="truncate text-sm font-semibold" title={d.name}>
                   {d.name}
                 </div>
@@ -237,7 +262,17 @@ export function DeviceDetailPage() {
                   <span aria-hidden>{d.online ? "online" : "offline"}</span>
                 </div>
               </div>
-              <VerticalTabs tabs={tabs} active={tab} onChange={showTab} label={`${d.name} sections`} />
+              <div className="p-2">
+                <VerticalTabs
+                  tabs={tabs.map((t) => {
+                    const Icon = SECTION_ICONS[t.id] ?? SlidersHorizontal;
+                    return { ...t, icon: <Icon className="size-4 shrink-0" aria-hidden /> };
+                  })}
+                  active={tab}
+                  onChange={showTab}
+                  label={`${d.name} sections`}
+                />
+              </div>
             </div>
           </SideNav>
           {/* Below lg the column is not shown; a picker takes its place. */}
