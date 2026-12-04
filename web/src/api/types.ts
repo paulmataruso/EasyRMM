@@ -2004,7 +2004,7 @@ export interface DiskAlert {
 }
 
 /** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
-export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller";
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller" | "diagnostic" | "raid_controller" | "raid_volume" | "raid_drive";
 
 /** One sample of a thing's history (GET /devices/{id}/hardware-health/history): a battery's wear in percent, an error
  * count or a temperature in °C or a fan's RPM. */
@@ -2195,6 +2195,8 @@ export type AlertKind =
   | "disk_health"
   | "battery"
   | "hardware_errors"
+  | "raid_degraded"
+  | "server_hardware"
   | "battery_falling"
   | "disk_wear_rising"
   | "disk_errors_rising"

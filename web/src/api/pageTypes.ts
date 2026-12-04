@@ -71,7 +71,7 @@ export interface SearchHit {
   updatedAt: string;
 }
 
-export type CredentialKind = "login" | "licence_key" | "wifi_key" | "other";
+export type CredentialKind = "login" | "licence_key" | "wifi_key" | "bmc" | "other";
 
 export interface CredentialLink {
   kind: "asset" | "page";

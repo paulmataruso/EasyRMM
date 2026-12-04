@@ -239,3 +239,104 @@ func TestHardwareAlertsReachTheOpenedHook(t *testing.T) {
 		t.Fatalf("heard again %+v", heard)
 	}
 }
+
+// A memory test that found errors (a diagnostic item the server kept from the
+// run's output) is a hardware error; one that found none resolves the alert.
+func TestMemoryTestFailureIsAHardwareError(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindHardwareErrors)
+	dev := f.device(f.acme, f.hq, "pc-02", 0)
+	set := func(state string, metric float64) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, metric, received_at)
+			VALUES ($1, 'diagnostic', 'memtest', 'Memory test', $2, '', '', '{}', $3, now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, metric = EXCLUDED.metric, received_at = now()`, dev, state, metric)
+	}
+	set("failing", 1)
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failed test %+v", r)
+	}
+	set("healthy", 0)
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("clean test %+v", r)
+	}
+}
+
+// Failing power supplies, fans and temperatures that a management controller
+// reports over Redfish are one alert a device; the same kinds read in-band do
+// not count, and the alert resolves when none is failing.
+func TestServerHardwareAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindServerHardware)
+	dev := f.device(f.acme, f.hq, "srv-04", 0)
+	set := func(kind, key, state string) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+			VALUES ($1, $2, $3, $3, $4, '', '', '{}', now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, received_at = now()`, dev, kind, key, state)
+	}
+	set("psu", "redfish:PSU 1", "healthy")
+	set("sensor", "temperature:redfish/Inlet", "healthy")
+	// An in-band supply and fan that fail are not the controller's.
+	set("psu", "smbios:PSU 2", "failing")
+	set("sensor", "fan:coretemp/Fan 1", "failing")
+	if r := f.evaluate(); r.Opened != 0 {
+		t.Fatalf("healthy at the controller %+v", r)
+	}
+	set("psu", "redfish:PSU 1", "failing")
+	set("sensor", "temperature:redfish/Inlet", "failing")
+	set("bmc_battery", "redfish:Module1", "failing")
+	// A failing drive at the controller is a RAID alert's, not this one's.
+	set("bmc_drive", "redfish:d1", "failing")
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing %+v", r)
+	}
+	if a := f.diskAlert(dev, "Server hardware failing", ""); a == nil || a.Value != 3 || a.Detail != "3 power supplies, fans, temperatures, memory modules, batteries or storage controllers at the management controller are failing" {
+		t.Errorf("alert %+v", a)
+	}
+	set("psu", "redfish:PSU 1", "healthy")
+	set("sensor", "temperature:redfish/Inlet", "healthy")
+	set("bmc_battery", "redfish:Module1", "healthy")
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("repaired %+v", r)
+	}
+}
+
+// A failing volume or drive that a management controller reports is counted by
+// the RAID alert.
+func TestRedfishDrivesCountInTheRAIDAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindRAIDDegraded)
+	dev := f.device(f.acme, f.hq, "srv-05", 0)
+	f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+		VALUES ($1, 'bmc_drive', 'redfish:d1', 'Drive 1', 'failing', '', '', '{}', now())`, dev)
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing drive %+v", r)
+	}
+}
+
+// Failing RAID arrays, virtual drives and drives are one alert a device; it
+// resolves when none is failing.
+func TestRAIDDegradedAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindRAIDDegraded)
+	dev := f.device(f.acme, f.hq, "srv-03", 0)
+	set := func(kind, key, state string) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+			VALUES ($1, $2, $3, $3, $4, '', '', '{}', now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, received_at = now()`, dev, kind, key, state)
+	}
+	set("raid", "", "reported") // a section row is not counted
+	set("raid_volume", "c0:0/0", "healthy")
+	if r := f.evaluate(); r.Opened != 0 {
+		t.Fatalf("healthy %+v", r)
+	}
+	set("raid_volume", "c0:0/0", "failing")
+	set("raid_drive", "c0:252:1", "failing")
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing %+v", r)
+	}
+	set("raid_volume", "c0:0/0", "healthy")
+	set("raid_drive", "c0:252:1", "healthy")
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("repaired %+v", r)
+	}
+}

@@ -48,6 +48,9 @@ type Reader struct {
 	// smartctl runs smartctl for a disk the readers cannot reach; nil finds
 	// the real one (Linux only).
 	smartctl smartctlRunner
+	// raidtool runs StorCLI or PERCCLI for hardware RAID controllers; nil
+	// finds the real one (raidtool.go).
+	raidtool raidRunner
 
 	mu     sync.Mutex
 	memory map[string]*memo
@@ -179,6 +182,7 @@ func (r *Reader) Read(ctx context.Context) agentproto.HardwareReport {
 	wg.Wait()
 	r.useSmartctl(ctx, &report)
 	r.readExtras(st.Virtualization, &report)
+	r.useRAIDTool(ctx, &report)
 
 	r.mu.Lock()
 	for k, m := range r.memory {

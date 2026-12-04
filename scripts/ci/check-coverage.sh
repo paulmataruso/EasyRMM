@@ -226,6 +226,9 @@ floors=(
   # Parses what disks answer (ADR-0065); the transports' system calls run
   # only in the machine tests.
   "agent/hardware                          97"
+  "agent/redfish                           85"
+  # The BMC reader: asks for the site's controllers, reads each, sends the readings (ADR-0098).
+  "agent/bmcreader                         85"
   # Agent logs (ADR-0069): the agent's buffer, shipper and tails, the
   # redaction both sides share, and the server's storage and console routes.
   "agent/logship                           85"

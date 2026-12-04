@@ -30,6 +30,8 @@ import {
   trendText,
   wasRead,
 } from "./hardwareHealthText";
+import { DiagnosticsCard, HardwareRaidCard } from "./HardwareRaidCards";
+import { BmcCard } from "./BmcCard";
 
 const dash = <span className="text-muted">—</span>;
 
@@ -128,12 +130,15 @@ export function HardwareHealthCards({ device }: { device: Pick<Device, "id" | "o
   const items = q.items;
   if (items.length === 0) {
     return (
-      <Card title="Memory, batteries, errors and sensors">
-        <p className="text-sm text-muted">
-          Not reported yet. The agent reports memory modules, batteries, hardware errors, temperatures, fans, RAID arrays and power supplies from the
-          release that adds them, every 30 minutes.
-        </p>
-      </Card>
+      <>
+        <Card title="Memory, batteries, errors and sensors">
+          <p className="text-sm text-muted">
+            Not reported yet. The agent reports memory modules, batteries, hardware errors, temperatures, fans, RAID arrays and power supplies from the
+            release that adds them, every 30 minutes.
+          </p>
+        </Card>
+        <BmcCard deviceId={deviceId} />
+      </>
     );
   }
   const raid = ofKind(items, "raid");
@@ -150,6 +155,9 @@ export function HardwareHealthCards({ device }: { device: Pick<Device, "id" | "o
       <SensorsCard items={items} deviceId={deviceId} />
       <PowerCard items={items} />
       {wasRead(raid.section) && <RaidCard items={items} />}
+      <HardwareRaidCard items={items} />
+      <DiagnosticsCard items={items} />
+      <BmcCard deviceId={deviceId} />
     </>
   );
 }

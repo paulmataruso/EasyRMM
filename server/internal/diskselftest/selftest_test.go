@@ -12,6 +12,14 @@ import (
 // The script is run with a stand-in smartctl that records its arguments and
 // exits with a status the test chooses, and a folder of plain files for /dev.
 
+// nvmeCli puts a stand-in nvme (nvme-cli) beside the stand-in smartctl, and
+// nvmeExit is its exit status. They are package variables so the other tests
+// keep their signature.
+var (
+	nvmeCli  bool
+	nvmeExit int
+)
+
 type run struct {
 	out   string
 	code  int
@@ -38,6 +46,12 @@ func runScript(t *testing.T, smartctl bool, smartctlExit int, args ...string) ru
 	if smartctl {
 		stub := "#!/bin/sh\necho \"$@\" >> '" + calls + "'\necho smartctl output\nexit " + string(rune('0'+smartctlExit)) + "\n"
 		if err := os.WriteFile(filepath.Join(bin, "smartctl"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if nvmeCli {
+		stub := "#!/bin/sh\necho \"nvme $@\" >> '" + calls + "'\necho nvme output\nexit " + string(rune('0'+nvmeExit)) + "\n"
+		if err := os.WriteFile(filepath.Join(bin, "nvme"), []byte(stub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -131,5 +145,36 @@ func TestScriptOnlyStartsOrReads(t *testing.T) {
 		if strings.Contains(script, bad) {
 			t.Errorf("the script contains %q", bad)
 		}
+	}
+}
+
+// An NVMe drive is driven by nvme-cli's Device Self-test command on the
+// controller (nvme0 for nvme0n1) where it is installed, and by smartctl where
+// it is not; a SATA disk is never given to nvme.
+func TestScriptNVMeThroughNVMeCli(t *testing.T) {
+	nvmeCli = true
+	defer func() { nvmeCli, nvmeExit = false, 0 }()
+	for _, c := range []struct{ action, disk, want string }{
+		{"short", "nvme0n1", "nvme device-self-test DEV/nvme0 --self-test-code=1"},
+		{"extended", "nvme12n10", "nvme device-self-test DEV/nvme12 --self-test-code=2"},
+		{"log", "nvme0n1", "nvme self-test-log DEV/nvme0"},
+	} {
+		r := runScript(t, true, 0, c.action, c.disk)
+		if r.code != 0 || r.calls != c.want || !strings.Contains(r.out, "nvme output") {
+			t.Errorf("%s %s: %+v", c.action, c.disk, r)
+		}
+	}
+	if r := runScript(t, true, 0, "short", "sda"); r.code != 0 || r.calls != "-t short DEV/sda" {
+		t.Errorf("sata: %+v", r)
+	}
+	nvmeExit = 1
+	if r := runScript(t, true, 0, "short", "nvme0n1"); r.code != 5 || !strings.Contains(r.out, "nvme could not do that") {
+		t.Errorf("failing nvme: %+v", r)
+	}
+}
+
+func TestScriptNVMeFallsBackToSmartctl(t *testing.T) {
+	if r := runScript(t, true, 0, "short", "nvme0n1"); r.code != 0 || r.calls != "-t short DEV/nvme0n1" {
+		t.Errorf("%+v", r)
 	}
 }

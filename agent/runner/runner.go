@@ -261,6 +261,10 @@ type Runner struct {
 	// does. It runs on a goroutine of its own, so that a slow disk never
 	// delays a heartbeat.
 	Hardware func(ctx context.Context) agentproto.HardwareReport
+	// BMC reads the management controllers of the site this computer is the
+	// reader of (ADR-0098); it runs after each hardware reading, and does
+	// nothing where the computer is not the reader. nil never does.
+	BMC func(ctx context.Context)
 
 	// Channel is the WebSocket channel (ADR-0059); nil never uses one.
 	Channel Channel
@@ -992,6 +996,9 @@ func (r *Runner) sendHardware(ctx context.Context) {
 		r.Log.Debug("the server does not take hardware reports; the reading is dropped")
 	default:
 		r.Log.Warn("sending the hardware report failed; the reading is dropped", "error", err)
+	}
+	if r.BMC != nil && ctx.Err() == nil {
+		r.BMC(ctx)
 	}
 }
 

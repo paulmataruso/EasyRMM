@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router";
 import { AppWindow, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
+import { BmcCard } from "./BmcCard";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
@@ -287,6 +288,9 @@ export function DeviceDetailPage() {
           </div>
         </>
       )}
+
+      {/* A server record without an agent holds the reading of its management controller (ADR-0098). */}
+      {!hasAgent && <BmcCard deviceId={d.id} />}
 
       {tab === "hardware" && (
         <div role="tabpanel" aria-labelledby="tab-hardware">

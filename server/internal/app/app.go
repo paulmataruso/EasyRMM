@@ -35,6 +35,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auditfwd"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
+	"github.com/paulmataruso/easyrmm/server/internal/bmc"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
@@ -67,6 +68,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/authapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/defenderapi"
@@ -212,6 +214,8 @@ type Deps struct {
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
 	Hardware *hardware.Service
+	// BMC keeps the sites' management controllers and what their reader read (ADR-0098).
+	BMC *bmc.Service
 	// Compliance is the compliance engine: control library, packs and scans
 	// (ADR-0078).
 	Compliance *engine.Service
@@ -600,6 +604,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
 	// organization's administrators (ADR-0053).
 	d.Keystore.SetStepUp(sessions)
+	d.BMC = bmc.New(db, auditLog, d.Keystore, d.Hardware, sessions, log)
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
@@ -976,6 +981,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
+	bmcapi.New(d.BMC).Register(mux)
 	tlstrustapi.New(d.TLSTrust).Register(mux)
 	complianceapi.New(d.Compliance, d.ComplianceFix, d.ComplianceAssess).Register(mux)
 	postureapi.New(d.Posture).Register(mux)
@@ -1047,7 +1053,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}

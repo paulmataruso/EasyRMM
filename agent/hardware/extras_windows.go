@@ -39,6 +39,8 @@ func extrasWindows(_, virtualization string, rep *agentproto.HardwareReport) {
 			Detail: "Windows keeps no memory error counters; hardware error events are counted below."},
 		WHEA: readWHEA(),
 	}
+	// The memory test's newest result, if the computer ever ran it (memtest.go).
+	rep.MemTest = readMemTest()
 	// The GPU's temperature is the one documented source (gpu.go).
 	gpus, _ := readGPUs()
 	rep.Sensors = windowsSensors(gpus)

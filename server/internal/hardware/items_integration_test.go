@@ -119,3 +119,51 @@ func TestRecordItems(t *testing.T) {
 		t.Errorf("%d rows left", n)
 	}
 }
+
+// A hardware RAID report becomes controller, virtual drive and drive rows; a
+// later report without the controller leaves none behind; a diagnostic row
+// the job recorder wrote is not touched by a hardware report.
+func TestRecordHardwareRAID(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.acme, f.hq, "srv-raid")
+	f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+		VALUES ($1, 'diagnostic', 'memtest', 'Memory test', 'healthy', '', '', '{}', now())`, dev)
+	f.sendReport(dev, agentproto.HardwareReport{HardwareRAID: &agentproto.HardwareRAIDReport{
+		Section: agentproto.Section{State: agentproto.FactRead}, Tool: "storcli64",
+		Controllers: []agentproto.RAIDController{{Index: 0, Model: "MegaRAID", Status: "Degraded",
+			Volumes: []agentproto.RAIDVolume{{ID: "0/0", Type: "RAID1", State: "Dgrd"}},
+			Drives:  []agentproto.RAIDDrive{{Slot: "252:1", State: "Offln"}}}}}})
+	got := f.items(f.super, dev)
+	for key, state := range map[string]string{
+		"raid_controller/": "reported", "raid_controller/c0": "failing", "raid_volume/c0:0/0": "failing", "raid_drive/c0:252:1": "failing", "diagnostic/memtest": "healthy",
+	} {
+		if it, ok := got[key]; !ok || it.State != state {
+			t.Errorf("%s: %+v", key, it)
+		}
+	}
+	f.sendReport(dev, agentproto.HardwareReport{HardwareRAID: &agentproto.HardwareRAIDReport{
+		Section: agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoRAIDTool}}})
+	got = f.items(f.super, dev)
+	if _, ok := got["raid_drive/c0:252:1"]; ok || got["raid_controller/"].State != "unavailable" || got["diagnostic/memtest"].State != "healthy" {
+		t.Errorf("after the tool went: %v", got)
+	}
+}
+
+// The agent's memory test result replaces the memtest row and leaves a volume
+// scan's row alone.
+func TestRecordMemTest(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.acme, f.hq, "pc-memtest")
+	f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+		VALUES ($1, 'diagnostic', 'chkdsk:C:', 'Volume scan C:', 'failing', '', '', '{}', now())`, dev)
+	f.sendReport(dev, agentproto.HardwareReport{MemTest: &agentproto.MemTestReport{Errors: true}})
+	got := f.items(f.super, dev)
+	if got["diagnostic/memtest"].State != "failing" || got["diagnostic/chkdsk:C:"].State != "failing" {
+		t.Fatalf("%v", got)
+	}
+	f.sendReport(dev, agentproto.HardwareReport{MemTest: &agentproto.MemTestReport{}})
+	got = f.items(f.super, dev)
+	if got["diagnostic/memtest"].State != "healthy" || got["diagnostic/chkdsk:C:"].State != "failing" {
+		t.Errorf("%v", got)
+	}
+}

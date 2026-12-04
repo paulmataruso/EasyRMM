@@ -11,8 +11,9 @@
 #
 # The test runs inside the drive, in the background: the disk stays usable,
 # the computer does not wait, and this script ends as soon as the drive has
-# accepted the command. It uses smartctl (smartmontools), which EasyRMM never
-# installs: where it is missing the run fails and says so. Nothing here aborts
+# accepted the command. It uses smartctl (smartmontools), or nvme (nvme-cli)
+# for an NVMe drive, neither of which EasyRMM installs: where the tool is
+# missing the run fails and says so. Nothing here aborts
 # a test, enables or disables SMART, or writes anything else to the drive.
 
 set -u
@@ -47,6 +48,34 @@ esac
 # EASYRMM_ST_DEVDIR replaces /dev (the tests use it, with plain files).
 devdir="${EASYRMM_ST_DEVDIR:-/dev}"
 dev="$devdir/$disk"
+
+# An NVMe drive is asked through nvme-cli when it is installed (its Device
+# Self-test admin command is what the standard defines); the controller's
+# character device, nvme0, takes the command, not the namespace's block device.
+# Without nvme-cli the run falls through to smartctl as before.
+case "$disk" in
+nvme*)
+	if command -v nvme >/dev/null 2>&1; then
+		ctrl="${disk%%n[0-9]*}"
+		cdev="$devdir/$ctrl"
+		if [ ! -c "$cdev" ] && [ -z "${EASYRMM_ST_DEVDIR:-}" ]; then
+			echo "$cdev is not an NVMe controller on this computer now."
+			exit 4
+		fi
+		case "$action" in
+		short) nvme device-self-test "$cdev" --self-test-code=1 ;;
+		extended) nvme device-self-test "$cdev" --self-test-code=2 ;;
+		*) nvme self-test-log "$cdev" ;;
+		esac
+		rc=$?
+		if [ "$rc" -ne 0 ]; then
+			echo "nvme could not do that (exit status $rc)."
+			exit 5
+		fi
+		exit 0
+	fi
+	;;
+esac
 
 if ! command -v smartctl >/dev/null 2>&1; then
 	echo "smartctl is not installed on this computer. EasyRMM never installs it: install the smartmontools package, then try again."

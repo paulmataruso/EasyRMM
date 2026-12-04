@@ -556,6 +556,30 @@ func (c *Client) Hardware(ctx context.Context, body []byte) error {
 	return resp.Body.Close()
 }
 
+// BMCTargets asks for the controllers this computer reads as its site's BMC
+// reader (ADR-0098), with their accounts; an empty list when it is not the
+// reader. A server without the endpoint answers 404, an *Error the caller may
+// drop.
+func (c *Client) BMCTargets(ctx context.Context) (agentproto.BMCTargets, error) {
+	var out agentproto.BMCTargets
+	err := c.callLimit(ctx, http.MethodPost, agentproto.PathBMCTargets, []byte("{}"), true, &out, 1<<20)
+	return out, err
+}
+
+// BMCReadings sends the readings of the controllers (ADR-0098).
+func (c *Client) BMCReadings(ctx context.Context, r agentproto.BMCReadings) error {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathBMCReadings, body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
 // AgentLogs sends a batch of log records (ADR-0069) and returns the
 // server's answer. A server without the endpoint answers 404, which the
 // caller finds with errors.As and an *Error.
