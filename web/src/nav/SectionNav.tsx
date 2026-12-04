@@ -31,6 +31,7 @@ import {
   Rocket,
   Send,
   Play,
+  ScanSearch,
   Plus,
   ScreenShare,
   ScrollText,
@@ -62,6 +63,7 @@ import { canRepair, RepairDialog } from "../pages/devices/remoteRepair";
 import { MoveDialog } from "./MoveDialog";
 import { RunScriptDialog } from "../pages/scripts/RunScriptDialog";
 import { useRunScript } from "./runScript";
+import { NodeHardeningCheckDialog } from "../pages/devices/BulkHardeningCheckDialog";
 import { BulkChangeDialog } from "../pages/devices/registry/BulkChangeDialog";
 import type { JobTarget } from "../components/JobTargets";
 import { consequences, draggingDevices, dragged, endDrag, movedText, startDrag, useMoveDevices, widest, type Movable, type MoveTarget } from "./move";
@@ -262,6 +264,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const [bulk, setBulk] = useState<JobTarget | null>(null);
   // One script on every device of an organization, site or group (ADR-0064, Targets).
   const canRunScripts = can("script.run");
+  const [checkOn, setCheckOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
   const [runOn, setRunOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
   const [groupForm, setGroupForm] = useState<{ siteId: string; group?: DeviceGroup } | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<{ group: DeviceGroup; siteName: string } | null>(null);
@@ -579,6 +582,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       const label = `${node.kind === "org" ? "Organization" : node.kind === "site" ? "Site" : "Group"} ${node.name}`;
       const target = { kind: kind as "organization" | "site" | "group", id: node.id, label };
       if (canRunScripts) items.push({ key: "run-on", label: "Run script…", icon: <Play className="size-4" aria-hidden />, onSelect: () => setRunOn(target) });
+      if (canRunScripts) items.push({ key: "check-hardening", label: "Check hardening…", icon: <ScanSearch className="size-4" aria-hidden />, onSelect: () => setCheckOn(target) });
       if (canRegistry) items.push({ key: "registry", label: "Change registry…", icon: <Users className="size-4" aria-hidden />, onSelect: () => setBulk(target) });
     }
     return items;
@@ -974,6 +978,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       )}
       {runScript.dialog}
       {runOn && <RunScriptDialog open onClose={() => setRunOn(null)} target={runOn} />}
+      {checkOn && <NodeHardeningCheckDialog node={checkOn} onClose={() => setCheckOn(null)} />}
       {bulk && <BulkChangeDialog open onClose={() => setBulk(null)} targets={[bulk]} />}
       {kindFor && (
         <DeviceKindDialog
