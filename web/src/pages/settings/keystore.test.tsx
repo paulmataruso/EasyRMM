@@ -605,6 +605,31 @@ describe("Settings > Keystore, set up from the console", () => {
     expect(sent.file).not.toHaveProperty("recoveryCode");
   });
 
+  it("brings lost versions back into the open keystore from a recovery file and the code", async () => {
+    const user = userEvent.setup();
+    const LOST: KeystoreStatus = { ...PROVED, consoleSetup: true, lostVersions: [2], kekUsage: [{ version: 2, keys: 1, missing: true, orgs: ["Contoso"] }] };
+    const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(LOST) }));
+    server.on("POST /keystore/restore-lost", () => {
+      server.on("GET /keystore", ok(PROVED));
+      return ok(PROVED);
+    });
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("Key version v2 not restored")).toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Restore lost versions…" }));
+    await user.click(main.getByRole("button", { name: "Restore the lost versions" }));
+    expect(main.getByText("Choose the recovery file.")).toBeInTheDocument();
+    await user.upload(main.getByLabelText("Recovery file"), new File([JSON.stringify(EXPORT)], "recovery.json", { type: "application/json" }));
+    await user.click(main.getByRole("button", { name: "Restore the lost versions" }));
+    expect(main.getByText("Enter the recovery code.")).toBeInTheDocument();
+    expect(server.callsTo("POST /keystore/restore-lost")).toHaveLength(0);
+    await user.type(main.getByLabelText("Recovery code"), CODE);
+    await user.click(main.getByRole("button", { name: "Restore the lost versions" }));
+    await waitFor(() => expect(server.callsTo("POST /keystore/restore-lost")).toHaveLength(1));
+    expect(server.call("POST /keystore/restore-lost").body).toMatchObject({ code: CODE, file: EXPORT });
+    await waitFor(() => expect(main.queryByText("Key version v2 not restored")).not.toBeInTheDocument());
+  });
+
   it("restores from one bundle and the code typed, where the file has no code in it", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(SUPER, { ...quiet, "GET /keystore": ok(NEW), "POST /keystore/restore": ok(PROVED) }));

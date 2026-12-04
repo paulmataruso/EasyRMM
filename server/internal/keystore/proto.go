@@ -100,6 +100,9 @@ const (
 	// OpWebRestore gives a keystore that was never set up, or one that cannot
 	// open, its KEK versions back from a recovery file and the code (OpRestore).
 	OpWebRestore = "web_restore"
+	// OpWebRestoreLost brings back KEK versions a partial restore left out,
+	// into the open keystore, from a recovery file and the code.
+	OpWebRestoreLost = "web_restore_lost"
 	// OpWebChangeProtection seals every KEK version again under another
 	// protection (tpm, passphrase or file) on a keystore that is open, with
 	// no restore. A passphrase keystore is given its current passphrase.

@@ -39,6 +39,9 @@ const (
 	// back from a recovery file and the code.
 	ActionRecoveryFile = "keystore.recovery_file_download"
 	ActionRestore      = "keystore.restore"
+	// ActionRestoreLost: KEK versions a partial restore left out were brought
+	// back into the open keystore from a recovery file.
+	ActionRestoreLost = "keystore.restore_lost"
 	// ActionChangeProtection: every KEK version was sealed again under
 	// another protection. The details name the new mode, never a passphrase.
 	ActionChangeProtection = "keystore.change_protection"
@@ -296,6 +299,33 @@ func (s *Service) Restore(ctx context.Context, c access.Caller, mode string, pas
 	}
 	// A restored escrow may be older than a device's protector, or wrapped by
 	// a KEK version the file did not bring back: check every record again.
+	if _, err := s.startRecheck(ctx, c.Actor.Label, "restore"); err != nil {
+		s.warn("starting the escrow re-check after a restore", err)
+	}
+	return s.Platform(ctx, c)
+}
+
+// RestoreLost brings back KEK versions a partial restore left out, into the
+// open keystore, from a recovery file and the recovery code. The file goes to
+// the keystore over its socket and is never written by the server.
+func (s *Service) RestoreLost(ctx context.Context, c access.Caller, code, file []byte) (PlatformStatus, error) {
+	defer clear(code)
+	defer clear(file)
+	if len(bytes.TrimSpace(code)) == 0 || len(code) > maxSecret {
+		return PlatformStatus{}, apperr.Invalid("code", "Enter the recovery code.")
+	}
+	if len(file) == 0 || len(file) > maxRecoveryFile {
+		return PlatformStatus{}, apperr.Invalid("file", "Choose the keystore's recovery file.")
+	}
+	var head struct {
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal(file, &head); err != nil || head.Format != RecoveryFileFormat {
+		return PlatformStatus{}, apperr.Invalid("file", "That is not a keystore recovery file.")
+	}
+	if _, err := s.console(ctx, c, ActionRestoreLost, "", Request{Op: OpWebRestoreLost, Code: code, File: file}); err != nil {
+		return PlatformStatus{}, err
+	}
 	if _, err := s.startRecheck(ctx, c.Actor.Label, "restore"); err != nil {
 		s.warn("starting the escrow re-check after a restore", err)
 	}

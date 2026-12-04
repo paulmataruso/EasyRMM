@@ -32,20 +32,27 @@ func (k *Keystore) RestoreLost(code, file []byte) error {
 	if len(bytes.TrimSpace(code)) == 0 || len(file) == 0 {
 		return fail(keystore.CodeBadRequest, "the recovery code and the recovery file are needed")
 	}
+	if err := k.tooManyWrong(); err != nil {
+		return err
+	}
+	wrong := func(format string, a ...any) error {
+		k.wrong = append(k.wrong, k.opts.Now())
+		return fail(keystore.CodeDenied, format, a...)
+	}
 	given, err := parseRecoveryFile(file)
 	if err != nil {
 		return fail(keystore.CodeBadRequest, "%v", err)
 	}
 	if len(given.RecoverySalt) > 0 && !bytes.Equal(given.RecoverySalt, k.st.RecoverySalt) {
-		return fail(keystore.CodeDenied, "keystore: that recovery file is another keystore's")
+		return wrong("keystore: that recovery file is another keystore's")
 	}
 	priv, pub, err := recoveryKey(code, k.st.RecoverySalt)
 	if err != nil {
-		return fail(keystore.CodeDenied, "%v", err)
+		return wrong("%v", err)
 	}
 	defer zero(priv)
 	if subtle.ConstantTimeCompare(pub, k.st.RecoveryPub) != 1 {
-		return fail(keystore.CodeDenied, "keystore: that recovery code is not this keystore's")
+		return wrong("keystore: that recovery code is not this keystore's")
 	}
 	type found struct {
 		version int
@@ -66,7 +73,7 @@ func (k *Keystore) RestoreLost(code, file []byte) error {
 		}
 		kek, err := unsealBundle(&bd, priv)
 		if err != nil {
-			return fail(keystore.CodeDenied, "%v", err)
+			return wrong("%v", err)
 		}
 		blob, err := k.prot.Seal(bd.Version, kek)
 		if err != nil {

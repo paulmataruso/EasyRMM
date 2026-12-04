@@ -139,9 +139,12 @@ recovery key reads are off because of it. Nothing else is affected: new keys
 are escrowed under the versions that came back. A lost version never gets its
 number again.
 
-To bring a lost version back later, run `easyrmm-keystore restore --file FILE`
-with a recovery file that has its bundle. The keystore stays open while it
-does, and the notice goes away.
+To bring a lost version back later, use **Restore lost versions…** under the
+red notice: choose the recovery file and give the recovery code (a step-up is
+asked; it is in the audit log as `keystore.restore_lost`). The file goes to the
+keystore and is not kept by the server. If the server is down, run
+`easyrmm-keystore restore --file FILE` at the host instead. The keystore stays
+open while either does, and the notice goes away.
 
 ### Checking the recovery keys after a restore
 

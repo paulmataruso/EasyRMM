@@ -109,6 +109,37 @@ func TestPartialRestore(t *testing.T) {
 	}
 }
 
+// TestRestoreLostCountsWrongCodes: bringing lost versions back from the console
+// is locked out after repeated wrong codes, like every other code entry.
+func TestRestoreLostCountsWrongCodes(t *testing.T) {
+	old, rc := twoVersions(t, t.TempDir())
+	addVersion(t, old, 2)
+	file, err := old.RecoveryFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	fresh := openPlain(t, t.TempDir(), nil)
+	if err := fresh.RestorePartial(keystore.ModePassphrase, []byte(testPass), rc, file, Selection{Versions: []int{2}}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewRecoveryCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < WrongAttempts; i++ {
+		if err := fresh.RestoreLost(other, file); code(t, err) != keystore.CodeDenied {
+			t.Fatalf("wrong code %d: %v", i, err)
+		}
+	}
+	if err := fresh.RestoreLost(rc, file); err == nil || code(t, err) == "" {
+		t.Fatalf("the right code during the lock-out: %v", err)
+	}
+	if st := fresh.Status(); len(st.LostVersions) != 1 {
+		t.Errorf("a locked-out restore changed the keystore: %+v", st)
+	}
+}
+
 // TestPartialRestoreWithoutAnOwnBundle: a keystore that cannot open and has
 // lost one bundle is refused as a whole restore, and with Partial it brings
 // back the version it can and says which one is lost.

@@ -53,6 +53,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/keystore/versions", a.newVersion)
 	r("GET /api/v1/keystore/recovery-file", a.recoveryFile)
 	r("POST /api/v1/keystore/restore", a.restore)
+	r("POST /api/v1/keystore/restore-lost", a.restoreLost)
 	r("POST /api/v1/keystore/change-protection", a.changeProtection)
 	// Checking every escrowed key against the restored keystore, and asking
 	// the devices whose key does not open to escrow it again (ADR-0081,
@@ -377,6 +378,25 @@ func (a *API) recoveryFile(w http.ResponseWriter, r *http.Request) error {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b) //nolint:gosec // the keystore's own JSON document
+	return nil
+}
+
+// restoreLost brings back the KEK versions a partial restore left out, into the
+// open keystore, from a recovery file and the code.
+func (a *API) restoreLost(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		Code string          `json:"code"`
+		File json.RawMessage `json:"file"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	out, err := a.svc.RestoreLost(r.Context(), httpapi.Caller(r), []byte(b.Code), []byte(b.File))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

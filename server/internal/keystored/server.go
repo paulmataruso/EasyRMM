@@ -303,7 +303,7 @@ func (s *Server) handle(req *keystore.Request, admin bool) keystore.Response {
 		}
 		return keystore.Response{OK: true, Result: result}
 	case keystore.OpWebInit, keystore.OpWebUnseal, keystore.OpWebVerifyRecovery, keystore.OpWebBundle, keystore.OpWebReset, keystore.OpWebNewVersion, keystore.OpWebConfirm,
-		keystore.OpWebRecoveryFile, keystore.OpWebRestore, keystore.OpWebChangeProtection:
+		keystore.OpWebRecoveryFile, keystore.OpWebRestore, keystore.OpWebRestoreLost, keystore.OpWebChangeProtection:
 		if admin {
 			return keystore.Response{Code: keystore.CodeBadRequest, Error: "not an admin operation"}
 		}
@@ -396,6 +396,12 @@ func (s *Server) console(req *keystore.Request) keystore.Response {
 		return keystore.Response{OK: true, File: b}
 	case keystore.OpWebRestore:
 		if err := s.KS.RestoreFromConsole(req.Mode, req.Passphrase, req.Code, req.File); err != nil {
+			return errResp(err)
+		}
+		st := s.status()
+		return keystore.Response{OK: true, Status: &st}
+	case keystore.OpWebRestoreLost:
+		if err := s.KS.RestoreLost(req.Code, req.File); err != nil {
 			return errResp(err)
 		}
 		st := s.status()

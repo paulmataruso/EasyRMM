@@ -1185,7 +1185,11 @@ Amended 2026-12-04 (decided in review, final wave, package P8):
   wrap, the organizations whose key reads are off (`kekUsage[].missing`,
   `.orgs`). A later `restore --file` with a recovery file that has a lost
   version brings it back into the open keystore under the protection in force,
-  after the recovery code is checked against the keystore's own. Without
+  after the recovery code is checked against the keystore's own. The console
+  does the same from the open keystore's status (**Restore lost versions…**,
+  `POST /api/v1/keystore/restore-lost`, operation `web_restore_lost`, step-up,
+  audit `keystore.restore_lost`, wrong codes counted); it needs the recovery
+  code and file, no passphrase, since the keystore keeps its protection. Without
   `--versions` or `--partial` a restore still refuses unless every version
   comes back. Proven in tests only.
 
