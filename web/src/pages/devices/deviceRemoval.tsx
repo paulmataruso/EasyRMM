@@ -1,13 +1,13 @@
 import { Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { api } from "../../api/client";
-import { useApiMutation } from "../../api/hooks";
+import { useApiMutation, useList } from "../../api/hooks";
 import type { Device, DeviceRemovalResult } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button } from "../../components/ui";
-import { formatDateTime, formatRelative } from "../../lib/format";
+import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
 
 // Removing a device (ADR-0050): its agent uninstalls itself, with MeshAgent and the EasyPatch agent, and confirms; the
 // device is deleted then. One that cannot confirm is removed by force.
@@ -34,10 +34,62 @@ function useRemoval(d: Device) {
   return { request, cancel, force };
 }
 
+/** The first eight characters of an id: enough to tell two records of one name apart. */
+export const shortId = (id: string) => id.slice(0, 8);
+
+/** Names the record being removed, so that it is not taken for another with the same name. */
+function RecordFacts({ device: d, others }: { device: Device; others: Device[] }) {
+  const live = d.online && !d.replaced;
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-border px-3 py-2 text-sm">
+        <dt className="text-muted">Device id</dt>
+        <dd className="font-mono">{shortId(d.id)}</dd>
+        <dt className="text-muted">Enrolled</dt>
+        <dd>{d.agent ? formatDate(d.agent.enrolledAt) : "No EasyRMM agent"}</dd>
+        <dt className="text-muted">Agent version</dt>
+        <dd>{d.agent?.version || "—"}</dd>
+        <dt className="text-muted">Last check-in</dt>
+        <dd title={formatDateTime(d.lastSeenAt)}>{d.replaced ? "Replaced; not counted" : live ? "Now" : formatRelative(d.lastSeenAt)}</dd>
+      </dl>
+      {live && others.length > 0 && (
+        <Alert tone="warn" title="This is the record that is checking in now">
+          Another record is also named {d.name}: {others.map((o) => `${shortId(o.id)} (${o.replaced ? "replaced" : o.online ? "online" : "offline"})`).join(", ")}. Make
+          sure this is the one you mean. Removing it uninstalls the agent that is running on the computer.
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/** Says that a record is the older one of a computer that enrolled again, with a link to the newer one. */
+export function ReplacedBanner({ device: d }: { device: Device }) {
+  if (!d.replaced) return null;
+  return (
+    <Alert tone="info" className="mb-5" title="Replaced by a newer enrollment">
+      This computer enrolled again on <span title={formatDateTime(d.replaced.at)}>{formatDate(d.replaced.at)}</span>.{" "}
+      {d.replaced.by ? (
+        <>
+          The newer record is{" "}
+          <Link to={`/devices/${d.replaced.by}`} className="text-accent hover:underline">
+            {shortId(d.replaced.by)}
+          </Link>
+          .
+        </>
+      ) : (
+        "The newer record was removed."
+      )}{" "}
+      This record does not count as online. Remove it once you no longer need its history.
+    </Alert>
+  );
+}
+
 /** The device page's button that asks for the device's removal. */
 export function RemoveDeviceButton({ device: d }: { device: Device }) {
   const [open, setOpen] = useState(false);
   const { request } = useRemoval(d);
+  const same = useList<Device>("/devices", { siteId: d.siteId, q: d.name }, { enabled: open });
+  const others = same.items.filter((o) => o.id !== d.id && o.name.toLowerCase() === d.name.toLowerCase());
   if (!d.canRemove || d.removal) return null;
   const agent = d.agent !== null;
   return (
@@ -57,6 +109,7 @@ export function RemoveDeviceButton({ device: d }: { device: Device }) {
       >
         {agent ? (
           <div className="space-y-2">
+            <RecordFacts device={d} others={others} />
             <p>
               The next time {d.name} checks in, its EasyRMM agent uninstalls itself, with MeshAgent and the EasyPatch agent, and confirms. EasyRMM removes the
               device then.
@@ -65,6 +118,7 @@ export function RemoveDeviceButton({ device: d }: { device: Device }) {
           </div>
         ) : (
           <div className="space-y-2">
+            <RecordFacts device={d} others={others} />
             <p>
               {d.name} has no EasyRMM agent, so it is removed now. If its MeshAgent is connected, MeshCentral uninstalls it; MeshCentral forgets the device
               either way.

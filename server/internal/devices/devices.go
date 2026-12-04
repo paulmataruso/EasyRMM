@@ -69,6 +69,14 @@ type Agent struct {
 	updateState, updateTarget string
 }
 
+// Replaced says a device record was replaced by a newer enrollment of the
+// same computer.
+type Replaced struct {
+	At time.Time `json:"at"`
+	// By is the newer record; nil once that record was removed.
+	By *uuid.UUID `json:"by"`
+}
+
 // AgentUpdate is where a device's agent stands against the server's build
 // (ADR-0027).
 type AgentUpdate struct {
@@ -208,6 +216,9 @@ type Device struct {
 	CanSetKind bool `json:"canSetKind"`
 	// CanRemove: the caller may remove the device (ADR-0050).
 	CanRemove bool `json:"canRemove"`
+	// Replaced is set when the same computer was enrolled again and this
+	// record is the older one (ADR-0056, amendment). It never counts as online.
+	Replaced *Replaced `json:"replaced,omitempty"`
 	// Removal is the device's removal while it waits for its agent, nil
 	// when nobody asked for one.
 	Removal *Removal `json:"removal"`
@@ -354,7 +365,7 @@ const MaxList = 5000
 // agentOnline is the SQL form of Agent.Online: the device's agent has not
 // missed three of its own heartbeats (agent_online_until, set from the
 // interval the agent uses; ADR-0058).
-const agentOnline = "coalesce(d.agent_online_until > now(), false)"
+const agentOnline = "(d.replaced_at IS NULL AND coalesce(d.agent_online_until > now(), false))"
 
 var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_group_id, coalesce(g.name, ''),
 	d.name, d.hostname, d.os_description, d.platform, coalesce(d.mesh_node_id, ''), d.remote_online,
@@ -370,7 +381,8 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
 	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
-	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role`
+	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role,
+	d.replaced_at, d.replaced_by_device_id`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -429,6 +441,8 @@ func scan(row pgx.Row) (*Device, error) {
 		ri         remoteInput
 		setKind    *string
 		agentKind  *string
+		replacedAt *time.Time
+		replacedBy *uuid.UUID
 	)
 	err := row.Scan(&d.ID, &d.OrganizationID, &d.OrganizationName, &d.SiteID, &d.SiteName, &d.DeviceGroupID, &d.DeviceGroupName,
 		&d.Name, &d.Hostname, &d.OSDescription, &d.Platform, &d.MeshNodeID, &d.RemoteOnline,
@@ -438,11 +452,16 @@ func scan(row pgx.Row) (*Device, error) {
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates, &hwLabel, &hwStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind,
+		&replacedAt, &replacedBy)
 	if err != nil {
 		return nil, err
 	}
 	d.RemoteAgent = d.MeshNodeID != ""
+	if replacedAt != nil {
+		d.Replaced = &Replaced{At: *replacedAt, By: replacedBy}
+		d.RemoteOnline = false
+	}
 	d.Kind, d.KindSet = Kind(setKind, agentKind, d.OSDescription, d.Platform), setKind != nil
 	if asked != nil {
 		rm.RequestedAt = *asked

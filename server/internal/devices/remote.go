@@ -127,8 +127,10 @@ func remoteStatus(r remoteInput) *RemoteStatus {
 
 // LeavingSQL is a condition, over a devices row aliased d, that holds for a
 // device that is leaving: its removal is asked for or its EasyPatch agent is
-// being removed or opted out. Nothing repairs such a device and none of
+// being removed or opted out, or its record was replaced by a newer enrollment of the
+// same computer. Nothing repairs such a device and none of
 // ADR-0069's alerts open for it ("Never for a device that is leaving").
 const LeavingSQL = `(EXISTS (SELECT 1 FROM device_removals x WHERE x.device_id = d.id)
 	OR EXISTS (SELECT 1 FROM easypatch_removals x WHERE x.device_id = d.id)
-	OR EXISTS (SELECT 1 FROM easypatch_opt_outs x WHERE x.device_id = d.id))`
+	OR EXISTS (SELECT 1 FROM easypatch_opt_outs x WHERE x.device_id = d.id)
+	OR d.replaced_at IS NOT NULL)`

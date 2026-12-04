@@ -171,6 +171,23 @@ All notable changes to this project are documented here. The format follows
 - **A keystore restored in place keeps its record of destroyed KEK versions**, so a destroyed version's number is
   never made again.
 - **The AppLocker scripts leave no empty staging folder** under ProgramData.
+- **A computer enrolled again no longer keeps its old agent running under the old identity**
+  ([ADR-0050](docs/architecture/adr/0050-removing-a-device.md), amended; migration 00193). Installing over a running
+  agent of the same build wrote the new enrollment but left the old process checking in as the old device, so two
+  records looked alive and removing the one thought stale removed the live one.
+  - A new enrollment always restarts the agent's service, and a running agent that finds its state folder naming
+    another device restarts instead of checking in.
+  - When two enrolled records report the same MeshAgent node, the older one is marked **Replaced** (audited as
+    `device.replaced`): it never counts as online, opens no alerts and cannot take the node back. The device list and
+    page say so, with a link to the newer record.
+  - The removal dialog names the record (short id, enrolled, agent version, last check-in) and warns when it is the
+    one checking in now and another record has the same name.
+  - Removing MeshAgent ends processes still running its program from its folder and retries the delete for 15
+    seconds, then reports what is left.
+  - Not built: matching on a machine id as well (the agent reports none yet), so a re-enrollment is marked at the
+    first heartbeat that reports a node. Proven by tests only.
+- **The watchdog reboots a host whose disk cannot be written**: it takes the updater's lock on the lock file as it is,
+  and makes the disk reads it waits for in one run when its count cannot be saved for the next.
 
 ### Security
 

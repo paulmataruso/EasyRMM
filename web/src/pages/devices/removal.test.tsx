@@ -135,4 +135,36 @@ describe("removing a device", () => {
     expect(screen.queryByRole("button", { name: "Remove now" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Keep the device" })).not.toBeInTheDocument();
   });
+  it("names the record in the removal dialog and warns when another record has the same name", async () => {
+    const user = userEvent.setup();
+    const live = device("abcdef12-0000-4000-8000-000000000001", "DC-1", { platform: "windows", agent: AGENT, online: true, canRemove: true });
+    const stale = device("12345678-0000-4000-8000-000000000002", "DC-1", { platform: "windows", agent: { ...AGENT, online: true }, online: true });
+    const state = { d: live };
+    installFakeApi({ ...page(state), "GET /devices": () => ok({ items: [live, stale] }) });
+    renderApp("/devices/abcdef12-0000-4000-8000-000000000001");
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove DC-1?" });
+    expect(within(dialog).getByText("abcdef12")).toBeInTheDocument();
+    expect(within(dialog).getByText("1.4.0")).toBeInTheDocument();
+    expect(await within(dialog).findByText("This is the record that is checking in now")).toBeInTheDocument();
+    expect(within(dialog).getByText(/12345678 \(online\)/)).toBeInTheDocument();
+  });
+
+  it("says that a record was replaced by a newer enrollment, and links to it", async () => {
+    const state = {
+      d: device("old-1", "DC-1", {
+        platform: "windows",
+        agent: { ...AGENT, online: false },
+        online: false,
+        canRemove: true,
+        replaced: { at: "2026-12-04T06:07:00Z", by: "newer-2" },
+      }),
+    };
+    installFakeApi(page(state));
+    renderApp("/devices/old-1");
+    expect(await screen.findByText("Replaced by a newer enrollment", { selector: "p, div, span" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "newer-2" })).toHaveAttribute("href", "/devices/newer-2");
+    expect(screen.getAllByText("Replaced").length).toBeGreaterThan(0);
+    expect(screen.getByText(/does not count as online/)).toBeInTheDocument();
+  });
 });

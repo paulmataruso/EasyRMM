@@ -386,7 +386,7 @@ func (e *env) enroll(ctx context.Context, args []string, service bool) error {
 	// The folders are locked down and excluded before the service starts
 	// (ADR-0070).
 	e.defenderInstall(ctx)
-	if err := e.putService(ctx); err != nil {
+	if err := e.putProgram(ctx, false, fresh); err != nil {
 		// A failed install leaves no service, process or file it made: on a
 		// machine this run enrolled, take back what putService may have put.
 		if fresh {
@@ -421,11 +421,11 @@ func (e *env) rollbackInstall(ctx context.Context) {
 // putService puts this executable in the program directory, registers the
 // agent's service as the installer does and starts it; a service that runs
 // an older build is restarted into this one.
-func (e *env) putService(ctx context.Context) error { return e.putProgram(ctx, false) }
+func (e *env) putService(ctx context.Context) error { return e.putProgram(ctx, false, false) }
 
 // putProgram is putService. With keep, the program in the program directory
 // stays as it is: it is an update's new build (update.KeepNewBuild).
-func (e *env) putProgram(ctx context.Context, keep bool) error {
+func (e *env) putProgram(ctx context.Context, keep, restart bool) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -449,8 +449,10 @@ func (e *env) putProgram(ctx context.Context, keep bool) error {
 	}
 	e.keepStarted(ctx)
 	// A new build over an installed one: the running service still runs the
-	// old one.
-	if changed && statErr == nil {
+	// old one. So does a new enrollment over a running agent, even of the
+	// same build: the process holds the identity it started with, and must
+	// not check in under it again once the machine has another.
+	if (changed || restart) && statErr == nil {
 		if err := e.sd.Restart(ctx, svc.Name); err != nil {
 			return err
 		}
@@ -503,7 +505,7 @@ func (e *env) repairInstall(ctx context.Context) error {
 	// update's new build stays, once: putting this build, the recovery
 	// copy, over it would undo the update.
 	keep := update.KeepNewBuild(e.store.Dir(), e.paths.Binary(), e.log)
-	if err := e.putProgram(ctx, keep); err != nil {
+	if err := e.putProgram(ctx, keep, false); err != nil {
 		return err
 	}
 	svc := e.paths.AgentService()
@@ -847,7 +849,7 @@ func (e *env) run(ctx context.Context) error {
 		}
 		return e.removeOnRequest(parent, e.removalFile())
 	}
-	if errors.Is(err, runner.ErrMoved) {
+	if errors.Is(err, runner.ErrMoved) || errors.Is(err, runner.ErrReenrolled) {
 		// The configuration names the new address; the same build reads it.
 		if mesh != nil {
 			mesh.Wait()

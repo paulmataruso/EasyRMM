@@ -245,6 +245,16 @@ func TestInstallAsService(t *testing.T) {
 	if err := h.run("install", "--server", srv.URL); err != nil || !strings.Contains(strings.Join(h.calls, ";"), "systemctl restart easyrmm-agent.service") {
 		t.Errorf("upgrade: %v, calls %v", err, h.calls)
 	}
+	// A new enrollment over a running agent restarts it even for the same
+	// build: the old process holds the old identity and must not check in
+	// again.
+	for _, f := range []string{"agent.json", "device.key"} {
+		_ = os.Remove(filepath.Join(h.e.store.Dir(), f))
+	}
+	h.calls = nil
+	if err := h.run("install", "--server", srv.URL, "--token", "ert_good"); err != nil || !strings.Contains(strings.Join(h.calls, ";"), "systemctl restart easyrmm-agent.service") {
+		t.Errorf("enrolled again: %v, calls %v", err, h.calls)
+	}
 }
 
 // linuxOnly skips a test of the Linux layout (systemd, MeshAgent as a

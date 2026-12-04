@@ -323,7 +323,7 @@ export const REMOTE_KIND_NAMES: Record<RemoteKind, string> = {
 };
 
 /** Online, offline, or no agent at all. */
-export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | "agent" | "remoteAgent" | "removal"> }) {
+export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | "agent" | "remoteAgent" | "removal" | "replaced"> }) {
   if (device.removal) {
     const failed = device.removal.error !== "";
     return (
@@ -333,6 +333,13 @@ export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | 
         title={failed ? `The agent could not uninstall itself: ${device.removal.error}` : "Waiting for the agent to uninstall itself."}
       >
         {failed ? "Removal failed" : "Removing"}
+      </Badge>
+    );
+  }
+  if (device.replaced) {
+    return (
+      <Badge tone="neutral" icon={<Dot tone="neutral" />} title="This computer enrolled again. This is its older record, and it does not count as online.">
+        Replaced
       </Badge>
     );
   }
