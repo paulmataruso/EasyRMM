@@ -26,6 +26,9 @@ func TestRequestsCommand(t *testing.T) {
 	if code := c.run(context.Background(), u, e, u.Log); code != 1 {
 		t.Errorf("without a deployment: exit %d", code)
 	}
+	if os.Geteuid() != 0 {
+		t.Skip("the updater reads the deployment's files only when root owns them; run as root to check the rest")
+	}
 	if err := os.MkdirAll(deploy, 0o755); err != nil {
 		t.Fatal(err)
 	}

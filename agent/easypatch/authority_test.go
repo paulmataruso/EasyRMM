@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +77,7 @@ func TestConfFileReadAndWriteKeepEverythingElse(t *testing.T) {
 		strings.Count(got, "ServerCaCertificate=") != 1 || !strings.Contains(got, base64.StdEncoding.EncodeToString(next.Raw)) {
 		t.Errorf("after the write:\n%s", got)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows keeps no such mode
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 	if _, err := os.Stat(path + ".new"); !os.IsNotExist(err) {

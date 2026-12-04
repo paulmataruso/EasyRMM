@@ -62,16 +62,13 @@ func (l *Logger) whileRestricted(e Event) error {
 		return ErrRestricted
 	}
 	slog.Warn("audit: not recorded, the audit log is restricted",
-		"action", oneLine(e.Action), "outcome", oneLine(string(e.Outcome)), "actor", oneLine(e.Actor.Label), "ip", e.Actor.SourceIP.String())
+		"action", noBreaks(e.Action), "outcome", noBreaks(string(e.Outcome)), "actor", noBreaks(e.Actor.Label), "ip", e.Actor.SourceIP.String())
 	return nil
 }
 
-// oneLine keeps a value from the request on one log line.
-func oneLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, s)
+// noBreaks keeps a value from the request on one log line.
+func noBreaks(s string) string {
+	s = strings.ReplaceAll(s, "\n", "")
+	s = strings.ReplaceAll(s, "\r", "")
+	return s
 }

@@ -189,7 +189,10 @@ func TestIngestDeviceDailyQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer super.Close(f.ctx)
-	if _, err := super.Exec(f.ctx, `UPDATE log_blocks SET compressed_data = repeat('x', $1)::bytea`, logstore.DailyBytes); err != nil {
+	// The limit is a megabyte here, not 256 MiB: a value that size, made by
+	// the server from text, outgrows a small CI runner's memory.
+	f.store.SetPolicies(smallDeviceLimit{})
+	if _, err := super.Exec(f.ctx, `UPDATE log_blocks SET compressed_data = repeat('x', $1)::bytea`, 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	ack := f.ingest(f.device1(), batch(2, sealed(t, "linux.journal", ev(time.Minute, "over"))))
@@ -515,4 +518,11 @@ func TestLogClearedEventsAreDetectedAndCounted(t *testing.T) {
 	if _, _, err := f.store.Purge(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// smallDeviceLimit is a policy of one megabyte a day for a device.
+type smallDeviceLimit struct{}
+
+func (smallDeviceLimit) IngestPolicy(context.Context, uuid.UUID) (logstore.IngestPolicy, error) {
+	return logstore.IngestPolicy{RetentionDays: logstore.DefaultRetentionDays, DeviceDailyBytes: 1 << 20}, nil
 }
