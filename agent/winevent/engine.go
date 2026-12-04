@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -205,11 +206,15 @@ func Run(ctx context.Context, in eventrules.Input, be Backend, w io.Writer, opt 
 }
 
 func runChannels(ctx context.Context, be Backend, lw *lineWriter) error {
+	crash := eventrules.Crash{T: eventrules.LineCrash}
 	if v, set := be.CrashOnAuditFail(); set {
-		if err := lw.write(eventrules.Crash{T: eventrules.LineCrash, Value: v, Set: true}); err != nil {
-			return err
-		}
-	} else if err := lw.write(eventrules.Crash{T: eventrules.LineCrash}); err != nil {
+		crash.Value, crash.Set = v, true
+	}
+	if free, err := be.FreeBytes(); err == nil && free <= math.MaxInt64 {
+		f := int64(free) //nolint:gosec // bounded by the comparison
+		crash.Free = &f
+	}
+	if err := lw.write(crash); err != nil {
 		return err
 	}
 	chans, err := be.Channels(ctx)

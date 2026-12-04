@@ -441,6 +441,7 @@ func (b *winBackend) channelInfo(name string) eventrules.ChannelInfo {
 	if v, _, err := cfgProp(cfg, cfgMaxSize); err == nil && v.Type == varUInt64 {
 		ci.MaxSize = int64(v.Value) //nolint:gosec // a size
 	}
+	ci.Policy = policySettings(name)
 	if ci.Type != "admin" && ci.Type != "operational" {
 		return ci
 	}
@@ -838,4 +839,21 @@ func (b *winBackend) metaArray(pm windows.Handle, arrID, nameID, valID, msgID, s
 		out = append(out, it)
 	}
 	return out
+}
+
+// policySettings names the settings of a log that Group Policy sets: the
+// values under the log's key in the EventLog policy hive.
+func policySettings(name string) []string {
+	if strings.ContainsAny(name, `/\`) {
+		return nil
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, policyKeyBase+`\`+name, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = k.Close() }()
+	return policyNames(func(v string) bool {
+		_, _, err := k.GetValue(v, nil)
+		return err == nil
+	})
 }

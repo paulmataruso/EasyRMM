@@ -5794,6 +5794,8 @@ export interface EventlogChannel {
   oldest?: string;
   full?: boolean;
   state?: "denied";
+  /** Settings of this log that Group Policy sets: a change here is put back at the next refresh. */
+  policy?: ("maxSize" | "retention" | "autoBackup")[];
 }
 
 export interface EventlogDatum {
@@ -5889,7 +5891,7 @@ export interface EventlogResult {
   /** The computer's clock when it ran. */
   clock?: string;
   arch?: string;
-  crash?: { value: number; set: boolean };
+  crash?: { value: number; set: boolean; /** Free bytes on the volume that holds the logs. */ free?: number };
   channels?: EventlogChannel[];
   pos?: EventlogPos[];
   provider?: { name: string; guid?: string };

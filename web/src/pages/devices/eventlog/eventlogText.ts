@@ -188,3 +188,29 @@ export function providerList(text: string): string[] {
     .map((p) => p.trim())
     .filter(Boolean);
 }
+
+/** The share of a log's size limit its file fills, 0 to 1, or undefined where either size is unknown. */
+export function fillOf(c: { size?: number; maxSize?: number }): number | undefined {
+  if (c.size === undefined || !c.maxSize) return undefined;
+  return Math.min(1, c.size / c.maxSize);
+}
+
+/** A log this full gets a notice (ADR-0068). */
+export const NEAR_FULL = 0.8;
+
+/** What a log that is 80% full means, by what it does when full; "" below 80%. */
+export function nearFullText(c: { size?: number; maxSize?: number; retention?: boolean; autoBackup?: boolean }): string {
+  const f = fillOf(c);
+  if (f === undefined || f < NEAR_FULL) return "";
+  const pct = `${Math.floor(f * 100)}% full`;
+  if (!c.retention) return `${pct}: the oldest events are replaced as new ones arrive.`;
+  if (c.autoBackup) return `${pct}: the log is saved to a file and started again when full. Watch the free space on the disk.`;
+  return `${pct}: it is set not to overwrite, so it records nothing more when full.`;
+}
+
+/** Which settings of a log Group Policy sets, as words. */
+export function policyText(policy: string[] | undefined): string {
+  if (!policy?.length) return "";
+  const names: Record<string, string> = { maxSize: "maximum size", retention: "what happens when full", autoBackup: "archiving" };
+  return policy.map((p) => names[p] ?? p).join(", ");
+}

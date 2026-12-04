@@ -85,6 +85,10 @@ type ChannelInfo struct {
 	Full   *bool  `json:"full,omitempty"`
 	// State is "" or "denied" where Windows refused to say.
 	State string `json:"state,omitempty"`
+	// Policy names the settings of this log that Group Policy sets (maxSize,
+	// retention, autoBackup): a change made here is put back at the next policy
+	// refresh.
+	Policy []string `json:"policy,omitempty"`
 }
 
 // Crash is the computer's CrashOnAuditFail value.
@@ -93,6 +97,9 @@ type Crash struct {
 	Value int    `json:"value"`
 	// Set is false where the value is not there.
 	Set bool `json:"set"`
+	// Free is the free space, in bytes, of the volume that holds the logs. A
+	// channel list carries it; it is left out where Windows would not say.
+	Free *int64 `json:"free,omitempty"`
 }
 
 // Pos is one channel's state in a query: whether it could be read, and the
