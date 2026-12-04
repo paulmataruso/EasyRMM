@@ -57,6 +57,25 @@ export function timelineBars(buckets: CollectedLogBucket[], since: string, until
 }
 
 /** "windows.security" as "Windows security". */
+/** The words for a Configure logging item's outcome, and how loud it is. */
+export const CONFIGURE_STATUS: Record<string, { label: string; tone: "ok" | "neutral" | "warn" | "danger" }> = {
+  set: { label: "Set", tone: "ok" },
+  "in place": { label: "Already in place", tone: "ok" },
+  "managed elsewhere": { label: "Managed elsewhere", tone: "neutral" },
+  "check only": { label: "Checked only", tone: "neutral" },
+  skipped: { label: "Does not apply", tone: "neutral" },
+  failed: { label: "Failed", tone: "danger" },
+  "put back": { label: "Put back", tone: "neutral" },
+  left: { label: "Left as it is", tone: "neutral" },
+};
+
+/** What the authentication log's file source is doing, in words. */
+export const FILE_SOURCE_TEXT: Record<string, { label: string; tone: "ok" | "neutral" | "warn" }> = {
+  reading: { label: "Reading the authentication log's file", tone: "ok" },
+  not_needed: { label: "Not needed: the journal keeps the messages", tone: "neutral" },
+  missing: { label: "No file to read", tone: "warn" },
+};
+
 export function collectedSourceName(source: string): string {
   const [family, ...rest] = source.split(".");
   const words = [family, ...rest].join(" ").replace(/[-_]/g, " ");

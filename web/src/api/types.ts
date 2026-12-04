@@ -6192,6 +6192,13 @@ export interface CollectedLogBucket {
   bytes: number;
 }
 
+/** How logging stands on a device (ADR-0060, Status): the last run of Configure logging and the authentication log's file source. */
+export interface CollectedLogStatus {
+  reportedAt?: string;
+  configure?: { mode: "configured" | "undone"; at: string; items: { id: string; status: string; detail?: string }[] };
+  file?: { state: "reading" | "not_needed" | "missing"; detail?: string };
+}
+
 export interface CollectedLogTimeline {
   since: string;
   until: string;

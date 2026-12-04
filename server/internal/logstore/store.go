@@ -202,7 +202,7 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		return agentproto.CollectedAck{}, err
 	}
 	if len(b.Blocks) > agentproto.MaxCollectedBlocks || len(b.Changes) > agentproto.MaxCollectedChanges ||
-		(len(b.Blocks) == 0 && len(b.Changes) == 0) {
+		(len(b.Blocks) == 0 && len(b.Changes) == 0 && b.Status == nil) {
 		return agentproto.CollectedAck{}, ErrBadBatch
 	}
 	for i, blk := range b.Blocks {
@@ -316,6 +316,9 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			stored++
 		}
 		if err := recordChanges(ctx, tx, d, b.Changes, now); err != nil {
+			return err
+		}
+		if err := recordStatus(ctx, tx, d, b.Status, now); err != nil {
 			return err
 		}
 		if high > acked || phigh > packed {

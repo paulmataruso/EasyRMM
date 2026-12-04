@@ -196,6 +196,11 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			}
 		}
 		e.writeSources(dir, sa)
+		if linux && stop != nil {
+			e.logStatus.setFile(fileSourceStatus(logcollect.JournalKeepsNothing(), logcollect.HaveAuthFile))
+		} else {
+			e.logStatus.setFile(nil)
+		}
 		select {
 		case <-ctx.Done():
 			return

@@ -65,6 +65,58 @@ type CollectedChange struct {
 type CollectedBatch struct {
 	Blocks  []CollectedBlock  `json:"blocks"`
 	Changes []CollectedChange `json:"changes,omitempty"`
+	// Status is how collection and Configure logging stand on the computer
+	// (ADR-0060, Status); a request with only a status is allowed.
+	Status *CollectedStatus `json:"status,omitempty"`
+}
+
+// Bounds of a status, which the server also holds a report to.
+const (
+	MaxStatusItems  = 64
+	MaxStatusDetail = 300
+)
+
+// File source states (CollectedStatus.File).
+const (
+	FileReading   = "reading"    // the journal keeps nothing and the authentication log's file is read
+	FileNotNeeded = "not_needed" // the journal keeps the messages, so the file is not read twice
+	FileMissing   = "missing"    // the journal keeps nothing and there is no file to read
+)
+
+// Configure modes (ConfigureStatus.Mode).
+const (
+	ConfigureConfigured = "configured"
+	ConfigureUndone     = "undone"
+)
+
+// ConfigureItem is the outcome of one setting of Configure logging: in place,
+// set, managed elsewhere (with the owner in Detail), check only, skipped,
+// failed, put back or left.
+type ConfigureItem struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// ConfigureStatus is the last run of Configure logging.
+type ConfigureStatus struct {
+	Mode  string          `json:"mode"`
+	At    time.Time       `json:"at"`
+	Items []ConfigureItem `json:"items"`
+}
+
+// FileSourceStatus is the state of the authentication log's file source
+// (linux.file); Detail says why when it is not read.
+type FileSourceStatus struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// CollectedStatus is what the agent tells the server of logging on the
+// computer, when something changes and at least hourly.
+type CollectedStatus struct {
+	Configure *ConfigureStatus  `json:"configure,omitempty"`
+	File      *FileSourceStatus `json:"file,omitempty"`
 }
 
 // CollectedAck answers a batch.

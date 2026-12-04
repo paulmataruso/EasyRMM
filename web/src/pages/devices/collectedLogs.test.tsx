@@ -40,6 +40,7 @@ function routes(session: ReturnType<typeof sessionView>, logs: CollectedLogPage)
     "GET /devices/:id/collected-logs/timeline": ok(TIMELINE),
     "GET /devices/:id/collected-logs/trends": ok({ days: [] }),
     "GET /logs/scheduled-purges": ok({ items: [] }),
+    "GET /devices/:id/collected-logs/status": ok({}),
   } as Parameters<typeof installFakeApi>[0];
 }
 
@@ -76,6 +77,42 @@ describe("the Collected logs tab", () => {
     const list = await screen.findByRole("list", { name: "Events per day by event ID" });
     expect(within(list).getByText("Windows security 4624")).toBeInTheDocument();
     expect(within(list).getByText("12")).toBeInTheDocument();
+  });
+
+  it("shows how logging stands: Configure logging item by item and the authentication log's file", async () => {
+    const user = userEvent.setup();
+    installFakeApi({
+      ...routes(TECH, page([event("x")])),
+      "GET /devices/:id/collected-logs/status": ok({
+        reportedAt: "2026-12-04T10:00:00Z",
+        configure: {
+          mode: "configured",
+          at: "2026-12-04T09:59:00Z",
+          items: [
+            { id: "audit.logon", status: "set" },
+            { id: "audit.process", status: "managed elsewhere", detail: "Group Policy" },
+            { id: "audit.sam", status: "failed", detail: "auditpol refused" },
+          ],
+        },
+        file: { state: "missing", detail: "The journal keeps nothing and there is no authentication log file to read." },
+      }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=collected");
+    const summary = await screen.findByText(/Configure logging ran/);
+    expect(summary.textContent).toContain("1 failed");
+    await user.click(summary);
+    const table = await screen.findByRole("table", { name: "Configure logging settings" });
+    expect(within(table).getByText("Managed elsewhere")).toBeInTheDocument();
+    expect(within(table).getByText("Group Policy")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("No file to read")).toBeInTheDocument();
+  });
+
+  it("shows no status for a computer that has not reported one", async () => {
+    installFakeApi(routes(TECH, page([event("x")])));
+    renderApp("/devices/d1?tab=collected");
+    await screen.findByText("x");
+    expect(screen.queryByLabelText("Logging status")).not.toBeInTheDocument();
   });
 
   it("searches and filters on the server, and says when nothing matches", async () => {
