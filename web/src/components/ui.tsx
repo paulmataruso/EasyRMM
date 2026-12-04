@@ -442,8 +442,8 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cx(
-              "flex w-full items-center gap-2.5 rounded-md border-l-2 px-3 py-1.5 text-left text-sm transition-colors",
-              selected ? "border-accent bg-accent-soft font-medium text-fg" : "border-transparent text-muted hover:bg-hover hover:text-fg",
+              "flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm transition-colors",
+              selected ? "bg-accent-soft font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg",
             )}
           >
             {tab.icon}
