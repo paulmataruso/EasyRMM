@@ -626,9 +626,10 @@ try {
         $xml.XmlResolver = $null
         $xml.Load($file)
         if ($user -eq '') { $cr = $xml.Rsop.ComputerResults } else { $cr = $xml.Rsop.UserResults }
+        if ($null -eq $cr) { Stop-With 'gpresult_failed' 'gpresult returned no result for this scope. For a user, the user must have signed in to this computer at least once.' }
         $xsi = 'http://www.w3.org/2001/XMLSchema-instance'
         $gpos = @()
-        foreach ($g in @($cr.GPO)) {
+        foreach ($g in @(Get-Prop $cr 'GPO')) {
             if ($gpos.Count -ge 200) { break }
             $id = [string]$g.Path.Identifier.'#text'
             if ($id -eq '') { $id = [string]$g.Name }
@@ -641,23 +642,25 @@ try {
             }
         }
         $searched = @()
-        foreach ($s in @($cr.SearchedSOM)) {
+        foreach ($s in @(Get-Prop $cr 'SearchedSOM')) {
             $kids = @($s.ChildNodes | ForEach-Object { [string]$_.InnerText })
             if ($searched.Count -lt 20 -and $kids.Count -ge 3) { $searched += [ordered]@{ path = $kids[0]; type = $kids[1]; order = [int]$kids[2] } }
         }
         $ext = @()
         $policies = @()
         $cut = $false
-        foreach ($s in @($cr.ExtensionStatus)) {
+        foreach ($s in @(Get-Prop $cr 'ExtensionStatus')) {
             if ($ext.Count -lt 50) {
                 $ext += [ordered]@{ name = [string]$s.Name; id = [string]$s.Identifier; end = [string]$s.EndTime; status = [string]$s.LoggingStatus; error = [int]$s.Error }
             }
         }
         $registrySettings = 0
-        foreach ($d in @($cr.ExtensionData)) {
-            $type = [string]$d.Extension.GetAttribute('type', $xsi)
+        foreach ($d in @(Get-Prop $cr 'ExtensionData')) {
+            $extension = Get-Prop $d 'Extension'
+            if ($null -eq $extension) { continue }
+            $type = [string]$extension.GetAttribute('type', $xsi)
             if (-not $type.EndsWith(':RegistrySettings')) { continue }
-            foreach ($n in @($d.Extension.ChildNodes)) {
+            foreach ($n in @($extension.ChildNodes)) {
                 if ($n.LocalName -eq 'RegistrySetting') { $registrySettings++ }
                 if ($n.LocalName -ne 'Policy') { continue }
                 if ($policies.Count -ge 500) { $cut = $true; continue }
@@ -672,13 +675,13 @@ try {
                 $policies += $row
             }
         }
-        $groups = @($cr.SecurityGroup).Count
+        $groups = @(Get-Prop $cr 'SecurityGroup').Count
         $computerName = [string]$cr.Name
         $scope = 'computer'
         if ($user -ne '') { $computerName = [System.Environment]::MachineName; $scope = 'user' }
         Write-Result $true ([ordered]@{
             scope = $scope; user = $user; computer = $computerName; domain = [string]$cr.Domain; site = [string]$cr.Site; som = [string]$cr.SOM; readTime = [string]$xml.Rsop.ReadTime
-            slowLink = ([string]$cr.SlowLink -eq 'true'); domainJoined = (Test-DomainJoined); gpos = @($gpos); searched = @($searched); extensions = @($ext)
+            slowLink = ((Get-Text $cr 'SlowLink') -eq 'true'); domainJoined = (Test-DomainJoined); gpos = @($gpos); searched = @($searched); extensions = @($ext)
             policies = @($policies); policiesCut = $cut; registrySettings = $registrySettings; securityGroups = $groups
         }) $null $null
     } finally {
