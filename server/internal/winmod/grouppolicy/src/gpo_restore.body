@@ -31,6 +31,7 @@ try {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $files)
     $done = Restore-GPO -BackupId ([string]$p.backupId) -Path $files @common
     Remove-Item -LiteralPath $dir -Recurse -Force
+    Remove-EmptyStaging
     $now = Get-GPO -Guid ([string]$done.Id) @common
     $beforeName = ''
     if ($null -ne $g) { $beforeName = [string]$g.DisplayName }

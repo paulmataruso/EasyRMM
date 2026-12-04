@@ -9,6 +9,7 @@ try {
         Write-Result $true ([ordered]@{ domainJoined = (Test-DomainJoined); size = [int]$bytes.Length; sha256 = (Get-HexHash $bytes); tooLarge = $big; gz = $text }) $null $null
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 } catch {
     Stop-ForError $_

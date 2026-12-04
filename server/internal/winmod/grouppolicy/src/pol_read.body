@@ -24,6 +24,7 @@ try {
         }
     } finally {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
     Write-Result $true ([ordered]@{ gpoId = ([string]$g.Id).ToLowerInvariant(); versions = $v; computer = $out.computer; user = $out.user }) $null $null
 } catch {

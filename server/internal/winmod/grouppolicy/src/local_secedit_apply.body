@@ -33,6 +33,7 @@ try {
         Write-Result $true $result $null $null
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 } catch {
     Stop-ForError $_

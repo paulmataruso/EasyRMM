@@ -240,6 +240,16 @@ function Get-StagingBase {
     }
     return $fn_base
 }
+# After a run's own folder is gone: the staging folder, and the agent's folder above it, go too when nothing is in them (a computer
+# the agent was never installed on keeps nothing of ours, and a refused request creates nothing).
+function Remove-EmptyStaging {
+    $fn_top = [System.IO.Path]::Combine([System.Environment]::GetFolderPath('CommonApplicationData'), 'EasyRMM')
+    foreach ($fn_d in @([System.IO.Path]::Combine($fn_top, 'gpo-staging'), $fn_top)) {
+        if ((Test-Path -LiteralPath $fn_d -PathType Container) -and (@(Get-ChildItem -LiteralPath $fn_d -Force).Count -eq 0)) {
+            Remove-Item -LiteralPath $fn_d -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 function Get-HexHash([byte[]]$fn_Bytes) {
     $fn_sha = [System.Security.Cryptography.SHA256]::Create()
     try { return (([System.BitConverter]::ToString($fn_sha.ComputeHash($fn_Bytes))).Replace('-', '').ToLowerInvariant()) } finally { $fn_sha.Dispose() }
@@ -257,6 +267,7 @@ function Save-GpoBackup($fn_g, [string]$fn_Why, [hashtable]$fn_c) {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($fn_files, $fn_zip)
     $fn_bytes = [System.IO.File]::ReadAllBytes($fn_zip)
     Remove-Item -LiteralPath $fn_root -Recurse -Force
+    Remove-EmptyStaging
     if ($fn_bytes.Length -gt 36000) { Stop-With 'backup_too_large' 'The backup of this GPO is too large for EasyRMM to keep, so nothing was changed. Change it in the Group Policy Management Console.' }
     $fn_v = Get-Versions $fn_g
     return [ordered]@{
@@ -455,12 +466,14 @@ function New-GpoWorkCopy($fn_g, [string]$fn_Why, [hashtable]$fn_c) {
     $fn_gpoRoot = Join-Path (Join-Path (Join-Path $fn_files (Join-Text '{' (Join-Text ([string]$fn_b.Id) '}'))) 'DomainSysvol') 'GPO'
     if (-not (Test-Path -LiteralPath $fn_gpoRoot -PathType Container)) {
         Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
         Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.'
     }
     return @{ Dir = $fn_dir; Files = $fn_files; BackupId = ([string]$fn_b.Id); Root = $fn_gpoRoot }
 }
 function Remove-WorkCopy($fn_w) {
     if ($null -ne $fn_w) { Remove-Item -LiteralPath $fn_w.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-EmptyStaging
 }
 # The files of one area of a GPO that a typed editor reads, as paths under the GPO's tree, with forward slashes.
 function Get-EditPaths([string]$fn_Area, [string]$fn_Root) {
@@ -623,6 +636,7 @@ try {
         Write-Result $true ([ordered]@{ gpos = @($rows) }) $null $null
     } finally {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 } catch {
     Stop-ForError $_

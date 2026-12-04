@@ -39,6 +39,7 @@ try {
         Write-Result $true ([ordered]@{ gpos = @($rows) }) $null $null
     } finally {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 } catch {
     Stop-ForError $_

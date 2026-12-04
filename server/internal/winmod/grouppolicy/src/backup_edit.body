@@ -99,6 +99,7 @@ try {
     } finally {
         Remove-WorkCopy $work
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 } catch {
     Stop-ForError $_

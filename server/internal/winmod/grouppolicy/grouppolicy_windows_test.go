@@ -5,6 +5,7 @@ package grouppolicy
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,10 @@ func TestScriptsOnWindows(t *testing.T) {
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		err := cmd.Run()
 		cancel()
+		// A run, refused or not, leaves nothing in the agent's staging folder (and a folder with nothing in it is gone).
+		if es, rerr := os.ReadDir(filepath.Join(os.Getenv("ProgramData"), "EasyRMM", "gpo-staging")); rerr == nil && len(es) > 0 {
+			t.Errorf("%s left %d entries in the staging folder", name, len(es))
+		}
 		if err != nil {
 			t.Fatalf("%s failed: %v\nstdout: %s\nstderr: %s", name, err, out.String(), errOut.String())
 		}

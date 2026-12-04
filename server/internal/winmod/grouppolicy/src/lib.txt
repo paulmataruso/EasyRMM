@@ -235,6 +235,16 @@ function Get-StagingBase {
     }
     return $base
 }
+# After a run's own folder is gone: the staging folder, and the agent's folder above it, go too when nothing is in them (a computer
+# the agent was never installed on keeps nothing of ours, and a refused request creates nothing).
+function Remove-EmptyStaging {
+    $top = [System.IO.Path]::Combine([System.Environment]::GetFolderPath('CommonApplicationData'), 'EasyRMM')
+    foreach ($d in @([System.IO.Path]::Combine($top, 'gpo-staging'), $top)) {
+        if ((Test-Path -LiteralPath $d -PathType Container) -and (@(Get-ChildItem -LiteralPath $d -Force).Count -eq 0)) {
+            Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 function Get-HexHash([byte[]]$Bytes) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { return (([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
@@ -252,6 +262,7 @@ function Save-GpoBackup($g, [string]$Why, [hashtable]$c) {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($files, $zip)
     $bytes = [System.IO.File]::ReadAllBytes($zip)
     Remove-Item -LiteralPath $root -Recurse -Force
+    Remove-EmptyStaging
     if ($bytes.Length -gt 36000) { Stop-With 'backup_too_large' 'The backup of this GPO is too large for EasyRMM to keep, so nothing was changed. Change it in the Group Policy Management Console.' }
     $v = Get-Versions $g
     return [ordered]@{
@@ -450,12 +461,14 @@ function New-GpoWorkCopy($g, [string]$Why, [hashtable]$c) {
     $gpoRoot = Join-Path (Join-Path (Join-Path $files (Join-Text '{' (Join-Text ([string]$b.Id) '}'))) 'DomainSysvol') 'GPO'
     if (-not (Test-Path -LiteralPath $gpoRoot -PathType Container)) {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
         Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.'
     }
     return @{ Dir = $dir; Files = $files; BackupId = ([string]$b.Id); Root = $gpoRoot }
 }
 function Remove-WorkCopy($w) {
     if ($null -ne $w) { Remove-Item -LiteralPath $w.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-EmptyStaging
 }
 # The files of one area of a GPO that a typed editor reads, as paths under the GPO's tree, with forward slashes.
 function Get-EditPaths([string]$Area, [string]$Root) {
