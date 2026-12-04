@@ -66,6 +66,11 @@ var windowsSettingTiers = map[string]int{
 	// FIPS mode stops programs that use other algorithms, and takes a restart
 	// to undo.
 	"session-fips": tierDangerous,
+	// Sign-in rights and the built-in Administrator can cut every way in (ADR-0073, amended 2026-12-04).
+	"accounts-admin-disabled": tierDangerous, "accounts-deny-network": tierDangerous, "accounts-deny-interactive": tierDangerous,
+	"accounts-deny-rdp": tierDangerous, "accounts-deny-service": tierDangerous, "accounts-deny-batch": tierDangerous,
+	// Renaming a built-in account can break a script or a person who signs in by its name.
+	"accounts-rename-admin": tierWorkflow, "accounts-rename-guest": tierWorkflow,
 }
 
 // windowsSettingTier is a setting's tier.

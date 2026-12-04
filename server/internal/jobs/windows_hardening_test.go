@@ -257,6 +257,7 @@ func setSwitch(o *HardeningOptions, field string) {
 		"cloudBlockHigh": &w.CloudBlockHigh, "lsaUefiLock": &w.LSAUEFILock, "lsaUnaudited": &w.LSAUnaudited,
 		"lockoutExposed": &w.LockoutExposed, "uacEnable": &w.UACEnable, "uacBuiltinAdmin": &w.UACBuiltinAdmin,
 		"denyUserElevation": &w.DenyUserElevation, "winrmBasicOff": &w.WinRMBasicOff, "spoolerOff": &w.SpoolerOff,
+		"denyLogonRisk": &w.DenyLogonRisk, "lastAdminRisk": &w.LastAdminRisk,
 	}[field] = true
 }
 

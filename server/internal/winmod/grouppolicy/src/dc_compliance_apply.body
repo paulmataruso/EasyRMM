@@ -1,0 +1,43 @@
+try {
+    Import-GroupPolicyModule
+    $c = Get-Context
+    $common = $c.Common
+    # EasyRMM's own GPO for the domain controllers' compliance settings. The Default Domain Policy and the Default Domain
+    # Controllers Policy are never edited: this GPO is created if it is missing and linked to the Domain Controllers OU.
+    $gpoName = 'EasyRMM Compliance - Domain Controllers'
+    $table = @{
+        'dc-kerberos-types'     = @{ key = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters'; name = 'SupportedEncryptionTypes'; value = 24 }
+        'dc-kdc-default-types'  = @{ key = 'HKLM\SYSTEM\CurrentControlSet\Services\KDC'; name = 'DefaultDomainSupportedEncTypes'; value = 24 }
+        'dc-ldap-signing'       = @{ key = 'HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters'; name = 'LDAPServerIntegrity'; value = 2 }
+        'dc-ldap-channel-binding' = @{ key = 'HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters'; name = 'LdapEnforceChannelBinding'; value = 2 }
+    }
+    $def = $table[[string]$p.setting]
+    if ($null -eq $def) { Stop-With 'invalid_param' 'That setting is not one EasyRMM writes into its domain controller GPO.' }
+    $created = $false
+    $g = Get-GPO -Name $gpoName -ErrorAction SilentlyContinue @common
+    if ($null -eq $g) {
+        $g = New-GPO -Name $gpoName -Comment 'Made by EasyRMM for compliance fixes on the domain controllers. Edit it in EasyRMM.' @common
+        $created = $true
+    }
+    Assert-NotDefault ([string]$g.Id) 'change'
+    Assert-Versions $g
+    $vb = Get-Versions $g
+    $old = Get-RegEntry ([string]$g.Id) ([string]$def.key) ([string]$def.name) $false 'computer' $c
+    $backup = Save-GpoBackup $g 'dc_compliance_apply' $c
+    [void](Set-GPRegistryValue -Guid ([string]$g.Id) -Key ([string]$def.key) -ValueName ([string]$def.name) -Type DWord -Value ([int]$def.value) @common)
+    $linked = @((Get-GPInheritance -Target ([string]$c.ControllersDn) @common).GpoLinks | Where-Object { ([string]$_.GpoId) -eq ([string]$g.Id) })
+    $newLink = $false
+    if ($linked.Count -eq 0) {
+        [void](New-GPLink -Guid ([string]$g.Id) -Target ([string]$c.ControllersDn) -LinkEnabled Yes -Enforced No @common)
+        $newLink = $true
+    }
+    $after = Get-GPO -Guid ([string]$g.Id) @common
+    $new = Get-RegEntry ([string]$g.Id) ([string]$def.key) ([string]$def.name) $false 'computer' $c
+    $path = Get-RegPath ([string]$def.key) ([string]$def.name)
+    $note = Format-Text 'Set {0} in the GPO {1}.' ([string]$def.name) ([string]$g.DisplayName)
+    if ($created) { $note = Join-Text $note ' The GPO was created.' }
+    if ($newLink) { $note = Join-Text $note ' It was linked to the Domain Controllers OU.' }
+    Write-Changed $note ([ordered]@{ $path = (Format-RegRow $old) }) ([ordered]@{ $path = (Format-RegRow $new) }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

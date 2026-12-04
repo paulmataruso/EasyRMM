@@ -207,7 +207,7 @@ func Actions() []winmod.Action {
 	block := write("inheritance_block", "Block or allow inheritance", 120, rbac.PermGPOLink, []winmod.Param{
 		pTarget, {Name: "blocked", Type: winmod.Bool, Required: true}, pReason, pExpectC, pExpectU, pConfirmName, pApproval})
 
-	return append(append(append(append(append(append(append(append(registryActions(), admxActions()...), editActions()...), firewallActions()...), netPolicyActions()...), appLockerActions()...), localActions()...), rsopActions()...), []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
+	return append(append(append(append(append(append(append(append(append(dcComplianceActions(), registryActions()...), admxActions()...), editActions()...), firewallActions()...), netPolicyActions()...), appLockerActions()...), localActions()...), rsopActions()...), []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
 		restore, linkAdd, linkRemove, linkOrder, linkEnabled, linkEnforced, block}...)
 }
 

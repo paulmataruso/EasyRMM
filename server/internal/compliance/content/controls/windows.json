@@ -578,6 +578,582 @@
       "review_state": "none"
     },
     {
+      "id": "win.accounts.admin-disabled",
+      "version": 1,
+      "title": "The built-in Administrator account disabled",
+      "description": "The built-in Administrator account disabled.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-admin-disabled"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-admin-disabled."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Administrator account disabled. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-admin-disabled"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-admin-disabled"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-admin-disabled"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-network",
+      "version": 1,
+      "title": "Guests and local administrator accounts denied access from the network",
+      "description": "Guests and local administrator accounts denied access from the network.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-network"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-network."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests and local administrator accounts denied access from the network. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-network"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-network"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-network"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-interactive",
+      "version": 1,
+      "title": "Guests denied log on locally",
+      "description": "Guests denied log on locally.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-interactive"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-interactive."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on locally. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-interactive"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-interactive"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-interactive"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-rdp",
+      "version": 1,
+      "title": "Guests and local accounts denied log on through Remote Desktop Services",
+      "description": "Guests and local accounts denied log on through Remote Desktop Services.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-rdp"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-rdp."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests and local accounts denied log on through Remote Desktop Services. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-rdp"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-rdp"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-rdp"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-service",
+      "version": 1,
+      "title": "Guests denied log on as a service",
+      "description": "Guests denied log on as a service.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-service"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-service."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on as a service. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-service"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-service"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-service"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.deny-batch",
+      "version": 1,
+      "title": "Guests denied log on as a batch job",
+      "description": "Guests denied log on as a batch job.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-deny-batch"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-deny-batch."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: Guests denied log on as a batch job. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-batch"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-deny-batch"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-deny-batch"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.rename-admin",
+      "version": 1,
+      "title": "The built-in Administrator account renamed",
+      "description": "The built-in Administrator account renamed.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-rename-admin"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-rename-admin."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Administrator account renamed. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-admin"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-admin"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T2",
+      "warning_id": "warn.t2.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-rename-admin"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.rename-guest",
+      "version": 1,
+      "title": "The built-in Guest account renamed",
+      "description": "The built-in Guest account renamed.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-rename-guest"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-rename-guest."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Guest account renamed. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-guest"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-guest"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T2",
+      "warning_id": "warn.t2.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-rename-guest"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
       "id": "win.accounts.blank-passwords",
       "version": 1,
       "title": "Blank passwords only at the console",
@@ -8794,14 +9370,22 @@
       "expected": {
         "state": "in_place"
       },
-      "remediation_text": "There is no setting to change for this: The system volume protected by BitLocker. Check it by hand and record what you found.",
-      "apply_ref": null,
+      "remediation_text": "Turn BitLocker on for the system drive from the fix queue or the computer's BitLocker tab. The recovery key is escrowed to the server first, and the drive is encrypted only after the server confirms it holds the key.",
+      "apply_ref": {
+        "action": "bitlocker.enable",
+        "kind": "winmod",
+        "module": "bitlocker"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.bitlocker.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "The computer has a TPM that is present, enabled and ready. Without one nothing is changed.",
+        "The recovery key is escrowed to EasyRMM and checked before the drive is encrypted. If that fails, nothing is encrypted."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -10363,13 +10947,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Domain controller: LDAP server signing requirements to Require signing in the Default Domain Controllers Policy. Clients that send unsigned binds stop working, so check the directory's LDAP events first. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-ldap-signing"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters\\LDAPServerIntegrity = 2 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -10413,13 +11006,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Domain controller: LDAP server channel binding token requirements to Always in the Default Domain Controllers Policy. Older clients that cannot bind to the channel stop working. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-ldap-channel-binding"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters\\LdapEnforceChannelBinding = 2 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -10463,13 +11065,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set Network security: Configure encryption types allowed for Kerberos to AES128 and AES256 only in Group Policy, after finding what still uses RC4. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-kerberos-types"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Kerberos\\Parameters\\SupportedEncryptionTypes = 24 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",
@@ -10513,13 +11124,22 @@
         "state": "in_place"
       },
       "remediation_text": "Set the KDC's DefaultDomainSupportedEncTypes to AES only after finding which accounts and services still need RC4. EasyRMM only reports it.",
-      "apply_ref": null,
+      "apply_ref": {
+        "action": "group_policy.dc_compliance_apply",
+        "kind": "winmod",
+        "module": "group_policy",
+        "setting": "dc-kdc-default-types"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.dc.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "Writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\KDC\\DefaultDomainSupportedEncTypes = 24 (DWord) into the GPO \"EasyRMM Compliance - Domain Controllers\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.",
+        "It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",

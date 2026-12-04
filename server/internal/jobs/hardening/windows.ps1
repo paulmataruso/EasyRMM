@@ -35,7 +35,8 @@
 #   ports-checked, firewall-server, domain-controller,
 #   defender-server-realtime, smartscreen-block, cloud-block-high,
 #   lsa-uefi-lock, lsa-unaudited, lockout-exposed, uac-enable,
-#   uac-builtin-admin, deny-user-elevation, winrm-basic-off, spooler-off
+#   uac-builtin-admin, deny-user-elevation, winrm-basic-off, spooler-off,
+#   deny-logon-risk, last-admin-risk
 #                          the switches of ADR-0054's modules
 #
 # Output: progress lines, then as the last line of stdout
@@ -103,9 +104,12 @@ $ErOptionModule = @{
     'cloud-block-high' = 'defender'; 'asr-block' = 'asr'; 'lsa-uefi-lock' = 'lsa-protection'
     'lsa-unaudited' = 'lsa-protection'; 'lockout-exposed' = 'accounts'; 'uac-enable' = 'uac'
     'uac-builtin-admin' = 'uac'; 'deny-user-elevation' = 'uac'; 'winrm-basic-off' = 'winrm'; 'spooler-off' = 'printing'
+    'deny-logon-risk' = 'accounts'; 'last-admin-risk' = 'accounts'; 'rename-admin' = 'accounts'; 'rename-guest' = 'accounts'
     'guard-minutes' = ''; 'rolled-back' = ''
 }
 $ErListOptions = @('allow-tcp', 'allow-udp', 'asr-block')
+# Options that carry one value: the new name of the built-in Administrator or Guest account.
+$ErValueOptions = @('rename-admin', 'rename-guest')
 
 function Read-ErArguments {
     param([string[]]$Arguments)
@@ -157,6 +161,12 @@ function Read-ErArguments {
         }
         if ($name -eq 'rolled-back' -and $r.Mode -ne 'undo') { $r.Error = 'rolled-back is for undo.'; return $r }
         if ($r.Mode -eq 'undo' -and @('domain-controller', 'rolled-back') -notcontains $name) { $r.Error = 'undo takes no options but domain-controller.'; return $r }
+        if ($ErValueOptions -contains $name) {
+            $default = $(if ($name -eq 'rename-admin') { 'Administrator' } else { 'Guest' })
+            if ($value -notmatch '^[A-Za-z0-9][A-Za-z0-9 _.-]{0,19}$' -or $value -eq $default) { $r.Error = "$name needs a new name of 1 to 20 letters, digits, spaces, dots, dashes or underscores, other than $default."; return $r }
+            $r.Options[$name] = $value
+            continue
+        }
         if ($ErListOptions -contains $name) {
             if ($null -eq $value -or $value -eq '') { $r.Error = "option $name needs a list."; return $r }
             $list = @($value -split ',')
@@ -685,6 +695,7 @@ function Test-ErWant {
         'in' { return @($d | ForEach-Object { "$_" }) -contains "$Value" }
         'bits' { return ([int64]$Value -band [int64]$d) -eq [int64]$d }
         'nonempty' { return "$Value".Trim() -ne '' }
+        'ne' { return "$Value" -ne "$d" }
     }
     return $false
 }
@@ -698,6 +709,7 @@ function Get-ErWantText {
         'in' { return (@($Def.data) -join ' or ') }
         'bits' { return "bits $($Def.data)" }
         'nonempty' { return 'a text' }
+        'ne' { return "not $($Def.data)" }
     }
     return ''
 }
@@ -1032,6 +1044,11 @@ function Test-ErCustomSetting {
         'bitlocker-recovery-password' { return Test-ErBitLocker $Def 'recovery' }
         'laps-managed' { return Test-ErLaps $Def }
         'rights-local-admins' { return Test-ErLocalAdmins $Def }
+        'accounts-deny-interactive' { return Test-ErDenyRightSetting $Def }
+        'accounts-deny-rdp' { return Test-ErDenyRightSetting $Def }
+        'accounts-deny-network' { return Test-ErDenyRightSetting $Def }
+        'accounts-deny-service' { return Test-ErDenyRightSetting $Def }
+        'accounts-deny-batch' { return Test-ErDenyRightSetting $Def }
         'rights-debug' { return Test-ErUserRight $Def }
         'rights-take-ownership' { return Test-ErUserRight $Def }
         'rights-load-driver' { return Test-ErUserRight $Def }
@@ -1108,6 +1125,163 @@ function Test-ErUserRight {
     $want = $(if ($allowed.Count -eq 0) { 'no one' } else { 'only ' + ((@($allowed | ForEach-Object { if ($names[$_]) { $names[$_] } else { $_ } })) -join ', ') })
     $shown = $(if ($held.Count -eq 0) { 'no one' } elseif ($others.Count -eq 0) { 'only those' } else { "$($others.Count) other account(s)" })
     return New-ErSetting $Def $(if ($others.Count -eq 0) { 'in_place' } else { 'not_in_place' }) $shown $want
+}
+
+# ---------------------------------------------------------------------------
+# Guards for the sign-in rights and the built-in Administrator (ADR-0073,
+# amended 2026-12-04, decided in review). Each refuses by default and is
+# lifted only by its own option (deny-logon-risk, last-admin-risk), which a
+# typed agreement gives item by item (ADR-0078, "Lock-out guards").
+#
+# The context both judge: what is read about who can still sign in.
+#   AgentSids      the SIDs of the agent's service account (SYSTEM when it
+#                  runs as SYSTEM)
+#   EnabledAdmins  the SIDs of the enabled members of local Administrators
+#                  (of Domain Admins on a domain controller)
+#   NonLocalAdmin  whether one of them is a domain account
+#   AgentLocal     whether the agent's service account is a local account
+#   IsDC           the computer is a domain controller
+#   DomainSid      the domain's SID on a domain controller, else ''
+#   Read           whether all of it could be read; what was not read refuses
+
+$ErDenyRights = @('SeDenyInteractiveLogonRight', 'SeDenyRemoteInteractiveLogonRight', 'SeDenyNetworkLogonRight', 'SeDenyServiceLogonRight', 'SeDenyBatchLogonRight')
+
+# Why a value for a deny-logon right is refused, or ''. $Sids is what the
+# right would name.
+function Get-ErDenyRightRefusal {
+    param([string]$Right, [string[]]$Sids, $Ctx)
+    if (-not $Ctx.Read) { return 'Left: who may still sign in could not be read, so a deny right is not set.' }
+    foreach ($sid in @($Sids)) {
+        $why = ''
+        if ($sid -eq 'S-1-5-32-544') { $why = 'the Administrators group' }
+        elseif ($sid -eq 'S-1-5-18') { $why = 'SYSTEM' }
+        elseif (@($Ctx.AgentSids) -contains $sid) { $why = 'the account the EasyRMM agent runs as' }
+        elseif (@($Ctx.EnabledAdmins).Count -eq 1 -and @($Ctx.EnabledAdmins) -contains $sid) { $why = 'the only enabled administrator' }
+        elseif ($Ctx.IsDC -and $Ctx.DomainSid -and ($sid -eq ($Ctx.DomainSid + '-512') -or $sid -eq ($Ctx.DomainSid + '-519'))) { $why = 'Domain Admins or Enterprise Admins' }
+        elseif ($Right -eq 'SeDenyNetworkLogonRight' -and $sid -eq 'S-1-5-32-580') { $why = 'Remote Management Users, which WinRM needs' }
+        elseif (@('S-1-5-113', 'S-1-5-114') -contains $sid -and (-not $Ctx.NonLocalAdmin -or $Ctx.AgentLocal)) {
+            $why = 'every local account, which includes the only administrators here' + $(if ($Ctx.AgentLocal) { ' and the agent''s account' } else { '' })
+        }
+        if ($why) {
+            $extra = $(if ($Right -eq 'SeDenyNetworkLogonRight') { ' WinRM would stop working.' } else { '' })
+            return "Left: $Right would name $why.$extra Use deny-logon-risk to go on."
+        }
+    }
+    return ''
+}
+
+# Why the built-in Administrator is not disabled, or ''. A disable needs one
+# other enabled administrator, so that someone can still administer the
+# computer.
+function Get-ErAdminDisableRefusal {
+    param($Ctx)
+    if (-not $Ctx.Read) { return 'Left: the administrators could not be read, so the Administrator account is not disabled.' }
+    $others = @($Ctx.EnabledAdmins | Where-Object { -not ([string]$_ -like '*-500') })
+    if ($others.Count -ge 1) { return '' }
+    $group = $(if ($Ctx.IsDC) { 'Domain Admins' } else { 'the local Administrators group' })
+    return "Left: no other enabled account is in $group, so disabling the built-in Administrator could leave no one able to administer this computer. Use last-admin-risk to go on."
+}
+
+# Who can sign in as an administrator, read for the two guards above. A
+# member that is a group, or that cannot be read, is not counted (the guards
+# then refuse more, never less).
+function Get-ErLogonContext {
+    if ($ErCache.ContainsKey('logon')) { return $ErCache.logon }
+    $c = @{ AgentSids = @(); EnabledAdmins = @(); NonLocalAdmin = $false; AgentLocal = $false; IsDC = ($ErPlatform.Role -eq 'domain_controller'); DomainSid = ''; Read = $true }
+    try {
+        $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='EasyRMMAgent'" -ErrorAction Stop
+        $start = [string]$svc.StartName
+        if (-not $svc) {
+            $c.Read = $false
+        } elseif ($start -eq '' -or $start -eq 'LocalSystem') {
+            $c.AgentSids = @('S-1-5-18')
+        } elseif ($start -match '^NT AUTHORITY\\(LocalService|NetworkService)$') {
+            $c.AgentSids = @($(if ($Matches[1] -eq 'LocalService') { 'S-1-5-19' } else { 'S-1-5-20' }))
+        } else {
+            $c.AgentSids = @(([Security.Principal.NTAccount]$start).Translate([Security.Principal.SecurityIdentifier]).Value)
+            $c.AgentLocal = ($start -like '.\*' -or $start -like "$env:COMPUTERNAME\*")
+        }
+    } catch { $c.Read = $false }
+    try {
+        if ($c.IsDC) {
+            $group = [ADSI]'WinNT://./Domain Admins,group'
+        } else {
+            $n = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value
+            $group = [ADSI]"WinNT://./$($n.Substring($n.LastIndexOf('\') + 1)),group"
+        }
+        $localPath = '^WinNT://(\.|' + [regex]::Escape([string]$env:COMPUTERNAME) + ')/'
+        foreach ($m in @($group.psbase.Invoke('Members'))) {
+            $o = New-Object System.DirectoryServices.DirectoryEntry($m.GetType().InvokeMember('ADsPath', 'GetProperty', $null, $m, $null))
+            if ([string]$o.SchemaClassName -ne 'User') { continue }
+            if (([int]$o.Properties['UserFlags'].Value -band 2) -ne 0) { continue }
+            $c.EnabledAdmins += (New-Object Security.Principal.SecurityIdentifier ([byte[]]$o.Properties['objectSid'].Value), 0).Value
+            if (([string]$o.Path) -notmatch $localPath) { $c.NonLocalAdmin = $true }
+        }
+        if ($c.IsDC) {
+            $c.NonLocalAdmin = $true
+            $root = [ADSI]'LDAP://RootDSE'
+            $dom = [ADSI]('LDAP://' + [string]$root.Properties['defaultNamingContext'].Value)
+            $c.DomainSid = (New-Object Security.Principal.SecurityIdentifier ([byte[]]$dom.Properties['objectSid'].Value), 0).Value
+        }
+    } catch { $c.Read = $false }
+    $ErCache.logon = $c
+    return $c
+}
+
+# A deny right's setting: in place when everything it names is held.
+function Test-ErDenyRightSetting {
+    param($Def)
+    $r = Get-ErUserRights
+    if ($null -eq $r) { return New-ErSetting $Def 'unknown' $null '' 'secedit did not export the user rights assignments.' }
+    $names = @{ 'S-1-5-32-546' = 'Guests'; 'S-1-5-113' = 'Local account and member of Administrators group'; 'S-1-5-114' = 'Local account' }
+    $wanted = @($Def.data | ForEach-Object { "$_" })
+    $held = @()
+    if ($r.ContainsKey([string]$Def.key)) { $held = @($r[[string]$Def.key] | ForEach-Object { ConvertTo-ErHolderSid $_ }) }
+    $missing = @($wanted | Where-Object { $held -notcontains $_ })
+    $want = 'denied to ' + ((@($wanted | ForEach-Object { if ($names[$_]) { $names[$_] } else { $_ } })) -join ', ')
+    return New-ErSetting $Def $(if ($missing.Count -eq 0) { 'in_place' } else { 'not_in_place' }) $(if ($missing.Count -eq 0) { 'denied' } else { "$($missing.Count) not denied" }) $want
+}
+
+# A holder secedit names (it prints an account's name where it has no
+# well-known SID) as its SID; what cannot be translated stays as it is.
+function ConvertTo-ErHolderSid {
+    param([string]$Holder)
+    if ($Holder -match '^S-1-') { return $Holder }
+    try {
+        return ([Security.Principal.NTAccount]$Holder).Translate([Security.Principal.SecurityIdentifier]).Value
+    } catch {
+        return $Holder
+    }
+}
+
+# The rights store: a deny right's holders, as SIDs sorted and joined with a
+# comma (the manifest keeps this text, so undo puts the list back).
+function Read-ErRights {
+    param($Rec)
+    $null = $ErCache.Remove('rights')
+    $r = Get-ErUserRights
+    if ($null -eq $r) { return @{ Exists = $false; Data = $null; Kind = ''; Error = 'secedit did not export the user rights assignments.' } }
+    $held = @()
+    if ($r.ContainsKey([string]$Rec.key)) { $held = @($r[[string]$Rec.key] | ForEach-Object { ConvertTo-ErHolderSid $_ }) }
+    return @{ Exists = $true; Data = (@($held | Sort-Object) -join ','); Kind = 'Rights'; Error = '' }
+}
+
+function Set-ErRightsValue {
+    param([string]$Right, $Data)
+    if ($ErDenyRights -notcontains $Right) { throw "$Right is not a right this script writes." }
+    $sids = @(([string]$Data -split ',') | Where-Object { $_ -ne '' })
+    foreach ($s in $sids) { if ($s -notmatch '^S-1-[0-9-]{1,80}$' -and $s -notmatch '^[A-Za-z0-9 _.\\-]{1,64}$') { throw 'A right names an account that is neither a SID nor a plain name.' } }
+    $inf = Join-Path $ErWork 'rights.inf'
+    $db = Join-Path $ErWork 'rights.sdb'
+    $holders = (($sids | ForEach-Object { if ($_ -match '^S-1-') { "*$_" } else { $_ } }) -join ',')
+    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[Privilege Rights]', "$Right = $holders")
+    [IO.File]::WriteAllText($inf, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
+    try {
+        $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'USER_RIGHTS', '/quiet') 120
+        if ($run.ExitCode -ne 0) { throw "secedit /configure exited with $($run.ExitCode)." }
+    } finally {
+        Remove-Item -LiteralPath $inf, $db -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # The direct members of the local Administrators group, counted; no names
@@ -2239,6 +2413,7 @@ function Read-ErStore {
         'service' { return Read-ErService $Rec }
         'rdp' { return Read-ErRdp $Rec }
         'harvest' { return Read-ErHarvestStore $Rec }
+        'rights' { return Read-ErRights $Rec }
     }
     return @{ Exists = $false; Data = $null; Kind = ''; Error = 'unknown store' }
 }
@@ -2247,7 +2422,8 @@ function Set-ErSecurityValue {
     param([string]$Key, $Data)
     $inf = Join-Path $ErWork 'apply.inf'
     $db = Join-Path $ErWork 'apply.sdb'
-    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[System Access]', "$Key = $Data")
+    $shown = $(if ($Key -like 'New*Name') { '"' + $Data + '"' } else { $Data })
+    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[System Access]', "$Key = $shown")
     [IO.File]::WriteAllText($inf, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
     try {
         $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/quiet') 120
@@ -2512,6 +2688,7 @@ function Write-ErStore {
         'service' { Set-ErServiceValue $Rec.name $Data }
         'rdp' { Set-ErRdpValue $Rec.name $Data }
         'harvest' { Start-ErHarvest ([string]$Rec.key) }
+        'rights' { Set-ErRightsValue ([string]$Rec.key) $Data }
     }
 }
 
@@ -3004,6 +3181,7 @@ function Get-ErStoreRecord {
                 'rdp-encryption' { return @{ store = 'rdp'; name = 'MinEncryptionLevel' } }
                 'printing-spooler' { return @{ store = 'service'; name = 'Spooler' } }
             }
+            if (([string]$Def.id) -like 'accounts-deny-*') { return @{ store = 'rights'; key = [string]$Def.key } }
         }
     }
     return $null
@@ -3263,6 +3441,18 @@ function Get-ErApplyRefusal {
         'feature' {
             if (Test-ErRestartPending) { return 'Left: Windows waits for a restart; a feature is removed after it.' }
         }
+        'rights' {
+            if (-not (Test-ErOption 'deny-logon-risk')) {
+                $why = Get-ErDenyRightRefusal ([string]$Rec.key) @($Def.data | ForEach-Object { "$_" }) (Get-ErLogonContext)
+                if ($why) { return $why }
+            }
+        }
+        'secedit' {
+            if ([string]$Rec.key -eq 'EnableAdminAccount' -and "$Target" -eq '0' -and -not (Test-ErOption 'last-admin-risk')) {
+                $why = Get-ErAdminDisableRefusal (Get-ErLogonContext)
+                if ($why) { return $why }
+            }
+        }
         'rdp' {
             if ($Rec.name -eq 'UserAuthentication') {
                 $ts = Get-CimInstance -Namespace 'root\cimv2\TerminalServices' -ClassName Win32_TSGeneralSetting -Filter "TerminalName='RDP-Tcp'" -ErrorAction SilentlyContinue
@@ -3280,6 +3470,11 @@ function Get-ErTarget {
     if ([string]$Def.kind -eq 'schannel') { return 0 }
     if ([string]$Def.kind -eq 'asr') { return $(if (Get-ErAsrBlock $Def) { 1 } else { 2 }) }
     if ([string]$Def.kind -eq 'feature') { return 'False' }
+    # An account's new name is the option's; without it nothing is written.
+    if ([string]$Def.id -eq 'accounts-rename-admin') { return $(if ($ErOptions['rename-admin']) { [string]$ErOptions['rename-admin'] } else { $null }) }
+    if ([string]$Def.id -eq 'accounts-rename-guest') { return $(if ($ErOptions['rename-guest']) { [string]$ErOptions['rename-guest'] } else { $null }) }
+    # A deny right keeps its holders and adds what the setting names.
+    if (([string]$Def.id) -like 'accounts-deny-*') { return ((@(@(([string]$Current.Data) -split ',') + @($Def.data | ForEach-Object { "$_" })) | Where-Object { $_ } | Sort-Object -Unique) -join ',') }
     if ([string]$Def.id -eq 'defender-smartscreen') { return 1 }
     switch ([string]$Def.id) {
         'uac-on' { return 1 }
@@ -3396,7 +3591,7 @@ function Invoke-ErApply {
         $target = Get-ErTarget $d $cur
         if ($null -eq $target) {
             $skipped++
-            Add-ErSettingOutcome $pre $s.id 'skipped' 'What to write is not defined for this setting.'
+            Add-ErSettingOutcome $pre $s.id 'skipped' $(if ($d.id -like 'accounts-rename-*') { 'Give the new name (' + ($d.id -replace '^accounts-', '') + '=NAME) to rename the account.' } else { 'What to write is not defined for this setting.' })
             continue
         }
         $why = Get-ErApplyRefusal $d $rec $cur $target
@@ -3580,7 +3775,7 @@ function Get-ErLeave {
     }
     # Group Policy with its record turned off: every value it can set, the
     # registry policy values and the security policy.
-    if ($r -contains 'group_policy_record_off' -and (@('secedit', 'firewall', 'mp', 'asr', 'rdp') -contains $Store -or ($Store -eq 'registry' -and $Path -match '\\Policies\\'))) {
+    if ($r -contains 'group_policy_record_off' -and (@('secedit', 'rights', 'firewall', 'mp', 'asr', 'rdp') -contains $Store -or ($Store -eq 'registry' -and $Path -match '\\Policies\\'))) {
         return @{ Leave = $true; Why = 'Group Policy, whose record is turned off, may write it.' }
     }
     # DSC and Azure machine configuration: nothing is left; the owner may

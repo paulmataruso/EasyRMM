@@ -20,9 +20,13 @@ export const WINDOWS_MODULES: WindowsModuleInfo[] = [
   {
     id: "accounts",
     name: "Accounts",
-    does: "Password length and history, account lockout, the Guest account off, no reversible encryption.",
-    risk: "Lockout can lock a person out; on a computer failed sign-ins reach from the internet it is left unset without the option.",
-    options: [{ field: "lockoutExposed", label: "Set the lockout even though failed sign-ins from public addresses were seen" }],
+    does: "Password length and history, account lockout, the Guest account off, no reversible encryption, the built-in Administrator off, and the deny sign-in rights.",
+    risk: "Lockout can lock a person out; on a computer failed sign-ins reach from the internet it is left unset without the option. A deny sign-in right or a disabled Administrator can leave no one able to sign in; each is refused where it would, unless you lift that guard.",
+    options: [
+      { field: "lockoutExposed", label: "Set the lockout even though failed sign-ins from public addresses were seen" },
+      { field: "denyLogonRisk", label: "Set a deny sign-in right even where it names the only way in (the Administrators group, SYSTEM, the agent's account, the only administrator or every local account)" },
+      { field: "lastAdminRisk", label: "Disable the built-in Administrator even where no other enabled account is an administrator" },
+    ],
   },
   {
     id: "firewall",

@@ -11,7 +11,7 @@ import { bulkProblem, TIERS } from "./complianceText";
 /** What the dialog does with its items: agree to the fix, put it back, or approve what someone else agreed to. */
 export type FixAct = "apply" | "undo" | "approve";
 
-const FIELDS = ["agreed", "typed", "itemIds", "lifts"];
+const FIELDS = ["agreed", "typed", "itemIds", "lifts", "names"];
 
 const TITLES: Record<FixAct, string> = { apply: "Apply fix", undo: "Undo fix", approve: "Approve fix" };
 
@@ -40,10 +40,13 @@ function Form({ act, items, organizationId, onClose }: { act: FixAct; items: Fix
   const [typed, setTyped] = useState("");
   // The guards the person lifts, by item: none unless they choose (ADR-0078, "Lock-out guards").
   const [lifts, setLifts] = useState<Record<string, string[]>>({});
+  // The new names of the accounts a fix renames, by item. Renaming is always allowed; the name is shown in the result and the audit.
+  const [names, setNames] = useState<Record<string, string>>({});
   const first = items[0]!;
   const tier = first.tier;
   const warning = first.warning;
   const problem = bulkProblem(items);
+  const renaming = act === "apply" && items.some((i) => i.needsName);
   const lifting = act === "apply" && Object.values(lifts).some((l) => l.length > 0);
   const dangerous = tier === "T3" || first.requiresTyped || lifting;
   const needsApproval = act === "apply" && items.every((i) => i.requiresApproval);
@@ -52,8 +55,9 @@ function Form({ act, items, organizationId, onClose }: { act: FixAct; items: Fix
     () => {
       const body = { agreed, ...(dangerous ? { typed: typed.trim() } : {}) };
       const chosen = Object.fromEntries(Object.entries(lifts).filter(([, l]) => l.length > 0));
+      const renameBody = Object.fromEntries(items.filter((i) => i.needsName).map((i) => [i.id, (names[i.id] ?? "").trim()]));
       return act === "apply"
-        ? api.post(`${base}/apply`, { itemIds: items.map((i) => i.id), ...(lifting ? { lifts: chosen } : {}), ...body })
+        ? api.post(`${base}/apply`, { itemIds: items.map((i) => i.id), ...(lifting ? { lifts: chosen } : {}), ...(renaming ? { names: renameBody } : {}), ...body })
         : api.post(`${base}/${first.id}/${act}`, body);
     },
     {
@@ -66,7 +70,8 @@ function Form({ act, items, organizationId, onClose }: { act: FixAct; items: Fix
       },
     },
   );
-  const canSubmit = agreed && problem === null && (!dangerous || typed.trim() !== "");
+  const namesGiven = items.every((i) => !i.needsName || (names[i.id] ?? "").trim() !== "" || act !== "apply");
+  const canSubmit = agreed && problem === null && namesGiven && (!dangerous || typed.trim() !== "");
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -151,6 +156,19 @@ function Form({ act, items, organizationId, onClose }: { act: FixAct; items: Fix
           )}
         </fieldset>
       )}
+      {renaming &&
+        items
+          .filter((i) => i.needsName)
+          .map((i) => (
+            <TextField
+              key={i.id}
+              label={`New name for the account${items.length > 1 ? ` (${i.deviceName})` : ""}`}
+              value={names[i.id] ?? ""}
+              onChange={(e) => setNames((cur) => ({ ...cur, [i.id]: e.target.value }))}
+              autoComplete="off"
+              error={fieldError(run.error, "names")}
+            />
+          ))}
       {act === "apply" && items.length === 1 && first.undoKind === "none" && <Alert tone="danger">This change cannot be undone from here.</Alert>}
       {needsApproval && <Alert tone="info">This organization wants a second person to approve fixes of this tier. Your agreement is recorded, and nothing changes on the computer until they approve.</Alert>}
       {problem && <Alert tone="warn">{problem}</Alert>}

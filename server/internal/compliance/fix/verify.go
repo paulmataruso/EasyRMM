@@ -39,6 +39,8 @@ type pending struct {
 	reported                                     bool
 	modOutcome, modReason, outcome, state2, note string
 	before, value, changedAt                     string
+	// winmod: the fix was handed to a module's action, whose job reports no hardening setting.
+	winmod bool
 }
 
 // AdvanceOpen reads the jobs of the items that wait for one, in every
@@ -82,7 +84,7 @@ func (s *Service) advanceOrg(ctx context.Context, org uuid.UUID) error {
 		rows, err := tx.Query(ctx, `SELECT i.id, i.organization_id, i.device_id, coalesce(i.apply_job_id, i.undo_job_id), i.control_id, i.control_version, i.tier, i.state,
 				coalesce(c.apply_ref->'settings'->>0, ''), coalesce(r.status, ''), sr.job_id IS NOT NULL,
 				coalesce(sr.module_outcome, ''), coalesce(sr.module_reason, ''), coalesce(sr.outcome, ''), coalesce(sr.state, ''), coalesce(sr.note, ''),
-				coalesce(sr.before_value, ''), coalesce(sr.value, ''), coalesce(sr.changed_at, '')
+				coalesce(sr.before_value, ''), coalesce(sr.value, ''), coalesce(sr.changed_at, ''), coalesce(c.apply_ref->>'kind', '') = 'winmod'
 			FROM compliance_fix_items i
 			JOIN compliance_controls c ON c.id = i.control_id AND c.version = i.control_version
 			LEFT JOIN jobs j ON j.id = CASE i.state WHEN 'undoing' THEN i.undo_job_id ELSE i.apply_job_id END
@@ -97,7 +99,7 @@ func (s *Service) advanceOrg(ctx context.Context, org uuid.UUID) error {
 			var p pending
 			var job *uuid.UUID
 			if err := rows.Scan(&p.id, &p.org, &p.dev, &job, &p.control, &p.version, &p.tier, &p.state, &p.setting, &p.status, &p.reported,
-				&p.modOutcome, &p.modReason, &p.outcome, &p.state2, &p.note, &p.before, &p.value, &p.changedAt); err != nil {
+				&p.modOutcome, &p.modReason, &p.outcome, &p.state2, &p.note, &p.before, &p.value, &p.changedAt, &p.winmod); err != nil {
 				rows.Close()
 				return err
 			}
@@ -173,6 +175,11 @@ func (s *Service) settle(ctx context.Context, p pending) (string, error) {
 			next = StateNotVerified
 			reason = "The undo job ended as " + p.status + "."
 		}
+	case p.winmod && act == "apply":
+		// The module's job ended well: the key was escrowed and verified and encryption started. The re-scan says
+		// whether the volume is protected.
+		next = StateApplied
+		o.Result = "started"
 	case !p.reported:
 		next, reason = StateFailed, "The agent's report does not describe this setting."
 		if act == "undo" {

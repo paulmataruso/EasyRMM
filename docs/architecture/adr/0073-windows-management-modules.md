@@ -777,3 +777,20 @@ Each rule is a guard of the Windows hardening script, refuses by default, and ha
 * **Disabling the built-in Administrator (RID 500):** refused unless at least one other enabled account is in local
   Administrators (on a domain controller, in Domain Admins).
 * **Renaming an account:** always allowed. The new name is shown in the result and written in the audit row.
+
+*Built 2026-12-04 (decided in review; where the build differs from the rules above).*
+
+* **Where the rules live.** In the hardening script (`windows.ps1`, module `accounts`), as six new settings: `accounts-admin-disabled`
+  (`EnableAdminAccount` = 0) and five deny rights (`accounts-deny-network`, `-interactive`, `-rdp`, `-service`, `-batch`: Guests, and
+  for the network right also "local account and member of Administrators", for Remote Desktop also "local account"). They are tier 3.
+  A deny right is written through a new `rights` store (secedit `USER_RIGHTS`); it adds its accounts to the right's holders and
+  never removes one, and undo puts the earlier holders back.
+* **Two script options** lift the guards: `deny-logon-risk` and `last-admin-risk`. Without them the script leaves the setting with a
+  reason ("Left: ..."). A guard that cannot read who may still sign in (the agent's account, the enabled administrators) refuses.
+* **Extra refusal that the rules imply:** "Local account" (S-1-5-113, S-1-5-114) in a deny right is refused when no enabled administrator
+  is a domain account, or the agent runs as a local account, because it would name every administrator.
+* **Fix queue:** two guard keys, `deny_logon` (on the five deny settings) and `last_admin` (on `accounts-admin-disabled`), lifted item
+  by item like the others (migration `97401`). One guard's switch covers every item it is offered to on a computer, so those items lift it alike.
+* **Renaming an account is not built.** It has no guard; the script has no setting for it yet.
+* **Domain controller:** the guard reads Domain Admins and Enterprise Admins by the domain SID, but no fix writes these settings on a
+  domain controller yet (the GPO path of the later builder).

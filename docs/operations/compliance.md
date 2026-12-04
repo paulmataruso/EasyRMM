@@ -53,6 +53,20 @@ domain controller. In the fix dialog, an item that has such a guard shows **Lift
 it only for that item. Lifting a guard needs the computer's name typed, works on one computer at a time, and is written
 to the audit log and the agreement. Items of the same computer in the same group of settings lift the same guards.
 
+Two more guards protect the way in to a computer. The **sign-in rights guard** refuses a "deny" right (deny access from
+the network, deny log on locally, through Remote Desktop, as a service or as a batch job) that names the Administrators
+group, SYSTEM, the account the agent runs as, the only enabled administrator, or every local account; on the network
+right it also refuses Remote Management Users, because that would stop WinRM. The **last administrator guard** refuses
+to disable the built-in Administrator when no other enabled account is an administrator. Both refuse by default and
+leave the setting as it is, with the reason in the result.
+
+## BitLocker
+
+The control **The system volume protected by BitLocker** has a fix. It is tier 3: type the computer's name and confirm
+with your second factor. EasyRMM first refuses a computer that has no TPM. Then it stores the recovery key on the server
+and checks that it is stored; only after that does the drive start to encrypt. If the key cannot be stored, nothing is
+encrypted. Turning BitLocker off is not done from here: use the computer's BitLocker tab.
+
 ## Download an OSCAL catalog
 
 Under **Results by framework**, **Download OSCAL catalog** saves the chosen framework as an OSCAL
@@ -96,3 +110,20 @@ are, and **Remove old records** deletes them after a confirmation and a fresh st
 
 Assessments, attestations and audit entries are never removed. The removal is written to the audit log
 with how many records it took. It cannot be undone.
+
+## Domain controllers
+
+On a domain controller, a fix for a registry-based setting (Kerberos encryption types, LDAP signing, LDAP channel binding) writes
+into EasyRMM's own Group Policy object, "EasyRMM Compliance - Domain Controllers". It is created if it is missing and linked to the
+Domain Controllers OU, and it reaches every domain controller at the next refresh. EasyRMM never edits the Default Domain Policy or the
+Default Domain Controllers Policy. The fix is made only on the controller chosen for the domain (Active Directory page), needs the
+computer's name typed and your second factor, and the dialog shows the exact value that is written. To undo it, restore the earlier
+version of the object from the computer's Group Policy tab.
+
+Settings kept in a security template (user rights, account policies, security options) are not written by EasyRMM on a domain
+controller. The queue shows "Fix in Group Policy Management" with the exact path to change there.
+
+## Renaming the built-in accounts
+
+The controls "The built-in Administrator account renamed" and "The built-in Guest account renamed" ask for the new name in the fix
+dialog. Renaming is always allowed; the new name is in the result and in the audit log.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 )
 
 // File is a controls file of the content package: one library pack.
@@ -156,6 +157,12 @@ func GenerateWindows() File {
 			scopes = []string{"workstation", "member_server"}
 		}
 		c.Scopes = scopes
+		if s.ID == "bitlocker-protected" {
+			bitlockerFix(&c)
+		}
+		if w, ok := grouppolicy.DCRegistrySettings[s.ID]; ok {
+			dcFix(&c, s.ID, w)
+		}
 		platform := map[string]any{"os": "windows"}
 		if s.MinBuild > 0 {
 			platform["min_build"] = s.MinBuild
@@ -175,6 +182,35 @@ func GenerateWindows() File {
 	}
 	f.Controls = append(f.Controls, winmodControls()...)
 	return f
+}
+
+// bitlockerFix hands the BitLocker control to the BitLocker module's enable action (ADR-0081): the fix queue's agreement,
+// step-up and audit, then the module's own flow, which escrows the recovery key to the server and confirms it is
+// stored before it encrypts, and refuses a computer with no TPM. The hardening script only reads BitLocker.
+func bitlockerFix(c *compliance.Control) {
+	c.ApplySupported, c.RiskTier, c.UndoKind = true, compliance.TierDangerous, compliance.UndoNone
+	c.WarningID = "warn.t3.bitlocker.v1"
+	c.ApplyRef, c.UndoRef = raw(map[string]any{"kind": "winmod", "module": "bitlocker", "action": "bitlocker.enable"}), json.RawMessage("null")
+	c.Remediation = "Turn BitLocker on for the system drive from the fix queue or the computer's BitLocker tab. The recovery key is escrowed to the server first, and the drive is encrypted only after the server confirms it holds the key."
+	c.Preconditions = []string{
+		"The computer has a TPM that is present, enabled and ready. Without one nothing is changed.",
+		"The recovery key is escrowed to EasyRMM and checked before the drive is encrypted. If that fails, nothing is encrypted.",
+	}
+}
+
+// dcFix hands a registry-based domain controller control to the Group Policy module's compliance action (ADR-0078, amended
+// 2026-12-04). The fix never edits the Default Domain Policy or the Default Domain Controllers Policy: it writes the value with
+// Set-GPRegistryValue into EasyRMM's own GPO, created if missing and linked to the Domain Controllers OU, and only on the controller
+// chosen for the domain. The preconditions are the preview: they say exactly what is written and where.
+func dcFix(c *compliance.Control, setting string, w grouppolicy.DCRegistryWrite) {
+	c.ApplySupported, c.RiskTier, c.UndoKind = true, compliance.TierDangerous, compliance.UndoNone
+	c.WarningID = "warn.t3.dc.v1"
+	c.ApplyRef, c.UndoRef = raw(map[string]any{"kind": "winmod", "module": "group_policy", "action": grouppolicy.DCActionName, "setting": setting}), json.RawMessage("null")
+	c.Remediation = "Apply the fix from the fix queue, on the controller chosen for the domain: it writes the value into the GPO \"" + grouppolicy.DCComplianceGPO + "\"."
+	c.Preconditions = []string{
+		fmt.Sprintf("Writes %s\\%s = %d (DWord) into the GPO \"%s\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.", w.Key, w.Name, w.Value, grouppolicy.DCComplianceGPO),
+		"It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain.",
+	}
 }
 
 // GenerateLinux builds the Linux library from linux-settings.json.

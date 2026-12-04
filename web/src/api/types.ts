@@ -1618,7 +1618,9 @@ export type WindowsHardeningSwitch =
   | "uacBuiltinAdmin"
   | "denyUserElevation"
   | "winrmBasicOff"
-  | "spoolerOff";
+  | "spoolerOff"
+  | "denyLogonRisk"
+  | "lastAdminRisk";
 
 export interface HardeningOptions extends Partial<Record<WindowsHardeningSwitch, boolean>> {
   /** Ports and ranges the firewall leaves open besides those in use. */
@@ -4915,6 +4917,9 @@ export interface FixItem {
   /** The lock-out guards a typed agreement may lift for this item, and the ones its fix was agreed to without (ADR-0078). */
   guards: FixGuard[];
   liftedGuards: string[];
+  /** The fix renames a built-in account: it needs a new name, and newName is the one agreed to. */
+  needsName?: boolean;
+  newName?: string;
   undoKind: "restore_backup" | "reverse_action" | "none";
   needsRestart: boolean;
   requirements: { framework: string; id: string }[];

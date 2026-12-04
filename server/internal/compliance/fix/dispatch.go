@@ -28,6 +28,8 @@ type ApplyInput struct {
 	// Lifts names, for an item (by id), the lock-out guards the agreement lifts for it (ADR-0078, "Lock-out
 	// guards"). Lifting needs the computer's name typed, whatever the tier.
 	Lifts map[string][]string `json:"lifts,omitempty"`
+	// Names gives, for a rename item (by id), the new name of the account.
+	Names map[string]string `json:"names,omitempty"`
 	Agreement
 }
 
@@ -204,13 +206,36 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 			_, why := it.setting()
 			return nil, apperr.Conflict("not_offered", why)
 		}
+		if it.isDC && it.winmodAction() == "" {
+			if why := templateBlock(it.sid); why != "" {
+				return nil, apperr.Conflict("not_offered", why)
+			}
+		}
 	}
 	if err := checkLifts(items, in.Lifts, in.Agreement); err != nil {
+		return nil, err
+	}
+	if err := checkNames(items, in.Names); err != nil {
+		return nil, err
+	}
+	if err := s.preflight(ctx, items); err != nil {
 		return nil, err
 	}
 	tier, err := s.gate(ctx, c, org, items, in.Agreement, false)
 	if err != nil {
 		return nil, err
+	}
+	for _, it := range items {
+		if it.renameOption() == "" {
+			continue
+		}
+		it.NewName = strings.TrimSpace(in.Names[it.ID.String()])
+		if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET new_name = $2 WHERE id = $1`, it.ID, it.NewName)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var approval []string
 	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
@@ -297,6 +322,9 @@ func (s *Service) byIDs(ctx context.Context, c access.Caller, org uuid.UUID, ids
 // agreement comes first: no job exists that was not agreed to. A job the
 // path refuses puts the item back to open, and the refusal is audited.
 func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []loaded, a Agreement, tier, mode string, record bool, lifts map[string][]string) error {
+	if err := s.preflight(ctx, items); err != nil {
+		return err
+	}
 	byDev := map[uuid.UUID][]loaded{}
 	var order []uuid.UUID
 	for _, it := range items {
@@ -350,12 +378,7 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 		if err != nil {
 			return err
 		}
-		h := jobs.Hardening{Mode: jobMode, Settings: settings, Options: liftOptions(group, lifts)}
-		if group[0].Platform == "windows" {
-			h.Platform = jobs.HardeningWindows
-		}
-		job, jerr := s.jobs.CreateHardeningJob(ctx, c, jobs.HardeningInput{DeviceIDs: []uuid.UUID{dev}, Hardening: h,
-			Confirm: jobs.HardeningConfirmation{Agreed: a.Agreed, Typed: strings.TrimSpace(a.Typed)}})
+		jobID, jerr := s.createJob(ctx, c, group, a, jobMode, settings, lifts)
 		err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 			for _, it := range group {
 				if jerr != nil {
@@ -371,10 +394,10 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 				if mode == "undo" {
 					col = "undo_job_id"
 				}
-				if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET `+col+` = $2, updated_at = $3 WHERE id = $1`, it.ID, job.ID, s.now()); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET `+col+` = $2, updated_at = $3 WHERE id = $1`, it.ID, jobID, s.now()); err != nil {
 					return err
 				}
-				if err := s.audit.Write(ctx, tx, event(c, "compliance.fix.dispatched", it.itemRow, audit.Success, map[string]any{"jobId": job.ID, "act": act, "liftedGuards": normalizeLifts(lifts[it.ID.String()])})); err != nil {
+				if err := s.audit.Write(ctx, tx, event(c, "compliance.fix.dispatched", it.itemRow, audit.Success, map[string]any{"jobId": jobID, "act": act, "liftedGuards": normalizeLifts(lifts[it.ID.String()])})); err != nil {
 					return err
 				}
 			}
@@ -388,6 +411,25 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 		}
 	}
 	return nil
+}
+
+// createJob makes the job that does a computer's items: a hardening job for settings, or, for the BitLocker control,
+// the BitLocker module's enable action. Both go through the same checks of their own path.
+func (s *Service) createJob(ctx context.Context, c access.Caller, group []loaded, a Agreement, jobMode string, settings []string, lifts map[string][]string) (uuid.UUID, error) {
+	dev := group[0].DeviceID
+	if action := group[0].winmodAction(); action != "" {
+		return s.createBitLockerJob(ctx, c, group[0], action)
+	}
+	h := jobs.Hardening{Mode: jobMode, Settings: settings, Options: liftOptions(group, lifts)}
+	if group[0].Platform == "windows" {
+		h.Platform = jobs.HardeningWindows
+	}
+	job, err := s.jobs.CreateHardeningJob(ctx, c, jobs.HardeningInput{DeviceIDs: []uuid.UUID{dev}, Hardening: h,
+		Confirm: jobs.HardeningConfirmation{Agreed: a.Agreed, Typed: strings.TrimSpace(a.Typed)}})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return job.ID, nil
 }
 
 // fromStates are the states an item may be in for an act.

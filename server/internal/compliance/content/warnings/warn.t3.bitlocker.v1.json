@@ -1,0 +1,14 @@
+{
+  "id": "warn.t3.bitlocker.v1",
+  "version": 1,
+  "tier": "T3",
+  "title": "Turning on BitLocker encrypts the system drive",
+  "paragraphs": [
+    "This encrypts the system drive of one computer. EasyRMM first escrows the recovery key to the server and checks that it is stored; the drive is encrypted only after that, and nothing is changed if there is no TPM or the escrow fails.",
+    "Encrypting uses the computer's disk and processor for a while. If the recovery key is lost and the TPM is cleared, the data on the drive cannot be read.",
+    "You must type the computer's name to show that you mean this computer, and confirm it is you with your second factor."
+  ],
+  "undoNote": "Turning BitLocker off is done from the computer's BitLocker tab, not from here.",
+  "typedRequired": true,
+  "stepUpRequired": true
+}
