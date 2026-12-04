@@ -328,11 +328,11 @@ echo "Checking the updater's hold ..."
 status=$work/data/updater/status
 [ "$(as_root stat -c '%U %a' "$status")" = "root 755" ] ||
   { echo "setup.sh --upgrade did not make $status root's, mode 755" >&2; exit 1; }
-# The deployment's tree holds the updater's units, the requests pair too: setup.sh
+# The deployment's tree holds the updater's units, the requests and watchdog pairs too: setup.sh
 # installs them from deploy/updater, and the console's Upgrade and Roll back reach
 # a host only through that pair. (This host has no updater binary, so setup.sh
 # installs no unit here; what a release ships is what is checked.)
-for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path; do
+for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path easyrmm-watchdog.service easyrmm-watchdog.timer; do
   [ -f "$deploy/updater/$unit" ] ||
     { echo "the deployment's tree has no updater/$unit" >&2; exit 1; }
 done
