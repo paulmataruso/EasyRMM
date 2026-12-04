@@ -249,6 +249,9 @@ const (
 	logsRootMount = "/var/lib/easyrmm-logs-root"
 )
 
+// logStoreService is the log store's Compose service.
+const logStoreService = "logs-postgres"
+
 // composeMount is one of a service's volumes, as docker compose config
 // lists it.
 type composeMount struct {
@@ -382,7 +385,7 @@ func checkMounts(mounts []composeMount, dataRoot, deployDir string) error {
 // view of the logs root.
 func isLogStoreMount(m composeMount) bool {
 	switch m.Service {
-	case "logs-postgres":
+	case logStoreService:
 		return m.Type == "bind" && m.Target == logsDBMount
 	case "server":
 		return m.Type == "bind" && m.Target == logsRootMount && m.ReadOnly
@@ -454,7 +457,15 @@ func (d Docker) Start(ctx context.Context, dir string, timeout time.Duration, ex
 		return err
 	}
 	keep := func(s string) bool { return slices.Contains(exclude, s) }
-	if err := d.Up(ctx, dir, timeout, slices.DeleteFunc(running, keep)...); err != nil {
+	running = slices.DeleteFunc(running, keep)
+	// The log store (ADR-0060) is started but never waited for: a store that
+	// does not come up must not fail a held start and roll an upgrade back.
+	// The server runs without it, and the console says what is wrong.
+	if i := slices.Index(running, logStoreService); i >= 0 {
+		running = slices.Delete(running, i, i+1)
+		_, _ = d.R.Run(ctx, dir, nil, "compose", "up", "--detach", "--no-deps", logStoreService)
+	}
+	if err := d.Up(ctx, dir, timeout, running...); err != nil {
 		return err
 	}
 	leaves = slices.DeleteFunc(leaves, keep)

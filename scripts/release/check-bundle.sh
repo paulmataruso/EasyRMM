@@ -64,4 +64,11 @@ if ! cmp -s "$work/want-default" "$work/default"; then
   diff "$work/want-default" "$work/default" >&2 || true
   die "without a profile, docker compose names other images than the manifest's less Authentik's"
 fi
+# The log store is on by default (ADR-0060): a service without a profile, whose
+# passwords setup.sh makes (and --upgrade adds to an older .env).
+(cd "$deploy" && COMPOSE_PROFILES='' docker compose config --services) | grep -qx logs-postgres ||
+  die "without a profile, docker compose does not run the log store (logs-postgres)"
+for key in EASYRMM_LOGS_DB_SUPERUSER_PASSWORD EASYRMM_LOGS_DB_OWNER_PASSWORD EASYRMM_LOGS_DB_APP_PASSWORD; do
+  grep -q "fill_secret $key " "$deploy/scripts/setup.sh" || die "setup.sh does not make $key"
+done
 echo "check-bundle: $file matches its manifest; docker compose names exactly its $(wc -l < "$work/all") images"

@@ -116,6 +116,20 @@ test("the first account is made on the first-run page, with a second factor", as
   await expect(page.getByRole("heading", { name: SITE })).toBeVisible();
 });
 
+test("collected logs are on in a fresh install: the log store is up and its pages answer 200 (ADR-0060)", async () => {
+  // setup.sh makes the store's passwords and Compose starts it: no host step. The server migrates it in the
+  // background after it starts, so the answer may be 503 logs_unavailable for a few seconds.
+  for (const path of ["/api/v1/logs/searches", "/api/v1/logs/usage"]) {
+    await expect
+      .poll(
+        () =>
+          admin.evaluate(async (p) => (await fetch(p, { headers: { Accept: "application/json" }, credentials: "same-origin" })).status, path),
+        { message: `GET ${path}`, timeout: 120_000, intervals: [2_000] },
+      )
+      .toBe(200);
+  }
+});
+
 test("the machine runs the console's install command and reports in", async () => {
   const page = admin;
   await page.goto("/devices");
