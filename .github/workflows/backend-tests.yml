@@ -39,7 +39,7 @@ jobs:
           koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
           -s sh internal/vmtest/runner.sh server/internal/jobs/hardening/linux.sh server/internal/jobs/logmeasure/measure_logs.sh
       - name: shellcheck setup.sh and its mail options
-        run: shellcheck -x deploy/scripts/setup.sh deploy/scripts/setup-mail.sh deploy/scripts/setup-mail_test.sh
+        run: shellcheck -x deploy/scripts/setup.sh deploy/scripts/setup-mail.sh deploy/scripts/setup-mail_test.sh deploy/scripts/upgrade-stop.sh deploy/scripts/upgrade-stop_test.sh
       # Workflow files are code too: actionlint (with shellcheck) catches
       # expression mistakes and run: scripts that do not fail when they should.
       - name: actionlint
@@ -60,6 +60,8 @@ jobs:
       # As root: setup.sh gives the mail files to root:65532 (ADR-0053).
       - name: setup.sh's mail options (script test)
         run: sudo deploy/scripts/setup-mail_test.sh
+      - name: setup.sh --upgrade's refusal of a jump over a stop (script test)
+        run: deploy/scripts/upgrade-stop_test.sh
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

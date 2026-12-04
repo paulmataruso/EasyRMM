@@ -522,11 +522,17 @@ func downloadBundle(ctx context.Context, src fetch.Source, m *release.Manifest, 
 // deploy/ directory, with a fixed environment and nothing to read, and
 // logs what it says. setup.sh holds the updater's lock for its whole run;
 // the updater, which holds it, hands it its own as file descriptor 3
-// (EASYRMM_UPDATER_LOCK_FD), on which taking the lock again succeeds.
-func runSetup(ctx context.Context, deployDir string, lock *os.File, log *slog.Logger) error {
+// (EASYRMM_UPDATER_LOCK_FD), on which taking the lock again succeeds. from is
+// the version the updater found running at its step 1 (zero when it knows
+// none): setup.sh refuses the same jump over a required stop with it, since
+// it runs with the services stopped and cannot ask the server.
+func runSetup(ctx context.Context, deployDir string, lock *os.File, from release.Version, log *slog.Logger) error {
 	cmd := exec.CommandContext(ctx, filepath.Join(deployDir, "scripts", "setup.sh"), "--upgrade", "--no-updater") //nolint:gosec // the verified bundle's setup.sh
 	cmd.Dir = deployDir
 	cmd.Env = append(fixedEnv(), "EASYRMM_UPDATER_LOCK_FD=3")
+	if !from.IsZero() {
+		cmd.Env = append(cmd.Env, "EASYRMM_UPGRADE_FROM="+from.ImageTag())
+	}
 	cmd.ExtraFiles = []*os.File{lock}
 	cmd.SysProcAttr = ownGroup()
 	var out bytes.Buffer

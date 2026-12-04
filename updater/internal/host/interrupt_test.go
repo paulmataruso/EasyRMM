@@ -248,7 +248,7 @@ func TestKilledCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := runSetup(ctx, deploy, lock, slog.New(slog.DiscardHandler)); !errors.As(err, &killed) || !strings.Contains(err.Error(), "setup.sh --upgrade failed (signal: terminated)") {
+	if err := runSetup(ctx, deploy, lock, release.Version{}, slog.New(slog.DiscardHandler)); !errors.As(err, &killed) || !strings.Contains(err.Error(), "setup.sh --upgrade failed (signal: terminated)") {
 		t.Errorf("setup.sh killed: %v", err)
 	}
 }
@@ -840,5 +840,30 @@ func TestSetupHoldsTheUpdatersLock(t *testing.T) {
 	// No updater on the host, and none installed: no lock.
 	if out, err := setupLock(t, filepath.Join(t.TempDir(), "none"), nil); err != nil || out != "no lock" {
 		t.Errorf("no updater: %s, %v", out, err)
+	}
+}
+
+// setup.sh is told the version the updater found running, which it checks
+// against the release's required stop (ADR-0052), and none when none is known.
+func TestRunSetupPassesTheRunningVersion(t *testing.T) {
+	deploy := filepath.Join(t.TempDir(), "deploy")
+	out := filepath.Join(t.TempDir(), "seen")
+	writeFile(t, filepath.Join(deploy, "scripts", "setup.sh"), "#!/bin/sh\nprintf '%s' \"${EASYRMM_UPGRADE_FROM-unset}\" > "+out+"\n", 0o755)
+	lock, err := os.CreateTemp(t.TempDir(), "lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	for from, want := range map[string]string{"v1.0.0-rc.5": "1.0.0-rc.5", "": "unset"} {
+		var v release.Version
+		if from != "" {
+			v = release.MustParseVersion(from)
+		}
+		if err := runSetup(context.Background(), deploy, lock, v, slog.New(slog.DiscardHandler)); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(out); string(got) != want {
+			t.Errorf("from %q: setup.sh saw %q, want %q", from, got, want)
+		}
 	}
 }
