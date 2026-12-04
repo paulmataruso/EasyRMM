@@ -2,15 +2,15 @@
 """Writes the Linux STIG packs and the two Linux baseline profiles of the compliance engine (ADR-0078, ADR-0051).
 
 Sources, both openly licensed:
-  * DISA's STIGs for Ubuntu 24.04 and RHEL 9 (U.S. government works, public domain). Only rule ids are used.
+  * DISA's STIGs for Ubuntu 22.04/24.04 and RHEL 8/9 (U.S. government works, public domain). Only rule ids are used.
   * ComplianceAsCode/content (BSD-3-Clause), whose control files say which rule names each STIG id is about:
       controls/stig_ubuntu2404.yml                  (V1R6)
       products/rhel9/controls/stig_rhel9.yml        (V2R10)
     Pinned by SHA-256 below. Their rule names are read to place each STIG id; their text is not copied.
 
-Usage: gen-linux-packs.py UBUNTU_YML RHEL_YML CONTENT_DIR
-CONTENT_DIR is server/internal/compliance/content. The script writes packs/stig-ubuntu-2404.json and
-packs/stig-rhel-9.json and the two profiles into packs/profiles.json (replacing them if they are there).
+Usage: gen-linux-packs.py CAC_DIR CONTENT_DIR
+CAC_DIR holds the five YAML files (the four STIG files and controls/anssi.yml), each named by its path with "/" written as "__".
+CONTENT_DIR is server/internal/compliance/content. The script writes packs/stig-ubuntu-2404, -2204, stig-rhel-9 and -8 (.json) and the two profiles into packs/profiles.json (replacing them if they are there).
 Then run: go run ./server/cmd/packlint -update   (it rewrites manifest.json and NOTICE.generated).
 It needs PyYAML.
 """
@@ -23,11 +23,20 @@ import sys
 import yaml
 
 PINS = {
-    "ubuntu": "4e4680036c028b8d6ae2498a0bea5fae18070221fa2e6c227d5c7ee660575830",
-    "rhel": "822b1a41f96437c25853730663fad59bc4dbbfc37eeb04dce94f1a47970700eb",
+    "ubuntu2404": "4e4680036c028b8d6ae2498a0bea5fae18070221fa2e6c227d5c7ee660575830",
+    "rhel9": "822b1a41f96437c25853730663fad59bc4dbbfc37eeb04dce94f1a47970700eb",
+    "ubuntu2204": "5171c0623285209805866c398cb619dd525dba113901d1dd3e37955189e6c0e0",
+    "rhel8": "79b26e58be2ecd52c07e98f947036e8a52dcec57151e108fe97f12befb6291a4",
+    "anssi": "cba5dc4160eda32618355c0436e93fd8c99d7f26d80711194784291ea55b24b9",
 }
 DATE = "2026-12-03"
-SRC = {"ubuntu": "controls/stig_ubuntu2404.yml", "rhel": "products/rhel9/controls/stig_rhel9.yml"}
+SRC = {
+    "ubuntu2404": "controls/stig_ubuntu2404.yml",
+    "rhel9": "products/rhel9/controls/stig_rhel9.yml",
+    "ubuntu2204": "controls/stig_ubuntu2204.yml",
+    "rhel8": "products/rhel8/controls/stig_rhel8.yml",
+    "anssi": "controls/anssi.yml",
+}
 
 # Rule name (a regular expression, whole name) -> the EasyRMM controls that cover the same area. Every mapping
 # is "related": EasyRMM's check and the STIG's value are written independently and may differ.
@@ -204,21 +213,67 @@ def build(path, pin_key, key, title, version, req_prefix, os_label, locator, lib
     }
 
 
+def build_anssi(path, library):
+    """ANSSI-BP-028 v2.0 (Licence Ouverte / Etalab 2.0): recommendation ids and their headings, as ComplianceAsCode lists them."""
+    raw = open(path, "rb").read()
+    if hashlib.sha256(raw).hexdigest() != PINS["anssi"]:
+        sys.exit("gen-linux-packs: %s is not the pinned file" % path)
+    data = yaml.safe_load(raw)
+    reqs, maps = [], []
+    for c in data["controls"]:
+        names = [str(r).split("=")[0] for r in (c.get("rules") or [])]
+        cids = controls_for(names, library)
+        level = (c.get("levels") or ["minimal"])[0]
+        flags = {"anssi_level": level}
+        if not cids:
+            flags["no_check_yet"] = True
+        reqs.append({"req_id": c["id"], "parent_id": None, "title_own": str(c.get("title", c["id"])).strip()[:80], "text_full": None,
+                     "class": "technical" if c.get("status") != "manual" else "organisational", "weight": None, "flags": flags})
+        if cids:
+            maps.append({"req_id": c["id"], "control_ids": cids, "relation": "related",
+                         "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."})
+    for r in reqs:
+        if r["class"] == "organisational":
+            r["flags"].pop("no_check_yet", None)
+    prov = {"author": "EasyRMM", "authored_on": DATE,
+            "method": "Recommendation ids and headings are read from ANSSI-BP-028 as ComplianceAsCode lists them; mappings to EasyRMM's own controls were written by EasyRMM by area. No recommendation text beyond the heading is carried.",
+            "sources": [{"source_id": "anssi-bp-028", "locator": "ANSSI-BP-028 v2.0, recommendation headings"},
+                        {"source_id": "complianceascode-content", "locator": SRC["anssi"] + " (sha256 " + PINS["anssi"][:16] + ")"}],
+            "derived_from_content": False, "reviewer": "pending second-person review", "licence_class": "ATTRIBUTION_REQUIRED"}
+    return {"pack": {"key": "anssi-bp-028", "version": "2026.1", "kind": "framework", "title": "ANSSI-BP-028, configuration recommendations of a GNU/Linux system (headings)",
+                     "licence_class": "ATTRIBUTION_REQUIRED", "source_id": "anssi-bp-028", "review_state": "none"},
+            "framework": {"key": "anssi-bp-028", "version": "2.0", "title": "ANSSI-BP-028 v2.0, recommendation headings", "publisher": "ANSSI",
+                          "source_id": "anssi-bp-028", "text_policy": "ids_and_own_titles"},
+            "requirements": reqs, "objectives": [], "mappings": maps,
+            "mapping_defaults": {"licence_class": "ATTRIBUTION_REQUIRED", "provenance": prov}}
+
+
 def dump(path, obj):
     with open(path, "w") as f:
         json.dump(obj, f, indent=1, ensure_ascii=False)
         f.write("\n")
 
 
-def main(ubuntu, rhel, content):
+SPECS = [
+    ("ubuntu2404", "stig-ubuntu-2404", "DISA STIG for Canonical Ubuntu 24.04 LTS, V1R6 (ids only)", "V1R6", "UBTU-24-", "DISA STIG for Canonical Ubuntu 24.04 LTS", "Ubuntu 24.04 LTS STIG V1R6, rule ids"),
+    ("rhel9", "stig-rhel-9", "DISA STIG for Red Hat Enterprise Linux 9, V2R10 (ids only)", "V2R10", "RHEL-09-", "DISA STIG for Red Hat Enterprise Linux 9", "RHEL 9 STIG V2R10, rule ids"),
+    ("ubuntu2204", "stig-ubuntu-2204", "DISA STIG for Canonical Ubuntu 22.04 LTS, V2R8 (ids only)", "V2R8", "UBTU-22-", "DISA STIG for Canonical Ubuntu 22.04 LTS", "Ubuntu 22.04 LTS STIG V2R8, rule ids"),
+    ("rhel8", "stig-rhel-8", "DISA STIG for Red Hat Enterprise Linux 8, V2R9 (ids only)", "V2R9", "RHEL-08-", "DISA STIG for Red Hat Enterprise Linux 8", "RHEL 8 STIG V2R9, rule ids"),
+]
+
+
+def main(cac, content):
     lib = json.load(open(os.path.join(content, "controls/linux.json")))["controls"]
     library = {c["id"] for c in lib}
-    u = build(ubuntu, "ubuntu", "stig-ubuntu-2404", "DISA STIG for Canonical Ubuntu 24.04 LTS, V1R6 (ids only)", "V1R6", "UBTU-24-", "DISA STIG for Canonical Ubuntu 24.04 LTS", "Ubuntu 24.04 LTS STIG V1R6, rule ids", library)
-    r = build(rhel, "rhel", "stig-rhel-9", "DISA STIG for Red Hat Enterprise Linux 9, V2R10 (ids only)", "V2R10", "RHEL-09-", "DISA STIG for Red Hat Enterprise Linux 9", "RHEL 9 STIG V2R10, rule ids", library)
-    dump(os.path.join(content, "packs/stig-ubuntu-2404.json"), u)
-    dump(os.path.join(content, "packs/stig-rhel-9.json"), r)
-    for p in (u, r):
-        print(p["pack"]["key"], len(p["requirements"]), "requirements,", len(p["mappings"]), "mapped")
+    for pin, key, title, version, prefix, os_label, locator in SPECS:
+        path = os.path.join(cac, SRC[pin].replace("/", "__"))
+        p = build(path, pin, key, title, version, prefix, os_label, locator, library)
+        dump(os.path.join(content, "packs/%s.json" % key), p)
+        print(key, len(p["requirements"]), "requirements,", len(p["mappings"]), "mapped")
+
+    a = build_anssi(os.path.join(cac, SRC["anssi"].replace("/", "__")), library)
+    dump(os.path.join(content, "packs/anssi-bp-028.json"), a)
+    print("anssi-bp-028", len(a["requirements"]), "requirements,", len(a["mappings"]), "mapped")
 
     # The two baselines: the Linux library without the other family's mandatory access control.
     prof_path = os.path.join(content, "packs/profiles.json")
@@ -244,6 +299,6 @@ def main(ubuntu, rhel, content):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     main(*sys.argv[1:])

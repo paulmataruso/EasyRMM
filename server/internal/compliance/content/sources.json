@@ -220,6 +220,19 @@
    "retrieved_at": "2026-12-03",
    "sha256": null,
    "review_state": "none"
+  },
+  {
+   "id": "anssi-bp-028",
+   "title": "ANSSI-BP-028, Recommandations de configuration d'un systeme GNU/Linux (v2.0)",
+   "publisher": "ANSSI (Agence nationale de la securite des systemes d'information)",
+   "url": "https://cyber.gouv.fr/publications/recommandations-de-securite-relatives-un-systeme-gnulinux",
+   "licence_class": "ATTRIBUTION_REQUIRED",
+   "licence_spdx": "etalab-2.0",
+   "licence_note": "ANSSI publishes under the Licence Ouverte / Etalab 2.0, which allows reuse, including commercial, with the source named. Only recommendation numbers and their short headings are used. The licence line is as read on 2026-12-04; a second person confirms it before a commercial release.",
+   "attribution": "Recommendation numbers and headings from ANSSI-BP-028 v2.0 (ANSSI, Licence Ouverte / Etalab 2.0, https://www.etalab.gouv.fr/licence-ouverte-open-licence/)",
+   "retrieved_at": "2026-12-04",
+   "sha256": null,
+   "review_state": "none"
   }
  ]
 }

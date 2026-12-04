@@ -121,6 +121,8 @@ func TestLinuxSTIGPacks(t *testing.T) {
 	}{
 		{"stig-ubuntu-2404", regexp.MustCompile(`^UBTU-24-\d{6}$`), "V1R6", 150, 40},
 		{"stig-rhel-9", regexp.MustCompile(`^RHEL-09-\d{6}$`), "V2R10", 400, 80},
+		{"stig-ubuntu-2204", regexp.MustCompile(`^UBTU-22-\d{6}$`), "V2R8", 150, 40},
+		{"stig-rhel-8", regexp.MustCompile(`^RHEL-08-\d{6}$`), "V2R9", 300, 70},
 	}
 	for _, c := range cases {
 		f := pack(t, c.name)
@@ -162,12 +164,36 @@ func TestLinuxSTIGPacks(t *testing.T) {
 	}
 }
 
+// ANSSI-BP-028 is held as numbers and headings only, from its own open-licence source, mapped as related.
+func TestANSSIPack(t *testing.T) {
+	f := pack(t, "anssi-bp-028")
+	srcs := sources(t)
+	if f.Pack.SourceID != "anssi-bp-028" || srcs["anssi-bp-028"] != compliance.ClassAttributionRequired || f.Framework.TextPolicy != packs.TextTitles || len(f.Requirements) != 80 {
+		t.Fatalf("%+v %v %d", f.Pack, srcs["anssi-bp-028"], len(f.Requirements))
+	}
+	re := regexp.MustCompile(`^R\d{1,2}$`)
+	lib := linuxLibrary(t)
+	for _, r := range f.Requirements {
+		if !re.MatchString(r.ReqID) || r.TextFull != nil || r.TitleOwn == "" || len(r.TitleOwn) > 80 {
+			t.Errorf("%+v", r)
+		}
+	}
+	if len(f.Mappings) == 0 {
+		t.Error("nothing mapped")
+	}
+	for _, m := range f.Rows() {
+		if _, ok := lib[m.ControlID]; !ok || m.Relation != compliance.RelRelated {
+			t.Errorf("%+v", m)
+		}
+	}
+}
+
 // The Linux STIG packs and profiles pass the whole content check, for a commercial build too: nothing
 // in them needs a review before release.
 func TestLinuxPacksPassTheBuildCheck(t *testing.T) {
 	for _, edition := range []string{compliance.EditionDev, compliance.EditionCommercial} {
 		for _, e := range packs.Lint(content.FS, edition) {
-			if strings.Contains(e.Error(), "stig-ubuntu-2404") || strings.Contains(e.Error(), "stig-rhel-9") || strings.Contains(e.Error(), "pack profiles") {
+			if strings.Contains(e.Error(), "stig-") || strings.Contains(e.Error(), "anssi-") || strings.Contains(e.Error(), "pack profiles") {
 				t.Errorf("%s: %v", edition, e)
 			}
 		}

@@ -1,0 +1,1150 @@
+{
+ "pack": {
+  "key": "anssi-bp-028",
+  "version": "2026.1",
+  "kind": "framework",
+  "title": "ANSSI-BP-028, configuration recommendations of a GNU/Linux system (headings)",
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "source_id": "anssi-bp-028",
+  "review_state": "none"
+ },
+ "framework": {
+  "key": "anssi-bp-028",
+  "version": "2.0",
+  "title": "ANSSI-BP-028 v2.0, recommendation headings",
+  "publisher": "ANSSI",
+  "source_id": "anssi-bp-028",
+  "text_policy": "ids_and_own_titles"
+ },
+ "requirements": [
+  {
+   "req_id": "R1",
+   "parent_id": null,
+   "title_own": "Hardware Support",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R2",
+   "parent_id": null,
+   "title_own": "Hardware configuration",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R3",
+   "parent_id": null,
+   "title_own": "UEFI Secure boot activation",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R4",
+   "parent_id": null,
+   "title_own": "Replacing of preloaded keys",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R5",
+   "parent_id": null,
+   "title_own": "Boot loader password",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R6",
+   "parent_id": null,
+   "title_own": "Protecting kernel command line parameters",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R7",
+   "parent_id": null,
+   "title_own": "IOMMU Configuration Guidelines",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R8",
+   "parent_id": null,
+   "title_own": "Memory configuration options",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R9",
+   "parent_id": null,
+   "title_own": "Kernel configuration options",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R10",
+   "parent_id": null,
+   "title_own": "Disabling the loading of kernel modules",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R11",
+   "parent_id": null,
+   "title_own": "Yama module sysctl configuration",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R12",
+   "parent_id": null,
+   "title_own": "IPv4 configuration options",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R13",
+   "parent_id": null,
+   "title_own": "Disabling IPv6",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R14",
+   "parent_id": null,
+   "title_own": "File system configuration options",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R15",
+   "parent_id": null,
+   "title_own": "Compile options for memory management",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R16",
+   "parent_id": null,
+   "title_own": "Compile options for kernel data structures",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R17",
+   "parent_id": null,
+   "title_own": "Compile options for the memory allocator",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R18",
+   "parent_id": null,
+   "title_own": "Compile options for the management of kernel module",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R19",
+   "parent_id": null,
+   "title_own": "Compile options for abnormal situations",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R20",
+   "parent_id": null,
+   "title_own": "Compile options for kernel security functions",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R21",
+   "parent_id": null,
+   "title_own": "Compile options for the compiler plugins",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R22",
+   "parent_id": null,
+   "title_own": "Compile options for the IP stack",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R23",
+   "parent_id": null,
+   "title_own": "Compile options for various kernel behaviors",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R24",
+   "parent_id": null,
+   "title_own": "Compile options for 32-bit architectures",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R25",
+   "parent_id": null,
+   "title_own": "Compile options for x86_64 architectures",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R26",
+   "parent_id": null,
+   "title_own": "Compile options for ARM architectures",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R27",
+   "parent_id": null,
+   "title_own": "Compile options for ARM 64 architectures",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R28",
+   "parent_id": null,
+   "title_own": "Partitioning type",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R29",
+   "parent_id": null,
+   "title_own": "Access Restrictions on /boot",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R30",
+   "parent_id": null,
+   "title_own": "Removal of unused user accounts",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal"
+   }
+  },
+  {
+   "req_id": "R31",
+   "parent_id": null,
+   "title_own": "User password strength",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal"
+   }
+  },
+  {
+   "req_id": "R32",
+   "parent_id": null,
+   "title_own": "Configuring a timeout on local user sessions",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R33",
+   "parent_id": null,
+   "title_own": "Use of dedicated administration accounts",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R34",
+   "parent_id": null,
+   "title_own": "Deactivation of service accounts",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R35",
+   "parent_id": null,
+   "title_own": "Uniqueness and exclusivity of system service accounts",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R36",
+   "parent_id": null,
+   "title_own": "Changing the default value of UMASK",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R37",
+   "parent_id": null,
+   "title_own": "Using access control features",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R38",
+   "parent_id": null,
+   "title_own": "Group dedicated to the use of sudo",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R39",
+   "parent_id": null,
+   "title_own": "Sudo configuration guidelines",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R40",
+   "parent_id": null,
+   "title_own": "Privileges of target sudo users",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R41",
+   "parent_id": null,
+   "title_own": "Limiting the number of commands requiring the use of the EXEC option",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R42",
+   "parent_id": null,
+   "title_own": "Good use of negation in a sudoers file",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R43",
+   "parent_id": null,
+   "title_own": "Explicit arguments in sudo specifications",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R44",
+   "parent_id": null,
+   "title_own": "Editing files with sudo",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R45",
+   "parent_id": null,
+   "title_own": "Enable AppArmor security profiles",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R46",
+   "parent_id": null,
+   "title_own": "Activate SELinux with the Targeted Policy",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R47",
+   "parent_id": null,
+   "title_own": "Containment of unprivileged interactive users",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R48",
+   "parent_id": null,
+   "title_own": "Setting SELinux booleans",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R49",
+   "parent_id": null,
+   "title_own": "Uninstalling SELinux Policy Debugging Tools",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R50",
+   "parent_id": null,
+   "title_own": "Rights to access sensitive files and directories",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R51",
+   "parent_id": null,
+   "title_own": "Sensitive and trusted files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R52",
+   "parent_id": null,
+   "title_own": "Securing access for named sockets and pipes",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R53",
+   "parent_id": null,
+   "title_own": "Files or directories without a known user or group",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R54",
+   "parent_id": null,
+   "title_own": "Sticky bit and write access rights",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R55",
+   "parent_id": null,
+   "title_own": "Temporary directories dedicated to accounts",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R56",
+   "parent_id": null,
+   "title_own": "Executables with setuid and setgid bits",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R57",
+   "parent_id": null,
+   "title_own": "Executable with special rights setuid root and setgid root",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R58",
+   "parent_id": null,
+   "title_own": "Installation of packages reduced to the bare necessities",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal"
+   }
+  },
+  {
+   "req_id": "R59",
+   "parent_id": null,
+   "title_own": "Official package repositories",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R60",
+   "parent_id": null,
+   "title_own": "Hardened package repositories",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R61",
+   "parent_id": null,
+   "title_own": "Regular updates",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R62",
+   "parent_id": null,
+   "title_own": "Minimization of installed services",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal"
+   }
+  },
+  {
+   "req_id": "R63",
+   "parent_id": null,
+   "title_own": "Minimization of services configuration",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R64",
+   "parent_id": null,
+   "title_own": "Least privilege for the services",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R65",
+   "parent_id": null,
+   "title_own": "Services partitioning",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R66",
+   "parent_id": null,
+   "title_own": "Virtualization components hardening",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R67",
+   "parent_id": null,
+   "title_own": "Secure remote authentication with PAM",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R68",
+   "parent_id": null,
+   "title_own": "Protecting stored passwords",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R69",
+   "parent_id": null,
+   "title_own": "Securing access to remote user databases",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R70",
+   "parent_id": null,
+   "title_own": "Separation of System Accounts and Directory Administrator",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R71",
+   "parent_id": null,
+   "title_own": "Implement a logging system",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R72",
+   "parent_id": null,
+   "title_own": "Service Activity Logs",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R73",
+   "parent_id": null,
+   "title_own": "Logging activity by auditd",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R74",
+   "parent_id": null,
+   "title_own": "Configuring the local messaging service",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R75",
+   "parent_id": null,
+   "title_own": "Messaging Aliases for Service Accounts",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R76",
+   "parent_id": null,
+   "title_own": "Sealing and integrity of files",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high"
+   }
+  },
+  {
+   "req_id": "R77",
+   "parent_id": null,
+   "title_own": "Protection of the seals database",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "high",
+    "no_check_yet": true
+   }
+  },
+  {
+   "req_id": "R78",
+   "parent_id": null,
+   "title_own": "Network services partitioning",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "enhanced"
+   }
+  },
+  {
+   "req_id": "R79",
+   "parent_id": null,
+   "title_own": "Hardening and monitoring of exposed services",
+   "text_full": null,
+   "class": "technical",
+   "weight": null,
+   "flags": {
+    "anssi_level": "intermediary"
+   }
+  },
+  {
+   "req_id": "R80",
+   "parent_id": null,
+   "title_own": "Minimization of network services",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "anssi_level": "minimal"
+   }
+  }
+ ],
+ "objectives": [],
+ "mappings": [
+  {
+   "req_id": "R9",
+   "control_ids": [
+    "linux.kernel.kernel-dmesg-restrict",
+    "linux.kernel.kernel-kptr-restrict",
+    "linux.kernel.kernel-unprivileged-bpf-disabled"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R11",
+   "control_ids": [
+    "linux.kernel.kernel-yama-ptrace-scope"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R12",
+   "control_ids": [
+    "linux.kernel.net-ipv4-conf-all-accept-redirects",
+    "linux.kernel.net-ipv4-conf-all-accept-source-route",
+    "linux.kernel.net-ipv4-conf-all-rp-filter",
+    "linux.kernel.net-ipv4-conf-all-send-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-redirects",
+    "linux.kernel.net-ipv4-conf-default-accept-source-route",
+    "linux.kernel.net-ipv4-conf-default-rp-filter",
+    "linux.kernel.net-ipv4-conf-default-send-redirects",
+    "linux.kernel.net-ipv4-tcp-syncookies"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R13",
+   "control_ids": [
+    "linux.kernel.net-ipv6-conf-all-accept-redirects",
+    "linux.kernel.net-ipv6-conf-all-accept-source-route",
+    "linux.kernel.net-ipv6-conf-default-accept-redirects",
+    "linux.kernel.net-ipv6-conf-default-accept-source-route"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R14",
+   "control_ids": [
+    "linux.kernel.fs-protected-fifos",
+    "linux.kernel.fs-protected-hardlinks",
+    "linux.kernel.fs-protected-regular",
+    "linux.kernel.fs-protected-symlinks"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R31",
+   "control_ids": [
+    "linux.lockout.deny-threshold",
+    "linux.lockout.faillock-active"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R33",
+   "control_ids": [
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.service",
+    "linux.ssh.permit-root-login"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R37",
+   "control_ids": [
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R45",
+   "control_ids": [
+    "linux.mac.apparmor",
+    "linux.mac.apparmor-profiles",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R46",
+   "control_ids": [
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R50",
+   "control_ids": [
+    "linux.permissions.etc-group",
+    "linux.permissions.etc-gshadow",
+    "linux.permissions.etc-passwd",
+    "linux.permissions.etc-shadow",
+    "linux.permissions.etc-ssh-sshd-config"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R62",
+   "control_ids": [
+    "linux.services.rexec",
+    "linux.services.rlogin",
+    "linux.services.rsh",
+    "linux.services.telnet"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R64",
+   "control_ids": [
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R71",
+   "control_ids": [
+    "linux.time.service-enabled",
+    "linux.time.service-running"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R73",
+   "control_ids": [
+    "linux.audit.rules-accounts",
+    "linux.audit.rules-kernel-modules",
+    "linux.audit.rules-mounts",
+    "linux.audit.rules-privileged-commands",
+    "linux.audit.service"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R76",
+   "control_ids": [
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-daily",
+    "linux.integrity.aide-installed"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  },
+  {
+   "req_id": "R79",
+   "control_ids": [
+    "linux.integrity.aide-baseline",
+    "linux.integrity.aide-installed",
+    "linux.mac.selinux-config",
+    "linux.mac.selinux-mode",
+    "linux.selinux-apparmor.enforcing"
+   ],
+   "relation": "related",
+   "note": "EasyRMM's check covers the same area as this recommendation; its wanted value is EasyRMM's own. Related only."
+  }
+ ],
+ "mapping_defaults": {
+  "licence_class": "ATTRIBUTION_REQUIRED",
+  "provenance": {
+   "author": "EasyRMM",
+   "authored_on": "2026-12-03",
+   "method": "Recommendation ids and headings are read from ANSSI-BP-028 as ComplianceAsCode lists them; mappings to EasyRMM's own controls were written by EasyRMM by area. No recommendation text beyond the heading is carried.",
+   "sources": [
+    {
+     "source_id": "anssi-bp-028",
+     "locator": "ANSSI-BP-028 v2.0, recommendation headings"
+    },
+    {
+     "source_id": "complianceascode-content",
+     "locator": "controls/anssi.yml (sha256 cba5dc4160eda326)"
+    }
+   ],
+   "derived_from_content": false,
+   "reviewer": "pending second-person review",
+   "licence_class": "ATTRIBUTION_REQUIRED"
+  }
+ }
+}

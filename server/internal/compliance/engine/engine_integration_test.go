@@ -198,7 +198,7 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 	for q, want := range map[string]int{
 		`SELECT count(*) FROM compliance_controls`:                                                            289,
 		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                                      -1,
-		`SELECT count(*) FROM compliance_frameworks`:                                                          17,
+		`SELECT count(*) FROM compliance_frameworks`:                                                          22,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`:                 110,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'cmmc-l1'`:                        17,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-53r5'`:                  177,
@@ -207,8 +207,8 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 		`SELECT count(*) FROM compliance_objectives WHERE framework_key = 'nist-800-171r2'`:                   297,
 		`SELECT count(*) FROM compliance_objectives WHERE framework_key = 'cmmc-l2'`:                          297,
 		`SELECT count(*) FROM compliance_packs WHERE key = 'soc2-tsc-indicative' AND review_state = 'needed'`: 1,
-		`SELECT count(*) FROM compliance_profiles`:                                                            6,
-		`SELECT count(*) FROM compliance_sources`:                                                             16,
+		`SELECT count(*) FROM compliance_profiles`:                                                            8,
+		`SELECT count(*) FROM compliance_sources`:                                                             18,
 	} {
 		if got := f.n(q); want >= 0 && got != want {
 			t.Errorf("%s: %d, want %d", q, got, want)
@@ -309,7 +309,7 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 		g.n(`SELECT count(*) FROM compliance_packs WHERE review_state = 'needed'`) != 0 {
 		t.Error("a commercial database holds restricted content")
 	}
-	if g.n(`SELECT count(*) FROM compliance_frameworks`) != 10 {
+	if g.n(`SELECT count(*) FROM compliance_frameworks`) != 15 {
 		t.Errorf("%d frameworks in the commercial database", g.n(`SELECT count(*) FROM compliance_frameworks`))
 	}
 }
@@ -631,7 +631,7 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 	}
 	// The pack list shows coverage and the licence state.
 	ps, err := f.svc.Packs(f.ctx, admin, f.acme)
-	if err != nil || len(ps) != 20 {
+	if err != nil || len(ps) != 25 {
 		t.Fatalf("%d packs, %v", len(ps), err)
 	}
 	for _, p := range ps {
@@ -645,7 +645,7 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 	if cs, err := f.svc.Controls(f.ctx, admin, "windows"); err != nil || len(cs) != 174 {
 		t.Errorf("%d windows controls, %v", len(cs), err)
 	}
-	if ps, err := f.svc.Profiles(f.ctx, admin); err != nil || len(ps) != 6 {
+	if ps, err := f.svc.Profiles(f.ctx, admin); err != nil || len(ps) != 8 {
 		t.Errorf("%d profiles, %v", len(ps), err)
 	}
 }
