@@ -41,6 +41,8 @@ type Service struct {
 	audit *audit.Logger
 	log   *slog.Logger
 	now   func() time.Time
+	// controllers names the controller chosen for each domain, for the winmod controls (SetControllers).
+	controllers Controllers
 
 	mu     sync.Mutex
 	report []packs.Status
@@ -329,6 +331,8 @@ type selection struct {
 	Unscanned  []string    `json:"notScanned,omitempty"`
 	WaitHours  int         `json:"waitHours,omitempty"`
 	Controlsum string      `json:"controlsSha256"`
+	// WinmodDevices are the controllers the winmod controls are read for (winmod.go).
+	WinmodDevices []uuid.UUID `json:"winmodDevices,omitempty"`
 	// ControlIDs name the controls of a single-control re-scan (a fix's
 	// verification); such a scan has no profile.
 	ControlIDs []string `json:"controlIds,omitempty"`
@@ -428,7 +432,7 @@ func (s *Service) StartVerify(ctx context.Context, org, dev uuid.UUID, controlID
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := s.dispatch(ctx, access.System("compliance"), scanID, org, ScanInput{Run: true}, ctrls, []device{d}); err != nil {
+	if err := s.dispatch(ctx, access.System("compliance"), scanID, org, ScanInput{Run: true}, ctrls, []device{d}, nil); err != nil {
 		_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 			_, e := tx.Exec(ctx, `UPDATE compliance_scans SET state = 'failed', finished_at = now() WHERE id = $1`, scanID)
 			return e
@@ -470,17 +474,27 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 		ver     string
 		fw      *string
 		ctrls   []scan.Control
+		wm      []scan.WinmodControl
+		wmDevs  []uuid.UUID
 		other   int
 		devs    []device
 		scanID  = uuid.New()
 		started = s.now()
 	)
+	chosen, err := s.chosenControllers(ctx, org)
+	if err != nil {
+		return nil, err
+	}
 	// The person's permission in the organization is checked; the writes are the server's, as device_hardening's are.
-	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var err error
 		if ver, fw, ctrls, other, err = controlsOf(ctx, tx, in.Profile); err != nil {
 			return err
 		}
+		if wm, err = winmodControlsOf(ctx, tx, in.Profile); err != nil {
+			return err
+		}
+		other -= len(wm) // read by the winmod executor
 		if len(ctrls) == 0 {
 			return apperr.Invalid("profile", "This profile has no control that a computer can be asked to check.")
 		}
@@ -533,8 +547,11 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 		for i, d := range devs {
 			ids[i] = d.id
 		}
-		sel := selection{Profile: in.Profile, Version: ver, Framework: fw, DeviceIDs: ids, Run: in.Run, Controls: len(ctrls) + other,
-			WaitHours: in.WaitHours, Controlsum: controlsSum(ctrls)}
+		if len(wm) > 0 {
+			wmDevs = winmodDevices(chosen, devs)
+		}
+		sel := selection{Profile: in.Profile, Version: ver, Framework: fw, DeviceIDs: ids, Run: in.Run, Controls: len(ctrls) + len(wm) + other,
+			WaitHours: in.WaitHours, Controlsum: controlsSum(ctrls), WinmodDevices: wmDevs}
 		sj, _ := json.Marshal(sel)
 		var by *uuid.UUID
 		if c.Principal != nil && !c.IsSystem() {
@@ -551,7 +568,7 @@ func (s *Service) start(ctx context.Context, c access.Caller, org uuid.UUID, in 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.dispatch(ctx, c, scanID, org, in, ctrls, devs); err != nil {
+	if err := s.dispatch(ctx, c, scanID, org, in, ctrls, devs, wmDevs); err != nil {
 		_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 			_, e := tx.Exec(ctx, `UPDATE compliance_scans SET state = 'failed', finished_at = now() WHERE id = $1`, scanID)
 			return e
@@ -583,7 +600,12 @@ func controlsSum(cs []scan.Control) string {
 
 // dispatch makes the hardening check jobs, one per platform, for the
 // devices, and records them; without Run it ingests what is stored.
-func (s *Service) dispatch(ctx context.Context, c access.Caller, scanID, org uuid.UUID, in ScanInput, ctrls []scan.Control, devs []device) error {
+func (s *Service) dispatch(ctx context.Context, c access.Caller, scanID, org uuid.UUID, in ScanInput, ctrls []scan.Control, devs []device, wmDevs []uuid.UUID) error {
+	for _, id := range wmDevs { // the winmod controls are read from what the module stored, with or without a run
+		if err := s.addScanJob(ctx, scanID, org, id, nil, []string{winmodMarker}, 1, false); err != nil {
+			return err
+		}
+	}
 	if !in.Run {
 		for _, d := range devs {
 			if err := s.addScanJob(ctx, scanID, org, d.id, nil, nil, 1, false); err != nil {
@@ -760,13 +782,17 @@ func (s *Service) advance(ctx context.Context, scanID uuid.UUID) error {
 		return err
 	}
 	var ctrls []scan.Control
+	var wm []scan.WinmodControl
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		var e error
 		if len(sel.ControlIDs) > 0 {
 			ctrls, e = controlsByID(ctx, tx, sel.ControlIDs)
 			return e
 		}
-		_, _, ctrls, _, e = controlsOf(ctx, tx, sel.Profile)
+		if _, _, ctrls, _, e = controlsOf(ctx, tx, sel.Profile); e != nil {
+			return e
+		}
+		wm, e = winmodControlsOf(ctx, tx, sel.Profile)
 		return e
 	})
 	if err != nil {
@@ -785,6 +811,12 @@ func (s *Service) advance(ctx context.Context, scanID uuid.UUID) error {
 			}
 		}
 		if !terminal {
+			continue
+		}
+		if slices.Contains(t.modules, winmodMarker) {
+			if err := s.ingestWinmod(ctx, scanID, org, t.device, wm, t.id); err != nil {
+				return err
+			}
 			continue
 		}
 		cs := ctrls

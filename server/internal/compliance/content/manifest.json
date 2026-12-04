@@ -19,7 +19,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "27536d0e321668a850829a626ca87113ef4c13e4fbc84096bdcd3aa07844d5ba"
+   "sha256": "54cec4ca54f8c7ef73655b3c9774ac24714bdb31e70af147902a71d2782057b8"
   },
   {
    "path": "packs/anssi-bp-028.json",
@@ -159,7 +159,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "c44aa483c008b565fa07155f25e1e5eae0c053581f7c21a911be72524752d33f"
+   "sha256": "b2bbb668ebad57ee68063c3145089f4245e977cb958ab5ae52c78a2becd774d7"
   },
   {
    "path": "packs/soc2-tsc-indicative.json",

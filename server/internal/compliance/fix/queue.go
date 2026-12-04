@@ -156,7 +156,7 @@ const itemSelect = `SELECT i.id, i.organization_id, i.device_id, d.name, coalesc
 		coalesce(c.title, i.control_id), coalesce(c.severity, ''), i.tier, i.state, i.observed, i.expected, i.apply_job_id, i.undo_job_id,
 		i.outcome, i.fail_reason, i.decline_kind, i.decline_reason, i.decline_expires, i.declined_by, i.requested_by, i.created_at, i.updated_at,
 		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id,
-		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'active_directory' LIMIT 1), false)
+		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'ad_ds' LIMIT 1), false)
 	FROM compliance_fix_items i JOIN devices d ON d.id = i.device_id AND d.organization_id = i.organization_id
 	LEFT JOIN compliance_controls c ON c.id = i.control_id AND c.version = i.control_version`
 

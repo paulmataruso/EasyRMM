@@ -214,6 +214,25 @@ type HardeningRef struct {
 	Setting  string `json:"setting"`
 }
 
+// WinmodRef is the executor reference of a control read by a Windows module (ADR-0078, the winmod executor): the
+// module's read action, the fact in its result (Path), and how the fact is judged (Op against Want). A path is names
+// joined by dots, and name[key=value] picks the first element of a list whose key has that value.
+type WinmodRef struct {
+	Module string `json:"module"`
+	Action string `json:"action"`
+	Path   string `json:"path"`
+	Op     string `json:"op"`
+	Want   any    `json:"want,omitempty"`
+}
+
+// The ways a winmod control judges a fact.
+const (
+	OpEq      = "eq"       // the fact equals Want
+	OpLte     = "lte"      // the number is at most Want
+	OpGte     = "gte"      // the number is at least Want
+	OpCheckOK = "check_ok" // the fact is a finding's state: ok, warning or critical
+)
+
 // Wording (section 9): results say a control meets, does not meet or cannot
 // be told; a requirement is checked or not assessed. The words "compliant",
 // "certified" and "audit-ready" are never used.

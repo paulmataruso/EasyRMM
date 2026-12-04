@@ -40,6 +40,9 @@ func TestEveryControlMapsToARealCheck(t *testing.T) {
 			t.Errorf("%s: %v", f.Library.Key, errs)
 		}
 		for _, c := range f.Controls {
+			if c.Executor == compliance.ExecWinmod {
+				continue // read through a module, not a hardening setting (TestWinmodControls)
+			}
 			var ref compliance.HardeningRef
 			if err := json.Unmarshal(c.ExecutorRef, &ref); err != nil {
 				t.Fatal(err)
@@ -124,7 +127,7 @@ func TestBuildRefusesRepeatedIDs(t *testing.T) {
 		t.Error("two files with the same control were accepted")
 	}
 	idx, err := library.Build(embeddedLibrary(t)...)
-	if err != nil || len(idx) != len(jobs.WindowsSettingCatalog())+len(jobs.LinuxSettingCatalog()) {
+	if err != nil || len(idx) != len(jobs.WindowsSettingCatalog())+len(jobs.LinuxSettingCatalog())+winmodCount(idx) {
 		t.Errorf("%d controls, %v", len(idx), err)
 	}
 }
@@ -149,6 +152,52 @@ func TestTiersAndFixes(t *testing.T) {
 		}
 		if c.ID == "win.firewall.public-enabled" && c.RiskTier != compliance.TierDangerous {
 			t.Errorf("a firewall profile is tier %s, want T3", c.RiskTier)
+		}
+	}
+}
+
+func winmodCount(idx library.Index) int {
+	n := 0
+	for _, c := range idx {
+		if c.Executor == compliance.ExecWinmod {
+			n++
+		}
+	}
+	return n
+}
+
+// The winmod controls read a module's stored result: each names a module, an action, a path and a way to judge it, and
+// has no fix (ADR-0078, section 4).
+func TestWinmodControls(t *testing.T) {
+	idx, err := library.Build(embeddedLibrary(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if winmodCount(idx) < 2 {
+		t.Fatal("no winmod control in the library")
+	}
+	for _, c := range idx {
+		if c.Executor != compliance.ExecWinmod {
+			continue
+		}
+		if c.ApplySupported || c.RiskTier != compliance.TierReport {
+			t.Errorf("%s has a fix", c.ID)
+		}
+		bad := c
+		bad.ExecutorRef = json.RawMessage(`{"module":"active_directory","action":"health_read","path":"x","op":"nope"}`)
+		f := library.File{Library: library.GenerateWindows().Library, Controls: []compliance.Control{bad}}
+		if errs := library.Validate(f); len(errs) == 0 {
+			t.Errorf("%s: an unknown op was accepted", c.ID)
+		}
+		bad.ExecutorRef = json.RawMessage(`{"module":"active_directory"}`)
+		f.Controls = []compliance.Control{bad}
+		if errs := library.Validate(f); len(errs) == 0 {
+			t.Errorf("%s: a reference with no action or path was accepted", c.ID)
+		}
+		bad.ExecutorRef = json.RawMessage(`{"module":"m","action":"a","path":"p","op":"lte"}`)
+		f.Controls = []compliance.Control{bad}
+		if errs := library.Validate(f); len(errs) == 0 {
+			t.Errorf("%s: lte without a value was accepted", c.ID)
 		}
 	}
 }
