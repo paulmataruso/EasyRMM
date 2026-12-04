@@ -50,6 +50,50 @@ var guardTable = []Guard{
 		apply: func(o *jobs.HardeningOptions) { o.DomainController = true }},
 }
 
+// renameOption is the hardening option that carries a rename item's new name, or "" for any other item.
+func (r *itemRow) renameOption() string {
+	sid, _ := r.setting()
+	switch sid {
+	case "accounts-rename-admin":
+		return "admin"
+	case "accounts-rename-guest":
+		return "guest"
+	}
+	return ""
+}
+
+// checkNames holds a request's new names to the rules: a rename item needs a valid name, and nothing else takes one.
+// Renaming is always allowed (ADR-0073, amended 2026-12-04); the name is in the audit row with the job's options.
+func checkNames(items []loaded, names map[string]string) error {
+	f := apperr.Fields{}
+	for _, it := range items {
+		name := strings.TrimSpace(names[it.ID.String()])
+		switch it.renameOption() {
+		case "":
+			f.Check(name == "", "names", "A new name was given for "+it.Title+", which does not take one.")
+		default:
+			old := map[string]string{"admin": "Administrator", "guest": "Guest"}[it.renameOption()]
+			f.Check(jobs.ValidAccountName(name) && name != old, "names", "Give a new name for "+it.Title+" of 1 to 20 letters, digits, spaces, dots, dashes or underscores, other than "+old+".")
+		}
+	}
+	for id := range names {
+		f.Check(slices.ContainsFunc(items, func(it loaded) bool { return it.ID.String() == id }), "names", "A name was given for an item that is not in this request.")
+	}
+	return f.Err()
+}
+
+// renameOptions are the job options a computer's rename items set.
+func renameOptions(group []loaded, o *jobs.HardeningOptions) {
+	for _, it := range group {
+		switch it.renameOption() {
+		case "admin":
+			o.RenameAdmin = it.NewName
+		case "guest":
+			o.RenameGuest = it.NewName
+		}
+	}
+}
+
 // GuardKeys are the keys a lift may name.
 func GuardKeys() []string {
 	out := make([]string, len(guardTable))
@@ -146,6 +190,7 @@ func normalizeLifts(keys []string) []string {
 // liftOptions are the job options of the guards an apply or undo lifts for a computer's items.
 func liftOptions(group []loaded, lifts map[string][]string) jobs.HardeningOptions {
 	var o jobs.HardeningOptions
+	renameOptions(group, &o)
 	for _, it := range group {
 		for _, k := range lifts[it.ID.String()] {
 			if g, ok := guardByKey(k); ok {

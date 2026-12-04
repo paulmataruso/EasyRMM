@@ -28,6 +28,8 @@ type ApplyInput struct {
 	// Lifts names, for an item (by id), the lock-out guards the agreement lifts for it (ADR-0078, "Lock-out
 	// guards"). Lifting needs the computer's name typed, whatever the tier.
 	Lifts map[string][]string `json:"lifts,omitempty"`
+	// Names gives, for a rename item (by id), the new name of the account.
+	Names map[string]string `json:"names,omitempty"`
 	Agreement
 }
 
@@ -208,12 +210,27 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 	if err := checkLifts(items, in.Lifts, in.Agreement); err != nil {
 		return nil, err
 	}
+	if err := checkNames(items, in.Names); err != nil {
+		return nil, err
+	}
 	if err := s.preflight(ctx, items); err != nil {
 		return nil, err
 	}
 	tier, err := s.gate(ctx, c, org, items, in.Agreement, false)
 	if err != nil {
 		return nil, err
+	}
+	for _, it := range items {
+		if it.renameOption() == "" {
+			continue
+		}
+		it.NewName = strings.TrimSpace(in.Names[it.ID.String()])
+		if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET new_name = $2 WHERE id = $1`, it.ID, it.NewName)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var approval []string
 	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {

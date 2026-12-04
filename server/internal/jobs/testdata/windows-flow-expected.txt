@@ -56,6 +56,10 @@ other admin network undone: S-1-5-9
 other admin value undone: 1
 lifted changed: accounts-admin-disabled,accounts-deny-network
 lifted admin value: 0
+rename no name: Give the new name (rename-admin=NAME) to rename the account.
+rename outcome: applied
+rename value: localadm1
+rename undone: Administrator
 smb outcome: applied
 smb value: False
 smb undo: undone

@@ -56,6 +56,14 @@
      "params": {}
     },
     {
+     "control_id": "win.accounts.rename-admin",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-guest",
+     "params": {}
+    },
+    {
      "control_id": "win.accounts.history",
      "params": {}
     },
@@ -693,6 +701,14 @@
     },
     {
      "control_id": "win.accounts.deny-batch",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-admin",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-guest",
      "params": {}
     },
     {

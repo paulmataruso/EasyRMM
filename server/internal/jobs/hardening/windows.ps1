@@ -104,10 +104,12 @@ $ErOptionModule = @{
     'cloud-block-high' = 'defender'; 'asr-block' = 'asr'; 'lsa-uefi-lock' = 'lsa-protection'
     'lsa-unaudited' = 'lsa-protection'; 'lockout-exposed' = 'accounts'; 'uac-enable' = 'uac'
     'uac-builtin-admin' = 'uac'; 'deny-user-elevation' = 'uac'; 'winrm-basic-off' = 'winrm'; 'spooler-off' = 'printing'
-    'deny-logon-risk' = 'accounts'; 'last-admin-risk' = 'accounts'
+    'deny-logon-risk' = 'accounts'; 'last-admin-risk' = 'accounts'; 'rename-admin' = 'accounts'; 'rename-guest' = 'accounts'
     'guard-minutes' = ''; 'rolled-back' = ''
 }
 $ErListOptions = @('allow-tcp', 'allow-udp', 'asr-block')
+# Options that carry one value: the new name of the built-in Administrator or Guest account.
+$ErValueOptions = @('rename-admin', 'rename-guest')
 
 function Read-ErArguments {
     param([string[]]$Arguments)
@@ -159,6 +161,12 @@ function Read-ErArguments {
         }
         if ($name -eq 'rolled-back' -and $r.Mode -ne 'undo') { $r.Error = 'rolled-back is for undo.'; return $r }
         if ($r.Mode -eq 'undo' -and @('domain-controller', 'rolled-back') -notcontains $name) { $r.Error = 'undo takes no options but domain-controller.'; return $r }
+        if ($ErValueOptions -contains $name) {
+            $default = $(if ($name -eq 'rename-admin') { 'Administrator' } else { 'Guest' })
+            if ($value -notmatch '^[A-Za-z0-9][A-Za-z0-9 _.-]{0,19}$' -or $value -eq $default) { $r.Error = "$name needs a new name of 1 to 20 letters, digits, spaces, dots, dashes or underscores, other than $default."; return $r }
+            $r.Options[$name] = $value
+            continue
+        }
         if ($ErListOptions -contains $name) {
             if ($null -eq $value -or $value -eq '') { $r.Error = "option $name needs a list."; return $r }
             $list = @($value -split ',')
@@ -687,6 +695,7 @@ function Test-ErWant {
         'in' { return @($d | ForEach-Object { "$_" }) -contains "$Value" }
         'bits' { return ([int64]$Value -band [int64]$d) -eq [int64]$d }
         'nonempty' { return "$Value".Trim() -ne '' }
+        'ne' { return "$Value" -ne "$d" }
     }
     return $false
 }
@@ -700,6 +709,7 @@ function Get-ErWantText {
         'in' { return (@($Def.data) -join ' or ') }
         'bits' { return "bits $($Def.data)" }
         'nonempty' { return 'a text' }
+        'ne' { return "not $($Def.data)" }
     }
     return ''
 }
@@ -2412,7 +2422,8 @@ function Set-ErSecurityValue {
     param([string]$Key, $Data)
     $inf = Join-Path $ErWork 'apply.inf'
     $db = Join-Path $ErWork 'apply.sdb'
-    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[System Access]', "$Key = $Data")
+    $shown = $(if ($Key -like 'New*Name') { '"' + $Data + '"' } else { $Data })
+    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[System Access]', "$Key = $shown")
     [IO.File]::WriteAllText($inf, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
     try {
         $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/quiet') 120
@@ -3459,6 +3470,9 @@ function Get-ErTarget {
     if ([string]$Def.kind -eq 'schannel') { return 0 }
     if ([string]$Def.kind -eq 'asr') { return $(if (Get-ErAsrBlock $Def) { 1 } else { 2 }) }
     if ([string]$Def.kind -eq 'feature') { return 'False' }
+    # An account's new name is the option's; without it nothing is written.
+    if ([string]$Def.id -eq 'accounts-rename-admin') { return $(if ($ErOptions['rename-admin']) { [string]$ErOptions['rename-admin'] } else { $null }) }
+    if ([string]$Def.id -eq 'accounts-rename-guest') { return $(if ($ErOptions['rename-guest']) { [string]$ErOptions['rename-guest'] } else { $null }) }
     # A deny right keeps its holders and adds what the setting names.
     if (([string]$Def.id) -like 'accounts-deny-*') { return ((@(@(([string]$Current.Data) -split ',') + @($Def.data | ForEach-Object { "$_" })) | Where-Object { $_ } | Sort-Object -Unique) -join ',') }
     if ([string]$Def.id -eq 'defender-smartscreen') { return 1 }
@@ -3577,7 +3591,7 @@ function Invoke-ErApply {
         $target = Get-ErTarget $d $cur
         if ($null -eq $target) {
             $skipped++
-            Add-ErSettingOutcome $pre $s.id 'skipped' 'What to write is not defined for this setting.'
+            Add-ErSettingOutcome $pre $s.id 'skipped' $(if ($d.id -like 'accounts-rename-*') { 'Give the new name (' + ($d.id -replace '^accounts-', '') + '=NAME) to rename the account.' } else { 'What to write is not defined for this setting.' })
             continue
         }
         $why = Get-ErApplyRefusal $d $rec $cur $target

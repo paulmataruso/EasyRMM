@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 )
 
 func keysOf(gs []Guard) []string {
@@ -75,5 +77,32 @@ func TestCheckLiftsPerGuard(t *testing.T) {
 	}
 	if err := checkLifts([]loaded{admin}, lift(admin, "last_admin"), typed); err != nil {
 		t.Errorf("last_admin with the name: %v", err)
+	}
+}
+
+// A rename item needs a valid new name, other items take none, and a name for an item outside the request is refused.
+func TestCheckNames(t *testing.T) {
+	dev := uuid.New()
+	ren, other := guardItem(dev, "accounts-rename-admin"), guardItem(dev, "accounts-min-length")
+	name := func(it loaded, n string) map[string]string { return map[string]string{it.ID.String(): n} }
+	if err := checkNames([]loaded{ren}, name(ren, "localadm1")); err != nil {
+		t.Errorf("a good name: %v", err)
+	}
+	for _, bad := range []string{"", "Administrator", "a;b", "abcdefghijklmnopqrstu"} {
+		if err := checkNames([]loaded{ren}, name(ren, bad)); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+	if err := checkNames([]loaded{other}, name(other, "x")); err == nil {
+		t.Error("a name for a setting that takes none")
+	}
+	if err := checkNames([]loaded{ren}, map[string]string{ren.ID.String(): "ok1", uuid.NewString(): "x"}); err == nil {
+		t.Error("a name for an item outside the request")
+	}
+	var o jobs.HardeningOptions
+	ren.NewName = "localadm1"
+	renameOptions([]loaded{ren}, &o)
+	if o.RenameAdmin != "localadm1" {
+		t.Errorf("options %+v", o)
 	}
 }

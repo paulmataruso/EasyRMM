@@ -1010,6 +1010,150 @@
       "review_state": "none"
     },
     {
+      "id": "win.accounts.rename-admin",
+      "version": 1,
+      "title": "The built-in Administrator account renamed",
+      "description": "The built-in Administrator account renamed.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-rename-admin"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-rename-admin."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Administrator account renamed. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-admin"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-admin"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T2",
+      "warning_id": "warn.t2.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-rename-admin"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
+      "id": "win.accounts.rename-guest",
+      "version": 1,
+      "title": "The built-in Guest account renamed",
+      "description": "The built-in Guest account renamed.",
+      "platforms": {
+        "os": "windows"
+      },
+      "scopes": [
+        "any"
+      ],
+      "severity": "medium",
+      "executor": "hardening",
+      "executor_ref": {
+        "platform": "windows",
+        "module": "accounts",
+        "setting": "accounts-rename-guest"
+      },
+      "detect": {
+        "stig_relation": "differs",
+        "summary": "Read by the EasyRMM Windows hardening check, module accounts, setting accounts-rename-guest."
+      },
+      "expected": {
+        "state": "in_place"
+      },
+      "remediation_text": "Make this true: The built-in Guest account renamed. The hardening page applies it for you and can put the old value back.",
+      "apply_ref": {
+        "kind": "hardening",
+        "mode": "apply",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-guest"
+        ]
+      },
+      "undo_ref": {
+        "kind": "hardening",
+        "mode": "undo",
+        "modules": [
+          "accounts"
+        ],
+        "platform": "windows",
+        "settings": [
+          "accounts-rename-guest"
+        ]
+      },
+      "apply_supported": true,
+      "undo_kind": "restore_backup",
+      "risk_tier": "T2",
+      "warning_id": "warn.t2.v1",
+      "needs_restart": false,
+      "preconditions": [],
+      "author": "EasyRMM",
+      "provenance": {
+        "author": "EasyRMM",
+        "authored_on": "2026-11-26",
+        "method": "written from vendor documentation and observed behavior of the setting; the check is EasyRMM's own hardening script",
+        "sources": [
+          {
+            "source_id": "easyrmm-hardening",
+            "locator": "windows hardening setting accounts-rename-guest"
+          }
+        ],
+        "derived_from_content": false,
+        "reviewer": "pending second-person review",
+        "licence_class": "ORIGINAL"
+      },
+      "licence_class": "ORIGINAL",
+      "review_state": "none"
+    },
+    {
       "id": "win.accounts.blank-passwords",
       "version": 1,
       "title": "Blank passwords only at the console",

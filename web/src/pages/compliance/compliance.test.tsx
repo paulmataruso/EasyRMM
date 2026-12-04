@@ -285,6 +285,23 @@ describe("the fix queue", () => {
     );
   });
 
+  it("asks for the new name of an account a fix renames, and sends it", async () => {
+    const api = installFakeApi(
+      routes(ADMIN, {
+        "GET /organizations/:id/compliance/fixes": ok({ items: [item("rename", "T2", { needsName: true })] }),
+        "POST /organizations/:id/compliance/fixes/apply": ok({ items: [] }),
+      }),
+    );
+    renderApp("/organizations/o1?tab=compliance");
+    await userEvent.click(await screen.findByRole("button", { name: "Apply Control rename on HQ-WIN" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply fix" });
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /I have read the warning/ }));
+    expect(within(dialog).getByRole("button", { name: "Apply" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("New name for the account"), "localadm1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.call("POST /organizations/:id/compliance/fixes/apply").body).toEqual({ itemIds: ["rename"], names: { rename: "localadm1" }, agreed: true }));
+  });
+
   it("offers a bulk Apply for safe items only, one control of tier 2, and never tier 3", async () => {
     installFakeApi(routes());
     renderApp("/organizations/o1?tab=compliance");

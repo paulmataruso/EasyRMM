@@ -196,7 +196,7 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 		}
 	}
 	for q, want := range map[string]int{
-		`SELECT count(*) FROM compliance_controls`:                                                            297,
+		`SELECT count(*) FROM compliance_controls`:                                                            299,
 		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                                      -1,
 		`SELECT count(*) FROM compliance_frameworks`:                                                          22,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`:                 110,
@@ -357,7 +357,7 @@ func TestSecurityOfTheTables(t *testing.T) {
 			t.Errorf("%s as system: %d, want 2", q, got)
 		}
 	}
-	if count(acme, `SELECT count(*) FROM compliance_controls`) != 297 || count(database.Scope{}, `SELECT count(*) FROM compliance_mappings`) < 1000 {
+	if count(acme, `SELECT count(*) FROM compliance_controls`) != 299 || count(database.Scope{}, `SELECT count(*) FROM compliance_mappings`) < 1000 {
 		t.Error("the library is not readable by every scope")
 	}
 	// The library is read-only to a user's scope; a user's scope writes nothing at all.
@@ -642,7 +642,7 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 			t.Errorf("%+v", p.Coverage)
 		}
 	}
-	if cs, err := f.svc.Controls(f.ctx, admin, "windows"); err != nil || len(cs) != 182 {
+	if cs, err := f.svc.Controls(f.ctx, admin, "windows"); err != nil || len(cs) != 184 {
 		t.Errorf("%d windows controls, %v", len(cs), err)
 	}
 	if ps, err := f.svc.Profiles(f.ctx, admin); err != nil || len(ps) != 8 {

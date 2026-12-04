@@ -109,8 +109,11 @@ type Item struct {
 	Warning *content.Warning `json:"warning"`
 	// Guards are the lock-out guards a typed agreement may lift for this item, and LiftedGuards the ones its fix
 	// was agreed to without (ADR-0078, "Lock-out guards").
-	Guards        []Guard       `json:"guards"`
-	LiftedGuards  []string      `json:"liftedGuards"`
+	Guards       []Guard  `json:"guards"`
+	LiftedGuards []string `json:"liftedGuards"`
+	// NeedsName says the fix renames a built-in account and needs the new name; NewName is the name agreed to.
+	NeedsName     bool          `json:"needsName"`
+	NewName       string        `json:"newName"`
 	Preconditions []string      `json:"preconditions"`
 	UndoKind      string        `json:"undoKind"`
 	NeedsRestart  bool          `json:"needsRestart"`
@@ -156,7 +159,7 @@ const itemSelect = `SELECT i.id, i.organization_id, i.device_id, d.name, coalesc
 		coalesce(c.title, i.control_id), coalesce(c.severity, ''), i.tier, i.state, i.observed, i.expected, i.apply_job_id, i.undo_job_id,
 		i.outcome, i.fail_reason, i.decline_kind, i.decline_reason, i.decline_expires, i.declined_by, i.requested_by, i.created_at, i.updated_at,
 		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id,
-		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'ad_ds' LIMIT 1), false)
+		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'ad_ds' LIMIT 1), false), i.new_name
 	FROM compliance_fix_items i JOIN devices d ON d.id = i.device_id AND d.organization_id = i.organization_id
 	LEFT JOIN compliance_controls c ON c.id = i.control_id AND c.version = i.control_version`
 
@@ -164,7 +167,7 @@ func scanItem(rows pgx.Rows) (*itemRow, error) {
 	var r itemRow
 	err := rows.Scan(&r.ID, &r.OrgID, &r.DeviceID, &r.DeviceName, &r.Platform, &r.ControlID, &r.Version, &r.Title, &r.Severity, &r.Tier,
 		&r.State, &r.Observed, &r.Expected, &r.ApplyJobID, &r.UndoJobID, &r.Outcome, &r.FailReason, &r.declKind, &r.declWhy, &r.declExp,
-		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID, &r.LiftedGuards, &r.isDC)
+		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID, &r.LiftedGuards, &r.isDC, &r.NewName)
 	if r.LiftedGuards == nil {
 		r.LiftedGuards = []string{}
 	}
@@ -222,6 +225,7 @@ func (s *Service) finish(r *itemRow, approval []string) Item {
 	it.RequiresApproval = slices.Contains(approval, it.Tier)
 	it.Preconditions = preconditions(r)
 	it.Guards = r.guardsFor()
+	it.NeedsName = r.renameOption() != ""
 	if _, why := r.setting(); why != "" {
 		it.ApplyBlocked = why
 	}

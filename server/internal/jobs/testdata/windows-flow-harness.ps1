@@ -307,6 +307,23 @@ Show 'lifted admin value' $script:Sec['EnableAdminAccount']
 $ErOptions = @{}
 $script:Sec.Remove('EnableAdminAccount')
 
+# 13c. Renaming: always allowed, with the new name given; without it nothing is written; undo puts the old name back.
+$script:Sec['NewAdministratorName'] = 'Administrator'
+$man = New-ErManifest
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-rename-admin') $man $now $c
+Show 'rename no name' ((@($m.settings | Where-Object { $_.id -eq 'accounts-rename-admin' })[0]).note)
+$ErOptions = @{ 'rename-admin' = 'localadm1' }
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-rename-admin') $man $now $c
+Show 'rename outcome' $m.outcome
+Show 'rename value' $script:Sec['NewAdministratorName']
+$man2 = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$ErOptions = @{}
+$m = Invoke-ErUndo 'accounts' @() $man2 $now
+Show 'rename undone' $script:Sec['NewAdministratorName']
+$script:Sec.Remove('NewAdministratorName')
+
 # 14. SMB's configuration, and Schannel and WinRM as registry values.
 $man = New-ErManifest
 $c11 = New-Object System.Collections.ArrayList

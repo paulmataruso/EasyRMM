@@ -62,8 +62,15 @@ type WindowsHardeningOptions struct {
 	SpoolerOff             bool     `json:"spoolerOff,omitempty"`
 	// DenyLogonRisk and LastAdminRisk lift the guards of the sign-in rights and of disabling the built-in Administrator (ADR-0073).
 	DenyLogonRisk bool `json:"denyLogonRisk,omitempty"`
-	LastAdminRisk bool `json:"lastAdminRisk,omitempty"`
+	// RenameAdmin and RenameGuest are the new names of the built-in Administrator and Guest accounts: renaming is always allowed, and
+	// the name is in the audit row with the rest of the options.
+	RenameAdmin   string `json:"renameAdmin,omitempty"`
+	RenameGuest   string `json:"renameGuest,omitempty"`
+	LastAdminRisk bool   `json:"lastAdminRisk,omitempty"`
 }
+
+// accountName is a new name for a built-in account.
+var accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,19}$`)
 
 // windowsSwitch is an option without a value: its argument, its module
 // ("" for the whole job), and where the job's options hold it.
@@ -129,7 +136,7 @@ func (o WindowsHardeningOptions) anyWindows() bool {
 	return o.ASRBlock != nil || o.PortsChecked || o.FirewallServer || o.DomainController ||
 		o.DefenderServerRealtime || o.SmartScreenBlock || o.CloudBlockHigh || o.LSAUEFILock || o.LSAUnaudited ||
 		o.LockoutExposed || o.UACEnable || o.UACBuiltinAdmin || o.DenyUserElevation || o.WinRMBasicOff || o.SpoolerOff ||
-		o.DenyLogonRisk || o.LastAdminRisk
+		o.DenyLogonRisk || o.LastAdminRisk || o.RenameAdmin != "" || o.RenameGuest != ""
 }
 
 // checkWindows validates a Windows request and puts its modules and
@@ -189,6 +196,12 @@ func (h *Hardening) checkWindows(f apperr.Fields) {
 	needs(len(o.AllowTCP) > 0, "options.allowTcp", "firewall")
 	needs(len(o.AllowUDP) > 0, "options.allowUdp", "firewall")
 	needs(len(o.ASRBlock) > 0, "options.asrBlock", "asr")
+	for _, r := range []struct{ name, field, old string }{{o.RenameAdmin, "options.renameAdmin", "Administrator"}, {o.RenameGuest, "options.renameGuest", "Guest"}} {
+		if r.name != "" {
+			f.Check(accountName.MatchString(r.name) && r.name != r.old, r.field, "Give a new name of 1 to 20 letters, digits, spaces, dots, dashes or underscores, other than "+r.old+".")
+			needs(true, r.field, "accounts")
+		}
+	}
 	for _, s := range windowsSwitches {
 		if s.module != "" {
 			needs(s.on(o), "options."+s.field, s.module)
@@ -276,6 +289,11 @@ func (h Hardening) windowsArgs() []string {
 	for _, s := range windowsSwitches {
 		if s.on(&h.Options) {
 			a = append(a, s.arg)
+		}
+	}
+	for _, r := range []struct{ arg, v string }{{"rename-admin", h.Options.RenameAdmin}, {"rename-guest", h.Options.RenameGuest}} {
+		if r.v != "" {
+			a = append(a, r.arg+"="+r.v)
 		}
 	}
 	if h.Mode == HardeningApply {
@@ -818,3 +836,6 @@ func (f WindowsFinding) validWindows(module string) bool {
 func (f WindowsFinding) onlySettings(ids []string) bool {
 	return !slices.ContainsFunc(f.Settings, func(s HardeningSetting) bool { return !slices.Contains(ids, s.ID) })
 }
+
+// ValidAccountName says whether a name is allowed as the new name of a built-in account.
+func ValidAccountName(s string) bool { return accountName.MatchString(s) }
