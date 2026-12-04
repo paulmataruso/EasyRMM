@@ -33,6 +33,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/bmcreader"
 	"github.com/paulmataruso/easyrmm/agent/channel"
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/easypatch"
@@ -685,6 +686,7 @@ func (e *env) run(ctx context.Context) error {
 		// Disks are named as the inventory names them (ADR-0065).
 		hw = &hardware.Reader{Log: e.log}
 		r.Hardware = hw.Read
+		r.BMC = (&bmcreader.Reader{Server: c, Log: e.log}).Run
 		if in := e.installedFiles(); in != nil {
 			r.Installed = in
 		}
