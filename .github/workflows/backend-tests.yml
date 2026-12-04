@@ -85,16 +85,43 @@ jobs:
         run: go test -count=1 -v ./agent/... ./internal/agentproto/...
       # The software and hardening scripts' functions, and the ownership
       # reader's (ADR-0054), as the runner's administrator.
+      - name: Nothing of EasyRMM is left in ProgramData (after the agent tests)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Windows software and hardening scripts
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/jobs/ ./server/internal/jobs/logmeasure/ ./internal/winpolicy/
       # ADR-0073: defender.status's pinned script runs in Windows PowerShell on
       # stdin params, and its output is decoded by the catalogue's schema.
       # The runner's Defender may be in any state: the test logs what it says
       # (-v) and accepts module_missing, so the job summary records it.
+      - name: Nothing of EasyRMM is left in ProgramData (after the software and hardening scripts)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Windows module scripts (defender.status, hostile values)
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/...
       # ADR-0083, slice 1: the Group Policy report parser on sample Get-GPOReport XML (no domain is needed), and every
       # Group Policy script run in Windows PowerShell on empty parameters, which must answer with a typed refusal.
+      - name: Nothing of EasyRMM is left in ProgramData (after the module scripts)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Group Policy module (report parser, scripts)
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/grouppolicy/
       # ADR-0073, slice 9: the AST check over every catalogue script (no
@@ -103,6 +130,15 @@ jobs:
       # then its self-test over the good and bad fixtures. The hostile-value
       # test above sends quotes, $(), backticks, newlines and Unicode through
       # the real parameter path and fails if any is evaluated.
+      - name: Nothing of EasyRMM is left in ProgramData (after the Group Policy module tests)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Windows module scripts (AST check)
         shell: pwsh
         run: ./scripts/ci/check-winmod-ast.ps1
@@ -139,6 +175,15 @@ jobs:
       # SCSI disks, whose driver refuses both pass-throughs; so the ATA path
       # is not exercised here. The runner's user is an elevated
       # administrator, not LocalSystem as the agent's service is.
+      - name: Nothing of EasyRMM is left in ProgramData (after the Group Policy helper checks)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Disk health on the runner's disks
         env:
           EASYRMM_TEST_HARDWARE: "1"
@@ -147,6 +192,15 @@ jobs:
       # the agent's folders and service), so they run only here, on a runner
       # made for the job. The update starts from main as it was before the
       # state check: the first parent of PR #61's merge, built from source.
+      - name: Nothing of EasyRMM is left in ProgramData (after the disk health test)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
       - name: Build the agent from before the state check, and this one
         shell: bash
         env:
