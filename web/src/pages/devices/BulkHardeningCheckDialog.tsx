@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScanSearch } from "lucide-react";
 import { api } from "../../api/client";
-import type { Device, HardeningInput, Job } from "../../api/types";
+import type { Device, HardeningInput, Job, List } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button } from "../../components/ui";
@@ -106,4 +106,43 @@ export function BulkHardeningCheckDialog({ open, onClose, devices, onDone }: {
       ))}
     </Dialog>
   );
+}
+
+/**
+ * The same dialog for a tree node (organization, site or group): it reads every device under the node, then offers the
+ * check on them, so the right-click menu and the list's button do one thing.
+ */
+export function NodeHardeningCheckDialog({ node, onClose }: {
+  node: { kind: "organization" | "site" | "group"; id: string; label: string };
+  onClose: () => void;
+}) {
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const key = node.kind === "organization" ? "organizationId" : node.kind === "site" ? "siteId" : "groupId";
+    void (async () => {
+      const all: Device[] = [];
+      let after: string | undefined;
+      try {
+        do {
+          const page: List<Device> = await api.get<List<Device>>("/devices", { [key]: node.id, limit: 1000, after }, ctl.signal);
+          all.push(...page.items);
+          after = page.next;
+        } while (after);
+        setDevices(all);
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : "The devices could not be read.");
+      }
+    })();
+    return () => ctl.abort();
+  }, [node.kind, node.id]);
+  if (devices === null) {
+    return (
+      <Dialog open onClose={onClose} title={`Check hardening: ${node.label}`} description="Reading the devices.">
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+      </Dialog>
+    );
+  }
+  return <BulkHardeningCheckDialog open onClose={onClose} devices={devices} />;
 }

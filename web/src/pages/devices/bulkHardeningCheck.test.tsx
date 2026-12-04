@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, unreportedRoutes } from "../../test/fakeApi";
-import { device, job } from "../../test/fixtures";
+import { device, job, org, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { hardeningCheckParts } from "./BulkHardeningCheckDialog";
 
@@ -44,5 +44,32 @@ describe("the devices list", () => {
     await waitFor(() => expect(server.callsTo("POST /jobs/hardening")).toHaveLength(2));
     const bodies = server.callsTo("POST /jobs/hardening").map((c) => c.body as { deviceIds: string[]; platform?: string; mode: string });
     expect(bodies.map((b) => [b.platform ?? "linux", b.deviceIds, b.mode])).toEqual([["linux", ["l1"], "check"], ["windows", ["w1"], "check"]]);
+  });
+});
+
+describe("the tree's menu", () => {
+  it("offers Check hardening on a site and checks the devices under it", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({
+      ...baseRoutes(TECH),
+      ...unreportedRoutes(),
+      "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
+      "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
+      "GET /device-tree": ok({ groups: [], counts: [{ siteId: "s1", groupId: null, total: 2, online: 2 }] }),
+      "GET /devices": ok({ items: [WIN, LIN] }),
+      "GET /scripts": ok({ items: [] }),
+      "GET /jobs": ok({ items: [] }),
+      "GET /audit": ok({ items: [] }),
+      "POST /jobs/hardening": () => ({ status: 201, body: job("j9", "Check hardening", { kind: "hardening" }) }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices");
+    const tree = await screen.findByRole("tree");
+    const row = await within(tree).findByRole("treeitem", { name: /^Head office/ });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true });
+    await user.click(within(await screen.findByRole("menu", { name: "Actions for Head office" })).getByRole("menuitem", { name: "Check hardening…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Check hardening on 2 devices" });
+    await user.click(within(dialog).getByRole("button", { name: "Run 2 checks" }));
+    await waitFor(() => expect(server.callsTo("POST /jobs/hardening")).toHaveLength(2));
   });
 });
