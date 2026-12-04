@@ -264,7 +264,7 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
   const [bulk, setBulk] = useState<JobTarget | null>(null);
   // One script on every device of an organization, site or group (ADR-0064, Targets).
   const canRunScripts = can("script.run");
-  const [checkOn, setCheckOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
+  const [checkOn, setCheckOn] = useState<Extract<JobTarget, { kind: "organization" | "site" | "group" }> | null>(null);
   const [runOn, setRunOn] = useState<Extract<JobTarget, { id: string }> | null>(null);
   const [groupForm, setGroupForm] = useState<{ siteId: string; group?: DeviceGroup } | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<{ group: DeviceGroup; siteName: string } | null>(null);
