@@ -12,7 +12,8 @@ mkdir -p scripts
 prefix() {
   python3 -I -c '
 import re, sys
-keep = {"p", "_", "version", "true", "false", "null", "ErrorActionPreference"}
+# PowerShell'"'"'s automatic and preference variables are never renamed: $fn_LASTEXITCODE is a variable nobody sets.
+keep = {"p", "_", "version", "true", "false", "null", "ErrorActionPreference", "LASTEXITCODE", "env", "PSScriptRoot", "args", "input", "Error", "Matches", "PSItem", "MyInvocation", "PSVersionTable", "HOME", "PID", "Host", "PWD", "PSBoundParameters", "this", "ExecutionContext", "StackTrace", "ProgressPreference", "WarningPreference", "VerbosePreference", "InformationPreference", "ConfirmPreference", "OFS", "IsWindows", "PSCmdlet", "foreach", "switch", "PSCommandPath", "ShellId", "NestedPromptLevel"}
 def sub(m):
     return m.group(0) if m.group(1) in keep else "$fn_" + m.group(1)
 sys.stdout.write(re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", sub, re.sub(r"@([A-Za-z_][A-Za-z0-9_]*)", lambda m: "@fn_" + m.group(1), sys.stdin.read())))
@@ -24,6 +25,8 @@ for body in src/*.body; do
     prefix < src/lib.txt
     # The local policy editor's helpers (they name the computer's own policy files) are part of its scripts only.
     case "$name" in local_*) prefix < src/lib_local.txt ;; esac
+    # Test-DomainJoined is shared by the local policy scripts and rsop_read, so it is its own small file.
+    case "$name" in local_*|rsop_read) prefix < src/lib_domain.txt ;; esac
     # The registry-based local policy's helpers (the IGroupPolicyObject interop) are part of its one script only.
     case "$name" in local_policy_apply) prefix < src/lib_local_policy.txt ;; esac
     # The network policy helpers (QoS, name resolution policy, connection security rules, delegation) are part of those scripts only.

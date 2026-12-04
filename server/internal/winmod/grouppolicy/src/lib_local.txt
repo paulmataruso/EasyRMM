@@ -15,10 +15,6 @@ function Read-LocalPol([string]$Side) {
     }
     return $row
 }
-function Test-DomainJoined {
-    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
-    return ($cs.PartOfDomain -eq $true)
-}
 # secedit /export of the security policy to a fresh file; the bytes of the file are returned. The exit code is checked.
 function Export-LocalSecurity([string]$Dir, [string]$Name) {
     $cfg = Join-Path $Dir $Name

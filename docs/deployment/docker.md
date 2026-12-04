@@ -120,6 +120,8 @@ address; Firefox asks again for each port. In Firefox, open
 |---|---|---|
 | `EASYRMM_IP_ACCESS` | `true` | Also answer on the server's IP addresses. `false` serves only `EASYRMM_PUBLIC_URL` and does not open 4443 |
 | `EASYRMM_LOGS_INITIAL` | empty | The log switches a new install starts with: `collect`, `configure`, both with a comma, or `none`. `setup.sh` writes it (`--no-collect-logs`, `--no-configure-logging`); the server applies it once. The console owns the switches after that (Settings, Logs) |
+| `EASYRMM_LOGS_DB_SUPERUSER_PASSWORD`, `EASYRMM_LOGS_DB_OWNER_PASSWORD`, `EASYRMM_LOGS_DB_APP_PASSWORD` | made by `setup.sh` | The log store's passwords ([Collecting logs](../operations/log-collection.md#the-log-store)). Compose builds the server's connection strings from them. They apply when the store's directory is first made: keep them with `.env` |
+| `EASYRMM_LOGS_DATABASE_URL`, `EASYRMM_LOGS_DATABASE_MIGRATION_URL` | empty | Only to use another PostgreSQL server for the log store: the runtime role's and the owner's connection strings. Empty: the ones built from the passwords |
 | `EASYRMM_IP_ADDRESSES` | detected | Comma-separated addresses to answer on. Detected: the addresses of the default routes. Behind NAT, list the public address |
 | `EASYRMM_IP_MESH_PORT` | `4443` | The remote-session port on an IP address |
 

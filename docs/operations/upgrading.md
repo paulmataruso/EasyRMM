@@ -110,6 +110,29 @@ engine from the checked-out `easypatch/`. When the server starts, it:
 2. rewrites MeshCentral's configuration;
 3. starts serving the new agent builds.
 
+## Upgrading from rc.15
+
+Collected logs ([Collecting logs](log-collection.md#the-log-store)) were off on
+every rc.15 install: its log store was left out of Compose's default services
+and had no passwords, so every `/logs` and `/collected-logs` call answered
+`503 logs_unavailable`. From the release after rc.15 the log store is a normal service of every
+deployment.
+
+* **The console's Upgrade and `easyrmm-updater upgrade`** do all of it:
+  `setup.sh --upgrade` adds the three `EASYRMM_LOGS_DB_*_PASSWORD` values to
+  `.env` (a value already there is kept), and the start brings up
+  `logs-postgres`. The first start makes its roles and database and the server
+  migrates it, so the Logs page works a minute later. A store that does not
+  start never rolls an upgrade back.
+* **By hand**, the commands above do the same: `setup.sh --upgrade`, then
+  `docker compose up -d`.
+* The store's directory is `<data root>-logs` (`EASYRMM_LOGS_ROOT`), next to the
+  data root and not in it, so the updater's backup does not hold it
+  ([Backup and restore](backup-restore.md#the-log-store)). Nothing collected
+  while it was off exists to carry across; agents collect from now on, and
+  read about the last 24 hours when they first report.
+* No `COMPOSE_PROFILES` setting is needed or added.
+
 ## Check
 
 ```bash

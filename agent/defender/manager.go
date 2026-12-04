@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
@@ -370,16 +371,22 @@ func (m *Manager) removeFixed(ctx context.Context, found bool, rerr error) (Reco
 		m.Log.Warn("Defender could not be read; no exclusion was removed", "why", why, "error", err)
 		return left, nil
 	}
+	// A folder that is gone (MeshAgent's, removed before the agent's files)
+	// has nothing an untrusted user could have changed: its exclusion goes.
+	trusted := func(f string) bool {
+		err := m.System.Verify(f)
+		return err == nil || errors.Is(err, fs.ErrNotExist)
+	}
 	var set []desired
 	for _, f := range m.Folders {
-		if m.System.Verify(f) == nil {
+		if trusted(f) {
 			set = append(set, desired{"path", f}, desired{"asr", f})
 		} else {
 			m.Log.Info("an exclusion is left: its folder does not verify as administrators-only", "path", f)
 		}
 	}
 	for _, exe := range m.Programs {
-		if slices.ContainsFunc(m.Folders, func(f string) bool { return inside(f, dirOf(exe)) && m.System.Verify(f) == nil }) {
+		if slices.ContainsFunc(m.Folders, func(f string) bool { return inside(f, dirOf(exe)) && trusted(f) }) {
 			set = append(set, desired{"process", exe}, desired{"cfa", exe})
 		}
 	}

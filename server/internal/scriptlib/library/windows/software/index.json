@@ -38,6 +38,27 @@
     "notes": "The names are package names, such as Microsoft.BingNews: the name that Remove a Store app for every user takes."
   },
   {
+    "key": "win.software.chocolatey-install",
+    "file": "chocolatey-install.ps1",
+    "name": "Install Chocolatey",
+    "category": "Software",
+    "shell": "powershell",
+    "timeoutSeconds": 1200,
+    "effect": "change",
+    "summary": "Installs Chocolatey, the package manager, by the publisher's own install script, so that Software installs can use it. Where Chocolatey is already installed, the script only says which version and changes nothing.",
+    "changes": "Chocolatey's install script is downloaded from community.chocolatey.org over TLS 1.2 and run: Chocolatey is installed in C:\\ProgramData\\chocolatey, its bin folder is added to the machine's path and only administrators may change the folder; nothing is restarted",
+    "dryRun": true,
+    "requires": "Internet access to community.chocolatey.org.",
+    "arguments": [
+      {
+        "name": "WhatIf",
+        "switch": true,
+        "description": "Checks that the address answers and only says what the script would do."
+      }
+    ],
+    "notes": "This is the one built-in script that runs code from the internet, and only from Chocolatey's own install address, which is not an argument. A folder C:\\ProgramData\\chocolatey that holds files but no bin\\choco.exe is not touched: the script says so and fails."
+  },
+  {
     "key": "win.software.winget-upgrades",
     "file": "winget-upgrades.ps1",
     "name": "Software updates from winget",

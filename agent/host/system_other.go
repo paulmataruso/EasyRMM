@@ -61,3 +61,10 @@ func RemoveExecutable(path string) (later bool, err error) {
 
 // replaceFile moves src over dst, which may be a running program.
 func replaceFile(src, dst string) error { return os.Rename(src, dst) }
+
+// RemoveFolderLater deletes an empty folder. On Windows, a folder that still
+// holds a file waiting to be deleted at the next restart is deleted then, too.
+func RemoveFolderLater(dir string) (later bool) {
+	_ = os.Remove(dir)
+	return false
+}

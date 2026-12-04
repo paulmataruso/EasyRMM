@@ -436,7 +436,18 @@ function Read-ErGpresult {
     if (-not $WorkFolder) { return }
     $file = Join-Path $WorkFolder 'gpresult.xml'
     $exe = Join-Path $env:SystemRoot 'System32\gpresult.exe'
-    $run = Invoke-ErProgram $exe @('/scope', 'computer', '/x', $file, '/f') 120
+    # gpresult takes 25 seconds or more on a domain member that has not asked its domain controller for a while.
+    # With a deadline it gets what is left of it, less a second to say so; where it does not finish, the records
+    # that need it are unreadable (the values they concern are cannot_tell, with that reason), not guessed.
+    $seconds = 120
+    if ($script:ErDeadline) {
+        $seconds = [math]::Max(1, [math]::Min(120, [int][math]::Floor(($script:ErDeadline - (Get-Date)).TotalSeconds) - 1))
+    }
+    $run = Invoke-ErProgram $exe @('/scope', 'computer', '/x', $file, '/f') $seconds
+    if ($run.ExitCode -eq -2 -and $script:ErDeadline) {
+        Add-ErUnreadable $Context @('registry', 'audit') "gpresult did not finish in the time the caller gave the reader ($seconds seconds), so Group Policy preferences and advanced audit policy are not known."
+        return
+    }
     # It may end with exit code 0 and write no report (seen on GitHub's
     # Windows 11 runner); what it printed is kept in the note.
     $said = Limit-ErText ("$($run.Output) $($run.Error)") 160

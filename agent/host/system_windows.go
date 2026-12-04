@@ -1181,3 +1181,21 @@ func (WindowsServices) State(_ context.Context, name string) string {
 	}
 	return "unknown"
 }
+
+// RemoveFolderLater deletes a folder that holds nothing but files already
+// waiting to be deleted at the next restart (a running program's): at once
+// where it is empty, otherwise at the restart, after those files, since
+// Windows carries out the delayed deletions in the order they were made.
+// Call it after RemoveExecutable for each file, and for an inner folder before
+// the one that holds it. later is true when it waits for the restart.
+func RemoveFolderLater(dir string) (later bool) {
+	err := os.Remove(dir)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	p, perr := windows.UTF16PtrFromString(dir)
+	if perr != nil {
+		return false
+	}
+	return windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT) == nil
+}

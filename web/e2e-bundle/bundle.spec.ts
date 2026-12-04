@@ -116,6 +116,20 @@ test("the first account is made on the first-run page, with a second factor", as
   await expect(page.getByRole("heading", { name: SITE })).toBeVisible();
 });
 
+test("collected logs are on in a fresh install: the log store is up and its pages answer 200 (ADR-0060)", async () => {
+  // setup.sh makes the store's passwords and Compose starts it: no host step. The server migrates it in the
+  // background after it starts, so the answer may be 503 logs_unavailable for a few seconds.
+  for (const path of ["/api/v1/logs/searches", "/api/v1/logs/usage"]) {
+    await expect
+      .poll(
+        () =>
+          admin.evaluate(async (p) => (await fetch(p, { headers: { Accept: "application/json" }, credentials: "same-origin" })).status, path),
+        { message: `GET ${path}`, timeout: 120_000, intervals: [2_000] },
+      )
+      .toBe(200);
+  }
+});
+
 test("the machine runs the console's install command and reports in", async () => {
   const page = admin;
   await page.goto("/devices");
@@ -149,24 +163,8 @@ test("the machine runs the console's install command and reports in", async () =
   await expect(page.getByRole("heading", { name: hostname })).toBeVisible();
 });
 
-test("EasyRMM installs the EasyPatch agent, which enrolls through EasyRMM's address and links", async () => {
-  // A device that has just enrolled is refused until its first inventory arrives, which says
-  // whether it has an EasyPatch agent already; a refusal changes nothing, so ask again.
-  let refusal = "";
-  await expect
-    .poll(
-      async () => {
-        const r = await api<{ succeeded: number; results: { message?: string }[] }>("POST", "/api/v1/patching/agent-install", { deviceIds: [deviceId] });
-        refusal = r.results[0]?.message ?? "";
-        return r.succeeded;
-      },
-      { message: "EasyRMM accepts the install", timeout: 300_000, intervals: [10_000] },
-    )
-    .toBe(1)
-    .catch((e: Error) => {
-      throw new Error(`${e.message}\nLast refusal: ${refusal}`);
-    });
-
+test("EasyRMM installs the EasyPatch agent at enrollment, and it enrolls through EasyRMM's address and links", async () => {
+  // Enrollment queues the install; it is sent once the device's first inventory has arrived, so nothing here asks for it.
   let last: PatchDevice | undefined;
   await expect
     .poll(

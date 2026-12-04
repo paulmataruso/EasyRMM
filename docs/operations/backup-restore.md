@@ -54,6 +54,34 @@ the database too, up to the server's limit, 20 GiB by default: watch their
 total beside the disk's free space, and remember that the updater needs room
 for a copy of it.
 
+## The log store
+
+Collected logs ([Collecting logs](log-collection.md#the-log-store)) are in a
+PostgreSQL database of their own, in `<data root>-logs` (`EASYRMM_LOGS_ROOT`),
+outside the data root on purpose, so a restore of the data root or the updater's
+rollback never replaces or deletes them. So:
+
+* **The updater's backup does not hold them**, and nor does the six-part
+  backup above. A rollback keeps the logs received since the backup.
+* **Losing them loses only collected logs.** Nothing else depends on them;
+  agents collect again from the moment the store is back, and a store that is
+  gone is made again, empty, at the next start. The database that holds devices,
+  alerts and the audit log is not affected.
+* **Keep `.env`**: it holds the store's passwords, which the store takes from
+  the first start. A new `.env` cannot open the old store.
+* **To keep them anyway**, dump the store next to the database dump, in
+  PostgreSQL's custom format, and keep the file where you keep the others:
+
+```bash
+docker compose exec -T -u postgres logs-postgres pg_dump -p 15433 \
+    --format=custom easyrmm_logs > /var/backups/easyrmm/logs-$ts.dump
+```
+
+  Restoring it is a database restore into an empty store (`pg_restore` as
+  above, with `-p 15433` and `easyrmm_logs`); forwarding and detections start
+  again at the store's current end and report the gap
+  ([ADR-0060](../architecture/adr/0060-collecting-logs.md)).
+
 ## Back up
 
 ```bash

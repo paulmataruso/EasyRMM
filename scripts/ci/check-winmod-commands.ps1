@@ -35,15 +35,16 @@ Get-ChildItem -LiteralPath 'x' -NoSuchParameter
 Get-Item @q
 function Local-Fn([string]$Name) { $Name }
 Local-Fn -Name 'a' -Other 'b'
+Test-NoSuchHelper
 $list = New-Object System.Collections.Generic.List[object]
 $arr = @($list)
 '@
         $unres = @{}
         $got = @(Test-WinmodCommandFile $bad $unres)
-        foreach ($want in @('has no parameter -NoSuchParameter', 'has no parameter -Nope', 'Local-Fn has no parameter -Other', 'list: ')) {
+        foreach ($want in @('has no parameter -NoSuchParameter', 'has no parameter -Nope', 'Local-Fn has no parameter -Other', 'undefined: Test-NoSuchHelper', 'list: ')) {
             if (-not ($got | Where-Object { $_ -like "*$want*" })) { Write-Host "self-test: expected a finding with '$want', got: $($got -join ' | ')"; exit 1 }
         }
-        if ($got.Count -ne 4) { Write-Host "self-test: expected 4 findings, got $($got.Count): $($got -join ' | ')"; exit 1 }
+        if ($got.Count -ne 5) { Write-Host "self-test: expected 5 findings, got $($got.Count): $($got -join ' | ')"; exit 1 }
         $good = Join-Path $tmp 'good.ps1'
         Set-Content -LiteralPath $good -Encoding UTF8 -Value @'
 $q = @{ LiteralPath = 'x' }
@@ -51,6 +52,9 @@ Get-Item @q
 Get-ChildItem -LiteralPath 'x' -Dir -Force -ErrorAction SilentlyContinue
 function Local-Fn([string]$Name) { $Name }
 Local-Fn -Name 'a'
+Get-GPO -All
+Get-ADUser -Filter *
+& gpresult.exe /scope computer
 $list = New-Object System.Collections.Generic.List[object]
 $arr = $list.ToArray()
 $x = @($list | Select-Object -First 1)
@@ -70,4 +74,4 @@ if ($unresolved.Count -gt 0) {
     Write-Host "not checked (no metadata here): $((($unresolved.Keys | Sort-Object) | ForEach-Object { "$_ x$($unresolved[$_])" }) -join ', ')"
 }
 if ($findings.Count -gt 0) { Write-Host "$($findings.Count) finding(s)."; exit 1 }
-Write-Host "$($files.Count) scripts: every named parameter exists on its command ($($unresolved.Count) command name(s) not checked)."
+Write-Host "$($files.Count) scripts: every named parameter exists on its command and every Verb-Noun command is defined, resolvable or a role-module command ($($unresolved.Count) command name(s) not checked)."

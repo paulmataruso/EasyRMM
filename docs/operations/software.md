@@ -82,7 +82,7 @@ minute or so.
 | What you see | What to check |
 |---|---|
 | *Failed*, exit code 2, "winget is not installed on this computer" | Windows Server 2019 and 2022 do not include winget. Use Chocolatey, or install App Installer |
-| *Failed*, exit code 2, "Chocolatey is not installed on this computer" | Install Chocolatey first, for example with its install script as a [script job](scripts-and-jobs.md) |
+| *Failed*, exit code 2, "Chocolatey is not installed on this computer" | Run the built-in script *Install Chocolatey* from the [script library](script-library.md), then try again |
 | *Failed*, exit code 2, "This computer has none of the package managers EasyRMM uses" | The Linux device has none of apt-get, dnf, yum or zypper (Alpine and Arch are not supported) |
 | *Failed*, exit code 3, "*package* is not installed." | *Update* applies to installed packages. Use *Install* |
 | *Failed*, exit code 1, "The winget source has no package with the ID *ID*." | The ID is wrong, or the package is not in the `winget` source. Check `winget search --exact --id <ID>` on a computer with winget |

@@ -35,7 +35,14 @@ PATH="${EASYRMM_FW_PATH:-$PATH:/usr/sbin:/sbin}"
 export PATH
 
 PREFIX="EASYRMM-LINUXFW-RESULT-V1 "
-NFT_TABLE="easyrmm"
+# The module's own table. Until rc.15 it shared "inet easyrmm" with the hardening
+# firewall step (ADR-0051), whose undo deleted it; nft_migrate moves what is left there.
+NFT_TABLE="easyrmm_fw"
+OLD_NFT_TABLE="easyrmm"
+HARDENING_NFT_FILE="${EASYRMM_FW_HARDENING_FILE:-/etc/easyrmm-hardening/firewall.nft}"
+UNIT_DIR="${EASYRMM_FW_UNIT_DIR:-/etc/systemd/system}"
+FW_UNIT="easyrmm-fw-rules.service"
+OLD_FW_UNIT="easyrmm-firewall.service"
 NFT_FILE="${EASYRMM_FW_NFT_FILE:-/etc/easyrmm/firewall.nft}"
 # Where prune saves the rules it may have to put back (EASYRMM_FW_STATE replaces it, for the tests).
 REVERT_DIR="${EASYRMM_FW_STATE:-/var/lib/easyrmm-fw}"
@@ -234,14 +241,14 @@ nft_persist() {
   [ "$NO_PERSIST" = 1 ] && return 0
   mkdir -p "$(dirname "$NFT_FILE")" || return 1
   {
-    echo "# Written by EasyRMM (ADR-0090). Loaded by easyrmm-firewall.service."
+    echo "# Written by EasyRMM (ADR-0090). Loaded by $FW_UNIT."
     echo "table inet $NFT_TABLE"
     echo "delete table inet $NFT_TABLE"
     nft list table inet "$NFT_TABLE"
   } >"$NFT_FILE.new" && mv "$NFT_FILE.new" "$NFT_FILE" || return 1
   chmod 600 "$NFT_FILE"
-  if have systemctl && [ ! -f /etc/systemd/system/easyrmm-firewall.service ]; then
-    cat >/etc/systemd/system/easyrmm-firewall.service <<EOF
+  if have systemctl && [ ! -f "$UNIT_DIR/$FW_UNIT" ]; then
+    cat >"$UNIT_DIR/$FW_UNIT" <<EOF
 [Unit]
 Description=EasyRMM firewall rules
 After=network-pre.target nftables.service
@@ -256,9 +263,61 @@ ExecStart=$(command -v nft) -f $NFT_FILE
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload >/dev/null 2>&1
-    systemctl enable easyrmm-firewall.service >/dev/null 2>&1
+    systemctl enable "$FW_UNIT" >/dev/null 2>&1
   fi
   PERSISTENT=true
+}
+
+# nft_migrate: a computer that ran rc.15 may hold this module's rules in the
+# table the hardening step uses ("inet easyrmm"). They move to the module's own
+# table (same order, same comments, so their keys still match), then leave the
+# old one. The hardening rules there are not touched; the old table goes only
+# when nothing is left in it and hardening has no rules file. If a step fails,
+# the old rules stay where they are.
+nft_migrate() {
+  local old moves file chain h line
+  have nft || return 0
+  old="$(nft -a list table inet "$OLD_NFT_TABLE" 2>/dev/null)" || return 0
+  moves="$(printf '%s\n' "$old" | awk '
+    /^\tchain / { c = $2; next }
+    c != "" && /^\t\t/ && /comment "easyrmm:[0-9a-f]+[ "]/ && match($0, / # handle [0-9]+$/) {
+      line = substr($0, 1, RSTART - 1); sub(/^[ \t]+/, "", line)
+      print c "\t" substr($0, RSTART + 10) "\t" line
+    }')"
+  [ -n "$moves" ] || return 0
+  nft_ensure || return 1
+  file="$NFT_FILE.migrate"
+  mkdir -p "$(dirname "$file")" || return 1
+  while IFS="$(printf '\t')" read -r chain h line; do
+    case "$chain" in input | output) ;; *) continue ;; esac
+    printf 'add rule inet %s %s %s\n' "$NFT_TABLE" "$chain" "$line"
+  done <<EOT >"$file"
+$moves
+EOT
+  if ! nft -f "$file" 2>/dev/null; then
+    rm -f "$file"
+    return 1
+  fi
+  rm -f "$file"
+  while IFS="$(printf '\t')" read -r chain h line; do
+    case "$chain$h" in "" | *[!A-Za-z0-9_.-]*) continue ;; esac
+    nft delete rule inet "$OLD_NFT_TABLE" "$chain" handle "$h" 2>/dev/null
+  done <<EOT
+$moves
+EOT
+  if [ ! -f "$HARDENING_NFT_FILE" ] &&
+    [ -z "$(nft list table inet "$OLD_NFT_TABLE" 2>/dev/null | awk '/^\t\t/ && !/^\t\ttype / { print }')" ]; then
+    nft delete table inet "$OLD_NFT_TABLE" 2>/dev/null
+  fi
+  nft_persist 2>/dev/null || PERSISTENT=false
+  # The unit that loaded the module's file under the hardening unit's name goes;
+  # hardening's own unit (it loads its own file) stays.
+  if [ -f "$UNIT_DIR/$OLD_FW_UNIT" ] && grep -qF "$NFT_FILE" "$UNIT_DIR/$OLD_FW_UNIT"; then
+    if have systemctl; then systemctl disable "$OLD_FW_UNIT" >/dev/null 2>&1; fi
+    rm -f "$UNIT_DIR/$OLD_FW_UNIT"
+    if have systemctl; then systemctl daemon-reload >/dev/null 2>&1; fi
+  fi
+  return 0
 }
 
 nft_expr() { # the rule expression for R_*
@@ -447,19 +506,33 @@ ufw_add() {
   PERSISTENT=true
 }
 
+# ufw adds one rule for IPv4 and one for IPv6 ("(v6)") when both apply, so a
+# rule of ours is up to two lines in `ufw status numbered`. A line's twin is the
+# same text without its "(v6)" words. The list shows the pair as one rule (the
+# IPv4 line's text is its id) and a removal deletes both.
 ufw_del() { # ID = the rule's text as `ufw status numbered` shows it
-  local n
+  local n num rc=0
+  # Highest number first: a delete renumbers the lines after it.
   n="$(ufw status numbered 2>/dev/null | sed -n 's/^\[ *\([0-9][0-9]*\)\] *\(.*\)$/\1\t\2/p' |
-    awk -F'\t' -v want="$(printf '%s' "$1" | tr -s ' ')" '{ t=$2; gsub(/ +/, " ", t); if (t == want) { print $1; exit } }')"
+    awk -F'\t' -v want="$(printf '%s' "$1" | tr -s ' ')" '
+      function norm(x) { gsub(/ *\(v6\)/, "", x); gsub(/ +/, " ", x); sub(/^ /, "", x); sub(/ $/, "", x); return x }
+      { t=$2; gsub(/ +/, " ", t); sub(/ $/, "", t)
+        if (t == want || (index(want, "(v6)") == 0 && norm(t) == want)) print $1 }' | sort -rn)"
   [ -n "$n" ] || return 1
-  ufw --force delete "$n" >/dev/null 2>&1 || return 1
+  for num in $n; do
+    ufw --force delete "$num" >/dev/null 2>&1 || rc=1
+  done
   PERSISTENT=true
+  return "$rc"
 }
 
 ufw_list() {
   local t p d
-  ufw status numbered 2>/dev/null | sed -n 's/^\[ *[0-9][0-9]*\] *\(.*\)$/\1/p' | head -n "$MAX_RULES" | while IFS= read -r t; do
-    t="$(printf '%s' "$t" | tr -s ' ')"
+  ufw status numbered 2>/dev/null | sed -n 's/^\[ *[0-9][0-9]*\] *\(.*\)$/\1/p' | tr -s ' ' | awk '
+    function norm(x) { gsub(/ *\(v6\)/, "", x); gsub(/ +/, " ", x); sub(/^ /, "", x); sub(/ $/, "", x); return x }
+    { t=$0; sub(/ $/, "", t); line[NR]=t; if (index(t, "(v6)") == 0) have[t]=1 }
+    END { for (i = 1; i <= NR; i++) { if (index(line[i], "(v6)") > 0 && (norm(line[i]) in have)) continue; print line[i] } }
+  ' | head -n "$MAX_RULES" | while IFS= read -r t; do
     printf 'R\t%s\n' "{\"id\":$(jstr "$t"),\"section\":\"ufw\",\"raw\":$(jstr "$t")}"
   done
   d="$(ufw status verbose 2>/dev/null | sed -n 's/^Default: \(.*\)$/\1/p' | head -n1)"
@@ -779,6 +852,7 @@ case "$action" in
 esac
 read_args "$@"
 detect
+[ "$action" = status ] || nft_migrate || true
 
 case "$action" in
   status)

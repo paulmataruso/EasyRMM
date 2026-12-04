@@ -93,6 +93,19 @@ func TestQuery(t *testing.T) {
 	}
 }
 
+// The request's deadline bounds gpresult, the slow read (25 s on a cold domain member, proven on a Windows 11
+// computer): the reader answers in time, saying what it did not read.
+func TestDeadlineBoundsGpresult(t *testing.T) {
+	q := Query()
+	for _, want := range []string{"'deadlineSeconds'", "$script:ErDeadline = (Get-Date).AddSeconds(", "$ErQuery.DeadlineSeconds",
+		"$run = Invoke-ErProgram $exe @('/scope', 'computer', '/x', $file, '/f') $seconds", "$run.ExitCode -eq -2 -and $script:ErDeadline",
+		"Add-ErUnreadable $Context @('registry', 'audit') \"gpresult did not finish"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("the reader lacks %q", want)
+		}
+	}
+}
+
 func TestAudit(t *testing.T) {
 	a := audit
 	if len(a.Subcategories) != 31 || len(a.Values) != 4 || len(a.Logs) != 5 || a.Source == "" {

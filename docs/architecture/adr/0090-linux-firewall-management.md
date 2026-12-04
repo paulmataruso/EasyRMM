@@ -123,7 +123,7 @@ Each backend gets its native form:
 * **firewalld**: `--add-port` for a plain inbound allow, a rich rule for
   anything else, to the runtime and the permanent configuration. firewalld
   rules here are inbound only.
-* **nftables**: EasyRMM owns one table, `inet easyrmm`, with `input` and
+* **nftables**: EasyRMM owns one table, `inet easyrmm` (`inet easyrmm_fw` since the 2026-12-04 amendment below), with `input` and
   `output` chains (priority -10, policy accept). Its rules go there,
   inserted at the top, each tagged `easyrmm:<key>` in its comment, where
   the key is a hash of the rule's fields. The table is saved to
@@ -263,3 +263,30 @@ The last bullet of *Consequences* left this for a later slice. It is built, in t
 * **Automatic revert.** No hardening code does this, so it is the script's: before removing, it saves EasyRMM's nftables table and the iptables and ip6tables rules, removes the rules without saving anything permanent, and arms a revert that puts the saved rules back after **90 seconds**: a transient systemd timer unit (`easyrmm-fw-revert-<token>`, one-second accuracy) where systemd runs, so it survives the agent being stopped or restarted, and otherwise a process in a session of its own (`setsid`) unless `mode=keep` has cleared the marker. It refuses to remove anything when it cannot save the rules or has no `setsid` and `sleep` to wait with. The removal job's result gives the deadline; the console shows it with **Keep the change**, which sends `mode=keep` (`POST .../template/keep`): the agent reaching the server and the operator seeing the result is what proves the computer is still reachable. Keeping stops the unit (or clears the marker the fallback checks) and makes the rules permanent (nftables file, iptables persistence). If nobody keeps it, the rules return.
 * **The console.** **Preview extra rules** (only when a drift check found extras) opens the list, then a typed computer name, then the removal.
 * **Proven** with stand-ins for nft and ss (a table with two removable rules, loopback, established, SSH, an SSH-session address and a hand-added rule: only the two go, a preview changes nothing, nothing is removed without a way to revert, the saved rules come back after the time and not when kept), on PostgreSQL (preview required, name, keys that must stay, step through to keep), and by the console's tests. **Not run on a real firewall** except the preview in a container, and the revert has not been run against a real iptables-restore. `ufw` and `firewalld` have no extras.
+
+## Amendment 2026-12-04 (decided in review): the module's own table, and ufw's IPv6 twins
+
+A proof on Ubuntu 24.04 found two defects in rc.15.
+
+* **Its own nftables table.** The module and the hardening firewall step
+  (ADR-0051) both used `inet easyrmm`, so hardening's apply replaced the
+  table and its undo deleted it, taking this module's rules with it. The
+  module now owns `inet easyrmm_fw` and loads it at boot with
+  `easyrmm-fw-rules.service` (file `/etc/easyrmm/firewall.nft`, as before).
+  Hardening keeps `inet easyrmm` and `easyrmm-firewall.service`. The two
+  tables do not share rules, so, as above, an `accept` here does not open a
+  port that hardening's table drops; hardening opens the ports its apply
+  found listening.
+* **Computers that ran rc.15.** Before any action but `status`, the script
+  looks for rules of this module (comment `easyrmm:<key>`) in `inet easyrmm`.
+  It adds them to `inet easyrmm_fw` in the same order with the same
+  comments (so their keys still match), then deletes them by handle from the
+  old table. Hardening's rules there are not touched; the old table goes
+  only when nothing is left in it and hardening has no rules file. If the
+  load fails, the old rules stay where they are and the next action tries
+  again. The persisted file is rewritten for the new table, and the old unit
+  is removed only when it loaded this module's file.
+* **ufw's IPv6 twin.** ufw adds a rule for IPv4 and one for IPv6 when both
+  apply. The rule list shows the pair as one rule (the IPv4 line's text is
+  its id), and removing it deletes both lines, highest number first. A
+  rule that exists for IPv6 only is listed and removed by its own text.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -180,6 +181,27 @@ func TestRemoveWithoutRecordRemovesOnlyTheFixedSetWhereFoldersVerify(t *testing.
 	}
 	if got := f.prefs.Lists["process"]; len(got) != 1 || !listed(got, `C:\Windows\System32\msiexec.exe`) {
 		t.Fatalf("process list = %v", got)
+	}
+}
+
+// MeshAgent's folder is removed before the agent's files: with no usable record, its exclusion (and its program's)
+// still goes, as proven on a Windows 11 computer where it was left behind. A folder that is there and not
+// administrators-only keeps its exclusion.
+func TestRemoveWithoutRecordRemovesTheExclusionsOfAFolderThatIsGone(t *testing.T) {
+	f := &fakeDefender{prefs: active()}
+	f.prefs.Lists["path"] = []string{progData, progAgent, progMesh, `D:\ByHand`}
+	f.prefs.Lists["asr"] = []string{progMesh}
+	f.prefs.Lists["process"] = []string{exeAgent, exeMesh}
+	gone := &fs.PathError{Op: "CreateFile", Path: progMesh, Err: fs.ErrNotExist}
+	m := newManager(t, f, fakeSystem{verifyErr: map[string]error{progMesh: gone, progData: errors.New("can be changed by BUILTIN\\Users")}})
+	if _, err := m.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.prefs.Lists["path"]; len(got) != 2 || !listed(got, progData) || !listed(got, `D:\ByHand`) {
+		t.Fatalf("path list = %v", got)
+	}
+	if len(f.prefs.Lists["asr"]) != 0 || len(f.prefs.Lists["process"]) != 0 {
+		t.Fatalf("asr %v, process %v", f.prefs.Lists["asr"], f.prefs.Lists["process"])
 	}
 }
 

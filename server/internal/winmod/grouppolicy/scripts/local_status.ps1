@@ -613,18 +613,18 @@ function Read-LocalPol([string]$fn_Side) {
     }
     return $fn_row
 }
-function Test-DomainJoined {
-    $fn_cs = Get-CimInstance -ClassName Win32_ComputerSystem
-    return ($fn_cs.PartOfDomain -eq $true)
-}
 # secedit /export of the security policy to a fresh file; the bytes of the file are returned. The exit code is checked.
 function Export-LocalSecurity([string]$fn_Dir, [string]$fn_Name) {
     $fn_cfg = Join-Path $fn_Dir $fn_Name
     secedit.exe /export /cfg $fn_cfg /areas SECURITYPOLICY /quiet | Out-Null
-    if ($fn_LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fn_cfg -PathType Leaf)) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fn_cfg -PathType Leaf)) {
         Stop-With 'secedit_failed' 'secedit could not export the local security policy.'
     }
     return [System.IO.File]::ReadAllBytes($fn_cfg)
+}
+function Test-DomainJoined {
+    $fn_cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    return ($fn_cs.PartOfDomain -eq $true)
 }
 
 try {
