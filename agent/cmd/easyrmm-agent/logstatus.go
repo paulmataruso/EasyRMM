@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/client"
+	"github.com/paulmataruso/easyrmm/agent/logcollect"
 	"github.com/paulmataruso/easyrmm/agent/logconfig"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
@@ -32,6 +33,7 @@ type logStatus struct {
 	mu        sync.Mutex
 	configure *agentproto.ConfigureStatus
 	file      *agentproto.FileSourceStatus
+	collector *logcollect.Status
 	sentSig   string
 	sentAt    time.Time
 	// retryAt is when a send that failed may be tried again.
@@ -71,16 +73,35 @@ func (s *logStatus) setFile(f *agentproto.FileSourceStatus) {
 	s.mu.Unlock()
 }
 
+// setCollector records the collector's own account; nil where there is none.
+func (s *logStatus) setCollector(c *logcollect.Status) {
+	s.mu.Lock()
+	s.collector = c
+	s.mu.Unlock()
+}
+
 // due returns the status to send now, or nil: when it differs from what was
 // last sent, or the last one is an hour old.
 func (s *logStatus) due(now time.Time) (*agentproto.CollectedStatus, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.configure == nil && s.file == nil {
+	if s.configure == nil && s.file == nil && s.collector == nil {
 		return nil, ""
 	}
 	st := &agentproto.CollectedStatus{Configure: s.configure, File: s.file}
-	raw, err := json.Marshal(st)
+	// What decides a send: the collector's counters and times change at every
+	// pass, so only the sources present, the delays to the quarter hour, the
+	// reader failures and the drops are compared; the numbers go with the next
+	// send.
+	stable := *st
+	if c := s.collector; c != nil {
+		st.Sources, st.Readers, st.Dropped = c.Sources, c.Readers, c.Dropped
+		stable.Readers, stable.Dropped = c.Readers, c.Dropped
+		for _, v := range c.Sources {
+			stable.Sources = append(stable.Sources, agentproto.SourceStatus{Source: v.Source, DelaySeconds: v.DelaySeconds / 900 * 900})
+		}
+	}
+	raw, err := json.Marshal(&stable)
 	if err != nil {
 		return nil, ""
 	}

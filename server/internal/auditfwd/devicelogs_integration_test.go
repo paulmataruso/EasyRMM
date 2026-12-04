@@ -367,4 +367,13 @@ func TestAFailingDestinationRaisesTheAlertAfterFifteenMinutesAndRecovers(t *test
 	if failing != 1 || recovered != 1 {
 		t.Fatalf("audit events: %d failing, %d recovered", failing, recovered)
 	}
+	// The recent deliveries: the failure once (it repeated
+	// three times), then the delivery that recovered, newest first.
+	got, err := f.svc.Deliveries(f.ctx, Owner{}, d.ID)
+	if err != nil || len(got) < 2 || !got[0].OK || got[0].Events != 1 || got[0].Kind != "logs" || got[1].OK || got[1].Message == "" || (len(got) > 2 && !got[2].OK) {
+		t.Fatalf("deliveries %+v %v", got, err)
+	}
+	if _, err := f.svc.Deliveries(f.ctx, Owner{Organization: uuid.New()}, d.ID); err == nil {
+		t.Fatal("another owner read the deliveries")
+	}
 }

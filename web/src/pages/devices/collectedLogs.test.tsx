@@ -108,6 +108,26 @@ describe("the Collected logs tab", () => {
     expect(screen.getByText("No file to read")).toBeInTheDocument();
   });
 
+  it("shows each source's delay, the readers' gaps and the blocks dropped", async () => {
+    const user = userEvent.setup();
+    installFakeApi({
+      ...routes(TECH, page([event("x")])),
+      "GET /devices/:id/collected-logs/status": ok({
+        reportedAt: "2026-12-04T10:00:00Z",
+        sources: [{ source: "linux.audit", lastEvent: "2026-12-04T09:58:00Z", delaySeconds: 300, events: 1200 }],
+        readers: [{ reader: "journal", failures: 4 }],
+        dropped: 7,
+      }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=collected");
+    const summary = await screen.findByText(/7 blocks dropped/);
+    await user.click(summary);
+    const table = await screen.findByRole("table", { name: "Sources" });
+    expect(within(table).getByText("Linux audit")).toBeInTheDocument();
+    expect(within(table).getByText("5 min")).toBeInTheDocument();
+    expect(screen.getByText(/the journal reader could not read in 4 passes/)).toBeInTheDocument();
+  });
+
   it("shows no status for a computer that has not reported one", async () => {
     installFakeApi(routes(TECH, page([event("x")])));
     renderApp("/devices/d1?tab=collected");

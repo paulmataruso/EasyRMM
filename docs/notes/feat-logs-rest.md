@@ -19,8 +19,12 @@ Base: `release/1.0.0-rc.14`. Migrations: main `96602_log_device_purges.sql`; log
 - A development machine: the receivers (TLS frame, 200-request burst) and the namespace and veth commands, run by hand. The ballast block and the whole of `bundle.sh` were not run; CI will.
 - Not on a real Windows computer: the policy-key read and the free-space read in the channel list. No vCenter read was made.
 
+## Added in the second pass
+- Recent deliveries of a syslog destination (main migration `96603_syslog_deliveries.sql`): each batch sent or failed and each test message of a saved destination, last 50, a repeated failure once. `GET /api/v1/syslog-destinations/{id}/deliveries` and the organization's route; a *Deliveries* button on each row (platform and organization tabs). The test message stays in Edit.
+- Per-source delay, last event and event count, reader failures (gaps) and blocks dropped: the collector writes `status.json` in the spool, the agent sends it with the status; shown under *Logging status*.
+- Purge of an organization or site also deletes the devices' status rows (store migration `96604_purge_scope_status.sql`).
+- A pending purge is shown read-only, with who asked and when, to the manager of the organization the device is in now; cancel stays with the old organization's manager.
+
 ## Not done, and why
-- The bundle story's console steps that set a destination (platform and organization) to the receivers and read what arrives: they need the console's selectors and the run's account, which cannot be checked without CI. The receivers, their addresses and files are handed to the story as `EASYRMM_BUNDLE_SYSLOG*` and `EASYRMM_BUNDLE_WEBHOOK*`.
-- Per-source delays, gaps and drops in the status: the collector's state is not shared with the agent yet.
-- Someone who manages only the new organization does not see a pending purge of the old one (it is the old organization's data).
-- The status row is not removed when an organization is purged (it holds settings outcomes only, no events).
+- The bundle story's Playwright steps that set a destination to the receivers (selectors cannot be checked without CI). The *Deliveries* view and `EASYRMM_BUNDLE_*` receiver variables are there for it.
+- No vitest for the Deliveries dialog.

@@ -6197,6 +6197,10 @@ export interface CollectedLogStatus {
   reportedAt?: string;
   configure?: { mode: "configured" | "undone"; at: string; items: { id: string; status: string; detail?: string }[] };
   file?: { state: "reading" | "not_needed" | "missing"; detail?: string };
+  /** The collector's own account: each source's newest event and how late it was written, reader failures (gaps), and blocks dropped for want of room. */
+  sources?: { source: string; lastEvent: string; delaySeconds: number; events: number }[];
+  readers?: { reader: string; failures: number }[];
+  dropped?: number;
 }
 
 export interface CollectedLogTimeline {

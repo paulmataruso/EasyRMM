@@ -305,7 +305,7 @@ function LoggingStatus({ base }: { base: string }) {
       .catch(() => setStatus(null));
     return () => ctl.abort();
   }, [base]);
-  if (!status?.configure && !status?.file) return null;
+  if (!status?.configure && !status?.file && !status?.sources?.length && !status?.readers?.length && !status?.dropped) return null;
   const items = status.configure?.items ?? [];
   const problems = items.filter((i) => i.status === "failed").length;
   const file = status.file ? FILE_SOURCE_TEXT[status.file.state] : undefined;
@@ -315,6 +315,8 @@ function LoggingStatus({ base }: { base: string }) {
         Logging status
         {status.configure && ` · Configure logging ${status.configure.mode === "configured" ? "ran" : "was undone"} ${formatDateTime(status.configure.at)}`}
         {problems > 0 && ` · ${problems} failed`}
+        {(status.dropped ?? 0) > 0 && ` · ${status.dropped} blocks dropped`}
+        {(status.readers ?? []).some((r) => r.failures > 0) && " · gaps"}
       </summary>
       <div className="mt-2 flex flex-col gap-2">
         {status.file && (
@@ -324,6 +326,34 @@ function LoggingStatus({ base }: { base: string }) {
             {status.file.detail && <span className="ml-2 text-muted">{status.file.detail}</span>}
           </p>
         )}
+        {(status.sources?.length ?? 0) > 0 && (
+          <table className="w-full text-left" aria-label="Sources">
+            <thead className="text-muted">
+              <tr>
+                <th className="py-1 pr-2 font-medium">Source</th>
+                <th className="py-1 pr-2 font-medium">Newest event</th>
+                <th className="py-1 pr-2 font-medium">Written after</th>
+                <th className="py-1 text-right font-medium">Events</th>
+              </tr>
+            </thead>
+            <tbody>
+              {status.sources?.map((s) => (
+                <tr key={s.source} className="border-t border-line">
+                  <td className="py-1 pr-2">{collectedSourceName(s.source)}</td>
+                  <td className="py-1 pr-2">{formatDateTime(s.lastEvent)}</td>
+                  <td className="py-1 pr-2">{s.delaySeconds < 60 ? "under a minute" : `${Math.round(s.delaySeconds / 60)} min`}</td>
+                  <td className="py-1 text-right tabular-nums">{s.events.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {(status.readers ?? []).filter((r) => r.failures > 0).map((r) => (
+          <p key={r.reader} className="text-warn">
+            Gaps: the {r.reader} reader could not read in {r.failures} passes. It reads again from where it stopped.
+          </p>
+        ))}
+        {(status.dropped ?? 0) > 0 && <p className="text-warn">{status.dropped} blocks were dropped because the collector&apos;s spool was full: the computer could not send fast enough.</p>}
         {items.length > 0 && (
           <table className="w-full text-left" aria-label="Configure logging settings">
             <thead className="text-muted">

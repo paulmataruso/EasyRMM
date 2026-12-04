@@ -15,6 +15,9 @@ interface ScheduledPurge {
   deviceName: string;
   organizationName: string;
   dueAt: string;
+  requestedBy?: string;
+  requestedAt?: string;
+  readOnly?: boolean;
 }
 
 /**
@@ -45,11 +48,16 @@ export function PurgeCollectedLogs({ device, onDone }: { device: Device; onDone:
       {waiting.map((p) => (
         <div key={p.id} className="flex flex-wrap items-center gap-2 text-sm" role="status">
           <span>
-            Its logs for {p.organizationName} are deleted on {formatDateTime(p.dueAt)}.
+            Its logs for {p.organizationName} are deleted on {formatDateTime(p.dueAt)}
+            {p.requestedBy && ` (asked for by ${p.requestedBy}${p.requestedAt ? ` on ${formatDateTime(p.requestedAt)}` : ""})`}.
           </span>
-          <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate(p.id)}>
-            Cancel the purge
-          </Button>
+          {p.readOnly ? (
+            <span className="text-xs text-muted">Only someone who manages {p.organizationName} can cancel it.</span>
+          ) : (
+            <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate(p.id)}>
+              Cancel the purge
+            </Button>
+          )}
         </div>
       ))}
       {manage && (

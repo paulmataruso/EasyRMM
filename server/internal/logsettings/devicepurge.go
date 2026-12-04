@@ -31,26 +31,38 @@ type ScheduledPurge struct {
 	RequestedBy      string    `json:"requestedBy"`
 	RequestedAt      time.Time `json:"requestedAt"`
 	DueAt            time.Time `json:"dueAt"`
+	// ReadOnly says the caller manages the organization the device is in now,
+	// not the one whose logs would go: they see who asked and when, and cannot
+	// cancel it.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
-// ScheduledPurges lists the purges waiting, soonest first, that the caller may
-// cancel (org.manage on the organization whose logs they would delete). device
-// narrows the list to one device.
+// ScheduledPurges lists the purges waiting, soonest first: those the caller may
+// cancel (org.manage on the organization whose logs they would delete) and,
+// read-only, those of a device in an organization the caller manages (the one it
+// moved to). device narrows the list to one device.
 func (s *Service) ScheduledPurges(ctx context.Context, c access.Caller, device uuid.UUID) ([]ScheduledPurge, error) {
 	var out []ScheduledPurge
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, device_id, device_name, organization_id, organization_name, requested_by, requested_at, due_at
-			FROM log_device_purges WHERE $1 = '00000000-0000-0000-0000-000000000000'::uuid OR device_id = $1 ORDER BY due_at`, device)
+		rows, err := tx.Query(ctx, `SELECT p.id, p.device_id, p.device_name, p.organization_id, p.organization_name, p.requested_by, p.requested_at, p.due_at,
+				d.organization_id
+			FROM log_device_purges p LEFT JOIN devices d ON d.id = p.device_id
+			WHERE $1 = '00000000-0000-0000-0000-000000000000'::uuid OR p.device_id = $1 ORDER BY p.due_at`, device)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var p ScheduledPurge
-			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.OrganizationID, &p.OrganizationName, &p.RequestedBy, &p.RequestedAt, &p.DueAt); err != nil {
+			var now *uuid.UUID
+			if err := rows.Scan(&p.ID, &p.DeviceID, &p.DeviceName, &p.OrganizationID, &p.OrganizationName, &p.RequestedBy, &p.RequestedAt, &p.DueAt, &now); err != nil {
 				return err
 			}
-			if c.Can(rbac.PermOrgManage, rbac.Org(p.OrganizationID)) {
+			switch {
+			case c.Can(rbac.PermOrgManage, rbac.Org(p.OrganizationID)):
+				out = append(out, p)
+			case now != nil && c.Can(rbac.PermOrgManage, rbac.Org(*now)):
+				p.ReadOnly = true
 				out = append(out, p)
 			}
 		}

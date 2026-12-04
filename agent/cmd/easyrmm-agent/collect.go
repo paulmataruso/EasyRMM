@@ -196,6 +196,11 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			}
 		}
 		e.writeSources(dir, sa)
+		if cs, ok := logcollect.ReadStatus(dir); ok && stop != nil {
+			e.logStatus.setCollector(&cs)
+		} else {
+			e.logStatus.setCollector(nil)
+		}
 		if linux && stop != nil {
 			e.logStatus.setFile(fileSourceStatus(logcollect.JournalKeepsNothing(), logcollect.HaveAuthFile))
 		} else {

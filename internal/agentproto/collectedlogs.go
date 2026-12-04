@@ -112,11 +112,33 @@ type FileSourceStatus struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// SourceStatus is one source as the collector sees it: its newest event, how
+// late that was written (the delay) and how many events it has had since the
+// collector started.
+type SourceStatus struct {
+	Source       string    `json:"source"`
+	LastEvent    time.Time `json:"lastEvent"`
+	DelaySeconds int       `json:"delaySeconds"`
+	Events       int64     `json:"events"`
+}
+
+// ReaderStatus counts the passes in which a reader could not read: stretches
+// the collector did not see, which it reads again from its position.
+type ReaderStatus struct {
+	Reader   string `json:"reader"`
+	Failures int64  `json:"failures"`
+}
+
 // CollectedStatus is what the agent tells the server of logging on the
 // computer, when something changes and at least hourly.
 type CollectedStatus struct {
 	Configure *ConfigureStatus  `json:"configure,omitempty"`
 	File      *FileSourceStatus `json:"file,omitempty"`
+	// Sources, Readers and Dropped are the collector's own account: delays,
+	// reader failures (gaps) and blocks the spool dropped for want of room.
+	Sources []SourceStatus `json:"sources,omitempty"`
+	Readers []ReaderStatus `json:"readers,omitempty"`
+	Dropped int64          `json:"dropped,omitempty"`
 }
 
 // CollectedAck answers a batch.

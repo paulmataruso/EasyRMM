@@ -25,6 +25,9 @@ type DeviceStatus struct {
 	Reported  *time.Time                   `json:"reportedAt,omitempty"`
 	Configure *agentproto.ConfigureStatus  `json:"configure,omitempty"`
 	File      *agentproto.FileSourceStatus `json:"file,omitempty"`
+	Sources   []agentproto.SourceStatus    `json:"sources,omitempty"`
+	Readers   []agentproto.ReaderStatus    `json:"readers,omitempty"`
+	Dropped   int64                        `json:"dropped,omitempty"`
 }
 
 var (
@@ -76,7 +79,28 @@ func cleanStatus(in *agentproto.CollectedStatus, now time.Time) *DeviceStatus {
 	if f := in.File; f != nil && fileStates[f.State] {
 		out.File = &agentproto.FileSourceStatus{State: f.State, Detail: clip(f.Detail, agentproto.MaxStatusDetail)}
 	}
-	if out.Configure == nil && out.File == nil {
+	for _, v := range in.Sources {
+		if len(out.Sources) == agentproto.MaxStatusItems {
+			break
+		}
+		if sourceRE.MatchString(v.Source) {
+			last := v.LastEvent.UTC()
+			if last.After(now.Add(MaxClockSkew)) {
+				last = now
+			}
+			out.Sources = append(out.Sources, agentproto.SourceStatus{Source: v.Source, LastEvent: last, DelaySeconds: max(0, v.DelaySeconds), Events: max(0, v.Events)})
+		}
+	}
+	for _, v := range in.Readers {
+		if len(out.Readers) == agentproto.MaxStatusItems {
+			break
+		}
+		if r := clip(v.Reader, 100); r != "" {
+			out.Readers = append(out.Readers, agentproto.ReaderStatus{Reader: r, Failures: max(0, v.Failures)})
+		}
+	}
+	out.Dropped = max(0, in.Dropped)
+	if out.Configure == nil && out.File == nil && len(out.Sources) == 0 && len(out.Readers) == 0 && out.Dropped == 0 {
 		return nil
 	}
 	return out
