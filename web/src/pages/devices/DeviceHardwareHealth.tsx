@@ -30,6 +30,7 @@ import {
   trendText,
   wasRead,
 } from "./hardwareHealthText";
+import { DiagnosticsCard, HardwareRaidCard } from "./HardwareRaidCards";
 
 const dash = <span className="text-muted">—</span>;
 
@@ -150,6 +151,8 @@ export function HardwareHealthCards({ device }: { device: Pick<Device, "id" | "o
       <SensorsCard items={items} deviceId={deviceId} />
       <PowerCard items={items} />
       {wasRead(raid.section) && <RaidCard items={items} />}
+      <HardwareRaidCard items={items} />
+      <DiagnosticsCard items={items} />
     </>
   );
 }
