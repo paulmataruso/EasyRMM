@@ -1,6 +1,6 @@
 # ADR-0094: The built-in script library
 
-* Status: Accepted (2026-12-02); implemented (2026-12-03): 211 scripts.
+* Status: Accepted (2026-12-02); implemented (2026-12-03): 211 scripts; amended 2026-12-04 (one exception, Install Chocolatey): 212 scripts.
 * Builds on: ADR-0017 (jobs), ADR-0064 (PowerShell on Windows), ADR-0067
   (a run's full output).
 
@@ -41,7 +41,7 @@ held to one standard.
   script that does not hold to its form (documented parameters, strict
   error handling, plain ASCII, Windows PowerShell 5.1) or that does
   something no built-in script does:
-  * run text as code, or code from the internet;
+  * run text as code, or code from the internet (one exception, below);
   * turn protection off or work around it (Microsoft Defender's settings
     and exclusions, the firewall, User Account Control, SELinux, the audit
     policy);
@@ -123,3 +123,26 @@ held to one standard.
   a script (favorites, schedules, the right-click menu, the run dialog)
   would have needed a second path, and the same thing would have looked
   different in two places.
+
+## Amendment (2026-12-04, decided in review): Install Chocolatey
+A real-computer proof on Windows 11 found that the software job's Chocolatey
+manager said "Chocolatey is not installed" and that the library could not
+install it. Chocolatey's only supported install is its own install script,
+downloaded and run, so **Install Chocolatey** (`win.software.chocolatey-install`)
+is the one built-in script that runs code from the internet. It is held to
+these limits, which the build enforces (`chocolateyInstall` in
+`server/internal/scriptlib/rules.go`, and `chocolatey_test.go`):
+
+* the address is fixed in the script, `https://community.chocolatey.org/install.ps1`,
+  and is not an argument; the script is fetched over TLS 1.2 into a folder
+  that only SYSTEM and Administrators can reach and is removed afterwards;
+* it is downloaded to a file and run with `powershell.exe -File`, never as
+  text (no `Invoke-Expression`, no `DownloadString`);
+* it has a dry run (`-WhatIf`) that checks the address answers and changes
+  nothing; where Chocolatey is already installed the script only says which
+  version and changes nothing, so it is safe to run again;
+* a `ProgramData\chocolatey` folder that holds files but no `choco.exe` is not
+  touched.
+
+Every other script is still refused if it makes web requests outside
+*Network*; the exception is for that one key.

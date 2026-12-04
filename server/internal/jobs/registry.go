@@ -303,6 +303,18 @@ func stateOfErrors(errs []agentproto.RegError) (state, reason string) {
 	return "unknown", e.Message
 }
 
+// notRegistryRun is nil for a registry run, and for any other kind the typed
+// refusal that names the route that does answer for it.
+func notRegistryRun(kind string) error {
+	switch kind {
+	case KindRegistryQuery, KindRegistryChange:
+		return nil
+	case KindEventlogQuery, KindEventlogManage:
+		return apperr.Conflict("result_wrong_route", "This is an event log run: read it at /api/v1/job-runs/{id}/eventlog.")
+	}
+	return apperr.Conflict("result_wrong_route", "This run has no structured result: read its output at /api/v1/job-runs/{id}/output.")
+}
+
 // readRegistry reads a run's result for the caller (see easyrmm_job_run_result).
 func (s *Service) readRegistry(ctx context.Context, c access.Caller, id uuid.UUID, recordAction string, then func(pgx.Tx, *RegistryResultView, *agentproto.RegistryResult) error) (*RegistryResultView, *agentproto.RegistryResult, error) {
 	var (
@@ -313,6 +325,23 @@ func (s *Service) readRegistry(ctx context.Context, c access.Caller, id uuid.UUI
 		runErr, agent, kind *string
 		started, finished   *time.Time
 	)
+	// A run of another kind is not a registry result: say where its own
+	// result is, instead of failing to decode it.
+	var runKind *string
+	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT j.kind FROM job_runs jr JOIN jobs j ON j.id = jr.job_id WHERE jr.id = $1`, id).Scan(&runKind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}); err != nil {
+		return nil, nil, err
+	}
+	if runKind != nil {
+		if err := notRegistryRun(*runKind); err != nil {
+			return nil, nil, err
+		}
+	}
 	kindDef := Kinds[KindRegistryQuery]
 	read := scopeOf(c, kindDef.ReadPerm)
 	record := map[string]string{}

@@ -38,6 +38,30 @@ type OwnerAnswer struct {
 // long), with nil answers.
 type OwnerReader func(values []OwnerValue) (answers []OwnerAnswer, note string)
 
+// ownerDeadlineSeconds is the time the reader gives its slowest read: it
+// answers, with what it could not read said, before the agent's own timeout
+// (a domain member's gpresult takes 25 seconds on a cold start).
+const ownerDeadlineSeconds = 15
+
+type ownerRequestValue struct {
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Defender bool   `json:"defender,omitempty"`
+}
+
+// ownerRequest is the reader's request file for the values, with its deadline.
+func ownerRequest(values []OwnerValue) ([]byte, error) {
+	req := struct {
+		Registry        []ownerRequestValue `json:"registry"`
+		DeadlineSeconds int                 `json:"deadlineSeconds"`
+	}{DeadlineSeconds: ownerDeadlineSeconds}
+	for _, v := range values {
+		req.Registry = append(req.Registry, ownerRequestValue{Path: v.Path, Name: v.Name,
+			Defender: strings.Contains(strings.ToLower(v.Path), "windows defender")})
+	}
+	return json.Marshal(req)
+}
+
 type ownerRef struct {
 	rel  []string
 	name string

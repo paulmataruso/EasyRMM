@@ -38,8 +38,9 @@ func catalog(scripts []Script) string {
 	b.WriteString("| Changes | It changes the computer; its description says exactly what. *Dry run* means it takes `-WhatIf` (`--dry-run` on Linux) and then only says what it would do. |\n\n")
 	b.WriteString("Arguments go in the Run dialog one per line: the name on one line and its value on the\n")
 	b.WriteString("next. A script's description in the console lists its arguments and their defaults.\n\n")
-	b.WriteString("No built-in script runs code from the internet, turns protection off, reads or sets\n")
-	b.WriteString("passwords and keys, clears logs, or installs operating system updates\n")
+	b.WriteString("No built-in script, except Install Chocolatey, runs code from the internet; none turns\n")
+	b.WriteString("protection off, reads or sets passwords and keys, clears logs, or installs operating\n")
+	b.WriteString("system updates\n")
 	b.WriteString("([ADR-0094](../architecture/adr/0094-the-built-in-script-library.md)).\n")
 	for _, platform := range []string{Windows, Linux} {
 		title := "Windows"

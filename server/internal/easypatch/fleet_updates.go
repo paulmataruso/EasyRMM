@@ -142,6 +142,11 @@ func (s *Service) resolveScope(ctx context.Context, c access.Caller, cl *Client,
 		ep := engineOf(in.OrganizationID)
 		switch {
 		case ep == nil && c.CanInOrg(rbac.PermPatchView, in.OrganizationID):
+			if known, err := s.orgExists(ctx, c, in.OrganizationID); err != nil {
+				return out, err
+			} else if !known {
+				return out, apperr.NotFound()
+			}
 			return out, errOrgNotLinked
 		case ep == nil:
 			return out, apperr.NotFound()
@@ -555,11 +560,22 @@ func (s *Service) RemoveUpdateFromDevices(ctx context.Context, c access.Caller, 
 // removing it. An update already held there stays held.
 func (s *Service) holdForRemoval(ctx context.Context, c access.Caller, guid, org uuid.UUID, reason string) error {
 	_, err := s.HoldUpdate(ctx, c, guid, HoldInput{OrganizationID: org, Reason: reason})
-	// The engine answers a conflict for an update held there already.
-	if e, ok := apperr.As(err); ok && e.Kind == apperr.KindConflict {
+	// The engine answers a conflict for an update held there already. An
+	// organization that is not in the engine is a conflict too, but nothing
+	// was held then: it stops the removal.
+	if e, ok := apperr.As(err); ok && e.Kind == apperr.KindConflict && e.Code != errOrgNotLinked.Code {
 		return nil
 	}
 	return err
+}
+
+// orgExists tells whether id is an EasyRMM organization.
+func (s *Service) orgExists(ctx context.Context, c access.Caller, id uuid.UUID) (bool, error) {
+	var ok bool
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)`, id).Scan(&ok)
+	})
+	return ok, err
 }
 
 // HoldInput holds an update in one organization, or in every organization
@@ -605,6 +621,15 @@ func (s *Service) HoldUpdate(ctx context.Context, c access.Caller, guid uuid.UUI
 		}
 		switch {
 		case org == nil && c.CanInOrg(rbac.PermPatchView, in.OrganizationID):
+			// Only an EasyRMM organization id is known here (not the
+			// engine's own): one that does not exist is not found.
+			known, err := s.orgExists(ctx, c, in.OrganizationID)
+			if err != nil {
+				return HoldView{}, err
+			}
+			if !known {
+				return HoldView{}, apperr.NotFound()
+			}
 			return HoldView{}, errOrgNotLinked
 		case org == nil:
 			return HoldView{}, apperr.NotFound()

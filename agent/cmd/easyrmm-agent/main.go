@@ -1100,8 +1100,17 @@ func (e *env) removeFiles() (later bool, err error) {
 	// Empty folders of the agent's own go too; Remove leaves a folder with
 	// files, such as MeshAgent's when removing it failed.
 	if e.paths.Windows() {
-		_ = os.Remove(filepath.Dir(e.paths.Binary()))
-		_ = os.Remove(filepath.Dir(filepath.Dir(e.paths.Binary())))
+		// The program's folder holds the program while it runs: it goes at
+		// the restart, after the program, with the folder above it.
+		if host.RemoveFolderLater(filepath.Dir(e.paths.Binary())) {
+			later = true
+		}
+		if host.RemoveFolderLater(filepath.Dir(filepath.Dir(e.paths.Binary()))) {
+			later = true
+		}
+		// The hardening script's lock file is only a lock; its manifest,
+		// the record of what it changed, stays (removeLeftovers).
+		removeLeftovers(filepath.Dir(e.paths.State()))
 	} else {
 		_ = os.Remove(filepath.Dir(e.paths.MeshAgent()))
 	}

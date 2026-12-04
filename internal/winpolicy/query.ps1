@@ -26,6 +26,7 @@
 # list in the request's order:
 #
 #   {"registry": [answer], "security": [answer], "audit": [answer], "notes": ["..."]}
+#   (The request may also hold "deadlineSeconds", 5 to 300: the slowest read, gpresult, then takes the time left of it.)
 #   answer: {"result": "owner|none|cannot_tell", "owner": "...", "policy": "...",
 #            "value": "...", "reasons": ["..."], "mdm": {...}}
 #
@@ -50,9 +51,13 @@ function Read-ErQuery {
     $q = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     if ($null -eq $q -or $q -isnot [System.Management.Automation.PSCustomObject]) { throw 'The request is not a JSON object.' }
     foreach ($p in $q.PSObject.Properties) {
-        if ($p.Name -notin 'registry', 'security', 'audit') { throw "The request has an unknown field: $($p.Name)." }
+        if ($p.Name -notin 'registry', 'security', 'audit', 'deadlineSeconds') { throw "The request has an unknown field: $($p.Name)." }
     }
-    $out = @{ Registry = @(); Security = @(); Audit = @() }
+    $out = @{ Registry = @(); Security = @(); Audit = @(); DeadlineSeconds = 0 }
+    if ($null -ne $q.deadlineSeconds) {
+        if ($q.deadlineSeconds -isnot [int] -or $q.deadlineSeconds -lt 5 -or $q.deadlineSeconds -gt 300) { throw 'deadlineSeconds is a number of seconds from 5 to 300.' }
+        $out.DeadlineSeconds = [int]$q.deadlineSeconds
+    }
     foreach ($r in @($q.registry | Where-Object { $null -ne $_ })) {
         if ($r -isnot [System.Management.Automation.PSCustomObject] -or
             [string]$r.path -notmatch '^HKLM\\[^\x00-\x1f]{1,250}$' -or $null -eq $r.name -or
@@ -94,6 +99,9 @@ try {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 2
 }
+# With a deadline, the slow record (gpresult) takes what time is left, and where it does not finish the answer says
+# so, instead of the caller giving up on a reader that has not answered.
+if ($ErQuery.DeadlineSeconds -gt 0) { $script:ErDeadline = (Get-Date).AddSeconds($ErQuery.DeadlineSeconds) }
 $ErQueryWork = New-ErWorkFolder 'easyrmm-winpolicy-'
 try {
     $context = Get-ErPolicyContext $ErQueryWork

@@ -4,7 +4,7 @@
      go test ./server/internal/scriptlib/ -run TestCatalog -update-catalog
      Do not edit by hand. -->
 
-EasyRMM ships with 211 scripts for everyday administration: 169 for Windows and 42 for
+EasyRMM ships with 212 scripts for everyday administration: 170 for Windows and 42 for
 Linux. They are in the console's **Scripts** module beside your own, marked *Built-in*;
 [Scripts and jobs](scripts-and-jobs.md#the-built-in-library) says how they are used. A
 built-in script cannot be edited: **Duplicate** makes a copy that is yours.
@@ -22,8 +22,9 @@ computer:
 Arguments go in the Run dialog one per line: the name on one line and its value on the
 next. A script's description in the console lists its arguments and their defaults.
 
-No built-in script runs code from the internet, turns protection off, reads or sets
-passwords and keys, clears logs, or installs operating system updates
+No built-in script, except Install Chocolatey, runs code from the internet; none turns
+protection off, reads or sets passwords and keys, clears logs, or installs operating
+system updates
 ([ADR-0094](../architecture/adr/0094-the-built-in-script-library.md)).
 
 ## Windows
@@ -137,6 +138,7 @@ passwords and keys, clears logs, or installs operating system updates
 | Script | Effect | What it does |
 |---|---|---|
 | Browser extensions of every user | Reads | Lists the Chrome and Edge extensions and the Firefox add-ons in every browser profile of every Windows profile, with name, version and ID, and the extensions that a policy forces in. Useful to find an unwanted or risky extension across users. |
+| Install Chocolatey | Changes, dry run | Installs Chocolatey, the package manager, by the publisher's own install script, so that Software installs can use it. Where Chocolatey is already installed, the script only says which version and changes nothing. Needs: Internet access to community.chocolatey.org. |
 | Installed software | Reads | Lists the programs installed on the computer with version, publisher and install date, for the machine and for each signed-in user, and whether each is 32- or 64-bit. It is the list that Installed apps shows, without system components and updates. |
 | Update Microsoft 365 Apps now | Changes, dry run | Asks Microsoft 365 Apps (Office Click-to-Run) to look for an update now and install it silently in the background, instead of waiting for its schedule. The script does not wait for the update to finish. Needs: Microsoft 365 Apps or Office installed by Click-to-Run, with updates turned on. Without it the script says so and ends well. |
 | Microsoft 365 Apps and Office version | Reads | Shows which Microsoft 365 Apps or Office is installed: the products, the version, 32- or 64-bit, the update channel by its name and whether updates are on. Editions of Office that were installed with Windows Installer (MSI) are listed too. |
