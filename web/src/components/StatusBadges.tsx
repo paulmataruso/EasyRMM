@@ -125,6 +125,7 @@ const ACTIONS: Record<string, string> = {
   "device.repair_end": "Repair ended",
   "device.removal_request": "Asked to remove device",
   "device.removal_cancel": "Cancelled device removal",
+  "device.bulk_removal": "Removed several devices",
   "device.removal_failed": "Agent could not remove itself",
   "device.address_change": "Agent changed server address",
   "device.address_change_failed": "Agent could not change server address",

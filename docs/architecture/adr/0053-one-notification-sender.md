@@ -68,9 +68,8 @@
     destination is refused only for want of an approval (and says so in a
     notice); an organization's administrators may also ask. One refused
     address among the addresses a name resolves to refuses the name.
-  * **A webhook's `413`** fails its delivery for now: the split needs a
-    delivery that carries several alerts, which comes with digests in
-    slice 4. The cap of 2,000 unsent deliveries per organization is
+  * **A webhook's `413`** failed its delivery in this slice; the split is
+    built (see "Amended 2026-12-04"). The cap of 2,000 unsent deliveries per organization is
     enforced where events are queued, in slice 4.
   * **Tests answer sooner**: the request that queues a test waits up to 35
     seconds, and answers as soon as the delivery has ended or has been tried
@@ -101,10 +100,8 @@
     thresholds are the ADR's: at least half and at least 20, silent for 3
     minutes, ended when more than half of those counted have checked in
     after it began, or by a super administrator.
-  * **A policy change's hold is 5 minutes**; the restart extension (a
-    successor within ADR-0052's start delay after a restart) is not built:
-    a successor that opens after the planner released the resolution
-    starts a new incident. The acknowledgement of a held incident carries
+  * **A policy change's hold is 5 minutes**, and lasts until 5 minutes
+    after the serving floor (below, "Amended 2026-12-04"). The acknowledgement of a held incident carries
     over in the planner, not in `Evaluate`: the console's new alert does not
     show it.
   * **An alert acknowledged before its wait ended sends nothing**, as the
@@ -120,10 +117,10 @@
   * **`agent_uninstalled_at`** is added in slice 4 (the outage and hold
     queries name it); slice 7 sets it and adds the other columns of that
     slice.
-  * **Not built in slice 4**: the `413` split at send time (a webhook
-    delivery carries one alert, or the alerts folded into one outage), the
-    transient-failure injection tests of the planner (its classification is
-    unit-tested), and `engine_handoffs`' journal row (slice 6).
+  * **Not built in slice 4**: `engine_handoffs`' journal row (slice 6). The
+    `413` split, the restart extension of a policy change's hold and the
+    planner's transient-failure tests were built later: see "Amended
+    2026-12-04".
 * Part of [the feature plan](../feature-plan.md): F2 and feature 7. Where
   this ADR departs from the plan, the plan lists it.
 
@@ -1137,6 +1134,33 @@ never taken from a value.
 * A person's change is therefore sent within 15 seconds, by the planner,
   not by that person's transaction, whose scope could not write the
   platform's deliveries.
+
+### Amended 2026-12-04 (decided in review): the 413 split, the restart extension, the planner's failure tests
+* **The `413` split.** A generic webhook answered `413` has its delivery
+  divided in two, once: the delivery keeps its row and its place with the
+  first half of what it carried, and the second half is a new row with the
+  same queue time and the next id (`nextID`), so nothing queued about the same
+  time slips between them; both are tried at once, with a fresh attempt count.
+  What is divided is the delivery's alerts, or, for a site outage, the
+  alerts folded into it (`alertIds`); a delivery with one of either, a notice,
+  or a half (`Message.Half`) is not divided, and fails as any permanent answer
+  does. The body's other fields repeat in each half. The channel is not
+  marked failing for the `413`. A database error while splitting leaves the
+  delivery leased, to be tried again when the lease ends. Webhooks today queue
+  one alert per event, so only a site outage's folded alerts reach this
+  split now. Slack and Teams are not split.
+* **The restart extension.** A policy change's resolution is held until
+  `PolicyHold` after the later of its own end and the serving floor
+  (`SeenFloor`: the server's start of serving agents plus ADR-0052's start
+  delay), because no alert opens before the floor, so a successor cannot have
+  opened. A successor that opens inside it continues the incident (the
+  acknowledgement and the id carried over, nothing sent).
+* **Transient failures of the planner are tested** with the failure injected
+  where it happens (a trigger raising SQLSTATE 40001 as a row is marked
+  planned): a failed batch leaves its rows as they were and nothing queued, the
+  third failure in a row goes row by row with half the batch and counts each
+  row's failure, a row that keeps failing is set aside at its third, and once
+  the failure goes every row is planned exactly once.
 
 ### Restarts, and EasyRMM itself unreachable
 * **The server's**: ADR-0052's offline rule as pull request #51 builds it

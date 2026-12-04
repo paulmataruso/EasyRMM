@@ -183,6 +183,9 @@ type receiver struct {
 	status   int
 	retry    string
 	requests []recvReq
+	// maxAlerts, when above zero, makes the receiver answer 413 to a body that
+	// carries more alerts or folded alert ids than that.
+	maxAlerts int
 }
 
 type recvReq struct {
@@ -199,6 +202,9 @@ func newReceiver(t *testing.T) *receiver {
 		r.mu.Lock()
 		r.requests = append(r.requests, recvReq{path: req.URL.RequestURI(), header: req.Header.Clone(), body: b})
 		status, retry := r.status, r.retry
+		if r.maxAlerts > 0 && (bytes.Count(b, []byte(`"alertId"`)) > r.maxAlerts || countFolded(b) > r.maxAlerts) {
+			status = http.StatusRequestEntityTooLarge
+		}
 		r.mu.Unlock()
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
@@ -212,6 +218,19 @@ func newReceiver(t *testing.T) *receiver {
 	r.StartTLS()
 	t.Cleanup(r.Close)
 	return r
+}
+
+// countFolded is how many alert ids a body's site outage lists.
+func countFolded(b []byte) int {
+	var v struct {
+		Site *struct {
+			AlertIDs []string `json:"alertIds"`
+		} `json:"site"`
+	}
+	if json.Unmarshal(b, &v) != nil || v.Site == nil {
+		return 0
+	}
+	return len(v.Site.AlertIDs)
 }
 
 func (r *receiver) set(status int, retry string) {

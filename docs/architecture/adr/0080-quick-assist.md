@@ -831,10 +831,16 @@ everything. These are in ADR-0095 ("What was built and decided in slices 3 to 6"
   the server revokes the token and the endpoint the agent made. Proven with
   Go integration tests against the engine's stand-in and runner tests with a
   fake agent; the ad-hoc agent itself has not run on Windows.
-* **Not built:** the page cannot show the hash of the file the user
-  downloads (the trailer differs per download); the response carries the
-  program's hash in `X-Program-Sha256`. Everything else this list once held is
-  built; see the next section.
+* **The hash.** The page cannot show the hash of the file the user
+  downloads (the trailer differs per download); it shows the hash and size of
+  the base program of every platform and architecture the server has, Arm
+  included, with a command that hashes the first bytes of the file (`head -c
+  SIZE file | sha256sum`; on Windows a PowerShell one with `Get-FileHash`,
+  added 2026-12-04, decided in review). The response also carries the program's
+  hash in `X-Program-Sha256`. The Arm program and `run.sh` on an Arm computer
+  were built earlier and are tested (`TestPageListsEveryRunnerWithItsHash`,
+  `TestRunScriptChoosesArm`); the Windows Arm runner has not run on a real
+  Windows on Arm computer.
 
 ## Amended 2026-12-03 (decided in review): the rest of the list
 

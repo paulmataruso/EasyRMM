@@ -751,6 +751,21 @@ none.*
   `.env`'s `EASYRMM_VERSION` below it, and with no version to be had;
   `release.yml` refusing a tag above the stop on a commit without it.
 
+### Stop refusal in setup.sh, as built (amended 2026-12-04)
+*Decided in review, where this ADR was silent.*
+
+* The bundle carries the stop in `deploy/upgrade-from` (written by
+  `deploy-tree.sh` from `scripts/release/upgrade-from`); a clone has none, so
+  nothing is refused there. The logic is `deploy/scripts/upgrade-stop.sh`,
+  sourced by `setup.sh` and tested by `upgrade-stop_test.sh` (version order,
+  the stop file, each source of the running version).
+* The running version comes from the updater (`EASYRMM_UPGRADE_FROM`, the
+  lower of what it knows, taken only with its lock descriptor), else the running
+  server, else the old `.env`. With none, `setup.sh` refuses.
+* Found on the way: `bundle.sh` took the first line of the stop file after
+  removing comments, which was the empty line left by the file's comment, so no
+  manifest carried `upgradeFrom`. It now takes the first non-empty line.
+
 ### Requests from the console, as built (amended 2026-12-03)
 *Decided in review, where this ADR was silent.*
 
@@ -922,8 +937,8 @@ run, by the stop's own updater, goes on. They never go down to a stop
 below the running server: that deployment is upgraded by hand. A manifest
 of a later `schemaVersion` is read as this one, and fields the updater
 does not know are ignored, so that an updater can always install the
-release that carries its successor. Not built: `setup.sh --upgrade`'s own
-refusal of the same jump, and the version the updater would pass it.
+release that carries its successor. `setup.sh --upgrade`'s own refusal of the same jump
+and the version the updater passes it are built (amended 2026-12-04, "Stop refusal in setup.sh").
 
 *Amended 2026-11-21, with the implementation:* what is built so far.
 Unit tests drive every step against a fake Docker, and verification

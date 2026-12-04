@@ -1010,7 +1010,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).WithNames(ssoNames(moves, agentAddresses)).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
 	agentfilesapi.New(d.AgentFiles).Register(mux)
-	removalapi.New(d.Agents, d.Devices).Register(mux)
+	removalapi.New(d.Agents, d.Devices, d.Sessions).Register(mux)
 	repairsapi.New(d.Recovery).Register(mux)
 	mux.Handle("GET /api/v1/health", httpapi.Handle(func(w http.ResponseWriter, _ *http.Request) error {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": Version})

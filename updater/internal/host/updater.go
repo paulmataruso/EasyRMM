@@ -1026,7 +1026,7 @@ func (up *upgrade) checkImages(ctx context.Context) error {
 // setUp runs the new setup.sh --upgrade (ADR-0052, step 5), told not to
 // install the updater, which replaces itself only at the confirm.
 func (up *upgrade) setUp(ctx context.Context) error {
-	if err := runSetup(ctx, up.newDeploy, up.u.held, up.u.Log); err != nil {
+	if err := runSetup(ctx, up.newDeploy, up.u.held, up.u.floor(up.versions), up.u.Log); err != nil {
 		return err
 	}
 	// setup.sh may add settings and set the server's version from the

@@ -132,7 +132,7 @@ tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --format=g
 # --- Manifest -----------------------------------------------------------------
 # upgrade-from names the release that must run first (ADR-0061: the one that
 # began recording each server's names); empty or absent names none.
-upgrade_from=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$root/scripts/release/upgrade-from" 2> /dev/null | head -n 1 || true)
+upgrade_from=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$root/scripts/release/upgrade-from" 2> /dev/null | grep -m1 . || true)
 UPGRADE_FROM=$upgrade_from "$root/scripts/release/manifest.sh" "$version" "$(git -C "$root" rev-parse HEAD)" "$out/$name-deploy.tar.gz" "$compose" \
   > "$out/$name-manifest.json"
 

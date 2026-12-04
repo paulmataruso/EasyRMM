@@ -1484,10 +1484,11 @@ proved it wrong. Each is a decision, not the owner's.
   that signs: jobs, agent updates, uninstalls, MeshAgent's downloads (in a
   transaction of their own, so a download that cannot be recorded is not signed),
   EasyPatch installs, repairs and trust instructions (each in a transaction of its
-  own). **Not yet through the ring**: the WebSocket channel's frames
-  (`agentchannel.Options.Key`) and Quick Assist's tickets and runner key take the
-  ring's newest key when the server starts. Slice 2 changes both before a second
-  key exists: the channel looks the key up for each message (ADR-0059's rule,
+  own). The WebSocket channel's frames and Quick Assist's tickets and runner key took
+  the ring's newest key when the server starts; slice 2 changed both (checked
+  2026-12-04: `channelKey` looks the key up for each message, tested through the
+  ring by `TestChannelFramesFollowTheRing`; the Quick Assist runner by
+  `TestRunnerIsGivenTheNewestKeyAndTicketsOutliveARotation`): the channel looks the key up for each message (ADR-0059's rule,
   item 2 under "What depends on this"), and a Quick Assist runner is given the
   key its device is signed for.
 * **`server_instances`** is written at start, with each reload (every 30

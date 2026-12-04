@@ -36,7 +36,8 @@
 # .env copied in, takes every setting from that .env (no other options but
 # --no-updater, and nothing is asked), sets the release's server version,
 # lists settings the release adds, and gives the data directories their
-# owners (ADR-0052).
+# owners (ADR-0052). It refuses a release whose required upgrade stop, named in
+# deploy/upgrade-from, is above the version that runs.
 #
 # Run as root, setup.sh installs the host updater (ADR-0052;
 # docs/operations/updater.md): /usr/local/sbin/easyrmm-updater from
@@ -54,6 +55,8 @@ set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # shellcheck source-path=SCRIPTDIR source=setup-mail.sh
 . "${self%/*}/setup-mail.sh"
+# shellcheck source-path=SCRIPTDIR source=upgrade-stop.sh
+. "${self%/*}/upgrade-stop.sh"
 cd "$(dirname "$0")/.."
 
 hostname=""
@@ -376,6 +379,8 @@ if [[ "$upgrade" == true ]]; then
   [[ $nargs -eq 1 ]] || die "--upgrade takes no other options but --no-updater: every setting comes from .env"
   [[ $(id -u) -eq 0 ]] || die "--upgrade needs root (sudo)"
   [[ -e .env ]] || die "--upgrade needs the deployment's .env here: copy it from the release you are upgrading from"
+  # The jump over a required stop is refused before anything changes (ADR-0052).
+  check_upgrade_stop upgrade-from "$(env_value EASYRMM_VERSION)"
   url=$(env_value EASYRMM_PUBLIC_URL)
   url=${url#https://}
   url=${url%%/*}
