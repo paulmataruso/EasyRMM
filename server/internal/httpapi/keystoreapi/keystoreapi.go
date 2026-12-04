@@ -41,6 +41,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/organizations/{id}/keystore-settings", a.settings)
 	r("PUT /api/v1/organizations/{id}/keystore-settings", a.setSettings)
 	r("POST /api/v1/organizations/{id}/keystore/rotate-key", a.rotateKey)
+	r("POST /api/v1/organizations/{id}/keystore/retired-keys/{keyId}/destroy", a.destroyRetiredKey)
 	// Setting the keystore up and keeping it, from the console (ADR-0081,
 	// amended 2026-11-30). The service asks for a step-up and audits each.
 	r("POST /api/v1/keystore/init", a.setUp)
@@ -50,6 +51,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/keystore/bundles/{version}", a.bundle)
 	r("POST /api/v1/keystore/start-over", a.startOver)
 	r("POST /api/v1/keystore/versions", a.newVersion)
+	r("POST /api/v1/keystore/versions/{version}/destroy", a.destroyVersion)
 	r("GET /api/v1/keystore/recovery-file", a.recoveryFile)
 	r("POST /api/v1/keystore/restore", a.restore)
 	r("POST /api/v1/keystore/change-protection", a.changeProtection)
@@ -76,6 +78,27 @@ func (a *API) rotateKey(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusAccepted, out)
+	return nil
+}
+
+// destroyRetiredKey destroys a retired escrow key once nothing needs it.
+func (a *API) destroyRetiredKey(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	keyID, err := uuid.Parse(r.PathValue("keyId"))
+	if err != nil {
+		return apperr.NotFound()
+	}
+	if err := a.svc.DestroyRetiredKey(r.Context(), httpapi.Caller(r), id, keyID); err != nil {
+		return err
+	}
+	out, err := a.svc.SettingsOf(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -404,6 +427,28 @@ func (a *API) newVersion(w http.ResponseWriter, r *http.Request) error {
 	}
 	noStore(w)
 	httpapi.WriteJSON(w, http.StatusCreated, map[string]any{"version": version})
+	return nil
+}
+
+// destroyVersion destroys an old KEK version once nothing needs it. The
+// recovery code is typed; the answer says which version went.
+func (a *API) destroyVersion(w http.ResponseWriter, r *http.Request) error {
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || version < 1 {
+		return apperr.NotFound()
+	}
+	var b struct {
+		Code string `json:"code"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	got, err := a.svc.DestroyKEKVersion(r.Context(), httpapi.Caller(r), version, []byte(b.Code))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"version": got})
 	return nil
 }
 

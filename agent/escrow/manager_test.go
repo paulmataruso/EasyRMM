@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,8 @@ type stubManager struct {
 	volErr error
 	events []string
 	fail   map[string]error
+	// pinGiven is the starting PIN AddTPMPINProtector received.
+	pinGiven string
 }
 
 func (m *stubManager) ev(e string) { m.events = append(m.events, e) }
@@ -82,6 +85,19 @@ func (m *stubManager) AddTPMProtector(context.Context, string) error {
 		return err
 	}
 	m.ev("tpm")
+	return nil
+}
+
+// pinGiven is the PIN the stub was asked to add, so a test can see that it
+// arrived and that nothing else saw it.
+func (m *stubManager) AddTPMPINProtector(_ context.Context, _, pin string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["tpmpin"]; err != nil {
+		return err
+	}
+	m.ev("tpmpin")
+	m.pinGiven = pin
 	return nil
 }
 
@@ -170,6 +186,80 @@ func TestEnableEscrowsAndVerifiesBeforeItEncrypts(t *testing.T) {
 	f2, m2 := managerFx(t)
 	if o := f2.enable(agentproto.BitLockerEnableParams{Computer: computer, Volume: "C:", Encryption: "full"}); !o.OK || m2.joined() != "add,tpm,encrypt:full" {
 		t.Fatalf("full: %+v %s", o, m2.joined())
+	}
+}
+
+func TestEnableWithATPMAndPINAddsThePINProtector(t *testing.T) {
+	f, m := managerFx(t)
+	m.pre.StartupPINAllowed = true
+	out := f.enable(agentproto.BitLockerEnableParams{Computer: computer, Volume: "C:", Protector: "tpm_pin", Pin: "482915"})
+	if !out.OK || out.Data.Protector != "tpm_pin" || out.Data.Encryption != "started" {
+		t.Fatalf("result: %+v", out)
+	}
+	if m.joined() != "add,tpmpin,encrypt:used" || m.pinGiven != "482915" {
+		t.Fatalf("order %s, pin %q", m.joined(), m.pinGiven)
+	}
+	// The PIN is in no log, no request to the server and no result.
+	all := f.logs.String()
+	for _, r := range f.server.records {
+		all += r.Enc + r.Ciphertext + r.Fingerprint
+	}
+	if strings.Contains(all, "482915") {
+		t.Fatal("the PIN is in a log or a request")
+	}
+	// Printing the parameters never shows it.
+	p := agentproto.BitLockerEnableParams{Computer: computer, Volume: "C:", Protector: "tpm_pin", Pin: "482915"}
+	if strings.Contains(fmt.Sprintf("%v %+v %s", p, p, p), "482915") {
+		t.Fatal("the PIN printed")
+	}
+	// The TPM alone is still the default.
+	f2, m2 := managerFx(t)
+	if o := f2.enable(enableP); !o.OK || o.Data.Protector != "tpm" || m2.joined() != "add,tpm,encrypt:used" {
+		t.Fatalf("default: %+v %s", o, m2.joined())
+	}
+}
+
+func TestEnableWithAPINRefusesBeforeChangingAnything(t *testing.T) {
+	boom := errors.New("boom")
+	pin := func(protector, pin string) agentproto.BitLockerEnableParams {
+		return agentproto.BitLockerEnableParams{Computer: computer, Volume: "C:", Protector: protector, Pin: pin}
+	}
+	cases := map[string]struct {
+		allowed bool
+		p       agentproto.BitLockerEnableParams
+		code    string
+	}{
+		"no PIN":              {true, pin("tpm_pin", ""), "bad_params"},
+		"a short PIN":         {true, pin("tpm_pin", "12345"), "bad_params"},
+		"a long PIN":          {true, pin("tpm_pin", "123456789012345678901"), "bad_params"},
+		"letters":             {true, pin("tpm_pin", "12ab56"), "bad_params"},
+		"a PIN with the TPM":  {true, pin("tpm", "123456"), "bad_params"},
+		"a PIN, no protector": {true, pin("", "123456"), "bad_params"},
+		"an unknown one":      {true, pin("usb", "123456"), "bad_params"},
+		"policy forbids it":   {false, pin("tpm_pin", "123456"), "startup_pin_not_allowed"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, m := managerFx(t)
+			m.pre.StartupPINAllowed = c.allowed
+			out := f.enable(c.p)
+			if out.OK || out.Error.Code != c.code {
+				t.Fatalf("result %+v, want %s", out, c.code)
+			}
+			if m.joined() != "" || len(f.server.records) != 0 {
+				t.Fatalf("the computer was changed (%s) or a record sent", m.joined())
+			}
+			if strings.Contains(out.Error.Message, "123456") {
+				t.Fatal("the PIN is in the message")
+			}
+		})
+	}
+	// A refusal by Windows after the password is escrowed leaves the escrowed password and encrypts nothing.
+	f, m := managerFx(t)
+	m.pre.StartupPINAllowed = true
+	m.fail["tpmpin"] = boom
+	if out := f.enable(pin("tpm_pin", "123456")); out.OK || out.Error.Code != "tpm_protector_failed" || strings.Contains(m.joined(), "encrypt") {
+		t.Fatalf("a failed PIN protector: %+v %s", out, m.joined())
 	}
 }
 

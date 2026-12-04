@@ -11,6 +11,7 @@ var pins = map[string]string{
 	"record_remove":        "74646ff689f1dec38b5b6864aa31186409a629e6de63f258557cc1598ee86126",
 	"record_remove_all":    "ba6464462f6ae420cd551701873c860be9840f7c57340aef79b4c5c93665d20e",
 	"record_set":           "13b9554cacb6ef356837ed88a101664683eeaa20a83b1ecaead2c050456b0a46",
+	"scavenging_run":       "04da4fe59186325a724478c1b487a780e469d55d6c8e4a0cfc3e4e3a57492447",
 	"scavenging_set":       "eb74ff4766923fa3d963b2e08b14d4b63cc0f7f045d44f98fd34183deff37657",
 	"service_restart":      "7d279809f65afac3a46f030b6057f5a863fdd134b0600990d8324c10770d2a89",
 	"status":               "c83b8fd99544c2f4f3e11df4886d83f2ad82ae228beacd56923f0904fe44df98",

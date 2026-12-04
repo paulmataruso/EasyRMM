@@ -156,6 +156,28 @@ it. The keystore must be open, so after a restart unseal it first. The change
 is in the audit log (`keystore.change_protection`, with the new protection and
 never a passphrase).
 
+### Old key versions
+
+**Make a new key version** (Settings, Keystore) makes the next key and its
+recovery bundle. Download the bundle, then **Start using** the version: new keys
+are wrapped by it, and every organization key moves to it by itself. The old
+version stays.
+
+**Destroy version N** removes an old version's key and recovery bundle for good.
+It is offered only for a version older than the one in use, only when no
+organization key is wrapped by it, and only 30 days after a newer version took
+over (a backup made earlier may still need it). It asks for the recovery code and
+a second factor and is audited. A backup that held keys wrapped by the destroyed
+version cannot be opened by this keystore afterwards.
+
+### Turning BitLocker on with a PIN
+
+In **Turn on BitLocker**, tick **Ask for a PIN every time the computer starts**
+and type a starting PIN (6 to 20 digits) twice. EasyRMM does not keep it: tell
+the user to change it at the first start. The computer's policy must allow it
+(Group Policy "Require additional authentication at startup", with a TPM and PIN
+allowed); if it does not, nothing is changed and the dialog says so.
+
 ### Who can, and what passes through the server
 
 Only an account with the platform's settings permission (a Super

@@ -52,6 +52,9 @@ export const ENABLE_FAILURES: Record<string, string> = {
     "The recovery password is escrowed, but the TPM protector could not be added. Encryption was not started.",
   encrypt_failed:
     "The recovery password is escrowed and the TPM protector added, but encryption could not be started.",
+  startup_pin_not_allowed:
+    "This computer’s policy does not let BitLocker ask for a PIN at start. Turn on “Require additional authentication at startup” with a TPM and PIN allowed, then try again. Nothing was changed.",
+  bad_params: "The request was not valid for this agent. Nothing was changed.",
   unsupported: "This agent cannot manage BitLocker.",
 };
 
@@ -119,13 +122,19 @@ function EnableDialog({
 }) {
   const [typed, setTyped] = useState("");
   const [mode, setMode] = useState("used_space");
+  // A starting PIN, asked at every start; the technician chooses it and the person who uses the computer changes it.
+  const [usePin, setUsePin] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinAgain, setPinAgain] = useState("");
+  const pinOk = !usePin || (/^[0-9]{6,20}$/.test(pin) && pin === pinAgain);
   const [phase, setPhase] = useState<Phase>({ kind: "form" });
   const [error, setError] = useState<unknown>(null);
   const gone = useRef(false);
   // The server compares the name trimmed and ignoring case; the button follows the same rule.
   const matches =
     typed.trim().length > 0 &&
-    typed.trim().toLowerCase() === deviceName.trim().toLowerCase();
+    typed.trim().toLowerCase() === deviceName.trim().toLowerCase() &&
+    pinOk;
 
   async function run() {
     setError(null);
@@ -134,10 +143,17 @@ function EnableDialog({
       const started = await api.post<WinmodRun>(
         `/devices/${deviceId}/winmod/bitlocker.enable`,
         {
-          params: { computer: typed.trim(), volume: mount, encryption: mode },
+          params: {
+            computer: typed.trim(),
+            volume: mount,
+            encryption: mode,
+            ...(usePin ? { protector: "tpm_pin", pin } : {}),
+          },
           confirm: `bitlocker.enable:${typed.trim()}`,
         },
       );
+      setPin("");
+      setPinAgain("");
       const until = Date.now() + GIVE_UP_MS;
       for (;;) {
         if (gone.current) return;
@@ -237,6 +253,39 @@ function EnableDialog({
             <option value="used_space">Used space only (faster)</option>
             <option value="full">The whole volume</option>
           </SelectField>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={usePin}
+              disabled={running}
+              onChange={(e) => setUsePin(e.target.checked)}
+            />
+            Ask for a PIN every time the computer starts
+          </label>
+          {usePin && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label="Starting PIN (6 to 20 digits)"
+                type="password"
+                inputMode="numeric"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                autoComplete="off"
+                disabled={running}
+                hint="Tell the person to change it at the first start. EasyRMM does not keep it."
+              />
+              <TextField
+                label="Starting PIN again"
+                type="password"
+                inputMode="numeric"
+                value={pinAgain}
+                onChange={(e) => setPinAgain(e.target.value)}
+                autoComplete="off"
+                disabled={running}
+                error={pinAgain !== "" && pin !== pinAgain ? "The two PINs differ." : undefined}
+              />
+            </div>
+          )}
           <TextField
             label={`Type the computer’s name to confirm: ${deviceName}`}
             value={typed}

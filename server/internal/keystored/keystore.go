@@ -256,6 +256,9 @@ func (k *Keystore) statusLocked() keystore.Status {
 			CanConfirm: r.RecoveryVerifiedAt == nil && (r.SelfChecked || k.st.codeProved()),
 		})
 	}
+	for _, d := range k.st.Destroyed {
+		out.Destroyed = append(out.Destroyed, keystore.DestroyedVersion{Version: d.Version, DestroyedAt: d.DestroyedAt})
+	}
 	out.RecoveryVerified = out.Primary != 0
 	if len(k.keks) > 0 {
 		out.State = keystore.StateUnsealed

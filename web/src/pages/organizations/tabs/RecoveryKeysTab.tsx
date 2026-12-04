@@ -1,6 +1,6 @@
 import { api } from "../../../api/client";
 import { useApi, useApiMutation } from "../../../api/hooks";
-import type { KeystoreNotice, KeystoreOrgSettings } from "../../../api/types";
+import type { KeystoreNotice, KeystoreOrgSettings, RetiredEscrowKey } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { KeystoreAlerts } from "../../../components/KeystoreAlerts";
 import { useToast } from "../../../components/Toast";
@@ -138,7 +138,24 @@ function EscrowKeyCard({ id }: { id: string }) {
       },
     },
   );
+  const [destroying, setDestroying] = useState<RetiredEscrowKey | null>(null);
+  const destroy = useApiMutation(
+    (keyId: string) => api.post<KeystoreOrgSettings>(`/organizations/${id}/keystore/retired-keys/${keyId}/destroy`),
+    {
+      invalidate: [path, "/audit"],
+      onSuccess: () => {
+        setDestroying(null);
+        toast.success("The old escrow key was destroyed.");
+      },
+    },
+  );
   const key = q.data?.key;
+  const retiredWhy = (k: RetiredEscrowKey) =>
+    k.records > 0
+      ? `${k.records} recovery ${k.records === 1 ? "key is" : "keys are"} still sealed to it.`
+      : k.destroyableAfter
+        ? `Kept until ${formatDateTime(k.destroyableAfter)}, in case a backup needs it.`
+        : "Its records are still moving.";
   return (
     <Card title="Escrow key">
       <div className="flex max-w-2xl flex-col gap-3 text-sm">
@@ -173,9 +190,35 @@ function EscrowKeyCard({ id }: { id: string }) {
                 Rotate the escrow key
               </Button>
             </div>
+            {(key.retiredKeys ?? []).length > 0 && (
+              <ul className="flex flex-col gap-2">
+                {(key.retiredKeys ?? []).map((k) => (
+                  <li key={k.id} className="flex flex-wrap items-center gap-3">
+                    <span>Old key v{k.version}</span>
+                    <Button variant="danger-ghost" size="sm" disabled={!k.destroyable} onClick={() => setDestroying(k)}>
+                      Destroy old key v{k.version}
+                    </Button>
+                    {!k.destroyable && <span className="text-xs text-muted">{retiredWhy(k)}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         )}
       </div>
+      <ConfirmDialog
+        open={destroying !== null}
+        onClose={() => setDestroying(null)}
+        onConfirm={() => destroying && destroy.mutate(destroying.id)}
+        title={destroying ? `Destroy old escrow key v${destroying.version}?` : ""}
+        confirmLabel="Destroy key"
+        tone="danger"
+        loading={destroy.isPending}
+        error={destroy.error}
+      >
+        The key is removed for good. A backup made while it was in use can no longer be opened with it. Nothing now
+        depends on it. This asks for your second factor.
+      </ConfirmDialog>
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}

@@ -93,6 +93,7 @@ func (SystemManager) Preconditions(ctx context.Context) (Preconditions, error) {
 		return nil
 	})
 	p.RebootPending = rebootPending()
+	p.StartupPINAllowed = startupPINAllowed()
 	return p, ctx.Err()
 }
 
@@ -253,6 +254,37 @@ func (SystemManager) AddTPMProtector(ctx context.Context, volumeID string) error
 		release()
 		return nil
 	})
+}
+
+// AddTPMPINProtector adds the TPM-and-PIN protector with the default platform
+// validation profile. The PIN goes straight into the WMI call in this process.
+func (SystemManager) AddTPMPINProtector(ctx context.Context, volumeID, pin string) error {
+	return withVolume(volumeID, "", func(vol *ole.IDispatch) error {
+		_, release, err := exec(vol, "ProtectKeyWithTPMAndPIN", map[string]any{"FriendlyName": "EasyRMM TPM and PIN protector", "PIN": pin})
+		if err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
+}
+
+// startupPINAllowed reads the policy that decides whether BitLocker may ask
+// for a PIN at start: "Require additional authentication at startup" is on
+// (UseAdvancedStartup 1) and "Configure TPM startup PIN" allows or requires
+// it (UseTPMPIN 1 or 2).
+func startupPINAllowed() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\FVE`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	adv, _, err := k.GetIntegerValue("UseAdvancedStartup")
+	if err != nil || adv != 1 {
+		return false
+	}
+	pin, _, err := k.GetIntegerValue("UseTPMPIN")
+	return err == nil && (pin == 1 || pin == 2)
 }
 
 // StartEncryption starts encrypting the volume with the system's default method.

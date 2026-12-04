@@ -456,6 +456,16 @@ describe("DNS maintenance", () => {
     expect(call(api, "dns.service_restart")!.body).toEqual({ params: { device: "DC1" }, confirm: "dns.service_restart:DC1" });
   });
 
+  it("deletes stale records now with the computer's name", async () => {
+    const api = await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete stale records now" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Type/), "DC1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete stale records" }));
+    await screen.findByText("Zones", { selector: "h2" });
+    expect(call(api, "dns.scavenging_run")!.body).toEqual({ params: { device: "DC1" }, confirm: "dns.scavenging_run:DC1" });
+  });
+
   it("reloads a primary zone", async () => {
     const api = await open();
     await userEvent.click(within(screen.getByText("corp.example.com", { selector: "td" }).closest("tr")!).getByRole("button", { name: "Reload" }));
@@ -487,6 +497,17 @@ describe("DHCP failover changes", () => {
     await userEvent.click(go);
     await screen.findByText("Scopes", { selector: "h2" });
     expect(call(api, "dhcp.failover_remove")!.body).toEqual({ params: { name: "dc1-dc2" }, confirm: "dhcp.failover_remove:dc1-dc2" });
+  });
+
+  it("restarts the DHCP service with the computer's name", async () => {
+    const api = installFakeApi(routes(MANAGER, roles([DHCP_ROLE]), results));
+    renderApp("/devices/d1?tab=roles");
+    await userEvent.click(await screen.findByRole("button", { name: "Restart service" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Type/), "DC1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Restart service" }));
+    await screen.findByText("Scopes", { selector: "h2" });
+    expect(call(api, "dhcp.service_restart")!.body).toEqual({ params: { device: "DC1" }, confirm: "dhcp.service_restart:DC1" });
   });
 
   it("replicates, and creates a load-balance relationship from the chosen scopes", async () => {

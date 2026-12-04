@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -35,7 +36,17 @@ type Enable struct {
 	Encryption string `json:"encryption"`
 	// Mode is the encryption mode used.
 	Mode string `json:"mode"`
+	// Protector is "tpm" or "tpm_pin".
+	Protector string `json:"protector,omitempty"`
 }
+
+// Protectors of enable: the TPM alone, or the TPM and a starting PIN.
+const (
+	ProtectorTPM    = "tpm"
+	ProtectorTPMPIN = "tpm_pin"
+)
+
+var pinPattern = regexp.MustCompile(`^[0-9]{6,20}$`)
 
 var volumePattern = regexp.MustCompile(`^[A-Za-z]:$`)
 
@@ -49,6 +60,11 @@ func Actions() []winmod.Action {
 			{Name: "computer", Type: winmod.Name, Required: true, Max: 253},
 			{Name: "volume", Type: winmod.Text, Required: true, Max: 2, Pattern: volumePattern},
 			{Name: "encryption", Type: winmod.Enum, Values: []string{UsedSpace, Full}},
+			{Name: "protector", Type: winmod.Enum, Values: []string{ProtectorTPM, ProtectorTPMPIN}},
+			// The one-time starting PIN of tpm_pin: a secret, sealed apart,
+			// delivered to the agent once and never audited or kept. The agent
+			// refuses a PIN without tpm_pin, and tpm_pin without one.
+			{Name: "pin", Type: winmod.Text, Secret: true, Min: 6, Max: 20, Pattern: pinPattern},
 		},
 		Permission: rbac.PermBitLockerManage,
 		// Changing a customer's computer: the typed name and a step-up.
@@ -56,6 +72,7 @@ func Actions() []winmod.Action {
 		// The agent waits for the escrow to verify before it encrypts.
 		Timeout: 900, Keep: 7 * 24 * time.Hour, Changes: true, NeedsEscrow: true,
 		Decode: winmod.Typed[Enable](),
+		Check:  checkProtector,
 	}}
 }
 
@@ -63,4 +80,14 @@ func Actions() []winmod.Action {
 func Raw(e Enable) json.RawMessage {
 	b, _ := json.Marshal(e)
 	return b
+}
+
+// checkProtector refuses a request whose protector and PIN disagree where the
+// server can see it: the PIN is a secret and is not in params, so the agent
+// makes the other half of the check. Nothing changes on either refusal.
+func checkProtector(params map[string]any) error {
+	if p, _ := params["protector"].(string); p != "" && p != ProtectorTPM && p != ProtectorTPMPIN {
+		return apperr.Invalid("params.protector", "Choose the TPM, or the TPM with a PIN.")
+	}
+	return nil
 }
