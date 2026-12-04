@@ -239,3 +239,24 @@ func TestHardwareAlertsReachTheOpenedHook(t *testing.T) {
 		t.Fatalf("heard again %+v", heard)
 	}
 }
+
+// A memory test that found errors (a diagnostic item the server kept from the
+// run's output) is a hardware error; one that found none resolves the alert.
+func TestMemoryTestFailureIsAHardwareError(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindHardwareErrors)
+	dev := f.device(f.acme, f.hq, "pc-02", 0)
+	set := func(state string, metric float64) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, metric, received_at)
+			VALUES ($1, 'diagnostic', 'memtest', 'Memory test', $2, '', '', '{}', $3, now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, metric = EXCLUDED.metric, received_at = now()`, dev, state, metric)
+	}
+	set("failing", 1)
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failed test %+v", r)
+	}
+	set("healthy", 0)
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("clean test %+v", r)
+	}
+}

@@ -382,3 +382,37 @@ func (f *fixture) read(sql string, args []any, dest ...any) {
 		f.t.Fatal(err)
 	}
 }
+
+// A finished volume scan and memory-test result are kept as the computer's
+// hardware items: one row per volume, one for the memory test, replaced by the
+// next run, and a failed memory test is a count the hardware_errors alert reads.
+func TestDiagnosticsAreKeptAsHardwareItems(t *testing.T) {
+	f := newFixture(t)
+	win := f.device(f.hq, "HQ-WIN", "windows")
+	record := func(action, volume, out string) {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]string{"action": action, "volume": volume})
+		err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+			return recordDiagnostic(f.ctx, tx, jobs.NativeResult{Device: win, Payload: payload, Stdout: out})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(ActionChkdsk, "C:", "Windows has scanned the file system and found no problems.")
+	record(ActionMemResult, "", "2026-12-02 10:00:00Z  event 1202\nmemory errors")
+	record(ActionMemTest, "", "scheduled") // keeps nothing
+	if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind = 'diagnostic'`, win); n != 2 {
+		t.Fatalf("%d rows", n)
+	}
+	if s := f.str(`SELECT state FROM device_hardware_items WHERE device_id = $1 AND item_key = 'memtest'`, win); s != "failing" {
+		t.Errorf("memtest %s", s)
+	}
+	record(ActionChkdsk, "C:", "Windows has scanned the file system and found problems.")
+	if s := f.str(`SELECT state FROM device_hardware_items WHERE device_id = $1 AND item_key = 'chkdsk:C:'`, win); s != "failing" {
+		t.Errorf("the next scan replaces the row: %s", s)
+	}
+	if n := f.count(`SELECT count(*) FROM device_hardware_items WHERE device_id = $1 AND kind = 'diagnostic'`, win); n != 2 {
+		t.Errorf("%d rows after the second scan", n)
+	}
+}

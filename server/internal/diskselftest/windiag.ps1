@@ -18,12 +18,17 @@ switch ($action) {
         if ($drive -notmatch '^[A-Za-z]:$') { Write-Output 'That is not a drive letter.'; exit 2 }
         if (-not (Test-Path -LiteralPath "$drive\")) { Write-Output "There is no drive $drive on this computer."; exit 4 }
         Write-Output "Scanning $drive online (read only). This can take a long time."
-        & "$env:SystemRoot\System32\chkdsk.exe" $drive /scan
+        $lines = @(& "$env:SystemRoot\System32\chkdsk.exe" $drive /scan)
         $rc = $LASTEXITCODE
-        if ($rc -eq 0) { Write-Output 'chkdsk found no problems.'; exit 0 }
-        # With /scan chkdsk repairs nothing: any other code says it found a
-        # problem, or could not finish, and the run fails so that a person reads it.
-        Write-Output "chkdsk ended with exit code $rc; read the lines above."
+        $lines | ForEach-Object { Write-Output $_ }
+        # With /scan chkdsk repairs nothing. A scan that ran to its end says so
+        # in its own words ("Windows has scanned the file system and found ...");
+        # the server reads that sentence and keeps the outcome as the computer's
+        # state and, for a problem, an alert, so the run itself ends well. A scan
+        # that did not finish (no such sentence) fails the run so a person reads it.
+        if (($lines -join "`n") -match 'scanned the file system') { exit 0 }
+        Write-Output "chkdsk did not finish its scan (exit code $rc); read the lines above."
+        if ($rc -eq 0) { exit 1 }
         exit $rc
     }
     'memtest' {

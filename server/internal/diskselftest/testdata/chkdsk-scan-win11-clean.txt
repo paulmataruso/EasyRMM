@@ -1,0 +1,34 @@
+Scanning C: online (read only). This can take a long time.
+The type of the file system is NTFS.
+Volume label is Windows.
+
+Stage 1: Examining basic file system structure ...
+ Phase duration (File record verification): 30.59 seconds.
+ Phase duration (Bad file record checking): 0.06 milliseconds.
+
+Stage 2: Examining file name linkage ...
+Index verification completed.
+ Phase duration (Index verification): 1.59 minutes.
+
+Stage 3: Examining security descriptors ...
+Security descriptor verification completed.
+CHKDSK is verifying Usn Journal...
+Usn Journal verification completed.
+ Phase duration (USN journal verification): 2.09 seconds.
+
+Windows has scanned the file system and found no problems.
+No further action is required.
+
+  66073599 KB total disk space.
+  37950836 KB in 159929 files.
+    132324 KB in 55359 indexes.
+         0 KB in bad sectors.
+    608387 KB in use by the system.
+     65536 KB occupied by the log file.
+  27382052 KB available on disk.
+
+      4096 bytes in each allocation unit.
+  16518399 total allocation units on disk.
+   6845513 allocation units available on disk.
+Total duration: 2.19 minutes (131720 ms).
+chkdsk found no problems.
