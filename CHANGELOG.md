@@ -488,6 +488,12 @@ All notable changes to this project are documented here. The format follows
   `PUT /custom-field-values` route is gone** (upgrade note for API users;
   `GET` stays). Deleting a site or an organization now confirms its files,
   VLANs, subnets, addresses and pages with the rest of its documentation.
+- **A device's sections are a column beside the page.** Overview, Hardware,
+  Software, Patches, Logs and the rest are now a vertical column between the
+  main sidebar and the page, with the device's name and online state at the top,
+  instead of a tab bar across the page. The column stays on every section of
+  the device. On narrow screens a **Section** picker at the top of the page
+  replaces it. Links, reload and Back keep working as before.
 
 ### Fixed
 
