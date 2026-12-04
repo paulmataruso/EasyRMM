@@ -15,6 +15,7 @@ import { CertificateBanner } from "./CertificateBanner";
 import { KeyAtNewNameBanner } from "./KeyAtNewNameBanner";
 import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
+import { SideNavContext } from "./sideNavSlot";
 import { cx } from "./ui";
 
 interface NavItem {
@@ -98,6 +99,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sideNavSlot, setSideNavSlot] = useState<HTMLElement | null>(null);
   // Back shows the main menu on this page; the next page in a section shows that section's navigation again.
   const [menuAt, setMenuAt] = useState<string | null>(null);
   const [focusNext, setFocusNext] = useState<"back" | "menu" | null>(null);
@@ -285,6 +287,7 @@ export function AppLayout() {
   );
 
   return (
+    <SideNavContext.Provider value={sideNavSlot}>
       <div className="flex h-full">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
           Skip to content
@@ -300,6 +303,8 @@ export function AppLayout() {
             </aside>
           </div>
         )}
+        {/* A page's own section column (a device's sections); zero width while no page fills it. */}
+        <div ref={setSideNavSlot} className="hidden w-52 shrink-0 overflow-y-auto border-r border-line bg-surface lg:block lg:empty:hidden" />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
             <button type="button" className="rounded-md p-1.5 text-muted hover:bg-hover lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
@@ -329,6 +334,7 @@ export function AppLayout() {
           </main>
         </div>
       </div>
+    </SideNavContext.Provider>
   );
 }
 

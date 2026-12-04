@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, ExternalLink, MoveRight, Play, Server } from "lucide-react";
+import { AppWindow, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
@@ -7,7 +7,8 @@ import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, Tabs } from "../../components/ui";
+import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
+import { SideNav } from "../../components/sideNavSlot";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
@@ -85,6 +86,31 @@ function NotConnected({ device: d }: { device: Device }) {
     </>
   );
 }
+
+/** An icon per section, from the set the main sidebar uses. A section with none here gets the generic one. */
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard,
+  hardware: Cpu,
+  software: Package,
+  asset: Tag,
+  docs: FileText,
+  patches: ShieldPlus,
+  hardening: ShieldCheck,
+  firewall: Flame,
+  logs: Terminal,
+  registry: ListTree,
+  eventlog: ScrollText,
+  ntp: Clock,
+  winrm: Workflow,
+  laps: KeyRound,
+  localpolicy: SlidersHorizontal,
+  settings: Settings,
+  compliance: ClipboardCheck,
+  security: ShieldHalf,
+  roles: Server,
+  backup: DatabaseBackup,
+  history: History,
+};
 
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
@@ -223,7 +249,44 @@ export function DeviceDetailPage() {
       <AgentTrustCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
       <AgentKeyCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
-      {hasAgent && <Tabs tabs={tabs} active={tab} onChange={showTab} />}
+      {hasAgent && (
+        <>
+          <SideNav>
+            <div className="flex flex-col">
+              <div className="flex h-14 shrink-0 flex-col justify-center border-b border-line px-4">
+                <div className="truncate text-sm font-semibold" title={d.name}>
+                  {d.name}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                  <span role="img" aria-label={d.online ? "Device is online" : "Device is offline"} className={cx("size-2 rounded-full", d.online ? "bg-ok" : "bg-subtle")} />
+                  <span aria-hidden>{d.online ? "online" : "offline"}</span>
+                </div>
+              </div>
+              <div className="p-2">
+                <VerticalTabs
+                  tabs={tabs.map((t) => {
+                    const Icon = SECTION_ICONS[t.id] ?? SlidersHorizontal;
+                    return { ...t, icon: <Icon className="size-4 shrink-0" aria-hidden /> };
+                  })}
+                  active={tab}
+                  onChange={showTab}
+                  label={`${d.name} sections`}
+                />
+              </div>
+            </div>
+          </SideNav>
+          {/* Below lg the column is not shown; a picker takes its place. */}
+          <div className="mb-4 lg:hidden">
+            <Select aria-label="Section" value={tab} onChange={(e) => showTab(e.target.value)}>
+              {tabs.filter((t) => !t.hidden).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </>
+      )}
 
       {tab === "hardware" && (
         <div role="tabpanel" aria-labelledby="tab-hardware">
