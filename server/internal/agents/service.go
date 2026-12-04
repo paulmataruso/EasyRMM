@@ -95,6 +95,9 @@ type Service struct {
 	// dlog stores the Defender events an agent sends (ADR-0074); nil
 	// ignores them.
 	dlog DefenderLog
+	// notices raises the platform notice for an address confirmation that does
+	// not verify (ADR-0061); nil raises none.
+	notices MoveNotices
 	// meshServer is MeshCentral's agent address, wss://name:port/agent.ashx,
 	// named in heartbeat answers (SetMeshServer, ADR-0061); "" names none.
 	meshServer atomic.Pointer[string]

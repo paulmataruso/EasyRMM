@@ -26,6 +26,14 @@ import (
 // trust instructions; the server sends one only to such an agent (ADR-0009).
 const CapTrust = "tls.trust.v1"
 
+// CapTrustHost is announced by an agent that also verifies chains for a host
+// other than the one it connects to (TrustPayload.TargetHost), which a move to
+// a new name needs when the agent sits on an IP address or an old name
+// (ADR-0061). The server sends such an instruction only to an agent that
+// announced it, since an older build refuses a payload with fields it does not
+// know.
+const CapTrustHost = "tls.trust.host.v1"
+
 // TrustPayloadVersion is the version of TrustPayload.
 const TrustPayloadVersion = 1
 
@@ -111,8 +119,15 @@ type TrustPayload struct {
 	// against the system's roots alone.
 	EasyPatchHost   string       `json:"easyPatchHost,omitempty"`
 	EasyPatchChains []TrustChain `json:"easyPatchChains,omitempty"`
-	IssuedAt        time.Time    `json:"issuedAt"`
-	ExpiresAt       time.Time    `json:"expiresAt"`
+	// TargetHost is a name other than Origin that a move is to, and
+	// TargetChains the chains to verify for it with the trust the agent would
+	// have there. When every target chain verifies, the agent widens its trust
+	// as for Chains. Origin may then be an IP address, which an agent whose
+	// server is one has. Only to an agent that announced CapTrustHost.
+	TargetHost   string       `json:"targetHost,omitempty"`
+	TargetChains []TrustChain `json:"targetChains,omitempty"`
+	IssuedAt     time.Time    `json:"issuedAt"`
+	ExpiresAt    time.Time    `json:"expiresAt"`
 }
 
 // SignedTrust is a TrustPayload with the server's signature.
@@ -222,15 +237,19 @@ func (p TrustPayload) validate() error {
 		return bad("id")
 	case p.DeviceID == "" || len(p.DeviceID) > 64:
 		return bad("device")
-	case !validHost(p.Origin):
+	case !validHost(p.Origin) && !(p.TargetHost != "" && validAddr(p.Origin)):
 		return bad("origin")
+	case p.TargetHost != "" && (!validHost(p.TargetHost) || p.TargetHost == p.Origin):
+		return bad("target host")
+	case p.TargetHost == "" && len(p.TargetChains) > 0:
+		return bad("target chains without a host")
 	case p.EasyPatchHost != "" && !validHost(p.EasyPatchHost):
 		return bad("EasyPatch host")
 	case p.EasyPatchHost == "" && len(p.EasyPatchChains) > 0:
 		return bad("EasyPatch chains without a host")
 	case p.IssuedAt.IsZero() || p.ExpiresAt.IsZero() || !p.ExpiresAt.After(p.IssuedAt) || p.ExpiresAt.Sub(p.IssuedAt) > TrustValid:
 		return bad("validity")
-	case len(p.Chains)+len(p.EasyPatchChains) > MaxTrustChains:
+	case len(p.Chains)+len(p.EasyPatchChains)+len(p.TargetChains) > MaxTrustChains:
 		return bad("too many chains")
 	case len(p.AddCerts) > MaxTrustAddCerts:
 		return bad("too many certificates to add")
@@ -257,7 +276,7 @@ func (p TrustPayload) validate() error {
 		}
 	}
 	seen := map[string]bool{}
-	for _, list := range [][]TrustChain{p.Chains, p.EasyPatchChains} {
+	for _, list := range [][]TrustChain{p.Chains, p.EasyPatchChains, p.TargetChains} {
 		for _, c := range list {
 			if c.ID == "" || len(c.ID) > 64 || seen[c.ID] {
 				return bad("chain id")
@@ -297,6 +316,12 @@ func validHost(h string) bool {
 		}
 	}
 	return !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".") && !strings.Contains(h, "..")
+}
+
+// validAddr is an IP address as the origin of an agent whose server is one.
+func validAddr(h string) bool {
+	a, err := netip.ParseAddr(h)
+	return err == nil && h == strings.ToLower(a.String())
 }
 
 // DecodeTrustCert reads one certificate of an instruction: DER in base64,

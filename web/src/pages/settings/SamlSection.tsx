@@ -107,6 +107,8 @@ export function SamlSection() {
         />
       )}
 
+      <SamlNamesCard providers={providers} />
+
       <Card
         title="SAML providers"
         padded={false}
@@ -685,6 +687,52 @@ function SamlForm({
           </div>
         </div>
       </form>
+    </Card>
+  );
+}
+
+/**
+ * Entity ID and assertion consumer URL by console name (ADR-0061). An identity provider takes a name's URL only once
+ * an administrator registered it there; a sign-in that completes at the name confirms it. Shown only when the console
+ * has more than one name.
+ */
+export function SamlNamesCard({ providers }: { providers: SamlProvider[] }) {
+  const rows = providers.filter((p) => (p.names?.length ?? 0) > 1);
+  if (rows.length === 0) return null;
+  return (
+    <Card title="SAML by name">
+      <div className="flex flex-col gap-4 text-sm" data-testid="saml-names">
+        <p className="text-muted">
+          The console has more than one name, and each has its own entity ID and assertion consumer URL. Register them at the identity provider, then press
+          Test to sign in there. People can sign in through a provider at a name only once that has worked.
+        </p>
+        {rows.map((p) => (
+          <div key={p.id}>
+            <p className="font-medium">{p.name}</p>
+            <ul className="mt-1 flex flex-col gap-1.5">
+              {(p.names ?? []).map((n) => (
+                <li key={n.origin} className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">Entity ID</span>
+                  <Mono className="break-all">{n.entityId}</Mono>
+                  <span className="text-muted">Assertion consumer URL</span>
+                  <Mono className="break-all">{n.acsUrl}</Mono>
+                  <CopyButton text={n.acsUrl} />
+                  {n.confirmed ? (
+                    <Badge tone="ok">Works</Badge>
+                  ) : (
+                    <>
+                      <Badge tone="neutral">Not tested</Badge>
+                      <a className="text-accent underline" href={`${n.origin}/api/v1/auth/saml/${p.id}/start?test=1`}>
+                        Test at {n.origin.replace(/^https:\/\//, "")}
+                      </a>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

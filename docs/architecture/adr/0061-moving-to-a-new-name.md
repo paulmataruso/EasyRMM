@@ -4,12 +4,18 @@
   built (2026-12-03), and a move was run end to end against a local server
   and an agent in a container (`docs/notes/feat-new-name-rest.md`). What they
   leave out is listed there: part of slice 4's `.env` machinery (the host
-  command; the shared-ID and no-record alerts are built), SAML's names and
-  the checks that need the owner's host or a real browser. Authentik's names
+  command; the shared-ID and no-record alerts are built), the checks that need the owner's host or a real browser. Authentik's names
   files and the long-running `authentik-setup` (slice 6) are built and
   proven by `scripts/e2e/authentik.sh` (2026-12-03), with the differences
   listed in the notes; the restore drill is `scripts/drill/backup-restore.sh
   --new-name`.
+  Also built (2026-12-04): step 5 stops renewing the old name's certificate
+  (kept while a key is registered under it), the list of install commands to
+  replace on step 5's card, and the notice and `device.address_refuse` for a
+  confirmation that does not verify. Built the same day, as amended below
+  ("Decided in review, 2026-12-04"): SAML by console name, `NOTIFY` on
+  `name_moves`, and the trust instruction for a host other than the agent's
+  origin.
   MeshCentral's code-signing check is done: a rename keeps the agent
   certificate and makes a new signer. Not yet accepted.
 * Builds on: ADR-0055 (proposed: Let's Encrypt in one step; when a name is
@@ -251,7 +257,10 @@ The fix this ADR needs first writes that list.
   back). The **primary** pair is the target of the last move not moved
   back, or the initial pair when there has been none, so a `.env` that
   changes on its own never changes the primary. Every server on the
-  database reloads it on `NOTIFY`, as ADR-0055's certificates do.
+  database reloads it on `NOTIFY`, as ADR-0055's certificates do
+  (decided in review, 2026-12-04: a trigger on `name_moves` notifies; a server
+  that listens drops its cached view at once, rereads after a reconnection and
+  keeps it a minute at most; one that cannot listen keeps it five seconds).
 * **The initial pair**, kept beside the rows, is written once: at the
   first start of slice 4's build, from that server's record ("Names in
   `.env`"), which slice 1 began keeping, so a `.env` edited just before
@@ -390,6 +399,28 @@ install command, sign-in) until step 4, and serves agents until step 5.
   rollout) and, with step-up, **Start anyway**, for the agents the rollout
   cannot reach: those that cannot update themselves (ADR-0027), and
   rollouts set to *When asked* or *Off*. The list is kept with the move.
+  **Decided in review (2026-12-04): a trust instruction for a host other
+  than the agent's origin.** An agent trusts a name by what 5b1's
+  instruction gave it, and an agent on an IP address (or on an old name)
+  is not at the target name, so ADR-0055's instruction, which refused any
+  origin but the agent's own, cannot ask it. The payload gains
+  `targetHost` and `targetChains`: the chains to verify for the name the
+  move goes to, with the trust the agent would have there, widening it
+  when every target chain verifies. `origin` may then be an IP address.
+  A build that can do this announces `tls.trust.host.v1` and only such a
+  build is sent one (an older one refuses fields it does not know). One
+  target host goes in an instruction; the answer is recorded against the
+  device's row for that name as any chain's is.
+  Step 1's gate counts these too (decided in review, 2026-12-04): a
+  computer whose agent can follow a move but would not trust the new name
+  is listed with its reason, and **Start anyway** takes the step over it:
+  an agent on an IP address without `tls.trust.host.v1`; one whose answer
+  for the name failed or has not come; one that trusts only its CA file and
+  has not been asked; one that has said nothing about what it trusts. A
+  computer already on the name, or on a name and trusting the system's roots,
+  is not counted. The server cannot know the new name before it is typed, so
+  these are checked when the move is started and shown with the refusal; the
+  page then offers **Start anyway**.
 * **Agents waiting for approval** keep asking on the old address, which
   serves enrollment until step 5; once approved, they move like the others.
 
@@ -508,6 +539,19 @@ The rule also repairs what is broken today: an operator who changes
 they follow.
 
 ### Step 3: single sign-on and Authentik
+* **Decided in review (2026-12-04): SAML follows the same rule.** Each
+  console name has its own entity ID and assertion consumer URL
+  (`<name>/api/v1/auth/saml/metadata` and `.../acs`). A SAML provider is
+  **confirmed** at a name when a sign-in through it completed there
+  (`saml_confirmed_names`, as `sso_confirmed_names` is for OpenID Connect);
+  a sign-in starts at a confirmed name, or at the primary while the
+  provider has none; providers that exist at first start are confirmed at
+  the name they were registered for; step 4 waits for an enabled SAML
+  provider as for an OpenID Connect one; the SAML card shows each name's
+  entity ID and URL and a **Test at** link (`?test=1`). The request names
+  the name it started at, and the assertion must come back to it. The
+  entity ID changes with the name, so the identity provider needs the new
+  one registered, as it needs the new redirect URI.
 * **One redirect URI per console name**: `<name>/api/v1/auth/sso/callback`
   (amends [ADR-0034](0034-oidc-single-sign-on.md)). A sign-in uses the
   callback on the name it starts at when that name is **confirmed** for

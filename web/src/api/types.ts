@@ -3853,6 +3853,16 @@ export interface SamlAttributeMapping {
 }
 
 /** A SAML 2.0 identity provider for single sign-on. */
+/** One SAML provider's state at one console name (ADR-0061). */
+export interface SamlNameStatus {
+  origin: string;
+  /** What to register at the provider for this name. */
+  entityId: string;
+  acsUrl: string;
+  confirmed: boolean;
+  confirmedAt?: string;
+}
+
 export interface SamlProvider {
   id: string;
   name: string;
@@ -3870,9 +3880,11 @@ export interface SamlProvider {
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Each console name's entity ID and assertion consumer URL; one entry unless the console has moved. */
+  names?: SamlNameStatus[];
 }
 
-export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt">;
+export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt" | "names">;
 
 export interface SamlSettings {
   /** EasyRMM's SAML entity ID, which is also where its metadata is. */

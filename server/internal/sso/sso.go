@@ -246,7 +246,7 @@ func (s *Service) Buttons(ctx context.Context) ([]Button, error) {
 			if err := srows.Scan(&b.ID, &b.Name); err != nil {
 				return err
 			}
-			b.StartURL = s.samlURL("/api/v1/auth/saml/" + b.ID.String() + "/start")
+			b.StartURL = s.Primary() + "/api/v1/auth/saml/" + b.ID.String() + "/start"
 			b.Protocol = "saml"
 			out = append(out, b)
 		}

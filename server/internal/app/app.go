@@ -121,6 +121,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modsnap"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
+	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
@@ -316,6 +317,12 @@ type Deps struct {
 	// authentikNames writes the console's names for authentik-setup; nil
 	// without Authentik.
 	authentikNames *authentikNames
+	// certRetire stops renewing the certificate of a retired name; nil
+	// without the certificate service.
+	certRetire *certRetirer
+	// nameMoves is the moves service, which listens for changes while the
+	// server runs.
+	nameMoves *namemoves.Service
 }
 
 // Build constructs the services over an open database.
@@ -590,6 +597,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.Agents.SetMoveNotices(d.Notify)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
@@ -931,6 +939,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	assetsapi.New(d.Assets, d.Docs).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
 	moves, envPair := nameMoves(cfg, d, agentAddresses)
+	d.nameMoves = moves
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
@@ -1039,6 +1048,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if cfg.Mesh.Enabled {
 		d.meshFollow = newMeshFollower(cfg, d, moves, log)
 		d.meshFollow.publish(d.meshFollow.url())
+	}
+	if d.TLS != nil {
+		d.certRetire = &certRetirer{moves: moves, env: envPair, tls: d.TLS, log: log}
+		if d.Auth != nil {
+			d.certRetire.keys = d.Auth.HasKeysAt
+		}
 	}
 	if cfg.Authentik.Enabled() && cfg.Authentik.NamesDir != "" {
 		d.authentikNames = newAuthentikNames(cfg.Authentik.NamesDir, moves, envPair, d.SSO.ConfirmDeployment, log)
@@ -1214,6 +1229,12 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		// A hold ends the agents' connections (restart), and so does stopping.
 		deps.AgentChannel.SetHeld(hold.Held)
 		wg.Go(func() { deps.AgentChannel.Run(ctx) })
+	}
+	if deps.nameMoves != nil {
+		wg.Go(func() { deps.nameMoves.Listen(ctx) })
+	}
+	if deps.certRetire != nil {
+		wg.Go(func() { deps.certRetire.Run(ctx) })
 	}
 	if deps.authentikNames != nil {
 		wg.Go(func() { deps.authentikNames.Run(ctx) })

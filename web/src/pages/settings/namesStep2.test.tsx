@@ -142,6 +142,8 @@ describe("Settings > Names > step 5", () => {
     const main = within(await screen.findByRole("main"));
     expect(await main.findByTestId("removal-reasons")).toHaveTextContent("still on an old name");
     expect(main.getByTestId("removal-devices")).toHaveTextContent("front-desk: the EasyPatch agent is on an old name");
+    expect(main.getByTestId("removal-installs")).toHaveTextContent("stop working at this step");
+    expect(main.getByRole("link", { name: "Add devices" })).toHaveAttribute("href", "/devices/add");
     await user.click(main.getByRole("button", { name: /Remove anyway/ }));
     await user.click(await screen.findByRole("button", { name: "Remove anyway" }));
     expect(server.call("POST /settings/names/remove").body).toEqual({ anyway: true });

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -64,7 +65,7 @@ func (a *API) setSAMLFlow(w http.ResponseWriter, value string, maxAge int) {
 }
 
 func (a *API) samlMetadata(w http.ResponseWriter, r *http.Request) {
-	data, err := a.svc.SAMLMetadata()
+	data, err := a.svc.SAMLMetadataAt((&url.URL{Scheme: a.public.Scheme, Host: r.Host}).String())
 	if err != nil {
 		httpapi.WriteError(w, r, err)
 		return
@@ -81,17 +82,34 @@ func (a *API) samlStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	returnTo := sso.SafeReturn(r.URL.Query().Get("returnTo"))
-	if r.Host != a.public.Host {
-		u := *a.public
+	// The assertion comes back to the name the request names, and the flow
+	// cookie must be there: a sign-in starts at a name the provider has accepted
+	// (ADR-0061), or at the name being tested (?test=1, an administrator's
+	// "Test at" link). The redirect is rebuilt from the parsed id and return
+	// path, never copied from the request.
+	here := (&url.URL{Scheme: a.public.Scheme, Host: r.Host}).String()
+	at := here
+	if r.URL.Query().Get("test") != "1" {
+		if at, err = a.svc.SAMLStartAt(r.Context(), id, here); err != nil {
+			failed(w, r, err)
+			return
+		}
+	}
+	if at != here {
+		u, perr := url.Parse(at)
+		if perr != nil || u.Scheme != a.public.Scheme || u.Host == "" {
+			failed(w, r, &sso.Failure{Code: sso.FailUnavailable})
+			return
+		}
 		u.Path = "/api/v1/auth/saml/" + id.String() + "/start"
 		u.RawQuery = ""
 		if returnTo != "/" {
 			u.RawQuery = url.Values{"returnTo": {returnTo}}.Encode()
 		}
-		http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // G710: the configured public URL, a parsed UUID and SafeReturn's path
+		http.Redirect(w, r, u.String(), http.StatusSeeOther) //nolint:gosec // G710: a console name this server records, a parsed UUID and SafeReturn's path
 		return
 	}
-	target, sealed, err := a.svc.StartSAML(r.Context(), id, returnTo)
+	target, sealed, err := a.svc.StartSAMLAt(r.Context(), id, returnTo, here)
 	if err != nil {
 		failed(w, r, err)
 		return
@@ -137,8 +155,26 @@ func (a *API) samlProviders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var names map[uuid.UUID][]sso.SAMLNameStatus
+	if a.names != nil {
+		if names, err = a.svc.SAMLNames(r.Context(), a.names(r.Context())); err != nil {
+			return err
+		}
+	}
+	type withNames struct {
+		sso.SAMLProvider
+		Names []sso.SAMLNameStatus `json:"names"`
+	}
+	out := make([]withNames, 0, len(list))
+	for _, p := range list {
+		n := names[p.ID]
+		if n == nil {
+			n = []sso.SAMLNameStatus{}
+		}
+		out = append(out, withNames{p, n})
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"entityId": a.svc.SAMLEntityID(), "acsUrl": a.svc.SAMLACSURL(), "metadataUrl": a.svc.SAMLEntityID(), "providers": list,
+		"entityId": a.svc.SAMLEntityID(), "acsUrl": a.svc.SAMLACSURL(), "metadataUrl": a.svc.SAMLEntityID(), "providers": out,
 	})
 	return nil
 }

@@ -71,7 +71,7 @@ func (a *Agent) now() time.Time {
 }
 
 // Caps is what the agent announces in its heartbeat.
-func (a *Agent) Caps() []string { return []string{agentproto.CapTrust} }
+func (a *Agent) Caps() []string { return []string{agentproto.CapTrust, agentproto.CapTrustHost} }
 
 // Report is the report to send with the next heartbeat, nil when there is
 // none.
@@ -235,6 +235,24 @@ func (a *Agent) carryOut(p agentproto.TrustPayload) agentproto.TrustReport {
 		res := agentproto.TrustResult{Chain: c.ID, Scope: agentproto.TrustScopeAgent}
 		if err == nil {
 			err = a.Verifier.Verify(chain, p.Origin, true, pool)
+		}
+		if err != nil {
+			res.Error = reason(err)
+		}
+		res.OK = err == nil
+		if c.Purpose == agentproto.TrustTarget {
+			targets++
+			targetsOK = targetsOK && res.OK
+		}
+		rep.Results = append(rep.Results, res)
+	}
+	// A name the agent is to move to: its chains verified for that name, with
+	// the trust the agent would have there (ADR-0061).
+	for _, c := range p.TargetChains {
+		chain, err := parseChain(c)
+		res := agentproto.TrustResult{Chain: c.ID, Scope: agentproto.TrustScopeAgent}
+		if err == nil {
+			err = a.Verifier.Verify(chain, p.TargetHost, true, pool)
 		}
 		if err != nil {
 			res.Error = reason(err)

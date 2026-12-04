@@ -120,6 +120,7 @@ type Service struct {
 
 	namesMu      sync.RWMutex
 	extra        []string
+	retired      []string
 	mu           sync.Mutex
 	started      bool
 	accountReady bool
@@ -225,6 +226,30 @@ func (s *Service) SetExtraNames(ctx context.Context, names []string) error {
 		}
 	}
 	return nil
+}
+
+// SetRetired names the held names whose certificate is no longer renewed or
+// alerted on: the old names step 5 of a move retired (ADR-0061). They are
+// still held, so a browser that comes to one gets the answer saying where the
+// console went; the certificate expires on its own.
+func (s *Service) SetRetired(names []string) {
+	var clean []string
+	for _, n := range names {
+		n = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(n), "."))
+		if n != "" && !slices.Contains(clean, n) {
+			clean = append(clean, n)
+		}
+	}
+	s.namesMu.Lock()
+	s.retired = clean
+	s.namesMu.Unlock()
+}
+
+// isRetired says whether the name's certificate is no longer renewed.
+func (s *Service) isRetired(name string) bool {
+	s.namesMu.RLock()
+	defer s.namesMu.RUnlock()
+	return slices.Contains(s.retired, name)
 }
 
 // Serving tells the service the edge's listeners are open: challenges can be

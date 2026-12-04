@@ -5,6 +5,7 @@ package namemoves
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,15 @@ func TestStartWaitsForAgentsThatCannotFollow(t *testing.T) {
 			return err
 		}
 		if err := add("new-agent", clock.Add(-time.Hour), true); err != nil {
+			return err
+		}
+		// It already trusts the new name: its answer for it passed.
+		if _, err := tx.Exec(ctx, `INSERT INTO device_tls_state (device_id, origin, capable, host_capable, trusts)
+			SELECT id, 'old.example.com', true, true, 'system' FROM devices WHERE name = 'new-agent'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO device_tls_trust (device_id, scope, host, purpose, chain, chain_digest, add_certs, chain_id, state)
+			SELECT id, 'agent', $1, 'target', '[]', repeat('d', 64), '[]', 'c', 'passed' FROM devices WHERE name = 'new-agent'`, hostOf(b)); err != nil {
 			return err
 		}
 		return add("mothballed", clock.Add(-60*24*time.Hour), false)
@@ -144,5 +154,97 @@ func TestRemovalCountsMeshAgentsAndComputersWaitingForApproval(t *testing.T) {
 	}
 	if len(p.Devices) != 1 || p.Devices[0].Agent != "meshagent" || len(p.Reasons) != 2 {
 		t.Fatalf("pending: %+v", p)
+	}
+}
+
+// Step 1 also waits for computers whose agent can follow a move but would not
+// trust the new name, and lists each with its reason; Start anyway overrides it.
+func TestStartWaitsForAgentsThatWouldNotTrustTheNewName(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.New(t).DB
+	clock := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	now := func() time.Time { return clock }
+	env := Pair{Console: a}
+	host := hostOf(b)
+	s := New(Deps{DB: db, Env: env, Now: now, Served: func(string) bool { return true }, StartBlockers: StartBlockers(db, now)})
+	sys := audit.Actor{Type: audit.ActorSystem}
+
+	type dev struct {
+		name, origin, trusts, state string
+		hostCapable, known          bool
+	}
+	devs := []dev{
+		{"ip-old-build", "192.0.2.10", "ca-file", "", false, true}, // cannot be asked
+		{"ip-asked-failed", "192.0.2.11", "ca-file", "failed", true, true},
+		{"ip-asked-pending", "192.0.2.12", "ca-file", "pending", true, true},
+		{"ip-never-asked", "192.0.2.13", "ca-file", "", true, true},
+		{"silent", "", "", "", false, false},
+		{"ip-passed", "192.0.2.14", "system+ca-file", "passed", true, true},
+		{"on-a-name", "old.example.com", "system", "", false, true}, // public roots: fine
+		{"already-there", host, "system", "", false, true},          // not moving
+		{"ca-file-on-a-name", "old.example.com", "ca-file", "", true, true},
+	}
+	if err := db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var org, site uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Trust') RETURNING id`).Scan(&org); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, org).Scan(&site); err != nil {
+			return err
+		}
+		for _, d := range devs {
+			var id uuid.UUID
+			if err := tx.QueryRow(ctx, `INSERT INTO devices (organization_id, site_id, name, agent_public_key, enrolled_at, agent_last_seen_at, agent_move_capable)
+				VALUES ($1, $2, $3, decode(md5(random()::text) || md5(random()::text), 'hex'), now(), $4, true) RETURNING id`, org, site, d.name, clock.Add(-time.Hour)).Scan(&id); err != nil {
+				return err
+			}
+			if d.known {
+				if _, err := tx.Exec(ctx, `INSERT INTO device_tls_state (device_id, origin, capable, host_capable, trusts) VALUES ($1, $2, true, $3, $4)`,
+					id, d.origin, d.hostCapable, d.trusts); err != nil {
+					return err
+				}
+			}
+			if d.state != "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO device_tls_trust (device_id, scope, host, purpose, chain, chain_digest, add_certs, chain_id, state, error)
+					VALUES ($1, 'agent', $2, 'target', '[]', repeat('d', 64), '[]', 'c', $3, $4)`, id, host, d.state, map[bool]string{true: "x509: unknown authority", false: ""}[d.state == "failed"]); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list, total, err := CannotTrust(ctx, db, clock, host)
+	if err != nil || total != 6 || len(list) != 6 {
+		t.Fatalf("cannot trust: %+v %d %v", list, total, err)
+	}
+	want := map[string]string{
+		"ca-file-on-a-name": "has not been asked",
+		"ip-asked-failed":   "x509: unknown authority",
+		"ip-asked-pending":  "has not answered",
+		"ip-never-asked":    "has not been asked",
+		"ip-old-build":      "cannot check a new name",
+		"silent":            "",
+	}
+	delete(want, "silent")
+	want["silent"] = "has not said what it trusts"
+	for _, d := range list {
+		w, ok := want[d.Name]
+		if !ok || !strings.Contains(d.Reason, w) {
+			t.Errorf("%s: %q", d.Name, d.Reason)
+		}
+	}
+	var blocked *BlockedError
+	if _, err := s.Start(ctx, sys, env, Pair{Console: b}, "console"); !errors.As(err, &blocked) || len(blocked.Reasons) != 1 || !strings.Contains(blocked.Reasons[0], "would not trust "+host) {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := s.StartAnyway(ctx, sys, env, Pair{Console: b}, "console"); err != nil {
+		t.Fatalf("start anyway: %v", err)
+	}
+	// An IP target is trusted through the internal authority: nothing to list.
+	if _, n, _ := CannotTrust(ctx, db, clock, "192.0.2.50"); n != 0 {
+		t.Errorf("an IP target counted %d", n)
 	}
 }

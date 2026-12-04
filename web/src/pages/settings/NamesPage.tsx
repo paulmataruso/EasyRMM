@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
@@ -228,6 +228,9 @@ export function NamesPage() {
   const { moved, total } = s.devices;
   const percent = total === 0 ? 0 : Math.round((moved / total) * 100);
   const valid = address.trim().startsWith("https://");
+  // The server also refuses a start over computers that would not trust the new name, which it can say only for the name asked: the refusal comes
+  // back with its list, and the same button then starts anyway.
+  const startBlocked = s.start.blockers.length > 0 || (start.error instanceof ApiError && start.error.code === "blocked");
 
   return (
     <div className="space-y-4">
@@ -311,7 +314,7 @@ export function NamesPage() {
           <InlineError error={start.error} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={!valid || start.isPending}>
-              {s.start.blockers.length > 0 ? "Start anyway…" : "Move to…"}
+              {startBlocked ? "Start anyway…" : "Move to…"}
             </Button>
             <Button type="button" disabled={!open || back.isPending} onClick={() => setConfirm("back")}>
               Move back
@@ -471,6 +474,18 @@ export function NamesPage() {
                   ))}
                 </ul>
               )}
+              <div data-testid="removal-installs">
+                <p>Install commands you handed out earlier name the old address and stop working at this step, for computers that are not enrolled yet too. Get new ones from:</p>
+                <ul className="list-disc pl-5">
+                  <li>
+                    <a className="text-accent underline" href="/devices/add">
+                      Add devices
+                    </a>{" "}
+                    (the command and the installer for each site now use {s.primary.console})
+                  </li>
+                  <li>Scripts, Group Policy, Intune and package files made from an earlier command: make them again from the page above.</li>
+                </ul>
+              </div>
               <p className="text-muted">
                 After this the old name answers with an error that says how to move a computer by hand, and Move back is gone. A computer that never moved
                 needs <code>easyrmm-agent set-server</code> with the new address. EasyPatch agents left on the old name could be given jobs by whoever holds the
@@ -521,7 +536,7 @@ export function NamesPage() {
       <ConfirmDialog
         open={confirm === "move"}
         onClose={() => setConfirm(null)}
-        onConfirm={() => start.mutate({ console: address.trim(), ...(mesh.trim() ? { mesh: mesh.trim() } : {}), ...(s.start.blockers.length > 0 ? { anyway: true } : {}) })}
+        onConfirm={() => start.mutate({ console: address.trim(), ...(mesh.trim() ? { mesh: mesh.trim() } : {}), ...(startBlocked ? { anyway: true } : {}) })}
         title={`Move every agent to ${address.trim()}?`}
         confirmLabel="Start the move"
         loading={start.isPending}
