@@ -146,7 +146,7 @@ var reasons = map[string]bool{
 	ReasonAccessDenied: true, ReasonBadChecksum: true, ReasonBadAnswer: true, ReasonAgentError: true, ReasonOtherDisk: true,
 	ReasonNotKept: true, ReasonNotValid: true, ReasonNotExposed: true, ReasonNoVerdict: true,
 	ReasonNoBattery: true, ReasonNoEDAC: true, ReasonNoDriver: true, ReasonNoSensors: true, ReasonNoSMBIOS: true,
-	ReasonNoIPMI: true, ReasonNeedsCredentials: true, ReasonNoSelfTest: true,
+	ReasonNoIPMI: true, ReasonNeedsCredentials: true, ReasonNoSelfTest: true, ReasonNoRAIDTool: true,
 	ReasonStale: true, ReasonMissing: true, ReasonInvalidReport: true,
 }
 
@@ -197,6 +197,9 @@ type HardwareReport struct {
 	// RAID: Linux software RAID arrays (slice 8, the part that needs no
 	// controller tool).
 	RAID *RAIDReport `json:"raid,omitempty"`
+	// HardwareRAID: hardware RAID controllers, through the maker's tool where
+	// an operator installed it (slice 8, hwraid.go).
+	HardwareRAID *HardwareRAIDReport `json:"hardwareRaid,omitempty"`
 	// Power: the power supplies, from SMBIOS and, on a server with an IPMI
 	// device, its sensors (slice 8).
 	Power *PowerReport `json:"power,omitempty"`

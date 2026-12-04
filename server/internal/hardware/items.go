@@ -223,6 +223,11 @@ func judgeItems(rep *agentproto.HardwareReport) (items []Item, kinds []string) {
 		}
 		add(KindRAID, its...)
 	}
+	if h := rep.HardwareRAID; h != nil {
+		its, ks := judgeHardwareRAID(h)
+		kinds = append(kinds, ks...)
+		items = append(items, its...)
+	}
 	if p := rep.Power; p != nil {
 		sec := sectionItem(KindPSU, p.Section, nil)
 		its := []Item{sec}

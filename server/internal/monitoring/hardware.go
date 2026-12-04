@@ -57,7 +57,7 @@ const hardwareFactsSQL = `WITH vals AS (
 		UNION ALL
 		SELECT device_id, 'hardware_errors', '', '', sum(metric)
 		FROM device_hardware_items
-		WHERE (kind IN ('memory_errors', 'whea') OR (kind = 'diagnostic' AND item_key = 'memtest')) AND metric IS NOT NULL AND received_at > $1::timestamptz - make_interval(secs => $2)
+		WHERE (kind IN ('memory_errors', 'whea') OR kind IN ('raid_volume', 'raid_drive') OR (kind = 'diagnostic' AND item_key = 'memtest')) AND metric IS NOT NULL AND received_at > $1::timestamptz - make_interval(secs => $2)
 		GROUP BY device_id
 	)
 	SELECT p.id, d.id, p.kind, p.threshold, v.subject, v.label, v.value, a.id

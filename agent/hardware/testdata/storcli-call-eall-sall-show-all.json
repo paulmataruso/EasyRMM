@@ -1,0 +1,48 @@
+{
+"Controllers":[
+{
+	"Command Status" : {
+		"CLI Version" : "007.1017.0000.0000 May 10, 2019",
+		"Operating system" : "Linux 4.18.0-305.el8.x86_64",
+		"Controller" : 0,
+		"Status" : "Success",
+		"Description" : "Show Drive Information Succeeded."
+	},
+	"Response Data" : {
+		"Drive /c0/e252/s0" : [
+			{ "EID:Slt" : "252:0", "DID" : 8, "State" : "Onln", "DG" : 0, "Size" : "931.512 GB", "Intf" : "SATA", "Med" : "HDD", "SED" : "N", "PI" : "N", "SeSz" : "512B", "Model" : "ST1000NM0033-9ZM173", "Sp" : "U", "Type" : "-" }
+		],
+		"Drive /c0/e252/s0 - Detailed Information" : {
+			"Drive /c0/e252/s0 State" : {
+				"Shield Counter" : 0,
+				"Media Error Count" : 0,
+				"Other Error Count" : 0,
+				"BBM Error Count" : 0,
+				"Drive Temperature" : " 31C (87.80 F)",
+				"Predictive Failure Count" : 2,
+				"S.M.A.R.T alert flagged by drive" : "Yes"
+			},
+			"Drive /c0/e252/s0 Device attributes" : {
+				"SN" : "Z1W1ABCD",
+				"Manufacturer Id" : "ATA     ",
+				"Model Number" : "ST1000NM0033-9ZM173"
+			}
+		},
+		"Drive /c0/e252/s1" : [
+			{ "EID:Slt" : "252:1", "DID" : 9, "State" : "Offln", "DG" : 0, "Size" : "931.512 GB", "Intf" : "SATA", "Med" : "HDD", "SED" : "N", "PI" : "N", "SeSz" : "512B", "Model" : "ST1000NM0033-9ZM173", "Sp" : "U", "Type" : "-" }
+		],
+		"Drive /c0/e252/s1 - Detailed Information" : {
+			"Drive /c0/e252/s1 State" : {
+				"Shield Counter" : 0,
+				"Media Error Count" : 41,
+				"Other Error Count" : 7,
+				"BBM Error Count" : 0,
+				"Drive Temperature" : " 36C (96.80 F)",
+				"Predictive Failure Count" : 0,
+				"S.M.A.R.T alert flagged by drive" : "No"
+			}
+		}
+	}
+}
+]
+}
