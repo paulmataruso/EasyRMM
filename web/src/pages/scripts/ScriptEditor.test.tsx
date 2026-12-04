@@ -75,10 +75,75 @@ describe("ScriptEditor", () => {
     expect(box().value).toBe("systemctl");
   });
 
-  it("offers nothing for python3", async () => {
+  it("completes Python", async () => {
     const user = userEvent.setup();
     render(<Harness shell="python3" />);
-    await user.type(box(), "print");
+    await user.type(box(), "import subproc{Tab}");
+    expect(box().value).toBe("import subprocess");
+  });
+
+  it("completes a lone match with Tab once the list has been dismissed", async () => {
+    const user = userEvent.setup();
+    render(<Harness shell="bash" />);
+    await user.type(box(), "systemc{Escape}{ArrowRight}{Tab}");
+    expect(box().value).toBe("systemctl");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("indents with Tab when there is nothing to complete, and outdents with Shift+Tab", async () => {
+    const user = userEvent.setup();
+    render(<Harness shell="bash" />);
+    await user.click(box());
+    await user.keyboard("{Tab}x");
+    expect(box().value).toBe("    x");
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(box().value).toBe("x");
+  });
+
+  it("indents a selection of lines", async () => {
+    const user = userEvent.setup();
+    render(<Harness shell="python3" />);
+    await user.type(box(), "a{Enter}b");
+    box().setSelectionRange(0, box().value.length);
+    await user.keyboard("{Tab}");
+    expect(box().value).toBe("    a\n    b");
+  });
+
+  it("extends several matches to what they share, then lists them on the next Tab", async () => {
+    const user = userEvent.setup();
+    render(<Harness shell="python3" />);
+    await user.type(box(), "os.pa{Escape}{ArrowRight}{Tab}");
+    expect(box().value).toBe("os.path.");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.keyboard("{ArrowRight}{Tab}");
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    expect(box().value).toBe("os.path.");
+  });
+
+  it("leaves the editor on Escape then Tab", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Harness />
+        <button>After</button>
+      </>,
+    );
+    await user.click(box());
+    await user.keyboard("{Escape}{Tab}");
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+    expect(box().value).toBe("");
+  });
+
+  it("goes back to indenting after any other key follows Escape", async () => {
+    const user = userEvent.setup();
+    render(<Harness shell="bash" />);
+    await user.click(box());
+    await user.keyboard("{Escape}{Enter}{Tab}");
+    expect(box().value).toBe("\n    ");
+  });
+
+  it("shows how to leave the editor", () => {
+    render(<Harness />);
+    expect(screen.getByText(/Escape and then Tab to leave/)).toBeInTheDocument();
   });
 });

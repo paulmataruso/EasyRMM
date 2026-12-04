@@ -18,7 +18,7 @@ const BUILTINS = items("command", [
 
 const VARIABLES = items("variable", [
   "$HOME|Home folder", "$PATH|Command search path", "$USER|Current user", "$LOGNAME|Login name", "$SHELL|Login shell", "$PWD|Current directory", "$OLDPWD|Previous directory", "$HOSTNAME|Host name", "$HOSTTYPE|Machine type", "$OSTYPE|Operating system type", "$MACHTYPE|Machine description", "$LANG|Locale", "$LC_ALL|Locale override", "$TERM|Terminal type", "$EDITOR|Default editor", "$PAGER|Default pager", "$TMPDIR|Temp folder", "$IFS|Field separator", "$PS1|Prompt", "$RANDOM|Random number", "$SECONDS|Seconds since the shell started", "$LINENO|Current line number", "$UID|User id", "$EUID|Effective user id", "$GROUPS|Group ids", "$BASHPID|Process id of this bash", "$BASH_VERSION|Bash version", "$BASH_SOURCE|Script file names", "$FUNCNAME|Function names", "$PIPESTATUS|Pipeline exit codes", "$REPLY|Default read variable", "$TZ|Time zone", "$XDG_RUNTIME_DIR|Runtime folder", "$XDG_CONFIG_HOME|Config folder", "$XDG_DATA_HOME|Data folder", "$XDG_CACHE_HOME|Cache folder", "$DEBIAN_FRONTEND|Debian installer mode", "$LD_LIBRARY_PATH|Library search path",
-  "$0|Script name", "$1|First argument", "$2|Second argument", "$3|Third argument", "$#|Argument count", "$@|All arguments, separately", "$*|All arguments, joined", "$?|Last exit status", "$$|Shell process id", "$!|Last background process id", "$-|Shell flags", "$_|Last argument of the last command",
+  "$EASYRMM_JOB_ID|Id of this job", "$EASYRMM_RUN_ID|Id of this run", "$0|Script name", "$1|First argument", "$2|Second argument", "$3|Third argument", "$#|Argument count", "$@|All arguments, separately", "$*|All arguments, joined", "$?|Last exit status", "$$|Shell process id", "$!|Last background process id", "$-|Shell flags", "$_|Last argument of the last command",
 ]);
 
 const SNIPPETS: CompletionItem[] = [
@@ -39,6 +39,8 @@ const SNIPPETS: CompletionItem[] = [
   snippet("until", "until loop", "until [ $0 ]; do\n    \ndone"),
   snippet("case", "case block", "case \"$0\" in\n    a)\n        ;;\n    *)\n        ;;\nesac"),
   snippet("function", "function", "name() {\n    $0\n}"),
+  snippet("args", "loop over the arguments", "for arg in \"$@\"; do\n    $0\ndone"),
+  snippet("arg", "an argument with a default", "\"${1:-$0}\""),
   snippet("trap", "run cleanup on exit", "trap '$0' EXIT"),
   snippet("trycatch", "run a command and handle failure", "if ! $0; then\n    echo \"failed\" >&2\n    exit 1\nfi"),
   snippet("heredoc", "here document", "cat <<'EOF'\n$0\nEOF"),
