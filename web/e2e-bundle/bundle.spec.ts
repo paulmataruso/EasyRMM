@@ -163,24 +163,8 @@ test("the machine runs the console's install command and reports in", async () =
   await expect(page.getByRole("heading", { name: hostname })).toBeVisible();
 });
 
-test("EasyRMM installs the EasyPatch agent, which enrolls through EasyRMM's address and links", async () => {
-  // A device that has just enrolled is refused until its first inventory arrives, which says
-  // whether it has an EasyPatch agent already; a refusal changes nothing, so ask again.
-  let refusal = "";
-  await expect
-    .poll(
-      async () => {
-        const r = await api<{ succeeded: number; results: { message?: string }[] }>("POST", "/api/v1/patching/agent-install", { deviceIds: [deviceId] });
-        refusal = r.results[0]?.message ?? "";
-        return r.succeeded;
-      },
-      { message: "EasyRMM accepts the install", timeout: 300_000, intervals: [10_000] },
-    )
-    .toBe(1)
-    .catch((e: Error) => {
-      throw new Error(`${e.message}\nLast refusal: ${refusal}`);
-    });
-
+test("EasyRMM installs the EasyPatch agent at enrollment, and it enrolls through EasyRMM's address and links", async () => {
+  // Enrollment queues the install; it is sent once the device's first inventory has arrived, so nothing here asks for it.
   let last: PatchDevice | undefined;
   await expect
     .poll(

@@ -24,7 +24,7 @@ import (
 // needsNoDomain are the actions that read only the computer they run on, so
 // they succeed on any Windows: every other action needs a domain and must fail
 // where there is none.
-var needsNoDomain = map[string]bool{"local_status": true, "local_pol_read": true}
+var needsNoDomain = map[string]bool{"local_status": true, "local_pol_read": true, "local_secedit_read": true}
 
 func TestScriptsOnWindows(t *testing.T) {
 	c, err := winmod.NewCatalog(Actions()...)
