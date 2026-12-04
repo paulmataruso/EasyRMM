@@ -22,7 +22,7 @@ func TestNetworkPolicyChangesRunThroughTheGates(t *testing.T) {
 			t.Errorf("%s needs no step-up", short)
 		}
 	}
-	for _, name := range []string{"qos_set", "qos_remove", "nrpt_set", "nrpt_remove", "ipsec_set", "ipsec_remove", "perm_set", "perm_remove"} {
+	for _, name := range []string{"nrpt_set", "nrpt_remove", "ipsec_set", "ipsec_remove", "perm_set", "perm_remove"} {
 		a, ok := c.Lookup("group_policy." + name)
 		if !ok || !a.Changes || a.Script == "" {
 			t.Errorf("%s: %+v", name, a)
@@ -30,56 +30,6 @@ func TestNetworkPolicyChangesRunThroughTheGates(t *testing.T) {
 	}
 	if a, _ := c.Lookup("group_policy.perm_remove"); !a.Destructive {
 		t.Error("removing a permission is not confirmed by the GPO's name")
-	}
-}
-
-func TestQosParameters(t *testing.T) {
-	why := `"reason":"Prioritise voice traffic"`
-	c := catalog(t)
-	set, _ := c.Lookup("group_policy.qos_set")
-	good := map[string]any{"id": gpoID, "policyName": "Voice", "create": true, "ipProtocol": "UDP", "dstPortStart": int64(16384), "dstPortEnd": int64(32767), "dscp": int64(46)}
-	if err := set.Check(good); err != nil {
-		t.Fatalf("a good policy: %v", err)
-	}
-	with := func(k string, v any) map[string]any {
-		m := map[string]any{}
-		for a, b := range good {
-			m[a] = b
-		}
-		if v == nil {
-			delete(m, k)
-		} else {
-			m[k] = v
-		}
-		return m
-	}
-	for name, p := range map[string]map[string]any{
-		"a policy that does nothing":    with("dscp", nil),
-		"ports without a protocol":      with("ipProtocol", nil),
-		"ports the wrong way round":     with("dstPortStart", int64(40000)),
-		"a change that changes nothing": {"id": gpoID, "policyName": "Voice"},
-		"default policy no name":        with("id", DefaultDomainPolicyID),
-	} {
-		if err := set.Check(p); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	for name, bad := range map[string]string{
-		"dscp":     `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":64,` + why + `}`,
-		"priority": `{"id":"` + gpoID + `","policyName":"V","create":true,"priority8021":8,` + why + `}`,
-		"name":     `{"id":"` + gpoID + `","policyName":"V'; calc","create":true,"dscp":1,` + why + `}`,
-		"app":      `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":1,"appPath":"a|b",` + why + `}`,
-		"prefix":   `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":1,"srcPrefix":"1.1.1.1; x",` + why + `}`,
-		"protocol": `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":1,"ipProtocol":"ICMP",` + why + `}`,
-		"user":     `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":1,"user":"a\"b",` + why + `}`,
-		"profile":  `{"id":"` + gpoID + `","policyName":"V","create":true,"dscp":1,"networkProfile":"Home",` + why + `}`,
-	} {
-		if err := validate(t, "qos_set", bad); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	if err := validate(t, "qos_set", `{"id":"`+gpoID+`","policyName":"Voice (UDP)","create":true,"ipProtocol":"UDP","appPath":"*.exe","user":"CORP\\Staff","dscp":46,"throttleRate":-1,`+why+`}`); err != nil {
-		t.Errorf("a good set of parameters: %v", err)
 	}
 }
 
@@ -196,7 +146,7 @@ func TestDelegationScriptsKeepTheirSafeguards(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"qos_set", "qos_remove", "nrpt_set", "nrpt_remove", "ipsec_set", "ipsec_remove"} {
+	for _, name := range []string{"nrpt_set", "nrpt_remove", "ipsec_set", "ipsec_remove"} {
 		a, _ := c.Lookup("group_policy." + name)
 		if !strings.Contains(a.Script, "Save-GpoBackup") || !strings.Contains(a.Script, "Assert-Versions") {
 			t.Errorf("%s makes no backup or version check", name)

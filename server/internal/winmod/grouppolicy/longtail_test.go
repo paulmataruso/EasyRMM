@@ -20,6 +20,7 @@ func TestLongTailClassification(t *testing.T) {
 		{"Public Key", "PublicKeySettings", true, "Certificates"},
 		{"Network List Manager Policies", "", true, "Read-only here"},
 		{"Internet Explorer Maintenance", "", true, "legacy"},
+		{"Policy-based QoS", "", false, "NetQos"},
 		// what the console edits has no note
 		{"Registry", "RegistrySettings", false, ""},
 		{"Security", "SecuritySettings", false, ""},
@@ -27,7 +28,6 @@ func TestLongTailClassification(t *testing.T) {
 		{"Windows Firewall with Advanced Security", "", false, ""},
 		{"Drive Maps", "", false, ""},
 		// built in ADR-0083 amendments 41 to 43
-		{"Policy-based QoS", "", false, ""},
 		{"Name Resolution Policy", "", false, ""},
 		{"AppLocker", "", false, ""},
 		{"Folder Redirection", "", false, ""},

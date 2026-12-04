@@ -36,13 +36,11 @@ type Kind struct {
 	Outer string     `json:"outer"`
 	CLSID string     `json:"clsid"`
 	Items []ItemKind `json:"items"`
-	// UserOnly is set for a type the specification says applies to users only (Drive Maps).
-	UserOnly bool `json:"userOnly,omitempty"`
 }
 
 // Kinds is the table, in the order the console lists it.
 var Kinds = []Kind{
-	{Key: "Drives", Label: "Drive maps", Dir: "Drives", File: "Drives.xml", Outer: "Drives", CLSID: "{8FDDCC1A-0C3C-43cd-A6B4-71A6DF20DA8C}", UserOnly: true,
+	{Key: "Drives", Label: "Drive maps", Dir: "Drives", File: "Drives.xml", Outer: "Drives", CLSID: "{8FDDCC1A-0C3C-43cd-A6B4-71A6DF20DA8C}",
 		Items: []ItemKind{{"Drive", "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}"}}},
 	{Key: "Printers", Label: "Printers", Dir: "Printers", File: "Printers.xml", Outer: "Printers", CLSID: "{1F577D12-3D1B-471e-A1B7-060317597B9C}",
 		Items: []ItemKind{{"SharedPrinter", "{9A5E9697-9095-436d-A0EE-4D128FDFBCE5}"}, {"PortPrinter", "{C3A739D2-4A44-401e-9F9D-88E5E77DFB3E}"}, {"LocalPrinter", "{F08996D5-568B-45f5-BB7A-D3FB1E370B0A}"}}},
@@ -73,19 +71,19 @@ var Kinds = []Kind{
 	{Key: "ScheduledTasks", Label: "Scheduled tasks", Dir: "ScheduledTasks", File: "ScheduledTasks.xml", Outer: "ScheduledTasks", CLSID: "{CC63F200-7309-4ba0-B154-A71CD118DBCC}",
 		Items: []ItemKind{{"TaskV2", "{D8896631-B747-47a7-84A6-C155337F3BC8}"}, {"ImmediateTaskV2", "{9756B581-76EC-4169-9AFC-0CA8D43ADB5F}"},
 			{"Task", "{2DEECB1C-261F-4e13-9B21-16FB83BC03BD}"}, {"ImmediateTask", "{9F030D12-DDA3-4C26-8548-B7CE9151166A}"}}},
-	{Key: "FolderOptions", Label: "Folder options", Dir: "FolderOptions", File: "FolderOptions.xml", Outer: "FolderOptions", CLSID: "{8AB5F5D7-F676-48ab-A94E-1186E120EFDC}", UserOnly: true,
+	{Key: "FolderOptions", Label: "Folder options", Dir: "FolderOptions", File: "FolderOptions.xml", Outer: "FolderOptions", CLSID: "{8AB5F5D7-F676-48ab-A94E-1186E120EFDC}",
 		Items: []ItemKind{{"GlobalFolderOptionsVista", "{DBF1E3CD-4CA2-407c-BE84-5F67D3BE754D}"}, {"GlobalFolderOptions", "{E7632293-E3FC-4fee-9CD3-584C95D8D2A0}"},
 			{"OpenWith", "{100B9C09-906A-4f5a-9C41-1BD98B6CA022}"}, {"FileType", "{580C4D3B-7A89-44d0-92D2-C105702C7BD0}"}}},
 	{Key: "PowerOptions", Label: "Power options", Dir: "PowerOptions", File: "PowerOptions.xml", Outer: "PowerOptions", CLSID: "{7B0F9381-C3B8-4525-8167-87349B671D94}",
 		Items: []ItemKind{{"GlobalPowerOptionsV2", "{2B130A62-fc14-4572-91C3-5435C6A0C3FC}"}, {"GlobalPowerOptions", "{46D0DCC4-FC14-48fb-829B-854868C7DC16}"},
 			{"PowerScheme", "{DE828AFA-7E71-480e-8081-5447CBE87754}"}}},
-	{Key: "InternetSettings", Label: "Internet settings", Dir: "InternetSettings", File: "InternetSettings.xml", Outer: "InternetSettings", CLSID: "{B611EB48-F531-42cd-A1F6-5E0D015377BA}", UserOnly: true,
+	{Key: "InternetSettings", Label: "Internet settings", Dir: "InternetSettings", File: "InternetSettings.xml", Outer: "InternetSettings", CLSID: "{B611EB48-F531-42cd-A1F6-5E0D015377BA}",
 		Items: []ItemKind{{"Internet", "{8C0FE68F-E8A2-4f17-99E7-C6EFED208917}"}, {"IE7", "{683F7AD7-E782-4232-8A6D-F22431F12DB5}"}}},
 	{Key: "NetworkOptions", Label: "Network options", Dir: "NetworkOptions", File: "NetworkOptions.xml", Outer: "NetworkOptions", CLSID: "{09686AD1-5D80-48ee-A940-690A6DF02A90}",
 		Items: []ItemKind{{"VPN", "{0532F359-3205-4d32-ADB7-9AEC6402BECF}"}, {"DUN", "{9B0D030D-9396-49c1-8DEF-08B35B5BB79E}"}}},
-	{Key: "StartMenu", Label: "Start menu", Dir: "StartMenuTaskbar", File: "StartMenuTaskbar.xml", Outer: "StartMenuTaskbar", CLSID: "{4C4059E4-2F6E-4630-9CB8-5D9A89252C3B}", UserOnly: true,
+	{Key: "StartMenu", Label: "Start menu", Dir: "StartMenuTaskbar", File: "StartMenuTaskbar.xml", Outer: "StartMenuTaskbar", CLSID: "{4C4059E4-2F6E-4630-9CB8-5D9A89252C3B}",
 		Items: []ItemKind{{"StartMenuVista", "{8B03851A-1210-4621-80B6-C334A4F1C941}"}, {"StartMenu", "{F722CC65-E38A-496b-BA76-49EBF9571415}"}}},
-	{Key: "Regional", Label: "Regional options", Dir: "RegionalOptions", File: "RegionalOptions.xml", Outer: "Regional", CLSID: "{BDBA23C2-DE02-434e-8D89-13E53CB6710B}", UserOnly: true,
+	{Key: "Regional", Label: "Regional options", Dir: "RegionalOptions", File: "RegionalOptions.xml", Outer: "Regional", CLSID: "{BDBA23C2-DE02-434e-8D89-13E53CB6710B}",
 		Items: []ItemKind{{"RegionalOptions", "{C126A328-BECF-4acc-BA8D-C9C7F6B84E49}"}}},
 }
 
@@ -120,14 +118,6 @@ func (k Kind) item(name string) (ItemKind, bool) {
 		}
 	}
 	return ItemKind{}, false
-}
-
-// NewFile is an empty preferences file of a type: the outer element with its class identifier.
-func NewFile(k Kind) *File {
-	return &File{
-		Decl: `<?xml version="1.0" encoding="utf-8"?>`,
-		Root: &Node{Name: k.Outer, Attrs: []Attr{{Name: "clsid", Value: k.CLSID}}},
-	}
 }
 
 // Add appends a new item of an inner kind of the file's type, with the given identifier. The item has the class identifier of the

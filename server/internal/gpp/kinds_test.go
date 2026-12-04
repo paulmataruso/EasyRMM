@@ -5,12 +5,15 @@ import (
 	"testing"
 )
 
-func TestNewFileAndAdd(t *testing.T) {
+func TestAddToAnEmptyFile(t *testing.T) {
 	k, ok := FindKind("Files")
 	if !ok {
 		t.Fatal("no Files type")
 	}
-	f := NewFile(k)
+	f, err := Parse([]byte(`<?xml version="1.0" encoding="utf-8"?><` + k.Outer + ` clsid="` + k.CLSID + `"/>`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got, ok := KindOf(f); !ok || got.Key != "Files" {
 		t.Fatalf("%+v", got)
 	}

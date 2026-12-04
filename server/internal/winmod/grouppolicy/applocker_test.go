@@ -85,3 +85,12 @@ func TestAppLockerScriptsRefuseWhatWouldBlockEverything(t *testing.T) {
 		t.Errorf("the list is a plain read: %+v", l)
 	}
 }
+
+// A manifest leaves out "delete" when it is false; under strict mode a script that reads the property fails on every edit (found on a test
+// domain). Every read of a manifest's optional property goes through Get-Prop.
+func TestEditScriptReadsOptionalManifestPropertiesSafely(t *testing.T) {
+	a, _ := catalog(t).Lookup("group_policy.backup_edit")
+	if strings.Contains(a.Script, "$f.delete") || !strings.Contains(a.Script, "Get-Prop $f 'delete'") {
+		t.Error("backup_edit reads the manifest's delete property directly")
+	}
+}

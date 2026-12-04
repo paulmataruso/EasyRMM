@@ -299,6 +299,7 @@ type Area struct {
 // the firewall, network policy, AppLocker, Folder Redirection and Preferences). It was made from Microsoft's documentation, not from a domain: the check of ADR-0083 section 5 on a test
 // domain (does an import keep it, does an API write it) is still to run, and an area moves out of read-only only after it.
 var LongTail = []Area{
+	{[]string{"qos", "quality of service"}, false, "Not editable here yet. The NetQos policy commands name a GPO as their policy store, but on a test domain controller they failed (the system cannot find the file specified), so EasyRMM does not offer them. Use the Group Policy Management Console."},
 	{[]string{"software installation", "softwareinstallation"}, true, "Read-only here: no supported API changes this. Software packages are objects in the directory and files in SYSVOL; an edit of the other areas keeps them. Use the Group Policy Management Console."},
 	{[]string{"wired", "802.3", "lan network"}, true, "Read-only here: no supported API changes this. No command writes wired network (IEEE 802.3) policies. Use the Group Policy Management Console."},
 	{[]string{"wireless", "802.11", "wlan"}, true, "Read-only here: no supported API changes this. No command writes wireless network (IEEE 802.11) policies; to put a wireless profile on computers, use a device job. Use the Group Policy Management Console."},

@@ -786,6 +786,7 @@ try {
         Stop-With 'not_supported' 'There are no default rules by path for this collection. Add a rule for the packaged apps you allow.'
     }
     $paths += , @('(Default Rule) All files', '*', 'S-1-5-32-544')
+    $beforeText = Get-PolicySummary $doc
     $added = 0
     foreach ($d in $paths) {
         $have = $false
@@ -811,7 +812,7 @@ try {
     Save-DomainPolicy $doc $ldap
     $after = Get-GPO -Guid ([string]$p.id) @common
     $nowDoc = ConvertTo-PolicyDocument (Get-DomainPolicyText $ldap)
-    Write-Changed (Format-Text 'Added the default {0} rules to {1}.' $type ([string]$g.DisplayName)) ([ordered]@{ summary = (Get-PolicySummary $doc) }) ([ordered]@{ summary = (Get-PolicySummary $nowDoc) }) $after $backup $vb (Get-Versions $after)
+    Write-Changed (Format-Text 'Added the default {0} rules to {1}.' $type ([string]$g.DisplayName)) ([ordered]@{ summary = $beforeText }) ([ordered]@{ summary = (Get-PolicySummary $nowDoc) }) $after $backup $vb (Get-Versions $after)
 } catch {
     Stop-ForError $_
 }

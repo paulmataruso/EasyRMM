@@ -71,7 +71,7 @@ var modifies = map[string]bool{
 	"wmi_set": true, "gpo_restore": true, "link_add": true, "link_remove": true, "link_order": true,
 	"link_enabled": true, "link_enforced": true,
 	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true, "backup_edit": true, "fw_rule_set": true, "fw_rule_remove": true, "fw_profile_set": true,
-	"qos_set": true, "qos_remove": true, "nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true,
+	"nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true,
 	"applocker_rule_set": true, "applocker_rule_remove": true, "applocker_mode_set": true, "applocker_defaults": true,
 }
 

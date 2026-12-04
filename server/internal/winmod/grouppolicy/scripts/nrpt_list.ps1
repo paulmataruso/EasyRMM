@@ -583,52 +583,14 @@ function Get-FwRows([string]$fn_Store, [string]$fn_OnlyName) {
 function Test-TemplatePath([string]$fn_Rel) {
     return ($fn_Rel -match '^([A-Za-z0-9_-]{2,16}/)?[A-Za-z0-9_. -]{1,100}\.(admx|adml)$')
 }
-# Network policy in a GPO (ADR-0083 amendment 41): Policy-based QoS, the Name Resolution Policy Table, connection security (IPsec) rules and
-# delegation. Each uses a cmdlet that names the GPO: NetQos and NetSecurity take "-PolicyStore <domain>\<GPO>" (and NetSecurity a GPO
-# session), DnsClient takes "-GpoName", GroupPolicy takes the GPO and a trustee. Nothing here writes a file under SYSVOL.
-function Import-NetQosModule {
-    Import-Module -Name NetQos -ErrorAction SilentlyContinue
-    if ($null -eq (Get-Module -Name NetQos)) {
-        Stop-With 'module_missing' 'The NetQos PowerShell module is not installed on this computer.'
-    }
-}
+# Network policy in a GPO (ADR-0083 amendment 41): the Name Resolution Policy Table, connection security (IPsec) rules and delegation.
+# Each uses a cmdlet that names the GPO: NetSecurity takes "-PolicyStore <domain>\<GPO>" and a GPO session, DnsClient takes "-GpoName",
+# GroupPolicy takes the GPO and a trustee. Nothing here writes a file under SYSVOL.
 function Import-DnsClientModule {
     Import-Module -Name DnsClient -ErrorAction SilentlyContinue
     if ($null -eq (Get-Module -Name DnsClient)) {
         Stop-With 'module_missing' 'The DnsClient PowerShell module is not installed on this computer.'
     }
-}
-function Get-IntProp($fn_o, [string]$fn_Name) {
-    $fn_v = Get-Prop $fn_o $fn_Name
-    if ($null -eq $fn_v) { return -1 }
-    try { return [int64]$fn_v } catch { return -1 }
-}
-function ConvertTo-QosRow($fn_q) {
-    return [ordered]@{
-        name = [string]$fn_q.Name; networkProfile = (Get-Text $fn_q 'NetworkProfile'); precedence = [int](Get-IntProp $fn_q 'Precedence')
-        user = (Get-Text $fn_q 'UserMatchCondition'); appPath = (Get-Text $fn_q 'AppPathNameMatchCondition'); ipProtocol = (Get-Text $fn_q 'IPProtocolMatchCondition')
-        srcPortStart = [int](Get-IntProp $fn_q 'IPSrcPortStartMatchCondition'); srcPortEnd = [int](Get-IntProp $fn_q 'IPSrcPortEndMatchCondition')
-        dstPortStart = [int](Get-IntProp $fn_q 'IPDstPortStartMatchCondition'); dstPortEnd = [int](Get-IntProp $fn_q 'IPDstPortEndMatchCondition')
-        srcPrefix = (Get-Text $fn_q 'IPSrcPrefixMatchCondition'); dstPrefix = (Get-Text $fn_q 'IPDstPrefixMatchCondition')
-        dscp = [int](Get-IntProp $fn_q 'DSCPAction'); priority8021 = [int](Get-IntProp $fn_q 'PriorityValue8021Action'); throttleRate = (Get-IntProp $fn_q 'ThrottleRateAction')
-    }
-}
-function Get-QosRows([string]$fn_Store, [string]$fn_OnlyName) {
-    $fn_rows = New-Object System.Collections.Generic.List[object]
-    foreach ($fn_q in @(Get-NetQosPolicy -PolicyStore $fn_Store)) {
-        if ($fn_OnlyName -ne '' -and -not ([string]$fn_q.Name).Equals($fn_OnlyName, 'OrdinalIgnoreCase')) { continue }
-        $fn_rows.Add((ConvertTo-QosRow $fn_q))
-    }
-    return $fn_rows.ToArray()
-}
-function Get-QosText($fn_row) {
-    if ($null -eq $fn_row) { return 'not there' }
-    $fn_parts = New-Object System.Collections.Generic.List[string]
-    if ([int]$fn_row.dscp -ge 0) { $fn_parts.Add((Join-Text 'DSCP ' ([string]$fn_row.dscp))) }
-    if ([int]$fn_row.priority8021 -ge 0) { $fn_parts.Add((Join-Text '802.1p ' ([string]$fn_row.priority8021))) }
-    if ([int64]$fn_row.throttleRate -ge 0) { $fn_parts.Add((Join-Text 'throttle bits/s ' ([string]$fn_row.throttleRate))) }
-    if ($fn_parts.Count -eq 0) { $fn_parts.Add('no action') }
-    return (Join-Text (Join-Text ([string]$fn_row.name) ': ') ([string]::Join(', ', $fn_parts.ToArray())))
 }
 function ConvertTo-NrptRow($fn_r) {
     return [ordered]@{

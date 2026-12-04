@@ -37,9 +37,9 @@ func TestAddATaskV2AndChangeATrigger(t *testing.T) {
 		{Name: "Actions", Children: []gpp.XML{{Name: "Exec", Children: []gpp.XML{{Name: "Command", Text: `C:\Windows\System32\cleanmgr.exe`}}}}},
 	}}}
 	props := []gpp.Attr{{Name: "action", Value: "C"}, {Name: "name", Value: "Disk cleanup"}, {Name: "runAs", Value: "NT AUTHORITY\\System"}, {Name: "logonType", Value: "S4U"}}
-	out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Create: "ScheduledTasks", Ops: []PrefOp{
+	out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Ops: []PrefOp{
 		{Op: "add", Kind: "TaskV2", Name: "Disk cleanup", Set: props, Nested: &task, ItemAttrs: []gpp.Attr{{Name: "desc", Value: "Weekly"}, {Name: "image", Value: "2"}}},
-	}}}}, map[string][]byte{})
+	}}}}, map[string][]byte{tasksPath: emptyPrefFile("ScheduledTasks")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +108,14 @@ func TestNestedRefusals(t *testing.T) {
 		"a very long text":     {{Name: "a", Text: strings.Repeat("x", 5000)}},
 	} {
 		n := nested
-		_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Create: "ScheduledTasks", Ops: []PrefOp{
-			{Op: "add", Kind: "TaskV2", Name: "t", Nested: &n}}}}}, map[string][]byte{})
+		_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Ops: []PrefOp{
+			{Op: "add", Kind: "TaskV2", Name: "t", Nested: &n}}}}}, map[string][]byte{tasksPath: emptyPrefFile("ScheduledTasks")})
 		if err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Create: "ScheduledTasks", Ops: []PrefOp{
-		{Op: "add", Kind: "TaskV2", Name: "t", ItemAttrs: []gpp.Attr{{Name: "uid", Value: "{x}"}}}}}}}, map[string][]byte{})
+	_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: tasksPath, Ops: []PrefOp{
+		{Op: "add", Kind: "TaskV2", Name: "t", ItemAttrs: []gpp.Attr{{Name: "uid", Value: "{x}"}}}}}}}, map[string][]byte{tasksPath: emptyPrefFile("ScheduledTasks")})
 	if err == nil {
 		t.Error("an item attribute the package owns was accepted")
 	}
@@ -135,8 +135,8 @@ func TestTheNewTypesTakeTheirExampleItems(t *testing.T) {
 		if !ok {
 			t.Fatalf("no type %s", c.key)
 		}
-		out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: k.Path(c.side), Create: c.key, Ops: []PrefOp{
-			{Op: "add", Kind: c.kind, Name: "x", Set: []gpp.Attr{{Name: "name", Value: "x"}}}}}}}, map[string][]byte{})
+		out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: k.Path(c.side), Ops: []PrefOp{
+			{Op: "add", Kind: c.kind, Name: "x", Set: []gpp.Attr{{Name: "name", Value: "x"}}}}}}}, map[string][]byte{k.Path(c.side): emptyPrefFile(c.key)})
 		if err != nil {
 			t.Errorf("%s %s: %v", c.key, c.kind, err)
 			continue
@@ -148,14 +148,6 @@ func TestTheNewTypesTakeTheirExampleItems(t *testing.T) {
 		}
 		if got, ok := gpp.KindOf(f); !ok || got.Key != c.key || len(f.Items()) != 1 || f.Items()[0].Kind != c.kind {
 			t.Errorf("%s %s: %+v", c.key, c.kind, f.Items())
-		}
-	}
-	// Types the specification limits to users (as GPMC shows them) are refused in the computer part.
-	for _, key := range []string{"Regional", "StartMenu", "InternetSettings", "FolderOptions"} {
-		k, _ := gpp.FindKind(key)
-		if _, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: k.Path("Machine"), Create: key, Ops: []PrefOp{
-			{Op: "add", Kind: k.Items[0].Name, Name: "x"}}}}}, map[string][]byte{}); err == nil {
-			t.Errorf("%s was made in the computer part", key)
 		}
 	}
 }

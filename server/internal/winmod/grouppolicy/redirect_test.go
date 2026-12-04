@@ -85,22 +85,28 @@ func TestRedirectionEditKeepsWhatItDoesNotKnow(t *testing.T) {
 	}
 }
 
-func TestRedirectionMakesTheFile(t *testing.T) {
+// Import-GPO ignores a file its backup does not list, so the first redirection of a GPO is made in the console (found on a test domain).
+func TestTheFirstRedirectionIsNotMadeHere(t *testing.T) {
+	_, err := BuildEdit(EditRequest{Area: AreaRedirection, Redirection: []RedirectEdit{
+		{Op: "set", Folder: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", SID: "S-1-1-0", Mode: "path", FullPath: `\\srv\desk\%USERNAME%`}}}, map[string][]byte{})
+	if err == nil || !strings.Contains(fieldText(err), "Group Policy Management Console") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestRedirectionAddsAFolderToTheFile(t *testing.T) {
+	files := map[string][]byte{pathFdeploy: secedit.Encode(fdeploySample, secedit.UTF16LE)}
 	out, err := BuildEdit(EditRequest{Area: AreaRedirection, Redirection: []RedirectEdit{
 		{Op: "set", Folder: "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", SID: "S-1-1-0", Mode: "path", FullPath: `\\srv\desk\%USERNAME%`, MoveContents: true,
 			ExcludeFolders: []string{"{625B53C3-AB48-4EC1-BA1F-A1EF4146FC19}"}},
 		{Op: "set", Folder: "{4BD8D571-6D19-48D3-BE97-422220080E43}", SID: "S-1-1-0", Mode: "parent", ParentFolder: documents, RelativePath: `My Music`},
-	}}, map[string][]byte{})
+	}}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := unpack(t, out)
-	if u.manifest.Files[0].Base != "" {
-		t.Errorf("a new file has a base: %+v", u.manifest.Files[0])
-	}
-	text, _, _ := secedit.Decode(u.files[pathFdeploy])
-	for _, want := range []string{"[version]\r\nversion=100\r\n", "[Folder_Redirection]\r\n", "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}=S-1-1-0;\r\n",
-		"Flags=5001\r\n", "ExcludeFolders={625B53C3-AB48-4EC1-BA1F-A1EF4146FC19}\r\n", "Flags=2\r\nParentFolder={FDD39AD0-238F-46AF-ADB4-6C85480369C7}\r\nRelativePath=My Music\r\n"} {
+	text, _, _ := secedit.Decode(unpack(t, out).files[pathFdeploy])
+	for _, want := range []string{"{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}=S-1-1-0;\r\n", "Flags=5001\r\n", "ExcludeFolders={625B53C3-AB48-4EC1-BA1F-A1EF4146FC19}\r\n",
+		"Flags=2\r\nParentFolder={FDD39AD0-238F-46AF-ADB4-6C85480369C7}\r\nRelativePath=My Music\r\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q missing from\n%s", want, text)
 		}

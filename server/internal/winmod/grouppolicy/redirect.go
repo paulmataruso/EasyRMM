@@ -328,30 +328,19 @@ func checkRedirect(e RedirectEdit) error {
 	return nil
 }
 
-// newFdeploy is a file for a GPO that has none: the version section the specification's example shows (this form is the one to check on a
-// domain: its prose names the key VersionNumber) and an empty redirection section.
-func newFdeploy() *iniLines {
-	return &iniLines{
-		enc: secedit.UTF16LE,
-		sections: []*iniSection{
-			{name: "version", lines: []string{"version=100"}},
-			{name: "Folder_Redirection"},
-		},
-	}
-}
-
 func editRedirection(set *fileSet, edits []RedirectEdit) error {
 	if len(edits) == 0 || len(edits) > 40 {
 		return fmt.Errorf("a change has from 1 to 40 redirections")
 	}
-	var f *iniLines
-	if b, ok := set.current(pathFdeploy); ok {
-		var err error
-		if f, err = parseIni(b); err != nil {
-			return fmt.Errorf("the GPO's folder redirection file could not be read")
-		}
-	} else {
-		f = newFdeploy()
+	b, ok := set.current(pathFdeploy)
+	if !ok {
+		// An import drops a file its backup does not list (ADR-0083 amendment 44), so the first redirection is made in the Group Policy
+		// Management Console.
+		return fmt.Errorf("this GPO has no folder redirection yet, and EasyRMM cannot make the first one, because an import ignores the file. Make the first redirection in the Group Policy Management Console")
+	}
+	f, err := parseIni(b)
+	if err != nil {
+		return fmt.Errorf("the GPO's folder redirection file could not be read")
 	}
 	sec := f.folderSection()
 	if sec == nil {

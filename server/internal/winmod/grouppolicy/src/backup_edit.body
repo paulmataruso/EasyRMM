@@ -37,7 +37,7 @@ try {
             if (Test-Path -LiteralPath $target -PathType Leaf) { $have = (Get-HexHash ([System.IO.File]::ReadAllBytes($target))) }
             if ($have -ne [string]$f.base) { Stop-With 'changed_meanwhile' 'A file of the GPO was changed by someone else since it was read. Reload it and try again.' }
             $beforeMap[$rel] = $(if ($have -eq '') { 'not there' } else { $have.Substring(0, 12) })
-            if ($f.delete -eq $true) {
+            if ((Get-Prop $f 'delete') -eq $true) {
                 if ($have -ne '') { Remove-Item -LiteralPath $target -Force }
                 $afterMap[$rel] = 'removed'
                 continue
@@ -82,7 +82,7 @@ try {
             foreach ($f in @($manifest.files)) {
                 $rel = [string]$f.path
                 $landed = Join-Path ([string]$check.Root) ($rel.Replace('/', '\'))
-                if ($f.delete -eq $true) {
+                if ((Get-Prop $f 'delete') -eq $true) {
                     if (Test-Path -LiteralPath $landed -PathType Leaf) { $verified = $false }
                     continue
                 }

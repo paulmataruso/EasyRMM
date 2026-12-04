@@ -92,22 +92,19 @@ apply in), **Remove**, and **Change**: its name, its properties as name and valu
 each with NOT. **Add an item** makes a new one: choose the type (Drive maps, Printers, Files, Folders, Environment variables, Ini files,
 Shortcuts, Network shares, Services, Local users and groups, Data sources, Devices, Registry items or Applications), give it a name and its
 properties as name and value (the attribute names Microsoft's specification MS-GPPREF gives the kind, such as action, path and letter for a drive
-map), and its targeting. If the GPO has no file of that type yet it is made. A copy of an item is another way to add one. Scheduled tasks, Folder
-options, Power options, Internet settings, Network options, the Start menu and Regional options are offered too. Where a kind keeps settings as
-elements (a task's triggers and actions, a TaskV2's whole task) the dialog has an editor for them, with a starting point for a task. Folder options,
-Internet settings, the Start menu and Regional options apply to users only. If a computer does not receive an item
-whose file EasyRMM made, open the GPO in the Group Policy Management Console and save it once. EasyRMM never writes
-a password: an item that holds a stored password is flagged, cannot be changed or copied here, and can be removed.
+map), and its targeting. A copy of an item is another way to add one. Scheduled tasks, Folder options, Power options, Internet settings, Network
+options, the Start menu and Regional options are handled too. Where a kind keeps settings as elements (a task's triggers and actions, a TaskV2's
+whole task) the dialog has an editor for them, with a starting point for a task. EasyRMM changes the preference files a GPO has; it cannot make the
+first file of a type, because the import it uses ignores a file the backup does not list. Make the first item of a type in the Group Policy
+Management Console. EasyRMM never writes a password: an item that holds a stored password is flagged, cannot be changed or copied here, and can be removed.
 
 ## Network policy
 
-**Network policy** in the same card has three parts. **QoS** lists the Policy-based QoS policies of a GPO and adds, changes or removes one: the network
-profile, precedence, application, user, protocol, ports, source and destination addresses, and what the policy does (a DSCP value, an 802.1p priority, a
-throttle rate). **Name resolution** lists the Name Resolution Policy Table rules (namespaces, the name servers they go to, DNSSEC). **Connection
-security** lists the connection security (IPsec) rules and adds, changes or removes one: inbound and outbound authentication (none, request, require),
+**Network policy** in the same card has two parts. **Name resolution** lists the Name Resolution Policy Table rules (namespaces, the name servers
+they go to, DNSSEC). **Connection security** lists the connection security (IPsec) rules and adds, changes or removes one: inbound and outbound authentication (none, request, require),
 addresses, and Kerberos authentication for the computer. A rule that requires authentication for all traffic is refused unless you confirm it covers
 everything: it cuts off a computer that cannot authenticate, so start with Request. Each change keeps a backup of the GPO first and is approved
-and audited like any other. They use Microsoft's own commands for a GPO (the NetQos, DnsClient and NetSecurity modules), never a file in SYSVOL.
+and audited like any other. They use Microsoft's own commands for a GPO (the DnsClient and NetSecurity modules), never a file in SYSVOL.
 
 ## AppLocker
 
@@ -123,7 +120,7 @@ mode first. A change is refused when someone else changed the policy since the p
 person gets a folder), back to the default place, or under another folder, with the options to move the contents, give the user exclusive rights, move the
 contents back when the policy stops applying, and keep some folders where they are. It changes the file for Windows Vista and later (`fdeploy1.ini`) through a
 backup and Microsoft's import, with the same review, backup and read-back as Security Settings. EasyRMM does not make the file share or set its permissions.
-If a GPO had no folder redirection before and the computers do not pick it up, open the GPO in the Group Policy Management Console and save it once.
+It changes the file a GPO has; the first redirection of a GPO is made in the Group Policy Management Console, because the import ignores a file the backup does not list.
 
 ## Delegation
 
@@ -135,8 +132,8 @@ read it (the GPO would stop applying).
 
 A GPO's settings list shows every area the GPO has. Some are **read-only for good**: no supported command changes them (Software
 Installation, wired and wireless network policies, IP security policies, Public Key policies, Network List Manager). A GPO that has them
-is safe to change in the other areas. Use the Group Policy Management Console for them. Policy-based QoS, the Name Resolution Policy Table,
-AppLocker and Folder Redirection are edited here (see above).
+is safe to change in the other areas. Use the Group Policy Management Console for them. Policy-based QoS is not edited here either: its commands failed on a
+test domain. The Name Resolution Policy Table, AppLocker and Folder Redirection are edited here (see above).
 
 ## Local policy (a computer outside a domain)
 
@@ -167,5 +164,7 @@ read-only.
 
 Every script is tested on sample output and by Microsoft's command check in CI (each parameter exists). The two template-copy
 scripts (`admx_manifest`, `admx_fetch`) have run on a real domain controller (read-only) and their real output is the test sample.
-The scripts that change a GPO, `backup_read`, `backup_edit` (including Preferences), the firewall, QoS, name resolution, connection security, delegation and AppLocker scripts, the Folder Redirection edit, `local_secedit_read`, `local_secedit_apply`, `local_policy_apply`, `pol_read` and `modeling` have not run on a domain controller or a test computer yet. `gpo_affected`'s site walk, `rsop_read` and the template-copy scripts have run on a real domain controller (read-only). The first run
-on a test domain, in a test OU, is still to do.
+Run on a test domain (2026-12-04, a throwaway GPO linked to a test OU, ADR-0083 amendment 44): the name resolution, connection security and AppLocker scripts, `backup_read`, `edit_stage`
+and `backup_edit` on an existing preference file (a Windows 11 computer applied the result). Not run on a domain yet: the firewall scripts, delegation on a domain principal, the Folder Redirection edit, the
+nested-XML preference types, `local_secedit_read`, `local_secedit_apply`, `local_policy_apply`, `pol_read` and `modeling`. `gpo_affected`'s site walk, `rsop_read` and the template-copy scripts have run on a real
+domain controller (read-only).

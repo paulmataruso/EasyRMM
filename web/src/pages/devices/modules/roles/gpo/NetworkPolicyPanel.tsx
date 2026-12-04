@@ -7,11 +7,6 @@ import { GpoChangeDialog } from "./GpoChange";
 import { MODULE } from "./gpoText";
 import type { Gpo } from "./types";
 
-export interface QosPolicy {
-  name: string; networkProfile: string; precedence: number; user: string; appPath: string; ipProtocol: string;
-  srcPortStart: number; srcPortEnd: number; dstPortStart: number; dstPortEnd: number; srcPrefix: string; dstPrefix: string;
-  dscp: number; priority8021: number; throttleRate: number;
-}
 export interface NrptRule {
   name: string; displayName: string; comment: string; namespace: string; nameServers: string; dnssec: boolean; dnssecValidation: boolean; directAccess: boolean;
 }
@@ -24,127 +19,10 @@ const expect = (g: Gpo) => ({ expectComputerVersion: g.computer.directory, expec
 const dflt = (g: Gpo) => (g.default ? g.name : undefined);
 const dash = (v: string | number) => (v === "" || v === -1 ? "—" : String(v));
 
-const QOS_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$/;
-const PREFIX = /^[0-9A-Fa-f:.]{2,45}(\/\d{1,3})?$/;
 const NAMESPACE_ITEM = "(\\.|\\.?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*|[0-9A-Fa-f:.]{2,45}\\/\\d{1,3})";
 const NAMESPACES = new RegExp(`^${NAMESPACE_ITEM}(,${NAMESPACE_ITEM})*$`);
 const SERVERS = /^[0-9A-Fa-f:.]{2,45}(,[0-9A-Fa-f:.]{2,45}){0,9}$/;
 const ADDRS = /^(Any|LocalSubnet|DNS|DHCP|WINS|DefaultGateway|Internet|Intranet|IntranetRemoteAccess|PlayToDevice|[0-9A-Fa-f:.]{2,45}(\/\d{1,3})?(-[0-9A-Fa-f:.]{2,45})?)(,(Any|LocalSubnet|DNS|DHCP|WINS|DefaultGateway|Internet|Intranet|IntranetRemoteAccess|PlayToDevice|[0-9A-Fa-f:.]{2,45}(\/\d{1,3})?(-[0-9A-Fa-f:.]{2,45})?)){0,19}$/;
-
-const num = (s: string): number | undefined => (s.trim() === "" ? undefined : Number(s));
-const intIn = (s: string, lo: number, hi: number) => s.trim() === "" || (/^-?\d+$/.test(s.trim()) && Number(s) >= lo && Number(s) <= hi);
-
-function QosDialog({ device, gpo, policy, onClose }: { device: Device; gpo: Gpo; policy: QosPolicy | null; onClose: () => void }) {
-  const [name, setName] = useState(policy?.name ?? "");
-  const [profile, setProfile] = useState(policy?.networkProfile || "All");
-  const [precedence, setPrecedence] = useState(policy && policy.precedence >= 0 ? String(policy.precedence) : "");
-  const [appPath, setAppPath] = useState(policy?.appPath ?? "");
-  const [user, setUser] = useState(policy?.user ?? "");
-  const [proto, setProto] = useState(policy?.ipProtocol || "");
-  const [srcStart, setSrcStart] = useState(policy && policy.srcPortStart > 0 ? String(policy.srcPortStart) : "");
-  const [srcEnd, setSrcEnd] = useState(policy && policy.srcPortEnd > 0 ? String(policy.srcPortEnd) : "");
-  const [dstStart, setDstStart] = useState(policy && policy.dstPortStart > 0 ? String(policy.dstPortStart) : "");
-  const [dstEnd, setDstEnd] = useState(policy && policy.dstPortEnd > 0 ? String(policy.dstPortEnd) : "");
-  const [srcPrefix, setSrcPrefix] = useState(policy?.srcPrefix ?? "");
-  const [dstPrefix, setDstPrefix] = useState(policy?.dstPrefix ?? "");
-  const [dscp, setDscp] = useState(policy && policy.dscp >= 0 ? String(policy.dscp) : "");
-  const [prio, setPrio] = useState(policy && policy.priority8021 >= 0 ? String(policy.priority8021) : "");
-  const [rate, setRate] = useState(policy && policy.throttleRate >= 0 ? String(policy.throttleRate) : "");
-  const ports = [srcStart, srcEnd, dstStart, dstEnd].some((x) => x.trim() !== "");
-  const errors = [
-    !policy && !QOS_NAME.test(name) ? "A name of letters, digits, spaces and . _ ( ) -." : "",
-    !intIn(precedence, 0, 255) ? "Precedence is 0 to 255." : "",
-    ports && !proto ? "Ports go with the TCP, UDP or Both protocol." : "",
-    ![srcStart, srcEnd, dstStart, dstEnd].every((x) => intIn(x, 1, 65535)) ? "Ports are 1 to 65535." : "",
-    srcPrefix && !PREFIX.test(srcPrefix) ? "The source is an address or a prefix such as 10.0.0.0/8." : "",
-    dstPrefix && !PREFIX.test(dstPrefix) ? "The destination is an address or a prefix such as 10.0.0.0/8." : "",
-    !intIn(dscp, 0, 63) ? "DSCP is 0 to 63." : "",
-    !intIn(prio, 0, 7) ? "The 802.1p priority is 0 to 7." : "",
-    !intIn(rate, 1, 2147483647) ? "The throttle rate is bits per second." : "",
-    !policy && dscp.trim() === "" && prio.trim() === "" && rate.trim() === "" ? "A policy does something: set a DSCP value, a priority or a throttle rate." : "",
-  ].filter(Boolean);
-  const params: Record<string, unknown> = {
-    id: gpo.id, policyName: (policy?.name ?? name).trim(), create: !policy, networkProfile: profile,
-    ...(num(precedence) !== undefined ? { precedence: num(precedence) } : {}), ...(appPath ? { appPath } : {}), ...(user ? { user } : {}), ...(proto ? { ipProtocol: proto } : {}),
-    ...(num(srcStart) !== undefined ? { srcPortStart: num(srcStart) } : {}), ...(num(srcEnd) !== undefined ? { srcPortEnd: num(srcEnd) } : {}),
-    ...(num(dstStart) !== undefined ? { dstPortStart: num(dstStart) } : {}), ...(num(dstEnd) !== undefined ? { dstPortEnd: num(dstEnd) } : {}),
-    ...(srcPrefix ? { srcPrefix } : {}), ...(dstPrefix ? { dstPrefix } : {}),
-    dscp: num(dscp) ?? -1, priority8021: num(prio) ?? -1, throttleRate: num(rate) ?? -1, ...expect(gpo),
-  };
-  return (
-    <GpoChangeDialog device={device} title={policy ? `Change the QoS policy ${policy.name}` : "Add a QoS policy"} description={gpo.name} label="Save" valid={errors.length === 0}
-      onClose={onClose} op={{ action: "qos_set", params, subject: `${gpo.name}: ${policy?.name ?? name}` }} defaultName={dflt(gpo)}>
-      <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} disabled={Boolean(policy)} required />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <SelectField label="Network profile" value={profile} onChange={(e) => setProfile(e.target.value)}>{["All", "Domain", "Private", "Public"].map((x) => <option key={x}>{x}</option>)}</SelectField>
-        <TextField label="Precedence" value={precedence} onChange={(e) => setPrecedence(e.target.value)} placeholder="0 to 255" />
-        <SelectField label="Protocol" value={proto} onChange={(e) => setProto(e.target.value)}><option value="">Any</option><option>TCP</option><option>UDP</option><option>Both</option></SelectField>
-      </div>
-      <TextField label="Application (name or path)" value={appPath} onChange={(e) => setAppPath(e.target.value)} placeholder="teams.exe" />
-      <TextField label="User (domain\\name)" value={user} onChange={(e) => setUser(e.target.value)} />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <TextField label="Source port from" value={srcStart} onChange={(e) => setSrcStart(e.target.value)} disabled={!proto} />
-        <TextField label="Source port to" value={srcEnd} onChange={(e) => setSrcEnd(e.target.value)} disabled={!proto} />
-        <TextField label="Destination port from" value={dstStart} onChange={(e) => setDstStart(e.target.value)} disabled={!proto} />
-        <TextField label="Destination port to" value={dstEnd} onChange={(e) => setDstEnd(e.target.value)} disabled={!proto} />
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <TextField label="Source address or prefix" value={srcPrefix} onChange={(e) => setSrcPrefix(e.target.value)} />
-        <TextField label="Destination address or prefix" value={dstPrefix} onChange={(e) => setDstPrefix(e.target.value)} />
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <TextField label="DSCP value" value={dscp} onChange={(e) => setDscp(e.target.value)} placeholder="46 for voice" />
-        <TextField label="802.1p priority" value={prio} onChange={(e) => setPrio(e.target.value)} placeholder="0 to 7" />
-        <TextField label="Throttle (bits per second)" value={rate} onChange={(e) => setRate(e.target.value)} />
-      </div>
-      {errors.map((e) => <p key={e} className="text-xs text-danger">{e}</p>)}
-      <p className="text-xs text-muted">Leave a value empty to leave it out. A backup of the GPO is kept first.</p>
-    </GpoChangeDialog>
-  );
-}
-
-function QosSection({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
-  const read = useWinmodRead<{ gpoId: string; policies: QosPolicy[]; truncated: boolean }>(device.id, `${MODULE}.qos_list`, { id: gpo.id });
-  const [edit, setEdit] = useState<{ p: QosPolicy | null } | null>(null);
-  const [remove, setRemove] = useState<QosPolicy | null>(null);
-  const d = read.data?.data ?? null;
-  return (
-    <div className="flex flex-col gap-3">
-      <InlineError error={read.error} />
-      {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
-      {!d && !read.data?.failure && <SkeletonTable columns={4} rows={3} />}
-      {d && (
-        <>
-          {canEdit && <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ p: null })}>Add a QoS policy…</Button></div>}
-          {d.policies.length === 0 ? <EmptyState compact title="No QoS policies">This GPO sets none.</EmptyState> : (
-            <TableWrap><table className="table-base">
-              <thead><tr><th scope="col">Policy</th><th scope="col">Matches</th><th scope="col">Does</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {d.policies.map((q) => (
-                  <tr key={q.name}>
-                    <td className="font-medium">{q.name}<div className="text-xs text-muted">{q.networkProfile}</div></td>
-                    <td className="break-all text-xs">{q.ipProtocol && <Badge>{q.ipProtocol}</Badge>} {q.appPath} {q.dstPortStart > 0 && `to port ${q.dstPortStart}${q.dstPortEnd > 0 && q.dstPortEnd !== q.dstPortStart ? `-${q.dstPortEnd}` : ""}`} {q.dstPrefix}</td>
-                    <td className="text-xs">{q.dscp >= 0 && `DSCP ${q.dscp} `}{q.priority8021 >= 0 && `802.1p ${q.priority8021} `}{q.throttleRate >= 0 && `${q.throttleRate} bit/s`}</td>
-                    <td className="whitespace-nowrap text-right">
-                      {canEdit && (<><Button size="sm" variant="ghost" onClick={() => setEdit({ p: q })}>Change</Button><Button size="sm" variant="danger-ghost" onClick={() => setRemove(q)}>Remove</Button></>)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></TableWrap>
-          )}
-        </>
-      )}
-      {edit && <QosDialog device={device} gpo={gpo} policy={edit.p} onClose={() => setEdit(null)} />}
-      {remove && (
-        <GpoChangeDialog device={device} title={`Remove the QoS policy ${remove.name}`} description={gpo.name} label="Remove" danger onClose={() => setRemove(null)}
-          op={{ action: "qos_remove", params: { id: gpo.id, policyName: remove.name, ...expect(gpo) }, subject: `${gpo.name}: ${remove.name}` }} defaultName={dflt(gpo)}>
-          <p className="text-sm">The policy is taken out of this GPO. A backup is kept first.</p>
-        </GpoChangeDialog>
-      )}
-    </div>
-  );
-}
 
 function NrptDialog({ device, gpo, rule, onClose }: { device: Device; gpo: Gpo; rule: NrptRule | null; onClose: () => void }) {
   const [namespace, setNamespace] = useState(rule?.namespace ?? "");
@@ -308,18 +186,17 @@ function IpsecSection({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canE
   );
 }
 
-type Sub = "qos" | "nrpt" | "ipsec";
+type Sub = "nrpt" | "ipsec";
 
 /**
- * Network policy in a GPO (ADR-0083 amendment 41): Policy-based QoS, the Name Resolution Policy Table and connection security rules. Each
+ * Network policy in a GPO (ADR-0083 amendment 41): the Name Resolution Policy Table and connection security rules. Each
  * is changed through the cmdlet that names the GPO, so nothing writes SYSVOL by hand.
  */
 export function NetworkPolicyPanel({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
-  const [sub, setSub] = useState<Sub>("qos");
+  const [sub, setSub] = useState<Sub>("nrpt");
   return (
     <div className="flex flex-col gap-3">
-      <Segmented label="Network policy" value={sub} onChange={setSub} options={[{ value: "qos", label: "QoS" }, { value: "nrpt", label: "Name resolution" }, { value: "ipsec", label: "Connection security" }]} />
-      {sub === "qos" && <QosSection device={device} gpo={gpo} canEdit={canEdit} />}
+      <Segmented label="Network policy" value={sub} onChange={setSub} options={[{ value: "nrpt", label: "Name resolution" }, { value: "ipsec", label: "Connection security" }]} />
       {sub === "nrpt" && <NrptSection device={device} gpo={gpo} canEdit={canEdit} />}
       {sub === "ipsec" && <IpsecSection device={device} gpo={gpo} canEdit={canEdit} />}
     </div>

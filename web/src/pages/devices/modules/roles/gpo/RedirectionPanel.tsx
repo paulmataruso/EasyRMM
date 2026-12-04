@@ -112,8 +112,9 @@ export function RedirectionPanel({ device, gpo, canEdit }: { device: Device; gpo
       <InlineError error={read.error ?? model.error} />
       {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
       {!m && !read.data?.failure && !model.error && <SkeletonTable columns={4} rows={3} />}
-      {m && canEdit && <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ e: null })}>Redirect a folder…</Button></div>}
-      {m && m.entries.length === 0 && <EmptyState compact title="No folder redirection">This GPO redirects no folder.</EmptyState>}
+      {m && canEdit && m.hasFile && <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ e: null })}>Redirect a folder…</Button></div>}
+      {m && !m.hasFile && <EmptyState compact title="No folder redirection">This GPO redirects no folder. Make the first redirection in the Group Policy Management Console: EasyRMM changes the redirection file a GPO has, and cannot make the first one.</EmptyState>}
+      {m && m.hasFile && m.entries.length === 0 && <EmptyState compact title="No folder redirection">This GPO redirects no folder.</EmptyState>}
       {m && m.entries.length > 0 && (
         <TableWrap><table className="table-base">
           <thead><tr><th scope="col">Folder</th><th scope="col">For</th><th scope="col">Where</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>

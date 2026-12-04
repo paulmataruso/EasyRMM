@@ -656,29 +656,13 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
   });
 
-  it("adds a QoS policy, a name resolution rule and a connection security rule, and refuses an unscoped Require", async () => {
-    const QOS = { gpoId: BASELINE.id, truncated: false, policies: [{ name: "Voice", networkProfile: "All", precedence: -1, user: "", appPath: "", ipProtocol: "UDP", srcPortStart: -1, srcPortEnd: -1, dstPortStart: 16384, dstPortEnd: 32767, srcPrefix: "", dstPrefix: "", dscp: 46, priority8021: -1, throttleRate: -1 }] };
+  it("changes name resolution and connection security rules, and refuses an unscoped Require", async () => {
     const NRPT = { gpoId: BASELINE.id, truncated: false, rules: [{ name: "{1A2B3C4D-0000-4000-8000-000000000001}", displayName: "", comment: "", namespace: ".corp.test", nameServers: "10.0.0.2", dnssec: false, dnssecValidation: false, directAccess: false }] };
     const IPSEC = { gpoId: BASELINE.id, truncated: false, rules: [] };
-    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.qos_list": QOS, "group_policy.nrpt_list": NRPT, "group_policy.ipsec_list": IPSEC }));
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.nrpt_list": NRPT, "group_policy.ipsec_list": IPSEC }));
     await toTemplates();
     await userEvent.click(screen.getByRole("radio", { name: "Network policy" }));
-    const row = (await screen.findByText("Voice")).closest("tr")!;
-    expect(within(row).getByText(/DSCP 46/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add a QoS policy…" }));
-    const q = await screen.findByRole("dialog", { name: "Add a QoS policy" });
-    expect(within(q).getByRole("button", { name: "Save" })).toBeDisabled();
-    await userEvent.type(within(q).getByLabelText(/^Name/), "Video");
-    await userEvent.type(within(q).getByLabelText("DSCP value"), "34");
-    expect(within(q).getByLabelText("Destination port from")).toBeDisabled();
-    await userEvent.selectOptions(within(q).getByLabelText("Protocol"), "TCP");
-    await userEvent.type(within(q).getByLabelText("Destination port from"), "443");
-    await userEvent.type(within(q).getByLabelText(/Why/), "Prioritise video calls");
-    await userEvent.click(within(q).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(winmod(api, "group_policy.qos_set")).toBeTruthy());
-    expect(winmod(api, "group_policy.qos_set")!.body).toMatchObject({ params: { id: BASELINE.id, policyName: "Video", create: true, ipProtocol: "TCP", dstPortStart: 443, dscp: 34, priority8021: -1, expectComputerVersion: 3 } });
-
-    await userEvent.click(screen.getByRole("radio", { name: "Name resolution" }));
+    expect(screen.queryByRole("radio", { name: "QoS" })).toBeNull();
     const nrow = (await screen.findByText(".corp.test", { selector: "td" })).closest("tr")!;
     await userEvent.click(within(nrow).getByRole("button", { name: "Remove" }));
     const rm = await screen.findByRole("dialog", { name: "Remove a name resolution rule" });
@@ -779,11 +763,12 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.backup_edit")!.body).toMatchObject({ params: { area: "preferences", parts: 1 } });
   });
 
-  it("adds a preference item and makes the file when the GPO has none", async () => {
+  it("adds a preference item to a file the GPO has, and offers no new file", async () => {
     const MODEL = {
-      versions: { computer: ver(3), user: ver(0) }, files: [],
+      versions: { computer: ver(3), user: ver(0) },
+      files: [{ file: "User/Preferences/Drives/Drives.xml", side: "User", group: "Drives", items: [] }],
       kinds: [
-        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", userOnly: true, items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
+        { key: "Drives", label: "Drive maps", dir: "Drives", file: "Drives.xml", items: [{ name: "Drive", clsid: "{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" }] },
         { key: "Files", label: "Files", dir: "Files", file: "Files.xml", items: [{ name: "File", clsid: "{50BE44C8-567A-4ed1-B1D0-9234FE1F38AF}" }] },
       ],
     };
@@ -799,14 +784,26 @@ describe("the administrative templates", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add a preference item" });
     const go = within(dialog).getByRole("button", { name: "Review and save…" });
     expect(go).toBeDisabled();
-    expect(within(dialog).getByLabelText("Applies to")).toBeDisabled();
+    expect(within(dialog).queryByText("Files")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "S:");
     await userEvent.click(go);
     await waitFor(() => expect(api.callsTo("POST /devices/:id/gpo/edit/plan")).toHaveLength(1));
     expect(api.callsTo("POST /devices/:id/gpo/edit/plan")[0]!.body).toMatchObject({
       gpoId: BASELINE.id, area: "preferences",
-      preferences: [{ file: "User/Preferences/Drives/Drives.xml", create: "Drives", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
+      preferences: [{ file: "User/Preferences/Drives/Drives.xml", ops: [{ op: "add", kind: "Drive", name: "S:", set: [{ name: "action", value: "U" }] }] }],
     });
+  });
+
+  it("says the first preference item of a GPO is made in the console", async () => {
+    installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/edit/model": ok({ versions: { computer: ver(3), user: ver(0) }, files: [], kinds: [] }),
+      }),
+    );
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Preferences" }));
+    expect(await screen.findByText(/Make the first item of a type in the Group Policy Management Console/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add an item…" })).toBeNull();
   });
 
   it("redirects a folder and previews the change through the edit plan", async () => {
