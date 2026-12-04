@@ -113,7 +113,8 @@ func decodeParams(raw json.RawMessage) (map[string]any, error) {
 // contentChange are the actions that change what a GPO is, not where it is linked.
 var contentChange = map[string]bool{"gpo_rename": true, "gpo_delete": true, "gpo_status": true, "sec_filter_add": true, "sec_filter_remove": true, "wmi_set": true, "gpo_restore": true,
 	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true, "backup_edit": true, "fw_rule_set": true, "fw_rule_remove": true, "fw_profile_set": true,
-	"qos_set": true, "qos_remove": true, "nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true}
+	"qos_set": true, "qos_remove": true, "nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true,
+	"applocker_rule_set": true, "applocker_rule_remove": true, "applocker_mode_set": true, "applocker_defaults": true}
 
 // linkedSensitive says, from what the console last read of the GPO on this controller, whether it is linked at the domain
 // root, to the Domain Controllers OU or to a site. A GPO the console has no readable record of counts as linked there:

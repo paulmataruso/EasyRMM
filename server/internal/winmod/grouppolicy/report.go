@@ -296,20 +296,16 @@ type Area struct {
 }
 
 // LongTail is the classification of every area outside the ones the console edits (Administrative Templates, Security Settings, scripts,
-// the firewall and Preferences). It was made from Microsoft's documentation, not from a domain: the check of ADR-0083 section 5 on a test
+// the firewall, network policy, AppLocker, Folder Redirection and Preferences). It was made from Microsoft's documentation, not from a domain: the check of ADR-0083 section 5 on a test
 // domain (does an import keep it, does an API write it) is still to run, and an area moves out of read-only only after it.
 var LongTail = []Area{
 	{[]string{"software installation", "softwareinstallation"}, true, "Read-only here: no supported API changes this. Software packages are objects in the directory and files in SYSVOL; an edit of the other areas keeps them. Use the Group Policy Management Console."},
 	{[]string{"wired", "802.3", "lan network"}, true, "Read-only here: no supported API changes this. No command writes wired network (IEEE 802.3) policies. Use the Group Policy Management Console."},
 	{[]string{"wireless", "802.11", "wlan"}, true, "Read-only here: no supported API changes this. No command writes wireless network (IEEE 802.11) policies; to put a wireless profile on computers, use a device job. Use the Group Policy Management Console."},
-	{[]string{"ip security", "ipsecurity", "ipsec"}, true, "Read-only here: no supported API changes this. The GPO holds only a pointer to a policy object in the IP Security container, outside the GPO. Connection security rules are in the Firewall tab. Use the Group Policy Management Console."},
+	{[]string{"ip security", "ipsecurity", "ipsec"}, true, "Read-only here: no supported API changes this. The GPO holds only a pointer to a policy object in the IP Security container, outside the GPO. Connection security rules are in the Network policy tab. Use the Group Policy Management Console."},
 	{[]string{"public key", "publickey", "certificate services", "trusted root", "encrypting file"}, true, "Read-only here: no supported API changes this. Certificates and enrollment settings in a GPO have no command in the lists read. Use the Group Policy Management Console."},
 	{[]string{"network list manager", "networklist"}, true, "Read-only here: no supported API changes this. Use the Group Policy Management Console."},
 	{[]string{"remote installation", "internet explorer maintenance", "ie maintenance", "ieak"}, true, "Read-only here: no supported API changes this (a legacy area). Use the Group Policy Management Console."},
-	{[]string{"qos", "quality of service"}, false, "Not editable here yet. The NetQos policy commands take a GPO as their policy store, so a supported way exists; it is not built in EasyRMM. Use the Group Policy Management Console."},
-	{[]string{"name resolution", "nrpt"}, false, "Not editable here yet. The DnsClient commands for the Name Resolution Policy Table take a GPO name, so a supported way exists; it is not built in EasyRMM. Use the Group Policy Management Console."},
-	{[]string{"applocker"}, false, "Not editable here yet. Set-AppLockerPolicy takes a GPO, so a supported way exists; it is not built in EasyRMM. Use the Group Policy Management Console."},
-	{[]string{"folder redirection", "folderredirection"}, false, "Not editable here yet. No command edits folder redirection; it could be edited through a backup and an import like the other files, but is not built in EasyRMM. Use the Group Policy Management Console."},
 }
 
 // classify says how the console treats an extension of a report: read-only for good, or not editable here yet, with the words to say so.

@@ -72,6 +72,7 @@ var modifies = map[string]bool{
 	"link_enabled": true, "link_enforced": true,
 	"reg_set": true, "reg_remove": true, "pref_set": true, "pref_remove": true, "policy_apply": true, "backup_edit": true, "fw_rule_set": true, "fw_rule_remove": true, "fw_profile_set": true,
 	"qos_set": true, "qos_remove": true, "nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true,
+	"applocker_rule_set": true, "applocker_rule_remove": true, "applocker_mode_set": true, "applocker_defaults": true,
 }
 
 var (
@@ -206,7 +207,7 @@ func Actions() []winmod.Action {
 	block := write("inheritance_block", "Block or allow inheritance", 120, rbac.PermGPOLink, []winmod.Param{
 		pTarget, {Name: "blocked", Type: winmod.Bool, Required: true}, pReason, pExpectC, pExpectU, pConfirmName, pApproval})
 
-	return append(append(append(append(append(append(append(registryActions(), admxActions()...), editActions()...), firewallActions()...), netPolicyActions()...), localActions()...), rsopActions()...), []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
+	return append(append(append(append(append(append(append(append(registryActions(), admxActions()...), editActions()...), firewallActions()...), netPolicyActions()...), appLockerActions()...), localActions()...), rsopActions()...), []winmod.Action{status, list, get, tree, wmi, report, create, cp, rename, del, statusSet, add, remove, wmiSet, backup, stage,
 		restore, linkAdd, linkRemove, linkOrder, linkEnabled, linkEnforced, block}...)
 }
 

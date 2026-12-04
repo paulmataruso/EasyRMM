@@ -1,0 +1,38 @@
+try {
+    Import-GroupPolicyModule
+    Import-AppLockerModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $ldap = Get-GpoLdap $g $c
+    $text = Get-DomainPolicyText $ldap
+    Assert-PolicyUnchanged $text
+    $vb = Get-Versions $g
+    $doc = ConvertTo-PolicyDocument $text
+    $type = [string]$p.collection
+    $mode = [string]$p.mode
+    $rc = Get-RuleCollection $doc $type $true
+    $was = [string]$rc.GetAttribute('EnforcementMode')
+    if ($was -eq '') { $was = 'NotConfigured' }
+    # Enforcing a collection blocks whatever no Allow rule covers. Without an Allow rule for Administrators nothing, not even the tools
+    # to fix the policy, would run.
+    if ($mode -eq 'Enabled') {
+        $admin = $false
+        foreach ($r in @($rc.ChildNodes)) {
+            if ($r.NodeType -eq 'Element' -and [string]$r.GetAttribute('Action') -eq 'Allow' -and [string]$r.GetAttribute('UserOrGroupSid') -eq 'S-1-5-32-544') { $admin = $true }
+        }
+        if (-not $admin) { Stop-With 'would_block_all' 'Enforcing this collection would block everything in it: it has no Allow rule for Administrators. Add the default rules first, and run it in audit mode before enforcing.' }
+    }
+    $rc.SetAttribute('EnforcementMode', $mode)
+    $backup = Save-GpoBackup $g 'an AppLocker change' $c
+    Save-DomainPolicy $doc $ldap
+    $after = Get-GPO -Guid ([string]$p.id) @common
+    $nowDoc = ConvertTo-PolicyDocument (Get-DomainPolicyText $ldap)
+    $nowRc = Get-RuleCollection $nowDoc $type $false
+    $nowMode = 'NotConfigured'
+    if ($null -ne $nowRc) { $nowMode = [string]$nowRc.GetAttribute('EnforcementMode') }
+    if ($nowMode -ne $mode) { Stop-With 'not_verified' 'The enforcement mode was not found as set after the change. Restore the backup taken before it.' }
+    Write-Changed (Format-Text 'Set the AppLocker {0} rules of {1} to the chosen mode.' $type ([string]$g.DisplayName)) ([ordered]@{ mode = $was }) ([ordered]@{ mode = $nowMode }) $after $backup $vb (Get-Versions $after)
+} catch {
+    Stop-ForError $_
+}

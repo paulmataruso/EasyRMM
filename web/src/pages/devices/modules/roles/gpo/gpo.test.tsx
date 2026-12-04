@@ -842,6 +842,41 @@ describe("the administrative templates", () => {
     });
   });
 
+  it("adds an AppLocker rule and an enforcement mode against the policy it read", async () => {
+    const SHA = "b".repeat(64);
+    const LIST = {
+      gpoId: BASELINE.id, found: true, sha256: SHA, truncated: false,
+      collections: [{ collection: "Exe", mode: "AuditOnly", rules: 1 }, { collection: "Msi", mode: "NotConfigured", rules: 0 }, { collection: "Script", mode: "NotConfigured", rules: 0 }, { collection: "Dll", mode: "NotConfigured", rules: 0 }, { collection: "Appx", mode: "NotConfigured", rules: 0 }],
+      rules: [{ collection: "Exe", id: "11111111-1111-4111-8111-111111111111", name: "Allow Program Files", description: "", sid: "S-1-1-0", action: "Allow", kind: "path", condition: "%PROGRAMFILES%\\*" }],
+    };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.applocker_list": LIST }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "AppLocker" }));
+    expect(await screen.findByText("Allow Program Files")).toBeInTheDocument();
+    const execRow = screen.getByText("Executable files", { selector: "td" }).closest("tr")!;
+    await userEvent.click(within(execRow).getByRole("button", { name: "Add a rule…" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add an AppLocker rule" });
+    const save = within(dlg).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(dlg).getByLabelText(/^Name/), "Allow Contoso");
+    await userEvent.type(within(dlg).getByLabelText("Path"), "%PROGRAMFILES%\\Contoso\\*");
+    await userEvent.type(within(dlg).getByLabelText(/Why/), "Allow the line of business program");
+    await userEvent.click(save);
+    await waitFor(() => expect(winmod(api, "group_policy.applocker_rule_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.applocker_rule_set")!.body).toMatchObject({
+      params: { id: BASELINE.id, collection: "Exe", baseSha256: SHA, name: "Allow Contoso", sid: "S-1-1-0", action: "Allow", kind: "path", path: "%PROGRAMFILES%\\Contoso\\*" },
+    });
+
+    await userEvent.click(within(execRow).getByRole("button", { name: "Change mode…" }));
+    const md = await screen.findByRole("dialog", { name: "Executable files: enforcement" });
+    await userEvent.selectOptions(within(md).getByLabelText("Mode"), "Enabled");
+    expect(within(md).getByText(/blocks whatever no Allow rule covers/)).toBeInTheDocument();
+    await userEvent.type(within(md).getByLabelText(/Why/), "Enforce after the audit period");
+    await userEvent.click(within(md).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.applocker_mode_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.applocker_mode_set")!.body).toMatchObject({ params: { collection: "Exe", mode: "Enabled", baseSha256: SHA } });
+  });
+
   it("offers no security change to someone with gpo.view only", async () => {
     installFakeApi(
       routes(sessionView({ isSuperAdmin: false, permissions: [...base, "gpo.view"] }), { ...RESULTS, "group_policy.backup_read": { gpoId: BASELINE.id } }, {
