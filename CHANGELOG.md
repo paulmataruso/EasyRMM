@@ -24,6 +24,10 @@ three `EASYRMM_LOGS_DB_*_PASSWORD` values to `.env` and keep any already there. 
 - **Two guards for the Windows scripts.** A test fails if an embedded script renames a PowerShell automatic variable,
   and a check on Windows CI fails on a command that no script defines and no role module provides.
 
+- **Install Chocolatey** in the script library (`win.software.chocolatey-install`): runs Chocolatey's official install
+  script from its fixed address over TLS 1.2, with a dry run; it does nothing where Chocolatey is already there
+  ([ADR-0094](docs/architecture/adr/0094-the-built-in-script-library.md), amendment accepted by the owner).
+
 ### Changed
 
 - **A new device queues the EasyPatch agent install when it enrolls**, by site token or by approval, on Windows and
@@ -39,6 +43,17 @@ three `EASYRMM_LOGS_DB_*_PASSWORD` values to `.env` and keep any already there. 
 
 ### Fixed
 
+- **Remove with a hold checks the organization first.** An id that is not an EasyRMM organization answers 404, an
+  organization that is not in the patching engine answers 409 `easypatch_not_linked`; before, the update was removed
+  with no hold and no audit record.
+- **The registry owner reader answers in time** on a domain member that has not asked its domain controller for a
+  while: where `gpresult` does not finish within its share of the time, the owners read `cannot_tell` with the reason
+  `unreadable`.
+- **`GET /job-runs/{id}/result` answers 409 `result_wrong_route`**, naming the right route, for a run of another kind,
+  instead of 500.
+- **Removing a device with its agent leaves less behind**: MeshAgent's folder goes before the Defender exclusions, the
+  exclusion of a folder that is gone is removed, and the empty agent and EasyRMM folders and the hardening lock file are
+  deleted (the folders at the next restart).
 - **Collected logs were off on every rc.15 install** (`503 logs_unavailable` on every `/logs` and `/collected-logs`
   call). The log store now starts with the stack and `setup.sh` makes its passwords ([guide](docs/operations/log-collection.md#the-log-store)).
 - **The local Group Policy scripts failed on every computer** with "$fn_LASTEXITCODE cannot be retrieved": the script

@@ -124,7 +124,7 @@ held to one standard.
   would have needed a second path, and the same thing would have looked
   different in two places.
 
-## Amendment (2026-12-04, decided in review): Install Chocolatey
+## Amendment (2026-12-04, accepted by the owner): Install Chocolatey
 A real-computer proof on Windows 11 found that the software job's Chocolatey
 manager said "Chocolatey is not installed" and that the library could not
 install it. Chocolatey's only supported install is its own install script,
