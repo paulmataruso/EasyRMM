@@ -205,6 +205,20 @@ describe("counts and archives", () => {
     await waitFor(() => expect(ops(server).some((q) => q.op === "query" && q.providers?.[0] === "disk" && q.ids?.[0]?.from === 7)).toBe(true));
   });
 
+  it("shows the trend of one ID by the day over thirty days, from what the computer's log holds", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(TECH));
+    renderApp("/devices/d1?tab=eventlog");
+    await screen.findByRole("checkbox", { name: "System" });
+    await openAll(user);
+    await user.click(screen.getByRole("button", { name: "Count these events" }));
+    const table = await screen.findByRole("table", { name: "Counts by provider and event ID" });
+    await user.click(within(table).getByRole("button", { name: "Show the trend of disk 7" }));
+    expect(await screen.findByLabelText("Trend of disk 7")).toBeInTheDocument();
+    const sent = ops(server).filter((q) => q.op === "summary").at(-1);
+    expect(sent).toMatchObject({ providers: ["disk"], ids: [{ from: 7 }], time: { last: "30d" } });
+  });
+
   it("counts a range of any time as thirty days, since a count needs a range", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(TECH));
