@@ -13,9 +13,8 @@ import (
 // changes without an agent update.
 //
 // Rows: kind raid_controller (key "" is the section, key "c0" a controller),
-// raid_volume (key "c0:0/0") and raid_drive (key "c0:252:0"). A failing volume
-// or drive carries metric 1 (0 otherwise), which the hardware_errors alert
-// counts.
+// raid_volume (key "c0:0/0") and raid_drive (key "c0:252:0"). Failing ones are
+// counted by the raid_degraded alert (monitoring/hardware.go).
 
 // Kinds of hardware RAID item.
 const (
@@ -70,17 +69,15 @@ func judgeRAIDController(c agentproto.RAIDController) Item {
 func judgeRAIDVolume(ctl int, v agentproto.RAIDVolume) Item {
 	it := Item{Kind: KindRAIDVolume, Key: fmt.Sprintf("c%d:%s", clampInt(ctl), txt(v.ID)), Label: fmt.Sprintf("Virtual drive %s", txt(v.ID)),
 		Facts: map[string]any{"controller": clampInt(ctl), "type": txt(v.Type), "state": txt(v.State), "size": txt(v.Size)}}
-	zero, one := 0.0, 1.0
-	it.Metric = &zero
-	switch strings.ToLower(strings.TrimSpace(v.State)) {
+		switch strings.ToLower(strings.TrimSpace(v.State)) {
 	case "optl":
 		it.State = StateHealthy
 	case "pdgd":
 		it.State, it.Detail = StateWarning, "Partially degraded: it still has redundancy, and a drive has failed."
 	case "dgrd":
-		it.State, it.Detail, it.Metric = StateFailing, "Degraded: a drive has failed and it has no redundancy left to spare.", &one
+		it.State, it.Detail = StateFailing, "Degraded: a drive has failed and it has no redundancy left to spare."
 	case "ofln":
-		it.State, it.Detail, it.Metric = StateFailing, "Offline: its data cannot be reached.", &one
+		it.State, it.Detail = StateFailing, "Offline: its data cannot be reached."
 	default:
 		it.State, it.Detail = StateWarning, "Its state, "+txt(v.State)+", is one EasyRMM does not know."
 	}
@@ -96,15 +93,13 @@ func judgeRAIDDrive(ctl int, d agentproto.RAIDDrive) Item {
 	if m := txt(d.Model); m != "" {
 		it.Label += " (" + m + ")"
 	}
-	zero, one := 0.0, 1.0
-	it.Metric = &zero
-	switch strings.ToLower(strings.TrimSpace(d.State)) {
+		switch strings.ToLower(strings.TrimSpace(d.State)) {
 	case "onln", "ugood", "ghs", "dhs", "jbod", "conf":
 		it.State = StateHealthy
 	case "rbld", "copyback", "cpybck":
 		it.State, it.Detail = StateWarning, "The drive is rebuilding."
 	case "offln", "ubad", "failed", "fail", "msng":
-		it.State, it.Detail, it.Metric = StateFailing, "The controller reports the drive "+driveStateWords(d.State)+".", &one
+		it.State, it.Detail = StateFailing, "The controller reports the drive "+driveStateWords(d.State)+"."
 	default:
 		it.State, it.Detail = StateWarning, "Its state, "+txt(d.State)+", is one EasyRMM does not know."
 	}

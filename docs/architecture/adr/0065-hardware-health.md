@@ -148,7 +148,7 @@
     Redfish: only SMBIOS type 42 is read, to say that the controller offers
     Redfish to the computer, which needs credentials EasyRMM does not have;
     **Redfish over the network, Windows' IPMI (WMI) and vendors' tools are not
-    built**, and each needs its own decision (Redfish: ADR-0097, proposed;
+    built**, and each needs its own decision (Redfish: ADR-0098, proposed;
     StorCLI and PERCCLI for RAID: built, below).
   * **Hardware RAID controllers (slice 8)**, amended 2026-12-04: where an
     operator installed the maker's tool (StorCLI `storcli64`, Dell PERCCLI

@@ -41,15 +41,15 @@ func TestJudgeHardwareRAID(t *testing.T) {
 	}{
 		{KindRAIDController, "", StateReported, -1},
 		{KindRAIDController, "c0", StateFailing, -1},
-		{KindRAIDVolume, "c0:0/0", StateFailing, 1},
-		{KindRAIDVolume, "c0:1/1", StateHealthy, 0},
-		{KindRAIDVolume, "c0:2/2", StateWarning, 0},
-		{KindRAIDDrive, "c0:252:0", StateWarning, 0}, // the controller holds it online; it predicts a failure
-		{KindRAIDDrive, "c0:252:1", StateFailing, 1},
-		{KindRAIDDrive, "c0:252:2", StateHealthy, 0}, // counters not known: not a fault
-		{KindRAIDDrive, "c0:252:3", StateWarning, 0},
-		{KindRAIDDrive, "c0:252:4", StateWarning, 0},
-		{KindRAIDDrive, "c0:252:5", StateWarning, 0},
+		{KindRAIDVolume, "c0:0/0", StateFailing, -1},
+		{KindRAIDVolume, "c0:1/1", StateHealthy, -1},
+		{KindRAIDVolume, "c0:2/2", StateWarning, -1},
+		{KindRAIDDrive, "c0:252:0", StateWarning, -1},
+		{KindRAIDDrive, "c0:252:1", StateFailing, -1},
+		{KindRAIDDrive, "c0:252:2", StateHealthy, -1}, // counters not known: not a fault
+		{KindRAIDDrive, "c0:252:3", StateWarning, -1},
+		{KindRAIDDrive, "c0:252:4", StateWarning, -1},
+		{KindRAIDDrive, "c0:252:5", StateWarning, -1},
 	} {
 		it := raidItem(items, c.kind, c.key)
 		if it.State != c.state {

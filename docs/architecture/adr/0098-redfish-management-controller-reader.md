@@ -1,4 +1,4 @@
-# ADR-0097: Reading a server's management controller over Redfish
+# ADR-0098: Reading a server's management controller over Redfish
 
 * Status: Proposed (2026-12-04). Not built. Written first, as ADR-0065 asks
   ("each needs its own decision"); the build waits for the decisions marked

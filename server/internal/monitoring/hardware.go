@@ -30,6 +30,10 @@ import (
 const (
 	KindBattery        = "battery"
 	KindHardwareErrors = "hardware_errors"
+	// KindRAIDDegraded is one alert a device: it opens when RAID arrays, virtual
+	// drives or drives (Linux software RAID, StorCLI, PERCCLI) in a failing state
+	// number at least the policy's count, and resolves when none is.
+	KindRAIDDegraded = "raid_degraded"
 )
 
 // BatteryMargin is how far below its threshold, in points of wear, a battery
@@ -57,7 +61,13 @@ const hardwareFactsSQL = `WITH vals AS (
 		UNION ALL
 		SELECT device_id, 'hardware_errors', '', '', sum(metric)
 		FROM device_hardware_items
-		WHERE (kind IN ('memory_errors', 'whea') OR kind IN ('raid_volume', 'raid_drive') OR (kind = 'diagnostic' AND item_key = 'memtest')) AND metric IS NOT NULL AND received_at > $1::timestamptz - make_interval(secs => $2)
+		WHERE (kind IN ('memory_errors', 'whea') OR (kind = 'diagnostic' AND item_key = 'memtest')) AND metric IS NOT NULL AND received_at > $1::timestamptz - make_interval(secs => $2)
+		GROUP BY device_id
+		UNION ALL
+		SELECT device_id, 'raid_degraded', '', '', count(*) FILTER (WHERE state = 'failing')
+		FROM device_hardware_items
+		WHERE kind IN ('raid', 'raid_volume', 'raid_drive') AND item_key <> ''
+		  AND received_at > $1::timestamptz - make_interval(secs => $2)
 		GROUP BY device_id
 	)
 	SELECT p.id, d.id, p.kind, p.threshold, v.subject, v.label, v.value, a.id
@@ -67,7 +77,7 @@ const hardwareFactsSQL = `WITH vals AS (
 	JOIN vals v ON v.device_id = d.id AND v.kind = p.kind
 	LEFT JOIN alerts a ON a.policy_id = p.id AND a.device_id = d.id AND a.subject = v.subject AND a.status <> 'resolved'
 	LEFT JOIN alert_suppressions sup ON sup.device_id = d.id AND sup.kind = p.kind AND (sup.subject = '' OR sup.subject = v.subject)
-	WHERE p.enabled AND p.kind IN ('battery', 'hardware_errors') AND p.threshold IS NOT NULL AND sup.id IS NULL
+	WHERE p.enabled AND p.kind IN ('battery', 'hardware_errors', 'raid_degraded') AND p.threshold IS NOT NULL AND sup.id IS NULL
 	  AND (a.id IS NOT NULL OR v.value >= p.threshold)`
 
 func loadHardwareFacts(ctx context.Context, tx pgx.Tx, now time.Time) ([]hardwareFact, error) {
@@ -111,6 +121,9 @@ func hardwareDetail(f *hardwareFact) string {
 	}
 	if f.kind == KindBattery {
 		return fmt.Sprintf("%.0f%% of its design capacity lost; holds %.0f%%", f.value, 100-f.value)
+	}
+	if f.kind == KindRAIDDegraded {
+		return fmt.Sprintf("%.0f RAID arrays, virtual drives or drives are failing", f.value)
 	}
 	return fmt.Sprintf("%.0f uncorrected hardware errors", f.value)
 }

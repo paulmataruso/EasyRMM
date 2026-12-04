@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, log_cleared: 0, log: 20 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, raid_degraded: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, log_cleared: 0, log: 20 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",
@@ -189,8 +189,8 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
   const counted = logKind && LOG_DETECTIONS[detection].counted !== undefined;
   // Battery wear and hardware errors are judged on each report: a percentage or a count, and no minutes.
   const rising = DEGRADATION_KINDS.includes(kind);
-  const hardware = kind === "battery" || kind === "hardware_errors" || rising;
-  const maxThreshold = kind === "hardware_errors" || kind === "disk_errors_rising" || logKind ? 1000 : 100;
+  const hardware = kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || rising;
+  const maxThreshold = kind === "hardware_errors" || kind === "raid_degraded" || kind === "disk_errors_rising" || logKind ? 1000 : 100;
   const temperature = diskHealth && checkName === "temperature";
   // Offline and the failing check take no threshold; a temperature check none when it uses each drive's own limit.
   const noThreshold = offline || (logKind && !counted) || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
@@ -237,7 +237,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
     if (!name.trim()) m.name = "Enter a name.";
     if (!validThreshold) m.threshold = diskHealth
         ? CHECK_RANGE[checkName]
-        : kind === "hardware_errors" || kind === "disk_errors_rising"
+        : kind === "hardware_errors" || kind === "raid_degraded" || kind === "disk_errors_rising"
           || logKind
           ? "Use a whole count from 1 to 1,000."
           : "Use a whole percentage from 1 to 100.";
@@ -351,7 +351,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                   if (kind !== "log") chooseDetection(detection);
                 } else if (k === "disk_health") {
                   if (kind !== "disk_health") chooseCheck(checkName);
-                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || kind === "battery" || kind === "hardware_errors" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind)) {
+                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || k === "raid_degraded" || kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind)) {
                   setThreshold(String(DEFAULT_THRESHOLD[k]));
                 }
                 edited("threshold");
@@ -383,7 +383,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               </SelectField>
             ) : (
               <>
-                {!offline && thresholdField(kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : "%")}
+                {!offline && thresholdField(kind === "raid_degraded" ? "Failing items" : kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "raid_degraded" ? "failing" : kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : "%")}
                 {!hardware && minutesField}
               </>
             )}
@@ -424,6 +424,8 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                   ? `Opens when the hardware history shows a rise of at least this much over the last ${degradation(kind).window}, whatever the level is today. Resolves when the rise is no longer inside that time. 1 to ${degradation(kind).max.toLocaleString()}.`
                   : kind === "battery"
                   ? "Opens when a battery has lost this percentage of its design capacity, and resolves when it is 2 points under it. Read from each report the agent sends, every 30 minutes."
+                  : kind === "raid_degraded"
+                    ? "Opens when this many RAID arrays, virtual drives or drives are in a failing state, and resolves when none is. Read from each hardware report, every 30 minutes. 1 to 1,000."
                   : kind === "hardware_errors"
                     ? "Opens when the computer has this many uncorrected hardware errors: memory errors the kernel counted since it started, or Windows hardware error events of the last 7 days. Resolves when the count falls under it. 1 to 1,000."
                     : `Every measurement in that time must reach the percentage${kind === "disk" ? " on the fullest filesystem" : ""}, and the alert resolves after 5 quiet minutes. 1 to 1,440 minutes.`}

@@ -1,4 +1,4 @@
-# feat/hardware-rest (P2, ADR-0065, ADR-0097)
+# feat/hardware-rest (P2, ADR-0065, ADR-0098)
 
 Migration: `server/migrations/96501_hardware_diagnostic_items.sql` (renumber at integration).
 
@@ -8,7 +8,7 @@ Migration: `server/migrations/96501_hardware_diagnostic_items.sql` (renumber at 
 - Windows `chkdsk /scan` and the memory test result are read from the run's output and kept as hardware items (kind `diagnostic`): a volume with problems or bad sectors is failing; a memory test that found errors is failing and counts in the `hardware_errors` alert. The chkdsk script ends well when the scan finished.
 - Hardware RAID controllers (StorCLI and PERCCLI, read-only `show` commands) are reported and judged: controller, virtual drives, physical drives (new kinds `raid_controller`, `raid_volume`, `raid_drive`); a failing volume or drive counts in `hardware_errors`. Without the tool, a disk behind a controller shows "install StorCLI or PERCCLI". New cards on the Hardware tab.
 - USB and bridged disks: `smartctl` is now asked on Windows too (`/dev/pdN`), as on Linux.
-- ADR-0097 (Proposed): Redfish reader design, not built.
+- ADR-0098 (Proposed): Redfish reader design, not built.
 
 ## Proven where
 - Tests only: parsers on fixtures, judge tables, script with stand-in tools, vitest, integration tests (diskselftest, hardware, monitoring) on a throwaway Postgres.

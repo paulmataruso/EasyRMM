@@ -260,3 +260,31 @@ func TestMemoryTestFailureIsAHardwareError(t *testing.T) {
 		t.Fatalf("clean test %+v", r)
 	}
 }
+
+// Failing RAID arrays, virtual drives and drives are one alert a device; it
+// resolves when none is failing.
+func TestRAIDDegradedAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindRAIDDegraded)
+	dev := f.device(f.acme, f.hq, "srv-03", 0)
+	set := func(kind, key, state string) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+			VALUES ($1, $2, $3, $3, $4, '', '', '{}', now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, received_at = now()`, dev, kind, key, state)
+	}
+	set("raid", "", "reported") // a section row is not counted
+	set("raid_volume", "c0:0/0", "healthy")
+	if r := f.evaluate(); r.Opened != 0 {
+		t.Fatalf("healthy %+v", r)
+	}
+	set("raid_volume", "c0:0/0", "failing")
+	set("raid_drive", "c0:252:1", "failing")
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing %+v", r)
+	}
+	set("raid_volume", "c0:0/0", "healthy")
+	set("raid_drive", "c0:252:1", "healthy")
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("repaired %+v", r)
+	}
+}
