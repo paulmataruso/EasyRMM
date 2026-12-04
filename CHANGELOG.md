@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.16] - 2026-12-04
+
+Ships with patching engine 1.13.11 (no engine change; the version moves with the release).
+
+### Upgrading from rc.15
+
+The log store now starts with the stack, and setup makes its passwords
+([guide](docs/operations/upgrading.md#upgrading-from-rc15)). The console's Upgrade and `setup.sh --upgrade` add the
+three `EASYRMM_LOGS_DB_*_PASSWORD` values to `.env` and keep any already there. No step at the host.
+
+### Added
+
+- **Resultant Set of Policy for one user.** `group_policy.rsop_read` takes an optional `user` (`DOMAIN\name`) and
+  returns the `gpresult` user scope with the same summary. The card "What applies to this computer" has a "Show one
+  user instead" box ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md), amendment 45).
+- **Two guards for the Windows scripts.** A test fails if an embedded script renames a PowerShell automatic variable,
+  and a check on Windows CI fails on a command that no script defines and no role module provides.
+
+### Changed
+
+- **A new device queues the EasyPatch agent install when it enrolls**, by site token or by approval, on Windows and
+  Linux, whether or not the organization has automatic installs. The install waits for the device's first inventory
+  ([ADR-0096](docs/architecture/adr/0096-both-agents-on-every-device.md)).
+- **The Linux firewall module has its own nftables table**, `inet easyrmm_fw`, and its own boot unit
+  `easyrmm-fw-rules.service`. Hardening keeps `inet easyrmm`, so its undo no longer deletes the module's rules. On
+  computers that ran rc.15 the rules move the next time the module runs
+  ([ADR-0090](docs/architecture/adr/0090-linux-firewall-management.md),
+  [ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md)).
+- The log store (`logs-postgres`) is a normal Compose service, and the updater starts it without waiting for it, so a
+  store that does not come up never rolls an upgrade back ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md)).
+
+### Fixed
+
+- **Collected logs were off on every rc.15 install** (`503 logs_unavailable` on every `/logs` and `/collected-logs`
+  call). The log store now starts with the stack and `setup.sh` makes its passwords ([guide](docs/operations/log-collection.md#the-log-store)).
+- **The local Group Policy scripts failed on every computer** with "$fn_LASTEXITCODE cannot be retrieved": the script
+  generators renamed PowerShell's own variables. They keep them now.
+- **`rsop_read` failed with "Test-DomainJoined is not recognized"**, and under strict mode on a missing XML element.
+- Removing a ufw rule in the Linux firewall module removes its IPv6 twin too, and the list shows the pair as one rule.
+
 ## [1.0.0-rc.15] - 2026-12-04
 
 Ships with patching engine 1.13.10 (no engine change; the version moves with the release).
