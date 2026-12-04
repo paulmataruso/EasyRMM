@@ -818,3 +818,8 @@ Read on 2026-11-26 unless marked otherwise:
 * **`Add-WBBackupTarget` for a disk asks whether to format it** and, with no console (`-NonInteractive`), failed; `-Force` answers it. A disk target takes the disk over: its volume letter goes away and the volume is hidden until the policy is removed, as Windows says, so a target that was a volume (F:) is not found as one afterwards.
 * Run and right: policy set and remove, volume, network (a share on the computer, with a credential) and disk targets, a backup run, jobs and versions, a file restore to a new folder and over the original, VSS full on and off, a prune of the older version, and the refusals (stop and stop recovery with nothing running, a policy needed first). Windows Server Backup lists no size for a version, so `sizeBytes` is always `null`.
 * Not run: bare-metal recovery and system state in a backup run, a backup from a policy to a remote share of another computer (SYSTEM reads the share as the computer account, so `online` of a network target may be false for a share only the stored credential can open).
+
+*Built (compliance-rest, 2026-12-04):* the group column and filter. The Devices list and a group's page show **Backup**
+(backed up, stale, failed, overdue, not configured) from the stored `windows_backup.status`, in the Backup card's own words
+and thresholds, with the filter "needs attention" (failed, overdue or not configured). It needs `backup.view` on the
+computer and sends no job.

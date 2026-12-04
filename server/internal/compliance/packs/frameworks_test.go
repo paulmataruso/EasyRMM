@@ -93,8 +93,10 @@ func TestFrameworkPacks(t *testing.T) {
 		{"nist-csf-2", 106, func(id string) bool { return len(id) == 8 && id[2] == '.' && id[5] == '-' }, compliance.ReviewNone, compliance.ClassPublicDomain},
 		{"soc2-tsc-indicative", 38, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
 		{"pci-dss-4-indicative", 63, func(id string) bool { return strings.ContainsRune(id, '.') }, compliance.ReviewNeeded, compliance.ClassOriginal},
-		{"iso-27001-2022-indicative", 93, func(id string) bool { return strings.HasPrefix(id, "A.") }, compliance.ReviewNeeded, compliance.ClassOriginal},
-		{"essential-eight-indicative", 8, func(id string) bool { return strings.HasPrefix(id, "E8-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"iso-27001-2022-indicative", 123, func(id string) bool {
+			return strings.HasPrefix(id, "A.") || (id[0] >= '4' && id[0] <= '9') || strings.HasPrefix(id, "10.")
+		}, compliance.ReviewNeeded, compliance.ClassOriginal},
+		{"essential-eight-indicative", 32, func(id string) bool { return strings.HasPrefix(id, "E8-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
 		{"cyber-essentials-indicative", 22, func(id string) bool { return strings.HasPrefix(id, "CE-") }, compliance.ReviewNeeded, compliance.ClassOriginal},
 	}
 	for _, c := range cases {

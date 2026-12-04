@@ -1139,6 +1139,366 @@
     "theme": "technological",
     "indicative": true
    }
+  },
+  {
+   "req_id": "4.1",
+   "parent_id": null,
+   "title_own": "The organisation's context is understood",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "4.2",
+   "parent_id": null,
+   "title_own": "Interested parties and what they expect are known",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "4.3",
+   "parent_id": null,
+   "title_own": "The scope of the management system is set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "4.4",
+   "parent_id": null,
+   "title_own": "The management system is established and kept up",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.1",
+   "parent_id": null,
+   "title_own": "Leaders commit to the management system",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.2",
+   "parent_id": null,
+   "title_own": "An information security policy is set",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "5.3",
+   "parent_id": null,
+   "title_own": "Roles, duties and authority are assigned",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.1.1",
+   "parent_id": null,
+   "title_own": "Risks and opportunities are planned for",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.1.2",
+   "parent_id": null,
+   "title_own": "Information security risks are assessed by a set method",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.1.3",
+   "parent_id": null,
+   "title_own": "Information security risks are treated, with a statement of applicability",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.2",
+   "parent_id": null,
+   "title_own": "Security objectives are set and planned",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "6.3",
+   "parent_id": null,
+   "title_own": "Changes to the management system are planned",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.1",
+   "parent_id": null,
+   "title_own": "Resources are provided",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.2",
+   "parent_id": null,
+   "title_own": "People are competent for their security work",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.3",
+   "parent_id": null,
+   "title_own": "People are aware of the policy and their part",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.4",
+   "parent_id": null,
+   "title_own": "Internal and external communication is planned",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.5.1",
+   "parent_id": null,
+   "title_own": "Documented information the system needs exists",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.5.2",
+   "parent_id": null,
+   "title_own": "Documents are created and updated in a set way",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "7.5.3",
+   "parent_id": null,
+   "title_own": "Documented information is controlled",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.1",
+   "parent_id": null,
+   "title_own": "Operations are planned and controlled",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.2",
+   "parent_id": null,
+   "title_own": "Risk assessments are repeated at planned times and on change",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "8.3",
+   "parent_id": null,
+   "title_own": "The risk treatment plan is carried out",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.1",
+   "parent_id": null,
+   "title_own": "Security performance is monitored, measured and evaluated",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.2.1",
+   "parent_id": null,
+   "title_own": "Internal audits happen at planned times",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.2.2",
+   "parent_id": null,
+   "title_own": "An audit programme is planned and its results kept",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.3.1",
+   "parent_id": null,
+   "title_own": "Management reviews the system at planned times",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.3.2",
+   "parent_id": null,
+   "title_own": "The management review looks at the set inputs",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "9.3.3",
+   "parent_id": null,
+   "title_own": "The management review records decisions and changes",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.1",
+   "parent_id": null,
+   "title_own": "The system is improved continually",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
+  },
+  {
+   "req_id": "10.2",
+   "parent_id": null,
+   "title_own": "Nonconformities are corrected and their causes dealt with",
+   "text_full": null,
+   "class": "organisational",
+   "weight": null,
+   "flags": {
+    "theme": "management system clause",
+    "indicative": true
+   }
   }
  ],
  "objectives": [],
@@ -1747,11 +2107,15 @@
   "provenance": {
    "author": "EasyRMM",
    "authored_on": "2026-12-03",
-   "method": "Annex A control numbers (A.5.1 to A.8.34) are referred to by number only. The short titles are EasyRMM's own words, not ISO's control names, purposes or guidance; nothing is quoted. The management system clauses 4 to 10 are not listed. Mappings were written by EasyRMM from each control's general purpose and the setting's vendor documentation. A control with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only: a setting bears on a control, it does not prove it, and only a certification body decides conformity. Held for review: ISO's terms on referring to its standard are unread.",
+   "method": "Annex A control numbers (A.5.1 to A.8.34) are referred to by number only. The short titles are EasyRMM's own words, not ISO's control names, purposes or guidance; nothing is quoted. The management system clauses 4 to 10 are listed by number as well, each organisational, since a computer's settings do not show them. Mappings were written by EasyRMM from each control's general purpose and the setting's vendor documentation. A control with no mapping is organisational, or marked no_check_yet where a computer could be checked but no check exists. Every mapping is related only: a setting bears on a control, it does not prove it, and only a certification body decides conformity. Held for review: ISO's terms on referring to its standard are unread.",
    "sources": [
     {
      "source_id": "iso-27001",
      "locator": "control numbers A.5.1 to A.8.34 (ISO/IEC 27001:2022, Annex A)"
+    },
+    {
+     "source_id": "iso-27001",
+     "locator": "clause numbers 4.1 to 10.2 (ISO/IEC 27001:2022)"
     }
    ],
    "derived_from_content": false,

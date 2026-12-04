@@ -984,3 +984,8 @@ design relies on; confirm before building):
 * **`cfa_set` and `asr_set` ask that our own programs and folders be covered before a protection is turned on.** The fixed set names the EasyPatch agent too, which most computers do not have; the check now asks only for what is on the computer (`Test-Path`). On the test server the EasyPatch agent is installed and not covered, so the refusal `ours_not_covered` is correct there, and the action ran after the coverage was added.
 * Run and found right: status, every read, preferences set and weaken (a value, a number and a boolean), the exclusions of all four kinds with the protected and `not_in_list` refusals, the Attack Surface Reduction rule on Warn and off, Controlled Folder Access folders and programs, a custom scan, cancel, a signature update, the threat list, removing threats and restoring an item (with the EICAR test string, quarantined and restored). `asr_weaken` leaves the rule in the list with the mode Disabled; no action removes a rule.
 * Not run: the quick and the full scan (the custom scan is the same code path; a full scan takes hours on a server), Tamper Protection on (this server has it off, so `managed_by_policy` through Tamper Protection is only unit-tested).
+
+*Built (compliance-rest, 2026-12-04):* the protection-state column and filter. The Devices list and a group's page show
+**Defender** (protected, passive, protection off, Tamper Protection off, signatures old) from the stored `defender.status`,
+with the filter "needs attention" (off, Tamper Protection off or signatures a week old) and each state. It needs
+`defender.view` on the computer and sends no job.

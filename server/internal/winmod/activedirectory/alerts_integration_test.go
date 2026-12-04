@@ -294,6 +294,10 @@ func TestDomainsAreGroupedBySIDAndThePinIsKept(t *testing.T) {
 	if d := out.Domains[0]; d.Chosen == nil || *d.Chosen != d2 {
 		t.Errorf("chosen %v (%s)", d.Chosen, d.Why)
 	}
+	// The compliance scan asks the same choice, without a caller (ADR-0078: the winmod executor reads the chosen controller).
+	if chosen, err := svc.Chosen(f.ctx, f.acme); err != nil || len(chosen) != 1 || chosen[0] != d2 {
+		t.Errorf("chosen for the compliance scan: %v, %v", chosen, err)
+	}
 	if err := svc.Pin(f.ctx, f.admin, f.acme, "S-1-5-21-1-2-3", &d3); err != nil {
 		t.Fatal(err)
 	}
