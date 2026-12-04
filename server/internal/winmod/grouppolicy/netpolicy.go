@@ -109,7 +109,8 @@ func guardQos(p map[string]any) error {
 		}
 		return false
 	}
-	if create && !set("dscp", "priority8021", "throttleRate") {
+	does := func(k string) bool { n, ok := p[k].(int64); return ok && n >= 0 }
+	if create && !does("dscp") && !does("priority8021") && !does("throttleRate") {
 		return apperr.Invalid("params.dscp", "A QoS policy does something: set a DSCP value, an 802.1p priority or a throttle rate.")
 	}
 	if !create && !set("networkProfile", "precedence", "appPath", "user", "ipProtocol", "srcPortStart", "srcPortEnd", "dstPortStart", "dstPortEnd", "srcPrefix", "dstPrefix", "dscp", "priority8021", "throttleRate") {

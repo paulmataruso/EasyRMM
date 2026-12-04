@@ -656,6 +656,66 @@ describe("the administrative templates", () => {
     expect(winmod(api, "group_policy.fw_rule_remove")!.body).toMatchObject({ params: { ruleName: "{1}" } });
   });
 
+  it("adds a QoS policy, a name resolution rule and a connection security rule, and refuses an unscoped Require", async () => {
+    const QOS = { gpoId: BASELINE.id, truncated: false, policies: [{ name: "Voice", networkProfile: "All", precedence: -1, user: "", appPath: "", ipProtocol: "UDP", srcPortStart: -1, srcPortEnd: -1, dstPortStart: 16384, dstPortEnd: 32767, srcPrefix: "", dstPrefix: "", dscp: 46, priority8021: -1, throttleRate: -1 }] };
+    const NRPT = { gpoId: BASELINE.id, truncated: false, rules: [{ name: "{1A2B3C4D-0000-4000-8000-000000000001}", displayName: "", comment: "", namespace: ".corp.test", nameServers: "10.0.0.2", dnssec: false, dnssecValidation: false, directAccess: false }] };
+    const IPSEC = { gpoId: BASELINE.id, truncated: false, rules: [] };
+    const api = installFakeApi(routes(admin, { ...RESULTS, "group_policy.qos_list": QOS, "group_policy.nrpt_list": NRPT, "group_policy.ipsec_list": IPSEC }));
+    await toTemplates();
+    await userEvent.click(screen.getByRole("radio", { name: "Network policy" }));
+    const row = (await screen.findByText("Voice")).closest("tr")!;
+    expect(within(row).getByText(/DSCP 46/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add a QoS policy…" }));
+    const q = await screen.findByRole("dialog", { name: "Add a QoS policy" });
+    expect(within(q).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(within(q).getByLabelText(/^Name/), "Video");
+    await userEvent.type(within(q).getByLabelText("DSCP value"), "34");
+    expect(within(q).getByLabelText("Destination port from")).toBeDisabled();
+    await userEvent.selectOptions(within(q).getByLabelText("Protocol"), "TCP");
+    await userEvent.type(within(q).getByLabelText("Destination port from"), "443");
+    await userEvent.type(within(q).getByLabelText(/Why/), "Prioritise video calls");
+    await userEvent.click(within(q).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.qos_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.qos_set")!.body).toMatchObject({ params: { id: BASELINE.id, policyName: "Video", create: true, ipProtocol: "TCP", dstPortStart: 443, dscp: 34, priority8021: -1, expectComputerVersion: 3 } });
+
+    await userEvent.click(screen.getByRole("radio", { name: "Name resolution" }));
+    const nrow = (await screen.findByText(".corp.test", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(nrow).getByRole("button", { name: "Remove" }));
+    const rm = await screen.findByRole("dialog", { name: "Remove a name resolution rule" });
+    await userEvent.type(within(rm).getByLabelText(/Why/), "The old zone is gone");
+    await userEvent.click(within(rm).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(winmod(api, "group_policy.nrpt_remove")).toBeTruthy());
+    expect(winmod(api, "group_policy.nrpt_remove")!.body).toMatchObject({ params: { ruleName: "{1A2B3C4D-0000-4000-8000-000000000001}" } });
+
+    await userEvent.click(screen.getByRole("radio", { name: "Connection security" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add a rule…" }));
+    const ip = await screen.findByRole("dialog", { name: "Add a connection security rule" });
+    await userEvent.type(within(ip).getByLabelText(/^Name/), "Servers authenticate");
+    await userEvent.selectOptions(within(ip).getByLabelText("Inbound traffic"), "Require");
+    expect(within(ip).getByText(/Requiring authentication for all traffic can cut computers off/)).toBeInTheDocument();
+    expect(within(ip).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(within(ip).getByLabelText("Remote addresses"), "10.0.0.0/24");
+    await userEvent.type(within(ip).getByLabelText(/Why/), "Authenticate server traffic");
+    await userEvent.click(within(ip).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.ipsec_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.ipsec_set")!.body).toMatchObject({ params: { displayName: "Servers authenticate", inbound: "Require", remoteAddress: "10.0.0.0/24", auth: "KerberosComputer", mode: "Transport" } });
+  });
+
+  it("changes and removes a permission in the delegation list", async () => {
+    const api = installFakeApi(routes(admin, RESULTS));
+    const row = await open();
+    await userEvent.click(within(row).getByRole("button", { name: "Details" }));
+    const dlg = await screen.findByRole("dialog");
+    const da = (await within(dlg).findByText("Domain Admins", { selector: "td" })).closest("tr")!;
+    await userEvent.click(within(da).getByRole("button", { name: "Change" }));
+    const set = await screen.findByRole("dialog", { name: "Change the permission of Domain Admins" });
+    await userEvent.selectOptions(within(set).getByLabelText("Permission"), "GpoEdit");
+    await userEvent.type(within(set).getByLabelText(/Why/), "Test the safeguard");
+    await userEvent.click(within(set).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(winmod(api, "group_policy.perm_set")).toBeTruthy());
+    expect(winmod(api, "group_policy.perm_set")!.body).toMatchObject({ params: { id: BASELINE.id, trustee: "S-1-5-21-1-2-3-512", level: "GpoEdit" } });
+  });
+
   it("changes a firewall rule by the import route when the session route is not wanted", async () => {
     const FW = { gpoId: BASELINE.id, truncated: false, profiles: [], rules: [] };
     const MODEL = {
