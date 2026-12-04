@@ -9,12 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
-// smartctl on Linux, where an operator installed it (ADR-0065, slice 8).
+// smartctl on Linux and Windows, where an operator installed it (ADR-0065, slice 8).
 // EasyRMM never installs it. It is asked only for the disks EasyRMM's own
 // readers cannot read: behind a USB bridge or a SCSI/SAS/SATA host adapter
 // that does not pass ATA commands, never for one that was read, and the
@@ -46,7 +47,7 @@ func findSmartctl() string {
 	if p, err := exec.LookPath("smartctl"); err == nil {
 		return p
 	}
-	for _, p := range []string{"/usr/sbin/smartctl", "/usr/local/sbin/smartctl", "/sbin/smartctl", "/usr/bin/smartctl", "/usr/local/bin/smartctl"} {
+	for _, p := range []string{`C:\Program Files\smartmontools\bin\smartctl.exe`, `C:\Program Files (x86)\smartmontools\bin\smartctl.exe`, "/usr/sbin/smartctl", "/usr/local/sbin/smartctl", "/sbin/smartctl", "/usr/bin/smartctl", "/usr/local/bin/smartctl"} {
 		if m, err := filepath.Glob(p); err == nil && len(m) == 1 {
 			return p
 		}
@@ -74,6 +75,28 @@ func runSmartctl(path string) smartctlRunner {
 	}
 }
 
+// smartctlDevice is the device name smartctl is given for a disk: /dev/ and
+// the kernel's name on Linux; on Windows /dev/pdN for PhysicalDriveN, which
+// is how smartctl names it. "" for a name that is neither.
+func smartctlDevice(goos, name string) string {
+	if goos == "windows" {
+		n, ok := strings.CutPrefix(name, "PhysicalDrive")
+		if !ok || n == "" || len(n) > 3 {
+			return ""
+		}
+		for _, c := range n {
+			if c < '0' || c > '9' {
+				return ""
+			}
+		}
+		return "/dev/pd" + n
+	}
+	if !plainDiskName(name) {
+		return ""
+	}
+	return "/dev/" + name
+}
+
 // plainDiskName reports whether name is a kernel disk name: letters and
 // digits only.
 func plainDiskName(name string) bool {
@@ -92,7 +115,7 @@ func plainDiskName(name string) bool {
 func (r *Reader) useSmartctl(ctx context.Context, report *agentproto.HardwareReport) {
 	run := r.smartctl
 	if run == nil {
-		if runtime.GOOS != "linux" {
+		if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 			return
 		}
 		path := findSmartctl()
@@ -103,10 +126,11 @@ func (r *Reader) useSmartctl(ctx context.Context, report *agentproto.HardwareRep
 	}
 	for i := range report.Disks {
 		d := &report.Disks[i]
-		if d.State == agentproto.FactRead || !smartctlReasons[d.Reason] || !plainDiskName(d.Name) || ctx.Err() != nil {
+		dev := smartctlDevice(runtime.GOOS, d.Name)
+		if d.State == agentproto.FactRead || !smartctlReasons[d.Reason] || dev == "" || ctx.Err() != nil {
 			continue
 		}
-		out, exit, err := run(ctx, "/dev/"+d.Name)
+		out, exit, err := run(ctx, dev)
 		var h agentproto.DiskHealth
 		perr := err
 		if err == nil {
