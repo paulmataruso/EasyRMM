@@ -14,9 +14,14 @@
   lock, the quota event, the cause on the Logs page, the Windows install card,
   priority sources' effect in the spool, the store's size cap, floor, ballast
   and organization shares, purges of deleted organizations and sites, orphaned
-  logs, and ADR-0053's address policy for organizations' destinations. Still
-  not built: the move dialog's purge offer
-  with its seven days, the bundle test's receivers, two streams. The counts
+  logs, and ADR-0053's address policy for organizations' destinations. Amended
+  2026-12-04 (the last of those): the move dialog's purge offer with its seven
+  days, two streams per device, the status of Configure logging and of the
+  authentication log's file source, the double count after a store restored from
+  an older backup, and the bundle test's receivers and ballast check are built
+  as that amendment (under Slices) says. Still not built: the bundle story's
+  console steps that set a destination and read what arrives, and the other
+  detections' evaluator (unchanged). The counts
   while collection is off are dropped (decided in review, 2026-12-03): off
   removes the collector, so nothing runs to count.
 * Builds on: [ADR-0002](0002-postgresql-rls-tenant-isolation.md)
@@ -2237,7 +2242,56 @@ Each merges and is verified on its own, after F1 and F2.
      `95403_syslog_approved_prefixes`); the server itself, the
      deployment's names, loopback, link-local, cloud metadata and reserved ranges
      are never allowed, approved or not. An approval given before names only a
-     host that is an address. Not built: the bundle test's namespace receiver.
+     host that is an address. *Amended 2026-12-04*: the bundle test starts a
+     syslog receiver in a network namespace of its own joined by a veth pair
+     (`scripts/e2e/logreceiver`, `scripts/e2e/bundle.sh`) and shows that it
+     records what is sent to it. Not built: the story's console steps that set
+     an organization's destination to it and read what arrives.
+* **Amended 2026-12-04 (the rest of what the slices left, as built)**:
+    * **Two streams** (Batches). A block carries its stream (`stream`:
+      `priority` or `other`), and the server keeps a position for each
+      (`log_streams.priority_acked_seq`, store migration `96601`; the answer
+      carries `prioritySeq`, and `streams: 2`). The agent sends the streams
+      apart, priority first, only after a server has said `streams: 2`; until
+      then, and to an older server, blocks go oldest first and untagged, and a
+      server taking untagged blocks moves both positions together, so that an
+      older agent or server works as before. A request with blocks of both
+      streams is valid; the ascending order within a request stays. The stream
+      is the spool file's priority mark, so it follows the organization's
+      priority sources.
+    * **The move dialog's purge offer.** Moving a device to another
+      organization shows a box *Delete its earlier collected logs after 7 days*
+      (`purgeOldLogs` on `POST /devices/move`). It records a row in
+      `log_device_purges` (main migration `96602`) due in seven days and audits
+      `logs.purge_requested`. The device's Logs tab lists it with *Cancel the
+      purge* (`GET /api/v1/logs/scheduled-purges?deviceId=`,
+      `DELETE /api/v1/logs/scheduled-purges/{id}`, org.manage on the old
+      organization; audited `logs.purge_canceled`). A worker (`PurgeDue`) deletes
+      only the device's blocks, facts and detections of the old organization
+      (`easyrmm_logs_purge_device_org`, store migration `96602`), audits
+      `logs.purged` with the counts, and keeps the new organization's logs. A
+      device that comes back to the organization ends the request (decided in
+      review): it would delete what it collects there. Someone who manages only
+      the new organization does not see the request; the immediate purge of all
+      of a device's logs is unchanged.
+    * **Status** (the Status section). The agent sends the last run of Configure
+      logging item by item, and on Linux the state of `linux.file` (`reading`,
+      `not_needed` because the journal keeps the messages, or `missing`), in a
+      request of the collected logs' route with no blocks, when it changes and at
+      least hourly, waiting ten minutes after a failure. The server bounds and
+      keeps the last one per device (`log_device_status`, store migration
+      `96603`), and the Collected logs tab shows it (`GET
+      /api/v1/devices/{id}/collected-logs/status`, log.view). Per-source delays,
+      gaps and drops are not in it (decided in review: the collector's own state
+      is not yet shared with the agent).
+    * **A store restored from an older backup** no longer counts twice. The
+      matches the backup held unhandled are at or below the evaluator's position,
+      so they were counted into alerts that still exist: they are marked handled
+      without evaluation, then the position follows the store.
+    * **The bundle test** gains the ballast check (written again after deletion,
+      2 GiB, mode 600, not compressible; a runner without room warns and the run
+      goes on), the loopback and namespace syslog receivers and a webhook burst of
+      200. Proven in CI only; the receivers were run on a development machine.
 
 ## What changed from the plan
 * **The store is a PostgreSQL instance of its own, outside the data

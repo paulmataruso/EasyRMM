@@ -238,6 +238,23 @@ and purge one device's collected logs (`DELETE /api/v1/devices/{id}/logs/purge`,
 audited as `logs.purged` with the counts); the device's stream position stays, so
 a block the agent still holds is not stored again.
 
+When a device is moved to another organization, its earlier logs stay with the
+organization that held it. The move dialog offers *Delete its earlier collected
+logs after 7 days*. The request is audited (`logs.purge_requested`) and shows on
+the device's Logs tab, where someone who manages the old organization can cancel
+it (`logs.purge_canceled`). After seven days only the logs of the old
+organization are deleted and the counts are audited as `logs.purged`. If the
+device comes back to that organization first, the request ends.
+
+## What the device's Collected logs tab shows of logging
+
+Under *Logging status* the tab shows what the last run of Configure logging did
+with each setting (set, already in place, managed elsewhere with the owner, checked
+only, does not apply, failed, put back) and, on Linux, whether the authentication
+log's file is read: it is read only where the journal keeps nothing, and the tab
+says when the journal keeps the messages or there is no file. The agent reports
+this when it changes and at least once an hour.
+
 ## The disk
 
 The log store stops taking logs before the disk fills. The **Disk** card of

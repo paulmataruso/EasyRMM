@@ -34,6 +34,15 @@
 #     mount it read-only and, as their own users, see the hold file; a
 #     server started held is healthy for `docker compose up --wait` while
 #     its edge answers 503, until the hold file goes.
+#  8. The log store's ballast (ADR-0060): setup.sh writes 2 GiB of random data
+#     in the logs root when there is room above the floor, writes it again
+#     after it was deleted, and otherwise warns and goes on; an upgrade never
+#     fails over it.
+#  9. Receivers for forwarded logs (scripts/e2e/logreceiver): a syslog receiver
+#     over TLS (RFC 5425, octet counting) on loopback, one in a network
+#     namespace of its own joined by a veth pair, and a webhook receiver that
+#     takes a burst; each is shown to record what is sent to it, and their
+#     addresses and files are handed to the story.
 #
 # Needs Docker, Go, the .NET SDK (for the test agent packages), Playwright's
 # Chromium (npx playwright install chromium in web/), root or sudo, and ports
@@ -64,6 +73,13 @@ mailpit_smtp=127.0.0.1:11025
 mailpit_api=127.0.0.1:11080
 work=$(mktemp -d)
 deploy=$work/easyrmm/deploy
+# The log receivers (ADR-0060): on loopback, and in a namespace of its own.
+syslog_addr=127.0.0.1:16514
+syslog_ns_addr=10.99.0.2:16515
+webhook_addr=127.0.0.1:16580
+netns=$project-ns
+veth_host=e2eb-h
+receivers=()
 up=false
 
 as_root() {
@@ -96,18 +112,21 @@ cleanup() {
     docker logs --tail 30 "$mailpit" >&2
   fi
   docker rm -f -v "$host" "$mailpit" > /dev/null 2>&1
+  for pid in "${receivers[@]}"; do as_root kill "$pid" > /dev/null 2>&1; done
+  as_root ip netns del "$netns" > /dev/null 2>&1
+  as_root ip link del "$veth_host" > /dev/null 2>&1
   [ "$up" = true ] && compose down -v --remove-orphans > /dev/null 2>&1
   as_root rm -rf "$work"
   exit "$status"
 }
 trap cleanup EXIT
 
-for tool in docker go curl openssl ss npx make; do
+for tool in docker go curl openssl ss npx make ip; do
   command -v "$tool" > /dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 # The edge's ports, the loopback ports of the deployment's programs, and
 # Mailpit's.
-for port in 80 443 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${mailpit_api##*:}"; do
+for port in 80 443 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${mailpit_api##*:}" "${syslog_addr##*:}" "${webhook_addr##*:}"; do
   if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
     echo "127.0.0.1:$port is in use; the bundle test needs it" >&2
     exit 1
@@ -148,6 +167,33 @@ as_root grep -qx 'EASYRMM_VERSION=9.9.9-bundle-test' "$deploy/.env" ||
   { echo "setup.sh --upgrade did not make the data directories under .env's data root" >&2; exit 1; }
 [ "$srv_before" = yes ] || ! test -e /srv/easyrmm ||
   { echo "setup.sh --upgrade made directories under the default data root" >&2; exit 1; }
+# --- The ballast (ADR-0060) -----------------------------------------------------
+# setup.sh keeps the log store's ballast in the logs root: 2 GiB of random data
+# when there is room above the floor. Where there is, it is that size, readable by
+# root only and not compressible; deleted, the next run writes it again; where
+# there is not, the run warns and goes on, and an upgrade is never failed over it.
+logs_root=$work/data-logs
+ballast_ok() {
+  [ "$(as_root stat -c '%s %a' "$logs_root/ballast")" = "2147483648 600" ] ||
+    { echo "the ballast is not 2 GiB with mode 600" >&2; exit 1; }
+  # Random data does not shrink: the first MiB compresses to about itself.
+  gz=$(as_root head -c 1048576 "$logs_root/ballast" | gzip -c | wc -c)
+  [ "$gz" -gt 1040000 ] || { echo "the ballast compresses ($gz bytes for 1 MiB): it is not random" >&2; exit 1; }
+}
+as_root rm -f "$logs_root/ballast"
+ballast_log=$work/ballast.log
+(cd "$deploy" && as_root ./scripts/setup.sh --upgrade > "$ballast_log" 2>&1 < /dev/null) ||
+  { cat "$ballast_log" >&2; echo "setup.sh --upgrade failed over the ballast" >&2; exit 1; }
+if as_root test -s "$logs_root/ballast"; then
+  grep -q 'Ballast file written' "$ballast_log" || { echo "a ballast appeared without being written" >&2; exit 1; }
+  ballast_ok
+  echo "The ballast: written again after it was deleted, 2 GiB of random data."
+else
+  grep -qi 'warning:.*ballast' "$ballast_log" || { echo "no ballast and no warning about it" >&2; cat "$ballast_log" >&2; exit 1; }
+  if as_root test -e "$logs_root/ballast.tmp"; then echo "a half-written ballast was left" >&2; exit 1; fi
+  echo "The ballast: this runner has too little room for it; the run warned and went on."
+fi
+
 as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
@@ -212,12 +258,63 @@ for _ in $(seq 1 60); do
 done
 curl -fsS -o /dev/null "http://$mailpit_api/api/v1/messages?limit=1" || { echo "Mailpit did not start" >&2; exit 1; }
 
+# --- Receivers for forwarded logs ------------------------------------------------
+# A syslog receiver over TLS on loopback, one in a network namespace of its own
+# joined by a veth pair (what an organization's destination reaches), and a
+# webhook receiver. Each is shown to record what is sent to it, so that a test that
+# relies on one fails on the receiver, not on the server.
+echo "Starting the log receivers ..."
+(cd "$root" && go build -o "$work/logreceiver" ./scripts/e2e/logreceiver)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=logreceiver" \
+  -addext "subjectAltName=IP:127.0.0.1,IP:10.99.0.2" -keyout "$work/receiver.key" -out "$work/receiver.pem" 2> /dev/null
+syslog_out=$work/syslog.log
+syslog_ns_out=$work/syslog-ns.log
+webhook_out=$work/webhook.log
+"$work/logreceiver" syslog --listen "$syslog_addr" --cert "$work/receiver.pem" --key "$work/receiver.key" --out "$syslog_out" &
+receivers+=($!)
+"$work/logreceiver" webhook --listen "$webhook_addr" --out "$webhook_out" &
+receivers+=($!)
+as_root ip netns add "$netns"
+as_root ip link add "$veth_host" type veth peer name e2eb-n netns "$netns"
+as_root ip addr add 10.99.0.1/24 dev "$veth_host"
+as_root ip link set "$veth_host" up
+as_root ip -n "$netns" addr add 10.99.0.2/24 dev e2eb-n
+as_root ip -n "$netns" link set e2eb-n up
+as_root ip -n "$netns" link set lo up
+as_root ip netns exec "$netns" "$work/logreceiver" syslog --listen "$syslog_ns_addr" --cert "$work/receiver.pem" \
+  --key "$work/receiver.key" --out "$syslog_ns_out" &
+receivers+=($!)
+for addr in "$syslog_addr" "$syslog_ns_addr" "$webhook_addr"; do
+  for _ in $(seq 1 30); do
+    (exec 3<> "/dev/tcp/${addr%:*}/${addr##*:}") 2> /dev/null && break
+    sleep 0.5
+  done
+done
+# frame MESSAGE: one octet-counted syslog frame.
+frame() { printf '%d %s' "${#1}" "$1"; }
+# probe ADDRESS FILE: sends one frame over TLS and waits for the receiver to record it.
+probe() {
+  { frame '<38>1 2026-12-04T10:00:00Z bundle-linux-01 sshd 1 - - Failed password for invalid user probe'; sleep 1; } |
+    timeout 10 openssl s_client -quiet -connect "$1" > /dev/null 2>&1 || true
+  grep -q 'Failed password for invalid user probe' "$2" || { echo "the receiver at $1 recorded nothing" >&2; exit 1; }
+}
+probe "$syslog_addr" "$syslog_out"
+probe "$syslog_ns_addr" "$syslog_ns_out"
+# A burst of 200 webhooks, 20 at a time: every one is answered 200 and recorded.
+seq 1 200 | xargs -P 20 -I{} curl -fsS -o /dev/null -X POST -d '{"n":{}}' "http://$webhook_addr/hook" ||
+  { echo "the webhook receiver refused part of a burst" >&2; exit 1; }
+[ "$(wc -l < "$webhook_out")" -eq 200 ] || { echo "the webhook receiver recorded $(wc -l < "$webhook_out") of 200" >&2; exit 1; }
+echo "The receivers: syslog on loopback and in a namespace, and a webhook burst of 200, each recorded."
+
 # --- The story ------------------------------------------------------------------
 setup_token=$(as_root cat "$work/data/server/setup-token")
 echo "Running the story in a browser ..."
 (cd "$root/web" && EASYRMM_BUNDLE_URL=$public EASYRMM_BUNDLE_SECOND_URL=$second EASYRMM_BUNDLE_SPKI=$spki \
   EASYRMM_BUNDLE_SETUP_TOKEN=$setup_token EASYRMM_BUNDLE_HOST=$host EASYRMM_BUNDLE_HOSTNAME=$hostname \
   EASYRMM_BUNDLE_SMTP=$mailpit_smtp EASYRMM_BUNDLE_MAILPIT=http://$mailpit_api \
+  EASYRMM_BUNDLE_SYSLOG=$syslog_addr EASYRMM_BUNDLE_SYSLOG_OUT=$syslog_out EASYRMM_BUNDLE_SYSLOG_NS=$syslog_ns_addr \
+  EASYRMM_BUNDLE_SYSLOG_NS_OUT=$syslog_ns_out EASYRMM_BUNDLE_SYSLOG_CERT=$work/receiver.pem \
+  EASYRMM_BUNDLE_WEBHOOK=http://$webhook_addr/hook EASYRMM_BUNDLE_WEBHOOK_OUT=$webhook_out \
   npx playwright test -c playwright.bundle.config.ts)
 
 # --- The gateway ----------------------------------------------------------------

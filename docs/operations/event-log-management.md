@@ -60,7 +60,15 @@ Eventlog provider. The alert names the log, the account that cleared it (as the 
 never the rest of the event. It needs the collector ([ADR-0060](../architecture/adr/0060-collecting-logs.md)) to be running on the computer; the
 alert opens within about a minute of the event arriving.
 
+## What the log's card shows
+
+The card of a log shows how much of its size limit the log file holds and the free space on the disk that holds the logs. From 80% of
+the limit it says what a full log does: replaces its oldest events, saves itself to a file and starts again, or stops recording. Where
+Group Policy sets the log's maximum size, what it does when full, or archiving, the card says so: a change made here is put back at the
+next policy refresh, so change the policy instead.
+
+Each row of a count has a *Trend* button: it counts that event ID by the day for 30 days, from what the computer's log still holds.
+
 ## Not built yet
 
-The owner of a setting (Group Policy) and the free space on the log's disk are not shown in the card, and the change lock is one open
-change per computer.
+The change lock is one open change per computer.
