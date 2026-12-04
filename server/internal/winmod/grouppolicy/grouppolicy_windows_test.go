@@ -50,6 +50,10 @@ func TestScriptsOnWindows(t *testing.T) {
 		if res.OK && name != "local_pol_read" {
 			t.Fatalf("%s: succeeded with no directory", name)
 		}
+		if res.Error == nil {
+			t.Logf("%s: succeeded", name)
+			continue
+		}
 		t.Logf("%s: %s", name, res.Error.Code)
 	}
 }

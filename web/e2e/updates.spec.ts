@@ -3,7 +3,7 @@
 // both in the run directory), and this spec plays the updater by writing the files the real one writes. The real
 // updater's side is tested in updater/ and drilled in scripts/drill/.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,10 +60,15 @@ test.afterAll(async () => {
   await page.context().close();
 });
 
-/** Confirms the step-up dialog when it comes up (a fresh step-up lasts five minutes, so a second request skips it). */
-async function stepUp() {
+/**
+ * Confirms the step-up dialog when it comes up (a fresh step-up lasts five minutes, so a second request skips it).
+ * It waits for whichever comes first, the dialog or the result the request ends in (`done`): isVisible does not wait,
+ * so a dialog that appears a moment after the server's refusal must be waited for, not looked at.
+ */
+async function stepUp(done: Locator) {
   const dialog = page.getByRole("dialog", { name: "Confirm it is you" });
-  if (await dialog.isVisible({ timeout: 3_000 }).catch(() => false)) {
+  await expect(dialog.or(done)).toBeVisible();
+  if (await dialog.isVisible()) {
     await dialog.getByLabel(/Code from your authenticator app/).fill(await nextCode(page, ADMIN.email));
     await dialog.getByRole("button", { name: "Confirm" }).click();
   }
@@ -90,7 +95,7 @@ test("Upgrade needs a step-up, files a request and an audit record, and the page
   await page.getByTestId("release-v1.1.0").getByRole("button", { name: "Upgrade to v1.1.0" }).click();
   const dialog = page.getByRole("dialog", { name: "Upgrade to v1.1.0" });
   await dialog.getByRole("button", { name: "Upgrade" }).click();
-  await stepUp();
+  await stepUp(page.getByText(/Upgrade to v1\.1\.0 requested/));
   await expect(page.getByText(/Upgrade to v1\.1\.0 requested/)).toBeVisible();
   expect(requests()).toEqual([{ id: expect.any(String), action: "upgrade", version: "v1.1.0", by: ADMIN.email }]);
   const audit = (await (await page.request.get("/api/v1/audit?limit=20")).json()) as { items: { action: string }[] };
@@ -130,7 +135,7 @@ test("a refused request shows its reason, and Roll back files a request", async 
   const dialog = page.getByRole("dialog", { name: "Roll back EasyRMM" });
   await expect(dialog.getByText(/Everything recorded since is lost/)).toBeVisible();
   await dialog.getByRole("button", { name: "Roll back" }).click();
-  await stepUp();
+  await stepUp(page.getByText(/Rollback requested/));
   await expect(page.getByText(/Rollback requested/)).toBeVisible();
   expect(requests()).toEqual([{ id: expect.any(String), action: "rollback", by: ADMIN.email }]);
   const audit = (await (await page.request.get("/api/v1/audit?limit=20")).json()) as { items: { action: string }[] };
