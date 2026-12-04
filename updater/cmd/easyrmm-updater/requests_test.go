@@ -15,6 +15,8 @@ import (
 
 // The requests command is what easyrmm-updater-requests.path runs.
 func TestRequestsCommand(t *testing.T) {
+	// The deployment is the test user's own, as it is root's on a host.
+	defer host.OwnerForTests(uint32(os.Geteuid()))()
 	dir := t.TempDir()
 	deploy := filepath.Join(dir, "deploy")
 	data := filepath.Join(dir, "data")
@@ -25,9 +27,6 @@ func TestRequestsCommand(t *testing.T) {
 	c := &command{name: "requests"}
 	if code := c.run(context.Background(), u, e, u.Log); code != 1 {
 		t.Errorf("without a deployment: exit %d", code)
-	}
-	if os.Geteuid() != 0 {
-		t.Skip("the updater reads the deployment's files only when root owns them; run as root to check the rest")
 	}
 	if err := os.MkdirAll(deploy, 0o755); err != nil {
 		t.Fatal(err)

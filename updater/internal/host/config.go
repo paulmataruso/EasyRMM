@@ -216,6 +216,16 @@ func readOwnFile(path string, limit int64) ([]byte, error) {
 // the package's tests, which run as anyone.
 var rootUID uint32
 
+// OwnerForTests sets the owner the updater's own files must have, for the
+// tests of another package that build a deployment as an ordinary user. It
+// returns the call that puts the real one (root) back. The updater itself
+// never calls it: the commands check that they run as root (main.go).
+func OwnerForTests(uid uint32) (restore func()) {
+	old := rootUID
+	rootUID = uid
+	return func() { rootUID = old }
+}
+
 // writeFileAtomic writes a file of root's in a directory only root can
 // write, through a new file, synced, renamed into place, and the directory
 // synced: once it returns, the new file is what a power cut leaves.
