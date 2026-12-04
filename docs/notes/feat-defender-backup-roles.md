@@ -30,5 +30,5 @@ Base: `origin/release/1.0.0-rc.14`. No migration was needed (the prefix `968xx_`
 * **Workstation `backup_overdue` and "held until a success"**: need File History's last success, for which no event id is documented. Waits for a real desktop with File History on.
 * **Event stream with a bookmark, per ADR-0077 section 6**: not built; the hourly windowed read is the mechanism every other module uses (ADR amendment). An alert opens at the next hourly read.
 * **Defender Facts `detail`**: deliberately not built (the status snapshot holds the data); ADR-0074 says so.
-* **Prune not run on a real firewall** (the preview was run on real nftables in a Debian container); the revert was not run against a real `iptables-restore`.
+* **Prune not run on a real firewall** (the preview was run on real nftables in a Debian container); the full remove, revert and keep cycle was run in privileged Debian containers (nftables, iptables-legacy, iptables-nft, and the systemd timer path).
 * `agent/` was not touched, so no Windows vet was needed.

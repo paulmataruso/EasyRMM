@@ -735,18 +735,31 @@ save_ruleset() {
 }
 
 # start_revert puts the saved rules back after REVERT_AFTER seconds unless
-# mode=keep removes the marker first. The timer is a process of its own.
+# mode=keep cancels it. With systemd it is a transient timer unit named for the
+# token, so it survives the agent being stopped, killed or restarted (which
+# takes a child of the agent with it); without systemd it is a process in a
+# session of its own.
 start_revert() {
+  local delay="$REVERT_AFTER" unit
+  unit="easyrmm-fw-revert-$(printf '%s' "$REVERT_TOKEN" | tr -cd '0-9a-f')"
+  if have systemd-run && [ -d /run/systemd/system ]; then delay=0; fi
   printf '%s' "$REVERT_TOKEN" >"$REVERT_DIR/pending" || return 1
+  printf '%s' "$unit" >"$REVERT_DIR/unit"
   cat >"$REVERT_DIR/revert.sh" <<EOF
 #!/bin/bash
-sleep $REVERT_AFTER
+sleep $delay
 [ "\$(cat '$REVERT_DIR/pending' 2>/dev/null)" = '$REVERT_TOKEN' ] || exit 0
 [ -s '$REVERT_DIR/saved.nft' ] && nft -f '$REVERT_DIR/saved.nft'
 [ -s '$REVERT_DIR/saved.v4' ] && iptables-restore < '$REVERT_DIR/saved.v4'
 [ -s '$REVERT_DIR/saved.v6' ] && ip6tables-restore < '$REVERT_DIR/saved.v6'
 rm -f '$REVERT_DIR/pending'
 EOF
+  if [ "$delay" = 0 ]; then
+    systemd-run --quiet --unit="$unit" --on-active="$REVERT_AFTER" --timer-property=AccuracySec=1s "$BASH" "$REVERT_DIR/revert.sh" >/dev/null 2>&1 || return 1
+    REVERT_SECONDS="$REVERT_AFTER"
+    return 0
+  fi
+  have setsid || return 1
   setsid "$BASH" "$REVERT_DIR/revert.sh" </dev/null >/dev/null 2>&1 &
   REVERT_SECONDS="$REVERT_AFTER"
 }
@@ -804,7 +817,10 @@ case "$action" in
     case "$MODE" in check | apply | preview | prune | keep) ;; *) fail "Mode must be check, apply, preview, prune or keep." ;; esac
     if [ "$MODE" = keep ]; then
       # The change was seen to arrive: cancel the revert and make the rules permanent.
-      rm -f "$REVERT_DIR/pending"
+      if [ -s "$REVERT_DIR/unit" ] && have systemctl; then
+        systemctl stop "$(cat "$REVERT_DIR/unit").timer" >/dev/null 2>&1 || true
+      fi
+      rm -f "$REVERT_DIR/pending" "$REVERT_DIR/unit"
       NO_PERSIST=0
       if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then nft_persist 2>/dev/null || PERSISTENT=false; fi
       if have iptables; then ipt_persist; fi
@@ -860,7 +876,7 @@ case "$action" in
       printf '%s' "$REVERT_TOKEN" | grep -Eq '^[0-9a-f-]{8,40}$' || fail "A removal needs a revert token."
       case "$REVERT_AFTER" in "" | *[!0-9]*) fail "The revert time must be a number of seconds." ;; esac
       { [ "$REVERT_AFTER" -ge 1 ] && [ "$REVERT_AFTER" -le 300 ]; } || fail "The revert time must be 1 to 300 seconds."
-      { have setsid && have sleep; } || fail "This computer cannot put the rules back by itself, so nothing was removed."
+      { have sleep && { have setsid || { have systemd-run && [ -d /run/systemd/system ]; }; }; } || fail "This computer cannot put the rules back by itself, so nothing was removed."
       save_ruleset || fail "The rules could not be saved before the change, so nothing was removed."
       NO_PERSIST=1
       for k in "${PRUNE_KEYS[@]}"; do
