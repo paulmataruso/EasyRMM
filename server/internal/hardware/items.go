@@ -515,7 +515,7 @@ func judgeArray(a agentproto.RAIDArray) Item {
 }
 
 // supplySources are where a power supply's reading came from.
-var supplySources = map[string]string{agentproto.SourceSMBIOS: "smbios", agentproto.SourceIPMI: "ipmi"}
+var supplySources = map[string]string{agentproto.SourceSMBIOS: "smbios", agentproto.SourceIPMI: "ipmi", agentproto.SourceRedfish: "redfish"}
 
 // judgeSupply judges one power supply by the status its source gives: a
 // critical one is failing, a non-critical one, or one that is not connected

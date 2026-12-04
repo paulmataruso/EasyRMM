@@ -18,6 +18,6 @@ Migration: `server/migrations/96501_hardware_diagnostic_items.sql` (renumber at 
 - NOT proven on a real computer: StorCLI/PERCCLI JSON (fixtures follow the makers' published output shape; no controller in the lab), `nvme-cli` self-test, `smartctl -l selftest` JSON (written from smartctl 7.x's documented fields), chkdsk output of a volume with problems, Memory Diagnostic events 1201/1202 (documentation, not read), `smartctl.exe` on Windows, the edited `windiag.ps1` (not run; the old one was).
 
 ## Not done, and why
-- Redfish reader: ADR-0098 has the decisions; NOT built. The DMTF mockups could not be downloaded here (no usable source), and fixtures are not invented.
+- Redfish (ADR-0098): the agent client and parsers (`agent/redfish`, floor 85) and the server ingest (`RecordRedfish`, migration 96503) are built on DMTF mockup fixtures. NOT built: the `bmc` credential type, the per-site reader nomination and BMC list, the reader job, the console pages, storage/memory resources. Only tests on the mockup files and a TLS stand-in controller; no real BMC read.
 - No dedicated probing of USB bridges beyond `smartctl`'s own database.
 - Web gates: `tsc --noEmit` and the touched vitest files pass; the project has no prettier gate.

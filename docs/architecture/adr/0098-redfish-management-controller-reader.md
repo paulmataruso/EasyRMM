@@ -122,15 +122,32 @@ taken in review, not the owner's words.
 * **Fixtures:** from the DMTF Redfish mockups (BSD-3-Clause, attributed in
   `testdata`). Not yet fetched (see Status).
 
-## Status of the build
-Not built. The DMTF mockups could not be downloaded from the build machine on
-2026-12-04 (the bundle repository has no files on its main branch and the
-standards zip answers 403), and the parsers are not written from memory:
-fixtures must be real captures. Pieces to build, in order: the `bmc` credential
-type and its step-up reveal; the BMC reader nomination per site and the
-standalone record (a migration); the agent's HTTPS client (session, pinned
-fingerprint, the fixed read list); the parsers and their mapping into
-`device_hardware_items` and a hardware events table; the console pages.
+## Status of the build (2026-12-04)
+Built, in this order of the plan:
+* **Fixtures** from the DMTF mockup `public-rackmount1` (BSD-3-Clause; notice in
+  `THIRD_PARTY_NOTICES.md`): `agent/hardware/testdata/redfish/`.
+* **The agent's client and parsers** (`agent/redfish`): HTTPS with the
+  certificate pinned by SHA-256 (the first one seen is reported, not trusted
+  silently), a session with a Basic fallback, GET-only on a fixed path form
+  (nothing outside `/redfish/v1/`, no `..`, only `$skiptoken` as a query), 20 s
+  and 2 MiB limits, bounded members and log pages; parsers for the system,
+  Thermal, Power, ThermalSubsystem fans, PowerSubsystem supplies and log
+  entries, into the hardware report's own sensor, power supply and event types.
+* **The server side** (`hardware.RecordRedfish`, migration `96503`): a reading
+  becomes sensor and `psu` items (chip and source `redfish`, judged by the same
+  rules; the in-band items stay) and hardware events kept once by entry id.
+
+Not built, and needed before an operator can use it:
+* the `bmc` credential type in the keystore, with step-up reveal and audit;
+* the nomination of a site's BMC reader and the BMC list (linked to a device, or
+  a standalone "server hardware" record; a migration);
+* the reader job that gives the reader its addresses and secrets and posts the
+  reading to `RecordRedfish`, and the pin's show and reset in the console;
+* console pages for the events and the controller list; storage (drives and RAID
+  behind a controller) and memory resources, which the mockup folder used here
+  does not carry in the shapes needed (`public-localstorage` is the next source).
+Proven by tests on the mockup's files and a TLS test controller only; no real
+BMC has been read.
 
 ## Consequences
 * The hardware tab gains servers' own view of power, cooling, RAID and memory
