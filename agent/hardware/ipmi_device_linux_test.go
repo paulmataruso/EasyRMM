@@ -211,7 +211,7 @@ func TestRunSmartctlWithAFakeOne(t *testing.T) {
 		t.Errorf("%v %+v", perr, h)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if string(args) != "--json=c -n standby -i -H -A /dev/sdb\n" {
+	if string(args) != "--json=c -n standby -i -H -A -l selftest /dev/sdb\n" {
 		t.Errorf("arguments %q", args)
 	}
 	// The whole reader goes through it for a disk it could not read.

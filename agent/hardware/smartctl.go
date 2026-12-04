@@ -61,7 +61,7 @@ func runSmartctl(path string) smartctlRunner {
 		defer cancel()
 		// device is /dev/ and a plain name (see plainDiskName), so it cannot
 		// be taken for an option.
-		cmd := exec.CommandContext(ctx, path, "--json=c", "-n", "standby", "-i", "-H", "-A", device) //nolint:gosec // fixed arguments, checked device name
+		cmd := exec.CommandContext(ctx, path, "--json=c", "-n", "standby", "-i", "-H", "-A", "-l", "selftest", device) //nolint:gosec // fixed arguments, checked device name
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		err := cmd.Run()
@@ -154,6 +154,24 @@ type smartctlJSON struct {
 			} `json:"raw"`
 		} `json:"table"`
 	} `json:"ata_smart_attributes"`
+	ATASelfTest *struct {
+		Standard struct {
+			Table []struct {
+				Status struct {
+					Value uint8 `json:"value"`
+				} `json:"status"`
+				Hours *int64 `json:"lifetime_hours"`
+			} `json:"table"`
+		} `json:"standard"`
+	} `json:"ata_smart_self_test_log"`
+	NVMeSelfTest *struct {
+		Table []struct {
+			Result struct {
+				Value uint8 `json:"value"`
+			} `json:"self_test_result"`
+			Hours *int64 `json:"power_on_hours"`
+		} `json:"table"`
+	} `json:"nvme_self_test_log"`
 	NVMe *struct {
 		CriticalWarning *int64 `json:"critical_warning"`
 		Temperature     *int64 `json:"temperature"`
@@ -202,6 +220,13 @@ func parseSmartctl(out []byte, exit int) (agentproto.DiskHealth, error) {
 		if h.CriticalWarning.State == "" {
 			return agentproto.DiskHealth{}, errors.New("no critical warning in its answer")
 		}
+		var entries []agentproto.SelfTestEntry
+		if j.NVMeSelfTest != nil {
+			for _, e := range j.NVMeSelfTest.Table {
+				entries = append(entries, agentproto.SelfTestEntry{Outcome: nvmeOutcome(e.Result.Value), Hours: hoursOr(e.Hours)})
+			}
+		}
+		h.SelfTest, h.SelfTestHours = selfTestFacts(entries, nil)
 	case j.ATA != nil && len(j.ATA.Table) > 0:
 		h.Protocol = agentproto.ProtocolATA
 		if j.SmartStatus != nil {
@@ -232,6 +257,15 @@ func parseSmartctl(out []byte, exit int) (agentproto.DiskHealth, error) {
 				h.UncorrectableSectors = agentproto.Read(raw)
 			}
 		}
+		var entries []agentproto.SelfTestEntry
+		if j.ATASelfTest != nil {
+			// The status byte's high nibble is the execution status; smartctl
+			// lists the latest test first.
+			for _, e := range j.ATASelfTest.Standard.Table {
+				entries = append(entries, agentproto.SelfTestEntry{Outcome: ataOutcome(e.Status.Value >> 4), Hours: hoursOr(e.Hours)})
+			}
+		}
+		h.SelfTest, h.SelfTestHours = selfTestFacts(entries, nil)
 	default:
 		return agentproto.DiskHealth{}, errors.New("it gave no ATA or NVMe health data (its SCSI health is not read)")
 	}
@@ -250,4 +284,12 @@ func firstNum(a, b *int64) *int64 {
 		return a
 	}
 	return b
+}
+
+// hoursOr is a log entry's power-on hours, -1 when smartctl left it out.
+func hoursOr(v *int64) int64 {
+	if v == nil {
+		return -1
+	}
+	return *v
 }
