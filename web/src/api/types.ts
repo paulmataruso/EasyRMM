@@ -4804,6 +4804,13 @@ export interface FixWarning {
   sha256: string;
 }
 
+/** A lock-out guard of the Windows hardening script that a typed agreement may lift, item by item (ADR-0078). */
+export interface FixGuard {
+  key: string;
+  title: string;
+  lifts: string;
+}
+
 export interface FixItem {
   id: string;
   organizationId: string;
@@ -4821,6 +4828,9 @@ export interface FixItem {
   expected: unknown;
   warning: FixWarning | null;
   preconditions: string[];
+  /** The lock-out guards a typed agreement may lift for this item, and the ones its fix was agreed to without (ADR-0078). */
+  guards: FixGuard[];
+  liftedGuards: string[];
   undoKind: "restore_backup" | "reverse_action" | "none";
   needsRestart: boolean;
   requirements: { framework: string; id: string }[];
