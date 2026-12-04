@@ -630,6 +630,8 @@ jobs:
       # xorriso builds the seed CD-ROM of images that cannot take their
       # seed over HTTP (Rocky Linux 8).
       - name: Install QEMU and xorriso
+        # A package mirror that hangs fails the step in minutes, not after the job's hours.
+        timeout-minutes: 10
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso

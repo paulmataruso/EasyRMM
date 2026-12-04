@@ -20,6 +20,11 @@ import (
 // asserted is the role-absent path: module_missing (or, if the runner has the
 // tools, a typed failure because there is no domain). What it says is
 // logged for the job summary. Real-controller behavior is a manual step.
+// needsNoDomain are the actions that read only the computer they run on, so
+// they succeed on any Windows: every other action needs a domain and must fail
+// where there is none.
+var needsNoDomain = map[string]bool{"local_status": true, "local_pol_read": true}
+
 func TestScriptsOnWindows(t *testing.T) {
 	c, err := winmod.NewCatalog(Actions()...)
 	if err != nil {
@@ -46,8 +51,7 @@ func TestScriptsOnWindows(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: not a valid result: %v\n%s", name, err, out.String())
 		}
-		// Reading the local policy files needs no directory, so it succeeds on any Windows.
-		if res.OK && name != "local_pol_read" {
+		if res.OK && !needsNoDomain[name] {
 			t.Fatalf("%s: succeeded with no directory", name)
 		}
 		if res.Error == nil {

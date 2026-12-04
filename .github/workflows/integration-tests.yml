@@ -32,6 +32,7 @@ jobs:
       - name: Start Mailpit (SMTP)
         run: make test-mail
       - name: Install Xvfb (the Quick Assist Direct engine's X11 tests start a virtual display)
+        timeout-minutes: 10
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
       - name: Pull the test agent image
         run: docker pull "$(make -s print-test-agent-image)"
