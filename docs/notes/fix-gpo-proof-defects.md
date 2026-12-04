@@ -21,10 +21,10 @@ Fixes for defects a real-computer proof run found in the 1.0.0-rc.15 Group Polic
 ## Proven where
 
 - Go tests (winmod packages, including the new user validation and guard tests) and vitest for the card: pass.
-- The fixed `local_secedit_read` and `rsop_read` (computer scope, user scope, a refused user) were run on the domain Win11 VM 172.16.0.74 in a
+- The fixed `local_secedit_read` and `rsop_read` (computer scope and user scope) were run on the domain Win11 VM 172.16.0.74 in a
   staging folder under `C:\Windows\Temp`, deleted afterwards. Results: `local_secedit_read` returned ok (domainJoined true, hash); `rsop_read` computer scope returned the domain's GPOs; user scope for `EASYRMM-W11\rmmadmin` returned ok after a third fix found by that run: under strict mode a missing child element of the XML threw, so `rsop_read` now reads optional elements (`ExtensionData/Extension`, `SlowLink`, `GPO` and the others) through `Get-Prop`/`Get-Text`. A domain user was not tried (none has signed in to that VM).
 
 ## Not done
 
-- The new command check was not run on a Windows CI runner from here (no PowerShell 7 on this machine); it was exercised in Windows PowerShell 5.1 on the VM only.
+- The new command check was not run on a Windows CI runner from here (no PowerShell 7 on this machine); it was not run anywhere yet, so its first CI run may list commands needing the allow-list.
 - The role-module allow-list is by noun pattern, so a typo inside a role module's own nouns is caught only on a runner that has the module.
