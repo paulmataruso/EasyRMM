@@ -51,6 +51,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
+	"github.com/paulmataruso/easyrmm/server/internal/hostwatchdog"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/adapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
@@ -292,6 +293,8 @@ type Deps struct {
 	// Notify is the one notification sender: channels, the outbox, notices
 	// (ADR-0053).
 	Notify *notify.Service
+	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
+	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
 	APIKeys *apikeys.Service
 	// TLS obtains and renews the certificates of the DNS names in acme mode
@@ -598,6 +601,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	d.Agents.SetMoveNotices(d.Notify)
+	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
@@ -989,6 +993,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(pageTLS(cfg, d.TLS), string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit, d.Sessions).WithGuards(rollbackGuards(d)).Register(mux)
+	d.HostWatchdog.Register(mux, d.Sessions)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	serverID, _, _ := serverenv.ServerID(cfg.DataDir) // the record's key; a failure is logged by runEnvRecord
@@ -1224,6 +1229,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Go(func() { hold.Run(ctx) })
+	wg.Go(func() { deps.HostWatchdog.Run(ctx) })
 	wg.Go(func() { runEnvRecord(ctx, cfg, db, log, deps.JobKeys.ID(), deps.Notify) })
 	if deps.AgentChannel.Enabled() {
 		// A hold ends the agents' connections (restart), and so does stopping.

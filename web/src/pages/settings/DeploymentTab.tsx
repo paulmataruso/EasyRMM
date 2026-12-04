@@ -7,6 +7,7 @@ import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, ErrorState, KeyValueList, Mono, Spinner } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative } from "../../lib/format";
 import { stepLabel, UPGRADE_STEPS, useUpdaterStatus } from "./updaterStatus";
+import { WatchdogBanner, WatchdogCard } from "./WatchdogCard";
 
 interface RequestBody {
   action: "upgrade" | "rollback" | "check";
@@ -61,6 +62,7 @@ export function DeploymentTab() {
             EasyRMM is restarting as part of an upgrade or a rollback. This page keeps trying.
           </Alert>
         )}
+        <WatchdogBanner />
         <RequestNotice s={s} />
         {attempt && <AttemptCard attempt={attempt} />}
 
@@ -137,6 +139,7 @@ export function DeploymentTab() {
           )}
           {busy && <p className="mt-3 text-xs text-muted">An upgrade is under way or waiting. Requests wait until it ends.</p>}
         </Card>
+        <WatchdogCard />
         {s.rollback && (
           <Card title="Roll back">
             <KeyValueList

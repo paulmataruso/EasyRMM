@@ -151,6 +151,9 @@ floors=(
   # The updater's hold: it decides whether the server answers anything
   # (ADR-0052).
   "server/internal/updater                 95"
+  # The console's side of the host watchdog: events in, settings out, the
+  # heartbeat (ADR-0097).
+  "server/internal/hostwatchdog            70"
   # Outbound connections a Super Administrator configures: no cloud
   # metadata or link-local addresses.
   "server/internal/netguard                95"

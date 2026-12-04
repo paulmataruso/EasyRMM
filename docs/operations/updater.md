@@ -24,6 +24,8 @@ upgrade:
   `make updater` (Go needed);
 * `easyrmm-updater.service` and `easyrmm-updater.timer` in
   `/etc/systemd/system`, the timer enabled;
+* `easyrmm-watchdog.service` and `easyrmm-watchdog.timer`, the
+  [host watchdog](watchdog.md), which runs every minute;
 * `/etc/easyrmm/updater.conf`, naming this deployment. An existing one
   keeps every other setting.
 

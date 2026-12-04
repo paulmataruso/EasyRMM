@@ -1,0 +1,18 @@
+# The EasyRMM host watchdog (ADR-0097; docs/operations/watchdog.md): one run, started
+# by easyrmm-watchdog.timer every minute. It restarts a service that stays
+# unhealthy, reboots the host when its root filesystem went read-only and the disk
+# reads again, and checks PostgreSQL after an unclean stop. It takes the updater's
+# lock only while it acts, so it never works against an upgrade.
+[Unit]
+Description=EasyRMM host watchdog: one run
+Documentation=https://github.com/paulmataruso/EasyRMM/blob/main/docs/operations/watchdog.md
+ConditionPathExists=/etc/easyrmm/updater.conf
+# Not Requires=docker.service: with Docker down the watchdog still looks at the disk.
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/easyrmm-updater watchdog
+# An integrity check of PostgreSQL can take a while after an unclean stop.
+TimeoutStartSec=30min
+Nice=10

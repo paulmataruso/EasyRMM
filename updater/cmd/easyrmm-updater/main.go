@@ -46,6 +46,7 @@ const usage = `usage: easyrmm-updater [--config FILE] COMMAND
   rollback [--yes]    roll the last confirmed upgrade back (within 24 hours); refused when agents moved
                       to a signing key, name or certificate authority made after the backup,
                       unless --strand-agents
+  watchdog            one run of the host watchdog (easyrmm-watchdog.timer runs it every minute): restarts a service that stays unhealthy, reboots a host whose disk went read-only, checks PostgreSQL after an unclean stop
   requests            carry out what the console asked for (an upgrade, a rollback, a look at the channel, replacing the patching engine's credentials)
   version             the updater's version
 
@@ -65,6 +66,8 @@ type env struct {
 	euid           int
 	isTerminal     bool
 	newUpdater     func(conf *host.Config, log *slog.Logger) *host.Updater
+	// watchdogSys is the watchdog's side of the host; nil is the real one.
+	watchdogSys host.WatchdogSys
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -144,7 +147,7 @@ func parseCommand(name string, args []string, stderr io.Writer) (*command, error
 	fs.SetOutput(stderr)
 	maxArgs := 0
 	switch name {
-	case "status", "check", "version", "requests":
+	case "status", "check", "version", "requests", "watchdog":
 	case "upgrade":
 		fs.BoolVar(&c.automatic, "automatic", false, "as the hourly timer: only when automatic upgrades are on, in their hours")
 		fs.BoolVar(&c.repaired, "deployment-repaired", false, repairedUsage)
@@ -184,6 +187,18 @@ func (c *command) run(ctx context.Context, u *host.Updater, e env, log *slog.Log
 		return status(ctx, u, e)
 	case "check":
 		return check(ctx, u, e)
+	case "watchdog":
+		ctx, stop := stopSignals(ctx, log)
+		defer stop()
+		w := &host.Watchdog{U: u, Sys: e.watchdogSys}
+		if w.Sys == nil {
+			w.Sys = host.NewSystemWatchdog(u.Docker)
+		}
+		if err := w.Run(ctx); err != nil {
+			log.Error("watchdog", "error", err)
+			return 1
+		}
+		return 0
 	case "requests":
 		ctx, stop := stopSignals(ctx, log)
 		defer stop()

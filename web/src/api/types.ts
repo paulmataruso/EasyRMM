@@ -6927,3 +6927,39 @@ export interface JobKeyStatus {
     devicesTotal: number;
   };
 }
+
+/** ADR-0097: the host watchdog, as the Updates page shows it (GET /updater/watchdog). */
+export interface WatchdogEvent {
+  id: number;
+  at: string;
+  kind: string;
+  severity: "info" | "warning" | "critical";
+  service?: string;
+  summary: string;
+  recovery: boolean;
+  acknowledgedAt?: string;
+}
+
+export interface WatchdogView {
+  /** The watchdog on the host has reported. */
+  available: boolean;
+  lastRun?: string;
+  requestsEnabled: boolean;
+  settings: {
+    restart: boolean;
+    reboot: boolean;
+    check: boolean;
+    heartbeatConfigured: boolean;
+    heartbeatHost?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  };
+  /** What the host reports in force; it differs from the settings until the host has applied a change. */
+  applied?: { restart: boolean; reboot: boolean; check: boolean };
+  readOnly: boolean;
+  checksums?: string;
+  /** Recoveries nobody has acknowledged. */
+  banner: WatchdogEvent[];
+  events: WatchdogEvent[];
+  heartbeat: { at?: string; ok: boolean; error?: string };
+}
