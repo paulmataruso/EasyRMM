@@ -20,6 +20,9 @@ const (
 	CollectedEvery = time.Minute
 )
 
+// StreamPriority marks a block of the priority stream (ADR-0060, Batches).
+const StreamPriority = "priority"
+
 // CollectedBlock is one block as it travels: one batch's events of one source.
 type CollectedBlock struct {
 	// Seq numbers the device's blocks, rising; the server stores each once.
@@ -29,6 +32,10 @@ type CollectedBlock struct {
 	Start  time.Time `json:"start"`
 	End    time.Time `json:"end"`
 	Count  int       `json:"count"`
+	// Stream is StreamPriority for a priority source's block, or empty. A
+	// device that sends it has two streams, each with a position of its own;
+	// one that does not has one.
+	Stream string `json:"stream,omitempty"`
 	// Raw is the size of the events before compression.
 	Raw   int    `json:"raw"`
 	Codec string `json:"codec"`
@@ -65,6 +72,11 @@ type CollectedAck struct {
 	// Seq is the highest sequence the server has stored or refused for the
 	// device; blocks up to it may be deleted.
 	Seq int64 `json:"seq"`
+	// PrioritySeq is the same for the priority stream. Streams is 2 when the
+	// server keeps the two streams apart: an agent sends the streams apart
+	// (priority first) only after a server has said so.
+	PrioritySeq int64 `json:"prioritySeq,omitempty"`
+	Streams     int   `json:"streams,omitempty"`
 	// Refused counts the blocks of the request the server did not store
 	// (over the device's daily quota, or malformed).
 	Refused int `json:"refused,omitempty"`

@@ -208,6 +208,10 @@ func (s *Spool) trim() int {
 // Pending returns up to n blocks, oldest first. A file that cannot be read
 // or parsed is removed: it would block every later one.
 func (s *Spool) Pending(n int) ([]agentproto.CollectedBlock, error) {
+	return s.pending(n, func(entry) bool { return true })
+}
+
+func (s *Spool) pending(n int, in func(entry) bool) ([]agentproto.CollectedBlock, error) {
 	es, err := s.entries()
 	if err != nil {
 		return nil, err
@@ -216,6 +220,9 @@ func (s *Spool) Pending(n int) ([]agentproto.CollectedBlock, error) {
 	for _, e := range es {
 		if len(out) >= n {
 			break
+		}
+		if !in(e) {
+			continue
 		}
 		data, err := os.ReadFile(e.path)
 		var b agentproto.CollectedBlock
@@ -231,8 +238,30 @@ func (s *Spool) Pending(n int) ([]agentproto.CollectedBlock, error) {
 	return out, nil
 }
 
+// PendingStream returns up to n blocks of one stream, oldest first, marked
+// with the stream (ADR-0060, Batches). Pending's rule for a file that cannot
+// be read applies.
+func (s *Spool) PendingStream(n int, priority bool) ([]agentproto.CollectedBlock, error) {
+	out, err := s.pending(n, func(e entry) bool { return e.priority == priority })
+	stream := "other"
+	if priority {
+		stream = agentproto.StreamPriority
+	}
+	for i := range out {
+		out[i].Stream = stream
+	}
+	return out, err
+}
+
 // Ack deletes every block up to and including seq.
-func (s *Spool) Ack(seq int64) error {
+func (s *Spool) Ack(seq int64) error { return s.ack(seq, func(entry) bool { return true }) }
+
+// AckStream deletes the blocks of one stream up to and including seq.
+func (s *Spool) AckStream(seq int64, priority bool) error {
+	return s.ack(seq, func(e entry) bool { return e.priority == priority })
+}
+
+func (s *Spool) ack(seq int64, in func(entry) bool) error {
 	es, err := s.entries()
 	if err != nil {
 		return err
@@ -241,6 +270,9 @@ func (s *Spool) Ack(seq int64) error {
 	for _, e := range es {
 		if e.seq > seq {
 			break
+		}
+		if !in(e) {
+			continue
 		}
 		if err := os.Remove(e.path); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
 			first = err

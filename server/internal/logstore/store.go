@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -216,12 +217,12 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		ack = agentproto.CollectedAck{}
 		quota = ""
-		var acked int64
+		var acked, packed int64
 		// The stream's row, locked, so that two requests of one device take
 		// turns and a repeat is seen as one.
 		if err := tx.QueryRow(ctx, `INSERT INTO log_streams (device_id, organization_id, site_id) VALUES ($1, $2, $3)
 			ON CONFLICT (device_id) DO UPDATE SET organization_id = $2, site_id = $3, updated_at = now()
-			RETURNING acked_seq`, d.ID, d.Organization, d.Site).Scan(&acked); err != nil {
+			RETURNING acked_seq, priority_acked_seq`, d.ID, d.Organization, d.Site).Scan(&acked, &packed); err != nil {
 			return err
 		}
 		var used int64
@@ -238,12 +239,37 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		}
 		now := s.now()
 		stored, refused := 0, 0
-		high := acked
+		// A request whose blocks carry no stream is one stream (an agent that
+		// does not know two): both positions move together. Otherwise each
+		// block is a repeat by the position of its own stream.
+		tagged := slices.ContainsFunc(b.Blocks, func(k agentproto.CollectedBlock) bool { return k.Stream != "" })
+		high, phigh := acked, packed
 		for _, blk := range b.Blocks {
-			if blk.Seq <= acked {
+			priority := tagged && blk.Stream == agentproto.StreamPriority
+			switch {
+			case priority && blk.Seq <= packed, tagged && !priority && blk.Seq <= acked:
 				continue
+			case !tagged && blk.Seq <= min(acked, packed):
+				continue
+			case !tagged && blk.Seq <= max(acked, packed):
+				// Between the two positions: stored already or not, which only
+				// the table knows (a device that went back to one stream).
+				var have bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM log_blocks WHERE device_id = $1 AND seq = $2)`, d.ID, blk.Seq).Scan(&have); err != nil {
+					return err
+				}
+				if have {
+					continue
+				}
 			}
-			high = blk.Seq
+			if priority {
+				phigh = blk.Seq
+			} else {
+				high = blk.Seq
+			}
+			if !tagged {
+				phigh = blk.Seq
+			}
 			sealed, evs, err := verify(blk, now)
 			if err != nil {
 				s.log.Warn("a collected log block was refused", "device_id", d.ID, "seq", blk.Seq, "reason", err.Error())
@@ -292,13 +318,13 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 		if err := recordChanges(ctx, tx, d, b.Changes, now); err != nil {
 			return err
 		}
-		if high > acked {
-			if _, err := tx.Exec(ctx, `UPDATE log_streams SET acked_seq = $2, stored_blocks = stored_blocks + $3,
-				refused_blocks = refused_blocks + $4, updated_at = now() WHERE device_id = $1`, d.ID, high, stored, refused); err != nil {
+		if high > acked || phigh > packed {
+			if _, err := tx.Exec(ctx, `UPDATE log_streams SET acked_seq = $2, priority_acked_seq = $5, stored_blocks = stored_blocks + $3,
+				refused_blocks = refused_blocks + $4, updated_at = now() WHERE device_id = $1`, d.ID, high, stored, refused, phigh); err != nil {
 				return err
 			}
 		}
-		ack = agentproto.CollectedAck{Seq: high, Refused: refused}
+		ack = agentproto.CollectedAck{Seq: high, PrioritySeq: phigh, Streams: 2, Refused: refused}
 		return nil
 	})
 	if err != nil {
