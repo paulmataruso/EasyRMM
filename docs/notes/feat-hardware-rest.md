@@ -8,7 +8,9 @@ Migration: `server/migrations/96501_hardware_diagnostic_items.sql` (renumber at 
 - Windows `chkdsk /scan` and the memory test result are read from the run's output and kept as hardware items (kind `diagnostic`): a volume with problems or bad sectors is failing; a memory test that found errors is failing and counts in the `hardware_errors` alert. The chkdsk script ends well when the scan finished.
 - Hardware RAID controllers (StorCLI and PERCCLI, read-only `show` commands) are reported and judged: controller, virtual drives, physical drives (new kinds `raid_controller`, `raid_volume`, `raid_drive`); a failing volume or drive counts in `hardware_errors`. Without the tool, a disk behind a controller shows "install StorCLI or PERCCLI". New cards on the Hardware tab.
 - USB and bridged disks: `smartctl` is now asked on Windows too (`/dev/pdN`), as on Linux.
-- ADR-0098 (Proposed): Redfish reader design, not built.
+- `raid_degraded` alert kind (migration 96502): one alert a device while RAID arrays (md), virtual drives or drives are failing; default policy on, critical. RAID items no longer feed `hardware_errors`.
+- The memory test result is read by the agent from the System log (events 1201/1202) with every hardware reading, so the first one after the restart reports it.
+- ADR-0098 (Accepted in review): Redfish reader design, decisions recorded, not built.
 
 ## Proven where
 - Tests only: parsers on fixtures, judge tables, script with stand-in tools, vitest, integration tests (diskselftest, hardware, monitoring) on a throwaway Postgres.
@@ -16,8 +18,6 @@ Migration: `server/migrations/96501_hardware_diagnostic_items.sql` (renumber at 
 - NOT proven on a real computer: StorCLI/PERCCLI JSON (fixtures follow the makers' published output shape; no controller in the lab), `nvme-cli` self-test, `smartctl -l selftest` JSON (written from smartctl 7.x's documented fields), chkdsk output of a volume with problems, Memory Diagnostic events 1201/1202 (documentation, not read), `smartctl.exe` on Windows, the edited `windiag.ps1` (not run; the old one was).
 
 ## Not done, and why
-- Redfish reader: ADR written, build waits for the owner's decisions (where the reader runs, the credential type, the log).
-- A failing RAID item has no alert of its own: it adds to `hardware_errors` (its text says "uncorrected hardware errors"). Software RAID (md) still has none.
-- The memory test result is read when a person runs `memtest_result`; no automatic read after the restart.
+- Redfish reader: ADR-0098 has the decisions; NOT built. The DMTF mockups could not be downloaded here (no usable source), and fixtures are not invented.
 - No dedicated probing of USB bridges beyond `smartctl`'s own database.
 - Web gates: `tsc --noEmit` and the touched vitest files pass; the project has no prettier gate.

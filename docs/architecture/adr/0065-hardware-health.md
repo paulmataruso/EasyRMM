@@ -124,6 +124,9 @@
       found bad sectors is a problem even where the file system is consistent. A
       memory test that found errors is a hardware error: the item's metric is 1
       and the `hardware_errors` alert counts it; a clean test makes it 0. The
+      agent also reads the test's newest result (events 1201 and 1202) from the
+      System log with every hardware reading, so the first reading after the
+      restart reports it with nobody asking (`memTest` in the report). The
       clean `chkdsk` wording was read on Windows 11; the wording for a volume with
       problems and the Memory Diagnostic's events (1201 no errors, 1202 errors)
       are from Microsoft's documentation, not from a failing computer. Migration
@@ -135,9 +138,7 @@
       `PhysicalDriveN`). Where `smartctl` is not installed a USB disk stays
       *unavailable* (`usb_bridge`).
     **Not built**: a Windows disk read through `smartctl` has no probe of its
-    own beyond that (the bus-type rules are unchanged), and the memory test's
-    result is read only when a person runs *memtest_result* (no automatic read
-    after the restart).
+    own beyond that (the bus-type rules are unchanged).
   * **Power supplies and the management controller (slice 8)**: SMBIOS type
     39 (a supply's location, maker, model, rated watts in watts, status; the
     serial number is never read) on both systems; on Linux, the kernel's IPMI

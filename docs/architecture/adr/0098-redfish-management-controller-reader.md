@@ -1,13 +1,10 @@
 # ADR-0098: Reading a server's management controller over Redfish
 
-* Status: Proposed (2026-12-04). Not built. Written first, as ADR-0065 asks
-  ("each needs its own decision"); the build waits for the decisions marked
-  *To decide* below.
+* Status: Accepted in review (2026-12-04); not built. Written first, as
+  ADR-0065 asks ("each needs its own decision").
 * Builds on: ADR-0065 (hardware health, slice 8: SMBIOS type 42 says only that
   a controller offers Redfish; in-band IPMI), ADR-0081 and ADR-0079 (the
   keystore and the credentials it holds), ADR-0063 (who sees output).
-* Numbering: 0097 was the next free number on this branch; the integrator
-  renumbers if another branch took it.
 
 ## Context
 A server's management controller (BMC: Dell iDRAC, HPE iLO, Lenovo XClarity
@@ -105,15 +102,35 @@ controller only when the owner gives access to one. Until then the reader
 is **tests only**, and the console says "read through Redfish" only for
 readings that came from a controller.
 
-## To decide (owner)
-* Whether the reader is the host's own agent only (host interface, no
-  credentials: Dell and HPE offer it) or may also be a chosen agent on the
-  management network (needs the credentials above). The host-interface-only
-  case is a smaller first slice and adds no stored secret.
-* Whether EasyRMM may create the read-only account itself through Redfish
-  (needs an administrator account once; this ADR does not do it).
-* Whether the controller's log is read (privacy of event text, bounded) in the
-  first slice or later.
+## Decided in review (2026-12-04)
+These settle the questions this record first left open; they are decisions
+taken in review, not the owner's words.
+* **Where the reader runs:** on an agent the operator nominates for each site,
+  the *BMC reader*, a device on the same network as the BMCs. It reads over
+  HTTPS from that agent (decision 1 above, the host-interface case is dropped
+  from the first slice). Certificate pinning on first use is allowed: the pin
+  is shown in the console and can be reset there.
+* **Credential:** a new `bmc` credential type, sealed in the keystore like the
+  others. Revealing it needs step-up and is audited; it is used only by the
+  reader job.
+* **Log:** the BMC's System Event Log entries become hardware events on the
+  server's device record, deduplicated by entry id. Power supply, fan,
+  temperature and battery health become hardware items that feed the existing
+  alerts.
+* **Linking:** a BMC can be linked to an existing device, or listed as a
+  standalone "server hardware" record.
+* **Fixtures:** from the DMTF Redfish mockups (BSD-3-Clause, attributed in
+  `testdata`). Not yet fetched (see Status).
+
+## Status of the build
+Not built. The DMTF mockups could not be downloaded from the build machine on
+2026-12-04 (the bundle repository has no files on its main branch and the
+standards zip answers 403), and the parsers are not written from memory:
+fixtures must be real captures. Pieces to build, in order: the `bmc` credential
+type and its step-up reveal; the BMC reader nomination per site and the
+standalone record (a migration); the agent's HTTPS client (session, pinned
+fingerprint, the fixed read list); the parsers and their mapping into
+`device_hardware_items` and a hardware events table; the console pages.
 
 ## Consequences
 * The hardware tab gains servers' own view of power, cooling, RAID and memory
