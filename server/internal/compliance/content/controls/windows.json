@@ -9226,14 +9226,22 @@
       "expected": {
         "state": "in_place"
       },
-      "remediation_text": "There is no setting to change for this: The system volume protected by BitLocker. Check it by hand and record what you found.",
-      "apply_ref": null,
+      "remediation_text": "Turn BitLocker on for the system drive from the fix queue or the computer's BitLocker tab. The recovery key is escrowed to the server first, and the drive is encrypted only after the server confirms it holds the key.",
+      "apply_ref": {
+        "action": "bitlocker.enable",
+        "kind": "winmod",
+        "module": "bitlocker"
+      },
       "undo_ref": null,
-      "apply_supported": false,
+      "apply_supported": true,
       "undo_kind": "none",
-      "risk_tier": "T0",
+      "risk_tier": "T3",
+      "warning_id": "warn.t3.bitlocker.v1",
       "needs_restart": false,
-      "preconditions": [],
+      "preconditions": [
+        "The computer has a TPM that is present, enabled and ready. Without one nothing is changed.",
+        "The recovery key is escrowed to EasyRMM and checked before the drive is encrypted. If that fails, nothing is encrypted."
+      ],
       "author": "EasyRMM",
       "provenance": {
         "author": "EasyRMM",

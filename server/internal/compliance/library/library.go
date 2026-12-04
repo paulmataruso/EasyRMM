@@ -156,6 +156,9 @@ func GenerateWindows() File {
 			scopes = []string{"workstation", "member_server"}
 		}
 		c.Scopes = scopes
+		if s.ID == "bitlocker-protected" {
+			bitlockerFix(&c)
+		}
 		platform := map[string]any{"os": "windows"}
 		if s.MinBuild > 0 {
 			platform["min_build"] = s.MinBuild
@@ -175,6 +178,20 @@ func GenerateWindows() File {
 	}
 	f.Controls = append(f.Controls, winmodControls()...)
 	return f
+}
+
+// bitlockerFix hands the BitLocker control to the BitLocker module's enable action (ADR-0081): the fix queue's agreement,
+// step-up and audit, then the module's own flow, which escrows the recovery key to the server and confirms it is
+// stored before it encrypts, and refuses a computer with no TPM. The hardening script only reads BitLocker.
+func bitlockerFix(c *compliance.Control) {
+	c.ApplySupported, c.RiskTier, c.UndoKind = true, compliance.TierDangerous, compliance.UndoNone
+	c.WarningID = "warn.t3.bitlocker.v1"
+	c.ApplyRef, c.UndoRef = raw(map[string]any{"kind": "winmod", "module": "bitlocker", "action": "bitlocker.enable"}), json.RawMessage("null")
+	c.Remediation = "Turn BitLocker on for the system drive from the fix queue or the computer's BitLocker tab. The recovery key is escrowed to the server first, and the drive is encrypted only after the server confirms it holds the key."
+	c.Preconditions = []string{
+		"The computer has a TPM that is present, enabled and ready. Without one nothing is changed.",
+		"The recovery key is escrowed to EasyRMM and checked before the drive is encrypted. If that fails, nothing is encrypted.",
+	}
 }
 
 // GenerateLinux builds the Linux library from linux-settings.json.

@@ -1297,3 +1297,15 @@ them on the existing fix queue, its agreement, step-up and audit.
 * **Proof.** On the vCenter test domain only, through `run_on.py`, with names prefixed `EasyRMM-P1-`: link a test GPO only to OU
   `EasyRMM-Test`, test guards only with a throwaway local account on the domain Windows 11 VM, check WinRM after each step, never
   enable BitLocker for real on a VM (prove the no-TPM refusal and the escrow-first order in tests), and remove everything made.
+
+*Built 2026-12-04 (decided in review; guards and BitLocker, where the build differs from the amendment above).*
+
+* **Controls.** Six new Windows controls (`win.accounts.admin-disabled`, `win.accounts.deny-network|interactive|rdp|service|batch`) in the
+  two Windows baseline profiles, tier 3, with the `deny_logon` and `last_admin` guards (ADR-0073 amendment).
+* **BitLocker hand-off.** `win.bitlocker.protected` has a fix: tier 3, its own warning `warn.t3.bitlocker.v1`, no undo (turning
+  BitLocker off stays on the computer's BitLocker tab). Its `apply_ref` is `{kind: "winmod", action: "bitlocker.enable"}`. Order: the
+  queue refuses a computer whose inventory has no TPM (or reports none), before anything is recorded; then the agreement, typed name
+  and step-up; then the module's escrow gate (`EnableReady`) before a job exists; the agent checks the TPM again, escrows the recovery
+  key, waits for the server to verify it, and only then encrypts. A refusal by the gate puts the item back to open and is audited
+  (`compliance.fix.dispatch_failed`). The volume is `C:`, used space only. A job that ends well marks the item applied and the re-scan
+  says whether the volume is protected.

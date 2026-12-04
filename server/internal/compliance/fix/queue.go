@@ -173,6 +173,9 @@ func scanItem(rows pgx.Rows) (*itemRow, error) {
 
 // applyRef is the part of a control's apply reference the queue reads.
 type applyRef struct {
+	// Kind is "hardening" (or empty) or "winmod": a fix handed to a Windows module's action (BitLocker).
+	Kind     string   `json:"kind"`
+	Action   string   `json:"action"`
 	Platform string   `json:"platform"`
 	Modules  []string `json:"modules"`
 	Settings []string `json:"settings"`
@@ -189,10 +192,22 @@ func (r *itemRow) setting() (string, string) {
 	if len(r.applyRef) == 0 || json.Unmarshal(r.applyRef, &a) != nil || len(r.applyRef) == 4 {
 		return "", "This control has no automatic fix."
 	}
+	if a.Kind == "winmod" {
+		return a.Action, ""
+	}
 	if len(a.Settings) != 1 {
 		return "", "The fix for this control changes a whole group of settings at once, which is more than the one control you would agree to. Make the change by hand, or from the Hardening tab."
 	}
 	return a.Settings[0], ""
+}
+
+// winmodAction is the module action a fix is handed to, or "" for a hardening fix.
+func (r *itemRow) winmodAction() string {
+	var a applyRef
+	if len(r.applyRef) == 0 || json.Unmarshal(r.applyRef, &a) != nil || a.Kind != "winmod" {
+		return ""
+	}
+	return a.Action
 }
 
 // finish fills what depends on the warning table and the organization.
@@ -241,7 +256,7 @@ func preconditions(r *itemRow) []string {
 	if r.UndoKind == "none" {
 		out = append(out, "This change cannot be undone from here.")
 	}
-	if r.Tier == T3 && r.Platform == "windows" {
+	if r.Tier == T3 && r.Platform == "windows" && r.winmodAction() == "" {
 		out = append(out, fmt.Sprintf("The computer undoes the change by itself after %d minutes unless the agent reports back.", jobs.GuardMinutes))
 	}
 	return out

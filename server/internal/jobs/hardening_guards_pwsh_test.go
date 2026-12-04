@@ -136,3 +136,31 @@ func TestGuardDenyRightSetting(t *testing.T) {
 		}
 	}
 }
+
+// The rights file apply writes holds the right and its holders on one line (a real Windows computer refused it when the
+// holders were a separate line), SIDs with their asterisk and names without; a value that is neither is refused.
+func TestGuardRightsFileIsOneLine(t *testing.T) {
+	body := `$ErDenyRights = @('SeDenyNetworkLogonRight')
+function Invoke-ErProgram {
+    param([string]$Path, [string[]]$Arguments, [int]$Seconds = 60)
+    $script:seen = [IO.File]::ReadAllText($Arguments[4], [Text.Encoding]::Unicode)
+    return @{ ExitCode = 0 }
+}
+Set-ErRightsValue 'SeDenyNetworkLogonRight' 'S-1-5-32-546,Guest'
+$first = $script:seen
+$bad = ''
+try { Set-ErRightsValue 'SeDenyNetworkLogonRight' 'S-1-5-32-546,a;b' } catch { $bad = 'refused' }
+$other = ''
+try { Set-ErRightsValue 'SeBackupPrivilege' 'S-1-5-32-546' } catch { $other = 'refused' }
+ConvertTo-Json -Compress @([pscustomobject]@{ Note = $first }, [pscustomobject]@{ Note = $bad }, [pscustomobject]@{ Note = $other })`
+	got := c3Run(t, c3Scenario{}, body)
+	if len(got) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.Contains(got[0].Note, "[Privilege Rights]\r\nSeDenyNetworkLogonRight = *S-1-5-32-546,Guest\r\n") {
+		t.Errorf("the rights file: %q", got[0].Note)
+	}
+	if got[1].Note != "refused" || got[2].Note != "refused" {
+		t.Errorf("a bad holder or a right that is not a deny right was written: %q, %q", got[1].Note, got[2].Note)
+	}
+}

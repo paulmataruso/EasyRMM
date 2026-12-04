@@ -19,7 +19,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "ac690464892335534e58ea08bdd39f95f6b4df60584969eae50c882f65afe36c"
+   "sha256": "5e22c74d0b93620fde077e840a64f8b9df678e40fbc9c14c728c139497ca41b8"
   },
   {
    "path": "packs/anssi-bp-028.json",

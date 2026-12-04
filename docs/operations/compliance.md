@@ -53,6 +53,20 @@ domain controller. In the fix dialog, an item that has such a guard shows **Lift
 it only for that item. Lifting a guard needs the computer's name typed, works on one computer at a time, and is written
 to the audit log and the agreement. Items of the same computer in the same group of settings lift the same guards.
 
+Two more guards protect the way in to a computer. The **sign-in rights guard** refuses a "deny" right (deny access from
+the network, deny log on locally, through Remote Desktop, as a service or as a batch job) that names the Administrators
+group, SYSTEM, the account the agent runs as, the only enabled administrator, or every local account; on the network
+right it also refuses Remote Management Users, because that would stop WinRM. The **last administrator guard** refuses
+to disable the built-in Administrator when no other enabled account is an administrator. Both refuse by default and
+leave the setting as it is, with the reason in the result.
+
+## BitLocker
+
+The control **The system volume protected by BitLocker** has a fix. It is tier 3: type the computer's name and confirm
+with your second factor. EasyRMM first refuses a computer that has no TPM. Then it stores the recovery key on the server
+and checks that it is stored; only after that does the drive start to encrypt. If the key cannot be stored, nothing is
+encrypted. Turning BitLocker off is not done from here: use the computer's BitLocker tab.
+
 ## Download an OSCAL catalog
 
 Under **Results by framework**, **Download OSCAL catalog** saves the chosen framework as an OSCAL

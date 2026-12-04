@@ -196,7 +196,7 @@ func TestLoadContentStoresTheLibraryAndPacks(t *testing.T) {
 		}
 	}
 	for q, want := range map[string]int{
-		`SELECT count(*) FROM compliance_controls`:                                                            289,
+		`SELECT count(*) FROM compliance_controls`:                                                            297,
 		`SELECT count(*) FROM compliance_controls WHERE apply_supported`:                                      -1,
 		`SELECT count(*) FROM compliance_frameworks`:                                                          22,
 		`SELECT count(*) FROM compliance_requirements WHERE framework_key = 'nist-800-171r2'`:                 110,
@@ -357,7 +357,7 @@ func TestSecurityOfTheTables(t *testing.T) {
 			t.Errorf("%s as system: %d, want 2", q, got)
 		}
 	}
-	if count(acme, `SELECT count(*) FROM compliance_controls`) != 289 || count(database.Scope{}, `SELECT count(*) FROM compliance_mappings`) < 1000 {
+	if count(acme, `SELECT count(*) FROM compliance_controls`) != 297 || count(database.Scope{}, `SELECT count(*) FROM compliance_mappings`) < 1000 {
 		t.Error("the library is not readable by every scope")
 	}
 	// The library is read-only to a user's scope; a user's scope writes nothing at all.
@@ -642,7 +642,7 @@ func TestFrameworkRollUpFromScans(t *testing.T) {
 			t.Errorf("%+v", p.Coverage)
 		}
 	}
-	if cs, err := f.svc.Controls(f.ctx, admin, "windows"); err != nil || len(cs) != 174 {
+	if cs, err := f.svc.Controls(f.ctx, admin, "windows"); err != nil || len(cs) != 182 {
 		t.Errorf("%d windows controls, %v", len(cs), err)
 	}
 	if ps, err := f.svc.Profiles(f.ctx, admin); err != nil || len(ps) != 8 {
@@ -1071,7 +1071,7 @@ func TestC4ControlsAreInTheLibrary(t *testing.T) {
 	if n := f.n(`SELECT count(*) FROM compliance_controls WHERE id LIKE 'win.dc.%' AND (apply_supported OR remediation_text NOT LIKE '%EasyRMM%')`); n != 0 {
 		t.Errorf("%d domain controller controls with a fix or without advice", n)
 	}
-	if n := f.n(`SELECT count(*) FROM compliance_profile_controls WHERE profile_key = 'win-domain-controller'`); n != 24 {
-		t.Errorf("%d controls in the domain controller profile, want 24", n)
+	if n := f.n(`SELECT count(*) FROM compliance_profile_controls WHERE profile_key = 'win-domain-controller'`); n != 26 {
+		t.Errorf("%d controls in the domain controller profile, want 26", n)
 	}
 }

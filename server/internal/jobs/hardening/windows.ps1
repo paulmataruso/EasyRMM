@@ -1226,10 +1226,22 @@ function Test-ErDenyRightSetting {
     $names = @{ 'S-1-5-32-546' = 'Guests'; 'S-1-5-113' = 'Local account and member of Administrators group'; 'S-1-5-114' = 'Local account' }
     $wanted = @($Def.data | ForEach-Object { "$_" })
     $held = @()
-    if ($r.ContainsKey([string]$Def.key)) { $held = @($r[[string]$Def.key]) }
+    if ($r.ContainsKey([string]$Def.key)) { $held = @($r[[string]$Def.key] | ForEach-Object { ConvertTo-ErHolderSid $_ }) }
     $missing = @($wanted | Where-Object { $held -notcontains $_ })
     $want = 'denied to ' + ((@($wanted | ForEach-Object { if ($names[$_]) { $names[$_] } else { $_ } })) -join ', ')
     return New-ErSetting $Def $(if ($missing.Count -eq 0) { 'in_place' } else { 'not_in_place' }) $(if ($missing.Count -eq 0) { 'denied' } else { "$($missing.Count) not denied" }) $want
+}
+
+# A holder secedit names (it prints an account's name where it has no
+# well-known SID) as its SID; what cannot be translated stays as it is.
+function ConvertTo-ErHolderSid {
+    param([string]$Holder)
+    if ($Holder -match '^S-1-') { return $Holder }
+    try {
+        return ([Security.Principal.NTAccount]$Holder).Translate([Security.Principal.SecurityIdentifier]).Value
+    } catch {
+        return $Holder
+    }
 }
 
 # The rights store: a deny right's holders, as SIDs sorted and joined with a
@@ -1240,7 +1252,7 @@ function Read-ErRights {
     $r = Get-ErUserRights
     if ($null -eq $r) { return @{ Exists = $false; Data = $null; Kind = ''; Error = 'secedit did not export the user rights assignments.' } }
     $held = @()
-    if ($r.ContainsKey([string]$Rec.key)) { $held = @($r[[string]$Rec.key]) }
+    if ($r.ContainsKey([string]$Rec.key)) { $held = @($r[[string]$Rec.key] | ForEach-Object { ConvertTo-ErHolderSid $_ }) }
     return @{ Exists = $true; Data = (@($held | Sort-Object) -join ','); Kind = 'Rights'; Error = '' }
 }
 
@@ -1248,10 +1260,11 @@ function Set-ErRightsValue {
     param([string]$Right, $Data)
     if ($ErDenyRights -notcontains $Right) { throw "$Right is not a right this script writes." }
     $sids = @(([string]$Data -split ',') | Where-Object { $_ -ne '' })
-    foreach ($s in $sids) { if ($s -notmatch '^S-1-[0-9-]{1,80}$') { throw 'A right names an account that is not a SID.' } }
+    foreach ($s in $sids) { if ($s -notmatch '^S-1-[0-9-]{1,80}$' -and $s -notmatch '^[A-Za-z0-9 _.\\-]{1,64}$') { throw 'A right names an account that is neither a SID nor a plain name.' } }
     $inf = Join-Path $ErWork 'rights.inf'
     $db = Join-Path $ErWork 'rights.sdb'
-    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[Privilege Rights]', "$Right = " + (($sids | ForEach-Object { "*$_" }) -join ','))
+    $holders = (($sids | ForEach-Object { if ($_ -match '^S-1-') { "*$_" } else { $_ } }) -join ',')
+    $lines = @('[Unicode]', 'Unicode=yes', '[Version]', 'signature="$CHICAGO$"', 'Revision=1', '[Privilege Rights]', "$Right = $holders")
     [IO.File]::WriteAllText($inf, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
     try {
         $run = Invoke-ErProgram (Join-Path $env:SystemRoot 'System32\secedit.exe') @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'USER_RIGHTS', '/quiet') 120

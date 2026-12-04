@@ -84,6 +84,9 @@ func guardsOf(platform, module, setting string, isDC bool) []Guard {
 
 // guardsFor are the guards of an item.
 func (r *itemRow) guardsFor() []Guard {
+	if r.winmodAction() != "" {
+		return []Guard{}
+	}
 	if sid, _ := r.setting(); sid != "" {
 		module, _ := jobs.WindowsSettingModule(sid)
 		return guardsOf(r.Platform, module, sid, r.isDC)
