@@ -959,7 +959,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	jobsapi.New(d.Jobs).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
-	linuxfwapi.New(d.LinuxFirewall).Register(mux)
+	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)

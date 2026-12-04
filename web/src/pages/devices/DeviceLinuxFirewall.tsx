@@ -7,6 +7,7 @@ import type {
   Device,
   Job,
   JobRun,
+  LinuxFirewallDrift,
   LinuxFirewallRule,
   LinuxFirewallRules,
   LinuxFirewallState,
@@ -388,7 +389,8 @@ function TemplateCard({
     });
   const check = job("Checking the template", "drift-check");
   const apply = job("Applying the template", "template/apply");
-  const prune = job("Removing the extra rules", "template/prune");
+  const preview = job("Reading the extra rules", "template/preview");
+  const keep = job("Keeping the change", "template/keep");
   const [pruning, setPruning] = useState(false);
   const usable = templates.items.filter((t) => s.backend === "unknown" || s.backend === "none" || t.backend === s.backend);
   const t = s.template;
@@ -443,7 +445,7 @@ function TemplateCard({
               Checked <When at={s.drift.checkedAt} />
             </p>
           )}
-          <InlineError error={check.error ?? apply.error ?? prune.error} />
+          <InlineError error={check.error ?? apply.error ?? preview.error ?? keep.error} />
           <div className="flex flex-wrap gap-2">
             {canRead && (
               <Button loading={check.isPending || running} onClick={() => check.mutate(undefined)}>
@@ -456,34 +458,23 @@ function TemplateCard({
               </Button>
             )}
             {canChange && s.drift && s.drift.extras.length > 0 && (
-              <Button variant="danger" disabled={running} onClick={() => setPruning(true)}>
-                Remove extra rules
+              <Button variant="danger" loading={preview.isPending} disabled={running} onClick={() => preview.mutate(undefined, { onSuccess: () => setPruning(true) })}>
+                Preview extra rules
               </Button>
             )}
           </div>
-          {canChange && (
-            <Dialog
-              open={pruning}
-              onClose={() => setPruning(false)}
-              title="Remove the extra rules?"
-              description={`On ${device.name}. The agent removes the ${s.drift?.extras.length ?? 0} rule(s) EasyRMM added earlier that the template no longer holds. Rules added by hand are not touched. It does this the next time it polls.`}
-              footer={
-                <>
-                  <Button onClick={() => setPruning(false)} disabled={prune.isPending}>
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="danger"
-                    loading={prune.isPending}
-                    onClick={() => prune.mutate(undefined, { onSuccess: () => setPruning(false) })}
-                  >
-                    Remove extra rules
-                  </Button>
-                </>
-              }
-            >
-              <InlineError error={prune.error} />
-            </Dialog>
+          {canChange && s.drift && s.drift.revertDeadline && new Date(s.drift.revertDeadline).getTime() > Date.now() && (
+            <Alert tone="warn">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>Extra rules were removed. They come back by themselves at {formatDateTime(s.drift.revertDeadline)} unless you keep the change.</span>
+                <Button size="sm" variant="primary" loading={keep.isPending} onClick={() => keep.mutate(undefined)}>
+                  Keep the change
+                </Button>
+              </div>
+            </Alert>
+          )}
+          {canChange && s.drift && (
+            <PruneDialog open={pruning} onClose={() => setPruning(false)} device={device} drift={s.drift} />
           )}
         </div>
       )}
@@ -496,4 +487,61 @@ function DriftBadge({ state: s }: { state: LinuxFirewallState }) {
   if (s.drift.status === "in_sync") return <Badge tone="ok">In step</Badge>;
   const n = s.drift.missing;
   return <Badge tone="warn">{n > 0 ? `${n} ${n === 1 ? "rule" : "rules"} missing` : "Extra rules"}</Badge>;
+}
+
+/**
+ * Removing the rules a template no longer holds (ADR-0090, amended). The list is the last preview: nothing is removed
+ * that it does not show, a rule that must stay is shown with the reason and cannot be picked, and the computer's name
+ * is typed. The server asks for a second factor, and the rules come back by themselves unless the change is kept.
+ */
+function PruneDialog({ open, onClose, device, drift }: { open: boolean; onClose: () => void; device: Device; drift: LinuxFirewallDrift }) {
+  const toast = useToast();
+  const [typed, setTyped] = useState("");
+  const fresh = (drift.previewedAt ?? null) !== null;
+  const extraRules = drift.extraRules ?? [];
+  const removable = extraRules.filter((r) => r.kept === "");
+  const prune = useApiMutation(() => api.post<Job>(`/devices/${device.id}/firewall/linux/template/prune`, { confirm: typed, keys: removable.map((r) => r.key) }), {
+    invalidate: ["/jobs", "/job-runs", `/devices/${device.id}/firewall/linux`],
+    onSuccess: () => {
+      toast.success(`Removing ${removable.length} ${removable.length === 1 ? "rule" : "rules"} on ${device.name}. Keep the change when the card asks, or they come back.`);
+      setTyped("");
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Remove the extra rules?"
+      description={`On ${device.name}. These are rules EasyRMM added earlier that the template no longer holds. Rules added by hand are not touched. The agent saves the rules first, removes these, and puts them back after 90 seconds unless you keep the change.`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={prune.isPending}>
+            Cancel
+          </Button>
+          <Button variant="danger" loading={prune.isPending} disabled={!fresh || removable.length === 0 || typed.trim().toLowerCase() !== device.name.toLowerCase()} onClick={() => prune.mutate(undefined)}>
+            Remove {removable.length} {removable.length === 1 ? "rule" : "rules"}
+          </Button>
+        </>
+      }
+    >
+      {!fresh ? (
+        <p className="text-sm text-muted">The list is being read from the computer. It shows here when the agent reports.</p>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-2 text-sm">
+            {extraRules.map((r) => (
+              <li key={r.key} className="flex flex-col gap-0.5">
+                <span className="font-mono text-xs break-words">{r.raw}</span>
+                {r.kept ? <Badge tone="info">Stays: {r.kept}</Badge> : <Badge tone="warn">Will be removed</Badge>}
+              </li>
+            ))}
+          </ul>
+          <TextField className="mt-3" label={`Type ${device.name} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          <p className="mt-2 text-xs text-muted">This asks for a second factor.</p>
+        </>
+      )}
+      <InlineError error={prune.error} fields={["confirm"]} />
+    </Dialog>
+  );
 }

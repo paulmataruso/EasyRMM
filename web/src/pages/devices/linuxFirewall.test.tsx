@@ -274,25 +274,55 @@ describe("a Linux device's firewall", () => {
     expect(screen.getByText(/1 rule added by EasyRMM is not in the template/)).toBeInTheDocument();
   });
 
-  it("removes the extra rules after a confirmation, and offers it only when there are extras", async () => {
+  const PREVIEWED = {
+    status: "drifted", missing: 0, items: [{ index: 0, present: true }, { index: 1, present: true }], extras: ["0123456789ab", "bbbbbbbbbbbb"], checkedAt: CHECKED,
+    extraRules: [
+      { key: "0123456789ab", raw: "tcp dport 8443 accept", kept: "" },
+      { key: "bbbbbbbbbbbb", raw: 'iifname "lo" accept', kept: "It allows loopback traffic." },
+    ],
+    previewedAt: CHECKED, revertDeadline: null,
+  };
+
+  it("previews the extra rules, shows what stays and why, and removes only after the name is typed", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(
       routes(ADMIN, SERVER, {
-        "GET /devices/:id/firewall/linux/status": ok({
-          ...STATE,
-          template: TEMPLATE,
-          drift: { status: "drifted", missing: 0, items: [{ index: 0, present: true }, { index: 1, present: true }], extras: ["0123456789ab", "aaaaaaaaaaaa"], checkedAt: CHECKED },
-        }),
-        "POST /devices/:id/firewall/linux/template/prune": { status: 202, body: job("j8", "Firewall: remove extra rules", { kind: "linux_firewall" }) },
+        "GET /devices/:id/firewall/linux/status": ok({ ...STATE, template: TEMPLATE, drift: PREVIEWED }),
+        "POST /devices/:id/firewall/linux/template/preview": { status: 202, body: job("j8", "Firewall: preview the extra rules", { kind: "linux_firewall" }) },
+        "POST /devices/:id/firewall/linux/template/prune": { status: 202, body: job("j9", "Firewall: remove extra rules", { kind: "linux_firewall" }) },
       }),
     );
     renderApp("/devices/d1?tab=firewall");
-    await user.click(await screen.findByRole("button", { name: "Remove extra rules" }));
+    // Nothing runs from this button but a read.
+    await user.click(await screen.findByRole("button", { name: "Preview extra rules" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/template/preview")).toHaveLength(1));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Rules added by hand are not touched/)).toBeInTheDocument();
-    expect(server.callsTo("POST /devices/:id/firewall/linux/template/prune")).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "Remove extra rules" }));
+    expect(within(dialog).getByText("tcp dport 8443 accept")).toBeInTheDocument();
+    expect(within(dialog).getByText("Will be removed")).toBeInTheDocument();
+    expect(within(dialog).getByText("Stays: It allows loopback traffic.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/puts them back after 90 seconds unless you keep the change/)).toBeInTheDocument();
+    const remove = within(dialog).getByRole("button", { name: "Remove 1 rule" });
+    expect(remove).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/Type HQ-LNX to confirm|Type .* to confirm/), SERVER.name);
+    await user.click(remove);
     await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/template/prune")).toHaveLength(1));
+    // Only the rule that may go is sent, with the typed name.
+    expect(server.call("POST /devices/:id/firewall/linux/template/prune").body).toEqual({ confirm: SERVER.name, keys: ["0123456789ab"] });
+  });
+
+  it("asks to keep a removal while its revert is pending, and sends keep", async () => {
+    const user = userEvent.setup();
+    const deadline = new Date(Date.now() + 80_000).toISOString();
+    const server = installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /devices/:id/firewall/linux/status": ok({ ...STATE, template: TEMPLATE, drift: { ...PREVIEWED, previewedAt: null, revertDeadline: deadline } }),
+        "POST /devices/:id/firewall/linux/template/keep": { status: 202, body: job("j10", "Firewall: keep the change", { kind: "linux_firewall" }) },
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    expect(await screen.findByText(/They come back by themselves at/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep the change" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/template/keep")).toHaveLength(1));
   });
 
   it("offers no removal when the template has no extras", async () => {
@@ -307,7 +337,7 @@ describe("a Linux device's firewall", () => {
     );
     renderApp("/devices/d1?tab=firewall");
     expect(await screen.findByText("In step")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove extra rules" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Preview extra rules" })).not.toBeInTheDocument();
   });
 
   it("says a template is in step", async () => {

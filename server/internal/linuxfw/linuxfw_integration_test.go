@@ -401,6 +401,17 @@ func TestLinuxFirewall(t *testing.T) {
 		return result(`{"action":"template_apply","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],` +
 			`"persistent":null,"note":"","rules":[],"chains":[],"appProfiles":[],"template":{"mode":"` + mode + `","items":[` + items + `],"extras":[` + extras + `]}}`)
 	}
+	tpl2 := func(mode, tail string) string {
+		return result(`{"action":"template_apply","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],` +
+			`"persistent":null,"note":"","rules":[],"chains":[],"appProfiles":[],"template":{"mode":"` + mode + `","items":[{"index":0,"present":true},{"index":1,"present":true}],` + tail + `}}`)
+	}
+	finishMode := func(c access.Caller, device uuid.UUID, mode, tail string) uuid.UUID {
+		j, err := f.svc.Start(f.ctx, c, device, Params{Action: ActionTemplateApply, Mode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.finish(c, j, device, tpl2(mode, tail))
+	}
 	f.finish(tech, check, lnx, tpl("check", `{"index":0,"present":true},{"index":1,"present":false}`, ``))
 	st, _ = f.svc.Status(f.ctx, viewer, lnx)
 	if st.Drift == nil || st.Drift.Status != "drifted" || st.Drift.Missing != 1 || len(st.Drift.Items) != 2 || st.Drift.Items[1].Present {
@@ -422,6 +433,56 @@ func TestLinuxFirewall(t *testing.T) {
 	f.finish(tech, again, lnx, tpl("check", `{"index":0,"present":true},{"index":1,"present":true}`, `"0123456789ab"`))
 	if st, _ = f.svc.Status(f.ctx, viewer, lnx); st.Drift.Status != "drifted" || len(st.Drift.Extras) != 1 {
 		t.Errorf("extras: %+v", st.Drift)
+	}
+	// Removing the extras (ADR-0090): nothing runs without a preview, the computer's name, a key the preview
+	// lists as removable, and device.harden; the removal is a job with its revert, and keeping it clears the deadline.
+	extra := func(keys ...string) []string { return keys }
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "HQ-LNX", extra("0123456789ab"))
+	if e, ok := apperr.As(err); !ok || e.Code != "preview_required" {
+		t.Fatalf("a removal with no preview: %v", err)
+	}
+	finishMode(tech, lnx, ModePreview, `"extras":["0123456789ab","bbbbbbbbbbbb"],"extraRules":[`+
+		`{"key":"0123456789ab","raw":"-A INPUT -p tcp --dport 8443 -j ACCEPT","kept":""},`+
+		`{"key":"bbbbbbbbbbbb","raw":"-A INPUT -i lo -j ACCEPT","kept":"It allows loopback traffic."}],"revertSeconds":0`)
+	st, _ = f.svc.Status(f.ctx, viewer, lnx)
+	if st.Drift.PreviewedAt == nil || len(st.Drift.ExtraRules) != 2 || st.Drift.ExtraRules[1].Kept == "" {
+		t.Fatalf("preview not kept: %+v", st.Drift)
+	}
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "not the name", extra("0123456789ab"))
+	wantInvalid(t, err, "confirm", "Type the computer's name")
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "HQ-LNX", extra("bbbbbbbbbbbb"))
+	wantInvalid(t, err, "keys", "must stay")
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "HQ-LNX", extra("cccccccccccc"))
+	wantInvalid(t, err, "keys", "not in the preview")
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "HQ-LNX", nil)
+	wantInvalid(t, err, "keys", "Choose the rules")
+	_, err = f.svc.Prune(f.ctx, tech, lnx, "hq-lnx", extra("0123456789ab"))
+	wantInvalid(t, err, "deviceIds", "You cannot change the firewall")
+	removal, err := f.svc.Prune(f.ctx, admin, lnx, " hq-lnx ", extra("0123456789ab"))
+	if err != nil || removal.ScriptName != "Firewall: remove extra rules" {
+		t.Fatalf("the removal: %+v, %v", removal, err)
+	}
+	args, _ = f.jobs.ReadArguments(f.ctx, admin, removal.ID)
+	if !slices.Contains(args.Args, "mode=prune") || !slices.Contains(args.Args, "x-key=0123456789ab") || !slices.Contains(args.Args, "revert-after=90") {
+		t.Errorf("removal args %q", args.Args)
+	}
+	f.finish(admin, removal, lnx, tpl2("prune", `"extras":["bbbbbbbbbbbb"],"extraRules":[{"key":"bbbbbbbbbbbb","raw":"-A INPUT -i lo -j ACCEPT","kept":"It allows loopback traffic."}],"revertSeconds":90`))
+	st, _ = f.svc.Status(f.ctx, viewer, lnx)
+	if st.Drift.RevertDeadline == nil || st.Drift.PreviewedAt != nil || len(st.Drift.Extras) != 1 {
+		t.Fatalf("after the removal: %+v", st.Drift)
+	}
+	// The preview is spent: another removal needs a new one.
+	_, err = f.svc.Prune(f.ctx, admin, lnx, "HQ-LNX", extra("0123456789ab"))
+	if e, ok := apperr.As(err); !ok || e.Code != "preview_required" {
+		t.Errorf("a second removal on a spent preview: %v", err)
+	}
+	keep, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeKeep})
+	if err != nil || keep.ScriptName != "Firewall: keep the change" {
+		t.Fatalf("keep: %+v, %v", keep, err)
+	}
+	f.finish(admin, keep, lnx, result(`{"action":"template_apply","ok":true,"error":"","message":"The change was kept.","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],"persistent":null,"note":""}`))
+	if st, _ = f.svc.Status(f.ctx, viewer, lnx); st.Drift.RevertDeadline != nil {
+		t.Errorf("the deadline survives a keep: %+v", st.Drift)
 	}
 	// Taking the template away clears the comparison.
 	if st, err = f.svc.AssignTemplate(f.ctx, admin, lnx, nil); err != nil || st.Template != nil || st.Drift != nil {

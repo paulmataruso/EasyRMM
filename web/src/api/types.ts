@@ -6732,12 +6732,25 @@ export interface LinuxFirewallDriftItem {
   error?: string;
 }
 
+/** A rule EasyRMM added that the template no longer holds; `kept` says why it must stay, empty when it may go. */
+export interface LinuxFirewallExtraRule {
+  key: string;
+  raw: string;
+  kept: string;
+}
+
 export interface LinuxFirewallDrift {
   status: "in_sync" | "drifted";
   missing: number;
   items: LinuxFirewallDriftItem[];
   extras: string[];
   checkedAt: string;
+  /** The last preview of the extras, or what a removal left. */
+  extraRules: LinuxFirewallExtraRule[];
+  /** When the preview was made; null once anything else ran. */
+  previewedAt: string | null;
+  /** A removal that has not been kept puts its rules back at this time. */
+  revertDeadline: string | null;
 }
 
 export interface LinuxFirewallState {

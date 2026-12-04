@@ -6,7 +6,12 @@
 #   rule_add         add one rule
 #   rule_remove      remove one rule by the id `rules` reported
 #   template_apply   mode=check reports which of a template's rules are
-#                    present; mode=apply adds the missing ones, then checks
+#                    present; mode=apply adds the missing ones, then checks;
+#                    mode=preview lists the EasyRMM rules the template no longer
+#                    holds and which of them must stay (changes nothing);
+#                    mode=prune removes the listed ones (x-key=) with an
+#                    automatic revert (revert-token=, revert-after=) unless
+#                    mode=keep arrives in time
 #
 # Arguments (never script text; the server validates them and this script
 # checks them again): <action> then key=value words:
@@ -15,6 +20,7 @@
 #   r-comment=TEXT   id=ID (rule_remove)   mode=check|apply
 #   t-rule=action|dir|proto|port|addr|zone|comment   (up to 64, template)
 #   backend=NAME   (template_apply: refuse when the computer's differs)
+#   x-key=KEY   (prune: a key preview listed)   revert-token=TOKEN   revert-after=SECONDS
 #   time-limit=SECONDS   (accepted and ignored: the agent enforces it)
 # The last line of output is EASYRMM-LINUXFW-RESULT-V1 and a JSON object.
 #
@@ -30,7 +36,10 @@ export PATH
 
 PREFIX="EASYRMM-LINUXFW-RESULT-V1 "
 NFT_TABLE="easyrmm"
-NFT_FILE="/etc/easyrmm/firewall.nft"
+NFT_FILE="${EASYRMM_FW_NFT_FILE:-/etc/easyrmm/firewall.nft}"
+# Where prune saves the rules it may have to put back (EASYRMM_FW_STATE replaces it, for the tests).
+REVERT_DIR="${EASYRMM_FW_STATE:-/var/lib/easyrmm-fw}"
+NO_PERSIST=0
 MAX_RULES=2000
 
 action="${1:-}"
@@ -47,6 +56,9 @@ CHAINS_JSON=""
 PROFILES_JSON=""
 ITEMS_JSON=""
 EXTRAS_JSON=""
+EXTRA_RULES_JSON=""
+REVERT_SECONDS=0
+PRUNED=0
 NRULES=0
 
 add_json() { # add_json VARNAME OBJECT: append to a comma-separated list
@@ -73,7 +85,7 @@ emit() { # emit OK ERROR MESSAGE HAVE_RULES
     out="$out,\"rules\":[$RULES_JSON],\"chains\":[$CHAINS_JSON],\"appProfiles\":[$PROFILES_JSON]"
   fi
   if [ "$action" = "template_apply" ] && [ "$MODE" != "" ]; then
-    out="$out,\"template\":{\"mode\":$(jstr "$MODE"),\"items\":[$ITEMS_JSON],\"extras\":[$EXTRAS_JSON]}"
+    out="$out,\"template\":{\"mode\":$(jstr "$MODE"),\"items\":[$ITEMS_JSON],\"extras\":[$EXTRAS_JSON],\"extraRules\":[$EXTRA_RULES_JSON],\"revertSeconds\":$REVERT_SECONDS}"
   fi
   printf '%s%s}\n' "$PREFIX" "$out"
 }
@@ -219,7 +231,8 @@ nft_ensure() {
 # nft_persist saves only EasyRMM's own table and loads it at boot with a
 # unit of ours; the administrator's configuration is not touched.
 nft_persist() {
-  mkdir -p /etc/easyrmm || return 1
+  [ "$NO_PERSIST" = 1 ] && return 0
+  mkdir -p "$(dirname "$NFT_FILE")" || return 1
   {
     echo "# Written by EasyRMM (ADR-0090). Loaded by easyrmm-firewall.service."
     echo "table inet $NFT_TABLE"
@@ -351,6 +364,7 @@ ipt_has() {
 }
 
 ipt_persist() {
+  [ "$NO_PERSIST" = 1 ] && return 0
   if [ -d /etc/iptables ] && have iptables-save && iptables-save >/etc/iptables/rules.v4 2>/dev/null; then
     PERSISTENT=true
     return 0
@@ -579,6 +593,8 @@ check_rule_for_backend() {
 read_args() {
   R_ACTION="" R_DIR=in R_PROTO="" R_PORT="" R_ADDR="" R_ZONE="" R_COMMENT="" RULE_ID="" WANT_BACKEND=""
   TEMPLATE=()
+  PRUNE_KEYS=()
+  REVERT_TOKEN="" REVERT_AFTER=90
   local w
   for w in "$@"; do
     case "$w" in
@@ -593,47 +609,146 @@ read_args() {
       mode=*) MODE="${w#mode=}" ;;
       backend=*) WANT_BACKEND="${w#backend=}" ;;
       t-rule=*) TEMPLATE+=("${w#t-rule=}") ;;
+      x-key=*) PRUNE_KEYS+=("${w#x-key=}") ;;
+      revert-token=*) REVERT_TOKEN="${w#revert-token=}" ;;
+      revert-after=*) REVERT_AFTER="${w#revert-after=}" ;;
       time-limit=*) ;;
       *) fail "Unknown argument." ;;
     esac
   done
 }
 
-# prune_extras removes the rules EasyRMM tagged earlier that the template no
-# longer holds (the keys in $keys), from its own nftables table and from
-# iptables and ip6tables. A rule nobody tagged is never touched. It sets
-# PRUNED to how many it removed.
-PRUNED=0
-prune_extras() {
-  local k line chain h bin fam
+# extra_raw KEY: the rules that carry an EasyRMM key, one per line, as the firewall prints them.
+extra_raw() {
+  {
+    have nft && nft list table inet "$NFT_TABLE" 2>/dev/null
+    have iptables && iptables -S 2>/dev/null
+    have ip6tables && ip6tables -S 2>/dev/null
+  } | grep -F "easyrmm:$1" | sed -e 's/^[[:space:]]*//' -e 's/ # handle [0-9]*$//'
+}
+
+# ssh_peers: the addresses of the SSH sessions open now.
+ssh_peers() {
+  have ss || return 0
+  ss -Htn state established "( sport = :$(ssh_port) )" 2>/dev/null | awk '{print $NF}' |
+    sed -e 's/:[0-9]*$//' -e 's/^\[//' -e 's/\]$//' | sort -u
+}
+
+# guard_reason RAW prints why a rule must never be removed, or nothing: loopback,
+# established connections, SSH, and the address of a current SSH session.
+guard_reason() {
+  local raw="$1" sp peer
+  case "$raw" in
+    *'iifname "lo"'* | *'oifname "lo"'* | *' -i lo '* | *' -o lo '* | *' -i lo' | *' -o lo')
+      echo "It allows loopback traffic."
+      return ;;
+  esac
+  case "$raw" in
+    *"ct state"*established* | *"ct state"*related* | *ESTABLISHED* | *RELATED*)
+      echo "It allows established connections."
+      return ;;
+  esac
+  sp="$(ssh_port)"
+  case "$raw" in
+    *"dport $sp "*accept* | *"dport $sp "*ACCEPT* | *"dport $sp" | *"dport {"*[\ ,]"$sp"[,\ ]*accept* | *"--dport $sp"*ACCEPT*)
+      echo "It allows SSH (port $sp)."
+      return ;;
+  esac
+  while IFS= read -r peer; do
+    [ -n "$peer" ] || continue
+    case "$raw" in *"$peer"*)
+      echo "It matches the address of a current SSH session ($peer)."
+      return ;;
+    esac
+  done < <(ssh_peers)
+}
+
+# key_reason KEY: the reason any rule with this key must stay, or nothing.
+key_reason() {
+  local line r
+  while IFS= read -r line; do
+    r="$(guard_reason "$line")"
+    if [ -n "$r" ]; then echo "$r"; return; fi
+  done < <(extra_raw "$1")
+}
+
+# list_extras sets EXTRA_KEYS: the tagged keys the template does not hold ($keys).
+list_extras() {
+  EXTRA_KEYS=()
+  local k
   while IFS= read -r k; do
-    case "$keys" in *"|$k|"*) continue ;; esac
-    if have nft; then
-      while read -r chain h; do
-        case "$chain$h" in "" | *[!A-Za-z0-9_.-]*) continue ;; esac
-        nft delete rule inet "$NFT_TABLE" "$chain" handle "$h" 2>/dev/null && PRUNED=$((PRUNED + 1))
-      done < <(nft -a list table inet "$NFT_TABLE" 2>/dev/null | awk -v k="easyrmm:$k" '
-        /^\tchain / { c = $2 }
-        index($0, k) && match($0, /# handle [0-9]+$/) { print c, substr($0, RSTART + 9) }')
-    fi
-    for bin in iptables ip6tables; do
-      have "$bin" || continue
-      fam=v4
-      [ "$bin" = ip6tables ] && fam=v6
-      while IFS= read -r line; do
-        # shellcheck disable=SC2086
-        set -- $line
-        ipt_del "$fam $2 ${line#-A "$2" }" && PRUNED=$((PRUNED + 1))
-      done < <("$bin" -S 2>/dev/null | grep -F "easyrmm:$k" | grep '^-A ')
-    done
+    case "$keys" in *"|$k|"*) ;; *) EXTRA_KEYS+=("$k") ;; esac
   done < <( (
     have nft && nft list table inet "$NFT_TABLE" 2>/dev/null
     have iptables && iptables -S 2>/dev/null
     have ip6tables && ip6tables -S 2>/dev/null
   ) | grep -o 'easyrmm:[0-9a-f]\{12\}' | sort -u | sed 's/^easyrmm://')
-  if [ "$PRUNED" -gt 0 ] && have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
-    nft_persist 2>/dev/null || PERSISTENT=false
+}
+
+# describe_extras fills EXTRA_RULES_JSON: each extra with its rule text and, when it must stay, why.
+describe_extras() {
+  local k raw why
+  EXTRA_RULES_JSON=""
+  for k in "${EXTRA_KEYS[@]}"; do
+    raw="$(extra_raw "$k" | head -n 3 | tr '\n' ';' | head -c 300)"
+    why="$(key_reason "$k")"
+    add_json EXTRA_RULES_JSON "{\"key\":$(jstr "$k"),\"raw\":$(jstr "$raw"),\"kept\":$(jstr "$why")}"
+  done
+}
+
+# remove_key KEY removes every rule that carries the key; PRUNED counts them.
+remove_key() {
+  local k="$1" line chain h bin fam
+  if have nft; then
+    while read -r chain h; do
+      case "$chain$h" in "" | *[!A-Za-z0-9_.-]*) continue ;; esac
+      nft delete rule inet "$NFT_TABLE" "$chain" handle "$h" 2>/dev/null && PRUNED=$((PRUNED + 1))
+    done < <(nft -a list table inet "$NFT_TABLE" 2>/dev/null | awk -v k="easyrmm:$k" '
+      /^\tchain / { c = $2 }
+      index($0, k) && match($0, /# handle [0-9]+$/) { print c, substr($0, RSTART + 9) }')
   fi
+  for bin in iptables ip6tables; do
+    have "$bin" || continue
+    fam=v4
+    [ "$bin" = ip6tables ] && fam=v6
+    while IFS= read -r line; do
+      # shellcheck disable=SC2086
+      set -- $line
+      ipt_del "$fam $2 ${line#-A "$2" }" && PRUNED=$((PRUNED + 1))
+    done < <("$bin" -S 2>/dev/null | grep -F "easyrmm:$k" | grep '^-A ')
+  done
+}
+
+# save_ruleset keeps what a revert puts back.
+save_ruleset() {
+  mkdir -p "$REVERT_DIR" && chmod 700 "$REVERT_DIR" || return 1
+  rm -f "$REVERT_DIR/pending" "$REVERT_DIR/saved.nft" "$REVERT_DIR/saved.v4" "$REVERT_DIR/saved.v6"
+  if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
+    {
+      echo "table inet $NFT_TABLE"
+      echo "delete table inet $NFT_TABLE"
+      nft list table inet "$NFT_TABLE"
+    } >"$REVERT_DIR/saved.nft" || return 1
+  fi
+  if have iptables-save; then iptables-save >"$REVERT_DIR/saved.v4" 2>/dev/null || true; fi
+  if have ip6tables-save; then ip6tables-save >"$REVERT_DIR/saved.v6" 2>/dev/null || true; fi
+}
+
+# start_revert puts the saved rules back after REVERT_AFTER seconds unless
+# mode=keep removes the marker first. The timer is a process of its own.
+start_revert() {
+  printf '%s' "$REVERT_TOKEN" >"$REVERT_DIR/pending" || return 1
+  cat >"$REVERT_DIR/revert.sh" <<EOF
+#!/bin/bash
+sleep $REVERT_AFTER
+[ "\$(cat '$REVERT_DIR/pending' 2>/dev/null)" = '$REVERT_TOKEN' ] || exit 0
+[ -s '$REVERT_DIR/saved.nft' ] && nft -f '$REVERT_DIR/saved.nft'
+[ -s '$REVERT_DIR/saved.v4' ] && iptables-restore < '$REVERT_DIR/saved.v4'
+[ -s '$REVERT_DIR/saved.v6' ] && ip6tables-restore < '$REVERT_DIR/saved.v6'
+rm -f '$REVERT_DIR/pending'
+EOF
+  setsid "$BASH" "$REVERT_DIR/revert.sh" </dev/null >/dev/null 2>&1 &
+  REVERT_SECONDS="$REVERT_AFTER"
 }
 
 set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment"
@@ -686,8 +801,18 @@ case "$action" in
     emit true "" "Rule removed." yes
     ;;
   template_apply)
+    case "$MODE" in check | apply | preview | prune | keep) ;; *) fail "Mode must be check, apply, preview, prune or keep." ;; esac
+    if [ "$MODE" = keep ]; then
+      # The change was seen to arrive: cancel the revert and make the rules permanent.
+      rm -f "$REVERT_DIR/pending"
+      NO_PERSIST=0
+      if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then nft_persist 2>/dev/null || PERSISTENT=false; fi
+      if have iptables; then ipt_persist; fi
+      MODE=""
+      emit true "" "The change was kept." no
+      exit 0
+    fi
     check_supported
-    case "$MODE" in check | apply | prune) ;; *) fail "Mode must be check, apply or prune." ;; esac
     { [ -z "$WANT_BACKEND" ] || [ "$WANT_BACKEND" = "$BACKEND" ]; } ||
       fail "The template is for $WANT_BACKEND; this computer's firewall is $BACKEND."
     [ "${#TEMPLATE[@]}" -le 64 ] || fail "A template has at most 64 rules."
@@ -722,27 +847,40 @@ case "$action" in
       fi
       i=$((i + 1))
     done
-    # Rules EasyRMM added earlier that the template no longer holds
-    # (nftables and iptables tag theirs). Mode prune removes them first, so
-    # the extras it then reports are the ones that could not be removed.
-    if [ "$MODE" = prune ] && { [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; }; then
-      prune_extras
-    fi
+    # Rules EasyRMM added earlier that the template no longer holds (nftables
+    # and iptables tag theirs). A preview lists them and says which must stay;
+    # a prune removes the ones it was given that may go, after saving the rules
+    # and starting a revert, so the extras it then reports are what is left.
+    EXTRA_KEYS=()
     if [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; then
-      while IFS= read -r tag; do
-        k="${tag#easyrmm:}"
-        case "$keys" in *"|$k|"*) ;; *) add_json EXTRAS_JSON "$(jstr "$k")" ;; esac
-      done < <( (
-        nft list table inet "$NFT_TABLE" 2>/dev/null
-        iptables -S 2>/dev/null
-        ip6tables -S 2>/dev/null
-      ) | grep -o 'easyrmm:[0-9a-f]\{12\}' | sort -u)
+      list_extras
     fi
+    if [ "$MODE" = prune ]; then
+      [ "${#PRUNE_KEYS[@]}" -gt 0 ] || fail "Give the rules to remove from a preview."
+      printf '%s' "$REVERT_TOKEN" | grep -Eq '^[0-9a-f-]{8,40}$' || fail "A removal needs a revert token."
+      case "$REVERT_AFTER" in "" | *[!0-9]*) fail "The revert time must be a number of seconds." ;; esac
+      { [ "$REVERT_AFTER" -ge 1 ] && [ "$REVERT_AFTER" -le 300 ]; } || fail "The revert time must be 1 to 300 seconds."
+      { have setsid && have sleep; } || fail "This computer cannot put the rules back by itself, so nothing was removed."
+      save_ruleset || fail "The rules could not be saved before the change, so nothing was removed."
+      NO_PERSIST=1
+      for k in "${PRUNE_KEYS[@]}"; do
+        printf '%s' "$k" | grep -Eq '^[0-9a-f]{12}$' || continue
+        [[ " ${EXTRA_KEYS[*]} " == *" $k "* ]] || continue
+        [ -z "$(key_reason "$k")" ] || continue
+        remove_key "$k"
+      done
+      if [ "$PRUNED" -gt 0 ]; then
+        start_revert || fail "The revert could not be started, so the change was left to the saved rules."
+      fi
+      list_extras
+    fi
+    for k in "${EXTRA_KEYS[@]}"; do add_json EXTRAS_JSON "$(jstr "$k")"; done
+    if [ "$MODE" = preview ] || [ "$MODE" = prune ]; then describe_extras; fi
     load_rules
     if [ "$failed" = 1 ]; then
       emit false "Some of the template's rules were not applied." "" yes
     elif [ "$MODE" = prune ]; then
-      emit true "" "$PRUNED extra rules removed." yes
+      emit true "" "$PRUNED extra rules removed. They come back in $REVERT_SECONDS seconds unless the change is kept." yes
     else
       emit true "" "Template checked." yes
     fi

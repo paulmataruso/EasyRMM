@@ -14,11 +14,14 @@ import (
 
 // API serves the firewall routes.
 type API struct {
-	svc *linuxfw.Service
+	svc      *linuxfw.Service
+	sessions *httpapi.Sessions
 }
 
 // New builds the API.
-func New(svc *linuxfw.Service) *API { return &API{svc: svc} }
+func New(svc *linuxfw.Service, sessions *httpapi.Sessions) *API {
+	return &API{svc: svc, sessions: sessions}
+}
 
 // Register mounts the routes. Every route requires a fully signed-in
 // session. Reads answer with what the last job found; everything that
@@ -35,7 +38,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE "+dev+"/rules/{ruleId}", a.removeRule)
 	r("PUT "+dev+"/template", a.assign)
 	r("POST "+dev+"/template/apply", a.applyTemplate)
-	r("POST "+dev+"/template/prune", a.pruneTemplate)
+	r("POST "+dev+"/template/preview", a.previewTemplate)
+	// Removing rules asks for a second factor, like the other changes that can lock a computer out.
+	mux.Handle("POST "+dev+"/template/prune", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.pruneTemplate))))
+	r("POST "+dev+"/template/keep", a.keepTemplate)
 	r("POST "+dev+"/drift-check", a.driftCheck)
 	r("GET /api/v1/firewall/linux/templates", a.listTemplates)
 	r("POST /api/v1/firewall/linux/templates", a.createTemplate)
@@ -140,13 +146,46 @@ func (a *API) applyTemplate(w http.ResponseWriter, r *http.Request) error {
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModeApply})
 }
 
-// pruneTemplate removes the rules EasyRMM added that the device's template no longer holds.
+// previewTemplate lists the rules a removal would take away, and which must stay. It changes nothing.
+func (a *API) previewTemplate(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModePreview})
+}
+
+// keepTemplate cancels the revert of a removal and makes it permanent.
+func (a *API) keepTemplate(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModeKeep})
+}
+
+type pruneInput struct {
+	Confirm string   `json:"confirm"`
+	Keys    []string `json:"keys"`
+}
+
+// pruneTemplate removes the previewed rules that may go, after a step-up and the computer's name; they come back
+// by themselves unless the change is kept.
 func (a *API) pruneTemplate(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
 		return err
 	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModePrune})
+	var in pruneInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	j, err := a.svc.Prune(r.Context(), httpapi.Caller(r), id, in.Confirm, in.Keys)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
 }
 
 func (a *API) driftCheck(w http.ResponseWriter, r *http.Request) error {
