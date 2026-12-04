@@ -70,3 +70,26 @@ func TestDestroyVersionRemovesAnOldVersionAndKeepsItsNumber(t *testing.T) {
 		t.Fatalf("after a restart: %+v", s)
 	}
 }
+
+// TestRestoreKeepsDestroyedVersions: a restore in place of a keystore that
+// cannot open keeps the record of a destroyed version, so its number is not
+// made again.
+func TestRestoreKeepsDestroyedVersions(t *testing.T) {
+	dir := t.TempDir()
+	k, rc := finished(t, dir, keystore.ModePassphrase)
+	addVersion(t, k, 2)
+	if _, err := k.DestroyVersion(1, rc); err != nil {
+		t.Fatalf("destroy: %v", err)
+	}
+	k.Close()
+	sealed := openPlain(t, dir, nil)
+	if err := sealed.Restore(keystore.ModePassphrase, []byte(testPass), rc, nil); err != nil {
+		t.Fatalf("restore in place: %v", err)
+	}
+	if s := sealed.Status(); len(s.Destroyed) != 1 || s.Destroyed[0].Version != 1 || len(s.LostVersions) != 0 {
+		t.Fatalf("after a restore in place: %+v", s)
+	}
+	if v, _, err := sealed.NewVersion(); err != nil || v != 3 {
+		t.Fatalf("next version after a restore: %d %v", v, err)
+	}
+}

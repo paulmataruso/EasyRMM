@@ -428,6 +428,9 @@ func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, 
 	if old != nil {
 		// The sealed keys are written over the files the old state names.
 		st.BlobGen = old.BlobGen
+		// A version destroyed on purpose stays destroyed: its number is never
+		// made again.
+		st.Destroyed = slices.Clone(old.Destroyed)
 		for _, rec := range old.Versions {
 			if !slices.Contains(versions, rec.Version) {
 				continue
