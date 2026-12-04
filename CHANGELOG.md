@@ -2161,6 +2161,332 @@ release is what it held, with that fixed.
   left a timer that later updated a component already gone; at the end of a
   unit-test file, that update threw `window is not defined` and failed the run.
 
+### Added (from the integration notes, written up in rc.15)
+
+- **Step-up: a fresh second factor before sensitive actions**
+  ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md)). An action that needs it asks for a second
+  factor confirmed in the last 5 minutes: an authenticator app's code, a security key or passkey, or a fresh sign-in
+  at a provider trusted to enforce MFA; a recovery code or a password is never enough. The console asks in a dialog
+  and sends the request again by itself, and **Confirm it is you** on the Account page confirms ahead of time. Each
+  attempt is audited (`auth.step_up`) without a code or token.
+- **The dev scope, a development-only control** ([guide](docs/operations/dev-scope.md)). `EASYRMM_DEV_SCOPE_ORG`
+  limits test agent builds and automatic repairs to one organization, and `EASYRMM_AGENT_STABLE_DIR` holds the
+  builds every other organization keeps; unset, nothing changes. So that the server can tell whose build to hand
+  out, the agent signs its update download, and `install.sh` and `install.ps1` send the deployment token with their
+  downloads.
+- **Agent packages: DEB, RPM and MSI** ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slices 3
+  to 6). DEBs (amd64, arm64), RPMs (x86_64, aarch64) and MSIs (x64, ARM64) carry the release's agent byte for byte
+  and run `easyrmm-agent install --package <kind>` when installed and `uninstall --package <kind>` when removed.
+  Releases and the server image carry the DEBs; `scripts/release/build-rpm.sh` and `build-msi.sh` build the others.
+  The server serves any package in its agent directory at `/api/agent/v1/download/<file>` and lists it in
+  `SHA256SUMS` and as `packages` in `GET /api/v1/agent-downloads`. **Add devices** shows the DEB, RPM and `msiexec`
+  steps (with Intune and Group Policy notes), except on an address that uses the server's own certificate authority.
+- **Installing from a package: the enrollment file**
+  ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 1). `easyrmm-agent install --package
+  deb|rpm|msi` installs the agent and enrolls it from `install.conf` (in `/etc/easyrmm-agent/`, or
+  `%ProgramFiles%\EasyRMM\Package\Enrollment\`, where the MSI writes its `SERVERURL`, `TOKEN` and `CACERT`), or
+  waits for the file, looking every 30 seconds. The file is read only when an administrator made it and only
+  administrators can read it (`status` says why otherwise), and is deleted once used. New: `easyrmm-agent
+  capabilities` and `uninstall --package KIND [--rollback]`; the agent's Linux unit waits for `time-sync.target`.
+- **Agents report how they were installed, and a removal by hand is no longer silent**
+  ([ADR-0056](docs/architecture/adr/0056-packages-for-the-agent.md), slice 2). The device page shows the installer
+  (DEB, RPM, MSI or the install command) and whether the device has run the server's build; under *When asked* a new
+  device updates at its first check-in (*Off* still holds it). `easyrmm-agent uninstall`, which a package's removal
+  runs, tells the server: the device shows *Uninstalled* and the notice "Agent removed without a request" opens. A
+  removal report nobody asked for no longer deletes the device.
+- **Agent settings: the heartbeat interval at every level**
+  ([ADR-0058](docs/architecture/adr/0058-signed-settings-that-reach-the-agent.md), slices 1 to 3). The interval (30
+  seconds to 5 minutes) is set for the platform, an organization, a site or a device, with *Enforce for everything
+  below* and a platform minimum, on a device's **Settings** tab, the **Agent settings** tab of organizations and
+  sites and Settings > **Agent settings**. Agents that report `settings.v1` apply it as a signed document; the
+  device says *Applied*, *Waiting*, *Not applied* or that its agent does not take settings, and the Devices list
+  filters to *Settings not applied*. New permission `device.configure`.
+- **The agent's WebSocket channel, off by default**
+  ([ADR-0059](docs/architecture/adr/0059-the-agents-websocket-channel.md)). With `EASYRMM_AGENT_CHANNEL=on` (and
+  `EASYRMM_AGENT_CONNECTIONS_MAX`, 10000 by default), an agent whose heartbeat answer lists `channel` holds a signed
+  WebSocket at `/api/agent/v1/channel`, verifying every frame. It carries job pushes, repair instructions, settings
+  after a move, log verbosity and follow instructions, check-in wakes and live log batches; each is stored first,
+  and the heartbeat and poll stay the fallback. Agents also report the jobs they take with every heartbeat.
+  `EASYRMM_AGENT_CHANNEL=off` in an agent's environment turns it off there.
+- **The job key ring, and tripwires for keys and instructions nobody issued**
+  ([ADR-0057](docs/architecture/adr/0057-rotating-the-job-key.md), slice 1). The server's job key moves from
+  `settings` into a ring of keys with generations; an existing install keeps its key as generation 1, and a server
+  from before the ring will not start on the migrated database. Agents report the keys they trust, the authorities
+  in their `ca.pem` and every instruction they accepted; a key or an instruction the server never issued is flagged
+  and audited. New: `easyrmm-agent trust-key <generation>:<key>`, keys and instructions in `easyrmm-agent status`,
+  and `easyrmm-server incident restored`.
+- **Rotating the job key from the API and the host** (ADR-0057, slice 2; [guide](docs/operations/job-key.md)). A
+  rotation is started (planned, for a move or after a compromise), finished, forgotten, recovered or replaced when
+  its seed is lost, through `/api/v1/settings/job-key` (`settings.manage`, step-up) or `easyrmm-server job-key`.
+  Agents follow with a signed hand-over and cut-over; no change is made while an upgrade is under way or an older
+  server is seen, and a seed no device may still trust is deleted by itself. Each change is audited (`job_key.*`).
+- **Settings > Certificates: state, renewal and alerts**
+  ([ADR-0055](docs/architecture/adr/0055-lets-encrypt-in-one-step.md), slice 5a). The page shows each certificate's
+  state and renewal window, with **Check**, **Retry now** and **Order anyway**; a banner and a platform notice open
+  when a certificate is missing or failing. `easyrmm-server tls check` reads the same at the host.
+- **DNS-01 challenges** (ADR-0055, slice 5b4). Settings > Certificates keeps DNS provider credentials per zone: RFC
+  2136 (BIND, Knot, PowerDNS; TSIG with HMAC-SHA256, -384 or -512) and Cloudflare (API token). Each is sealed,
+  tested by creating and removing a TXT record when saved and on **Re-test**, and chosen by zone when a name is
+  ordered. Saving, replacing and removing need step-up and are audited; a cloud metadata address is refused as a DNS
+  server.
+- **Agents check the server's certificate chains themselves** (ADR-0055, slice 5b1). Asked by a trust instruction
+  signed with the job key (valid 10 minutes), an agent verifies the server's chains on the computer; an unsigned,
+  forged, stale, replayed or mis-addressed instruction is refused and logged. An agent widens its trust (system
+  roots plus its CA file) only when a move's target chain verifies. A device's page shows **Certificate trust** and,
+  for a device cut off by a certificate it cannot verify, **Reinstall through a remote session**.
+- **Agents follow a move of the deployment to a new name**
+  ([ADR-0061](docs/architecture/adr/0061-moving-to-a-new-name.md), slices 3 and 4). A super administrator can move
+  agents to another name this server serves (`POST /api/v1/settings/names/move`, and `move-back`, with step-up):
+  each agent on an old address gets a move signed with the job key and bound to its own heartbeat, and switches only
+  after the new address confirms itself with a key the agent trusts. MeshAgent follows MeshCentral's address when it
+  changes.
+- **Defender exclusions for the agents, and the agents' file hashes**
+  ([ADR-0070](docs/architecture/adr/0070-defender-exclusions-at-install.md); [guide](docs/operations/antivirus.md)).
+  The Windows install script and the EasyPatch agent's MSI create each agent's folders, lock them to SYSTEM and
+  Administrators and exclude them from Microsoft Defender (path, process, Attack Surface Reduction, Controlled
+  Folder Access) before any file arrives. Each agent removes exactly what it added on uninstall and reports on the
+  device page whether the exclusions work. Settings > **Agent files** lists every file the server hands out or the
+  agents install, with MD5 and SHA-256, beside each device's.
+- **MeshAgent's side in the Logs tab.** A device's Logs tab gains the source `meshagent`: service state changes,
+  restarts and errors the EasyRMM agent sees, MeshAgent's build from `meshagent -info`, and MeshCentral's view of
+  its connection, redacted like the other records.
+- **Windows management modules, the roles they need and their permissions**
+  ([ADR-0073](docs/architecture/adr/0073-windows-management-modules.md)). Windows agents report their roles and
+  features (AD DS, AD CS, DNS, DHCP, file server, print server, Windows Backup, Defender) at start and every 6
+  hours, and the console can ask for a rescan; nothing is offered for a role not found. A **Windows modules** tab on
+  organization and site pages turns each module on or off, with a site override (audited). Module tabs read by
+  themselves and keep fresh while open. New permissions `defender.*`, `ad.*`, `ca.*`, `dns.*`, `dhcp.*`, `shares.*`,
+  `print.*` and `backup.*`; Technicians do not get `ca.view`, `dns.view` or `shares.view`.
+- **Module actions, parameters and snapshots** (ADR-0073). Module work is one job kind, `winmod`: fixed, versioned
+  actions with scripts pinned by SHA-256, typed parameters checked by the server and signed with the script, passed
+  on standard input (never the command line; at most 16 KiB, only to agents that list `job.params`), and typed
+  results; these jobs are hidden from the Jobs list. Secrets in parameters are sealed until delivery; destructive
+  and credential actions need a typed confirmation and step-up. A module's state is kept as a snapshot, and its
+  alert kinds come with default policies that can be turned on or off but not edited.
+- **Microsoft Defender from the console** ([ADR-0074](docs/architecture/adr/0074-defender-management.md)). A Windows
+  device's **Security** tab shows Defender's state, runs scans and signature updates, removes threats, and manages
+  the quarantine (restore needs step-up), protection settings, Attack Surface Reduction rules, Controlled Folder
+  Access and exclusions; settings Group Policy, Intune or Tamper Protection own are shown locked and never written,
+  and EasyRMM's own exclusions cannot be weakened. Alerts from Defender's state and event log come with default
+  policies. Sites and organizations get a Security card and tab. New permissions `defender.view_sensitive` and
+  `defender.weaken` (Site Administrators and above).
+- **Active Directory on a domain controller** ([ADR-0075](docs/architecture/adr/0075-active-directory.md)). A
+  **Directory** view shows the domain, its controller, password policy, Recycle Bin, health checks, users, groups
+  and computers. Help-desk actions (`ad.helpdesk`, Technicians and above) unlock, enable, disable and reset
+  passwords; users and groups are created, edited, moved and deleted, members changed and computers disabled, with
+  typed confirmation and step-up where access changes. The domain's powerful accounts and groups are never changed.
+  The organization's **Active Directory** card shows each domain's chosen controller and health; alerts for failing
+  replication, locked-out accounts and privileged group changes.
+- **DNS Server and DHCP Server** ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)). A server's new
+  **Roles** tab shows DNS zones and records to add, change and remove, and zones to create, remove and set for
+  dynamic updates; what lets computers find domain controllers is never changed. The DHCP view shows scopes and how
+  full they are, reservations, exclusions, options, leases and a scope's changeable address range; a new scope
+  starts inactive. Removals, deactivations and changes to clients' gateway or DNS servers need a typed confirmation
+  and step-up. New alerts: DNS or DHCP service stopped, scope nearly full, DHCP not authorized.
+- **Certificate authority** (ADR-0076). The Roles tab's **Certificate authority** view shows the CA's state,
+  certificate, revocation list, requests and published templates; administrators approve or deny requests, revoke
+  and reinstate certificates, publish the revocation list and publish or unpublish templates, with the computer's
+  name and step-up for the riskiest. Keys and templates are never touched. A weekly read-only check lists ESC1 to
+  ESC8 misconfigurations (ESC5 not yet). Alerts: CA certificate expiring, revocation list about to lapse, service
+  stopped.
+- **File shares and print servers** (ADR-0076). The **File shares** view lists shares, sessions and open files and
+  edits share permissions in a dialog; administrators create, change and remove shares and close sessions and files.
+  SYSVOL, NETLOGON and shares ending in `$` are never changed, and write access for Everyone, Anonymous Logon or
+  Authenticated Users is refused. The **Print** view shows printers, queues, jobs, ports, drivers and Point and
+  Print; Technicians pause, resume and cancel, Site Administrators (new `print.view_sensitive`, `print.destroy`)
+  also clear queues, remove printers and drivers and restart the spooler. Alerts for stuck queues and a weakened
+  Point and Print.
+- **Windows Backup on servers** ([ADR-0077](docs/architecture/adr/0077-windows-backup.md)). Windows Server Backup's
+  state (runs, targets and space, versions); run now and stop; the policy, to a local volume, a network share or a
+  whole disk; restore files to a new folder or over the originals; remove old versions after a preview; install the
+  feature. Formatting, overwriting, deleting versions, removing the policy, full backups and installing need
+  `backup.destroy` (new, with `backup.view_sensitive`), a typed confirmation and step-up. Six backup alerts and a
+  **Backup** card on organization and site pages.
+- **Group Policy on a domain controller**
+  ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md), slice 1;
+  [guide](docs/operations/group-policy.md)). The Roles tab lists GPOs, the link tree of the domain, OUs and sites,
+  security filtering, delegation, WMI filters and every setting of a GPO (read-only, from `Get-GPOReport`). Through
+  Microsoft's GroupPolicy cmdlets and GPMC only, never SYSVOL, GPOs are created, copied, renamed, deleted, linked,
+  ordered, enforced, filtered, backed up and restored and inheritance blocked; each change needs step-up and a
+  reason and is audited with before and after. New permissions `gpo.view`, `gpo.edit`, `gpo.link`, `gpo.manage`.
+- **Group Policy backups and two-person approval** (ADR-0083). A GPO is backed up before every change and its
+  backups kept on the server (the newest 20 and anything under 90 days) to restore from the console. A change to a
+  Default policy, or at the domain root, the Domain Controllers OU or a site, waits for a second administrator with
+  `gpo.edit`, who runs it under their name; Default policies are never deleted, renamed, unlinked or disabled. An
+  organization can turn the rules off (audited) or require approval for every change.
+- **Windows hardening: apply and undo**
+  ([ADR-0054](docs/architecture/adr/0054-hardening-windows-computers-and-servers.md), W2). The registry-valued
+  settings of 11 modules (`autoplay`, `wdigest`, `anonymous`, `name-resolution`, `ntlm`, `uac`, `printing`, `winrm`,
+  `rdp`, `smb`, `accounts`) are applied and undone by module or setting, each value read back; undo restores what is
+  still as EasyRMM left it. The computer undoes an apply itself unless the agent confirms within ten minutes, and an
+  apply or undo waits for other hardening or software jobs on the device.
+- **The Windows Hardening tab** (ADR-0054, W3). Each module's risk tier and state and each setting's value, owner
+  and rules; apply and undo with the tier's confirmation (the computer's name and step-up for tier 3); the guard's
+  countdown with **Keep**; the history. Organizations, sites and groups have a Hardening tab summing their Windows
+  computers, and the Devices list's *not checked* filter covers Windows.
+- **The compliance engine** ([ADR-0078](docs/architecture/adr/0078-compliance-engine.md);
+  [guide](docs/operations/compliance.md)). A library of 234 controls written for EasyRMM (every Windows and Linux
+  hardening setting) and 13 framework packs, among them NIST SP 800-171 r2, CMMC levels 1 and 2, HIPAA technical
+  safeguards and DISA STIG ids, each with licence and provenance. Scans read per-control results from the hardening
+  checks, and a requirement rolls up to "checked: all in-scope computers meet", "checked: does not meet" or "not
+  assessed", never "compliant". Linux hardening results list each setting by a stable id with current and wanted
+  value.
+- **More compliance checks** (ADR-0078). 23 Windows checks in seven new hardening modules (sign-in notice,
+  inactivity lock, FIPS mode, removable disks, user rights, local administrators, time synchronization, application
+  control, Office macros and more) and two Remote Desktop session limits, an SSH session limit and an account
+  lockout check on Linux, and 21 read-only checks for domain controllers in a new `dc` module and profile (LDAP
+  signing, Kerberos encryption, `krbtgt` age, privileged groups, replication, SYSVOL, directory backup). Windows
+  checks with a registry setting can be applied and undone; domain controller checks have no fix.
+- **The compliance fix queue and results** (ADR-0078). A control a computer does not meet becomes a queue item with
+  a risk tier (safe, can break a workflow, can cut access), fixed through Windows hardening one setting at a time
+  under a recorded agreement and checked again; one that can cut access needs the computer's name and step-up, one
+  computer at a time. Undo, history, optional second-person approval and accepted risks or deferrals are in. An
+  organization's **Compliance** tab, a site card, a computer's Compliance tab, a *Compliance: failing* filter, and
+  the alerts **Compliance fix failed** and **Compliance results out of date** show the results.
+- **A CMMC assessment workspace** (ADR-0078). Assessments go from draft to in review, approved (frozen) and
+  archived, with scope per computer and, per requirement, a statement, who is responsible and evidence; an
+  attestation needs step-up and lasts a year. The SPRS score is a range until nothing is unassessed, a plan of
+  action board applies 32 CFR 170.21, and the system security plan comes from EasyRMM's template. Exports: OSCAL
+  1.1.2 SSP and POA&M, CSV, PDF and a ZIP with SHA-256s; nothing is posted to SPRS. Evidence (64 MiB at most) is
+  encrypted, checked on download, audited and replaced, never deleted.
+- **Security posture** ([ADR-0082](docs/architecture/adr/0082-endpoint-security-posture.md)). Each Windows and Linux
+  computer with the agent gets a posture from hardening and patching (unknown and stale never pass) and a weighted
+  score with its reasons: a **Security** column and filter on the Devices list, a card on the Hardening tab and a
+  **Security** report with CSV. Disk encryption of the system volume, Defender health and log collection (blocks
+  accepted within 24 hours; a computer that never sent logs does not meet) are controls too. Nothing new is
+  collected.
+- **Event logs on demand** ([ADR-0068](docs/architecture/adr/0068-remote-event-viewer.md), slice 1). An **Event
+  logs** tab on Windows devices (new `eventlog.view`, Technicians and above) lists the computer's logs and searches
+  them by level, event ID, provider, time and text, showing each event's fields, message and XML in your time, the
+  computer's or UTC, through an agent built-in with no PowerShell. The Security log, command lines and scripts need
+  `log.view_sensitive` (Organization Administrators, organization-wide only). Every search is audited without its
+  text.
+- **Collected logs and the log store** ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slice 2). The
+  collector `easyrmm-agent collect` (on Linux, `collect-unit install`) reads the journal and auditd, or the
+  Security, System, Application, Defender and PowerShell logs, removes secrets, and the agent sends sealed blocks to
+  a log store of its own (`logs-postgres`, Compose profile `logs`, `EASYRMM_LOGS_DATABASE_URL`): security 365 days,
+  operational 90, debug 7, at most 256 MiB per device a day. A device's **Collected logs** tab has a time range,
+  sources, search and an hourly timeline; command lines and script text need `log.view_sensitive`.
+- **Registry editor, read-only** ([ADR-0067](docs/architecture/adr/0067-remote-registry-editor.md), slice 1;
+  [guide](docs/operations/registry-editor.md)). A **Registry** tab on Windows devices (new `registry.view`; results
+  also need `job.view_sensitive`) browses both registry views, reads every value type, searches a subtree within
+  bounds and exports a key as `.reg` or JSON, through an agent built-in with no PowerShell. `SAM`, `SECURITY` and
+  the agents' own keys are refused, values named like secrets are masked, and each read is audited. A poll's answer
+  holds at most 8 runs and 6 MiB, and a run delivered five times without starting fails.
+- **Saved RDP credentials** ([ADR-0079](docs/architecture/adr/0079-saved-rdp-credentials.md)). A person can save an
+  RDP login for a device, sealed with the server key, and connect with it; the password is never shown again and
+  never reaches the browser or MeshCentral's database. Saving and using one need step-up, each use is audited, and
+  the remote desktop page asks how to sign in when one is saved. New permission `device.rdp_credentials.save`
+  (Technicians and above). MeshCentral's own "remember credentials" is forced off.
+- **Quick Assist** ([ADR-0080](docs/architecture/adr/0080-quick-assist.md);
+  [guide](docs/operations/quick-assist.md)). A technician gives a user a one-time link (**New link** makes one in
+  one click) whose page offers a program carrying a signed one-hour ticket. The runner asks first, shows a six-digit
+  code the technician types to accept, and removes its folder at the end. A **Quick Assist** section lists requests,
+  sessions and links; a link lasts 24 hours by default (Settings > **General**). Until code signing exists only test
+  links are made unless `quickassist.link_mode` says otherwise. New `quickassist.*` permissions and audit records.
+- **Quick Assist limits** (ADR-0080). A session ends after 30 minutes without activity, and a technician can extend
+  a running session once from Active sessions. Permanent links unused for 90 days are marked stale and revoked after
+  180. The idle limit, session length, retention, download rate, waiting cap and permanent link cap are set in
+  Settings > **General**.
+- **Quick Assist: patching during an elevated session** (ADR-0080). For an organization linked to EasyPatch, an
+  elevated session gets a single-use, one-hour enrollment token once the technician accepts, and the runner starts
+  the EasyPatch agent found beside it in an ad-hoc mode in the session's folder. At the end it stops the agent and
+  removes its folder and registry key, and the server revokes the token and the endpoint it made in the patching
+  engine.
+- **The keystore and BitLocker key escrow** ([ADR-0081](docs/architecture/adr/0081-the-keystore.md), slice 1;
+  [guide](docs/operations/keystore.md)). A keystore container with no network holds the key that protects recovery
+  keys, sealed to the host's TPM (or a passphrase; a key file only if chosen), never in the server or its backups;
+  `./scripts/easyrmm-keystore init` shows a recovery code once and wraps nothing until a restore has been proved.
+  Windows agents read their BitLocker recovery passwords through WMI, seal them to the organization's key and send
+  them; the device page shows each volume's key as missing, pending, verified, stale or in conflict.
+- **Reading a recovery key** (ADR-0081, slice 2). A holder of the new **Recovery Key Reader** add-on role gives a
+  reason, confirms with step-up and sees the key once for 60 seconds, never cached, listed or logged; the
+  organization's administrators are told who read which key and why. The keystore limits reads (10 an hour and 50 a
+  day per organization) and keeps a hash-chained log, checked hourly against the audit log. An optional two-person
+  rule has a **Recovery Key Approver** approve each read within 10 minutes.
+- **Keystore alerts and pages, and LUKS escrow** (ADR-0081, slice 3). The keystore raises alerts (unreachable,
+  sealed over 15 minutes, TPM policy changed, key file, recovery not verified, key version overdue, conflicting
+  escrow) that close by themselves and can be resolved in the console. Settings > **Keystore** and an organization's
+  **Recovery keys** tab are new. Where an organization turns LUKS escrow on (off by default), a Linux agent adds,
+  verifies and escrows its own key slot on a LUKS2 volume it can unlock by itself, and never removes a volume's last
+  slot.
+- **Turning BitLocker on, and keys replaced after a read** (ADR-0081, slice 4). **Turn on** for a volume *Not
+  encrypted* (new `device.bitlocker.manage`) asks for the computer's name and step-up; the TPM protector is added
+  and encryption starts only once the keystore verified the new recovery password, and domain controllers are
+  refused. Ten minutes after a key is read the agent adds a new one, escrows and verifies it, then removes the old
+  one. The keystore's key and an organization's escrow key can be rotated.
+- **Notification channels** ([ADR-0053](docs/architecture/adr/0053-one-notification-sender.md), slice 3;
+  [guide](docs/operations/notifications.md)). Organization administrators (new `notification.manage`), and super
+  administrators for the platform's shared channels, add, test, turn off and delete email and signed webhook
+  channels on Settings > Notifications and an organization's Notifications tab. One sender retries for 24 hours,
+  with 600 messages an hour per organization and a delivery log. An organization's webhook must be HTTPS and never
+  loopback, metadata, reserved or the server; a private address needs a super administrator's approval.
+- **Notification rules, incidents and maintenance windows** (ADR-0053, slice 4). Rules send device alerts and
+  notices to channels, filtered by organization, site, group, kind of device, severity and condition, at once or
+  after a wait, with reminders, resolutions and acknowledgements. An incident keeps one ID until resolved. Sites get
+  maintenance windows (weekly or once), outages go out as one message per site, people can get digests, and sending
+  is held when most of the fleet goes silent at once. A device has a kind, reported by the agent or set with
+  `monitoring.manage`.
+- **Scheduled tasks: maintenance windows, stagger and online devices only**
+  ([feature plan](docs/architecture/feature-plan-msp.md), feature 11). A site's maintenance window is for
+  notifications, tasks or both; a task given one is skipped, and audited, outside it. A task can spread each site's
+  devices over up to 24 hours and reach only devices whose agent is online; each batch checks the window, the owner's
+  permissions and the script again. A window that tasks use cannot be deleted.
+- **Scheduled tasks: more actions** (feature 11). A task runs a script, installs, updates or uninstalls software,
+  restarts or shuts down, or starts, stops or restarts a service, on the platforms the step fits; the owner's
+  permission is checked again at each run. Restarts and service actions run EasyRMM's own fixed scripts, one at a
+  time per device with hardening and software jobs. A restart or shutdown opens no offline, remote access or agent
+  silent alert for its expected time, and the Jobs list filters to *Restarts and services*.
+- **Settings > Deployment** ([ADR-0052](docs/architecture/adr/0052-the-host-updater.md), feature 4b). Super
+  administrators see the version, the host updater's state, the attempt in progress or the last one and the rollback
+  window, and a bar shows across the console during an attempt or a hold. **Upgrade** and **Roll back** file an
+  audited request in `${EASYRMM_DATA_ROOT}/updater/requests`, which Compose mounts for the server; the updater in
+  this release does not read them yet.
+- **A page for each device group, and Install and People tabs**
+  ([ADR-0072](docs/architecture/adr/0072-what-each-page-shows.md)). Each device group has a page (`/groups/:id`)
+  with its devices and a Settings tab that holds group-wide verbose agent logging, moved from the device's Logs tab,
+  which links to it. Organization and site pages gain an **Install** tab (Add devices for that scope) and
+  organizations a **People** tab (their users); tabs show by the permission held at that organization or site.
+
+### Changed (from the integration notes, written up in rc.15)
+
+- **Settings move to the level they belong to** (ADR-0072). Shared alert policies are in Settings > **Alert
+  policies**, an organization's and a site's on their pages' **Alert policies** tab. Patch policy, tags, the monthly
+  report schedule and automatic agent install move to the **Patching** tab of organizations and sites
+  (`patch.configure`); Settings > Patching keeps the server-wide items and gains the Engine view. A device chosen in
+  the Patching tree opens its own page (`/patching/devices/:id`). Old URLs redirect.
+- **Certificates are obtained by CertMagic and kept in the database** (ADR-0055, slice 5a). Certificates for the
+  names in `.env` are ordered and renewed with ACME Renewal Information and stored sealed in the database, not in
+  `<data dir>/acme`; an upgrade imports autocert's account and certificates and orders nothing. `EASYRMM_ACME_EMAIL`
+  is optional and `setup.sh` no longer asks for it; new `EASYRMM_ACME_CA_FILE` and `EASYRMM_LISTEN_MESH_CERT`.
+  MeshCentral reads its certificate from a loopback listener of its own and restarts once at the upgrade.
+- **One Repair button** ([ADR-0069](docs/architecture/adr/0069-recovery-agent-logs-and-one-device-tree.md)). The
+  device page's three repair buttons become one **Repair**, which first says which agent is down and which running
+  agent repairs it (`GET /api/v1/devices/{id}/repair-plan`; `POST .../repairs` no longer takes a `target`). A
+  repair's diagnostics appear, redacted, in the device's Logs tab, which is now strictly newest first across
+  sources.
+- **Removing a Windows device leaves other MeshAgents alone**
+  ([ADR-0071](docs/architecture/adr/0071-our-meshagent-alongside-others.md);
+  [guide](docs/operations/removing-our-meshagent.md)). EasyRMM no longer asks MeshCentral to uninstall a Windows
+  device's MeshAgent, so another MeshAgent's Diagnostic Agent is never removed; removing EasyRMM's MeshAgent also
+  deletes its `Uninstall\EasyRMMMeshAgent` registry key, and no other MeshAgent's.
+- **The EasyPatch agent's folders are locked down** (ADR-0070). Its data folder is made with its access list in one
+  step and a folder that cannot be trusted is moved aside; the program folder gives Users read and execute only.
+  winget and msiexec work in `%ProgramData%\EasyPatch\work` and the service extracts under
+  `%ProgramData%\EasyPatch\bundle`. New: `EasyPatch.Agent.exe defender add|remove|status`.
+- **Windows jobs start inside their job object** ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slice
+  0). A run, built-ins included, is in its job object before its first instruction, and is refused with the reason
+  if the job object cannot be made or assigned.
+- **Online and monitoring follow each device's heartbeat interval** (ADR-0058). A device is online for three of its
+  own intervals, metric samples follow the interval, and a one-minute processor, memory or disk window judges 72
+  seconds of measurements. An alert policy's page lists the devices that wait longer because of their interval.
+
+### Fixed (from the integration notes, written up in rc.15)
+
+- **Running `install.sh` again restarts the agent when its program changed.** Over an enrolled Linux machine the
+  installer now restarts the service when it installed a different build and prints the version that runs; the same
+  build restarts nothing.
+
 ## [1.0.0-rc.4] - 2026-11-21
 
 The fourth release candidate: devices can be removed from the console with

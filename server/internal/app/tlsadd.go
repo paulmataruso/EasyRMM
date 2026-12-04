@@ -15,7 +15,7 @@ import (
 
 // newTLSAdd builds the service that adds a name pair to an IP install
 // (ADR-0055, 5b3). Without the certificate service (it exists in acme mode)
-// adding is refused as unavailable; see docs/notes/5b3.md.
+// adding is refused as unavailable.
 func newTLSAdd(cfg *config.Config, db *database.DB, auditLog *audit.Logger, d *Deps, log *slog.Logger) *tlsaddname.Service {
 	dep := tlsaddname.Deps{
 		DB: db, Audit: auditLog, Moves: d.TLSMove, Trust: d.TLSTrust, Log: log,

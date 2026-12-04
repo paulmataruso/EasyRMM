@@ -13,7 +13,7 @@ import (
 // log's event 4870 of the last two hours, read hourly by revocation_events (it
 // needs Certificate Services auditing on, and says nothing when the log is off).
 // ca_findings_present is ca_findings_new of the ADR without its
-// baseline: see docs/notes/roles2.md.
+// baseline (ADR-0076).
 const (
 	KindCertificateExpiring = "ca_certificate_expiring"
 	KindCRLExpiring         = "ca_crl_expiring"
