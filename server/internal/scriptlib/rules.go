@@ -83,9 +83,14 @@ type reserved struct {
 var reservedWindows = []reserved{
 	{regexp.MustCompile(`(?i)\bRestart-Computer\b|\bStop-Computer\b|\bshutdown(?:\.exe)?\s+[^\n]*/[rsg]\b`), []string{"win.power."},
 		"restarts or shuts the computer down", "only the scripts of Power and restart do; others say that a restart is needed"},
-	{regexp.MustCompile(`(?i)\bInvoke-WebRequest\b|\bInvoke-RestMethod\b|\bNet\.WebClient\b|\bHttpWebRequest\b|\bcurl\.exe\b|\bSystem\.Net\.Http\b`), []string{"win.network."},
-		"makes web requests", "only Network scripts that test the connection do, to the address their argument names"},
+	{regexp.MustCompile(`(?i)\bInvoke-WebRequest\b|\bInvoke-RestMethod\b|\bNet\.WebClient\b|\bHttpWebRequest\b|\bcurl\.exe\b|\bSystem\.Net\.Http\b`), []string{"win.network.", chocolateyInstall},
+		"makes web requests", "only Network scripts that test the connection do, to the address their argument names, and Install Chocolatey, to Chocolatey's own"},
 }
+
+// chocolateyInstall is the one script that fetches the publisher's own install script and runs it (ADR-0094,
+// amended: decided in review). The address is fixed in the script, not an argument. It is the only exception to
+// "no code from the internet", so it is named here and the catalog says so.
+const chocolateyInstall = "win.software.chocolatey-install"
 
 var reservedLinux = []reserved{
 	// The commands, not the word: /var/run/reboot-required is how a script
