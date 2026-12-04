@@ -87,6 +87,17 @@ func TestJobDownloadsAPI(t *testing.T) {
 		}
 	}
 	admin.expect(http.StatusOK, "GET", "/api/v1/job-runs/"+hqRun+"/output", nil, nil)
+	// An API key has no session to step up: its owner's permission decides.
+	var key struct {
+		Plaintext string `json:"plaintext"`
+	}
+	admin.expect(http.StatusCreated, "POST", "/api/v1/api-keys", map[string]string{"name": "export"}, &key)
+	bearer := func(req *http.Request) { req.Header.Set("Authorization", "Bearer "+key.Plaintext) }
+	for _, path := range []string{"/api/v1/job-runs/" + hqRun + "/output?download=stdout", "/api/v1/jobs/" + job.ID + "/output.zip"} {
+		if r := h.client().do("GET", path, nil, bearer); r.status != http.StatusOK || !strings.Contains(string(r.body), outputMarker) && !strings.HasSuffix(path, ".zip") {
+			t.Errorf("API key %s: %d %.200s", path, r.status, r.body)
+		}
+	}
 	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminSecret, time.Now().Add(30*time.Second))}, nil)
 	branchPC.runIt(t, "branch "+outputMarker+"\n")
 	plantRun := plantPC.runIt(t, "plant "+outputMarker+"\n")
@@ -228,7 +239,7 @@ func TestJobDownloadsAPI(t *testing.T) {
 		"job_run.output_view tess@acme.example success job_run stderr":    1,
 		"job_run.output_view tess@acme.example success job_run json":      1,
 		"job_run.output_view tess@acme.example success job_run zip":       1,
-		"job_run.output_view admin@msp.example success job_run zip":       3,
+		"job_run.output_view admin@msp.example success job_run zip":       4, // 3 runs for the session, 1 for the API key (only the first run had finished)
 		"job_run.output_view oscar@globex.example success job_run zip":    1,
 		"job_run.output_view rory@acme.example denied job_run stdout":     1,
 		"job_run.output_view rory@acme.example denied job zip":            1,

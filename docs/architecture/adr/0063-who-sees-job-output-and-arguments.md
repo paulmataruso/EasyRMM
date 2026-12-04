@@ -260,6 +260,11 @@ the run's error and in the server's log.
   and sends the request again. Reading output on the page does not need it,
   for the reason under *Not chosen*: a file is what leaves the console and
   can be kept, passed on or searched, which the page cannot. The
+  An API key has no session to step up, so it is not asked (decided in
+  review): the service still requires `job.view_sensitive` of the key's
+  owner at the run's site and records the read, as for a session. The
+  exemption is in one place, `jobsapi.outputStepUp`; other step-up
+  actions are unchanged.
   console fetches the file with its step-up-aware download and saves it, so
   its download buttons are buttons, not links.
 

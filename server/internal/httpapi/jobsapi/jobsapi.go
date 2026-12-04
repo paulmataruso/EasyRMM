@@ -447,7 +447,7 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 	if q := r.URL.Query(); q.Has("download") {
 		// A file of output leaves the console, so it needs a fresh second
 		// factor; reading it on the page does not (ADR-0063).
-		if err := a.sessions.StepUp(r); err != nil {
+		if err := a.outputStepUp(r); err != nil {
 			return err
 		}
 		f, err := a.svc.DownloadOutput(r.Context(), httpapi.Caller(r), id, q.Get("download"))
@@ -467,6 +467,17 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// outputStepUp asks a browser session for a fresh second factor before a file
+// of output (ADR-0063). An API key has no session to step up, so it is not
+// asked: the service still requires job.view_sensitive of the key's owner at
+// the run's site, and records the read.
+func (a *API) outputStepUp(r *http.Request) error {
+	if id := httpapi.IdentityFrom(r.Context()); id != nil && id.APIKey {
+		return nil
+	}
+	return a.sessions.StepUp(r)
 }
 
 // writeFile sends a download. Its name is letters, digits, '.', '_', '-'
@@ -492,7 +503,7 @@ func (a *API) jobOutputZip(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := a.sessions.StepUp(r); err != nil {
+	if err := a.outputStepUp(r); err != nil {
 		return err
 	}
 	c := httpapi.Caller(r)
