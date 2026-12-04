@@ -60,9 +60,106 @@ func (s *Service) attempt(ctx context.Context, d *delivery) {
 			s.log.Warn("notifications: asking for an approval failed", "error", err)
 		}
 	}
+	if res.tooLarge && l.kind == KindWebhook && s.split(ctx, d) {
+		return
+	}
 	if err := s.record(ctx, d, l, res); err != nil {
 		s.log.Warn("notifications: recording a delivery failed", "error", err)
 	}
+}
+
+// halves divides a message the receiver refused as too large in two: its
+// alerts, or the alerts folded into its outage. It reports false for a message
+// that is a half already or has nothing to divide: that one fails.
+func halves(m Message) (a, b Message, ok bool) {
+	if m.Half {
+		return a, b, false
+	}
+	a, b = m, m
+	a.Half, b.Half = true, true
+	switch {
+	case len(m.Alerts) > 1:
+		n := len(m.Alerts) / 2
+		a.Alerts, b.Alerts = m.Alerts[:n:n], m.Alerts[n:]
+	case m.Outage != nil && len(m.Outage.AlertIDs) > 1:
+		n := len(m.Outage.AlertIDs) / 2
+		oa, ob := *m.Outage, *m.Outage
+		oa.AlertIDs, ob.AlertIDs = m.Outage.AlertIDs[:n:n], m.Outage.AlertIDs[n:]
+		a.Outage, b.Outage = &oa, &ob
+	default:
+		return a, b, false
+	}
+	return a, b, true
+}
+
+// nextID is the id that sorts straight after id: a delivery's place is its
+// queued time then its id, so a half with the same time and this id comes
+// right after the one it was split from, whatever else was queued at that time.
+func nextID(id uuid.UUID) uuid.UUID {
+	for i := len(id) - 1; i >= 0; i-- {
+		id[i]++
+		if id[i] != 0 {
+			break
+		}
+	}
+	return id
+}
+
+// split answers a webhook's 413 (ADR-0053): the delivery becomes two, each with
+// half of what it carried, the first in its place and the second right after
+// it, both tried at once. A half that is answered 413 fails. It reports
+// whether the delivery was dealt with: split, or left leased to be tried again
+// when the database could not be written; false means there is nothing to
+// split, and the delivery fails as any permanent answer does.
+func (s *Service) split(ctx context.Context, d *delivery) bool {
+	var m Message
+	if err := json.Unmarshal(d.message, &m); err != nil {
+		return false
+	}
+	a, b, ok := halves(m)
+	if !ok {
+		return false
+	}
+	first, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	second, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	did := false
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		did = false
+		if err := lockChannel(ctx, tx, d.channel); err != nil {
+			return err
+		}
+		now := s.now()
+		tag, err := tx.Exec(ctx, `UPDATE notification_deliveries SET message = $2, attempts = 0, next_attempt_at = $3, lease_until = NULL,
+			last_error = 'The receiver answered 413: the message was split in two.' WHERE id = $1 AND status = 'pending'`, d.id, first, now)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		id := nextID(d.id)
+		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries (id, owner, charged_org, channel_id, kind, event, subjects, about, message, queued_at, next_attempt_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, id, d.owner, d.charged, d.channel, d.kind, d.event, d.subjects, d.about, second, d.queuedAt, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO notification_delivery_recipients (delivery_id, recipient) VALUES ($1, $2)`, id, webhookRecipient); err != nil {
+			return err
+		}
+		did = true
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("notifications: splitting a delivery failed; it is tried again when its lease ends", "error", err)
+		return true
+	}
+	if !did {
+		return true // dropped or ended meanwhile: nothing to record
+	}
+	s.Kick()
+	return true
 }
 
 func isAlready(err error) bool {
