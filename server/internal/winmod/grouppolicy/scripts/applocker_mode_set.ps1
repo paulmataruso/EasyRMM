@@ -730,6 +730,7 @@ function Save-DomainPolicy($fn_doc, [string]$fn_Ldap) {
         Set-AppLockerPolicy -XmlPolicy $fn_file -Ldap $fn_Ldap
     } finally {
         Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
     }
 }
 function Test-GuidText([string]$fn_Text) {
