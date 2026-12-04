@@ -17,6 +17,12 @@ machine-generated inventory of library dependencies is produced by CI
 MeshCentral and MeshAgent are trademarks of their respective owners. EasyRMM
 is not affiliated with or endorsed by the MeshCentral project.
 
+## Data files
+
+| Component | Use | Licence | Source |
+|---|---|---|---|
+| EFF Large Wordlist for Passphrases (`server/internal/keystore/wordlist/eff_large_wordlist.txt`, the 7,776 words without their dice numbers) | The generated six-word passphrase that protects the keystore's key (ADR-0081) | CC BY 3.0 US, (c) Electronic Frontier Foundation | https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases |
+
 ## Console packages
 
 The console's Markdown rendering (documentation pages, ADR-0066) uses these,

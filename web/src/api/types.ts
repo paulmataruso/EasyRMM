@@ -13,6 +13,8 @@ export type Permission =
   | "device.configure"
   | "device.remote_desktop"
   | "device.rdp_credentials.save"
+  | "device.rdp_credentials.use"
+  | "device.rdp_credentials.manage_shared"
   | "device.recovery_key.read"
   | "device.recovery_key.approve"
   | "device.bitlocker.manage"
@@ -4578,7 +4580,9 @@ export interface KeystoreStatus {
   /** False where the server keeps setup at the host (EASYRMM_KEYSTORE_CONSOLE_SETUP=off). */
   consoleSetup?: boolean;
   /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
-  kekUsage?: { version: number; keys: number }[];
+  kekUsage?: { version: number; keys: number; missing?: boolean; orgs?: string[] }[];
+  /** KEK versions a partial restore left out: what they wrapped cannot be read until a restore brings them. */
+  lostVersions?: number[];
 }
 
 /**

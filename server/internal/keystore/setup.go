@@ -185,6 +185,16 @@ func (s *Service) SetUp(ctx context.Context, c access.Caller, mode string, passp
 	return &SetUpResult{RecoveryCode: r.RecoveryCode, Version: r.Version}, nil
 }
 
+// SuggestPassphrase returns a generated six-word passphrase for the setup form.
+// It is random words, kept nowhere and audited as nothing; only a person who
+// may manage the platform's settings asks.
+func (s *Service) SuggestPassphrase(c access.Caller) (string, error) {
+	if !c.CanGlobal(rbac.PermSettingsManage) {
+		return "", apperr.Forbidden()
+	}
+	return GeneratePassphrase(0)
+}
+
 // Unseal opens a passphrase keystore after a restart.
 func (s *Service) Unseal(ctx context.Context, c access.Caller, passphrase []byte) (PlatformStatus, error) {
 	defer clear(passphrase)

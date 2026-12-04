@@ -143,7 +143,18 @@ function useProtection(tpmAvailable: boolean) {
   const [passphrase, setPassphrase] = useState("");
   const [confirm, setConfirm] = useState("");
   const [fileAccepted, setFileAccepted] = useState(false);
+  /** The generated six-word passphrase, while it is the one in the field. */
+  const [generated, setGenerated] = useState("");
+  const generate = useApiMutation(() => api.post<{ passphrase: string }>("/keystore/passphrase", {}), {
+    onSuccess: (r) => {
+      setPassphrase(r.passphrase);
+      setConfirm(r.passphrase);
+      setGenerated(r.passphrase);
+    },
+  });
   return {
+    generate,
+    generated: generated !== "" && generated === passphrase ? generated : "",
     mode,
     setMode,
     passphrase,
@@ -222,6 +233,22 @@ function ProtectionFields({
             error={passphraseError}
             autoComplete="new-password"
           />
+          <div className="flex flex-col gap-2">
+            <div>
+              <Button variant="secondary" onClick={() => p.generate.mutate(undefined)} disabled={p.generate.isPending}>
+                {p.generate.isPending ? "Generating…" : "Generate six words for me"}
+              </Button>
+            </div>
+            <InlineError error={p.generate.error} />
+            {p.generated && (
+              <Alert tone="warn">
+                Write this passphrase down now. It is shown here once and stored nowhere:{" "}
+                <code className="font-mono text-base" data-testid="generated-passphrase">
+                  {p.generated}
+                </code>
+              </Alert>
+            )}
+          </div>
           <TextField
             type="password"
             label="Passphrase again"
@@ -913,6 +940,30 @@ function ChangeProtection({ status }: { status: KeystoreStatus }) {
   );
 }
 
+/**
+ * A partial restore (done at the host: `easyrmm-keystore restore --versions` or `--partial`) leaves some KEK versions
+ * out. What they wrapped cannot be read; the organizations it touches are named, with the way to bring them back.
+ */
+function LostVersions({ status }: { status: KeystoreStatus }) {
+  const lost = status.lostVersions ?? [];
+  const missing = (status.kekUsage ?? []).filter((u) => u.missing);
+  if (lost.length === 0 && missing.length === 0) return null;
+  const orgs = [...new Set(missing.flatMap((u) => u.orgs ?? []))];
+  const versions = [...new Set([...lost, ...missing.map((u) => u.version)])].sort((a, b) => a - b);
+  return (
+    <Alert tone="danger" title={`Key version${versions.length > 1 ? "s" : ""} ${versions.map((v) => `v${v}`).join(", ")} not restored`}>
+      <p>
+        What {versions.length > 1 ? "they" : "it"} protects cannot be read, and recovery key reads are off
+        {orgs.length > 0 ? ` for: ${orgs.join(", ")}` : " for the organizations that use it"}. Escrow of new keys is not affected.
+      </p>
+      <p className="mt-1">
+        To bring {versions.length > 1 ? "them" : "it"} back, run <code>easyrmm-keystore restore --file</code> at the host with a
+        recovery file that has {versions.length > 1 ? "their bundles" : "its bundle"}. The keystore stays open while it does.
+      </p>
+    </Alert>
+  );
+}
+
 function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: boolean }) {
   const [checking, setChecking] = useState<KeystoreKekVersion | null>(null);
   const notice = keystoreNotice({
@@ -929,6 +980,7 @@ function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: bool
         {status.detail && <span className="text-muted">({status.detail})</span>}
       </div>
       {notice && <Alert tone="warn">{notice}</Alert>}
+      <LostVersions status={status} />
       {status.versions.length > 0 && (
         <TableWrap>
           <table className="w-full text-sm">

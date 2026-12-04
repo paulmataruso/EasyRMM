@@ -44,6 +44,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	// Setting the keystore up and keeping it, from the console (ADR-0081,
 	// amended 2026-11-30). The service asks for a step-up and audits each.
 	r("POST /api/v1/keystore/init", a.setUp)
+	r("POST /api/v1/keystore/passphrase", a.suggestPassphrase)
 	r("POST /api/v1/keystore/unseal", a.unseal)
 	r("POST /api/v1/keystore/verify-recovery", a.verifyRecovery)
 	r("POST /api/v1/keystore/confirm-recovery", a.confirmRecovery)
@@ -277,6 +278,18 @@ func (a *API) setUp(w http.ResponseWriter, r *http.Request) error {
 	}
 	noStore(w)
 	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// suggestPassphrase answers with a generated six-word passphrase, for the
+// setup form's "Generate" button. The console shows it once; nothing keeps it.
+func (a *API) suggestPassphrase(w http.ResponseWriter, r *http.Request) error {
+	p, err := a.svc.SuggestPassphrase(httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"passphrase": p})
 	return nil
 }
 

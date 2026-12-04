@@ -258,5 +258,17 @@ func (s *Service) Platform(ctx context.Context, c access.Caller) (PlatformStatus
 	}
 	st := s.RefreshStatus(ctx)
 	use, err := s.KEKUsage(ctx)
+	// A version the data needs and the keystore does not hold (a partial
+	// restore left it out): its organizations' key reads are off. Only said
+	// where the keystore answers, so an unreachable one is not blamed.
+	if st.State == StateSealed || st.State == StateUnsealed {
+		held := map[int]bool{}
+		for _, v := range st.Versions {
+			held[v.Version] = true
+		}
+		for i := range use {
+			use[i].Missing = !held[use[i].Version]
+		}
+	}
 	return PlatformStatus{Status: st, KEKUsage: use}, err
 }

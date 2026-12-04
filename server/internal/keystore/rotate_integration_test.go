@@ -76,7 +76,7 @@ func TestKEKRotationRewrapsEveryKeyAndKeepsTheOldVersion(t *testing.T) {
 		t.Fatalf("audit rows: %s", got)
 	}
 	use, err := r.svc.KEKUsage(r.ctx)
-	if err != nil || len(use) != 1 || use[0].Version != 2 || use[0].Keys != 2 {
+	if err != nil || len(use) != 1 || use[0].Version != 2 || use[0].Keys != 2 || len(use[0].Orgs) == 0 || use[0].Missing {
 		t.Fatalf("usage: %+v %v", use, err)
 	}
 	// Nothing was deleted: the keystore still holds version 1.

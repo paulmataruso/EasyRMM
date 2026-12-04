@@ -248,6 +248,9 @@ type Request struct {
 	Version int `json:"version,omitempty"`
 	// File is a recovery file's contents, for a restore.
 	File []byte `json:"file,omitempty"`
+	// Versions and Partial narrow a host restore to some KEK versions.
+	Versions []int `json:"versions,omitempty"`
+	Partial  bool  `json:"partial,omitempty"`
 }
 
 // Response is the answer.
@@ -340,6 +343,9 @@ type Status struct {
 	// ConsoleSetup says the keystore takes the console operations; false
 	// where EASYRMM_KEYSTORE_CONSOLE_SETUP=off keeps them at the host.
 	ConsoleSetup bool `json:"consoleSetup"`
+	// LostVersions lists KEK versions a partial restore left out: what they
+	// wrapped cannot be read until a restore brings them.
+	LostVersions []int `json:"lostVersions,omitempty"`
 }
 
 // MaxMessage bounds one request or answer on either socket.

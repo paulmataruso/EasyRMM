@@ -144,6 +144,11 @@ func (s *Service) RewrapKEK(ctx context.Context) (int, error) {
 type KEKUse struct {
 	Version int `json:"version"`
 	Keys    int `json:"keys"`
+	// Missing says the keystore does not hold this version (a partial restore
+	// left it out, or a bundle was never restored), so what it wraps cannot
+	// be read; Orgs names the organizations that touches.
+	Missing bool     `json:"missing,omitempty"`
+	Orgs    []string `json:"orgs,omitempty"`
 }
 
 // KEKUsage counts, per KEK version, the organization keys it wraps. A version
@@ -151,15 +156,17 @@ type KEKUse struct {
 func (s *Service) KEKUsage(ctx context.Context) ([]KEKUse, error) {
 	out := []KEKUse{}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT kek_version, count(*) FROM keystore_org_keys WHERE state IN ('active', 'retired')
-			GROUP BY kek_version ORDER BY kek_version`)
+		rows, err := tx.Query(ctx, `SELECT k.kek_version, count(*), COALESCE(array_agg(DISTINCT o.name ORDER BY o.name), '{}')
+			FROM keystore_org_keys k JOIN organizations o ON o.id = k.organization_id
+			WHERE k.state IN ('active', 'retired')
+			GROUP BY k.kek_version ORDER BY k.kek_version`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var u KEKUse
-			if err := rows.Scan(&u.Version, &u.Keys); err != nil {
+			if err := rows.Scan(&u.Version, &u.Keys, &u.Orgs); err != nil {
 				return err
 			}
 			out = append(out, u)

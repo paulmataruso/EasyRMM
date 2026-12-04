@@ -340,6 +340,45 @@ describe("Settings > Keystore, set up from the console", () => {
     expect(server.call("POST /keystore/init").body).toEqual({ mode: "file", passphrase: "" });
   });
 
+  it("makes six words for the passphrase, shows them once and sets them as the passphrase", async () => {
+    const user = userEvent.setup();
+    const words = "abacus-abdomen-abdominal-abide-abiding-ability";
+    const server = installFakeApi(
+      routes(SUPER, {
+        ...quiet,
+        "GET /keystore": ok(NEW),
+        "POST /keystore/passphrase": ok({ passphrase: words }),
+        "POST /keystore/init": ok({ recoveryCode: CODE, version: 1 }),
+      }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    await user.click(await main.findByRole("button", { name: "Generate six words for me" }));
+    expect(await main.findByTestId("generated-passphrase")).toHaveTextContent(words);
+    await user.click(main.getByRole("button", { name: "Set up the keystore" }));
+    expect(await main.findByText(CODE)).toBeInTheDocument();
+    expect(server.call("POST /keystore/init").body).toEqual({ mode: "passphrase", passphrase: words });
+  });
+
+  it("names the key versions a partial restore left out and the organizations it touches", async () => {
+    installFakeApi(
+      routes(SUPER, {
+        ...quiet,
+        "GET /keystore": ok({
+          ...STATUS,
+          versions: [STATUS.versions[1]!],
+          lostVersions: [1],
+          kekUsage: [{ version: 1, keys: 3, missing: true, orgs: ["Northwind Traders", "Contoso"] }],
+        }),
+      }),
+    );
+    renderApp("/settings?tab=keystore");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("Key version v1 not restored")).toBeInTheDocument();
+    expect(main.getByText(/Northwind Traders, Contoso/)).toBeInTheDocument();
+    expect(main.getByText(/easyrmm-keystore restore --file/)).toBeInTheDocument();
+  });
+
   it("says what the keystore refused when a setup fails", async () => {
     const user = userEvent.setup();
     installFakeApi(
