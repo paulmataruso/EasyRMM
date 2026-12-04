@@ -19,9 +19,10 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/winpolicy"
 )
 
-// ownerTimeout is how long a prepare waits for the reader: a prepare has 30
-// seconds in all.
-const ownerTimeout = 20 * time.Second
+// ownerTimeout is how long a prepare waits for the reader, as a backstop to
+// the reader's own deadline (ownerDeadlineSeconds): a prepare has 30 seconds
+// in all.
+const ownerTimeout = 25 * time.Second
 
 // defaultOptions are the options of a run on this computer: the ownership
 // reader as a child process of the agent, and Windows hardening's manifest.
@@ -47,12 +48,6 @@ func readHardeningManifest() ([]byte, error) {
 	return b, nil
 }
 
-type ownerRequestValue struct {
-	Path     string `json:"path"`
-	Name     string `json:"name"`
-	Defender bool   `json:"defender,omitempty"`
-}
-
 // runOwnerReader starts ADR-0054's reader (winpolicy.Query) as Windows
 // PowerShell 5.1, a child of the agent, with the values' paths in a request
 // file in a folder of its own, and reads its one answer line. Where it cannot
@@ -65,14 +60,7 @@ func runOwnerReader(values []OwnerValue) ([]OwnerAnswer, string) {
 	}
 	defer os.RemoveAll(dir)
 	script, request := filepath.Join(dir, "easyrmm-winpolicy.ps1"), filepath.Join(dir, "request.json")
-	var req struct {
-		Registry []ownerRequestValue `json:"registry"`
-	}
-	for _, v := range values {
-		req.Registry = append(req.Registry, ownerRequestValue{Path: v.Path, Name: v.Name,
-			Defender: strings.Contains(strings.ToLower(v.Path), "windows defender")})
-	}
-	body, err := json.Marshal(req)
+	body, err := ownerRequest(values)
 	if err != nil {
 		return nil, err.Error()
 	}
