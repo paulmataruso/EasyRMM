@@ -67,6 +67,9 @@ func (in Install) replaceFrom(ctx context.Context, deployDir string) error {
 	if err := in.replaceRequestUnits(ctx, deployDir); err != nil {
 		return err
 	}
+	if err := in.replaceWatchdogUnits(ctx, deployDir); err != nil {
+		return err
+	}
 	run := in.Systemctl
 	if run == nil {
 		run = systemctl
@@ -82,6 +85,41 @@ const (
 	requestsServiceUnit = "easyrmm-updater-requests.service"
 	requestsPathUnit    = "easyrmm-updater-requests.path"
 )
+
+// The host watchdog's units (ADR-0097). A bundle from before it has none, and
+// an upgrade to one that has installs them and starts the timer.
+const (
+	watchdogServiceUnit = "easyrmm-watchdog.service"
+	watchdogTimerUnit   = "easyrmm-watchdog.timer"
+)
+
+func (in Install) replaceWatchdogUnits(ctx context.Context, deployDir string) error {
+	svc, err := os.ReadFile(filepath.Join(deployDir, "updater", watchdogServiceUnit)) //nolint:gosec // the verified bundle's, root's
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the bundle's %s: %w", watchdogServiceUnit, err)
+	}
+	timer, err := os.ReadFile(filepath.Join(deployDir, "updater", watchdogTimerUnit)) //nolint:gosec // the verified bundle's, root's
+	if err != nil {
+		return fmt.Errorf("the bundle's %s: %w", watchdogTimerUnit, err)
+	}
+	if err := writeFileAtomic(filepath.Join(in.UnitDir, watchdogServiceUnit), svc, 0o644); err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(in.UnitDir, watchdogTimerUnit), timer, 0o644); err != nil {
+		return err
+	}
+	run := in.Systemctl
+	if run == nil {
+		run = systemctl
+	}
+	if err := run(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return run(ctx, "enable", "--now", watchdogTimerUnit)
+}
 
 func (in Install) replaceRequestUnits(ctx context.Context, deployDir string) error {
 	svc, err := os.ReadFile(filepath.Join(deployDir, "updater", requestsServiceUnit)) //nolint:gosec // the verified bundle's, root's

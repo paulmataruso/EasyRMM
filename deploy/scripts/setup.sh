@@ -656,6 +656,11 @@ updater_install() {
     chmod 0644 /etc/systemd/system/.easyrmm-updater-requests.path.new
     mv -f /etc/systemd/system/.easyrmm-updater-requests.path.new /etc/systemd/system/easyrmm-updater-requests.path
   fi
+  # The host watchdog (ADR-0097): a run every minute.
+  if [[ -f updater/easyrmm-watchdog.timer ]]; then
+    updater_put 0644 updater/easyrmm-watchdog.service /etc/systemd/system/easyrmm-watchdog.service
+    updater_put 0644 updater/easyrmm-watchdog.timer /etc/systemd/system/easyrmm-watchdog.timer
+  fi
   [[ -d /etc/easyrmm ]] || install -d -m 0755 -o root -g root /etc/easyrmm
   tmp=$(mktemp /etc/easyrmm/.updater.conf.XXXXXX)
   if [[ -f "$updater_conf" && ! -L "$updater_conf" ]]; then
@@ -689,6 +694,10 @@ CONF
   systemctl daemon-reload
   systemctl enable --now easyrmm-updater.timer > /dev/null 2>&1 ||
     echo "The updater: systemctl could not start easyrmm-updater.timer." >&2
+  if [[ -f /etc/systemd/system/easyrmm-watchdog.timer ]]; then
+    systemctl enable --now easyrmm-watchdog.timer > /dev/null 2>&1 ||
+      echo "The updater: systemctl could not start easyrmm-watchdog.timer." >&2
+  fi
   if [[ -f /etc/systemd/system/easyrmm-updater-requests.path ]]; then
     systemctl enable --now easyrmm-updater-requests.path > /dev/null 2>&1 ||
       echo "The updater: systemctl could not start easyrmm-updater-requests.path." >&2
