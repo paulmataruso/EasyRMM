@@ -820,6 +820,14 @@ record of a missing EasyPatch agent (`patching_agent_gaps`) and a partial ADMX
 fetch (`gpo_admx_partial`, a scratch table with no organization) are its own
 facts and follow it.
 
+### Amended 2026-12-04 (decided in review), tables of rc.15
+
+A request to delete a moved device's earlier collected logs
+(`log_device_purges`, ADR-0060) is the old organization's, about its own logs:
+it stays with that organization (the move that brings the device back ends
+it). The shared saved RDP credential setting (`rdp_org_settings`, ADR-0079)
+belongs to its organization (owned).
+
 ### Amended 2026-11-26 (decided in review), keystore tables
 
 ADR-0081's tables: `keystore_org_keys` belongs to its organization (owned).
