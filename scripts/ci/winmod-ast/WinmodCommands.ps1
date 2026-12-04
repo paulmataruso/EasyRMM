@@ -35,6 +35,7 @@ $script:WmcRoleModules = [ordered]@{
     ADCSAdministration  = '^CA[A-Z]'
     ADCSDeployment      = '^Adcs'
     WindowsServerBackup = '^WB'
+    FileServerResourceManager = '^Fsrm'
 }
 
 # PowerShell 7 hides a Windows-PowerShell-only module (GroupPolicy, ActiveDirectory) from -ListAvailable unless the edition
