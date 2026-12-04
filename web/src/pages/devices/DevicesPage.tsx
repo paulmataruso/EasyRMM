@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, Tag as TagIcon, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, ScanSearch, Tag as TagIcon, Trash2, Users } from "lucide-react";
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -23,9 +23,12 @@ import { FILTERS } from "./hardeningText";
 import { LeftBehindNotice } from "./leftBehind";
 import { RestartDialog } from "../patching/PatchDialogs";
 import { ForceRestartDialog } from "../patching/ForceRestartDialog";
+import { BulkHardeningCheckDialog } from "./BulkHardeningCheckDialog";
 import { BulkTagDialog } from "./BulkTagDialog";
+import { BulkRemoveDialog } from "./BulkRemoveDialog";
 import { BulkChangeDialog } from "./registry/BulkChangeDialog";
 import { platformName } from "./platform";
+import { BackupCell, BackupSelect, ComplianceCell, DefenderCell, DefenderSelect } from "./SecurityColumns";
 
 /** The server's cap on one list response (devices.MaxList). */
 const MAX_DEVICES = 5000;
@@ -46,10 +49,12 @@ export function DevicesPage() {
   const hardwareHealth = url.get("hardwareHealth");
   const compliance = url.get("compliance");
   const posture = url.get("posture");
+  const defender = url.get("defender");
+  const backup = url.get("backup");
   const settings = url.get("settings");
   const patchingAgent = url.get("patchingAgent");
   const sort = parseSort(url.get("sort"));
-  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || settings || patchingAgent);
+  const filtered = Boolean(search || organizationId || siteId || groupId || status || hardening || diskHealth || hardwareHealth || compliance || posture || defender || backup || settings || patchingAgent);
 
   const params = {
     q: search || undefined,
@@ -62,6 +67,8 @@ export function DevicesPage() {
     hardwareHealth: hardwareHealth || undefined,
     compliance: compliance || undefined,
     posture: posture || undefined,
+    defender: defender || undefined,
+    backup: backup || undefined,
     settings: settings || undefined,
     patchingAgent: patchingAgent || undefined,
   };
@@ -74,13 +81,16 @@ export function DevicesPage() {
   const canMove = can("device.edit");
   // Restarting and tagging go through patching (patch.manage; tags also need the right to change them).
   const canPatch = can("patch.manage");
-  const canPick = canMove || canPatch || can("registry.edit");
+  const canCheckHardening = can("script.run");
+  const canPick = canMove || canPatch || can("registry.edit") || canCheckHardening || can("device.retire");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState<Device[] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [tagging, setTagging] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [hardening2, setHardening2] = useState(false);
+  const [removing, setRemoving] = useState(false);
   // The registry editor's bulk change (ADR-0067): for those who may edit the registry somewhere; each device is checked.
   const canRegistry = can("registry.edit");
   useEffect(() => {
@@ -98,6 +108,8 @@ export function DevicesPage() {
       return next;
     });
   const picked = devices.filter((d) => chosen.has(d.id));
+  // Removing a device (ADR-0050): the ones the person may remove; each is checked again by the server.
+  const removable = picked.filter((d) => d.canRemove);
   const addLink = (
     <Link to={siteId ? `/devices/add?siteId=${encodeURIComponent(siteId)}` : "/devices/add"} className={buttonClasses("primary")}>
       <Plus className="size-4" aria-hidden />
@@ -114,6 +126,10 @@ export function DevicesPage() {
   // The both-agents column shows when a device lacks its patching agent, or when the list filters by it.
   const showPatchingAgent = Boolean(patchingAgent) || list.items.some((d) => patchingMissing(d.patchingAgent));
   const showPosture = Boolean(posture) || list.items.some((d) => d.posture !== null);
+  // Compliance, Defender and backup show when the list has a device with one, or when it filters by it.
+  const showCompliance = Boolean(compliance) || list.items.some((d) => d.compliance !== null);
+  const showDefender = Boolean(defender) || list.items.some((d) => d.defender !== null);
+  const showBackup = Boolean(backup) || list.items.some((d) => d.backup !== null);
   const showHardwareHealth = Boolean(hardwareHealth) || list.items.some((d) => d.hardwareHealth !== null);
   const showDiskHealth = Boolean(diskHealth) || sort !== null || list.items.some((d) => d.agent !== null || d.diskHealth !== null);
 
@@ -138,15 +154,27 @@ export function DevicesPage() {
         <PostureSelect value={posture} onChange={(v) => url.set({ posture: v })} />
         <DiskHealthSelect value={diskHealth} onChange={(v) => url.set({ diskHealth: v })} />
         <HardwareHealthSelect value={hardwareHealth} onChange={(v) => url.set({ hardwareHealth: v })} />
+        {can("defender.view") && <DefenderSelect value={defender} onChange={(v) => url.set({ defender: v })} />}
+        {can("backup.view") && <BackupSelect value={backup} onChange={(v) => url.set({ backup: v })} />}
         {can("compliance.view") && <ComplianceSelect value={compliance} onChange={(v) => url.set({ compliance: v })} />}
         {picked.length > 0 && (
           <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(picked)}>
             Move {plural(picked.length, "device")} to…
           </Button>
         )}
+        {removable.length > 0 && (
+          <Button icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setRemoving(true)}>
+            Remove {plural(removable.length, "device")}…
+          </Button>
+        )}
         {canRegistry && picked.length > 0 && (
           <Button icon={<Users className="size-4" aria-hidden />} onClick={() => setRegistering(true)}>
             Change registry on {plural(picked.length, "device")}
+          </Button>
+        )}
+        {canCheckHardening && picked.length > 0 && (
+          <Button icon={<ScanSearch className="size-4" aria-hidden />} onClick={() => setHardening2(true)}>
+            Check hardening on {plural(picked.length, "device")}
           </Button>
         )}
         {canPatch && picked.length > 0 && (
@@ -167,6 +195,14 @@ export function DevicesPage() {
       </Toolbar>
       <RestartDialog open={restarting} onClose={() => setRestarting(false)} devices={picked} pendingOnly={false} onDone={() => setChosen(new Set())} />
       {registering && <BulkChangeDialog open onClose={() => setRegistering(false)} targets={[{ kind: "devices", devices: picked }]} />}
+      {hardening2 && <BulkHardeningCheckDialog open onClose={() => setHardening2(false)} devices={picked} onDone={() => setChosen(new Set())} />}
+      <BulkRemoveDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        devices={removable}
+        skipped={picked.length - removable.length}
+        onDone={() => setChosen(new Set())}
+      />
       <ForceRestartDialog open={forcing} onClose={() => setForcing(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <BulkTagDialog open={tagging} onClose={() => setTagging(false)} devices={picked} onDone={() => setChosen(new Set())} />
       <MoveDialog devices={moving ?? []} open={moving !== null} onClose={() => setMoving(null)} onMoved={() => setChosen(new Set())} />
@@ -217,6 +253,9 @@ export function DevicesPage() {
                     {showHardwareHealth && <th className="hidden lg:table-cell">Hardware</th>}
                     {showPatchingAgent && <th className="hidden lg:table-cell">Patching agent</th>}
                     {showPosture && <th className="hidden lg:table-cell">Security</th>}
+                    {showCompliance && <th className="hidden lg:table-cell">Compliance</th>}
+                    {showDefender && <th className="hidden lg:table-cell">Defender</th>}
+                    {showBackup && <th className="hidden lg:table-cell">Backup</th>}
                     {linux && <th className="hidden lg:table-cell">Hardening</th>}
                     {canMove && (
                       <th className="w-10">
@@ -267,7 +306,7 @@ export function DevicesPage() {
                         {d.osDescription || platformName(d.platform)}
                       </td>
                       <td className="hidden whitespace-nowrap text-muted sm:table-cell" title={formatDateTime(d.lastSeenAt)}>
-                        {d.online ? "Now" : formatRelative(d.lastSeenAt)}
+                        {d.replaced ? "Replaced" : d.online ? "Now" : formatRelative(d.lastSeenAt)}
                       </td>
                       <td className="hidden max-w-52 truncate text-muted xl:table-cell" title="The address the agent last reached the server on">
                         {d.agent?.server ? d.agent.server.replace(/^https:\/\//, "") : "—"}
@@ -290,6 +329,21 @@ export function DevicesPage() {
                       {showPosture && (
                         <td className="hidden whitespace-nowrap lg:table-cell">
                           <PostureCell posture={d.posture} />
+                        </td>
+                      )}
+                      {showCompliance && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <ComplianceCell device={d} />
+                        </td>
+                      )}
+                      {showDefender && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <DefenderCell device={d} />
+                        </td>
+                      )}
+                      {showBackup && (
+                        <td className="hidden whitespace-nowrap lg:table-cell">
+                          <BackupCell device={d} />
                         </td>
                       )}
                       {linux && (

@@ -32,6 +32,38 @@
      "params": {}
     },
     {
+     "control_id": "win.accounts.admin-disabled",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-network",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-interactive",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-rdp",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-service",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-batch",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-admin",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-guest",
+     "params": {}
+    },
+    {
      "control_id": "win.accounts.history",
      "params": {}
     },
@@ -645,6 +677,38 @@
     },
     {
      "control_id": "win.accounts.guest",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.admin-disabled",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-network",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-interactive",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-rdp",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-service",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.deny-batch",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-admin",
+     "params": {}
+    },
+    {
+     "control_id": "win.accounts.rename-guest",
      "params": {}
     },
     {
@@ -2708,6 +2772,14 @@
    },
    "framework_key": null,
    "controls": [
+    {
+     "control_id": "win.ad.fsmo-roles",
+     "params": {}
+    },
+    {
+     "control_id": "win.ad.services-running",
+     "params": {}
+    },
     {
      "control_id": "win.audit.subcategories",
      "params": {}

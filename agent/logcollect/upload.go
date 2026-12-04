@@ -26,6 +26,12 @@ type Uploader struct {
 	// Every is how often the spool is looked at; Backoff how long to wait
 	// after a failure or an unsupporting server.
 	Every, Backoff time.Duration
+
+	// twoStreams is set once a server has said it keeps the two streams apart
+	// (CollectedAck.Streams): the priority blocks then go first, each stream
+	// with its own position. Until then, and for any other server, the blocks
+	// go oldest first as one stream.
+	twoStreams bool
 }
 
 func (u *Uploader) log() *slog.Logger {
@@ -40,7 +46,20 @@ func (u *Uploader) log() *slog.Logger {
 func (u *Uploader) Once(ctx context.Context) (int, error) {
 	total := 0
 	for ctx.Err() == nil {
-		blocks, err := u.Spool.Pending(agentproto.MaxCollectedBlocks)
+		var (
+			blocks   []agentproto.CollectedBlock
+			priority bool
+			err      error
+		)
+		if u.twoStreams {
+			priority = true
+			if blocks, err = u.Spool.PendingStream(agentproto.MaxCollectedBlocks, true); err == nil && len(blocks) == 0 {
+				priority = false
+				blocks, err = u.Spool.PendingStream(agentproto.MaxCollectedBlocks, false)
+			}
+		} else {
+			blocks, err = u.Spool.Pending(agentproto.MaxCollectedBlocks)
+		}
 		if err != nil {
 			return total, err
 		}
@@ -51,17 +70,27 @@ func (u *Uploader) Once(ctx context.Context) (int, error) {
 		if err != nil {
 			return total, err
 		}
-		if ack.Seq < blocks[0].Seq {
+		pos := ack.Seq
+		if priority {
+			pos = ack.PrioritySeq
+		}
+		if pos < blocks[0].Seq {
 			return total, errors.New("logcollect: the server acknowledged nothing")
 		}
-		if err := u.Spool.Ack(ack.Seq); err != nil {
+		if u.twoStreams {
+			err = u.Spool.AckStream(pos, priority)
+		} else {
+			err = u.Spool.Ack(pos)
+		}
+		if err != nil {
 			return total, err
 		}
 		for _, b := range blocks {
-			if b.Seq <= ack.Seq {
+			if b.Seq <= pos {
 				total++
 			}
 		}
+		u.twoStreams = u.twoStreams || ack.Streams == 2
 		if ack.Refused > 0 {
 			u.log().Warn("the server refused collected log blocks", "refused", ack.Refused)
 		}

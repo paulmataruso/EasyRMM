@@ -45,15 +45,22 @@ func TestPreferenceKindsMatchTheSpecification(t *testing.T) {
 	}
 }
 
-func TestAddAnItemAndMakeTheFile(t *testing.T) {
+// emptyPrefFile is a preference file of a type with no items, as the Group Policy Management Console leaves one.
+func emptyPrefFile(key string) []byte {
+	k, _ := gpp.FindKind(key)
+	return []byte(`<?xml version="1.0" encoding="utf-8"?>` + "\r\n" + "<" + k.Outer + ` clsid="` + k.CLSID + `"/>` + "\r\n")
+}
+
+func TestAddAnItemToAFileTheGPOHas(t *testing.T) {
 	path := "User/Preferences/Drives/Drives.xml"
 	props := []gpp.Attr{{Name: "action", Value: "C"}, {Name: "path", Value: `\\srv\share`}, {Name: "letter", Value: "S"}}
-	out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: path, Create: "Drives", Ops: []PrefOp{{Op: "add", Kind: "Drive", Name: "S:", Set: props}}}}}, map[string][]byte{})
+	files := map[string][]byte{path: emptyPrefFile("Drives")}
+	out, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: path, Ops: []PrefOp{{Op: "add", Kind: "Drive", Name: "S:", Set: props}}}}}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u := unpack(t, out)
-	if len(u.manifest.Files) != 1 || u.manifest.Files[0].Base != "" {
+	if len(u.manifest.Files) != 1 || u.manifest.Files[0].Base != sum(files[path]) {
 		t.Fatalf("%+v", u.manifest)
 	}
 	text := string(u.files[path])
@@ -62,38 +69,38 @@ func TestAddAnItemAndMakeTheFile(t *testing.T) {
 			t.Errorf("%q missing from %s", want, text)
 		}
 	}
-	f, err := gpp.Parse(u.files[path])
-	if err != nil || len(f.Items()) != 1 {
-		t.Fatalf("%v", err)
-	}
-	// An item added to a file that is there goes after the others and keeps them.
-	files := map[string][]byte{path: u.files[path]}
-	out, err = BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: path, Ops: []PrefOp{{Op: "add", Kind: "Drive", Name: "T:", Set: []gpp.Attr{{Name: "letter", Value: "T"}}}}}}}, files)
+	// An item added to a file that has one goes after it and keeps it.
+	out, err = BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: path, Ops: []PrefOp{{Op: "add", Kind: "Drive", Name: "T:", Set: []gpp.Attr{{Name: "letter", Value: "T"}}}}}}}, map[string][]byte{path: u.files[path]})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _ = gpp.Parse(unpack(t, out).files[path])
+	f, _ := gpp.Parse(unpack(t, out).files[path])
 	if it := f.Items(); len(it) != 2 || it[0].Name != "S:" || it[1].Name != "T:" || it[0].UID == it[1].UID {
 		t.Fatalf("%+v", it)
 	}
 }
 
+// Import-GPO takes only the files its backup lists, so a preference file the GPO does not have is not made (found on a test domain).
+func TestAFileTheGPOLacksIsNotMade(t *testing.T) {
+	_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: "User/Preferences/Drives/Drives.xml", Ops: []PrefOp{{Op: "add", Kind: "Drive", Name: "S:"}}}}}, map[string][]byte{})
+	if err == nil || !strings.Contains(fieldText(err), "Group Policy Management Console") {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestAddRefusals(t *testing.T) {
 	path := "User/Preferences/Drives/Drives.xml"
-	add := func(file, create, kind, name string, set ...gpp.Attr) error {
-		_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: file, Create: create, Ops: []PrefOp{{Op: "add", Kind: kind, Name: name, Set: set}}}}}, map[string][]byte{})
+	files := map[string][]byte{path: emptyPrefFile("Drives")}
+	add := func(kind, name string, set ...gpp.Attr) error {
+		_, err := BuildEdit(EditRequest{Area: AreaPreferences, Preferences: []PrefFileEdit{{File: path, Ops: []PrefOp{{Op: "add", Kind: kind, Name: name, Set: set}}}}}, files)
 		return err
 	}
 	for name, err := range map[string]error{
-		"no type named":         add(path, "", "Drive", "S:"),
-		"unknown type":          add(path, "Nothing", "Drive", "S:"),
-		"path of another type":  add("User/Preferences/Files/Files.xml", "Drives", "Drive", "S:"),
-		"drive maps are users":  add("Machine/Preferences/Drives/Drives.xml", "Drives", "Drive", "S:"),
-		"kind of another type":  add(path, "Drives", "Printer", "S:"),
-		"no name":               add(path, "Drives", "Drive", ""),
-		"a password":            add(path, "Drives", "Drive", "S:", gpp.Attr{Name: "cpassword", Value: "x"}),
-		"an attribute twice":    add(path, "Drives", "Drive", "S:", gpp.Attr{Name: "a", Value: "1"}, gpp.Attr{Name: "a", Value: "2"}),
-		"a line break in value": add(path, "Drives", "Drive", "S:", gpp.Attr{Name: "label", Value: "a\nb"}),
+		"kind of another type":  add("Printer", "S:"),
+		"no name":               add("Drive", ""),
+		"a password":            add("Drive", "S:", gpp.Attr{Name: "cpassword", Value: "x"}),
+		"an attribute twice":    add("Drive", "S:", gpp.Attr{Name: "a", Value: "1"}, gpp.Attr{Name: "a", Value: "2"}),
+		"a line break in value": add("Drive", "S:", gpp.Attr{Name: "label", Value: "a\nb"}),
 	} {
 		if err == nil {
 			t.Errorf("%s: accepted", name)

@@ -221,10 +221,12 @@ func Actions() []winmod.Action {
 	reload.Check = guardZoneOnly
 	restart := write("service_restart", "Restart the DNS Server service", 90, winmod.Param{Name: "device", Type: winmod.Name, Required: true, Max: 64})
 	restart.Destructive, restart.Subject, restart.SubjectIsDeviceName = true, "device", true
+	scavRun := write("scavenging_run", "Delete stale DNS records now", 120, winmod.Param{Name: "device", Type: winmod.Name, Required: true, Max: 64})
+	scavRun.Destructive, scavRun.Subject, scavRun.SubjectIsDeviceName = true, "device", true
 	events := read[rolekit.EventWindow]("audit_events", "Count the DNS audit events of the last two hours", 60)
 	// The zone-deleted and forwarders-changed alerts read this snapshot hourly.
 	events.Freshness, events.Schedule = 5*time.Minute, time.Hour
 
 	return []winmod.Action{status, zoneList, zoneGet, recordList, add, set, remove, removeAll, create, removeZone, setUpdate, nonsecure,
-		forwarders, scavenging, transfer, scope, cacheClear, reload, restart, events}
+		forwarders, scavenging, transfer, scope, cacheClear, reload, restart, scavRun, events}
 }

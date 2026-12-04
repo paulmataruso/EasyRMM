@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"workstation":true,"windowDays":7,"wsbAvailable":true,"fileHistoryAvailable":true,"events":[]},"error":null}

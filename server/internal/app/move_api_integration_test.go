@@ -351,7 +351,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 	want := map[string]disposition{
 		"devices": moves,
 		// follows
-		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows, "device_hardware_item_samples": follows, "device_hardware_read_requests": follows,
+		"agent_nonces": follows, "agent_updates": follows, "device_disk_health": follows, "device_disk_health_samples": follows, "device_hardware_items": follows, "device_hardware_item_samples": follows, "device_hardware_read_requests": follows, "device_hardware_events": follows,
+		// a site's controller list (ADR-0098) belongs to the site; a record linked to a device that moved away stops filling it (the reading checks the site)
+		"bmcs":             owned,
 		"device_hardening": follows, "posture_patching": follows, "posture_log_collection": follows, "posture_history": follows, "device_volume_reports": follows, "device_hardening_checks": follows, "hardening_guards": follows, "device_inventory": follows, "device_metric_samples": follows,
 		"device_metrics": follows, "device_removals": follows, "device_software": follows, "enrollment_requests": follows,
 		"retired_agent_nonces": follows,
@@ -405,6 +407,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"eventlog_files": stays, "gpo_admx_manifest": stays, "gpo_admx_partial": follows, "gpo_admx_syncs": stays, "gpo_edit_plans": stays, "registry_changes": stays,
 		"gpo_admx_files": owned, "log_settings": owned, "syslog_destinations": owned, "patching_agent_gaps": follows, "quick_assist_orgs": owned,
 		"doc_page_links": owned, "credential_export_requests": owned, "credential_references": owned, "credential_reference_assets": owned,
+		// ADR-0060, ADR-0079 (rc.15): a purge of a device's earlier logs is the old organization's request about its own logs, so it
+		// stays; the shared RDP credential setting belongs to an organization
+		"log_device_purges": stays, "rdp_org_settings": owned,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

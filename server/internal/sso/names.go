@@ -42,6 +42,12 @@ func (s *Service) SeedConfirmed(ctx context.Context, origin string) error {
 		_, err := tx.Exec(ctx, `INSERT INTO sso_confirmed_names (provider_id, origin, via)
 			SELECT p.id, $1, 'seed' FROM identity_providers p
 			WHERE NOT EXISTS (SELECT 1 FROM sso_confirmed_names c WHERE c.provider_id = p.id)`, origin)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO saml_confirmed_names (provider_id, origin, via)
+			SELECT p.id, $1, 'seed' FROM saml_providers p
+			WHERE NOT EXISTS (SELECT 1 FROM saml_confirmed_names c WHERE c.provider_id = p.id)`, origin)
 		return err
 	})
 }
@@ -144,9 +150,13 @@ func (s *Service) Names(ctx context.Context, origins []string) (map[uuid.UUID][]
 func (s *Service) UnconfirmedAt(ctx context.Context, origin string) ([]string, error) {
 	var out []string
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT p.name FROM identity_providers p
-			WHERE p.enabled AND NOT EXISTS (SELECT 1 FROM sso_confirmed_names c WHERE c.provider_id = p.id AND c.origin = $1)
-			ORDER BY lower(p.name)`, origin)
+		rows, err := tx.Query(ctx, `SELECT name FROM (
+				SELECT p.name FROM identity_providers p
+				WHERE p.enabled AND NOT EXISTS (SELECT 1 FROM sso_confirmed_names c WHERE c.provider_id = p.id AND c.origin = $1)
+				UNION ALL
+				SELECT p.name FROM saml_providers p
+				WHERE p.enabled AND NOT EXISTS (SELECT 1 FROM saml_confirmed_names c WHERE c.provider_id = p.id AND c.origin = $1)
+			) u ORDER BY lower(name)`, origin)
 		if err != nil {
 			return err
 		}

@@ -33,6 +33,7 @@ export function MoveDialog({
   const tree = useApi<DeviceTreeData>(open ? "/device-tree" : null);
   const [choice, setChoice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [purgeOldLogs, setPurgeOldLogs] = useState(false);
   const move = useMoveDevices((r, req) => {
     toast.success(movedText(r, req));
     onMoved?.();
@@ -42,6 +43,7 @@ export function MoveDialog({
     if (open) {
       setChoice(null);
       setQuery("");
+      setPurgeOldLogs(false);
       move.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -121,6 +123,17 @@ export function MoveDialog({
             </ul>
           </Alert>
         )}
+        {kind === "organization" && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={purgeOldLogs} onChange={(e) => setPurgeOldLogs(e.target.checked)} />
+            <span>
+              Delete {devices.length === 1 ? "its" : "their"} earlier collected logs after 7 days
+              <span className="block text-xs text-muted">
+                The logs {devices.length === 1 ? "it" : "they"} collected for the old organization stay with it until then. You can cancel on the device&apos;s Logs tab.
+              </span>
+            </span>
+          </label>
+        )}
         <InlineError error={move.error} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
@@ -128,7 +141,7 @@ export function MoveDialog({
             variant="primary"
             loading={move.isPending}
             disabled={!target || unchanged}
-            onClick={() => target && move.mutate({ devices, target })}
+            onClick={() => target && move.mutate({ devices, target, purgeOldLogs: kind === "organization" && purgeOldLogs })}
           >
             {target ? `Move to ${target.groupName ? target.groupName : target.siteName}` : "Move"}
           </Button>

@@ -17,6 +17,19 @@ import (
 // reports of changing address. Nothing here moves an agent: no instruction
 // is sent.
 
+// MoveNotices raises the notice for an agent that could not trust the address
+// it was sent to (ADR-0061): the new name reaches another party from there.
+type MoveNotices interface {
+	RaisePlatformNotice(ctx context.Context, kind, subject, title, detail string) error
+}
+
+// SetMoveNotices sets where a refused confirmation is announced.
+func (s *Service) SetMoveNotices(n MoveNotices) { s.notices = n }
+
+// NoticeAddressRefused is the kind of the notice for a confirmation that does
+// not verify; its subject is the address.
+const NoticeAddressRefused = "address_refused"
+
 // ErrNoKey is returned by ConfirmAddress when the server holds no key to sign
 // with, as a server without a ring does in tests.
 var ErrNoKey = errors.New("agents: the server has no key to confirm an address with")
@@ -75,8 +88,20 @@ func (s *Service) Moved(ctx context.Context, d *Device, ip netip.Addr, rep agent
 	default:
 		ev.Action, ev.Outcome = "device.address_change_failed", audit.Failure
 		details["error"] = nonEmpty(rep.Error, "The agent did not say why.")
+		if agentproto.ConfirmationRefused(rep.Error) {
+			ev.Action = "device.address_refuse"
+		}
 	}
-	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		return s.audit.Write(ctx, tx, ev)
 	})
+	if err == nil && ev.Action == "device.address_refuse" && s.notices != nil {
+		detail := d.Hostname + " could not trust " + clean(rep.To, 300) + ": " + rep.Error +
+			" The name may reach another party from that computer. It stays where it was."
+		if nerr := s.notices.RaisePlatformNotice(ctx, NoticeAddressRefused, clean(rep.To, 300),
+			"A computer did not trust a new address", detail); nerr != nil {
+			s.log.Error("agents: raising the notice for a refused address failed", "error", nerr)
+		}
+	}
+	return err
 }

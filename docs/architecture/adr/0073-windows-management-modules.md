@@ -764,3 +764,33 @@ Amended 2026-11-26 (decided in review, while building slices 8 and 9):
 * **Audit.** A read started this way is audited as a manual one is (`winmod.<action>`, and `.result`), with `automatic: true` in its details. The scheduled sweep's reads are marked the same.
 * **Polling.** A run in flight is looked at every 700 ms (it was 1 to 1.5 s); nothing is polled once it ends. The console has no push channel for runs (no SSE or websocket to the browser), so this stays polling.
 * **Measured** (test database, see `TestReadPathTimings`): job made and audited 0.18 s on a cold start, claimed by the agent 0.04 s, result stored 0.02 s, the console's look at the run 0.005 s, a later tab open from the stored result 0.02 s. On the owner's instance the run on the computer (PowerShell) is 2.6 to 4.1 s of a 3.0 to 4.6 s read; the rest was the console's poll. The scripts still look for their module with `Get-Module -ListAvailable` before `Import-Module`; replacing it is a change to every pinned script and was not made without a Windows measurement.
+
+*Amended 2026-12-04 (decided in review): guard rules for the lock-out guards ADR-0078 lets a typed agreement lift.*
+Each rule is a guard of the Windows hardening script, refuses by default, and has a typed lift item by item
+(ADR-0078, "Lock-out guards"). Not built yet; a builder adds the script switch, the guard key and the tests.
+
+* **Deny-logon rights** (`SeDenyInteractiveLogonRight`, `SeDenyRemoteInteractiveLogonRight`, `SeDenyNetworkLogonRight`,
+  `SeDenyServiceLogonRight`, `SeDenyBatchLogonRight`): refuse a value that names `BUILTIN\Administrators`, `S-1-5-18`
+  (SYSTEM), the agent's service account, or any account that is the only enabled member of local Administrators. On a
+  domain controller the same rule applies to Domain Admins and Enterprise Admins. `SeDenyNetworkLogonRight` must also never name
+  Administrators or Remote Management Users, because that cuts WinRM.
+* **Disabling the built-in Administrator (RID 500):** refused unless at least one other enabled account is in local
+  Administrators (on a domain controller, in Domain Admins).
+* **Renaming an account:** always allowed. The new name is shown in the result and written in the audit row.
+
+*Built 2026-12-04 (decided in review; where the build differs from the rules above).*
+
+* **Where the rules live.** In the hardening script (`windows.ps1`, module `accounts`), as six new settings: `accounts-admin-disabled`
+  (`EnableAdminAccount` = 0) and five deny rights (`accounts-deny-network`, `-interactive`, `-rdp`, `-service`, `-batch`: Guests, and
+  for the network right also "local account and member of Administrators", for Remote Desktop also "local account"). They are tier 3.
+  A deny right is written through a new `rights` store (secedit `USER_RIGHTS`); it adds its accounts to the right's holders and
+  never removes one, and undo puts the earlier holders back.
+* **Two script options** lift the guards: `deny-logon-risk` and `last-admin-risk`. Without them the script leaves the setting with a
+  reason ("Left: ..."). A guard that cannot read who may still sign in (the agent's account, the enabled administrators) refuses.
+* **Extra refusal that the rules imply:** "Local account" (S-1-5-113, S-1-5-114) in a deny right is refused when no enabled administrator
+  is a domain account, or the agent runs as a local account, because it would name every administrator.
+* **Fix queue:** two guard keys, `deny_logon` (on the five deny settings) and `last_admin` (on `accounts-admin-disabled`), lifted item
+  by item like the others (migration `00191`). One guard's switch covers every item it is offered to on a computer, so those items lift it alike.
+* **Renaming an account is not built.** It has no guard; the script has no setting for it yet.
+* **Domain controller:** the guard reads Domain Admins and Enterprise Admins by the domain SID, but no fix writes these settings on a
+  domain controller yet (the GPO path of the later builder).

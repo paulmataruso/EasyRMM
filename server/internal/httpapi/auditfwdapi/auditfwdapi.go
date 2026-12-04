@@ -40,6 +40,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	plat("PUT /api/v1/syslog-destinations/{id}", a.put)
 	plat("DELETE /api/v1/syslog-destinations/{id}", a.del)
 	plat("POST /api/v1/syslog-destinations/{id}/approve-private", a.approve)
+	plat("GET /api/v1/syslog-destinations/{id}/deliveries", func(w http.ResponseWriter, r *http.Request) error {
+		return a.deliveries(w, r, platform)
+	})
 
 	org := func(pattern string, h func(http.ResponseWriter, *http.Request, auditfwd.Owner) error) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(func(w http.ResponseWriter, r *http.Request) error {
@@ -59,6 +62,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	org("GET /api/v1/organizations/{org}/syslog-destinations/{id}", a.getOwned)
 	org("PUT /api/v1/organizations/{org}/syslog-destinations/{id}", a.putOwned)
 	org("DELETE /api/v1/organizations/{org}/syslog-destinations/{id}", a.delOwned)
+	org("GET /api/v1/organizations/{org}/syslog-destinations/{id}/deliveries", a.deliveries)
 }
 
 var platform = auditfwd.Owner{}
@@ -210,5 +214,19 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, s)
+	return nil
+}
+
+// deliveries lists the destination's recent attempts, newest first.
+func (a *API) deliveries(w http.ResponseWriter, r *http.Request, o auditfwd.Owner) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.Deliveries(r.Context(), o, id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[auditfwd.Delivery]{Items: items})
 	return nil
 }

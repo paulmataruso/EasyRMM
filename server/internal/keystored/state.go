@@ -39,6 +39,13 @@ type versionRecord struct {
 	Proof string `json:"proof,omitempty"`
 }
 
+// destroyedRecord says a KEK version was destroyed and when. The number is
+// kept so it is never made again; no key or check value is.
+type destroyedRecord struct {
+	Version     int       `json:"version"`
+	DestroyedAt time.Time `json:"destroyedAt"`
+}
+
 // stateFile is state.json. It holds no key.
 type stateFile struct {
 	Format int    `json:"format"`
@@ -51,11 +58,17 @@ type stateFile struct {
 	RecoverySalt []byte          `json:"recoverySalt"`
 	RecoveryPub  []byte          `json:"recoveryPub"`
 	Versions     []versionRecord `json:"versions"`
+	// Destroyed are the versions destroyed on purpose (DestroyVersion).
+	Destroyed []destroyedRecord `json:"destroyed,omitempty"`
 	// BlobGen names which set of sealed-key files the state refers to: 0 is
 	// kek-v<N>.sealed, N is kek-v<N>.sealed.g<N>. Changing the protection
 	// writes the next set whole and then saves this state, which is the one
 	// step that commits it (see ChangeProtection).
 	BlobGen int `json:"blobGen,omitempty"`
+	// Lost lists KEK versions a partial restore did not bring back: no key
+	// of theirs is open, and what they wrapped stays unreadable until a
+	// restore brings them. The console shows it.
+	Lost []int `json:"lost,omitempty"`
 }
 
 func (s *stateFile) version(v int) *versionRecord {
@@ -69,8 +82,14 @@ func (s *stateFile) version(v int) *versionRecord {
 
 func (s *stateFile) newest() int {
 	n := 0
+	for _, v := range s.Lost {
+		n = max(n, v)
+	}
 	for _, v := range s.Versions {
 		n = max(n, v.Version)
+	}
+	for _, d := range s.Destroyed {
+		n = max(n, d.Version)
 	}
 	return n
 }

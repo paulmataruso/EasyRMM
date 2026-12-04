@@ -151,6 +151,9 @@ floors=(
   # The updater's hold: it decides whether the server answers anything
   # (ADR-0052).
   "server/internal/updater                 95"
+  # The console's side of the host watchdog: events in, settings out, the
+  # heartbeat (ADR-0097).
+  "server/internal/hostwatchdog            70"
   # Outbound connections a Super Administrator configures: no cloud
   # metadata or link-local addresses.
   "server/internal/netguard                95"
@@ -223,6 +226,9 @@ floors=(
   # Parses what disks answer (ADR-0065); the transports' system calls run
   # only in the machine tests.
   "agent/hardware                          97"
+  "agent/redfish                           85"
+  # The BMC reader: asks for the site's controllers, reads each, sends the readings (ADR-0098).
+  "agent/bmcreader                         85"
   # Agent logs (ADR-0069): the agent's buffer, shipper and tails, the
   # redaction both sides share, and the server's storage and console routes.
   "agent/logship                           85"

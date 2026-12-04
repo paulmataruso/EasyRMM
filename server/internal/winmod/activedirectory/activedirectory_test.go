@@ -363,3 +363,18 @@ func TestTiers(t *testing.T) {
 		t.Error("privileged_members is sensitive and read on a schedule")
 	}
 }
+
+func TestUserSetExpiryAndUPN(t *testing.T) {
+	a, _ := catalog(t).Lookup("active_directory.user_set")
+	for _, ok := range []string{`{"id":"S-1-5-21-1-2-3-1104","accountExpires":"2027-01-31"}`, `{"id":"S-1-5-21-1-2-3-1104","noExpiry":true}`, `{"id":"S-1-5-21-1-2-3-1104","upn":"ann@corp.test"}`} {
+		if _, err := a.Validate(json.RawMessage(ok)); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, d := range []string{"2027-13-01", "2027-1-1", "tomorrow", "2027-01-31T00:00:00", "2027-01-32"} {
+		in, _ := json.Marshal(map[string]any{"id": "S-1-5-21-1-2-3-1104", "accountExpires": d})
+		if _, err := a.Validate(in); err == nil {
+			t.Errorf("the date %q was accepted", d)
+		}
+	}
+}

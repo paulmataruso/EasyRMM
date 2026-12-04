@@ -111,3 +111,15 @@ func TestEscrowNeedCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestBitLockerEnableParamsNeverPrintTheirPIN(t *testing.T) {
+	p := BitLockerEnableParams{Computer: "HQ-PC", Volume: "C:", Protector: "tpm_pin", Pin: "482915"}
+	for _, got := range []string{p.String(), strings.TrimSpace(strings.Join([]string{p.String()}, " "))} {
+		if strings.Contains(got, "482915") || !strings.Contains(got, "(secret)") {
+			t.Fatalf("printed: %s", got)
+		}
+	}
+	if (BitLockerEnableParams{Computer: "HQ-PC"}).String() == "" {
+		t.Fatal("empty")
+	}
+}

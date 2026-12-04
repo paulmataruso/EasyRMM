@@ -18,6 +18,7 @@ import (
 // Store is what purging and usage need of the log store.
 type Store interface {
 	PurgeDevice(ctx context.Context, device uuid.UUID) (blocks, events int64, err error)
+	PurgeDeviceIn(ctx context.Context, device, org uuid.UUID) (blocks, events int64, err error)
 	PurgeScope(ctx context.Context, kind string, id uuid.UUID) (blocks, events int64, err error)
 	Usage(ctx context.Context) ([]logstore.OrganizationUsage, error)
 	State(ctx context.Context) logstore.SpaceState
@@ -183,11 +184,15 @@ func (s *Service) RunPurges(ctx context.Context, st Store) {
 	}
 }
 
-// PurgeDue carries out the purges recorded more than PurgeWait ago, each in a
-// transaction of its own, and removes them once done.
+// PurgeDue carries out the purges recorded more than PurgeWait ago, and the
+// devices' purges that came due, each in a transaction of its own, and removes
+// them once done.
 func (s *Service) PurgeDue(ctx context.Context, st Store) error {
 	if st == nil || !st.Ready() {
 		return logstore.ErrUnavailable
+	}
+	if err := s.purgeDueDevices(ctx, st); err != nil {
+		return err
 	}
 	for ctx.Err() == nil {
 		done := false

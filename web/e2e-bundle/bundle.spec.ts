@@ -810,6 +810,40 @@ async function statusOf(path: string): Promise<number> {
   return admin.evaluate(async (p) => (await fetch(p, { credentials: "same-origin" })).status, path);
 }
 
+/** Receivers for forwarded logs (scripts/e2e/logreceiver), started by bundle.sh: a syslog receiver over TLS on loopback and its file. */
+const syslogAddr = process.env.EASYRMM_BUNDLE_SYSLOG ?? "";
+const syslogOut = process.env.EASYRMM_BUNDLE_SYSLOG_OUT ?? "";
+const syslogCert = process.env.EASYRMM_BUNDLE_SYSLOG_CERT ?? "";
+
+test("Settings → Syslog destinations: a destination is set, a test message is sent, and it shows in Deliveries and at the receiver", async () => {
+  expect(syslogAddr, "EASYRMM_BUNDLE_SYSLOG").not.toBe("");
+  const page = admin;
+  const main = page.getByRole("main");
+  const [hostPart, portPart] = syslogAddr.split(":");
+  await page.goto("/settings?tab=forwarding");
+  await main.getByRole("button", { name: /Add destination/ }).click();
+  await main.getByLabel(/^Name/).fill("Bundle SIEM");
+  await main.getByLabel(/^Collector/).fill(hostPart!);
+  await main.getByLabel(/^Transport/).selectOption("tls");
+  await main.getByLabel(/^Port/).fill(portPart!);
+  await main.getByLabel(/^CA certificate/).fill(readFileSync(syslogCert, "utf8"));
+  await main.getByRole("button", { name: "Save" }).click();
+  await expect(main.getByText("Bundle SIEM")).toBeVisible();
+
+  // The test message goes over TLS, the receiver's certificate checked against the pasted authority.
+  await main.getByRole("button", { name: "Edit Bundle SIEM" }).click();
+  await main.getByRole("button", { name: "Send test message" }).click();
+  await expect(main.getByText("Test message sent")).toBeVisible();
+  await main.getByRole("button", { name: "Cancel" }).click();
+
+  // The recent deliveries name it, and the receiver recorded it.
+  await main.getByRole("button", { name: "Recent deliveries to Bundle SIEM" }).click();
+  const table = page.getByRole("table", { name: "Recent deliveries" });
+  await expect(table.getByText("Test message")).toBeVisible();
+  await expect(table.getByText("Delivered").first()).toBeVisible();
+  await expect.poll(() => readFileSync(syslogOut, "utf8"), { message: "the receiver recorded the test message", timeout: 30_000 }).toContain("EasyRMM syslog destination test");
+});
+
 test("removing the machine from the console uninstalls EasyRMM's agent, MeshAgent and the EasyPatch agent", async () => {
   const page = admin;
   const main = page.getByRole("main");

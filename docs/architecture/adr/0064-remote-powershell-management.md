@@ -1272,9 +1272,34 @@ What the record holds, and what it does not:
   refused; more than 500 is refused with the advice to choose a site or group.
 * **Kept with the job** in `job_selections` (kind, id, name and the counts when
   it was made); `GET /jobs/{id}` has `selection`.
-* **Not built:** the console's Run script dialog still chooses devices one by one
-  (the API takes a selection for scripts); the pwsh-specific counts; resolving
-  again at every run (F3).
+* **Not built:** batches past 500 devices; a selection on a workflow's run-script
+  action (a workflow runs on the one device of its event).
+
+#### Targets again at each run, and by tag
+*Decided in review.*
+
+* **A scheduled script task keeps a selection** (a device group or a tag; with the
+  organization or site the task is for, everything there is the default) in its
+  `target_query` with the number of devices confirmed (`Targets.Selection`,
+  `Targets.Confirmed`). Saving it resolves it for the person saving and refuses another
+  number than the one confirmed, as a job does. The task form asks for the number typed.
+* **Each run resolves it again**, as the task's owner (`jobs.ResolveScriptSelection`):
+  the devices the owner sees and the script can run on, left out and counted as before.
+* **The ADR's guard holds for runs the person is not there to confirm.** A run whose
+  selection resolves to more devices than were confirmed is *held*: the run is recorded
+  as skipped with `selection_changed` and the new counts in its detail, no job is made,
+  and the task keeps its schedule. It is never widened. Saving the task with the new
+  number (`confirmCount`) releases it. A selection that shrank runs on what is left;
+  one that resolves to none makes no job.
+* **A tag selection** is the devices of an organization that carry a tag (`device_tags`,
+  the tags the automation actions set): `kind: "tag"`, `id` the organization, `tag`
+  the name. It works anywhere a selection does: the preview, the registry bulk change
+  and a task. A person who sees a device at one site reads its tags there (migration
+  `device_tags_site_read`). Tags of the patching engine are not covered.
+* **The console:** the registry change dialog takes a typed tag beside the group, site and
+  organization; the task form takes a group or a tag, with the counts and the number typed.
+* **PowerShell 7 counts** were built with the preview (`scriptRule` requires `job.pwsh`):
+  "3 have an agent that cannot run PowerShell 7 scripts"; a test now covers them.
 
 ### Downloads and results
 *Decided in review.*
@@ -1497,7 +1522,7 @@ Feature 6 of the owner's requirements, bullet by bullet.
 | Save reusable scripts | ADR-0017's library; *Save to library* (slice 3) | Library writers are Site Administrators and above (Owner questions) |
 | Command and script execution history | Jobs and runs (ADR-0017); one-offs in the same lists | Exists; one-offs added, their text kept for the output retention |
 | Timestamps and the technician responsible | Jobs, runs and audit records | Exists; `device.command_run` added |
-| Individual devices or selected groups | Targets (slice 4) | Organization, site or group when created, devices that cannot run it left out and counted; at each run waits for F3 |
+| Individual devices or selected groups | Targets (slice 4) | Organization, site or group when created, devices that cannot run it left out and counted; a task resolves it again at each run, held if it grew |
 | Results and status reporting | Results CSV, run columns (slice 1) | Per job; no report across jobs (ADR-0063's export rule applies to one later) |
 | Download command output | Downloads and results (slice 1) | New |
 | Windows PowerShell and PowerShell 7 where installed | PowerShell 7 on the computer; Choosing (slice 1) | New for MSI and ZIP installs in Program Files; Store installs reported, not used |

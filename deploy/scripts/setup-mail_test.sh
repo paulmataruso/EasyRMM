@@ -69,7 +69,7 @@ deployment() {
   local d="$work/$1"
   mkdir -p "$d/deploy/scripts"
   cp "$here/../.env.example" "$d/deploy/"
-  cp "$here/setup.sh" "$here/setup-mail.sh" "$d/deploy/scripts/"
+  cp "$here/setup.sh" "$here/setup-mail.sh" "$here/upgrade-stop.sh" "$d/deploy/scripts/"
   chmod -R a+rX "$d"
   echo "$d"
 }

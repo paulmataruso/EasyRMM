@@ -126,12 +126,19 @@ type SAMLTestResult struct {
 
 // SAMLEntityID is the service provider's entity ID, and where its metadata
 // is: administrators give it to every identity provider.
-func (s *Service) SAMLEntityID() string { return s.samlURL(SAMLMetadataPath) }
+func (s *Service) SAMLEntityID() string { return s.SAMLEntityIDAt(s.Primary()) }
+
+// SAMLEntityIDAt is the entity ID at one console name: each name has its own,
+// which the identity provider is given for that name (ADR-0061).
+func (s *Service) SAMLEntityIDAt(origin string) string { return samlURLAt(origin, SAMLMetadataPath) }
 
 // SAMLACSURL is the assertion consumer service URL.
-func (s *Service) SAMLACSURL() string { return s.samlURL(SAMLACSPath) }
+func (s *Service) SAMLACSURL() string { return s.SAMLACSURLAt(s.Primary()) }
 
-func (s *Service) samlURL(p string) string { return strings.TrimSuffix(s.public.String(), "/") + p }
+// SAMLACSURLAt is the assertion consumer service URL at one console name.
+func (s *Service) SAMLACSURLAt(origin string) string { return samlURLAt(origin, SAMLACSPath) }
+
+func samlURLAt(origin, p string) string { return strings.TrimSuffix(origin, "/") + p }
 
 type samlRow struct {
 	SAMLProvider
@@ -586,6 +593,11 @@ func (s *Service) TestSAMLProvider(ctx context.Context, id uuid.UUID) (*SAMLTest
 
 // samlSP builds the library's service provider for one identity provider.
 func (s *Service) samlSP(p *samlRow) (*saml.ServiceProvider, error) {
+	return s.samlSPAt(p, s.Primary())
+}
+
+// samlSPAt is samlSP at one console name.
+func (s *Service) samlSPAt(p *samlRow, origin string) (*saml.ServiceProvider, error) {
 	_, certs, err := normalizeCertificates(p.Certificate)
 	if err != nil {
 		return nil, err
@@ -597,20 +609,20 @@ func (s *Service) samlSP(p *samlRow) (*saml.ServiceProvider, error) {
 	}
 	desc := saml.IDPSSODescriptor{SingleSignOnServices: []saml.Endpoint{{Binding: saml.HTTPRedirectBinding, Location: p.SSOURL}}}
 	desc.KeyDescriptors = keys
-	meta, err := url.Parse(s.SAMLEntityID())
+	meta, err := url.Parse(s.SAMLEntityIDAt(origin))
 	if err != nil {
 		return nil, err
 	}
-	acs, err := url.Parse(s.SAMLACSURL())
+	acs, err := url.Parse(s.SAMLACSURLAt(origin))
 	if err != nil {
 		return nil, err
 	}
-	slo, err := url.Parse(s.samlURL(SAMLSLOPath))
+	slo, err := url.Parse(samlURLAt(origin, SAMLSLOPath))
 	if err != nil {
 		return nil, err
 	}
 	return &saml.ServiceProvider{
-		EntityID: s.SAMLEntityID(), MetadataURL: *meta, AcsURL: *acs, SloURL: *slo,
+		EntityID: s.SAMLEntityIDAt(origin), MetadataURL: *meta, AcsURL: *acs, SloURL: *slo,
 		IDPMetadata: &saml.EntityDescriptor{EntityID: p.EntityID, IDPSSODescriptors: []saml.IDPSSODescriptor{desc}},
 		HTTPClient:  s.client,
 	}, nil
@@ -618,11 +630,14 @@ func (s *Service) samlSP(p *samlRow) (*saml.ServiceProvider, error) {
 
 // SAMLMetadata is the service provider's metadata, as XML, for identity
 // providers that read it from a URL or a file.
-func (s *Service) SAMLMetadata() ([]byte, error) {
-	meta, _ := url.Parse(s.SAMLEntityID())
-	acs, _ := url.Parse(s.SAMLACSURL())
-	slo, _ := url.Parse(s.samlURL(SAMLSLOPath))
-	sp := saml.ServiceProvider{EntityID: s.SAMLEntityID(), MetadataURL: *meta, AcsURL: *acs, SloURL: *slo,
+func (s *Service) SAMLMetadata() ([]byte, error) { return s.SAMLMetadataAt(s.Primary()) }
+
+// SAMLMetadataAt is the metadata at one console name.
+func (s *Service) SAMLMetadataAt(origin string) ([]byte, error) {
+	meta, _ := url.Parse(s.SAMLEntityIDAt(origin))
+	acs, _ := url.Parse(s.SAMLACSURLAt(origin))
+	slo, _ := url.Parse(samlURLAt(origin, SAMLSLOPath))
+	sp := saml.ServiceProvider{EntityID: s.SAMLEntityIDAt(origin), MetadataURL: *meta, AcsURL: *acs, SloURL: *slo,
 		MetadataOmitValidUntil: true}
 	out, err := xml.MarshalIndent(sp.Metadata(), "", "  ")
 	if err != nil {
@@ -633,17 +648,27 @@ func (s *Service) SAMLMetadata() ([]byte, error) {
 
 // samlFlow is what the start step remembers in the browser, sealed.
 type samlFlow struct {
-	Provider  uuid.UUID `json:"p"`
-	RequestID string    `json:"i"`
-	State     string    `json:"s"`
-	ReturnTo  string    `json:"r"`
-	Expires   int64     `json:"e"`
+	Provider uuid.UUID `json:"p"`
+	// Origin is the console name the sign-in started at, whose entity ID and
+	// assertion consumer URL the request named; empty in a flow begun before
+	// names moved, which is the primary's.
+	Origin    string `json:"o,omitempty"`
+	RequestID string `json:"i"`
+	State     string `json:"s"`
+	ReturnTo  string `json:"r"`
+	Expires   int64  `json:"e"`
 }
 
 // StartSAML begins a sign-in through a provider: the identity provider's
 // URL with the signed-in request, and the sealed flow to keep in a cookie
 // until the assertion comes back.
 func (s *Service) StartSAML(ctx context.Context, providerID uuid.UUID, returnTo string) (redirect, sealed string, err error) {
+	return s.StartSAMLAt(ctx, providerID, returnTo, s.Primary())
+}
+
+// StartSAMLAt is StartSAML at one console name: the request names that name's
+// entity ID and assertion consumer URL, and the assertion must come back there.
+func (s *Service) StartSAMLAt(ctx context.Context, providerID uuid.UUID, returnTo, origin string) (redirect, sealed string, err error) {
 	p, err := s.loadSAML(ctx, providerID)
 	if errors.Is(err, apperr.ErrNotFound) {
 		return "", "", fail(FailUnavailable, err)
@@ -654,7 +679,7 @@ func (s *Service) StartSAML(ctx context.Context, providerID uuid.UUID, returnTo 
 	if !p.Enabled {
 		return "", "", fail(FailUnavailable, errors.New("provider is disabled"))
 	}
-	sp, err := s.samlSP(p)
+	sp, err := s.samlSPAt(p, origin)
 	if err != nil {
 		return "", "", fail(FailUnavailable, err)
 	}
@@ -667,7 +692,7 @@ func (s *Service) StartSAML(ctx context.Context, providerID uuid.UUID, returnTo 
 	if err != nil {
 		return "", "", fail(FailUnavailable, err)
 	}
-	f := samlFlow{Provider: p.ID, RequestID: req.ID, State: state, ReturnTo: SafeReturn(returnTo), Expires: s.now().Add(FlowTTL).Unix()}
+	f := samlFlow{Provider: p.ID, Origin: origin, RequestID: req.ID, State: state, ReturnTo: SafeReturn(returnTo), Expires: s.now().Add(FlowTTL).Unix()}
 	raw, err := json.Marshal(f)
 	if err != nil {
 		return "", "", err
@@ -803,7 +828,11 @@ func (s *Service) SAMLCallback(ctx context.Context, in SAMLCallbackInput, meta a
 	if in.Request.Form.Get("SAMLart") != "" {
 		return refuse(FailProvider, "", map[string]any{"error": "artifact binding is not supported"}, errors.New("artifact binding"))
 	}
-	sp, err := s.samlSP(p)
+	origin := f.Origin
+	if origin == "" {
+		origin = s.Primary()
+	}
+	sp, err := s.samlSPAt(p, origin)
 	if err != nil {
 		return refuse(FailUnavailable, "", map[string]any{"error": cut(err.Error(), 300)}, err)
 	}
@@ -849,6 +878,9 @@ func (s *Service) SAMLCallback(ctx context.Context, in SAMLCallbackInput, meta a
 	case err != nil:
 		return nil, err
 	}
+	// A sign-in that completed at this name proves the provider accepts its
+	// assertion consumer URL (ADR-0061). Best effort: the sign-in has succeeded.
+	_ = s.confirmSAML(ctx, p.ID, origin, "sign_in")
 	return &Result{Token: token, Session: sess, ReturnTo: f.ReturnTo}, nil
 }
 

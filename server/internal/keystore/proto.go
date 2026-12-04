@@ -75,6 +75,10 @@ type CredRecord struct {
 	NewID string `json:"newId,omitempty"`
 }
 
+// OpDestroyVersion is the log's name for destroying an old KEK version (the
+// console asks with OpWebDestroyVersion).
+const OpDestroyVersion = "destroy_version"
+
 // Console operations: the server relays them from the HTTP API to the service
 // socket, so that the keystore is set up, opened and kept from the console
 // with no command at the host (ADR-0081, amended 2026-11-30). The server asks
@@ -94,12 +98,18 @@ const (
 	OpWebReset = "web_reset"
 	// OpWebNewVersion makes the next KEK version (OpNewVersion).
 	OpWebNewVersion = "web_new_version"
+	// OpWebDestroyVersion destroys an old KEK version: Version and the
+	// recovery Code. The server has checked that no key still uses it.
+	OpWebDestroyVersion = "web_destroy_version" //nolint:gosec // an operation name, not a credential
 	// OpWebRecoveryFile returns everything a restore needs but the recovery
 	// code: the recovery salt and every KEK version's bundle.
 	OpWebRecoveryFile = "web_recovery_file"
 	// OpWebRestore gives a keystore that was never set up, or one that cannot
 	// open, its KEK versions back from a recovery file and the code (OpRestore).
 	OpWebRestore = "web_restore"
+	// OpWebRestoreLost brings back KEK versions a partial restore left out,
+	// into the open keystore, from a recovery file and the code.
+	OpWebRestoreLost = "web_restore_lost"
 	// OpWebChangeProtection seals every KEK version again under another
 	// protection (tpm, passphrase or file) on a keystore that is open, with
 	// no restore. A passphrase keystore is given its current passphrase.
@@ -248,6 +258,9 @@ type Request struct {
 	Version int `json:"version,omitempty"`
 	// File is a recovery file's contents, for a restore.
 	File []byte `json:"file,omitempty"`
+	// Versions and Partial narrow a host restore to some KEK versions.
+	Versions []int `json:"versions,omitempty"`
+	Partial  bool  `json:"partial,omitempty"`
 }
 
 // Response is the answer.
@@ -328,6 +341,8 @@ type Status struct {
 	// recovery verified.
 	Primary  int          `json:"primary"`
 	Versions []KEKVersion `json:"versions"`
+	// Destroyed are the versions destroyed on purpose, with when.
+	Destroyed []DestroyedVersion `json:"destroyed,omitempty"`
 	// RecoveryVerified says the primary version's recovery was proved.
 	RecoveryVerified bool `json:"recoveryVerified"`
 	// Detail is the reason in words when the state is not unsealed, such as
@@ -340,6 +355,9 @@ type Status struct {
 	// ConsoleSetup says the keystore takes the console operations; false
 	// where EASYRMM_KEYSTORE_CONSOLE_SETUP=off keeps them at the host.
 	ConsoleSetup bool `json:"consoleSetup"`
+	// LostVersions lists KEK versions a partial restore left out: what they
+	// wrapped cannot be read until a restore brings them.
+	LostVersions []int `json:"lostVersions,omitempty"`
 }
 
 // MaxMessage bounds one request or answer on either socket.
@@ -352,3 +370,9 @@ const (
 	OrgReadsPerDay    = 50
 	TotalReadsPerHour = 30
 )
+
+// DestroyedVersion is a KEK version that was destroyed on purpose.
+type DestroyedVersion struct {
+	Version     int       `json:"version"`
+	DestroyedAt time.Time `json:"destroyedAt"`
+}

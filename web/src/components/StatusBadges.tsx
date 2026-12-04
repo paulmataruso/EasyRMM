@@ -125,9 +125,11 @@ const ACTIONS: Record<string, string> = {
   "device.repair_end": "Repair ended",
   "device.removal_request": "Asked to remove device",
   "device.removal_cancel": "Cancelled device removal",
+  "device.bulk_removal": "Removed several devices",
   "device.removal_failed": "Agent could not remove itself",
   "device.address_change": "Agent changed server address",
   "device.address_change_failed": "Agent could not change server address",
+  "device.address_refuse": "Agent did not trust a new server address",
   "device.remove": "Removed device",
   "device.retired_cleanup": "Removed agent of a removed device",
   "device.left_behind_settled": "Settled remote access left on a removed device",
@@ -321,7 +323,7 @@ export const REMOTE_KIND_NAMES: Record<RemoteKind, string> = {
 };
 
 /** Online, offline, or no agent at all. */
-export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | "agent" | "remoteAgent" | "removal"> }) {
+export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | "agent" | "remoteAgent" | "removal" | "replaced"> }) {
   if (device.removal) {
     const failed = device.removal.error !== "";
     return (
@@ -331,6 +333,13 @@ export function DeviceStatusBadge({ device }: { device: Pick<Device, "online" | 
         title={failed ? `The agent could not uninstall itself: ${device.removal.error}` : "Waiting for the agent to uninstall itself."}
       >
         {failed ? "Removal failed" : "Removing"}
+      </Badge>
+    );
+  }
+  if (device.replaced) {
+    return (
+      <Badge tone="neutral" icon={<Dot tone="neutral" />} title="This computer enrolled again. This is its older record, and it does not count as online.">
+        Replaced
       </Badge>
     );
   }

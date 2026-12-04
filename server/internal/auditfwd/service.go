@@ -882,6 +882,13 @@ func (s *Service) Test(ctx context.Context, actor audit.Actor, o Owner, id uuid.
 		facility = in.LogFacility
 	}
 	res := s.sendTest(ctx, d, facility, actor)
+	if id != uuid.Nil {
+		if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			return recordDelivery(ctx, tx, id, "test", res.OK, 0, res.Message)
+		}); err != nil {
+			return res, err
+		}
+	}
 	outcome := audit.Success
 	det := map[string]any{"transport": d.Transport, "host": d.Host, "port": d.Port}
 	if !res.OK {
@@ -1055,9 +1062,12 @@ func (s *Service) forwardAudit(ctx context.Context, id uuid.UUID) (int, error) {
 		}
 		if err != nil {
 			failed = err
-			return s.recordFailure(ctx, tx, r, d, err)
+			return s.recordFailure(ctx, tx, r, d, err, "audit")
 		}
 		sent = len(batch)
+		if err = recordDelivery(ctx, tx, id, "audit", true, sent, ""); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `UPDATE syslog_destinations SET last_id = $2, last_sent_at = now() WHERE id = $1`, id, batch[len(batch)-1].ID); err != nil {
 			return err
 		}

@@ -67,6 +67,22 @@ function report(name: ReportName, extra: Partial<Report> = {}): Report {
       ],
       rows: [["WEB-01", "Does not meet its security policy", 50]],
     },
+    compliance: {
+      title: "Compliance",
+      columns: [
+        { key: "device", label: "Device", type: "text" },
+        { key: "doesNotMeet", label: "Do not meet", type: "number" },
+      ],
+      rows: [["WEB-01", 3]],
+    },
+    disks: {
+      title: "Disks",
+      columns: [
+        { key: "device", label: "Device", type: "text" },
+        { key: "disk", label: "Disk", type: "text" },
+      ],
+      rows: [["WEB-01", "sda"]],
+    },
     contacts: {
       title: "Contacts",
       columns: [
@@ -186,7 +202,7 @@ describe("reports", () => {
     installFakeApi(routes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "report.view"] })));
     renderApp("/reports?report=alerts");
     await screen.findByRole("table", { name: "Device inventory" });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security", "Disks"]);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("Reports");
   });
 

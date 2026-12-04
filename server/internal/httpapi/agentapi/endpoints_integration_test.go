@@ -29,6 +29,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/bmc"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
@@ -61,9 +62,11 @@ func TestAgentEndpointRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hw := hardware.New(inst.DB, time.Hour, time.Hour, log)
 	api.WithJobs(jobSvc).
 		WithInventory(inventory.New(inst.DB, time.Hour, log)).
-		WithHardware(hardware.New(inst.DB, time.Hour, time.Hour, log)).
+		WithHardware(hw).
+		WithBMC(bmc.New(inst.DB, au, nil, hw, nil, log)).
 		WithAgentLogs(agentlogs.New(inst.DB, au, 1, log)).
 		WithEscrow(keystore.New(inst.DB, au, nil, jobkeys.Static(ksKey), log)).
 		WithQuickAssist(quickassist.New(inst.DB, au, qaKey, "https://rmm.example.com")).
@@ -144,6 +147,14 @@ func TestAgentEndpointRefusals(t *testing.T) {
 			t.Errorf("%s malformed: got %d %q, want 400", p, a.code, a.body)
 		}
 	}
+
+	// The BMC reader's requests (ADR-0098): a computer that is not a site's reader is told of no
+	// controllers, and a reading of a controller it does not read is dropped.
+	want("bmc targets, not the reader", send(agentproto.PathBMCTargets, js, []byte(`{}`)), http.StatusOK, `"targets":[]`)
+	want("bmc readings content type", send(agentproto.PathBMCReadings, "text/plain", []byte(`{}`)), http.StatusUnsupportedMediaType, "unsupported_media_type")
+	want("bmc readings malformed", send(agentproto.PathBMCReadings, js, []byte(`{"readings":`)), http.StatusBadRequest, "not valid JSON")
+	want("bmc readings, not the reader", send(agentproto.PathBMCReadings, js, []byte(`{"readings":[{"id":"`+uuid.NewString()+`","report":{"state":"read"}},{"id":"nope","report":{}}]}`)), http.StatusNoContent, "")
+	want("bmc readings oversize", send(agentproto.PathBMCReadings, js, bytes.Repeat([]byte("a"), agentproto.MaxBMCBody+1)), http.StatusRequestEntityTooLarge, "body_too_large")
 
 	// Bodies over each endpoint's limit.
 	want("heartbeat oversize", send(agentproto.PathHeartbeat, js, bytes.Repeat([]byte("a"), agentproto.MaxBody+1)), http.StatusRequestEntityTooLarge, "body_too_large")

@@ -45,6 +45,21 @@ func WindowsSettingCatalog() []SettingInfo {
 	return out
 }
 
+// WindowsSettingStore says how the script reads a Windows setting: its kind (registry, secedit, custom, ...) and the key it reads
+// (the security policy's or a user right's name; for a registry setting the value's name).
+func WindowsSettingStore(id string) (kind, key string, ok bool) {
+	for _, s := range windowsSettings {
+		if s.ID == id {
+			k := s.Key
+			if k == "" {
+				k = s.Name
+			}
+			return s.Kind, k, true
+		}
+	}
+	return "", "", false
+}
+
 // LinuxSettingCatalog lists the settings of linux-settings.json.
 func LinuxSettingCatalog() []SettingInfo {
 	out := make([]SettingInfo, 0, len(linuxSettings))

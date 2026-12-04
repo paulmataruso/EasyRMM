@@ -36,7 +36,8 @@
 # .env copied in, takes every setting from that .env (no other options but
 # --no-updater, and nothing is asked), sets the release's server version,
 # lists settings the release adds, and gives the data directories their
-# owners (ADR-0052).
+# owners (ADR-0052). It refuses a release whose required upgrade stop, named in
+# deploy/upgrade-from, is above the version that runs.
 #
 # Run as root, setup.sh installs the host updater (ADR-0052;
 # docs/operations/updater.md): /usr/local/sbin/easyrmm-updater from
@@ -54,6 +55,8 @@ set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # shellcheck source-path=SCRIPTDIR source=setup-mail.sh
 . "${self%/*}/setup-mail.sh"
+# shellcheck source-path=SCRIPTDIR source=upgrade-stop.sh
+. "${self%/*}/upgrade-stop.sh"
 cd "$(dirname "$0")/.."
 
 hostname=""
@@ -376,6 +379,8 @@ if [[ "$upgrade" == true ]]; then
   [[ $nargs -eq 1 ]] || die "--upgrade takes no other options but --no-updater: every setting comes from .env"
   [[ $(id -u) -eq 0 ]] || die "--upgrade needs root (sudo)"
   [[ -e .env ]] || die "--upgrade needs the deployment's .env here: copy it from the release you are upgrading from"
+  # The jump over a required stop is refused before anything changes (ADR-0052).
+  check_upgrade_stop upgrade-from "$(env_value EASYRMM_VERSION)"
   url=$(env_value EASYRMM_PUBLIC_URL)
   url=${url#https://}
   url=${url%%/*}
@@ -656,6 +661,11 @@ updater_install() {
     chmod 0644 /etc/systemd/system/.easyrmm-updater-requests.path.new
     mv -f /etc/systemd/system/.easyrmm-updater-requests.path.new /etc/systemd/system/easyrmm-updater-requests.path
   fi
+  # The host watchdog (ADR-0097): a run every minute.
+  if [[ -f updater/easyrmm-watchdog.timer ]]; then
+    updater_put 0644 updater/easyrmm-watchdog.service /etc/systemd/system/easyrmm-watchdog.service
+    updater_put 0644 updater/easyrmm-watchdog.timer /etc/systemd/system/easyrmm-watchdog.timer
+  fi
   [[ -d /etc/easyrmm ]] || install -d -m 0755 -o root -g root /etc/easyrmm
   tmp=$(mktemp /etc/easyrmm/.updater.conf.XXXXXX)
   if [[ -f "$updater_conf" && ! -L "$updater_conf" ]]; then
@@ -689,6 +699,10 @@ CONF
   systemctl daemon-reload
   systemctl enable --now easyrmm-updater.timer > /dev/null 2>&1 ||
     echo "The updater: systemctl could not start easyrmm-updater.timer." >&2
+  if [[ -f /etc/systemd/system/easyrmm-watchdog.timer ]]; then
+    systemctl enable --now easyrmm-watchdog.timer > /dev/null 2>&1 ||
+      echo "The updater: systemctl could not start easyrmm-watchdog.timer." >&2
+  fi
   if [[ -f /etc/systemd/system/easyrmm-updater-requests.path ]]; then
     systemctl enable --now easyrmm-updater-requests.path > /dev/null 2>&1 ||
       echo "The updater: systemctl could not start easyrmm-updater-requests.path." >&2

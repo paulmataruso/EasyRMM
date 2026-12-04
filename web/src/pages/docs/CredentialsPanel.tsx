@@ -17,7 +17,7 @@ import { formatDateTime } from "../../lib/format";
 
 /** How long a revealed secret stays on the page. */
 export const REVEAL_SECONDS = 30;
-const KIND_LABELS: Record<CredentialKind, string> = { login: "Login", licence_key: "Licence key", wifi_key: "Wi-Fi key", other: "Other" };
+const KIND_LABELS: Record<CredentialKind, string> = { login: "Login", licence_key: "Licence key", wifi_key: "Wi-Fi key", bmc: "Controller account", other: "Other" };
 
 // The last reason typed in this tab, offered again: kept in memory only, never in browser storage.
 let lastReason = "";

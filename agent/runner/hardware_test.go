@@ -217,3 +217,24 @@ func TestReadHardwareWithoutAReader(t *testing.T) {
 		t.Error("a request was kept for a reader that does not exist")
 	}
 }
+
+// The BMC reader runs after each hardware reading (ADR-0098), and not when the
+// agent is stopping.
+func TestBMCReaderRunsAfterEachHardwareReading(t *testing.T) {
+	s := &server{}
+	r := newRunner(t, s, nil)
+	r.Hardware = func(context.Context) agentproto.HardwareReport { return report("sda") }
+	calls := 0
+	r.BMC = func(context.Context) { calls++ }
+	r.sendHardware(context.Background())
+	r.sendHardware(context.Background())
+	if calls != 2 {
+		t.Errorf("the BMC reader ran %d times, want 2", calls)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.sendHardware(ctx)
+	if calls != 2 {
+		t.Error("the BMC reader ran after the agent was stopped")
+	}
+}

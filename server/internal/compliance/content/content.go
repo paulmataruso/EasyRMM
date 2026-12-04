@@ -8,6 +8,7 @@ package content
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -23,7 +24,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 )
 
-//go:embed manifest.json sources.json NOTICE.generated controls packs
+//go:embed manifest.json manifest.sig sources.json NOTICE.generated controls packs
 var embedded embed.FS
 
 // FS is the embedded content.
@@ -322,9 +323,14 @@ func Notice(fsys fs.FS) (string, error) {
 
 // VerifySignature checks the manifest's detached ed25519 signature
 // (manifest.sig, hex) against the release public key. A dev edition takes
-// an unsigned manifest; a commercial one requires a valid signature.
+// an unsigned manifest; a commercial one requires a valid signature. An empty
+// manifest.sig is the placeholder the source tree carries, so it is unsigned:
+// the release build writes the signature there (Sign).
 func VerifySignature(fsys fs.FS, edition, publicKeyHex string) error {
 	sig, err := fs.ReadFile(fsys, "manifest.sig")
+	if err == nil && len(bytes.TrimSpace(sig)) == 0 {
+		err = fs.ErrNotExist
+	}
 	if err != nil {
 		if edition == compliance.EditionCommercial {
 			return errors.New("content: the manifest is not signed")
@@ -347,6 +353,55 @@ func VerifySignature(fsys fs.FS, edition, publicKeyHex string) error {
 		return errors.New("content: the manifest's signature does not verify")
 	}
 	return nil
+}
+
+// GenerateSigningKey makes a release signing key: the private key (seed and public key, 64 bytes) and the public key,
+// both in hex. The holder keeps the private key; the public one is what a build sets as ReleasePublicKey.
+func GenerateSigningKey() (privateHex, publicHex string, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+	return hex.EncodeToString(priv), hex.EncodeToString(pub), nil
+}
+
+// Sign signs manifest.json of fsys with the private key (hex, 64 bytes, or a 32-byte seed) and returns the
+// manifest.sig to write: the signature in hex with a newline. It refuses a manifest that is not valid JSON of
+// version 1, so a signature never covers a file the loader would reject.
+func Sign(fsys fs.FS, privateKeyHex string) ([]byte, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(privateKeyHex))
+	if err != nil {
+		return nil, errors.New("content: the signing key is not hex")
+	}
+	var key ed25519.PrivateKey
+	switch len(raw) {
+	case ed25519.SeedSize:
+		key = ed25519.NewKeyFromSeed(raw)
+	case ed25519.PrivateKeySize:
+		key = ed25519.PrivateKey(raw)
+	default:
+		return nil, errors.New("content: the signing key must be 32 or 64 bytes")
+	}
+	if _, err := ReadManifest(fsys); err != nil {
+		return nil, err
+	}
+	b, err := fs.ReadFile(fsys, "manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	return []byte(hex.EncodeToString(ed25519.Sign(key, b)) + "\n"), nil
+}
+
+// PublicKeyOf is the public key (hex) of a private signing key (hex), for checking what was signed.
+func PublicKeyOf(privateKeyHex string) (string, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(privateKeyHex))
+	if err != nil || (len(raw) != ed25519.SeedSize && len(raw) != ed25519.PrivateKeySize) {
+		return "", errors.New("content: the signing key must be 32 or 64 bytes of hex")
+	}
+	if len(raw) == ed25519.SeedSize {
+		raw = ed25519.NewKeyFromSeed(raw)
+	}
+	return hex.EncodeToString(ed25519.PrivateKey(raw).Public().(ed25519.PublicKey)), nil
 }
 
 // Update rewrites manifest.json (hashes; new files take their class and

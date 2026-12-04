@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ const MaxBatch = 100
 // ApplyInput asks to apply the fixes of some items, under one agreement.
 type ApplyInput struct {
 	ItemIDs []uuid.UUID `json:"itemIds"`
+	// Lifts names, for an item (by id), the lock-out guards the agreement lifts for it (ADR-0078, "Lock-out
+	// guards"). Lifting needs the computer's name typed, whatever the tier.
+	Lifts map[string][]string `json:"lifts,omitempty"`
+	// Names gives, for a rename item (by id), the new name of the account.
+	Names map[string]string `json:"names,omitempty"`
 	Agreement
 }
 
@@ -138,7 +144,10 @@ func event(c access.Caller, action string, it *itemRow, outcome audit.Outcome, e
 }
 
 // agree records an agreement for an item in the transaction and audits it.
-func (s *Service) agree(ctx context.Context, tx pgx.Tx, c access.Caller, it *itemRow, act string, a Agreement, stepUp bool, action string) (uuid.UUID, error) {
+func (s *Service) agree(ctx context.Context, tx pgx.Tx, c access.Caller, it *itemRow, act string, a Agreement, stepUp bool, action string, lifted []string) (uuid.UUID, error) {
+	if lifted == nil {
+		lifted = []string{}
+	}
 	w := s.warnings[it.warningID]
 	var uid *uuid.UUID
 	if c.Principal != nil && !c.IsSystem() {
@@ -151,11 +160,11 @@ func (s *Service) agree(ctx context.Context, tx pgx.Tx, c access.Caller, it *ite
 	pre, _ := json.Marshal(preconditions(it))
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO compliance_fix_agreements (id, organization_id, item_id, act, user_id, agreed_at, warning_id, warning_sha256,
-			control_version, typed_text, step_up, preconditions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		id, it.OrgID, it.ID, act, uid, s.now(), w.ID, w.SHA256, it.Version, typed, stepUp, pre); err != nil {
+			control_version, typed_text, step_up, preconditions, lifted_guards) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		id, it.OrgID, it.ID, act, uid, s.now(), w.ID, w.SHA256, it.Version, typed, stepUp, pre, lifted); err != nil {
 		return uuid.Nil, err
 	}
-	return id, s.audit.Write(ctx, tx, event(c, action, it, audit.Success, map[string]any{"agreementId": id, "warning": w.ID, "warningSha256": w.SHA256, "typed": typed != nil, "stepUp": stepUp}))
+	return id, s.audit.Write(ctx, tx, event(c, action, it, audit.Success, map[string]any{"agreementId": id, "warning": w.ID, "warningSha256": w.SHA256, "typed": typed != nil, "stepUp": stepUp, "liftedGuards": lifted}))
 }
 
 // setState moves an item from a state to another, and says whether it was in
@@ -197,10 +206,36 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 			_, why := it.setting()
 			return nil, apperr.Conflict("not_offered", why)
 		}
+		if it.isDC && it.winmodAction() == "" {
+			if why := templateBlock(it.sid); why != "" {
+				return nil, apperr.Conflict("not_offered", why)
+			}
+		}
+	}
+	if err := checkLifts(items, in.Lifts, in.Agreement); err != nil {
+		return nil, err
+	}
+	if err := checkNames(items, in.Names); err != nil {
+		return nil, err
+	}
+	if err := s.preflight(ctx, items); err != nil {
+		return nil, err
 	}
 	tier, err := s.gate(ctx, c, org, items, in.Agreement, false)
 	if err != nil {
 		return nil, err
+	}
+	for _, it := range items {
+		if it.renameOption() == "" {
+			continue
+		}
+		it.NewName = strings.TrimSpace(in.Names[it.ID.String()])
+		if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET new_name = $2 WHERE id = $1`, it.ID, it.NewName)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var approval []string
 	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
@@ -220,7 +255,11 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 				if !ok {
 					return apperr.Conflict("not_open", "An item was changed by someone else; look again.")
 				}
-				if _, err := s.agree(ctx, tx, c, it.itemRow, "apply", in.Agreement, tier == T3, "compliance.fix.agreed"); err != nil {
+				lifted := normalizeLifts(in.Lifts[it.ID.String()])
+				if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET lifted_guards = $2 WHERE id = $1`, it.ID, lifted); err != nil {
+					return err
+				}
+				if _, err := s.agree(ctx, tx, c, it.itemRow, "apply", in.Agreement, tier == T3, "compliance.fix.agreed", lifted); err != nil {
 					return err
 				}
 			}
@@ -231,7 +270,7 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, org uuid.UUID, in 
 		}
 		return s.byIDs(ctx, c, org, in.ItemIDs)
 	}
-	if err := s.dispatchApply(ctx, c, items, in.Agreement, tier, "apply", true); err != nil {
+	if err := s.dispatchApply(ctx, c, items, in.Agreement, tier, "apply", true, in.Lifts); err != nil {
 		return nil, err
 	}
 	return s.byIDs(ctx, c, org, in.ItemIDs)
@@ -282,7 +321,10 @@ func (s *Service) byIDs(ctx context.Context, c access.Caller, org uuid.UUID, ids
 // path for one job per computer that changes the items' settings. The
 // agreement comes first: no job exists that was not agreed to. A job the
 // path refuses puts the item back to open, and the refusal is audited.
-func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []loaded, a Agreement, tier, mode string, record bool) error {
+func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []loaded, a Agreement, tier, mode string, record bool, lifts map[string][]string) error {
+	if err := s.preflight(ctx, items); err != nil {
+		return err
+	}
 	byDev := map[uuid.UUID][]loaded{}
 	var order []uuid.UUID
 	for _, it := range items {
@@ -319,7 +361,13 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 					return apperr.Conflict("not_open", "An item was changed by someone else; look again.")
 				}
 				if record {
-					if _, err := s.agree(ctx, tx, c, it.itemRow, act, a, tier == T3, "compliance.fix.agreed"); err != nil {
+					lifted := normalizeLifts(lifts[it.ID.String()])
+					if mode == "apply" {
+						if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET lifted_guards = $2 WHERE id = $1`, it.ID, lifted); err != nil {
+							return err
+						}
+					}
+					if _, err := s.agree(ctx, tx, c, it.itemRow, act, a, tier == T3, "compliance.fix.agreed", lifted); err != nil {
 						return err
 					}
 				}
@@ -330,12 +378,7 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 		if err != nil {
 			return err
 		}
-		h := jobs.Hardening{Mode: jobMode, Settings: settings}
-		if group[0].Platform == "windows" {
-			h.Platform = jobs.HardeningWindows
-		}
-		job, jerr := s.jobs.CreateHardeningJob(ctx, c, jobs.HardeningInput{DeviceIDs: []uuid.UUID{dev}, Hardening: h,
-			Confirm: jobs.HardeningConfirmation{Agreed: a.Agreed, Typed: strings.TrimSpace(a.Typed)}})
+		jobID, jerr := s.createJob(ctx, c, group, a, jobMode, settings, lifts)
 		err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 			for _, it := range group {
 				if jerr != nil {
@@ -351,10 +394,10 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 				if mode == "undo" {
 					col = "undo_job_id"
 				}
-				if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET `+col+` = $2, updated_at = $3 WHERE id = $1`, it.ID, job.ID, s.now()); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE compliance_fix_items SET `+col+` = $2, updated_at = $3 WHERE id = $1`, it.ID, jobID, s.now()); err != nil {
 					return err
 				}
-				if err := s.audit.Write(ctx, tx, event(c, "compliance.fix.dispatched", it.itemRow, audit.Success, map[string]any{"jobId": job.ID, "act": act})); err != nil {
+				if err := s.audit.Write(ctx, tx, event(c, "compliance.fix.dispatched", it.itemRow, audit.Success, map[string]any{"jobId": jobID, "act": act, "liftedGuards": normalizeLifts(lifts[it.ID.String()])})); err != nil {
 					return err
 				}
 			}
@@ -368,6 +411,25 @@ func (s *Service) dispatchApply(ctx context.Context, c access.Caller, items []lo
 		}
 	}
 	return nil
+}
+
+// createJob makes the job that does a computer's items: a hardening job for settings, or, for the BitLocker control,
+// the BitLocker module's enable action. Both go through the same checks of their own path.
+func (s *Service) createJob(ctx context.Context, c access.Caller, group []loaded, a Agreement, jobMode string, settings []string, lifts map[string][]string) (uuid.UUID, error) {
+	dev := group[0].DeviceID
+	if action := group[0].winmodAction(); action != "" {
+		return s.createBitLockerJob(ctx, c, group[0], action)
+	}
+	h := jobs.Hardening{Mode: jobMode, Settings: settings, Options: liftOptions(group, lifts)}
+	if group[0].Platform == "windows" {
+		h.Platform = jobs.HardeningWindows
+	}
+	job, err := s.jobs.CreateHardeningJob(ctx, c, jobs.HardeningInput{DeviceIDs: []uuid.UUID{dev}, Hardening: h,
+		Confirm: jobs.HardeningConfirmation{Agreed: a.Agreed, Typed: strings.TrimSpace(a.Typed)}})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return job.ID, nil
 }
 
 // fromStates are the states an item may be in for an act.
@@ -400,7 +462,12 @@ func (s *Service) Undo(ctx context.Context, c access.Caller, org, id uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.dispatchApply(ctx, c, items, a, tier, "undo", true); err != nil {
+	// An undo takes only the domain controller switch of the guards, so a fix made with it is undone with it.
+	lifts := map[string][]string{}
+	if slices.Contains(it.LiftedGuards, "domain_controller") {
+		lifts[it.ID.String()] = []string{"domain_controller"}
+	}
+	if err := s.dispatchApply(ctx, c, items, a, tier, "undo", true, lifts); err != nil {
 		return nil, err
 	}
 	out, err := s.byIDs(ctx, c, org, []uuid.UUID{id})
@@ -441,13 +508,13 @@ func (s *Service) Approve(ctx context.Context, c access.Caller, org, id uuid.UUI
 		return nil, err
 	}
 	if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_, err := s.agree(ctx, tx, c, it.itemRow, "approve", a, true, "compliance.fix.approved")
+		_, err := s.agree(ctx, tx, c, it.itemRow, "approve", a, true, "compliance.fix.approved", it.LiftedGuards)
 		return err
 	}); err != nil {
 		return nil, err
 	}
 	// Dispatch under the approver's own permissions; the requester's agreement stays on record.
-	if err := s.dispatchApply(ctx, c, items, a, tier, "apply", false); err != nil {
+	if err := s.dispatchApply(ctx, c, items, a, tier, "apply", false, map[string][]string{it.ID.String(): it.LiftedGuards}); err != nil {
 		return nil, err
 	}
 	out, err := s.byIDs(ctx, c, org, []uuid.UUID{id})

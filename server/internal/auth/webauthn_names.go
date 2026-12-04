@@ -243,3 +243,13 @@ func (s *Service) LegacyPasskeyNames(ctx context.Context) []string {
 	}
 	return out
 }
+
+// HasKeysAt says whether a security key is registered under host as its
+// relying party ID: a name step 5 retires keeps its certificate while one is.
+func (s *Service) HasKeysAt(ctx context.Context, host string) (bool, error) {
+	var any bool
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_webauthn_credentials WHERE coalesce(rp_id, $2) = $1)`, strings.ToLower(host), s.keyRP("")).Scan(&any)
+	})
+	return any, err
+}

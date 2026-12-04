@@ -17,6 +17,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -66,6 +67,14 @@ type Agent struct {
 
 	// The update the server holds for the agent, if any.
 	updateState, updateTarget string
+}
+
+// Replaced says a device record was replaced by a newer enrollment of the
+// same computer.
+type Replaced struct {
+	At time.Time `json:"at"`
+	// By is the newer record; nil once that record was removed.
+	By *uuid.UUID `json:"by"`
 }
 
 // AgentUpdate is where a device's agent stands against the server's build
@@ -207,6 +216,9 @@ type Device struct {
 	CanSetKind bool `json:"canSetKind"`
 	// CanRemove: the caller may remove the device (ADR-0050).
 	CanRemove bool `json:"canRemove"`
+	// Replaced is set when the same computer was enrolled again and this
+	// record is the older one (ADR-0056, amendment). It never counts as online.
+	Replaced *Replaced `json:"replaced,omitempty"`
 	// Removal is the device's removal while it waits for its agent, nil
 	// when nobody asked for one.
 	Removal *Removal `json:"removal"`
@@ -224,6 +236,12 @@ type Device struct {
 	// many controls fail or cannot be told. Nil for a device posture does
 	// not cover (no EasyRMM agent, or neither Linux nor Windows).
 	Posture *posture.Summary `json:"posture"`
+	// Compliance, Defender and Backup are the list columns of ADR-0078, 0074 and 0077: what is stored of the
+	// computer's compliance results, Defender's state and its backup's state. Nil where nothing is stored or the
+	// caller may not see it.
+	Compliance *ComplianceCell `json:"compliance"`
+	Defender   *string         `json:"defender"`
+	Backup     *string         `json:"backup"`
 
 	// MeshNodeID is MeshCentral's node identifier, empty without MeshAgent.
 	MeshNodeID string `json:"-"`
@@ -329,6 +347,9 @@ type Query struct {
 	// Settings is "" or SettingsNotApplied: the devices whose agent has not
 	// applied the settings issued for it (ADR-0058).
 	Settings string
+	// Defender is "" or one of the Defender* filters (ADR-0074); Backup is "" or one of the Backup* filters (ADR-0077).
+	Defender string
+	Backup   string
 }
 
 // SettingsNotApplied is Query.Settings's one value.
@@ -344,7 +365,7 @@ const MaxList = 5000
 // agentOnline is the SQL form of Agent.Online: the device's agent has not
 // missed three of its own heartbeats (agent_online_until, set from the
 // interval the agent uses; ADR-0058).
-const agentOnline = "coalesce(d.agent_online_until > now(), false)"
+const agentOnline = "(d.replaced_at IS NULL AND coalesce(d.agent_online_until > now(), false))"
 
 var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_group_id, coalesce(g.name, ''),
 	d.name, d.hostname, d.os_description, d.platform, coalesce(d.mesh_node_id, ''), d.remote_online,
@@ -360,7 +381,8 @@ var columns = `d.id, d.organization_id, o.name, d.site_id, s.name, d.device_grou
 	(EXISTS (SELECT 1 FROM easypatch_devices ep WHERE ep.device_id = d.id AND ep.state = 'linked')
 		AND EXISTS (SELECT 1 FROM easypatch_organizations eo WHERE eo.organization_id = d.organization_id)),
 	coalesce(d.installer, ''), d.ran_server_build_at, d.agent_uninstalled_at, coalesce(d.agent_uninstalled_installer, ''),
-	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role`
+	coalesce(d.agent_last_origin, ''), pa.state, pa.reason, d.role, d.agent_role,
+	d.replaced_at, d.replaced_by_device_id`
 
 // from joins what the columns read. hs counts the device's hardening
 // modules by state, as {"in_place": 9, "partly": 1}; ds its disks by the
@@ -419,6 +441,8 @@ func scan(row pgx.Row) (*Device, error) {
 		ri         remoteInput
 		setKind    *string
 		agentKind  *string
+		replacedAt *time.Time
+		replacedBy *uuid.UUID
 	)
 	err := row.Scan(&d.ID, &d.OrganizationID, &d.OrganizationName, &d.SiteID, &d.SiteName, &d.DeviceGroupID, &d.DeviceGroupName,
 		&d.Name, &d.Hostname, &d.OSDescription, &d.Platform, &d.MeshNodeID, &d.RemoteOnline,
@@ -428,11 +452,16 @@ func scan(row pgx.Row) (*Device, error) {
 		&asked, &rm.SentAt, &rm.ReportedAt, &rm.Error,
 		&checkedAt, &states, &a.Accepts, &a.PowerShell7, &a.PowerShell7Blocked, &diskLabel, &diskStates, &hwLabel, &hwStates,
 		&ri.state, &ri.stateAt, &ri.changedAt, &ri.wrongGroup, &d.patched,
-		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind)
+		&a.Installer, &a.RanServerBuildAt, &a.UninstalledAt, &a.UninstalledInstaller, &a.Server, &d.PatchingAgent.State, &d.PatchingAgent.Reason, &setKind, &agentKind,
+		&replacedAt, &replacedBy)
 	if err != nil {
 		return nil, err
 	}
 	d.RemoteAgent = d.MeshNodeID != ""
+	if replacedAt != nil {
+		d.Replaced = &Replaced{At: *replacedAt, By: replacedBy}
+		d.RemoteOnline = false
+	}
 	d.Kind, d.KindSet = Kind(setKind, agentKind, d.OSDescription, d.Platform), setKind != nil
 	if asked != nil {
 		rm.RequestedAt = *asked
@@ -551,6 +580,9 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 	if !posture.ValidFilter(q.Posture) {
 		return nil, apperr.Invalid("posture", "Use meets, does_not_meet or cannot_tell.")
 	}
+	if err := checkSecurityFilters(q); err != nil {
+		return nil, err
+	}
 	if q.PatchingAgent != "" && q.PatchingAgent != PatchingMissing {
 		return nil, apperr.Invalid("patchingAgent", "Use missing.")
 	}
@@ -558,7 +590,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 		return nil, apperr.Invalid("settings", "Use not_applied.")
 	}
 	limit := MaxList
-	if q.Posture != "" {
+	if q.Posture != "" || q.Defender != "" || q.Backup != "" {
 		limit = maxPostureScan
 	}
 	switch q.DiskHealth {
@@ -586,7 +618,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 				WHEN 'in_place' THEN hc.device_id IS NOT NULL AND NOT coalesce(hs.states ?| $7::text[], false)
 				WHEN 'unchecked' THEN d.platform IN ('linux', 'windows') AND d.enrolled_at IS NOT NULL AND hc.device_id IS NULL
 				ELSE true END
-			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results cr WHERE cr.device_id = d.id AND cr.state = ANY ($12::text[])))
+			  AND ($11 = '' OR EXISTS (SELECT 1 FROM compliance_results r WHERE r.device_id = d.id AND r.state = ANY ($12::text[]) AND `+compliance.SelectedSQL+`))
 			  AND ($13 = '' OR EXISTS (SELECT 1 FROM agent_device_state ads WHERE ads.device_id = d.id AND ads.not_applied_heartbeats >= $14))
 			  AND ($15 = '' OR pa.state = ANY ($16::text[]))
 			  AND CASE $8
@@ -624,7 +656,10 @@ func (s *Service) List(ctx context.Context, c access.Caller, q Query) ([]*Device
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return s.attachPosture(ctx, tx, &out, q.Posture)
+		if err := s.attachPosture(ctx, tx, &out, q.Posture); err != nil {
+			return err
+		}
+		return s.attachSecurity(ctx, c, tx, &out, q)
 	})
 	return out, err
 }

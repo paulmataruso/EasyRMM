@@ -13,6 +13,8 @@ export type Permission =
   | "device.configure"
   | "device.remote_desktop"
   | "device.rdp_credentials.save"
+  | "device.rdp_credentials.use"
+  | "device.rdp_credentials.manage_shared"
   | "device.recovery_key.read"
   | "device.recovery_key.approve"
   | "device.bitlocker.manage"
@@ -586,6 +588,8 @@ export interface Device {
   canRemove: boolean;
   /** The removal under way, while the device waits for its agent to uninstall itself (ADR-0050). */
   removal: DeviceRemoval | null;
+  /** Set when the same computer enrolled again and this is the older record; it never counts as online (ADR-0056). */
+  replaced?: DeviceReplaced | null;
   /** What hardening jobs found here, summed up; null until one reported (ADR-0051). */
   hardening: HardeningSummary | null;
   /** Its disks' health, summed up; null while its agent has reported none (ADR-0065). */
@@ -595,6 +599,12 @@ export interface Device {
   hardwareHealth: DiskHealthSummary | null;
   /** Its security posture (ADR-0082): one word and score; null where posture does not cover the device. */
   posture: PostureSummary | null;
+  /** Its stored compliance results in the packs its organization selected (ADR-0078); null where there are none or the viewer may not see them. */
+  compliance: { failing: number; total: number; checkedAt: string } | null;
+  /** Defender's state: protected, passive, off, tamper_off or signatures_old (ADR-0074); null where nothing is stored. */
+  defender: string | null;
+  /** Its Windows backup's state: ok, stale, failed, overdue or not_configured (ADR-0077); null where it has none. */
+  backup: string | null;
 }
 
 /** The compliance engine's words for a result (ADR-0078, section 9), which security posture shares. */
@@ -758,6 +768,13 @@ export interface HardeningSummary {
 export type HardeningFilter = "attention" | "in_place" | "unchecked";
 
 /** A device's removal, while its agent has not confirmed it (ADR-0050). */
+/** A device record replaced by a newer enrollment of the same computer. */
+export interface DeviceReplaced {
+  at: string;
+  /** The newer record; null once it was removed. */
+  by: string | null;
+}
+
 export interface DeviceRemoval {
   requestedAt: string;
   /** When a heartbeat answer first carried the instruction; null until the agent checks in. */
@@ -771,6 +788,14 @@ export interface DeviceRemoval {
 export interface DeviceRemovalResult {
   status: "asked" | "removed";
   device?: Device;
+}
+
+/** What removing several devices at once did (ADR-0050), one result per device. */
+export interface DevicesBulkRemovalOutcome {
+  asked: number;
+  removed: number;
+  failed: number;
+  results: { id: string; name?: string; ok: boolean; status?: "asked" | "removed"; code?: string; message?: string }[];
 }
 
 /** A removed Windows device whose EasyRMM MeshAgent may remain on the computer (ADR-0071). */
@@ -1081,9 +1106,21 @@ export interface RdpCredential {
   username: string;
   createdAt: string;
   lastUsedAt: string | null;
+  /** A shared credential nobody has used for 180 days: flagged for its managers, never deleted. */
+  unused?: boolean;
+}
+
+/** GET /devices/:id/rdp-credentials: the credentials the caller may choose, and what they may do with the shared one. */
+export interface RdpCredentialList {
+  credentials: RdpCredential[];
+  sharedEnabled?: boolean;
+  canManageShared?: boolean;
+  canUseShared?: boolean;
 }
 
 export interface RdpCredentialInput {
+  /** "user" (the default) is the caller's own; "device" is the computer's shared credential. */
+  scope?: "user" | "device";
   label: string;
   domain: string;
   username: string;
@@ -1590,7 +1627,9 @@ export type WindowsHardeningSwitch =
   | "uacBuiltinAdmin"
   | "denyUserElevation"
   | "winrmBasicOff"
-  | "spoolerOff";
+  | "spoolerOff"
+  | "denyLogonRisk"
+  | "lastAdminRisk";
 
 export interface HardeningOptions extends Partial<Record<WindowsHardeningSwitch, boolean>> {
   /** Ports and ranges the firewall leaves open besides those in use. */
@@ -1853,7 +1892,7 @@ export interface JobInput {
   /** 0 is the server's default (24 hours). */
   waitHours: number;
   /** An organization, a site or a device group in place of deviceIds; confirmCount is the number that will run it. */
-  selection?: { kind: "organization" | "site" | "group"; id: string };
+  selection?: { kind: "organization" | "site" | "group" | "tag"; id: string; tag?: string };
   confirmCount?: number;
 }
 
@@ -1982,7 +2021,7 @@ export interface DiskAlert {
 }
 
 /** What a row of GET /devices/{id}/hardware-health is about (ADR-0065): a kind's own row (key "") or a thing in it. */
-export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller";
+export type HardwareKind = "memory" | "memory_module" | "board" | "battery" | "memory_errors" | "whea" | "sensor" | "raid" | "psu" | "controller" | "diagnostic" | "raid_controller" | "raid_volume" | "raid_drive";
 
 /** One sample of a thing's history (GET /devices/{id}/hardware-health/history): a battery's wear in percent, an error
  * count or a temperature in °C or a fan's RPM. */
@@ -2173,6 +2212,8 @@ export type AlertKind =
   | "disk_health"
   | "battery"
   | "hardware_errors"
+  | "raid_degraded"
+  | "server_hardware"
   | "battery_falling"
   | "disk_wear_rising"
   | "disk_errors_rising"
@@ -2378,6 +2419,8 @@ export type ReportName =
   | "health"
   | "alerts"
   | "security"
+  | "compliance"
+  | "disks"
   | "contacts"
   | "patch-compliance"
   | "patch-installations";
@@ -3853,6 +3896,16 @@ export interface SamlAttributeMapping {
 }
 
 /** A SAML 2.0 identity provider for single sign-on. */
+/** One SAML provider's state at one console name (ADR-0061). */
+export interface SamlNameStatus {
+  origin: string;
+  /** What to register at the provider for this name. */
+  entityId: string;
+  acsUrl: string;
+  confirmed: boolean;
+  confirmedAt?: string;
+}
+
 export interface SamlProvider {
   id: string;
   name: string;
@@ -3870,9 +3923,11 @@ export interface SamlProvider {
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Each console name's entity ID and assertion consumer URL; one entry unless the console has moved. */
+  names?: SamlNameStatus[];
 }
 
-export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt">;
+export type SamlProviderInput = Omit<SamlProvider, "id" | "createdAt" | "updatedAt" | "names">;
 
 export interface SamlSettings {
   /** EasyRMM's SAML entity ID, which is also where its metadata is. */
@@ -4320,6 +4375,26 @@ export interface BackupStatus {
   job: BackupJob | null;
 }
 
+/** One backup event: when, what and the error code; never the event's text (ADR-0077 section 6). */
+export interface BackupEvent {
+  /** "wsb" (Windows Server Backup's log) or "file_history". */
+  product: "wsb" | "file_history";
+  id: number;
+  at: string;
+  /** Windows' level: 1 critical, 2 error, 3 warning, 4 information. */
+  level: number;
+  hresult: number | null;
+}
+
+/** windows_backup.events: the events of the last week, newest first. */
+export interface BackupEvents {
+  workstation: boolean;
+  windowDays: number;
+  wsbAvailable: boolean;
+  fileHistoryAvailable: boolean;
+  events: BackupEvent[];
+}
+
 export interface BackupSensitive {
   targets: { path: string; label: string; kind: string }[];
   include: string[];
@@ -4545,6 +4620,19 @@ export interface OrgKeyInfo {
   createdAt: string;
   retired: number;
   toMove: number;
+  /** The retired keys, each with whether it may be destroyed yet. */
+  retiredKeys?: RetiredEscrowKey[];
+}
+
+/** A retired escrow key: kept until its records have moved and 30 days have passed, then it can be destroyed. */
+export interface RetiredEscrowKey {
+  id: string;
+  version: number;
+  retiredAt?: string;
+  drainedAt?: string;
+  records: number;
+  destroyableAfter?: string;
+  destroyable: boolean;
 }
 
 /** One KEK version, metadata only. */
@@ -4578,7 +4666,22 @@ export interface KeystoreStatus {
   /** False where the server keeps setup at the host (EASYRMM_KEYSTORE_CONSOLE_SETUP=off). */
   consoleSetup?: boolean;
   /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
-  kekUsage?: { version: number; keys: number }[];
+  kekUsage?: { version: number; keys: number; missing?: boolean; orgs?: string[] }[];
+  /** KEK versions a partial restore left out: what they wrapped cannot be read until a restore brings them. */
+  lostVersions?: number[];
+  /** For each version older than the one in use: whether it may be destroyed yet. */
+  kekRetention?: KeystoreKekRetention[];
+  /** Versions destroyed on purpose. */
+  destroyed?: { version: number; destroyedAt: string }[];
+}
+
+/** One old KEK version's retention: kept while a key uses it and for 30 days after a newer one took over. */
+export interface KeystoreKekRetention {
+  version: number;
+  keys: number;
+  supersededAt?: string;
+  destroyableAfter?: string;
+  destroyable: boolean;
 }
 
 /**
@@ -4796,6 +4899,13 @@ export interface FixWarning {
   sha256: string;
 }
 
+/** A lock-out guard of the Windows hardening script that a typed agreement may lift, item by item (ADR-0078). */
+export interface FixGuard {
+  key: string;
+  title: string;
+  lifts: string;
+}
+
 export interface FixItem {
   id: string;
   organizationId: string;
@@ -4813,6 +4923,12 @@ export interface FixItem {
   expected: unknown;
   warning: FixWarning | null;
   preconditions: string[];
+  /** The lock-out guards a typed agreement may lift for this item, and the ones its fix was agreed to without (ADR-0078). */
+  guards: FixGuard[];
+  liftedGuards: string[];
+  /** The fix renames a built-in account: it needs a new name, and newName is the one agreed to. */
+  needsName?: boolean;
+  newName?: string;
   undoKind: "restore_backup" | "reverse_action" | "none";
   needsRestart: boolean;
   requirements: { framework: string; id: string }[];
@@ -5628,8 +5744,10 @@ export interface TargetLeftOut {
 }
 
 export interface TargetCounts {
-  kind: "organization" | "site" | "group";
+  kind: "organization" | "site" | "group" | "tag";
   id: string;
+  /** The tag of a tag selection; its id is the organization. */
+  tag?: string;
   label: string;
   selected: number;
   willRun: number;
@@ -5669,6 +5787,7 @@ export interface TargetDevice {
 export interface JobSelection {
   kind: TargetCounts["kind"];
   id: string;
+  tag?: string;
   label: string;
   counts: TargetCounts;
 }
@@ -5794,6 +5913,8 @@ export interface EventlogChannel {
   oldest?: string;
   full?: boolean;
   state?: "denied";
+  /** Settings of this log that Group Policy sets: a change here is put back at the next refresh. */
+  policy?: ("maxSize" | "retention" | "autoBackup")[];
 }
 
 export interface EventlogDatum {
@@ -5889,7 +6010,7 @@ export interface EventlogResult {
   /** The computer's clock when it ran. */
   clock?: string;
   arch?: string;
-  crash?: { value: number; set: boolean };
+  crash?: { value: number; set: boolean; /** Free bytes on the volume that holds the logs. */ free?: number };
   channels?: EventlogChannel[];
   pos?: EventlogPos[];
   provider?: { name: string; guid?: string };
@@ -6104,7 +6225,8 @@ export interface ScheduledTask {
    */
   scriptMissing: boolean;
   scriptArgs: string[];
-  targets: { deviceIds: string[] };
+  /** The devices named, or the selection resolved again at each run with the number of devices confirmed for it. */
+  targets: { deviceIds: string[]; selection?: { kind: "organization" | "site" | "group" | "tag"; id: string; tag?: string }; confirmed?: number };
   timezone: string;
   missedRunRule: MissedRunRule;
   waitHours: number;
@@ -6134,6 +6256,9 @@ export interface ScheduledTaskInput {
   scriptId?: string;
   scriptArgs: string[];
   deviceIds: string[];
+  /** A group or a tag instead of every device here (script tasks); confirmCount is the number it resolves to now. */
+  selection?: { kind: "group" | "tag"; id: string; tag?: string };
+  confirmCount?: number;
   schedule: TaskSchedule;
   missedRunRule: MissedRunRule;
   waitHours: number;
@@ -6188,6 +6313,17 @@ export interface CollectedLogBucket {
   level: string;
   events: number;
   bytes: number;
+}
+
+/** How logging stands on a device (ADR-0060, Status): the last run of Configure logging and the authentication log's file source. */
+export interface CollectedLogStatus {
+  reportedAt?: string;
+  configure?: { mode: "configured" | "undone"; at: string; items: { id: string; status: string; detail?: string }[] };
+  file?: { state: "reading" | "not_needed" | "missing"; detail?: string };
+  /** The collector's own account: each source's newest event and how late it was written, reader failures (gaps), and blocks dropped for want of room. */
+  sources?: { source: string; lastEvent: string; delaySeconds: number; events: number }[];
+  readers?: { reader: string; failures: number }[];
+  dropped?: number;
 }
 
 export interface CollectedLogTimeline {
@@ -6712,12 +6848,25 @@ export interface LinuxFirewallDriftItem {
   error?: string;
 }
 
+/** A rule EasyRMM added that the template no longer holds; `kept` says why it must stay, empty when it may go. */
+export interface LinuxFirewallExtraRule {
+  key: string;
+  raw: string;
+  kept: string;
+}
+
 export interface LinuxFirewallDrift {
   status: "in_sync" | "drifted";
   missing: number;
   items: LinuxFirewallDriftItem[];
   extras: string[];
   checkedAt: string;
+  /** The last preview of the extras, or what a removal left. */
+  extraRules: LinuxFirewallExtraRule[];
+  /** When the preview was made; null once anything else ran. */
+  previewedAt: string | null;
+  /** A removal that has not been kept puts its rules back at this time. */
+  revertDeadline: string | null;
 }
 
 export interface LinuxFirewallState {
@@ -6888,4 +7037,40 @@ export interface JobKeyStatus {
     devicesReporting: number;
     devicesTotal: number;
   };
+}
+
+/** ADR-0097: the host watchdog, as the Updates page shows it (GET /updater/watchdog). */
+export interface WatchdogEvent {
+  id: number;
+  at: string;
+  kind: string;
+  severity: "info" | "warning" | "critical";
+  service?: string;
+  summary: string;
+  recovery: boolean;
+  acknowledgedAt?: string;
+}
+
+export interface WatchdogView {
+  /** The watchdog on the host has reported. */
+  available: boolean;
+  lastRun?: string;
+  requestsEnabled: boolean;
+  settings: {
+    restart: boolean;
+    reboot: boolean;
+    check: boolean;
+    heartbeatConfigured: boolean;
+    heartbeatHost?: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  };
+  /** What the host reports in force; it differs from the settings until the host has applied a change. */
+  applied?: { restart: boolean; reboot: boolean; check: boolean };
+  readOnly: boolean;
+  checksums?: string;
+  /** Recoveries nobody has acknowledged. */
+  banner: WatchdogEvent[];
+  events: WatchdogEvent[];
+  heartbeat: { at?: string; ok: boolean; error?: string };
 }

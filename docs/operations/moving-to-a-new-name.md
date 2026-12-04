@@ -29,6 +29,8 @@ A move does not change `.env`: the server cannot write the host's files. Once th
 
 If `.env` names a pair that no move explains (you edited it, or restored an older one), nothing moves by itself. The page offers **Move to the names in .env**, which is an ordinary step 1 with the same checks. The page also lists the servers that share the database and the names their `.env` gives, and **Forget** removes the record of one that has not been seen for 30 days. `setup.sh --upgrade` warns when `.env` differs from the running server.
 
+The move is refused, with the list, while a computer's agent would not trust the new name: one on an IP address that needs an update first, one whose answer for the name failed or has not come, or one that has not said what it trusts. Update those agents, or press **Start anyway** to move without them.
+
 ## Step 2: remote access
 
 When most computers have moved, press **Move remote access**. MeshCentral restarts under the new remote access name. This ends every open remote session, and the page says so before you confirm.
@@ -44,6 +46,8 @@ Remote access moves at most once in ten minutes: **Move back** after step 2 wait
 Each single sign-on provider accepts a return to a redirect URI only after you registered it. Under **Settings, Single sign-on, Redirect URIs by name**, each name has its exact redirect URI. Register the new name's at the provider, then press **Test at the new name**: it signs you in there. A sign-in that completes at a name marks it as working. Until then people who start at the new name are sent through the old one, so sign-in never breaks.
 
 Providers set up before the move keep working at the name they were registered for.
+
+Single sign-on through SAML follows the same rule as OpenID Connect. Each name has its own entity ID and assertion consumer URL, shown under **SAML by name** on the Single sign-on tab. Register them at the identity provider, then press **Test at** next to the name; a sign-in that works there confirms it. Step 4 waits for every enabled SAML provider as it does for OpenID Connect ones.
 
 ## Step 4: browsers
 
@@ -71,7 +75,11 @@ The step waits for:
 
 **Remove anyway** (it asks you to confirm it is you) takes the step over that list.
 
-IP addresses are never removed: they stay served while IP access is on, so a computer that never moved keeps its EasyRMM agent. Commands you handed out earlier (install scripts, Group Policy, Intune, packages) name the old address and stop working at this step. Replace them before it.
+IP addresses are never removed: they stay served while IP access is on, so a computer that never moved keeps its EasyRMM agent. Commands you handed out earlier (install scripts, Group Policy, Intune, packages) name the old address and stop working at this step. Replace them before it; the step's card on the page says where to get new ones.
+
+The old name's certificate is no longer renewed after this step, unless a security key is still registered under that name (the name's passkey document needs it). The name is still answered, so a browser that comes to it is told where the console went, until the certificate runs out.
+
+If a computer reports that the new address's confirmation did not verify, every super administrator gets a notice: the new name reaches another party from that computer. The computer stays where it was, and the audit log shows `device.address_refuse`.
 
 ## Move back
 

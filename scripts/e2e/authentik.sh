@@ -123,6 +123,10 @@ as_root sh -c "printf canary > '$work/canary' && rm -f '$inv/issued' &&
   ln -s '$work/made-by-root' '$inv/issued' && ln -s '$work/canary' '$inv/pending.tmp' &&
   ln -sfn '$work/canary' '$inv/pending' && chown -h 1000:1000 '$inv/issued' '$inv/pending.tmp' '$inv/pending' &&
   ln -sfn '$work/canary' '$work/data/authentik/secrets/akadmin-password'"
+# The deployment stands for one that runs the release deploy/upgrade-from
+# names: setup.sh --upgrade refuses a jump over that stop, and a deployment
+# whose version it cannot learn.
+as_root sed -i "s/^EASYRMM_VERSION=.*/EASYRMM_VERSION=$(cat "$deploy/upgrade-from")/" "$deploy/.env"
 (cd "$deploy" && as_root ./scripts/setup.sh --upgrade) > "$work/setup-again.out" < /dev/null
 if grep -q 'itoken=' "$work/setup-again.out"; then
   echo "setup.sh --upgrade issued an invitation" >&2

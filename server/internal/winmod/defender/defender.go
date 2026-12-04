@@ -120,6 +120,19 @@ func checked(a winmod.Action, check func(map[string]any) error) winmod.Action {
 	return a
 }
 
+func guarded(a winmod.Action, g func(winmod.SnapshotLookup, map[string]any) error) winmod.Action {
+	a.Guard = g
+	return a
+}
+
+// scanning makes a scan one of the group of which only one may run on a
+// computer; the refusal is scan_running (ADR-0074 section 3).
+func scanning(a winmod.Action) winmod.Action {
+	a.OneAtATime = "scan"
+	a.BusyCode, a.BusyMessage = "scan_running", "A scan is already running on this computer. Wait for it to end, or cancel it first."
+	return a
+}
+
 func values(vs ...string) []string { return vs }
 
 // Actions are the Defender actions the server can run.
@@ -160,10 +173,10 @@ func Actions() []winmod.Action {
 		read("quarantine_read", "Read Defender's quarantine", 90, winmod.Typed[QuarantineRead](), true),
 
 		// Scans. Design B of ADR-0074 until a real device shows design A: the job holds its slot until the scan ends.
-		change("scan_quick", "Run a Defender quick scan", secs(2*time.Hour), nil, winmod.Typed[ScanDone]()),
-		change("scan_full", "Run a Defender full scan", secs(24*time.Hour), nil, winmod.Typed[ScanDone]()),
-		checked(change("scan_custom", "Run a Defender scan of one path", secs(6*time.Hour),
-			[]winmod.Param{{Name: "path", Type: winmod.Text, Required: true, Max: 260}}, winmod.Typed[ScanDone]()), checkScanPath),
+		scanning(change("scan_quick", "Run a Defender quick scan", secs(2*time.Hour), nil, winmod.Typed[ScanDone]())),
+		scanning(change("scan_full", "Run a Defender full scan", secs(4*time.Hour), nil, winmod.Typed[ScanDone]())),
+		scanning(checked(change("scan_custom", "Run a Defender scan of one path", secs(4*time.Hour),
+			[]winmod.Param{{Name: "path", Type: winmod.Text, Required: true, Max: 260}}, winmod.Typed[ScanDone]()), checkScanPath)),
 		change("scan_cancel", "Cancel the running Defender scan", 60, nil, winmod.Typed[Canceled]()),
 		change("signatures_update", "Update Defender's signatures", secs(10*time.Minute), nil, winmod.Typed[SignaturesUpdated]()),
 		deviceNamed(confirmed(change("threats_remove", "Remove Defender's active threats", secs(10*time.Minute),
@@ -172,10 +185,10 @@ func Actions() []winmod.Action {
 			[]winmod.Param{{Name: "name", Type: winmod.Text, Required: true, Max: 200}}, winmod.Typed[Restored]()), checkQuarantineName), "name"),
 
 		// Preferences: one field per call, in the action of the value's direction.
-		checked(change("preferences_set", "Change a Defender setting", secs(2*time.Minute), prefParams, changeT), checkPreference(false)),
-		weakening(checked(change("preferences_weaken", "Lower a Defender protection setting", secs(2*time.Minute), prefParams, changeT), checkPreference(true)), "field"),
-		checked(change("asr_set", "Turn an Attack Surface Reduction rule on", secs(2*time.Minute), asrParams("Enabled", "Warn"), changeT), checkASR(false)),
-		weakening(checked(change("asr_weaken", "Turn an Attack Surface Reduction rule off or to audit", secs(2*time.Minute), asrParams("AuditMode", "Disabled"), changeT), checkASR(true)), "id"),
+		guarded(checked(change("preferences_set", "Change a Defender setting", secs(2*time.Minute), prefParams, changeT), checkPreference(false)), guardPreference),
+		guarded(weakening(checked(change("preferences_weaken", "Lower a Defender protection setting", secs(2*time.Minute), prefParams, changeT), checkPreference(true)), "field"), guardPreference),
+		guarded(checked(change("asr_set", "Turn an Attack Surface Reduction rule on", secs(2*time.Minute), asrParams("Enabled", "Warn"), changeT), checkASR(false)), guardASR),
+		guarded(weakening(checked(change("asr_weaken", "Turn an Attack Surface Reduction rule off or to audit", secs(2*time.Minute), asrParams("AuditMode", "Disabled"), changeT), checkASR(true)), "id"), guardASR),
 		change("cfa_set", "Turn Controlled Folder Access on", secs(2*time.Minute),
 			[]winmod.Param{{Name: "mode", Type: winmod.Enum, Required: true, Values: values("Enabled")}}, changeT),
 		weakening(change("cfa_weaken", "Turn Controlled Folder Access off or to audit", secs(2*time.Minute),
@@ -186,10 +199,10 @@ func Actions() []winmod.Action {
 		weakening(checked(change("cfa_app_remove", "Stop allowing a program through Controlled Folder Access", secs(2*time.Minute), cfaAppPath, changeT), checkCFAApp), "path"),
 
 		// Exclusions: Add- and Remove-MpPreference one value at a time, never Set- on a list (section 3).
-		weakening(checked(change("exclusion_add", "Add a Defender exclusion", secs(2*time.Minute),
-			[]winmod.Param{exclusionKind, exclusionValue, {Name: "reason", Type: winmod.Text, Required: true, Min: 3, Max: 200}}, changeT), checkExclusionAdd), "value"),
-		confirmed(checked(change("exclusion_remove", "Remove a Defender exclusion", secs(2*time.Minute),
-			[]winmod.Param{exclusionKind, exclusionValue}, changeT), checkExclusionRemove), "value"),
+		guarded(weakening(checked(change("exclusion_add", "Add a Defender exclusion", secs(2*time.Minute),
+			[]winmod.Param{exclusionKind, exclusionValue, {Name: "reason", Type: winmod.Text, Required: true, Min: 3, Max: 200}}, changeT), checkExclusionAdd), "value"), guardTamper),
+		guarded(confirmed(checked(change("exclusion_remove", "Remove a Defender exclusion", secs(2*time.Minute),
+			[]winmod.Param{exclusionKind, exclusionValue}, changeT), checkExclusionRemove), "value"), guardTamper),
 	}
 }
 

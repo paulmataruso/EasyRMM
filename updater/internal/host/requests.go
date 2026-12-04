@@ -152,6 +152,9 @@ func (u *Updater) handleRequest(ctx context.Context, data []byte, consume func()
 			return err
 		}
 		return u.ReplaceEngineCredentials(ctx, req)
+	case WatchdogAction:
+		consume()
+		return u.handleWatchdogConfig(data)
 	case ActionUpgrade, ActionRollback, ActionCheck:
 		return u.handleConsoleRequest(ctx, data, consume)
 	}

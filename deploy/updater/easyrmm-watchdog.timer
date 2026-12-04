@@ -1,0 +1,12 @@
+# Starts easyrmm-watchdog.service every minute (ADR-0097), and two minutes after boot.
+[Unit]
+Description=EasyRMM host watchdog: every minute
+Documentation=https://github.com/paulmataruso/EasyRMM/blob/main/docs/operations/watchdog.md
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

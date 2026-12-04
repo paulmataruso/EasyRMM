@@ -174,6 +174,7 @@ func (h *host) prompt(label string) ([]byte, error) {
 func (h *host) init(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	mode := fs.String("mode", "", "tpm or passphrase (default: tpm where the host has one, else passphrase; file only with EASYRMM_KEYSTORE_MODE=file)")
+	generate := fs.Bool("generate", false, "passphrase mode: make a six-word passphrase for you instead of asking you to choose one")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -185,18 +186,11 @@ func (h *host) init(args []string) error {
 	}
 	req := keystore.Request{Op: keystore.OpInit, Mode: *mode}
 	if h.needsPassphrase(*mode) {
-		p1, err := h.prompt("Choose a passphrase of at least 16 characters (it unseals the keystore after each start): ")
+		p, err := h.newPassphrase(*generate)
 		if err != nil {
 			return err
 		}
-		p2, err := h.prompt("Again: ")
-		if err != nil {
-			return err
-		}
-		if string(p1) != string(p2) {
-			return errors.New("the two passphrases differ")
-		}
-		req.Passphrase = p1
+		req.Passphrase = p
 	}
 	r, err := h.client.Do(ctx, req)
 	if err != nil {
@@ -278,8 +272,22 @@ func (h *host) restore(args []string) error {
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	path := fs.String("file", "", "the recovery file, or a recovery bundle, at a path this container sees (the state directory); not needed where the keystore is set up and cannot open")
 	mode := fs.String("mode", "", "tpm or passphrase (default: tpm where the host has one, else passphrase; file only with EASYRMM_KEYSTORE_MODE=file)")
+	generate := fs.Bool("generate", false, "passphrase mode: make a six-word passphrase for you instead of asking you to choose one")
+	versions := fs.String("versions", "", "restore only these KEK versions, for example 2,3; the others are listed as lost and their keys stay unreadable")
+	partial := fs.Bool("partial", false, "restore every KEK version a bundle can be found for and list the rest as lost, instead of refusing")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var want []int
+	for _, f := range strings.Split(*versions, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 {
+			return fmt.Errorf("--versions: %q is not a KEK version number", f)
+		}
+		want = append(want, n)
 	}
 	ctx := context.Background()
 	st, err := h.client.Status(ctx)
@@ -287,12 +295,14 @@ func (h *host) restore(args []string) error {
 		return err
 	}
 	switch {
-	case st.State == keystore.StateUnsealed:
+	case st.State == keystore.StateUnsealed && len(st.LostVersions) == 0:
 		return errors.New("the keystore is open: there is nothing to restore")
+	case st.State == keystore.StateUnsealed && *path == "":
+		return fmt.Errorf("--file is needed: key version(s) %v are lost and only a recovery file that has them brings them back", st.LostVersions)
 	case st.State == keystore.StateUninitialised && *path == "":
 		return errors.New("--file is needed: this keystore was never set up here")
 	}
-	req := keystore.Request{Op: keystore.OpRestore, Mode: *mode}
+	req := keystore.Request{Op: keystore.OpRestore, Mode: *mode, Versions: want, Partial: *partial}
 	if *path != "" {
 		if req.File, err = os.ReadFile(*path); err != nil {
 			return err
@@ -309,26 +319,54 @@ func (h *host) restore(args []string) error {
 			return err
 		}
 	}
-	if h.needsPassphrase(*mode) {
-		p1, err := h.prompt("Choose a passphrase of at least 16 characters (it unseals the keystore after each start): ")
-		if err != nil {
+	if st.State != keystore.StateUnsealed && h.needsPassphrase(*mode) {
+		if req.Passphrase, err = h.newPassphrase(*generate); err != nil {
 			return err
 		}
-		p2, err := h.prompt("Again: ")
-		if err != nil {
-			return err
-		}
-		if string(p1) != string(p2) {
-			return errors.New("the two passphrases differ")
-		}
-		req.Passphrase = p1
 	}
 	r, err := h.client.Do(ctx, req)
 	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(h.out, "Restored: the keystore is %s, protected by %s, with %d key version(s).\n", r.Status.State, r.Status.Mode, len(r.Status.Versions))
+	if lost := r.Status.LostVersions; len(lost) > 0 {
+		_, _ = fmt.Fprintf(h.out, "Not restored: key version(s) %v. What they wrap cannot be read until a restore brings them; "+
+			"the console shows which organizations that touches.\n", lost)
+	}
 	return nil
+}
+
+// newPassphrase gets the passphrase for a new protection: typed twice, or,
+// with generate, six words from the EFF large list that the person writes down
+// and types back once to show they have them.
+func (h *host) newPassphrase(generate bool) ([]byte, error) {
+	if generate {
+		p, err := keystore.GeneratePassphrase(0)
+		if err != nil {
+			return nil, err
+		}
+		_, _ = fmt.Fprintf(h.out, "\nThe passphrase. It unseals the keystore after each start and is kept nowhere. Write it down now.\n\n    %s\n\n", p)
+		again, err := h.prompt("Type the passphrase again to prove you have it: ")
+		if err != nil {
+			return nil, err
+		}
+		if string(again) != p {
+			return nil, errors.New("that is not the passphrase shown")
+		}
+		return again, nil
+	}
+	p1, err := h.prompt("Choose a passphrase of at least 16 characters, or run again with --generate for a six-word one (it unseals the keystore after each start): ")
+	if err != nil {
+		return nil, err
+	}
+	p2, err := h.prompt("Again: ")
+	if err != nil {
+		return nil, err
+	}
+	if string(p1) != string(p2) {
+		return nil, errors.New("the two passphrases differ")
+	}
+	return p1, nil
 }
 
 func (h *host) newVersion() error {

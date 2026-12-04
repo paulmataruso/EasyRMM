@@ -156,7 +156,9 @@ var definitions = map[string]definition{
 	"health":   healthReport,
 	"alerts":   alertsReport,
 
-	"security": securityReport,
+	"security":   securityReport,
+	"compliance": complianceReport,
+	"disks":      disksReport,
 
 	"patch-compliance":    patchComplianceReport,
 	"patch-installations": patchInstallationsReport,
@@ -166,7 +168,7 @@ var definitions = map[string]definition{
 
 // Names lists the reports there are.
 func Names() []string {
-	return []string{"devices", "software", "health", "alerts", "security", "patch-compliance", "patch-installations", "contacts"}
+	return []string{"devices", "software", "health", "alerts", "security", "compliance", "disks", "patch-compliance", "patch-installations", "contacts"}
 }
 
 // Service runs reports.

@@ -32,13 +32,15 @@ var errTooManyZips = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "r
 
 // API serves the script and job routes.
 type API struct {
-	svc  *jobs.Service
-	zips *auth.KeyedLimiter
+	svc      *jobs.Service
+	zips     *auth.KeyedLimiter
+	sessions *httpapi.Sessions
 }
 
-// New builds the API.
-func New(svc *jobs.Service) *API {
-	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers)}
+// New builds the API; sessions asks for the step-up that a download of
+// output needs (ADR-0063).
+func New(svc *jobs.Service, sessions *httpapi.Sessions) *API {
+	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers), sessions: sessions}
 }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
@@ -443,6 +445,11 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if q := r.URL.Query(); q.Has("download") {
+		// A file of output leaves the console, so it needs a fresh second
+		// factor; reading it on the page does not (ADR-0063).
+		if err := a.outputStepUp(r); err != nil {
+			return err
+		}
 		f, err := a.svc.DownloadOutput(r.Context(), httpapi.Caller(r), id, q.Get("download"))
 		if err != nil {
 			return err
@@ -460,6 +467,17 @@ func (a *API) runOutput(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// outputStepUp asks a browser session for a fresh second factor before a file
+// of output (ADR-0063). An API key has no session to step up, so it is not
+// asked: the service still requires job.view_sensitive of the key's owner at
+// the run's site, and records the read.
+func (a *API) outputStepUp(r *http.Request) error {
+	if id := httpapi.IdentityFrom(r.Context()); id != nil && id.APIKey {
+		return nil
+	}
+	return a.sessions.StepUp(r)
 }
 
 // writeFile sends a download. Its name is letters, digits, '.', '_', '-'
@@ -483,6 +501,9 @@ func writeFile(w http.ResponseWriter, f *jobs.File, contentType string) {
 func (a *API) jobOutputZip(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
+		return err
+	}
+	if err := a.outputStepUp(r); err != nil {
 		return err
 	}
 	c := httpapi.Caller(r)

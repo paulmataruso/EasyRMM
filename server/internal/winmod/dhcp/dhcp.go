@@ -244,6 +244,8 @@ func Actions() []winmod.Action {
 		return with(write(name, label, 30, scopeParam(), ipParam("ipAddress")), guardScopeAndIP)
 	}
 
+	restart := destructive(write("service_restart", "Restart the DHCP Server service", 90, winmod.Param{Name: "device", Type: winmod.Name, Required: true, Max: 64}), "device")
+	restart.SubjectIsDeviceName = true
 	failovers := read[Failovers]("failover_list", "List the DHCP failover relationships", 60)
 	failovers.Freshness = 5 * time.Minute
 	foName := winmod.Param{Name: "name", Type: winmod.Text, Required: true, Min: 1, Max: 60, Pattern: failoverName}
@@ -258,7 +260,7 @@ func Actions() []winmod.Action {
 	foReplicate := write("failover_replicate", "Replicate a DHCP failover relationship", 120, foName)
 
 	return []winmod.Action{
-		status, scopeList, failovers, foCreate, foRemove, foReplicate,
+		status, scopeList, failovers, foCreate, foRemove, foReplicate, restart,
 		with(read[Scope]("scope_get", "Read a DHCP scope", 60, scopeParam()), guardScope),
 		with(read[Exclusions]("exclusion_list", "List the exclusion ranges", 30, scopeParam()), guardScope),
 		with(read[Reservations]("reservation_list", "List the reservations", 30, scopeParam()), guardScope),

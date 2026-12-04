@@ -191,6 +191,25 @@ export function ReservationDialog({ scope, reservation, change, onClose }: { sco
 }
 
 /** Removing a reservation, an exclusion or a lease: one confirmation each, tier 2. */
+/** Tier 3: clients cannot renew while the service restarts. Confirmed by the computer's name. */
+export function RestartDialog({ deviceName, change, onClose }: { deviceName: string; change: Change; onClose: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Restart the DHCP Server service"
+      confirmLabel="Restart service"
+      tone="danger"
+      confirmText={deviceName}
+      loading={change.isPending}
+      error={change.error}
+      onConfirm={() => change.mutate({ action: "dhcp.service_restart", params: { device: deviceName }, confirm: confirmText("dhcp.service_restart", deviceName) }, { onSuccess: onClose })}
+    >
+      Clients cannot get or renew an address while the service restarts. It needs a second factor.
+    </ConfirmDialog>
+  );
+}
+
 export function SimpleConfirm({ title, label, children, action, params, change, onClose }: {
   title: string;
   label: string;

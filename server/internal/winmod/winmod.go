@@ -130,6 +130,16 @@ type Action struct {
 	// another, such as an NTFS rewrite). A second request is refused with
 	// "busy" until the first ends.
 	OneAtATime string
+	// BusyCode and BusyMessage, when set, replace the "busy" refusal of a
+	// second action of the OneAtATime group (Defender names it scan_running).
+	BusyCode, BusyMessage string
+	// Guard, when set, is the module's check of the request against what the
+	// server last read from the computer (a stored snapshot, never a new
+	// read): it returns an *apperr.Error that refuses the request before a
+	// job exists (Defender's 409 managed_by_policy). It sees the canonical
+	// parameters. A missing or old snapshot is not a refusal: the script
+	// checks again on the computer.
+	Guard func(look SnapshotLookup, params map[string]any) error
 	// AuditFromResult names fields of a successful result's data that are
 	// copied into the result's audit row (an old value kept for a manual
 	// restore). Only text and numbers are copied, each cut at 4,000 characters.
@@ -168,6 +178,10 @@ type Action struct {
 	// least), while the module is on and the organization is allowed. Only
 	// for a read with no required parameters that an alert needs.
 	Schedule time.Duration
+	// ScheduleStates are role states, besides "present" and "passive", in
+	// which the scheduled read also runs: Windows Backup reads a server that
+	// lacks the feature ("not_installed") so that its alert can say so.
+	ScheduleStates []string
 	// Changes says a successful run changes the module's state, so the
 	// module's snapshots of the device are dropped.
 	Changes bool
@@ -177,6 +191,10 @@ type Action struct {
 	// agent starts encryption only after that key is verified.
 	NeedsEscrow bool
 }
+
+// SnapshotLookup returns the stored snapshot of a read action of the
+// request's own device (no parameters), when it is at most maxAge old.
+type SnapshotLookup func(action string, maxAge time.Duration) (json.RawMessage, bool)
 
 // IsPlainRead says the action only reads: it changes nothing, asks for no
 // confirmation or step-up, runs as a script and needs a "view" permission. Only
@@ -246,6 +264,8 @@ func (a Action) check() error {
 		return errors.New("the name must be <module>.<action>")
 	case a.IsNative() && (a.Script != "" || a.ScriptSHA256 != "" || a.Shell != "" || !nativeName.MatchString(a.Native)):
 		return errors.New("a native action names its handler and has no script, pin or shell")
+	case a.Timeout > 4*3600:
+		return errors.New("a job's time limit is at most 4 hours")
 	case a.Version < 1 || (a.Script == "" && !a.IsNative()) || a.Decode == nil || a.Permission == "" || a.Timeout < 1 || a.Keep <= 0:
 		return errors.New("version, script, decoder, permission, timeout and retention are required")
 	case !a.IsNative() && a.ScriptSHA256 != agentproto.HashScript(a.Script):

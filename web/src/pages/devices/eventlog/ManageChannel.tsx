@@ -4,7 +4,7 @@ import { saveFile } from "./EventlogTools";
 import type { Device, EventlogChannel, EventlogManageRequest, EventlogMode, EventlogResult } from "../../../api/types";
 import { Alert, Button, Card, Field, Input, KeyValueList, Select } from "../../../components/ui";
 import { Dialog } from "../../../components/Dialog";
-import { isSecurityChannel, sizeText } from "./eventlogText";
+import { isSecurityChannel, nearFullText, policyText, sizeText } from "./eventlogText";
 import { startManage } from "./runOp";
 
 const MIB = 1 << 20;
@@ -43,7 +43,7 @@ export function warningsFor(c: EventlogChannel, next: { mode: EventlogMode; enab
 export function ManageChannel({ device, channel, crash, onChanged }: {
   device: Device;
   channel: EventlogChannel;
-  crash?: { value: number; set: boolean };
+  crash?: { value: number; set: boolean; free?: number };
   onChanged: () => void;
 }) {
   const security = isSecurityChannel(channel.name);
@@ -117,6 +117,22 @@ export function ManageChannel({ device, channel, crash, onChanged }: {
                 ? "This computer stops if its Security log fills and cannot overwrite."
                 : "This computer does not stop when its Security log is full."}
             {crashStops && modeOf(channel) !== "overwrite" && " The log is set not to overwrite: choose Overwrite events as needed."}
+          </Alert>
+        )}
+        {(channel.size !== undefined || crash?.free !== undefined) && (
+          <p className="text-xs text-muted" aria-label="Log use">
+            {channel.size !== undefined && `The log file holds ${sizeText(channel.size)} of ${sizeText(channel.maxSize)}. `}
+            {crash?.free !== undefined && `${sizeText(crash.free)} is free on the disk that holds the logs.`}
+          </p>
+        )}
+        {nearFullText(channel) && (
+          <Alert tone="warn" title="The log is nearly full">
+            {nearFullText(channel)}
+          </Alert>
+        )}
+        {policyText(channel.policy) && (
+          <Alert tone="info" title="Set by Group Policy">
+            Group Policy sets this log's {policyText(channel.policy)}. A change made here is put back at the next policy refresh: change the policy instead.
           </Alert>
         )}
         <form className="flex flex-col gap-3" onSubmit={apply}>

@@ -484,6 +484,8 @@ function Get-EditPaths([string]$fn_Area, [string]$fn_Root) {
         $fn_list.Add('Machine/Microsoft/Windows NT/Audit/audit.csv')
     } elseif ($fn_Area -eq 'firewall') {
         $fn_list.Add('Machine/registry.pol')
+    } elseif ($fn_Area -eq 'redirection') {
+        $fn_list.Add('User/Documents & Settings/fdeploy1.ini')
     } elseif ($fn_Area -eq 'preferences') {
         foreach ($fn_side in @('Machine', 'User')) {
             $fn_pref = Join-Path (Join-Path $fn_Root $fn_side) 'Preferences'
@@ -516,7 +518,7 @@ function Get-EditPaths([string]$fn_Area, [string]$fn_Root) {
 }
 # A path in a payload is a path under the GPO's tree: a side, then at most five names, none of them a dot.
 function Test-EditPath([string]$fn_Rel) {
-    return ($fn_Rel -cmatch '^(Machine|User)(/[A-Za-z0-9_ ()-][A-Za-z0-9_. ()-]{0,79}){1,5}$')
+    return ($fn_Rel -cmatch '^(Machine|User)(/[A-Za-z0-9_ ()&-][A-Za-z0-9_. ()&-]{0,79}){1,5}$')
 }
 # A file's text for comparing: decoded, trimmed, empty lines and comments dropped, spacing around = ignored, lines sorted. An import
 # may rewrite a file's layout; this says whether the content is the one that was meant.
@@ -634,7 +636,7 @@ try {
             if (Test-Path -LiteralPath $target -PathType Leaf) { $have = (Get-HexHash ([System.IO.File]::ReadAllBytes($target))) }
             if ($have -ne [string]$f.base) { Stop-With 'changed_meanwhile' 'A file of the GPO was changed by someone else since it was read. Reload it and try again.' }
             $beforeMap[$rel] = $(if ($have -eq '') { 'not there' } else { $have.Substring(0, 12) })
-            if ($f.delete -eq $true) {
+            if ((Get-Prop $f 'delete') -eq $true) {
                 if ($have -ne '') { Remove-Item -LiteralPath $target -Force }
                 $afterMap[$rel] = 'removed'
                 continue
@@ -679,7 +681,7 @@ try {
             foreach ($f in @($manifest.files)) {
                 $rel = [string]$f.path
                 $landed = Join-Path ([string]$check.Root) ($rel.Replace('/', '\'))
-                if ($f.delete -eq $true) {
+                if ((Get-Prop $f 'delete') -eq $true) {
                     if (Test-Path -LiteralPath $landed -PathType Leaf) { $verified = $false }
                     continue
                 }

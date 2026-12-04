@@ -130,6 +130,11 @@ var ErrRestart = errors.New("runner: the agent must restart into another build")
 // and must restart to read it (ADR-0061).
 var ErrMoved = errors.New("runner: the agent changed its server address and must restart")
 
+// ErrReenrolled ends Run when the state folder names another device than the
+// one this process runs as: the machine was enrolled again, and this process
+// must not check in under its old identity. It restarts to read the new one.
+var ErrReenrolled = errors.New("runner: the machine was enrolled again and the agent must restart")
+
 // ErrRemoved ends Run when the agent must uninstall itself in this process.
 var ErrRemoved = errors.New("runner: the agent must uninstall itself")
 
@@ -261,6 +266,10 @@ type Runner struct {
 	// does. It runs on a goroutine of its own, so that a slow disk never
 	// delays a heartbeat.
 	Hardware func(ctx context.Context) agentproto.HardwareReport
+	// BMC reads the management controllers of the site this computer is the
+	// reader of (ADR-0098); it runs after each hardware reading, and does
+	// nothing where the computer is not the reader. nil never does.
+	BMC func(ctx context.Context)
 
 	// Channel is the WebSocket channel (ADR-0059); nil never uses one.
 	Channel Channel
@@ -450,6 +459,17 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
+// reenrolled says whether the state folder holds an enrollment of another
+// device than the one this process runs as. A folder that cannot be read, or
+// holds none, leaves the agent running as it is.
+func (r *Runner) reenrolled() bool {
+	if r.DeviceID == "" {
+		return false
+	}
+	cfg, _, err := r.Store.Load()
+	return err == nil && cfg.DeviceID != r.DeviceID
+}
+
 // safeBeat wraps beat with panic recovery: a panic in the heartbeat kills
 // neither the agent's process nor its heartbeat loop. It is logged and
 // treated as a failed heartbeat (the next one is retried after backoff).
@@ -469,6 +489,9 @@ func (r *Runner) safeBeat(ctx context.Context) (wait time.Duration, err error) {
 // beat sends one heartbeat and acts on the answer. It returns how long to
 // wait before the next one, or ErrRestart, ErrRemoved or ctx's error.
 func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
+	if r.reenrolled() {
+		return 0, ErrReenrolled
+	}
 	f := r.Facts()
 	if r.Mesh != nil && r.Mesh.Installed() {
 		id, err := r.Mesh.NodeID(ctx)
@@ -757,6 +780,7 @@ func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 		icancel()
 		if !newFields {
 			inv.PowerShell = nil
+			inv.Security = nil
 		}
 		b, err := json.Marshal(inv)
 		if err != nil {
@@ -992,6 +1016,9 @@ func (r *Runner) sendHardware(ctx context.Context) {
 		r.Log.Debug("the server does not take hardware reports; the reading is dropped")
 	default:
 		r.Log.Warn("sending the hardware report failed; the reading is dropped", "error", err)
+	}
+	if r.BMC != nil && ctx.Err() == nil {
+		r.BMC(ctx)
 	}
 }
 

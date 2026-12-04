@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -247,7 +248,7 @@ func (k *Keystore) statusLocked() keystore.Status {
 	if k.st == nil {
 		return keystore.Status{State: keystore.StateUninitialised, Versions: []keystore.KEKVersion{}, TPMAvailable: k.opts.HasTPM()}
 	}
-	out := keystore.Status{Mode: k.st.Mode, Primary: k.st.primary(), Versions: []keystore.KEKVersion{}, TPMAvailable: k.opts.HasTPM()}
+	out := keystore.Status{Mode: k.st.Mode, Primary: k.st.primary(), Versions: []keystore.KEKVersion{}, TPMAvailable: k.opts.HasTPM(), LostVersions: slices.Clone(k.st.Lost)}
 	for _, r := range k.st.Versions {
 		out.Versions = append(out.Versions, keystore.KEKVersion{
 			Version: r.Version, CheckValue: fmt.Sprintf("%x", r.CheckValue), Mode: r.Mode, State: r.State,
@@ -255,6 +256,9 @@ func (k *Keystore) statusLocked() keystore.Status {
 			Proof: r.Proof, BundleTakenAt: r.BundleTakenAt,
 			CanConfirm: r.RecoveryVerifiedAt == nil && (r.SelfChecked || k.st.codeProved()),
 		})
+	}
+	for _, d := range k.st.Destroyed {
+		out.Destroyed = append(out.Destroyed, keystore.DestroyedVersion{Version: d.Version, DestroyedAt: d.DestroyedAt})
 	}
 	out.RecoveryVerified = out.Primary != 0
 	if len(k.keks) > 0 {

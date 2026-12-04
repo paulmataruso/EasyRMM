@@ -61,12 +61,13 @@ func TestAlertsAPI(t *testing.T) {
 	// Four for devices, five for disk health (ADR-0065), hardware errors and
 	// battery wear (ADR-0065, slices 3 and 4), and remote access down and
 	// EasyRMM agent silent (ADR-0069), three battery and disk degradation
-	// policies (ADR-0065, slice 6) and the log detections (ADR-0060).
+	// policies (ADR-0065, slice 6), RAID degraded and server hardware failing
+	// (ADR-0065, ADR-0098) and the log detections (ADR-0060).
 	seeded := map[string]policyView{}
 	for _, p := range policies.Items {
 		seeded[p.Name] = p
 	}
-	if len(policies.Items) != 16+len(logdetections.Defs) || !seeded["Disk almost full"].CanEdit || !seeded["Remote access down"].Enabled || !seeded["EasyRMM agent silent"].Enabled {
+	if len(policies.Items) != 18+len(logdetections.Defs) || !seeded["Disk almost full"].CanEdit || !seeded["Remote access down"].Enabled || !seeded["EasyRMM agent silent"].Enabled {
 		t.Fatalf("seeded policies %+v", policies.Items)
 	}
 
@@ -87,7 +88,7 @@ func TestAlertsAPI(t *testing.T) {
 	}
 	admin.expect(http.StatusOK, "GET", "/api/v1/alert-policies/"+p.ID, nil, &p)
 	admin.expect(http.StatusOK, "GET", "/api/v1/alert-policies?organizationId="+acme, nil, &policies)
-	if len(policies.Items) != 17+len(logdetections.Defs) {
+	if len(policies.Items) != 19+len(logdetections.Defs) {
 		t.Fatalf("Acme's policies %+v", policies.Items)
 	}
 	wantStatus(t, admin.do("GET", "/api/v1/alert-policies?organizationId=nope", nil), http.StatusUnprocessableEntity, "validation_failed")

@@ -546,3 +546,19 @@ func TestOurNamesAreNeverTheStockOnes(t *testing.T) {
 		}
 	}
 }
+
+// A folder that cannot be removed is retried, then reported with what was
+// left; one that can is removed at once.
+func TestRemoveAllRetryingReportsWhatIsLeft(t *testing.T) {
+	oldAttempts, oldWait := removeAttempts, removeWait
+	removeAttempts, removeWait = 3, time.Millisecond
+	t.Cleanup(func() { removeAttempts, removeWait = oldAttempts, oldWait })
+
+	err := removeAllRetrying(context.Background(), "bad\x00path")
+	if err == nil || !strings.Contains(err.Error(), "still in use after 3 tries") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := removeAllRetrying(context.Background(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+}

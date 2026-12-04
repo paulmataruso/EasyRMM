@@ -294,7 +294,7 @@ func (s *Service) Heartbeat(ctx context.Context, d Device, b Beat) *agentproto.S
 		if err := s.recheck(ctx, tx, d, b.Origin, rebuilt || justCapable); err != nil {
 			return err
 		}
-		out, err = s.instruction(ctx, tx, d, b.Origin)
+		out, err = s.instruction(ctx, tx, d, b.Origin, slices.Contains(b.Caps, agentproto.CapTrustHost))
 		return err
 	})
 	if err != nil {
@@ -305,12 +305,12 @@ func (s *Service) Heartbeat(ctx context.Context, d Device, b Beat) *agentproto.S
 }
 
 func (s *Service) saveState(ctx context.Context, tx pgx.Tx, device uuid.UUID, b Beat) error {
-	_, err := tx.Exec(ctx, `INSERT INTO device_tls_state AS t (device_id, origin, agent_sha256, capable, capable_at)
-		VALUES ($1, $2, $3, true, now())
+	_, err := tx.Exec(ctx, `INSERT INTO device_tls_state AS t (device_id, origin, agent_sha256, capable, capable_at, host_capable)
+		VALUES ($1, $2, $3, true, now(), $4)
 		ON CONFLICT (device_id) DO UPDATE SET origin = EXCLUDED.origin, agent_sha256 = EXCLUDED.agent_sha256,
-			capable_at = CASE WHEN t.capable THEN t.capable_at ELSE now() END, capable = true, updated_at = now()
-		WHERE t.origin <> EXCLUDED.origin OR t.agent_sha256 <> EXCLUDED.agent_sha256 OR NOT t.capable`,
-		device, truncate(b.Origin, 253), truncate(b.AgentSHA256, 64))
+			capable_at = CASE WHEN t.capable THEN t.capable_at ELSE now() END, capable = true, host_capable = EXCLUDED.host_capable, updated_at = now()
+		WHERE t.origin <> EXCLUDED.origin OR t.agent_sha256 <> EXCLUDED.agent_sha256 OR NOT t.capable OR t.host_capable <> EXCLUDED.host_capable`,
+		device, truncate(b.Origin, 253), truncate(b.AgentSHA256, 64), slices.Contains(b.Caps, agentproto.CapTrustHost))
 	return err
 }
 
@@ -391,7 +391,11 @@ func truncate(s string, n int) string {
 }
 
 // instruction signs the instruction for a device's pending rows.
-func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin string) (*agentproto.SignedTrust, error) {
+//
+// A row for a name other than the device's origin is a move's question, and goes
+// as the target host to a device that announced CapTrustHost (one host per
+// instruction); a device that did not leaves it pending.
+func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin string, hostCapable bool) (*agentproto.SignedTrust, error) {
 	rows, err := tx.Query(ctx, `SELECT scope, host, purpose, chain, add_certs, remove_certs, chain_id, request_id FROM device_tls_trust
 		WHERE device_id = $1 AND state = 'pending' ORDER BY scope, host, purpose, chain_id`, d.ID)
 	if err != nil {
@@ -415,6 +419,14 @@ func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin s
 		}
 		c := agentproto.TrustChain{ID: chainID, Purpose: purpose, Chain: chain}
 		switch {
+		case scope == agentproto.TrustScopeAgent && hostCapable && host != origin && validOrigin(host) && (p.TargetHost == "" || p.TargetHost == host):
+			p.TargetHost = host
+			p.TargetChains = append(p.TargetChains, c)
+			for _, a := range add {
+				if !slices.Contains(adds, a) {
+					adds = append(adds, a)
+				}
+			}
 		case scope == agentproto.TrustScopeAgent && host == origin:
 			p.Chains = append(p.Chains, c)
 			for _, a := range add {
@@ -444,7 +456,7 @@ func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin s
 		return nil, err
 	}
 	rows.Close()
-	if len(p.Chains)+len(p.EasyPatchChains) == 0 {
+	if len(p.Chains)+len(p.EasyPatchChains)+len(p.TargetChains) == 0 {
 		return nil, nil
 	}
 	if len(adds) > agentproto.MaxTrustAddCerts {
@@ -469,7 +481,7 @@ func (s *Service) instruction(ctx context.Context, tx pgx.Tx, d Device, origin s
 		s.log.Error("tlstrust: signing a trust instruction failed", "error", err, "device_id", d.ID)
 		return nil, nil
 	}
-	for _, c := range append(slices.Clone(p.Chains), p.EasyPatchChains...) {
+	for _, c := range slices.Concat(p.Chains, p.EasyPatchChains, p.TargetChains) {
 		if sent[c.ID] == p.ID {
 			continue
 		}
@@ -492,10 +504,10 @@ func requestID(p agentproto.TrustPayload) string {
 			h.Write([]byte{0})
 		}
 	}
-	write(p.DeviceID, p.Origin, p.EasyPatchHost)
+	write(p.DeviceID, p.Origin, p.EasyPatchHost, p.TargetHost)
 	write(p.AddCerts...)
 	write(p.RemoveCerts...)
-	for _, c := range append(slices.Clone(p.Chains), p.EasyPatchChains...) {
+	for _, c := range slices.Concat(p.Chains, p.EasyPatchChains, p.TargetChains) {
 		write(c.ID, c.Purpose)
 		write(c.Chain...)
 	}

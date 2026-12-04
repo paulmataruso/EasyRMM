@@ -504,7 +504,7 @@ func TestAnAnswerWithoutInstructionDropsTheReport(t *testing.T) {
 
 func TestCapsAnnounceTrust(t *testing.T) {
 	f := newFixture(t)
-	if c := f.agent.Caps(); len(c) != 1 || c[0] != agentproto.CapTrust {
+	if c := f.agent.Caps(); len(c) != 2 || c[0] != agentproto.CapTrust || c[1] != agentproto.CapTrustHost {
 		t.Errorf("caps = %v", c)
 	}
 }

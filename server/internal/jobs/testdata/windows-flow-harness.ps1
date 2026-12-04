@@ -13,7 +13,7 @@ $ErSettingsJson = [IO.File]::ReadAllText($Settings)
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
 $names = @('ErAllModules', 'ErOptionModule', 'ErListOptions', 'ErReportOnly', 'ErTaskName', 'ErTaskPath', 'ErProtectedFolder', 'ErInheritedFile',
     'ErFirewallDefaults', 'ErFirewallKeys', 'ErFirewallBase', 'ErRdpKey', 'ErRuleGroup', 'ErRestartIds',
-    'ErAsrKey', 'ErReputationRules', 'ErHarvestTaskName', 'ErLsaDays', 'ErFirewallDays', 'ErHarvestMaxValues', 'ErHarvestLog', 'ErLsaIfeo', 'ErLockWaitMinutes')
+    'ErAsrKey', 'ErReputationRules', 'ErHarvestTaskName', 'ErLsaDays', 'ErFirewallDays', 'ErHarvestMaxValues', 'ErHarvestLog', 'ErLsaIfeo', 'ErLockWaitMinutes', 'ErDenyRights')
 foreach ($st in $ast.EndBlock.Statements) {
     if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
         Invoke-Expression $st.Extent.Text
@@ -55,6 +55,11 @@ function Save-ErManifest { param($Manifest) $script:Saved = ($Manifest | Convert
 $script:Sec = @{ MinimumPasswordLength = '7'; LockoutBadCount = '0'; PasswordComplexity = '0' }
 $script:Smb = @{ 'server|EnableSMB1Protocol' = $true; 'server|RequireSecuritySignature' = $false }
 function Get-ErSecurityPolicy { return $script:Sec }
+$script:Rights = @{ SeDenyNetworkLogonRight = @('S-1-5-9') }
+$script:Logon = @{ AgentSids = @('S-1-5-18'); EnabledAdmins = @('S-1-5-21-1-2-3-500'); NonLocalAdmin = $false; AgentLocal = $false; IsDC = $false; DomainSid = ''; Read = $true }
+function Get-ErUserRights { return $script:Rights }
+function Get-ErLogonContext { return $script:Logon }
+function Set-ErRightsValue { param([string]$Right, $Data) $script:Rights[$Right] = @(([string]$Data -split ',') | Where-Object { $_ }) }
 function Set-ErSecurityValue { param([string]$Key, $Data) $script:Sec[$Key] = [string]$Data }
 function Get-SmbServerConfiguration { [CmdletBinding()] param() return [pscustomobject]@{ EnableSMB1Protocol = $script:Smb['server|EnableSMB1Protocol']; RequireSecuritySignature = $script:Smb['server|RequireSecuritySignature']; EnableSecuritySignature = $true } }
 function Set-ErSmbValue { param([string]$Side, [string]$Property, $Data) $script:Smb["$Side|$Property"] = [bool]$Data }
@@ -265,6 +270,59 @@ $m = Invoke-ErUndo 'accounts' @() $man2 $now
 Show 'sec undo' $m.outcome
 Show 'sec length undone' $script:Sec['MinimumPasswordLength']
 Show 'sec lockout undone' $script:Sec['LockoutBadCount']
+
+# 13b. Guards: deny-logon rights and disabling the built-in Administrator.
+$script:Reg.Clear(); $ErCannotTell = @()
+$script:Sec['EnableAdminAccount'] = '1'
+$man = New-ErManifest
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-deny-network', 'accounts-deny-interactive', 'accounts-admin-disabled') $man $now $c
+Show 'guard outcome' $m.outcome
+Show 'guard changed' ($c -join ',')
+Show 'guard network' ((@($m.settings | Where-Object { $_.id -eq 'accounts-deny-network' })[0]).note)
+Show 'guard admin' ((@($m.settings | Where-Object { $_.id -eq 'accounts-admin-disabled' })[0]).note)
+Show 'guard interactive' ($script:Rights['SeDenyInteractiveLogonRight'] -join ',')
+Show 'guard admin value' $script:Sec['EnableAdminAccount']
+$script:Logon.EnabledAdmins = @('S-1-5-21-1-2-3-500', 'S-1-5-21-1-2-3-1001')
+$script:Logon.NonLocalAdmin = $true
+$man = New-ErManifest
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-deny-network', 'accounts-admin-disabled') $man $now $c
+Show 'other admin changed' ($c -join ',')
+Show 'other admin network' ($script:Rights['SeDenyNetworkLogonRight'] -join ',')
+Show 'other admin value' $script:Sec['EnableAdminAccount']
+$man2 = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$m = Invoke-ErUndo 'accounts' @() $man2 $now
+Show 'other admin undo' $m.outcome
+Show 'other admin network undone' ($script:Rights['SeDenyNetworkLogonRight'] -join ',')
+Show 'other admin value undone' $script:Sec['EnableAdminAccount']
+$script:Logon.EnabledAdmins = @('S-1-5-21-1-2-3-500')
+$script:Logon.NonLocalAdmin = $false
+$ErOptions = @{ 'deny-logon-risk' = $true; 'last-admin-risk' = $true }
+$man = New-ErManifest
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-deny-network', 'accounts-admin-disabled') $man $now $c
+Show 'lifted changed' ($c -join ',')
+Show 'lifted admin value' $script:Sec['EnableAdminAccount']
+$ErOptions = @{}
+$script:Sec.Remove('EnableAdminAccount')
+
+# 13c. Renaming: always allowed, with the new name given; without it nothing is written; undo puts the old name back.
+$script:Sec['NewAdministratorName'] = 'Administrator'
+$man = New-ErManifest
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-rename-admin') $man $now $c
+Show 'rename no name' ((@($m.settings | Where-Object { $_.id -eq 'accounts-rename-admin' })[0]).note)
+$ErOptions = @{ 'rename-admin' = 'localadm1' }
+$c = New-Object System.Collections.ArrayList
+$m = Invoke-ErApply 'accounts' @('accounts-rename-admin') $man $now $c
+Show 'rename outcome' $m.outcome
+Show 'rename value' $script:Sec['NewAdministratorName']
+$man2 = ConvertTo-ErPlain (ConvertFrom-Json (ConvertTo-Json $man -Depth 10))
+$ErOptions = @{}
+$m = Invoke-ErUndo 'accounts' @() $man2 $now
+Show 'rename undone' $script:Sec['NewAdministratorName']
+$script:Sec.Remove('NewAdministratorName')
 
 # 14. SMB's configuration, and Schannel and WinRM as registry values.
 $man = New-ErManifest

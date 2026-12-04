@@ -21,15 +21,16 @@ func TestLongTailClassification(t *testing.T) {
 		{"Network List Manager Policies", "", true, "Read-only here"},
 		{"Internet Explorer Maintenance", "", true, "legacy"},
 		{"Policy-based QoS", "", false, "NetQos"},
-		{"Name Resolution Policy", "", false, "DnsClient"},
-		{"AppLocker", "", false, "Set-AppLockerPolicy"},
-		{"Folder Redirection", "", false, "backup and an import"},
 		// what the console edits has no note
 		{"Registry", "RegistrySettings", false, ""},
 		{"Security", "SecuritySettings", false, ""},
 		{"Scripts", "", false, ""},
 		{"Windows Firewall with Advanced Security", "", false, ""},
 		{"Drive Maps", "", false, ""},
+		// built in ADR-0083 amendments 41 to 43
+		{"Name Resolution Policy", "", false, ""},
+		{"AppLocker", "", false, ""},
+		{"Folder Redirection", "", false, ""},
 	} {
 		noAPI, note := classify(tc.name, tc.kind)
 		if noAPI != tc.noAPI || (tc.note == "") != (note == "") || (tc.note != "" && !strings.Contains(note, tc.note)) {

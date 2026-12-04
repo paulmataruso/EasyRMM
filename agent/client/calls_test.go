@@ -94,6 +94,16 @@ func TestCallsTheServerAnswers(t *testing.T) {
 			}
 			return err
 		}, `"protectorId":"p-1"`},
+		{"BMCTargets", agentproto.PathBMCTargets, `{"targets":[{"id":"b-1","address":"https://10.0.0.5"}]}`, func() error {
+			out, err := c.BMCTargets(ctx)
+			if err == nil && (len(out.Targets) != 1 || out.Targets[0].ID != "b-1") {
+				t.Errorf("bmc targets: %+v", out)
+			}
+			return err
+		}, `{}`},
+		{"BMCReadings", agentproto.PathBMCReadings, `{}`, func() error {
+			return c.BMCReadings(ctx, agentproto.BMCReadings{Readings: []agentproto.BMCReading{{ID: "b-1"}}})
+		}, `"id":"b-1"`},
 	}
 
 	// Before the agent has an identity nothing is sent.

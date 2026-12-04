@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/collected-logs", a.read)
 	r("GET /api/v1/devices/{id}/collected-logs/timeline", a.timeline)
 	r("GET /api/v1/devices/{id}/collected-logs/trends", a.trends)
+	r("GET /api/v1/devices/{id}/collected-logs/status", a.status)
 	a.registerSearches(mux)
 }
 
@@ -124,5 +125,21 @@ func (a *API) trends(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"days": days})
+	return nil
+}
+
+// status answers with how logging stands on the device: Configure logging item
+// by item, and the authentication log's file source (ADR-0060, Status).
+func (a *API) status(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	st, err := a.svc.Status(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return mapErr(err)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, st)
 	return nil
 }

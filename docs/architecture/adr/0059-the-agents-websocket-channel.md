@@ -417,10 +417,11 @@ and poll still work.
   connection, so a frame is acted on at most once.
 * **Agent-side off switch**: `EASYRMM_AGENT_CHANNEL=off` in the agent's
   environment; the agent then never connects.
-* **Not built in A1**: reporting `replayed` in the heartbeat (the contract has no
-  field for it; it is logged), and acting on `jobs`, `logs`, `repair` and `settings`
+* **Not built in A1**: acting on `jobs`, `logs`, `repair` and `settings`
   frames (M1 to M5); the agent treats them as unlisted for now. The sleep check is
-  unit-tested with a forced jump, not on a real suspend.
+  unit-tested with a forced jump, not on a real suspend. Reporting `replayed` in
+  the heartbeat is built (`ChannelReport.LastReplayed`; the server logs it as a
+  warning), checked 2026-12-04.
 
 ## Decision
 

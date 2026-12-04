@@ -39,6 +39,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	handle("GET /api/v1/organizations/{org}/log-settings", a.getOrg)
 	handle("PUT /api/v1/organizations/{org}/log-settings", a.putOrg)
 	handle("DELETE /api/v1/devices/{id}/logs/purge", a.purge)
+	handle("GET /api/v1/logs/scheduled-purges", a.scheduledPurges)
+	handle("DELETE /api/v1/logs/scheduled-purges/{id}", a.cancelScheduledPurge)
 }
 
 func (a *API) platform(h httpapi.HandlerFunc) httpapi.HandlerFunc {
@@ -178,5 +180,32 @@ func (a *API) purge(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+// scheduledPurges lists the waiting purges of a moved device's earlier logs
+// that the caller may cancel, for one device with ?deviceId=.
+func (a *API) scheduledPurges(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.QueryID(r, "deviceId")
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.ScheduledPurges(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[logsettings.ScheduledPurge]{Items: items})
+	return nil
+}
+
+func (a *API) cancelScheduledPurge(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.svc.CancelScheduledPurge(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

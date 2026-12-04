@@ -31,5 +31,8 @@ func (SystemManager) DeleteProtector(context.Context, string, string) error { re
 // AddTPMProtector reports that BitLocker is not available.
 func (SystemManager) AddTPMProtector(context.Context, string) error { return ErrUnsupported }
 
+// AddTPMPINProtector reports that BitLocker is not available.
+func (SystemManager) AddTPMPINProtector(context.Context, string, string) error { return ErrUnsupported }
+
 // StartEncryption reports that BitLocker is not available.
 func (SystemManager) StartEncryption(context.Context, string, bool) error { return ErrUnsupported }

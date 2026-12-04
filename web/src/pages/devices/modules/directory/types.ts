@@ -158,6 +158,7 @@ export interface UserDetail {
   company: string;
   office: string;
   ou: string;
+  accountExpiresAt: string | null;
   groups: string[];
   protection: ProtectionLevel;
   reason: string;

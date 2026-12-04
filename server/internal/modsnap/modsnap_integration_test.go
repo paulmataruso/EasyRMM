@@ -31,6 +31,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/backup"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dhcp"
 )
@@ -57,7 +58,7 @@ func newFx(t *testing.T) *fx {
 		t.Fatal(err)
 	}
 	mods := modules.New(inst.DB, au, log)
-	cat, err := winmod.NewCatalog(slices.Concat(defender.Actions(), dhcp.Actions())...)
+	cat, err := winmod.NewCatalog(slices.Concat(defender.Actions(), dhcp.Actions(), backup.Actions())...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +99,15 @@ func (f *fx) exec(sql string, args ...any) {
 	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error { _, err := tx.Exec(f.ctx, sql, args...); return err }); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func (f *fx) str(sql string, args ...any) string {
+	f.t.Helper()
+	var s string
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error { return tx.QueryRow(f.ctx, sql, args...).Scan(&s) }); err != nil {
+		f.t.Fatal(err)
+	}
+	return s
 }
 
 func (f *fx) count(sql string, args ...any) int {
@@ -238,6 +248,37 @@ func TestScheduledReads(t *testing.T) {
 	f.exec(`INSERT INTO windows_module_settings (organization_id, site_id, module, enabled) VALUES ($1, $2, 'defender', false)`, f.acme, f.hq)
 	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
 		t.Errorf("sweep with the module off started %d reads, %v", n, err)
+	}
+}
+
+// A server without Windows Server Backup is read by the hourly status read, so that the "not installed" alert has a
+// reading; a desktop whose File History is off ("unconfigured") is not read at all.
+func TestScheduledReadsIncludeAServerWithoutTheFeature(t *testing.T) {
+	f := newFx(t)
+	restore := devscope.Set(f.acme)
+	t.Cleanup(restore)
+	role := func(name, state string) uuid.UUID {
+		d := f.device(f.acme, f.hq, name, 0)
+		f.exec(`UPDATE devices SET roles = jsonb_build_array(jsonb_build_object('name', 'windows_backup', 'state', $2::text)) WHERE id = $1`, d, state)
+		return d
+	}
+	missing := role("no-feature", "not_installed")
+	present := role("has-feature", "present")
+	off := role("fh-off", "unconfigured")
+	if _, err := f.svc.Sweep(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	action := func(d uuid.UUID) string {
+		return f.str(`SELECT coalesce(string_agg(j.winmod->>'action', ',' ORDER BY j.winmod->>'action'), '') FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE r.device_id = $1`, d)
+	}
+	if got := action(missing); got != "windows_backup.status" {
+		t.Errorf("a server without the feature is read as %q", got)
+	}
+	if got := action(present); got != "windows_backup.events,windows_backup.status" {
+		t.Errorf("a server with the feature is read as %q", got)
+	}
+	if got := action(off); got != "" {
+		t.Errorf("an unconfigured computer is read as %q", got)
 	}
 }
 

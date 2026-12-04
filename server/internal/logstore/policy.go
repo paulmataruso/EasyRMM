@@ -98,6 +98,22 @@ func (s *Store) PurgeDevice(ctx context.Context, device uuid.UUID) (blocks, even
 	return blocks, events, nil
 }
 
+// PurgeDeviceIn deletes a device's blocks, facts and detections of one
+// organization: what a device moved to another organization left behind. What
+// it collected for the organization it is in now stays.
+func (s *Store) PurgeDeviceIn(ctx context.Context, device, org uuid.UUID) (blocks, events int64, err error) {
+	if !s.Ready() {
+		return 0, 0, ErrUnavailable
+	}
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT blocks_deleted, events_deleted FROM easyrmm_logs_purge_device_org($1, $2)`, device, org).Scan(&blocks, &events)
+	})
+	if err != nil {
+		return 0, 0, s.unavailable(ctx, err)
+	}
+	return blocks, events, nil
+}
+
 // PurgeScope deletes every block, fact and detection of an organization or a
 // site ("organization" or "site"), and returns what it deleted. The log store
 // is not asked who the scope was: a purge of logs the main database no longer

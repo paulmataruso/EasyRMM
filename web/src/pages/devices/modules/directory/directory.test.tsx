@@ -63,6 +63,8 @@ function controller(refuse: Record<string, { code: string; message: string }> = 
     status: STATUS, health_read: HEALTH, user_list: USERS, group_list: GROUPS, group_members: MEMBERS,
     user_reset_password: { mustChange: true, unlocked: false }, ou_tree: { parent: "DC=corp,DC=test", items: [{ dn: "OU=Staff,DC=corp,DC=test", name: "Staff", kind: "ou", protectedFromDelete: true, writable: true }] },
     user_create: { id: "S-1-5-21-1-2-3-2001", sam: "bob2", name: "Bob Two" }, group_create: { id: "g", sam: "G", name: "G" }, computer_list: { items: [{ id: "S-1-5-21-1-2-3-3001", sam: "PC1$", name: "PC1", dnsName: "pc1.corp.test", os: "Windows 11", enabled: true, controller: false }, { id: "S-1-5-21-1-2-3-3002", sam: "DC1$", name: "DC1", dnsName: "dc1.corp.test", os: "Server", enabled: true, controller: true }], next: null, scanned: 2 },
+    user_get: { id: "S-1-5-21-1-2-3-1104", sam: "ann", upn: "ann@corp.test", name: "Ann Ordinary", displayName: "Ann", givenName: "", surname: "", description: "", mail: "", telephone: "", title: "", department: "", company: "", office: "", ou: "DC=corp,DC=test", accountExpiresAt: "2030-01-01T00:00:00Z", groups: [], protection: "none", reason: "" },
+    user_set: { changed: ["upn"] },
     computer_disable: { done: true }, group_remove_member: { done: true },
     privileged_members: { groups: [{ id: "S-1-5-21-1-2-3-512", name: "Domain Admins", tier: 1, total: 1, changedAt: null, members: [{ id: "S-1-5-21-1-2-3-500", name: "Administrator", kind: "user" }] }] }, user_disable: { done: true }, user_unlock: { done: true },
   };
@@ -205,12 +207,36 @@ describe("the Directory tab", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create a user" });
     await userEvent.type(within(dialog).getByLabelText(/Sign-in name/), "bob2");
     await userEvent.type(within(dialog).getByLabelText("Full name"), "Bob Two");
+    await userEvent.type(within(dialog).getByLabelText("Account expires on (optional)"), "2031-02-03");
     await userEvent.type(within(dialog).getByLabelText(/Type bob2 to confirm/), "bob2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
     await within(dialog).findByText(/The user was created/);
     const sent = api.callsTo("POST /devices/:id/winmod/:action").find((c) => c.params.action === "active_directory.user_create")!;
-    expect(sent.body).toMatchObject({ params: { ou: "DC=corp,DC=test", sam: "bob2", name: "Bob Two", mustChange: true }, confirm: "active_directory.user_create:bob2" });
+    expect(sent.body).toMatchObject({ params: { ou: "DC=corp,DC=test", sam: "bob2", name: "Bob Two", mustChange: true, accountExpires: "2031-02-03" }, confirm: "active_directory.user_create:bob2" });
     expect((sent.body as { params: Record<string, unknown> }).params).not.toHaveProperty("password");
+  });
+
+  it("edits the sign-in name and sets or removes the account expiry", async () => {
+    const api = installFakeApi(controller({}, ORGADMIN));
+    renderApp("/devices/d1?tab=roles");
+    await readAll();
+    await userEvent.click(within(screen.getByText("Ann Ordinary").closest("tr")!).getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog");
+    const upn = await within(dialog).findByLabelText("Sign-in name (UPN)");
+    await userEvent.clear(upn);
+    await userEvent.type(upn, "ann@new.test");
+    await userEvent.type(within(dialog).getByLabelText("Account expires on"), "2032-05-06");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText(/Saved/);
+    const sets = () => api.callsTo("POST /devices/:id/winmod/:action").filter((c) => c.params.action === "active_directory.user_set");
+    expect(sets()[0]!.body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", upn: "ann@new.test", accountExpires: "2032-05-06" }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
+    await userEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await userEvent.click(within(screen.getByText("Ann Ordinary").closest("tr")!).getByRole("button", { name: "Edit" }));
+    const again = await screen.findByRole("dialog");
+    await userEvent.click(await within(again).findByRole("checkbox", { name: /Remove the expiry/ }));
+    await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+    await within(again).findByText(/Saved/);
+    expect(sets()[1]!.body).toEqual({ params: { id: "S-1-5-21-1-2-3-1104", noExpiry: true }, confirm: "active_directory.user_set:S-1-5-21-1-2-3-1104" });
   });
 
   it("lists computers without offering a change to a domain controller, and shows the privileged groups to those who may", async () => {

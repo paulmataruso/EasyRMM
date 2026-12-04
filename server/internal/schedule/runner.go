@@ -414,7 +414,25 @@ func (s *Service) launch(ctx context.Context, t *Task, runID uuid.UUID) (jobIDs 
 	if bad != "" {
 		return fail("%s", bad)
 	}
-	devs, offline, err := s.resolve(ctx, c, t, sc, w, nil)
+	// A saved selection is resolved again now. One that grew past what was confirmed is held, never widened; one
+	// that shrank runs on what is left.
+	rt := t
+	if sel := t.Targets.Selection; sel != nil && t.ScriptID != nil {
+		ids, counts, err := s.scripts.ResolveScriptSelection(ctx, c, *t.ScriptID, *sel)
+		if err != nil {
+			return fail("The selection could not be resolved: %v", err)
+		}
+		if err := counts.Widened(t.Targets.Confirmed); err != nil {
+			return nil, RunSkipped, " Held (selection_changed): " + err.Error() + " Confirm the new number on the task to release it.", 0
+		}
+		if len(ids) == 0 {
+			return nil, RunSucceeded, " No device matched the selection; no job was made.", 0
+		}
+		cp := *t
+		cp.Targets.DeviceIDs = ids
+		rt = &cp
+	}
+	devs, offline, err := s.resolve(ctx, c, rt, sc, w, nil)
 	if err != nil {
 		return fail("The targets could not be resolved: %v", err)
 	}

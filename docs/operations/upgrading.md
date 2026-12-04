@@ -78,6 +78,13 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
+A release that needs an earlier one to run first names it in `deploy/upgrade-from`.
+`setup.sh --upgrade` refuses to go on, before it changes anything, when the
+version that runs is older, and tells you which version to install first. It
+asks the running server; with the server stopped, it reads `EASYRMM_VERSION`
+from the old `.env`. If it can learn neither, start the installed version and
+run it again.
+
 `setup.sh --upgrade` takes every setting from `.env`, so the options you
 installed with are not given again and nothing is asked. It keeps `.env`'s
 values and secrets, adds secrets the release needs, gives the data

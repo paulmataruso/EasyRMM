@@ -123,6 +123,20 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	wantStatus(t, admin.do("PUT", "/api/v1/syslog-destinations/"+nobody, in), http.StatusNotFound, "")
 	wantStatus(t, admin.do("DELETE", "/api/v1/syslog-destinations/"+nobody, nil), http.StatusNotFound, "")
 	wantStatus(t, admin.do("POST", "/api/v1/syslog-destinations/"+nobody+"/approve-private", map[string]any{"approved": true}), http.StatusNotFound, "")
+	// Its recent deliveries: a list; for an id nobody has, or that is not an id, none.
+	var deliveries struct {
+		Items []struct {
+			Kind string `json:"kind"`
+		} `json:"items"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/syslog-destinations/"+d.ID+"/deliveries", nil, &deliveries)
+	if deliveries.Items == nil {
+		t.Fatal("deliveries: no list")
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/syslog-destinations/"+nobody+"/deliveries", nil), http.StatusNotFound, "")
+	if r := admin.do("GET", "/api/v1/syslog-destinations/not-an-id/deliveries", nil); r.status < 400 || r.status >= 500 {
+		t.Fatalf("deliveries of an id that is not one: %d", r.status)
+	}
 	if r := admin.do("GET", "/api/v1/syslog-destinations/not-an-id", nil); r.status < 400 || r.status >= 500 {
 		t.Fatalf("an id that is not one: %d", r.status)
 	}
@@ -172,6 +186,9 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	wantStatus(t, org.do("GET", base+"/"+nobody, nil), http.StatusNotFound, "")
 	wantStatus(t, org.do("PUT", base+"/"+nobody, own), http.StatusNotFound, "")
 	wantStatus(t, org.do("DELETE", base+"/"+nobody, nil), http.StatusNotFound, "")
+	// An organization reads its own destination's deliveries, not the platform's.
+	org.expect(http.StatusOK, "GET", base+"/"+od.ID+"/deliveries", nil, &deliveries)
+	wantStatus(t, org.do("GET", base+"/"+d.ID+"/deliveries", nil), http.StatusNotFound, "")
 	if r := org.do("PUT", base+"/"+od.ID, "not an object"); r.status < 400 || r.status >= 500 {
 		t.Fatalf("a body that is not an object: %d", r.status)
 	}

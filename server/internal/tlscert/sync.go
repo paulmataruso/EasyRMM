@@ -208,6 +208,9 @@ func (s *Service) tick(ctx context.Context, lead interface {
 
 // consider decides whether the scheduler makes an attempt for a name now.
 func (s *Service) consider(ctx context.Context, name string) {
+	if s.isRetired(name) {
+		return
+	}
 	row, err := s.loadRow(ctx, name)
 	if err != nil {
 		return
@@ -245,6 +248,9 @@ func (s *Service) evaluate(ctx context.Context, name string) {
 		return
 	}
 	level, reason := alertFor(row, s.deps.Now())
+	if s.isRetired(name) {
+		level, reason = LevelNone, ""
+	}
 	if level == row.AlertLevel {
 		return
 	}

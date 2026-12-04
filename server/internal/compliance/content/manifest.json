@@ -19,7 +19,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "27536d0e321668a850829a626ca87113ef4c13e4fbc84096bdcd3aa07844d5ba"
+   "sha256": "01a171e7d8ecaa4394379a987e085f6b38cbd15d63d05d7ad9c4c3d00a2839fa"
   },
   {
    "path": "packs/anssi-bp-028.json",
@@ -79,7 +79,7 @@
    "review_state": "needed",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "1b43128138f128f0946329cf48d60aa0b1d6cdd1c33ac8c50be9dca8fee41b00"
+   "sha256": "af3948cd48eab9ee02de28362c4a0ce635c9545912238bf7df939c137ff5aa8b"
   },
   {
    "path": "packs/gdpr-indicative.json",
@@ -109,7 +109,7 @@
    "review_state": "needed",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "65703a42d554b8641d2b751155813fb16ea91adcf117cd275ba23e745e94d57a"
+   "sha256": "9c5ff4bee8158331191e7ded363fab7f6ceecf21b91a73cb4dcfe49d38bc3236"
   },
   {
    "path": "packs/nist-800-171r2.json",
@@ -159,7 +159,7 @@
    "review_state": "none",
    "author": "EasyRMM",
    "derived_from_content": false,
-   "sha256": "c44aa483c008b565fa07155f25e1e5eae0c053581f7c21a911be72524752d33f"
+   "sha256": "99d5e8f6a197eca672cd31a6dd7eb95c4a64495c5ff6e13319d274d72abf1e31"
   },
   {
    "path": "packs/soc2-tsc-indicative.json",

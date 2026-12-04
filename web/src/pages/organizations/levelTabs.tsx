@@ -21,6 +21,8 @@ import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
 import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
+import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
+import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
@@ -113,6 +115,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     component: NetworkTab,
   },
   {
+    // The site's BMC reader and its management controllers, read over Redfish (ADR-0098).
+    id: "server-hardware",
+    label: "Server hardware",
+    permission: "site.view",
+    levels: ["site"],
+    component: ServerHardwareTab,
+  },
+  {
     // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
     id: "custom-fields",
     label: "Custom fields",
@@ -162,6 +172,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "org.manage",
     levels: ["organization"],
     component: RecoveryKeysTab,
+  },
+  {
+    // The organization's remote access settings: the switch for the shared saved RDP credential (ADR-0079, slice 4).
+    id: "remote-access",
+    label: "Remote access",
+    permission: "org.manage",
+    levels: ["organization"],
+    component: RemoteAccessTab,
   },
   {
     id: "hardening",

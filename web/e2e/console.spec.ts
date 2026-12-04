@@ -519,8 +519,19 @@ async function expectNoStrayScrollbars(page: Page) {
   expect(stray, `boxes that scroll by a few pixels on ${page.url()}`).toEqual([]);
 }
 
-async function download(page: Page, link: Locator): Promise<{ name: string; body: Buffer }> {
-  const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
+/**
+ * Saves the file a link or button gives. A file of output asks for a second factor first unless one was confirmed in
+ * the last minutes (ADR-0063): with `email`, that person's authenticator answers it.
+ */
+async function download(page: Page, control: Locator, email?: string): Promise<{ name: string; body: Buffer }> {
+  const saved = page.waitForEvent("download");
+  await control.click();
+  const stepUp = page.getByRole("dialog", { name: "Confirm it is you" });
+  if (email && (await Promise.race([saved.then(() => false), stepUp.waitFor().then(() => true, () => false)]))) {
+    await stepUp.getByLabel(/Code from your authenticator app/).fill(await nextCode(page, email));
+    await stepUp.getByRole("button", { name: "Confirm" }).click();
+  }
+  const file = await saved;
   return { name: file.suggestedFilename(), body: await readFile(await file.path()) };
 }
 
@@ -617,19 +628,20 @@ test("a script's output and arguments reach only those who may see them, and eve
   await expect(reader.getByText("1 argument. Hidden: needs permission to see job arguments")).toBeVisible();
   // The results hold no output, so they are offered; the output archive is not.
   await expect(reader.getByRole("link", { name: "Download results (CSV)" })).toBeVisible();
-  await expect(reader.getByRole("link", { name: "Download output (ZIP)" })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Download output (ZIP)" })).toHaveCount(0);
   await reader.getByRole("table").getByRole("link", { name: "dt-reception-01" }).click();
   await expect(reader).toHaveURL(new RegExp(`${runPath}$`));
   await expect(reader.getByText("Hidden: needs permission to see job output")).toBeVisible();
   await expect(reader.getByText("Succeeded").first()).toBeVisible();
-  await expect(reader.getByRole("link", { name: /^Download/ })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: /^Download/ })).toHaveCount(0);
   // Asking the API directly is refused, and the refusal is recorded. (The body is read, so the browser finishes the
   // response and the listener above gets it.)
   const status = (path: string) => reader.evaluate(async (p) => { const r = await fetch(p); await r.text(); return r.status; }, path);
   expect(await status(`/api/v1/job-runs/${job!.runId}/output`)).toBe(403);
   expect(await status(`/api/v1/jobs/${job!.jobId}/arguments`)).toBe(403);
-  expect(await status(`/api/v1/job-runs/${job!.runId}/output?download=json`)).toBe(403);
-  expect(await status(`/api/v1/jobs/${job!.jobId}/output.zip`)).toBe(403);
+  // A file of output asks for a fresh second factor before anything is read (ADR-0063): the reader stops there.
+  expect(await status(`/api/v1/job-runs/${job!.runId}/output?download=json`)).toBe(401);
+  expect(await status(`/api/v1/jobs/${job!.jobId}/output.zip`)).toBe(401);
   expect(await status(`/api/v1/jobs/${job!.jobId}/runs.csv`)).toBe(200);
   reader.removeAllListeners("response");
   const received = await Promise.all(answers);
@@ -640,7 +652,7 @@ test("a script's output and arguments reach only those who may see them, and eve
   // The technician holds job.view_sensitive at the site: the job's page shows the argument, the run's page the output.
   await expect(tech.getByText(MARKER)).toBeVisible();
   // The job's output as an archive holds what the run printed; its results do not (ADR-0064).
-  const archive = await download(tech, tech.getByRole("link", { name: "Download output (ZIP)" }));
+  const archive = await download(tech, tech.getByRole("button", { name: "Download output (ZIP)" }), TECH.email);
   expect(archive.name).toBe(`Print_the_token_${job!.jobId}_output.zip`);
   const files = unzip(archive.body);
   expect(files[`dt-reception-01_${job!.runId}/stdout.txt`]).toBe(`token=${MARKER}\n`);
@@ -653,7 +665,7 @@ test("a script's output and arguments reach only those who may see them, and eve
   await expect(tech.getByText(`token=${MARKER}`)).toBeVisible();
   await expect(tech.getByText("Opening or downloading a run’s output is recorded in the audit log, each time.")).toBeVisible();
   // The run as a file, with both streams.
-  const runFile = await download(tech, tech.getByRole("link", { name: "Download run" }));
+  const runFile = await download(tech, tech.getByRole("button", { name: "Download run" }), TECH.email);
   expect(runFile.name).toBe(`dt-reception-01_${job!.runId}.json`);
   expect(JSON.parse(runFile.body.toString("utf8"))).toMatchObject({ runId: job!.runId, status: "succeeded", stdout: `token=${MARKER}\n`, stderr: "" });
   // Once the secret is used, the technician removes it.

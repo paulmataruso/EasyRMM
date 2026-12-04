@@ -34,6 +34,19 @@ const (
 	KindRAID         = "raid"
 	KindPSU          = "psu"
 	KindController   = "controller"
+	// The parts a management controller reports over Redfish (ADR-0098), with
+	// keys that start "redfish:": its storage controllers, volumes and drives,
+	// memory modules and batteries. They are kept apart from the in-band kinds,
+	// whose cards expect their own facts; the alerts count them.
+	KindBMCController = "bmc_controller"
+	KindBMCVolume     = "bmc_volume"
+	KindBMCDrive      = "bmc_drive"
+	KindBMCMemory     = "bmc_memory"
+	KindBMCBattery    = "bmc_battery"
+	// KindDiagnostic holds the outcome of a Windows diagnostic: the memory test
+	// (key "memtest"), read from the System log by the agent, and a volume scan
+	// ("chkdsk:C:"), read from a run's output (diskselftest/diag.go).
+	KindDiagnostic = "diagnostic"
 )
 
 // Rules of the table, in numbers. Decided in review (nothing here was
@@ -222,6 +235,16 @@ func judgeItems(rep *agentproto.HardwareReport) (items []Item, kinds []string) {
 			}
 		}
 		add(KindRAID, its...)
+	}
+	if m := rep.MemTest; m != nil {
+		// Not add(): the kind also holds volume scans, which a report does not
+		// carry, so queueItems replaces only this row.
+		items = append(items, judgeMemTest(m))
+	}
+	if h := rep.HardwareRAID; h != nil {
+		its, ks := judgeHardwareRAID(h)
+		kinds = append(kinds, ks...)
+		items = append(items, its...)
 	}
 	if p := rep.Power; p != nil {
 		sec := sectionItem(KindPSU, p.Section, nil)
@@ -501,7 +524,7 @@ func judgeArray(a agentproto.RAIDArray) Item {
 }
 
 // supplySources are where a power supply's reading came from.
-var supplySources = map[string]string{agentproto.SourceSMBIOS: "smbios", agentproto.SourceIPMI: "ipmi"}
+var supplySources = map[string]string{agentproto.SourceSMBIOS: "smbios", agentproto.SourceIPMI: "ipmi", agentproto.SourceRedfish: "redfish"}
 
 // judgeSupply judges one power supply by the status its source gives: a
 // critical one is failing, a non-critical one, or one that is not connected
@@ -549,6 +572,23 @@ func judgeSupply(p agentproto.PowerSupply) Item {
 		case StateWarning:
 			it.Detail += " It is not connected to mains power."
 		}
+	}
+	return it
+}
+
+// judgeMemTest judges the Windows Memory Diagnostic's newest result. A test
+// that found errors is failing and counts as a hardware error (metric 1); one
+// that found none is healthy (metric 0).
+func judgeMemTest(m *agentproto.MemTestReport) Item {
+	it := Item{Kind: KindDiagnostic, Key: "memtest", Label: "Memory test", Facts: map[string]any{"errors": m.Errors}}
+	if m.At != nil {
+		it.Facts["at"] = m.At.UTC().Format(time.RFC3339)
+	}
+	zero, one := 0.0, 1.0
+	if m.Errors {
+		it.State, it.Detail, it.Metric = StateFailing, "The Windows Memory Diagnostic found memory errors.", &one
+	} else {
+		it.State, it.Metric = StateHealthy, &zero
 	}
 	return it
 }

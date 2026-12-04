@@ -147,3 +147,22 @@ report and its CSV, and both alerts (open, no duplicate, resolve, not covered). 
 * A computer with a failing control in compliance and a passing hardening module can read differently on
   the two screens, because they judge different controls. The Security report shows both counts side by side.
 * Neither alert is configurable per organization yet; both follow the compliance module's switch.
+
+*Built (compliance-rest, 2026-12-04, decided in review): the collection the P2 and P3 slice waited for.* The agent adds
+`security` to its inventory (`agentproto.SecurityFacts`, after protocol level 2, so it is sent only to a server of level 2
+or higher). It reads and judges nothing; the server cleans it (`inventory.cleanSecurity`) and posture judges it
+(`posture/security.go`), each control with a weight an organization's policy can change:
+
+| Control | Weight | Linux | Windows |
+|---|---|---|---|
+| `secure-boot` | 2 | EFI variable `SecureBoot`; no EFI is not applicable | registry `SecureBoot\State`; no key is not applicable |
+| `tpm` | 1 | `/sys/class/tpm/tpm0`; absent on a virtual machine is not applicable; 1.2 is partly | TPM base services; the same rules |
+| `privileged-accounts` | 2 | a user id 0 besides root is not in place; more than 5 sudo, wheel or admin members is partly | local Administrators: more than 3 enabled is partly, more than 6 is not in place |
+| `account-settings` | 2 | an account that can sign in with an empty password is not in place | an enabled account with "password not required" is not in place |
+| `inactive-accounts` | 1 | not read: Linux keeps no portable last sign-in | an enabled account with no sign-in for 90 days is partly |
+
+Facts the agent could not read are unknown, never passing; a container has no firmware controls; a computer whose agent sends
+no facts (an agent of an earlier release) has none of these controls. The thresholds are in code (`LinuxSudoMax`,
+`WindowsAdminsPart`, `WindowsAdminsMax`) and are *decided in review*, not a standard's numbers. The Windows reads use the
+registry, the TPM base services and the account API (no PowerShell) and are **proven only by `GOOS=windows go vet` and the
+pure judgement tests**, not on a real Windows computer.

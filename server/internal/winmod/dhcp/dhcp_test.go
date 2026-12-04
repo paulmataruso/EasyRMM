@@ -51,6 +51,10 @@ func TestTiers(t *testing.T) {
 			if !a.Destructive || a.Subject != "name" || a.Permission != "dhcp.manage" {
 				t.Errorf("%s must be destructive on its relationship name", a.Name)
 			}
+		case a.Name == "dhcp.service_restart":
+			if !a.Destructive || a.Subject != "device" || !a.SubjectIsDeviceName || a.Permission != "dhcp.manage" {
+				t.Errorf("%s must be destructive on the computer's name", a.Name)
+			}
 		case tier3[a.Name]:
 			if !a.Destructive || a.Subject != "scopeId" || a.Permission != "dhcp.manage" {
 				t.Errorf("%s must be destructive on its scope", a.Name)

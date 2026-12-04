@@ -38,6 +38,9 @@ type Message struct {
 	Alerts []AlertItem `json:"alerts,omitempty"`
 	Outage *OutageItem `json:"outage,omitempty"`
 	Digest *Digest     `json:"digest,omitempty"`
+	// Half is set on each part of a delivery the receiver refused as too
+	// large (413): a part is not split again.
+	Half bool `json:"half,omitempty"`
 }
 
 // NoticeBody is a notice as a webhook receives it.
@@ -144,6 +147,8 @@ type result struct {
 	// mailFailure: the mail server could not be connected to or signed in to.
 	mailFailure bool
 	mailOK      bool
+	// tooLarge: a webhook answered 413; the delivery may be split in two.
+	tooLarge bool
 }
 
 // Webhook status classes (ADR-0053, "Order per channel, and per subject").
@@ -321,10 +326,14 @@ func (s *Service) postURL(ctx context.Context, d *delivery, l *loaded, rawURL st
 	default:
 		// 3xx is a failure too: no redirect is followed.
 		msg := fmt.Sprintf("The receiver at %s answered %d.", l.host, code)
+		if code == http.StatusRequestEntityTooLarge {
+			msg = fmt.Sprintf("The receiver at %s answered 413: the message is too large for it.", l.host)
+		}
 		if code >= 300 && code < 400 {
 			msg = fmt.Sprintf("The receiver at %s answered %d, a redirect. EasyRMM does not follow redirects; use the final address.", l.host, code)
 		}
-		return result{err: msg, hard: hardStatus(code), recips: map[string]recipientResult{webhookRecipient: {status: StatusFailed, err: msg}}}
+		return result{err: msg, hard: hardStatus(code), tooLarge: code == http.StatusRequestEntityTooLarge,
+			recips: map[string]recipientResult{webhookRecipient: {status: StatusFailed, err: msg}}}
 	}
 }
 

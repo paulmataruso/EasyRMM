@@ -40,8 +40,9 @@ deploy=$work/easyrmm-$version/deploy
 [ -f "$deploy/docker-compose.yml" ] || die "$file has no easyrmm-$version/deploy/docker-compose.yml"
 # setup.sh installs the host updater's units from deploy/updater: the console's
 # Upgrade, Roll back and engine-credential requests reach the host only through
-# the requests pair, so a bundle without it is not a release.
-for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path; do
+# the requests pair, so a bundle without it is not a release; the watchdog pair
+# (ADR-0097) is installed the same way.
+for unit in easyrmm-updater.service easyrmm-updater.timer easyrmm-updater-requests.service easyrmm-updater-requests.path easyrmm-watchdog.service easyrmm-watchdog.timer; do
   [ -f "$deploy/updater/$unit" ] || die "$file has no easyrmm-$version/deploy/updater/$unit"
 done
 cp "$deploy/.env.example" "$deploy/.env"

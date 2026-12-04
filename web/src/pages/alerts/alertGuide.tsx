@@ -114,6 +114,26 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [HARDWARE],
       };
+    case "raid_degraded":
+      return {
+        means: `${a.threshold ?? 1} or more RAID arrays, virtual drives or physical drives are failing: a drive has failed or is offline, or an array has lost its redundancy. The next drive to fail may lose data.`,
+        next: [
+          "The Hardware tab's RAID cards name the array, the virtual drive and the drive, with the state the controller gives.",
+          "Replace the failed drive now and let the array rebuild; check that a backup of what is on it is recent.",
+          "It resolves when no array, virtual drive or drive is failing any more, which a finished rebuild does.",
+        ],
+        tabs: [HARDWARE],
+      };
+    case "server_hardware":
+      return {
+        means: `${a.threshold ?? 1} or more power supplies, fans, temperatures, memory modules, batteries or storage controllers that the server's management controller reports are failing: a supply has failed, a fan has stopped, a temperature is over its critical limit, a memory module has faults, or a battery or storage controller is critical. Failing volumes and drives count in RAID degraded.`,
+        next: [
+          "The controller card on the server's Hardware tab names each item with the state the controller gives, and its event log says what happened and when.",
+          "Replace a failed supply or fan, or find what blocks the airflow, before a second failure takes the server down.",
+          "It resolves when the controller reports none of them failing any more.",
+        ],
+        tabs: [HARDWARE],
+      };
     case "hardware_errors":
       return {
         means: `The hardware has reported ${a.threshold ?? 1} or more errors it could not correct: memory errors counted by the kernel since the computer started, or Windows hardware error events of the last 7 days. Memory, a processor or a PCIe device may be failing.`,

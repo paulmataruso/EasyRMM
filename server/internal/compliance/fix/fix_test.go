@@ -17,6 +17,9 @@ type libControl struct {
 	ApplySupported bool                `json:"apply_supported"`
 	UndoKind       string              `json:"undo_kind"`
 	ApplyRef       *struct {
+		Kind     string   `json:"kind"`
+		Action   string   `json:"action"`
+		Setting  string   `json:"setting"`
 		Settings []string `json:"settings"`
 	} `json:"apply_ref"`
 	ExecutorRef struct {
@@ -175,6 +178,15 @@ func TestLinuxHasNoPerControlFix(t *testing.T) {
 	for _, c := range library(t) {
 		if c.Platforms.OS == "linux" && c.ApplyRef != nil && len(c.ApplyRef.Settings) == 1 {
 			t.Errorf("%s names a setting; the queue would apply it without the script taking setting ids", c.ID)
+		}
+		if c.Platforms.OS == "windows" && c.ApplySupported && c.ApplyRef != nil && c.ApplyRef.Kind == "winmod" {
+			// The BitLocker fix is handed to the module's action, with the T3 agreement and its own warning.
+			bl := c.ID == "win.bitlocker.protected" && c.ApplyRef.Action == "bitlocker.enable" && c.WarningID != nil && *c.WarningID == "warn.t3.bitlocker.v1"
+			dc := strings.HasPrefix(c.ID, "win.dc.") && c.ApplyRef.Action == "group_policy.dc_compliance_apply" && c.ApplyRef.Setting != "" && c.WarningID != nil && *c.WarningID == "warn.t3.dc.v1"
+			if (!bl && !dc) || c.RiskTier != T3 || c.UndoKind != "none" {
+				t.Errorf("%s: the module hand-off is only BitLocker's or a domain controller registry setting's, at T3, with its own warning and no undo", c.ID)
+			}
+			continue
 		}
 		if c.Platforms.OS == "windows" && c.ApplySupported && (c.ApplyRef == nil || len(c.ApplyRef.Settings) != 1) {
 			t.Errorf("%s has no single setting to apply", c.ID)

@@ -14,8 +14,10 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
   const [how, setHow] = useState<"generate" | "type">("generate");
   const [password, setPassword] = useState("");
   const [mustChange, setMustChange] = useState(true);
+  const [expires, setExpires] = useState("");
   useEffect(() => {
     if (open) {
+      setExpires("");
       setF({ sam: "", name: "", upn: "", givenName: "", surname: "", displayName: "" });
       setPassword("");
       setHow("generate");
@@ -35,6 +37,7 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
       submit={async () => {
         const params: Record<string, unknown> = { ou, sam: f.sam, name: f.name.trim(), mustChange };
         for (const k of ["upn", "givenName", "surname", "displayName"] as const) if (f[k].trim()) params[k] = f[k].trim();
+        if (expires) params.accountExpires = expires;
         if (how === "type") params.password = password;
         const r = await run<{ id: string }>("user_create", params, confirmFor("user_create", f.sam));
         setPassword("");
@@ -65,6 +68,7 @@ export function CreateUserDialog({ deviceId, minLength, open, onClose }: { devic
         <TextField label="Last name" value={f.surname} onChange={set("surname")} />
       </div>
       <TextField label="Display name" value={f.displayName} onChange={set("displayName")} />
+      <TextField label="Account expires on (optional)" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} hint="The account stops working at the start of this day." />
       <Segmented label="Password" value={how} onChange={setHow} options={[{ value: "generate", label: "Generate one" }, { value: "type", label: "Type one" }]} />
       {how === "type" && <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" hint={`At least ${long} characters.`} />}
       <label className="flex items-center gap-2 text-sm">
@@ -85,6 +89,7 @@ const FIELDS = [
   ["department", "Department"],
   ["company", "Company"],
   ["office", "Office"],
+  ["upn", "Sign-in name (UPN)"],
 ] as const;
 
 /** Edit a user's descriptive attributes (an empty value clears it) and move the account to another container. */
@@ -95,8 +100,11 @@ export function EditUserDialog({ deviceId, user, canMove, onClose }: { deviceId:
   const [problem, setProblem] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [target, setTarget] = useState("");
+  // null: leave the expiry alone; "" removes it; a date sets it.
+  const [expires, setExpires] = useState<string | null>(null);
   useEffect(() => {
     setOrig(null);
+    setExpires(null);
     setProblem(null);
     setMoving(false);
     if (!user) return;
@@ -120,11 +128,11 @@ export function EditUserDialog({ deviceId, user, canMove, onClose }: { deviceId:
       title={`Edit ${user.name}`}
       description={moving ? "Move the account to another container." : "Change what the directory says about this person."}
       verb={moving ? "Move" : "Save"}
-      ready={orig !== null && (moving ? target !== "" && target !== orig.ou : changed.length > 0)}
+      ready={orig !== null && (moving ? target !== "" && target !== orig.ou : changed.length > 0 || expires !== null)}
       submit={() =>
         moving
           ? run("user_move", { id: user.id, targetOu: target }, confirmFor("user_move", user.id))
-          : run("user_set", { id: user.id, ...Object.fromEntries(changed.map((k) => [k, vals[k]])) }, confirmFor("user_set", user.id))
+          : run("user_set", { id: user.id, ...Object.fromEntries(changed.map((k) => [k, vals[k]])), ...(expires === "" ? { noExpiry: true } : expires !== null ? { accountExpires: expires } : {}) }, confirmFor("user_set", user.id))
       }
       done={() => <Done>Saved.</Done>}
       onClose={onClose}
@@ -139,6 +147,18 @@ export function EditUserDialog({ deviceId, user, canMove, onClose }: { deviceId:
           {FIELDS.map(([k, label]) => (
             <TextField key={k} label={label} value={vals[k] ?? ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} maxLength={128} />
           ))}
+          <TextField
+            label="Account expires on"
+            type="date"
+            value={expires ?? ""}
+            onChange={(e) => setExpires(e.target.value)}
+            hint={orig.accountExpiresAt ? `Now: ${orig.accountExpiresAt.slice(0, 10)}. The account stops working at the start of the day you pick.` : "Now: never. The account stops working at the start of the day you pick."}
+          />
+          {orig.accountExpiresAt && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={expires === ""} onChange={(e) => setExpires(e.target.checked ? "" : null)} /> Remove the expiry (never expires)
+            </label>
+          )}
         </div>
       )}
       {orig && moving && (

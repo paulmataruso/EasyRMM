@@ -1,0 +1,179 @@
+# AppLocker in a GPO (ADR-0083 amendment 43). Microsoft's AppLocker cmdlets read and write a GPO's policy by its LDAP path
+# (Get-AppLockerPolicy -Domain -Ldap, Set-AppLockerPolicy -XmlPolicy -Ldap); nothing here writes a file under SYSVOL. The policy is an XML
+# document of rule collections, which these helpers change with the XML object model, never by building text from a parameter.
+function Import-AppLockerModule {
+    Import-Module -Name AppLocker -ErrorAction SilentlyContinue
+    if ($null -eq (Get-Module -Name AppLocker)) {
+        Stop-With 'module_missing' 'The AppLocker PowerShell module is not installed on this computer.'
+    }
+}
+function Get-GpoLdap($g, [hashtable]$c) {
+    $guid = Join-Text '{' (Join-Text (([string]$g.Id).ToUpperInvariant()) '}')
+    $dn = Join-Text (Join-Text 'CN=' $guid) (Join-Text ',CN=Policies,CN=System,' ([string]$c.DomainDn))
+    return (Join-Text (Join-Text 'LDAP://' ([string]$c.Server)) (Join-Text '/' $dn))
+}
+function Get-TextHash([string]$Text) {
+    return (Get-HexHash ([System.Text.Encoding]::UTF8.GetBytes($Text)))
+}
+# The policy a GPO has now, as text, or '' when it has none. A failure that is not "no policy" stops the action: an unreadable policy is
+# never taken for an empty one.
+function Get-DomainPolicyText([string]$Ldap) {
+    try {
+        $x = Get-AppLockerPolicy -Domain -Ldap $Ldap -Xml
+        return [string]$x
+    } catch {
+        $m = [string]$_.Exception.Message
+        if ($m -match 'does not (contain|have)|not been (set|configured)|not configured|no AppLocker|could not be found|Cannot find|cannot find') { return '' }
+        Stop-With 'command_failed' (Join-Text 'The AppLocker policy of the GPO could not be read: ' $m)
+    }
+}
+function New-PolicyDocument {
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    $root = $doc.CreateElement('AppLockerPolicy')
+    $root.SetAttribute('Version', '1')
+    [void]$doc.AppendChild($root)
+    return $doc
+}
+function ConvertTo-PolicyDocument([string]$Text) {
+    if ($Text -eq '') { return (New-PolicyDocument) }
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    $doc.LoadXml($Text)
+    return $doc
+}
+function Get-RuleCollection($doc, [string]$Type, [bool]$Create) {
+    foreach ($rc in @($doc.DocumentElement.ChildNodes)) {
+        if ($rc.LocalName -ceq 'RuleCollection' -and $rc.GetAttribute('Type') -ceq $Type) { return $rc }
+    }
+    if (-not $Create) { return $null }
+    $rc = $doc.CreateElement('RuleCollection')
+    $rc.SetAttribute('Type', $Type)
+    $rc.SetAttribute('EnforcementMode', 'NotConfigured')
+    [void]$doc.DocumentElement.AppendChild($rc)
+    return $rc
+}
+function Get-RuleCondition($rule) {
+    foreach ($k in @($rule.ChildNodes)) {
+        if ($k.LocalName -ceq 'Conditions') {
+            foreach ($cond in @($k.ChildNodes)) { return $cond }
+        }
+    }
+    return $null
+}
+function ConvertTo-RuleRow($rule, [string]$Type) {
+    $cond = Get-RuleCondition $rule
+    $kind = 'other'
+    $text = ''
+    if ($rule.LocalName -ceq 'FilePathRule') {
+        $kind = 'path'
+        if ($null -ne $cond) { $text = [string]$cond.GetAttribute('Path') }
+    } elseif ($rule.LocalName -ceq 'FilePublisherRule') {
+        $kind = 'publisher'
+        if ($null -ne $cond) { $text = [string]$cond.GetAttribute('PublisherName') }
+    } elseif ($rule.LocalName -ceq 'FileHashRule') {
+        $kind = 'hash'
+        if ($null -ne $cond) {
+            foreach ($h in @($cond.ChildNodes)) { $text = [string]$h.GetAttribute('SourceFileName') }
+        }
+    }
+    return [ordered]@{
+        collection = $Type; id = [string]$rule.GetAttribute('Id'); name = [string]$rule.GetAttribute('Name'); description = [string]$rule.GetAttribute('Description')
+        sid = [string]$rule.GetAttribute('UserOrGroupSid'); action = [string]$rule.GetAttribute('Action'); kind = $kind; condition = $text
+    }
+}
+function Get-PolicyRows($doc) {
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($rc in @($doc.DocumentElement.ChildNodes)) {
+        if ($rc.LocalName -cne 'RuleCollection') { continue }
+        foreach ($rule in @($rc.ChildNodes)) {
+            if ($rule.NodeType -eq 'Element') { $rows.Add((ConvertTo-RuleRow $rule ([string]$rc.GetAttribute('Type')))) }
+        }
+    }
+    return $rows.ToArray()
+}
+function Get-PolicyModes($doc) {
+    $modes = New-Object System.Collections.Generic.List[object]
+    foreach ($t in @('Exe', 'Msi', 'Script', 'Dll', 'Appx')) {
+        $rc = Get-RuleCollection $doc $t $false
+        $mode = 'NotConfigured'
+        $n = 0
+        if ($null -ne $rc) {
+            $mode = [string]$rc.GetAttribute('EnforcementMode')
+            if ($mode -eq '') { $mode = 'NotConfigured' }
+            foreach ($r in @($rc.ChildNodes)) { if ($r.NodeType -eq 'Element') { $n++ } }
+        }
+        $modes.Add([ordered]@{ collection = $t; mode = $mode; rules = [int]$n })
+    }
+    return $modes.ToArray()
+}
+function Get-PolicySummary($doc) {
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @(Get-PolicyModes $doc)) { $parts.Add((Join-Text (Join-Text (Join-Text ([string]$m.collection) ' ') ([string]$m.mode)) (Join-Text ' / ' (Join-Text ([string]$m.rules) ' rules')))) }
+    return [string]::Join('; ', $parts.ToArray())
+}
+# The policy this change started from: the text the GPO has now must hash to what the page read.
+function Assert-PolicyUnchanged([string]$Text) {
+    if ((Get-TextHash $Text) -ne [string]$p.baseSha256) {
+        Stop-With 'changed_meanwhile' 'The AppLocker policy of the GPO was changed by someone else since it was read. Reload it and try again.'
+    }
+}
+# Writes the policy back with Microsoft's cmdlet through a temporary file in the staging area, and reads it again.
+function Save-DomainPolicy($doc, [string]$Ldap) {
+    $dir = Join-Path (Get-StagingBase) ([guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    try {
+        $file = Join-Path $dir 'policy.xml'
+        $settings = New-Object System.Xml.XmlWriterSettings
+        $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+        $settings.Indent = $true
+        $w = [System.Xml.XmlWriter]::Create($file, $settings)
+        try { $doc.Save($w) } finally { $w.Dispose() }
+        Set-AppLockerPolicy -XmlPolicy $file -Ldap $Ldap
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-EmptyStaging
+    }
+}
+function Test-GuidText([string]$Text) {
+    return ($Text -match '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
+}
+function Get-RuleElementName([string]$Kind) {
+    if ($Kind -eq 'publisher') { return 'FilePublisherRule' }
+    if ($Kind -eq 'hash') { return 'FileHashRule' }
+    return 'FilePathRule'
+}
+function New-RuleElement($doc, [string]$Kind, [string]$Id) {
+    $rule = $doc.CreateElement((Get-RuleElementName $Kind))
+    $rule.SetAttribute('Id', $Id)
+    return $rule
+}
+function Set-RuleConditions($doc, $rule, [string]$Kind) {
+    foreach ($old in @($rule.ChildNodes)) { [void]$rule.RemoveChild($old) }
+    $conds = $doc.CreateElement('Conditions')
+    if ($Kind -eq 'path') {
+        $e = $doc.CreateElement('FilePathCondition')
+        $e.SetAttribute('Path', [string]$p.path)
+        [void]$conds.AppendChild($e)
+    } elseif ($Kind -eq 'publisher') {
+        $e = $doc.CreateElement('FilePublisherCondition')
+        $e.SetAttribute('PublisherName', [string]$p.publisherName)
+        $e.SetAttribute('ProductName', [string]$p.productName)
+        $e.SetAttribute('BinaryName', [string]$p.binaryName)
+        $v = $doc.CreateElement('BinaryVersionRange')
+        $v.SetAttribute('LowSection', [string]$p.lowVersion)
+        $v.SetAttribute('HighSection', [string]$p.highVersion)
+        [void]$e.AppendChild($v)
+        [void]$conds.AppendChild($e)
+    } else {
+        $e = $doc.CreateElement('FileHashCondition')
+        $h = $doc.CreateElement('FileHash')
+        $h.SetAttribute('Type', 'SHA256')
+        $h.SetAttribute('Data', [string]$p.hashData)
+        $h.SetAttribute('SourceFileName', [string]$p.sourceFileName)
+        $h.SetAttribute('SourceFileLength', [string]$p.sourceFileLength)
+        [void]$e.AppendChild($h)
+        [void]$conds.AppendChild($e)
+    }
+    [void]$rule.AppendChild($conds)
+}

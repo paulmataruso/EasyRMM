@@ -1129,7 +1129,7 @@ unhealthy.
 
 * **One change or one import across devices**, chosen as ADR-0064's
   [targets](0064-remote-powershell-management.md#targets) are
-  (organization, site, group or a selection; at most 500), with
+  (organization, site, group, the devices with a tag, or a selection; at most 500), with
   `registry.edit` checked at each device's site. Devices that are not
   Windows, and agents without the capabilities, are left out and counted.
 * **Step-up for every bulk job.** The confirmation names the scale (*Set

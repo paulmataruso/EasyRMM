@@ -106,10 +106,13 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) e
 // as it is.
 func queueItems(b *pgx.Batch, deviceID uuid.UUID, report *agentproto.HardwareReport, now time.Time) error {
 	items, kinds := judgeItems(report)
-	if len(kinds) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
 	b.Queue(`DELETE FROM device_hardware_items WHERE device_id = $1 AND kind = ANY ($2)`, deviceID, kinds)
+	if report.MemTest != nil {
+		b.Queue(`DELETE FROM device_hardware_items WHERE device_id = $1 AND kind = $2 AND item_key = 'memtest'`, deviceID, KindDiagnostic)
+	}
 	for _, it := range items {
 		facts, err := json.Marshal(it.Facts)
 		if err != nil {

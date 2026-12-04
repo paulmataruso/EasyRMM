@@ -11,6 +11,9 @@ CSV for a spreadsheet. The design is in
 | Device inventory | Device | What hardware and operating systems a client has; serial numbers for warranty checks; which agents are old |
 | Installed software | Package or program on a device | Which devices have a program, and which version (search for its name) |
 | Device health | Device | Which devices have not checked in for a while, are running out of disk space, or have failing disks, a failed drive self-test or a worn battery |
+| Security | Device | Whether each Windows and Linux device meets its security policy, with a score and the reasons |
+| Compliance | Device | Each device's stored compliance results in the packs its organization selected: how many meet, do not meet or cannot be told, how many are too old to count, and the score. It starts no scan |
+| Disks | Disk | Each disk with its health and why, temperature, wear, power-on hours and last self-test, as its agent last read it |
 | Alert history | Alert | What went wrong over a period, how long it lasted, and how it ended |
 | Contacts | Contact of an organization or a site | Who to call at each customer, how, and who is primary or for emergencies ([The customer record](customer-record.md#contacts)) |
 | Patch compliance | Device | Which devices are up to date, and which miss required, exploited or failed updates, wait for a restart or run an unsupported operating system; why a device is not patched |

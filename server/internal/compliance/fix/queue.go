@@ -46,6 +46,7 @@ var activeStates = []string{StateOpen, StateAwaiting, StateApplying, StateApplie
 type Service struct {
 	db       *database.DB
 	jobs     *jobs.Service
+	chosen   engine.Controllers
 	eng      *engine.Service
 	audit    *audit.Logger
 	log      *slog.Logger
@@ -65,6 +66,9 @@ func New(db *database.DB, j *jobs.Service, eng *engine.Service, auditLog *audit.
 	eng.SetOnScanDone(s.onScanDone)
 	return s, nil
 }
+
+// SetControllers gives the queue the source of the controller chosen for each domain: a domain controller fix is made there only.
+func (s *Service) SetControllers(c engine.Controllers) { s.chosen = c }
 
 // SetStepUp gives the queue the step-up check. Without one, a change of
 // tier 3 is refused (ADR-0078: T3 is disabled until step-up ships).
@@ -106,11 +110,18 @@ type Item struct {
 	Expected   json.RawMessage `json:"expected"`
 	// Warning is the text the item is agreed under; Preconditions are
 	// shown with it and recorded with the agreement.
-	Warning       *content.Warning `json:"warning"`
-	Preconditions []string         `json:"preconditions"`
-	UndoKind      string           `json:"undoKind"`
-	NeedsRestart  bool             `json:"needsRestart"`
-	Requirements  []Requirement    `json:"requirements"`
+	Warning *content.Warning `json:"warning"`
+	// Guards are the lock-out guards a typed agreement may lift for this item, and LiftedGuards the ones its fix
+	// was agreed to without (ADR-0078, "Lock-out guards").
+	Guards       []Guard  `json:"guards"`
+	LiftedGuards []string `json:"liftedGuards"`
+	// NeedsName says the fix renames a built-in account and needs the new name; NewName is the name agreed to.
+	NeedsName     bool          `json:"needsName"`
+	NewName       string        `json:"newName"`
+	Preconditions []string      `json:"preconditions"`
+	UndoKind      string        `json:"undoKind"`
+	NeedsRestart  bool          `json:"needsRestart"`
+	Requirements  []Requirement `json:"requirements"`
 	// ApplyBlocked says why no Apply is offered ("" when it is).
 	ApplyBlocked string `json:"applyBlocked"`
 	// RequiresTyped, RequiresStepUp and RequiresApproval are what a fix of
@@ -141,6 +152,8 @@ type itemRow struct {
 	declWhy   *string
 	declExp   *time.Time
 	declBy    *uuid.UUID
+	// isDC says the computer holds the Active Directory role.
+	isDC bool
 }
 
 // itemSelect reads an item with its device. An item stays with the
@@ -149,7 +162,8 @@ type itemRow struct {
 const itemSelect = `SELECT i.id, i.organization_id, i.device_id, d.name, coalesce(c.platforms->>'os', d.platform), i.control_id, i.control_version,
 		coalesce(c.title, i.control_id), coalesce(c.severity, ''), i.tier, i.state, i.observed, i.expected, i.apply_job_id, i.undo_job_id,
 		i.outcome, i.fail_reason, i.decline_kind, i.decline_reason, i.decline_expires, i.declined_by, i.requested_by, i.created_at, i.updated_at,
-		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id
+		coalesce(c.warning_id, ''), coalesce(c.undo_kind, 'none'), coalesce(c.needs_restart, false), c.apply_ref, coalesce(c.preconditions, '[]'::jsonb), d.site_id,
+		i.lifted_guards, coalesce((SELECT true FROM jsonb_array_elements(d.roles) ro WHERE ro->>'name' = 'ad_ds' LIMIT 1), false), i.new_name
 	FROM compliance_fix_items i JOIN devices d ON d.id = i.device_id AND d.organization_id = i.organization_id
 	LEFT JOIN compliance_controls c ON c.id = i.control_id AND c.version = i.control_version`
 
@@ -157,12 +171,20 @@ func scanItem(rows pgx.Rows) (*itemRow, error) {
 	var r itemRow
 	err := rows.Scan(&r.ID, &r.OrgID, &r.DeviceID, &r.DeviceName, &r.Platform, &r.ControlID, &r.Version, &r.Title, &r.Severity, &r.Tier,
 		&r.State, &r.Observed, &r.Expected, &r.ApplyJobID, &r.UndoJobID, &r.Outcome, &r.FailReason, &r.declKind, &r.declWhy, &r.declExp,
-		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID)
+		&r.declBy, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.warningID, &r.UndoKind, &r.NeedsRestart, &r.applyRef, &r.precond, &r.SiteID, &r.LiftedGuards, &r.isDC, &r.NewName)
+	if r.LiftedGuards == nil {
+		r.LiftedGuards = []string{}
+	}
 	return &r, err
 }
 
 // applyRef is the part of a control's apply reference the queue reads.
 type applyRef struct {
+	// Kind is "hardening" (or empty) or "winmod": a fix handed to a Windows module's action (BitLocker).
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+	// Setting is the one setting a module action writes (the domain controller GPO fix).
+	Setting  string   `json:"setting"`
 	Platform string   `json:"platform"`
 	Modules  []string `json:"modules"`
 	Settings []string `json:"settings"`
@@ -179,10 +201,22 @@ func (r *itemRow) setting() (string, string) {
 	if len(r.applyRef) == 0 || json.Unmarshal(r.applyRef, &a) != nil || len(r.applyRef) == 4 {
 		return "", "This control has no automatic fix."
 	}
+	if a.Kind == "winmod" {
+		return a.Action, ""
+	}
 	if len(a.Settings) != 1 {
 		return "", "The fix for this control changes a whole group of settings at once, which is more than the one control you would agree to. Make the change by hand, or from the Hardening tab."
 	}
 	return a.Settings[0], ""
+}
+
+// winmodAction is the module action a fix is handed to, or "" for a hardening fix.
+func (r *itemRow) winmodAction() string {
+	var a applyRef
+	if len(r.applyRef) == 0 || json.Unmarshal(r.applyRef, &a) != nil || a.Kind != "winmod" {
+		return ""
+	}
+	return a.Action
 }
 
 // finish fills what depends on the warning table and the organization.
@@ -196,8 +230,15 @@ func (s *Service) finish(r *itemRow, approval []string) Item {
 	it.RequiresStepUp = it.RequiresStepUp || it.Tier == T3
 	it.RequiresApproval = slices.Contains(approval, it.Tier)
 	it.Preconditions = preconditions(r)
+	it.Guards = r.guardsFor()
+	it.NeedsName = r.renameOption() != ""
 	if _, why := r.setting(); why != "" {
 		it.ApplyBlocked = why
+	}
+	if r.isDC && it.ApplyBlocked == "" && r.winmodAction() == "" {
+		if sid, _ := r.setting(); sid != "" {
+			it.ApplyBlocked = templateBlock(sid)
+		}
 	}
 	if r.declKind != nil {
 		it.Decline = &Decline{Kind: *r.declKind, Reason: strVal(r.declWhy), ExpiresAt: r.declExp, By: r.declBy}
@@ -230,7 +271,7 @@ func preconditions(r *itemRow) []string {
 	if r.UndoKind == "none" {
 		out = append(out, "This change cannot be undone from here.")
 	}
-	if r.Tier == T3 && r.Platform == "windows" {
+	if r.Tier == T3 && r.Platform == "windows" && r.winmodAction() == "" {
 		out = append(out, fmt.Sprintf("The computer undoes the change by itself after %d minutes unless the agent reports back.", jobs.GuardMinutes))
 	}
 	return out

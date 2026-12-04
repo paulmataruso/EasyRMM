@@ -59,7 +59,7 @@ describe("a device's script runs on the Scripts page", () => {
     await user.click(toggle);
     expect(await screen.findByText(new RegExp(MARKER))).toBeInTheDocument();
     expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Download standard output" })).toHaveAttribute("href", "/api/v1/job-runs/r1/output?download=stdout");
+    expect(screen.getByRole("button", { name: "Download standard output" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy/ })).toBeInTheDocument();
     expect(screen.getByText(/too long to keep whole/)).toBeInTheDocument();
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 )
 
 // File is a controls file of the content package: one library pack.
@@ -156,6 +157,12 @@ func GenerateWindows() File {
 			scopes = []string{"workstation", "member_server"}
 		}
 		c.Scopes = scopes
+		if s.ID == "bitlocker-protected" {
+			bitlockerFix(&c)
+		}
+		if w, ok := grouppolicy.DCRegistrySettings[s.ID]; ok {
+			dcFix(&c, s.ID, w)
+		}
 		platform := map[string]any{"os": "windows"}
 		if s.MinBuild > 0 {
 			platform["min_build"] = s.MinBuild
@@ -173,7 +180,37 @@ func GenerateWindows() File {
 		}
 		f.Controls = append(f.Controls, c)
 	}
+	f.Controls = append(f.Controls, winmodControls()...)
 	return f
+}
+
+// bitlockerFix hands the BitLocker control to the BitLocker module's enable action (ADR-0081): the fix queue's agreement,
+// step-up and audit, then the module's own flow, which escrows the recovery key to the server and confirms it is
+// stored before it encrypts, and refuses a computer with no TPM. The hardening script only reads BitLocker.
+func bitlockerFix(c *compliance.Control) {
+	c.ApplySupported, c.RiskTier, c.UndoKind = true, compliance.TierDangerous, compliance.UndoNone
+	c.WarningID = "warn.t3.bitlocker.v1"
+	c.ApplyRef, c.UndoRef = raw(map[string]any{"kind": "winmod", "module": "bitlocker", "action": "bitlocker.enable"}), json.RawMessage("null")
+	c.Remediation = "Turn BitLocker on for the system drive from the fix queue or the computer's BitLocker tab. The recovery key is escrowed to the server first, and the drive is encrypted only after the server confirms it holds the key."
+	c.Preconditions = []string{
+		"The computer has a TPM that is present, enabled and ready. Without one nothing is changed.",
+		"The recovery key is escrowed to EasyRMM and checked before the drive is encrypted. If that fails, nothing is encrypted.",
+	}
+}
+
+// dcFix hands a registry-based domain controller control to the Group Policy module's compliance action (ADR-0078, amended
+// 2026-12-04). The fix never edits the Default Domain Policy or the Default Domain Controllers Policy: it writes the value with
+// Set-GPRegistryValue into EasyRMM's own GPO, created if missing and linked to the Domain Controllers OU, and only on the controller
+// chosen for the domain. The preconditions are the preview: they say exactly what is written and where.
+func dcFix(c *compliance.Control, setting string, w grouppolicy.DCRegistryWrite) {
+	c.ApplySupported, c.RiskTier, c.UndoKind = true, compliance.TierDangerous, compliance.UndoNone
+	c.WarningID = "warn.t3.dc.v1"
+	c.ApplyRef, c.UndoRef = raw(map[string]any{"kind": "winmod", "module": "group_policy", "action": grouppolicy.DCActionName, "setting": setting}), json.RawMessage("null")
+	c.Remediation = "Apply the fix from the fix queue, on the controller chosen for the domain: it writes the value into the GPO \"" + grouppolicy.DCComplianceGPO + "\"."
+	c.Preconditions = []string{
+		fmt.Sprintf("Writes %s\\%s = %d (DWord) into the GPO \"%s\", which is created if it is missing and linked to the Domain Controllers OU. The Default Domain Policy and the Default Domain Controllers Policy are not edited.", w.Key, w.Name, w.Value, grouppolicy.DCComplianceGPO),
+		"It reaches every domain controller at the next Group Policy refresh. Done only on the controller chosen for the domain.",
+	}
 }
 
 // GenerateLinux builds the Linux library from linux-settings.json.
@@ -192,6 +229,42 @@ func GenerateLinux() File {
 		f.Controls = append(f.Controls, c)
 	}
 	return f
+}
+
+// winmodControl builds a control the winmod executor reads: the stored result of a Windows module's read action,
+// judged by one fact in it (ADR-0078, section 4). It is report-only, as the module's reads are; where it has no fix it
+// says what a person does.
+func winmodControl(id, title, severity string, ref compliance.WinmodRef, remediation string) compliance.Control {
+	return compliance.Control{
+		ID: id, Version: 1, Title: title, Description: title + ".", Platforms: raw(map[string]any{"os": "windows"}),
+		Scopes: []string{"domain_controller"}, Severity: severity,
+		Executor: compliance.ExecWinmod, ExecutorRef: raw(ref),
+		Detect:         raw(map[string]any{"summary": "Read from the " + ref.Module + " module's " + ref.Action + " result, for the controller chosen for the domain."}),
+		Expected:       raw(map[string]any{"state": compliance.StateInPlace}),
+		ApplySupported: false, UndoKind: compliance.UndoNone, RiskTier: compliance.TierReport, Preconditions: []string{},
+		Author: author, LicenceClass: compliance.ClassOriginal, ReviewState: compliance.ReviewNone,
+		ApplyRef: json.RawMessage("null"), UndoRef: json.RawMessage("null"), Remediation: remediation,
+		Provenance: compliance.Provenance{
+			Author: author, AuthoredOn: authoredOn,
+			Method:   "written from vendor documentation and observed behavior of the directory; the check is EasyRMM's own Active Directory read",
+			Sources:  []compliance.Locate{{SourceID: "easyrmm-hardening", Locator: "active directory module " + ref.Action}},
+			Reviewer: "pending second-person review", LicenceClass: compliance.ClassOriginal,
+		},
+	}
+}
+
+// winmodControls are the controls the winmod executor reads. They are the findings of the Active Directory module's
+// health read that the hardening module "dc" does not read itself (it reads replication, SYSVOL and the rest on the
+// controller; these are read through the chosen controller by the directory's own tools).
+func winmodControls() []compliance.Control {
+	return []compliance.Control{
+		winmodControl("win.ad.fsmo-roles", "Every operations master role has a holder", "high",
+			compliance.WinmodRef{Module: "active_directory", Action: "health_read", Path: "checks[name=fsmo].state", Op: compliance.OpCheckOK},
+			"Seize or transfer the operations master role that has no holder, with the directory's own tools, from a healthy controller. EasyRMM only reports it."),
+		winmodControl("win.ad.services-running", "The services a domain controller needs are running", "high",
+			compliance.WinmodRef{Module: "active_directory", Action: "health_read", Path: "checks[name=services].state", Op: compliance.OpCheckOK},
+			"Start the stopped directory service, and find why it stopped. EasyRMM only reports it."),
+	}
 }
 
 func detectText(s jobs.SettingInfo) string {
@@ -315,6 +388,10 @@ func Validate(f File) []error {
 		if !c.ApplySupported && !isNull(c.ApplyRef) {
 			add(c, "an apply reference without a fix")
 		}
+		if c.Executor == compliance.ExecWinmod {
+			validateWinmod(c, add)
+			continue
+		}
 		if c.Executor != compliance.ExecHardening {
 			continue
 		}
@@ -342,6 +419,24 @@ func Validate(f File) []error {
 		}
 	}
 	return errs
+}
+
+// validateWinmod checks a winmod control's reference: a module and action, a path, a known way to judge it, no fix.
+func validateWinmod(c compliance.Control, add func(compliance.Control, string, ...any)) {
+	var ref compliance.WinmodRef
+	if err := json.Unmarshal(c.ExecutorRef, &ref); err != nil || ref.Module == "" || ref.Action == "" || ref.Path == "" {
+		add(c, "executor_ref is not a module, an action and a path")
+		return
+	}
+	if !slices.Contains([]string{compliance.OpEq, compliance.OpLte, compliance.OpGte, compliance.OpCheckOK}, ref.Op) {
+		add(c, "unknown way to judge the fact: %q", ref.Op)
+	}
+	if ref.Op != compliance.OpCheckOK && ref.Want == nil {
+		add(c, "op %s needs a value to compare with", ref.Op)
+	}
+	if c.ApplySupported {
+		add(c, "a winmod control has no fix")
+	}
 }
 
 func isNull(b json.RawMessage) bool { return len(b) == 0 || string(b) == "null" }

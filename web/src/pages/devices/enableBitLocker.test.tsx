@@ -224,6 +224,84 @@ describe("turning BitLocker on from the console", () => {
     ).toBe("full");
   });
 
+  it("asks for a starting PIN twice, and sends it as the protector's secret", async () => {
+    const server = installFakeApi(
+      routes(escrow(), {
+        "POST /devices/:id/winmod/:action": ok(RUN),
+        "GET /winmod/runs/:id": ok({
+          runId: "r1",
+          deviceId: "d1",
+          action: "bitlocker.enable",
+          version: 1,
+          status: "succeeded",
+          finishedAt: "x",
+          ok: true,
+          data: { protector: "tpm_pin" },
+        }),
+      }),
+    );
+    const { user, dialog } = await openDialog();
+    await user.type(
+      within(dialog).getByLabelText(/Type the computer’s name to confirm/),
+      "front-desk",
+    );
+    const go = within(dialog).getByRole("button", { name: "Turn on BitLocker" });
+    expect(go).toBeEnabled();
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /Ask for a PIN every time the computer starts/,
+      }),
+    );
+    // A PIN is needed now, and must be 6 to 20 digits and typed twice.
+    expect(go).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/^Starting PIN \(/), "12ab");
+    await user.type(within(dialog).getByLabelText("Starting PIN again"), "12ab");
+    expect(go).toBeDisabled();
+    await user.clear(within(dialog).getByLabelText(/^Starting PIN \(/));
+    await user.clear(within(dialog).getByLabelText("Starting PIN again"));
+    await user.type(within(dialog).getByLabelText(/^Starting PIN \(/), "482915");
+    await user.type(within(dialog).getByLabelText("Starting PIN again"), "482916");
+    expect(go).toBeDisabled();
+    expect(within(dialog).getByText("The two PINs differ.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText("Starting PIN again"));
+    await user.type(within(dialog).getByLabelText("Starting PIN again"), "482915");
+    expect(go).toBeEnabled();
+    await user.click(go);
+    await screen.findByText("Encryption started");
+    expect(server.call("POST /devices/:id/winmod/:action").body).toEqual({
+      params: { computer: "front-desk", volume: "C:", encryption: "used_space", protector: "tpm_pin", pin: "482915" },
+      confirm: "bitlocker.enable:front-desk",
+    });
+  });
+
+  it("says that the computer's policy does not allow a PIN at start", async () => {
+    installFakeApi(
+      routes(escrow(), {
+        "POST /devices/:id/winmod/:action": ok(RUN),
+        "GET /winmod/runs/:id": ok({
+          runId: "r1",
+          deviceId: "d1",
+          action: "bitlocker.enable",
+          version: 1,
+          status: "succeeded",
+          finishedAt: "x",
+          ok: false,
+          failure: { code: "startup_pin_not_allowed", message: "x" },
+        }),
+      }),
+    );
+    const { user, dialog } = await openDialog();
+    await user.type(
+      within(dialog).getByLabelText(/Type the computer’s name to confirm/),
+      "front-desk",
+    );
+    await user.click(within(dialog).getByRole("checkbox", { name: /Ask for a PIN/ }));
+    await user.type(within(dialog).getByLabelText(/^Starting PIN \(/), "482915");
+    await user.type(within(dialog).getByLabelText("Starting PIN again"), "482915");
+    await user.click(within(dialog).getByRole("button", { name: "Turn on BitLocker" }));
+    expect(await within(dialog).findByText(/does not let BitLocker ask for a PIN at start/)).toBeInTheDocument();
+  });
+
   it("says in words what the agent refused, and that nothing was changed", async () => {
     installFakeApi(
       routes(escrow(), {

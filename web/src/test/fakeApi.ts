@@ -195,10 +195,14 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /api-keys": ok({ items: [] }),
     // The upgrade banner asks super administrators for the host updater's status (ADR-0052); by default it is not installed.
     "GET /updater/status": ok({ installed: false, held: false, version: "v1.0.0", requestsEnabled: false }),
+    // The Updates page shows the host watchdog (ADR-0097); by default it has not reported.
+    "GET /updater/watchdog": ok({ available: false, requestsEnabled: false, settings: { restart: true, reboot: true, check: true, heartbeatConfigured: false }, readOnly: false, banner: [], events: [], heartbeat: { ok: false } }),
     // The package warning asks people who manage patching which platforms the engine has no agent package for (ADR-0096); by default none.
     "GET /patching/package-gaps": ok({ items: [] }),
     // A device's Hardware tab asks for memory, batteries, hardware errors and sensors (ADR-0065); by default none.
     "GET /devices/:id/hardware-health": ok({ items: [] }),
+    // ... and a controller linked to the computer (ADR-0098); by default none.
+    "GET /devices/:id/bmc": ok({ items: [] }),
     // ... and asks the agent for a reading when it opens, which the server answers with no content.
     "POST /devices/:id/hardware-health/read": noContent,
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),

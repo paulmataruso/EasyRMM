@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { History, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
 import type { SyslogDestination, SyslogDestinationInput, SyslogDestinationTest, SyslogTransport } from "../../api/types";
-import { ConfirmDialog } from "../../components/Dialog";
+import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, Mono, SelectField, Spinner, TableWrap, TextField, TextareaField, type Tone } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative } from "../../lib/format";
@@ -34,6 +34,7 @@ export function SyslogDestinationsTab({ owner }: { owner: DestinationOwner }) {
   const list = useApi<{ items: SyslogDestination[] }>(base, undefined, { refetchInterval: 10_000 });
   const [editing, setEditing] = useState<SyslogDestination | "new" | null>(null);
   const [removing, setRemoving] = useState<SyslogDestination | null>(null);
+  const [watching, setWatching] = useState<SyslogDestination | null>(null);
   const toast = useToast();
   const remove = useApiMutation((d: SyslogDestination) => api.del(`${base}/${d.id}`), {
     invalidate: [base, "/audit", "/syslog-destinations/organization-owned"],
@@ -78,7 +79,7 @@ export function SyslogDestinationsTab({ owner }: { owner: DestinationOwner }) {
               </thead>
               <tbody>
                 {items.map((d) => (
-                  <DestinationRow key={d.id} d={d} onEdit={() => setEditing(d)} onRemove={() => setRemoving(d)} />
+                  <DestinationRow key={d.id} d={d} onEdit={() => setEditing(d)} onRemove={() => setRemoving(d)} onDeliveries={() => setWatching(d)} />
                 ))}
               </tbody>
             </table>
@@ -94,6 +95,7 @@ export function SyslogDestinationsTab({ owner }: { owner: DestinationOwner }) {
         />
       )}
       {owner.kind === "platform" && <OrganizationOwned />}
+      {watching && <DeliveriesDialog base={base} d={watching} onClose={() => setWatching(null)} />}
       <ConfirmDialog
         open={removing !== null}
         onClose={() => setRemoving(null)}
@@ -122,7 +124,53 @@ function When({ at }: { at?: string }) {
   return at ? <span title={formatDateTime(at)}>{formatRelative(at)}</span> : null;
 }
 
-function DestinationRow({ d, onEdit, onRemove }: { d: SyslogDestination; onEdit: () => void; onRemove: () => void }) {
+/** What went to a destination lately: each batch sent or failed, and each test message (ADR-0060, Forwarding). */
+function DeliveriesDialog({ base, d, onClose }: { base: string; d: SyslogDestination; onClose: () => void }) {
+  const list = useApi<{ items: { at: string; kind: "test" | "audit" | "logs"; ok: boolean; events: number; message?: string }[] }>(`${base}/${d.id}/deliveries`, undefined, { refetchInterval: 10_000 });
+  const kinds = { test: "Test message", audit: "Audit log", logs: "Device logs" };
+  return (
+    <Dialog open onClose={onClose} title={`Recent deliveries to ${d.name}`} description="The last 50 attempts. A failure that repeats is shown once. Send a test message from Edit." size="md">
+      {list.isPending ? (
+        <Spinner />
+      ) : list.isError ? (
+        <ErrorState error={list.error} />
+      ) : list.data.items.length === 0 ? (
+        <p className="py-4 text-center text-sm text-muted">Nothing has been sent to this destination yet.</p>
+      ) : (
+        <TableWrap>
+          <table className="data-table" aria-label="Recent deliveries">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>What</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.items.map((x, i) => (
+                <tr key={`${x.at}/${i}`}>
+                  <td>
+                    <When at={x.at} />
+                  </td>
+                  <td>
+                    {kinds[x.kind]}
+                    {x.events > 0 && <span className="block text-xs text-muted">{formatNumber(x.events)} events</span>}
+                  </td>
+                  <td>
+                    <Badge tone={x.ok ? "ok" : "danger"}>{x.ok ? "Delivered" : "Failed"}</Badge>
+                    {x.message && <span className="block max-w-sm break-words text-xs text-muted">{x.message}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+    </Dialog>
+  );
+}
+
+function DestinationRow({ d, onEdit, onRemove, onDeliveries }: { d: SyslogDestination; onEdit: () => void; onRemove: () => void; onDeliveries: () => void }) {
   const st = state(d);
   return (
     <tr>
@@ -170,6 +218,9 @@ function DestinationRow({ d, onEdit, onRemove }: { d: SyslogDestination; onEdit:
         </span>
       </td>
       <td className="whitespace-nowrap text-right">
+        <Button size="sm" icon={<History className="size-3.5" aria-hidden />} onClick={onDeliveries} aria-label={`Recent deliveries to ${d.name}`}>
+          Deliveries
+        </Button>{" "}
         <Button size="sm" icon={<Pencil className="size-3.5" aria-hidden />} onClick={onEdit} aria-label={`Edit ${d.name}`}>
           Edit
         </Button>{" "}

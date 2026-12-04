@@ -116,6 +116,56 @@ for ever.
 * A computer that stays off for more than 90 days after a forced removal
   keeps its agents; they get `device_unknown` from then on, and someone
   uninstalls them there.
-* **Not covered**: bulk removal from the device list (later, on the same
-  path), and removing an organization's or site's devices with it (sites
-  with devices still cannot be deleted).
+* **Not covered**: removing an organization's or site's devices with it
+  (sites with devices still cannot be deleted).
+
+## Amended 2026-12-04 (decided in review): bulk removal
+* **Remove devices** on the device list takes the chosen devices the person
+  may remove (`canRemove`; any others are left out and the dialog says how
+  many). `POST /api/v1/devices/bulk-removal` with `{deviceIds, force}` does,
+  for each device, what the single route does: ask the agent to uninstall,
+  or, with *Remove them now* (`force`), remove it at once. It takes 200
+  devices at most and ignores a repeated id.
+* **A second factor and a typed count.** The route needs step-up (the single
+  routes do not: one device is easy to see; many are not), and the dialog asks
+  for `remove N` typed, so that a list that changed under the person is noticed.
+* **Each device on its own.** A device the caller may not remove, or that is
+  gone, is listed with the reason and the others still are. Each device keeps
+  its own audit record (`device.removal_request`, `device.remove`), and one
+  record, `device.bulk_removal`, holds the counts and whether it was forced.
+* Tests: `TestBulkDeviceRemovalAPI` (step-up first, a repeated and an unknown
+  id, asked then forced, the audit counts) and `bulkRemoval.test.tsx`.
+
+## Amended 2026-12-04 (decided in review): a computer enrolled again
+
+Found when a computer was installed over a running agent: the installer
+wrote a new enrollment, but the service kept running the old process, which
+went on checking in as the old device. Two records looked alive, and
+removing the one thought stale removed the live one.
+
+1. **Installing over a running agent restarts it.** A new enrollment always
+   restarts the agent's service, even when the build is the same, so the
+   old process ends before the new identity runs. A running agent also reads
+   the state folder before each heartbeat; when it names another device
+   than the one the process runs as, the process restarts instead of
+   checking in.
+2. **The older record is marked replaced.** When a heartbeat reports a
+   MeshAgent node that another enrolled record holds, the record that
+   enrolled earlier is marked replaced (`replaced_at`, and
+   `replaced_by_device_id` while the newer record exists), audited as
+   `device.replaced`. A replaced record never counts as online (a database
+   trigger keeps `agent_online_until` empty), opens no alerts and takes
+   nothing back: its old process cannot take the node from the newer one.
+   The console says so in the device list, on the device page (with a link
+   to the newer record) and in the removal dialog. Matching on a machine id
+   as well is not built.
+3. **The removal dialog names the record**: short device id, enrolled date,
+   agent version and last check-in, and warns in plain words when the record
+   is the one checking in now and another record has the same name.
+4. **Removal delivery is as designed.** A removal, forced or not, reaches an
+   agent at its next check-in under the removed identity. It took two hours
+   only because no process ran under that identity; nothing on the server
+   delays it.
+5. **A failed MeshAgent removal retries.** The agent ends processes that run
+   MeshAgent's program from its folder, tries the delete again for 15
+   seconds, and reports what is left when it still fails.

@@ -37,6 +37,11 @@ export const BACKUP_FAILURES: Record<string, string> = {
   command_failed: "Windows reported an error.",
 };
 
+/** A result code of Windows (HRESULT) as Windows writes it. */
+export function hresult(v: number | null): string {
+  return v === null ? "—" : `0x${(v >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
+}
+
 export function outcomeMessage(o: Outcome<unknown>): string {
   return (o.code && BACKUP_FAILURES[o.code]) || o.message || "The action did not finish.";
 }

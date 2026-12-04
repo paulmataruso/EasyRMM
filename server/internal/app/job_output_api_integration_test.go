@@ -324,8 +324,13 @@ func TestJobOutputAPI(t *testing.T) {
 	// Reports and their downloads.
 	for _, name := range reports.Names() {
 		for _, c := range []*client{viewer, tech} {
-			get(c, "/api/v1/reports/"+name+"?organizationId="+acme, 200)
-			get(c, "/api/v1/reports/"+name+"?format=csv&organizationId="+acme, 200)
+			want := 200
+			if name == "compliance" && c == viewer {
+				// The Compliance report needs compliance.view, which Read-Only does not hold (ADR-0078).
+				want = 403
+			}
+			get(c, "/api/v1/reports/"+name+"?organizationId="+acme, want)
+			get(c, "/api/v1/reports/"+name+"?format=csv&organizationId="+acme, want)
 		}
 	}
 

@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router";
 import { AppWindow, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
+import { BmcCard } from "./BmcCard";
 import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
@@ -38,7 +39,7 @@ import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
-import { RemovalBanner, RemoveDeviceButton } from "./deviceRemoval";
+import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemoval";
 import { PatchingAgentCard } from "./patchingAgent";
 import { RepairButton, RepairStatus } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
@@ -234,6 +235,7 @@ export function DeviceDetailPage() {
         }
       />
 
+      <ReplacedBanner device={d} />
       <RemovalBanner device={d} />
       <MoveDialog devices={[d]} open={moving} onClose={() => setMoving(false)} />
       <DeviceKindDialog device={d} open={kindOpen} onClose={() => setKindOpen(false)} />
@@ -287,6 +289,9 @@ export function DeviceDetailPage() {
           </div>
         </>
       )}
+
+      {/* A server record without an agent holds the reading of its management controller (ADR-0098). */}
+      {!hasAgent && <BmcCard deviceId={d.id} />}
 
       {tab === "hardware" && (
         <div role="tabpanel" aria-labelledby="tab-hardware">
@@ -434,7 +439,7 @@ export function DeviceDetailPage() {
           <KeyValueList
             items={[
               ["Status", <DeviceStatusBadge key="s" device={d} />],
-              ["Last seen", d.online ? "Now" : <span title={formatDateTime(d.lastSeenAt)}>{formatRelative(d.lastSeenAt)}</span>],
+              ["Last seen", d.replaced ? "Replaced by a newer enrollment" : d.online ? "Now" : <span title={formatDateTime(d.lastSeenAt)}>{formatRelative(d.lastSeenAt)}</span>],
               ["Hostname", d.hostname || "—"],
               ["Operating system", d.osDescription || platformName(d.platform)],
               [

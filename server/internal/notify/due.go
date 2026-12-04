@@ -126,8 +126,15 @@ func (s *Service) windowsTick(ctx context.Context, tx pgx.Tx, now time.Time) (ma
 }
 
 // releaseHeld finishes the resolutions of policy changes whose successor
-// never opened: they are told now, as resolutions.
+// never opened: they are told now, as resolutions. After a restart the
+// evaluator opens no offline alert until the server has served agents for
+// ADR-0052's start delay (the serving floor), so a successor cannot have
+// opened yet: the hold lasts PolicyHold past that floor, and nothing is released
+// before it.
 func (s *Service) releaseHeld(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	if now.Before(s.floor(now).Add(PolicyHold)) {
+		return nil
+	}
 	rs, err := tx.Query(ctx, `SELECT `+incidentCols+` FROM alert_incidents WHERE status = 'held' AND hold_until <= $1 ORDER BY hold_until FOR UPDATE`, now)
 	if err != nil {
 		return err

@@ -165,6 +165,9 @@ const (
 	lowSpace   = "Backup: target nearly full (under 10% free)"
 	stuck      = "Backup: running too long"
 	notConfigd = "Backup: not configured on a server"
+	notInstd   = "Backup: feature not installed on a server"
+	eventFail  = "Backup: a failure in the backup log (servers)"
+	fileHist   = "Backup: File History errors (workstations)"
 )
 
 func TestDefaultPoliciesAreCreatedOnceAndSomeStartOff(t *testing.T) {
@@ -172,8 +175,8 @@ func TestDefaultPoliciesAreCreatedOnceAndSomeStartOff(t *testing.T) {
 	f.device(f.acme, f.hq, "srv1")
 	f.evaluate()
 	f.evaluate()
-	if n := mustInt(f.str(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = 'windows_backup'`, f.acme)); n != 6 {
-		t.Errorf("%d default policies, want 6", n)
+	if n := mustInt(f.str(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = 'windows_backup'`, f.acme)); n != 9 {
+		t.Errorf("%d default policies, want 9", n)
 	}
 	if got := f.str(`SELECT enabled::text FROM alert_policies WHERE default_key = 'not_configured'`); got != "false" {
 		t.Errorf("the not-configured default is enabled = %s", got)
@@ -190,8 +193,8 @@ func TestDefaultPoliciesAreCreatedOnceAndSomeStartOff(t *testing.T) {
 	if err := f.mods.SetEnabled(f.ctx, f.admin, modules.AtOrganization, f.acme, modules.WindowsBackup, true); err != nil {
 		t.Fatal(err)
 	}
-	if n := mustInt(f.str(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = 'windows_backup'`, f.acme)); n != 6 {
-		t.Errorf("%d default policies after off and on, want 6", n)
+	if n := mustInt(f.str(`SELECT count(*)::text FROM alert_policies WHERE organization_id = $1 AND module = 'windows_backup'`, f.acme)); n != 9 {
+		t.Errorf("%d default policies after off and on, want 9", n)
 	}
 }
 
@@ -376,5 +379,126 @@ func TestFleetCardCountsFromSnapshotsAndHonoursTheToggleAndPermission(t *testing
 	}
 	if off, err := cards.Read(f.ctx, f.admin, backup.AtOrganization, f.acme); err != nil || off.Enabled || len(off.Devices) != 0 {
 		t.Errorf("module off: %+v, %v", off, err)
+	}
+}
+
+// eventsSnapshot stores a backup.events result taken a minute ago.
+func (f *fx) eventsSnapshot(dev uuid.UUID, ev backup.Events) {
+	f.t.Helper()
+	if ev.WindowDays == 0 {
+		ev.WindowDays = 7
+	}
+	if ev.Events == nil {
+		ev.Events = []backup.Event{}
+	}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, data)
+		VALUES ($1, 'windows_backup', 'windows_backup.events', '', now() - interval '1 minute', $2)
+		ON CONFLICT (device_id, action, params_hash) DO UPDATE SET taken_at = excluded.taken_at, data = excluded.data`, dev, b)
+}
+
+func (f *fx) enable(org uuid.UUID, key string) {
+	f.t.Helper()
+	on := true
+	if _, err := f.mon.UpdatePolicy(f.ctx, f.admin, f.policyID(org, key), monitoring.PolicyPatch{Enabled: &on}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// A server without the feature: the hourly status read says so and the alert (off by default) opens; the feature
+// arriving closes it.
+func TestNotInstalledAlert(t *testing.T) {
+	f := newFx(t)
+	dev := f.device(f.acme, f.hq, "srv1")
+	f.evaluate()
+	f.enable(f.acme, "not_installed")
+	f.snapshot(dev, 0, func(s *backup.Status) { *s = backup.Status{} })
+	f.evaluate()
+	if got := f.open(dev); got != notInstd {
+		t.Fatalf("a server without the feature: open %q", got)
+	}
+	f.snapshot(dev, 0, nil)
+	f.evaluate()
+	if got := f.open(dev); got != "" || f.resolution(dev, backup.KindNotInstalled) != "cleared" {
+		t.Errorf("after the install: open %q, resolution %q", got, f.resolution(dev, backup.KindNotInstalled))
+	}
+}
+
+// Windows Server Backup's own log: a failure with no later success opens the alert, a success after it closes it, and a
+// failure older than a day does not count.
+func TestBackupLogFailureOpensAndASuccessResolves(t *testing.T) {
+	f := newFx(t)
+	dev := f.device(f.acme, f.hq, "srv1")
+	f.evaluate()
+	f.enable(f.acme, "event_failed")
+	at := func(h int) time.Time {
+		return time.Now().Add(-time.Duration(h) * time.Hour).UTC().Truncate(time.Second)
+	}
+	hr := int64(2155348001)
+	f.eventsSnapshot(dev, backup.Events{WSBAvailable: true, Events: []backup.Event{
+		{Product: backup.ProductWSB, ID: backup.EventBackupFailed, At: at(2), Level: 2, HResult: &hr},
+		{Product: backup.ProductWSB, ID: backup.EventBackupSucceeded, At: at(30), Level: 4},
+	}})
+	f.evaluate()
+	if got := f.open(dev); got != eventFail {
+		t.Fatalf("a failure with no success since: open %q", got)
+	}
+	if d := f.str(`SELECT detail FROM alerts WHERE name = $1`, eventFail); !strings.Contains(d, "0x80780021") {
+		t.Errorf("detail %q does not name the error code", d)
+	}
+	f.eventsSnapshot(dev, backup.Events{WSBAvailable: true, Events: []backup.Event{
+		{Product: backup.ProductWSB, ID: backup.EventBackupSucceeded, At: at(1), Level: 4},
+		{Product: backup.ProductWSB, ID: backup.EventBackupFailed, At: at(2), Level: 2, HResult: &hr},
+	}})
+	f.evaluate()
+	if got := f.open(dev); got != "" || f.resolution(dev, backup.KindEventFailed) != "cleared" {
+		t.Errorf("after a success: open %q, resolution %q", got, f.resolution(dev, backup.KindEventFailed))
+	}
+	f.eventsSnapshot(dev, backup.Events{WSBAvailable: true, Events: []backup.Event{{Product: backup.ProductWSB, ID: backup.EventBackupFailed, At: at(30), Level: 2}}})
+	f.evaluate()
+	if got := f.open(dev); got != "" {
+		t.Errorf("a failure of 30 hours ago: open %q", got)
+	}
+	// A desktop is not judged by this rule.
+	f.eventsSnapshot(dev, backup.Events{Workstation: true, WSBAvailable: true, Events: []backup.Event{{Product: backup.ProductWSB, ID: backup.EventBackupFailed, At: at(1), Level: 2}}})
+	f.evaluate()
+	if got := f.open(dev); got != "" {
+		t.Errorf("a desktop: open %q", got)
+	}
+}
+
+// The workstation rule: File History's errors of the last week, on a desktop only, and quiet for the week closes it.
+func TestFileHistoryErrorsOnADesktop(t *testing.T) {
+	f := newFx(t)
+	dev := f.device(f.acme, f.hq, "pc1")
+	f.evaluate()
+	f.enable(f.acme, "file_history")
+	err := backup.Event{Product: backup.ProductFileHistory, ID: 201, At: time.Now().Add(-48 * time.Hour).UTC(), Level: 2}
+	f.eventsSnapshot(dev, backup.Events{Workstation: true, FileHistoryAvailable: true, Events: []backup.Event{err}})
+	f.evaluate()
+	if got := f.open(dev); got != fileHist {
+		t.Fatalf("a File History error on a desktop: open %q", got)
+	}
+	// A warning is not an error.
+	err.Level = 3
+	f.eventsSnapshot(dev, backup.Events{Workstation: true, FileHistoryAvailable: true, Events: []backup.Event{err}})
+	f.evaluate()
+	if got := f.open(dev); got != "" {
+		t.Errorf("a warning: open %q", got)
+	}
+	// A server is not judged by this rule, and a log that is off judges nothing.
+	err.Level = 2
+	f.eventsSnapshot(dev, backup.Events{Workstation: false, FileHistoryAvailable: true, Events: []backup.Event{err}})
+	f.evaluate()
+	if got := f.open(dev); got != "" {
+		t.Errorf("a server: open %q", got)
+	}
+	f.eventsSnapshot(dev, backup.Events{Workstation: true, FileHistoryAvailable: false, Events: []backup.Event{err}})
+	f.evaluate()
+	if got := f.open(dev); got != "" {
+		t.Errorf("a log that is off: open %q", got)
 	}
 }

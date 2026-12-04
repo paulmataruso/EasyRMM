@@ -46,6 +46,9 @@ type Inventory struct {
 	// none was found. Added after protocol level 2: sent only to a server
 	// of level 2 or higher.
 	PowerShell []PowerShellInstall `json:"powerShell,omitzero"`
+	// Security is what the agent read for the security posture (ADR-0082); nil from an agent that does not look.
+	// Added after protocol level 2 like PowerShell.
+	Security *SecurityFacts `json:"security,omitempty"`
 }
 
 // MaxPowerShell is the most PowerShell installs an inventory lists.

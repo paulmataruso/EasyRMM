@@ -35,6 +35,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auditfwd"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
+	"github.com/paulmataruso/easyrmm/server/internal/bmc"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
@@ -51,6 +52,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
+	"github.com/paulmataruso/easyrmm/server/internal/hostwatchdog"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/adapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
@@ -66,6 +68,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/authapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/defenderapi"
@@ -121,6 +124,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modsnap"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
+	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
@@ -210,6 +214,8 @@ type Deps struct {
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
 	Hardware *hardware.Service
+	// BMC keeps the sites' management controllers and what their reader read (ADR-0098).
+	BMC *bmc.Service
 	// Compliance is the compliance engine: control library, packs and scans
 	// (ADR-0078).
 	Compliance *engine.Service
@@ -235,8 +241,9 @@ type Deps struct {
 	// Monitoring evaluates alert policies and keeps alerts (ADR-0019).
 	Monitoring *monitoring.Service
 	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
-	ModSnap     *modsnap.Service
-	GroupPolicy *grouppolicy.Service
+	ModSnap         *modsnap.Service
+	GroupPolicy     *grouppolicy.Service
+	ActiveDirectory *activedirectory.Service
 	// DefenderLog stores the Defender events agents send (ADR-0074).
 	DefenderLog *defenderlog.Store
 	// Recovery repairs agents that stopped working (ADR-0069).
@@ -291,6 +298,8 @@ type Deps struct {
 	// Notify is the one notification sender: channels, the outbox, notices
 	// (ADR-0053).
 	Notify *notify.Service
+	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
+	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
 	APIKeys *apikeys.Service
 	// TLS obtains and renews the certificates of the DNS names in acme mode
@@ -316,6 +325,12 @@ type Deps struct {
 	// authentikNames writes the console's names for authentik-setup; nil
 	// without Authentik.
 	authentikNames *authentikNames
+	// certRetire stops renewing the certificate of a retired name; nil
+	// without the certificate service.
+	certRetire *certRetirer
+	// nameMoves is the moves service, which listens for changes while the
+	// server runs.
+	nameMoves *namemoves.Service
 }
 
 // Build constructs the services over an open database.
@@ -468,6 +483,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Hardware.SetAudit(auditLog)
 	d.AgentLogs = agentlogs.New(db, auditLog, cfg.AgentLogRetentionDays, log)
 	d.Modules = modules.New(db, auditLog, log)
+	// The compliance scan reads a domain's controls from the controller chosen for it (ADR-0075, section 3).
+	adCtl := activedirectory.New(db, d.Modules, auditLog)
+	d.Compliance.SetControllers(adCtl)
+	d.ComplianceFix.SetControllers(adCtl)
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
@@ -476,6 +495,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return nil, err
 	}
 	d.Jobs.SetWinmod(catalog, d.Modules, sealer)
+	d.ActiveDirectory = activedirectory.New(db, d.Modules, auditLog)
+	d.Jobs.SetPlacement(d.ActiveDirectory)
 	// Group Policy (ADR-0083): its backups, approvals and the gate that checks them.
 	d.GroupPolicy = gpowire.New(db, auditLog, d.Modules, catalog, d.Jobs)
 	d.Monitoring = monitoring.New(db, auditLog, cfg.AlertRetention, cfg.MetricsRetention, log)
@@ -587,9 +608,12 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
 	// organization's administrators (ADR-0053).
 	d.Keystore.SetStepUp(sessions)
+	d.BMC = bmc.New(db, auditLog, d.Keystore, d.Hardware, sessions, log)
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.Agents.SetMoveNotices(d.Notify)
+	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
@@ -931,6 +955,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	assetsapi.New(d.Assets, d.Docs).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
 	moves, envPair := nameMoves(cfg, d, agentAddresses)
+	d.nameMoves = moves
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
@@ -953,13 +978,14 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
-	jobsapi.New(d.Jobs).Register(mux)
+	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
-	linuxfwapi.New(d.LinuxFirewall).Register(mux)
+	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
+	bmcapi.New(d.BMC).Register(mux)
 	tlstrustapi.New(d.TLSTrust).Register(mux)
 	complianceapi.New(d.Compliance, d.ComplianceFix, d.ComplianceAssess).Register(mux)
 	postureapi.New(d.Posture).Register(mux)
@@ -968,7 +994,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	modulesapi.New(d.Modules).Register(mux)
 	defenderapi.New(d.DefenderLog, d.Modules).Register(mux)
 	backupapi.New(backup.NewCards(d.DB, d.Modules)).Register(mux)
-	adapi.New(activedirectory.New(d.DB, d.Modules, d.Audit)).Register(mux)
+	adapi.New(d.ActiveDirectory).Register(mux)
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
 	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)
@@ -980,6 +1006,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	mailserverapi.New(d.Mail).Register(mux)
 	tlsapi.New(pageTLS(cfg, d.TLS), string(cfg.TLSMode)).WithNames(moveNames(cfg)).Register(mux)
 	updaterapi.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, Version, d.Audit, d.Sessions).WithGuards(rollbackGuards(d)).Register(mux)
+	d.HostWatchdog.Register(mux, d.Sessions)
 	tlsmoveapi.New(d.TLSMove, d.Sessions).Register(mux)
 	tlsaddnameapi.New(d.TLSAdd, d.Sessions).Register(mux)
 	serverID, _, _ := serverenv.ServerID(cfg.DataDir) // the record's key; a failure is logged by runEnvRecord
@@ -996,7 +1023,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	ssoapi.New(d.SSO, d.Sessions, cfg.PublicURL).WithNames(ssoNames(moves, agentAddresses)).Register(mux)
 	agentupdatesapi.New(d.Agents, d.Devices).Register(mux)
 	agentfilesapi.New(d.AgentFiles).Register(mux)
-	removalapi.New(d.Agents, d.Devices).Register(mux)
+	removalapi.New(d.Agents, d.Devices, d.Sessions).Register(mux)
 	repairsapi.New(d.Recovery).Register(mux)
 	mux.Handle("GET /api/v1/health", httpapi.Handle(func(w http.ResponseWriter, _ *http.Request) error {
 		httpapi.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": Version})
@@ -1030,7 +1057,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1039,6 +1066,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if cfg.Mesh.Enabled {
 		d.meshFollow = newMeshFollower(cfg, d, moves, log)
 		d.meshFollow.publish(d.meshFollow.url())
+	}
+	if d.TLS != nil {
+		d.certRetire = &certRetirer{moves: moves, env: envPair, tls: d.TLS, log: log}
+		if d.Auth != nil {
+			d.certRetire.keys = d.Auth.HasKeysAt
+		}
 	}
 	if cfg.Authentik.Enabled() && cfg.Authentik.NamesDir != "" {
 		d.authentikNames = newAuthentikNames(cfg.Authentik.NamesDir, moves, envPair, d.SSO.ConfirmDeployment, log)
@@ -1209,11 +1242,18 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	defer cancel()
 	var wg sync.WaitGroup
 	wg.Go(func() { hold.Run(ctx) })
+	wg.Go(func() { deps.HostWatchdog.Run(ctx) })
 	wg.Go(func() { runEnvRecord(ctx, cfg, db, log, deps.JobKeys.ID(), deps.Notify) })
 	if deps.AgentChannel.Enabled() {
 		// A hold ends the agents' connections (restart), and so does stopping.
 		deps.AgentChannel.SetHeld(hold.Held)
 		wg.Go(func() { deps.AgentChannel.Run(ctx) })
+	}
+	if deps.nameMoves != nil {
+		wg.Go(func() { deps.nameMoves.Listen(ctx) })
+	}
+	if deps.certRetire != nil {
+		wg.Go(func() { deps.certRetire.Run(ctx) })
 	}
 	if deps.authentikNames != nil {
 		wg.Go(func() { deps.authentikNames.Run(ctx) })
@@ -1235,7 +1275,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		wg.Go(func() { deps.Remote.Run(ctx) })
 		wg.Go(func() { deps.Gateway.Run(ctx) })
 		wg.Go(func() { deps.RemoteKeys.Run(ctx) })
-		tasks = append(tasks, deps.Remote.CleanupGrants)
+		tasks = append(tasks, deps.Remote.CleanupGrants, deps.RDPCreds.Reseal)
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}

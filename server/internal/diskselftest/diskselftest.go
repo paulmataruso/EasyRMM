@@ -85,15 +85,19 @@ type Service struct {
 }
 
 // New returns a Service and registers it to read the results of
-// disk_selftest jobs. There is nothing to keep from one: the run's output is
-// the result, and a native result that says no fails the run.
+// disk_selftest jobs. A drive's test keeps nothing here (its log is read with
+// the health reading) and a native result that says no fails the run; a
+// Windows volume scan and the memory test's result are read into a hardware
+// item (diag.go).
 func New(db *database.DB, js *jobs.Service) *Service {
 	s := &Service{db: db, jobs: js}
-	js.RegisterNative(jobs.KindDiskSelfTest, func(_ context.Context, _ pgx.Tx, r jobs.NativeResult) error {
+	js.RegisterNative(jobs.KindDiskSelfTest, func(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) error {
 		if msg, failed := nativeFailure(r.Stdout); failed {
 			return jobs.RefusedResult("the drive could not do it: " + strings.TrimSuffix(msg, "."))
 		}
-		return nil
+		// A Windows volume scan and the memory test's result are kept as the
+		// computer's state (diag.go).
+		return recordDiagnostic(ctx, tx, r)
 	})
 	return s
 }

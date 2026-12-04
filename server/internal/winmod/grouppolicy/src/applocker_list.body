@@ -1,0 +1,17 @@
+try {
+    Import-GroupPolicyModule
+    Import-AppLockerModule
+    $c = Get-Context
+    $common = $c.Common
+    $g = Get-GPO -Guid ([string]$p.id) @common
+    $text = Get-DomainPolicyText (Get-GpoLdap $g $c)
+    $doc = ConvertTo-PolicyDocument $text
+    $rows = @(Get-PolicyRows $doc)
+    $cut = $false
+    if ($rows.Count -gt 150) { $rows = @($rows[0..149]); $cut = $true }
+    Write-Result $true ([ordered]@{
+        gpoId = ([string]$g.Id).ToLowerInvariant(); found = ($text -ne ''); sha256 = (Get-TextHash $text); collections = @(Get-PolicyModes $doc); rules = @($rows); truncated = $cut
+    }) $null $null
+} catch {
+    Stop-ForError $_
+}

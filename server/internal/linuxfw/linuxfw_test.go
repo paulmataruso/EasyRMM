@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -222,7 +223,7 @@ func TestCompare(t *testing.T) {
 
 // tools are what the script uses besides the firewalls, linked into a
 // directory the script's search path is limited to.
-var tools = []string{"sed", "tr", "grep", "awk", "cut", "head", "sha256sum", "sort", "mkdir", "mv", "chmod", "cat", "dirname", "env"}
+var tools = []string{"sed", "tr", "grep", "awk", "cut", "head", "sha256sum", "sort", "mkdir", "mv", "chmod", "cat", "dirname", "env", "rm", "sleep", "setsid"}
 
 type sandbox struct {
 	t   *testing.T
@@ -275,7 +276,8 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 	}
 	_ = os.Remove(sb.log)
 	cmd := exec.Command(bash, append([]string{file}, args...)...)
-	cmd.Env = []string{"EASYRMM_FW_PATH=" + sb.dir, "FAKE_LOG=" + sb.log, "HOME=" + sb.dir}
+	cmd.Env = []string{"EASYRMM_FW_PATH=" + sb.dir, "FAKE_LOG=" + sb.log, "HOME=" + sb.dir,
+		"EASYRMM_FW_STATE=" + filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE=" + filepath.Join(sb.dir, "etc", "firewall.nft")}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		sb.t.Fatalf("script: %v\n%s", err, out)
@@ -532,5 +534,204 @@ func TestScriptIsBash(t *testing.T) {
 		if strings.Contains(script, banned) {
 			t.Errorf("the script contains %q", banned)
 		}
+	}
+}
+
+// fakeNFTExtras is an nftables whose own table holds rules EasyRMM tagged: two that may go, and four that must
+// stay (loopback, established connections, SSH, and an address with an SSH session open), plus one nobody tagged.
+const fakeNFTExtras = `
+case "$1 $2" in
+  "list tables") echo "table inet easyrmm" ;;
+  "--version ") echo "nftables v1.0.9" ;;
+  "list table")
+cat <<'EOT'
+table inet easyrmm {
+	chain input {
+		type filter hook input priority -10; policy accept;
+		tcp dport 8443 accept comment "easyrmm:0123456789ab old"
+		tcp dport 9000 accept comment "easyrmm:aaaaaaaaaaaa old"
+		iifname "lo" accept comment "easyrmm:bbbbbbbbbbbb lo"
+		ct state established,related accept comment "easyrmm:cccccccccccc est"
+		tcp dport 22 accept comment "easyrmm:dddddddddddd ssh"
+		ip saddr 192.0.2.7 accept comment "easyrmm:eeeeeeeeeeee admin"
+		tcp dport 9999 accept comment "by hand"
+	}
+}
+EOT
+;;
+  "-a list")
+cat <<'EOT'
+table inet easyrmm { # handle 7
+	chain input { # handle 1
+		type filter hook input priority -10; policy accept;
+		tcp dport 8443 accept comment "easyrmm:0123456789ab old" # handle 11
+		tcp dport 9000 accept comment "easyrmm:aaaaaaaaaaaa old" # handle 12
+		iifname "lo" accept comment "easyrmm:bbbbbbbbbbbb lo" # handle 13
+		ct state established,related accept comment "easyrmm:cccccccccccc est" # handle 14
+		tcp dport 22 accept comment "easyrmm:dddddddddddd ssh" # handle 15
+		ip saddr 192.0.2.7 accept comment "easyrmm:eeeeeeeeeeee admin" # handle 16
+		tcp dport 9999 accept comment "by hand" # handle 17
+	}
+}
+EOT
+;;
+esac
+exit 0`
+
+const fakeSS = `echo "ESTAB 0 0 10.0.0.5:22 192.0.2.7:51234"; exit 0`
+
+var allKeys = []string{"x-key=0123456789ab", "x-key=aaaaaaaaaaaa", "x-key=bbbbbbbbbbbb", "x-key=cccccccccccc", "x-key=dddddddddddd", "x-key=eeeeeeeeeeee"}
+
+func extrasSandbox(t *testing.T) *sandbox {
+	return newSandbox(t, map[string]string{"nft": fakeNFTExtras, "ss": fakeSS, "nft-restore-marker": "exit 0"})
+}
+
+func pruneArgs(token string, after string, keys ...string) []string {
+	return append(append([]string{"template_apply", "mode=prune", "backend=nftables", "revert-token=" + token, "revert-after=" + after}, keys...), "time-limit=60")
+}
+
+func kept(r *Result) map[string]string {
+	out := map[string]string{}
+	for _, e := range r.Template.ExtraRules {
+		out[e.Key] = e.Kept
+	}
+	return out
+}
+
+// Guard 1: a preview lists exactly what would go and what must stay, and changes nothing.
+func TestScriptPreviewListsAndChangesNothing(t *testing.T) {
+	sb := extrasSandbox(t)
+	r, calls := sb.run("template_apply", "mode=preview", "backend=nftables")
+	if !r.OK || r.Template == nil || r.Template.Mode != "preview" || len(r.Template.ExtraRules) != 6 || len(r.Template.Extras) != 6 {
+		t.Fatalf("%+v\n%s", r, calls)
+	}
+	if strings.Contains(calls, "nft delete") || strings.Contains(calls, "nft -f") || strings.Contains(calls, "nft add") {
+		t.Errorf("a preview changed the firewall:\n%s", calls)
+	}
+	k := kept(r)
+	for key, want := range map[string]string{
+		"0123456789ab": "", "aaaaaaaaaaaa": "",
+		"bbbbbbbbbbbb": "loopback", "cccccccccccc": "established", "dddddddddddd": "SSH (port 22)", "eeeeeeeeeeee": "current SSH session (192.0.2.7)",
+	} {
+		if (want == "") != (k[key] == "") || !strings.Contains(k[key], want) {
+			t.Errorf("%s: kept = %q, want it to mention %q", key, k[key], want)
+		}
+	}
+	for _, e := range r.Template.ExtraRules {
+		if e.Raw == "" || strings.Contains(e.Raw, "# handle") {
+			t.Errorf("rule text %q", e.Raw)
+		}
+	}
+}
+
+// Guard 2: a removal never takes loopback, established connections, SSH or an SSH session's address, even when
+// asked, and never an untagged rule.
+func TestScriptPruneNeverRemovesWhatKeepsAComputerReachable(t *testing.T) {
+	sb := extrasSandbox(t)
+	r, calls := sb.run(pruneArgs("0a1b2c3d-0000", "30", allKeys...)...)
+	if !r.OK || !strings.Contains(r.Message, "2 extra rules removed") {
+		t.Fatalf("%+v\n%s", r, calls)
+	}
+	for _, h := range []string{"11", "12"} {
+		if !strings.Contains(calls, "nft delete rule inet easyrmm input handle "+h) {
+			t.Errorf("handle %s was not removed:\n%s", h, calls)
+		}
+	}
+	for _, h := range []string{"13", "14", "15", "16", "17"} {
+		if strings.Contains(calls, "handle "+h+"\n") || strings.HasSuffix(strings.TrimSpace(calls), "handle "+h) {
+			t.Errorf("a rule that must stay (handle %s) was removed:\n%s", h, calls)
+		}
+	}
+	if r.Template.RevertSeconds != 30 {
+		t.Errorf("revert seconds %d", r.Template.RevertSeconds)
+	}
+	// A key that is not listed as an extra (the template's own rule, or invented) is not touched.
+	_, calls = sb.run(pruneArgs("0a1b2c3d-0001", "30", "x-key=ffffffffffff", "x-key=notakey")...)
+	if strings.Contains(calls, "nft delete") {
+		t.Errorf("an unlisted key removed something:\n%s", calls)
+	}
+}
+
+// Guard 3: the saved rules are put back by themselves unless the change is kept in time; keeping cancels the revert.
+func TestScriptPruneRevertsUnlessKept(t *testing.T) {
+	sb := extrasSandbox(t)
+	if _, calls := sb.run(pruneArgs("0a1b2c3d-1111", "1", "x-key=0123456789ab")...); !strings.Contains(calls, "nft delete rule") {
+		t.Fatalf("nothing was removed:\n%s", calls)
+	}
+	saved, err := os.ReadFile(filepath.Join(sb.dir, "state", "saved.nft"))
+	if err != nil || !strings.Contains(string(saved), "easyrmm:0123456789ab") || !strings.Contains(string(saved), "delete table inet easyrmm") {
+		t.Fatalf("the rules were not saved before the change: %v\n%s", err, saved)
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for {
+		b, _ := os.ReadFile(sb.log)
+		if strings.Contains(string(b), "nft -f "+filepath.Join(sb.dir, "state", "saved.nft")) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the rules were not put back by themselves:\n%s", b)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	// Kept in time: nothing comes back, and the rules are saved as permanent.
+	sb = extrasSandbox(t)
+	sb.run(pruneArgs("0a1b2c3d-2222", "2", "x-key=0123456789ab")...)
+	r, _ := sb.run("template_apply", "mode=keep")
+	if !r.OK || !strings.Contains(r.Message, "kept") || r.Template != nil {
+		t.Fatalf("keep: %+v", r)
+	}
+	time.Sleep(4 * time.Second)
+	if b, _ := os.ReadFile(sb.log); strings.Contains(string(b), "nft -f "+filepath.Join(sb.dir, "state", "saved.nft")) {
+		t.Errorf("a kept change was reverted:\n%s", b)
+	}
+	if _, err := os.Stat(filepath.Join(sb.dir, "etc", "firewall.nft")); err != nil {
+		t.Errorf("keeping did not make the rules permanent: %v", err)
+	}
+}
+
+// A removal that cannot be undone is not started: no tool to wait with, no revert token, no keys.
+func TestScriptPruneRefusesWithoutARevert(t *testing.T) {
+	sb := extrasSandbox(t)
+	if err := os.Remove(filepath.Join(sb.dir, "setsid")); err != nil {
+		t.Fatal(err)
+	}
+	r, calls := sb.run(pruneArgs("0a1b2c3d-3333", "30", "x-key=0123456789ab")...)
+	if r.OK || !strings.Contains(r.Error, "put the rules back by itself") || strings.Contains(calls, "nft delete") {
+		t.Errorf("no setsid: %+v\n%s", r, calls)
+	}
+	sb = extrasSandbox(t)
+	for name, args := range map[string][]string{
+		"no keys":  pruneArgs("0a1b2c3d-4444", "30"),
+		"no token": {"template_apply", "mode=prune", "backend=nftables", "revert-after=30", "x-key=0123456789ab"},
+		"no time":  pruneArgs("0a1b2c3d-5555", "0", "x-key=0123456789ab"),
+		"too long": pruneArgs("0a1b2c3d-6666", "9999", "x-key=0123456789ab"),
+	} {
+		r, calls := sb.run(args...)
+		if r.OK || r.Error == "" || strings.Contains(calls, "nft delete") {
+			t.Errorf("%s: %+v\n%s", name, r, calls)
+		}
+	}
+}
+
+func TestParamsForAPruneNeedKeysAndAToken(t *testing.T) {
+	check := func(p Params) map[string]string {
+		f := apperr.Fields{}
+		p.Check(f)
+		return fieldsOf(t, f)
+	}
+	base := Params{Action: ActionTemplateApply, Mode: ModePrune, Keys: []string{"0123456789ab"}, RevertToken: "0a1b2c3d-0000"}
+	if got := check(base); got != nil {
+		t.Errorf("a valid removal: %v", got)
+	}
+	noKeys, badKey, noToken := base, base, base
+	noKeys.Keys, badKey.Keys, noToken.RevertToken = nil, []string{"x; reboot"}, ""
+	for name, p := range map[string]Params{"keys": noKeys, "bad key": badKey, "token": noToken} {
+		if len(check(p)) == 0 {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if got := base.Args(60); !slices.Contains(got, "x-key=0123456789ab") || !slices.Contains(got, "revert-after=90") || !slices.Contains(got, "revert-token=0a1b2c3d-0000") {
+		t.Errorf("args %q", got)
 	}
 }

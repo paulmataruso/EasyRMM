@@ -13,6 +13,7 @@ const HW_REASONS: Record<string, string> = {
   no_sensors: "the system shows no sensors of this kind",
   no_smbios: "the firmware's SMBIOS table could not be read",
   no_ipmi: "no IPMI device: the driver is not loaded, or the computer has no management controller",
+  no_raid_tool: "a disk sits behind a RAID controller, and no tool of its maker (StorCLI or PERCCLI) is installed",
   needs_credentials: "the controller offers Redfish to this computer, which needs credentials EasyRMM does not have",
   container: "the agent runs in a container and cannot reach the host's hardware",
   virtual_machine: "a virtual machine has no hardware of its own to read",

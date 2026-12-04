@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { CircleStop, Download, Trash2 } from "lucide-react";
-import { api, API_BASE } from "../../api/client";
+import { CircleStop, Trash2 } from "lucide-react";
+import { api } from "../../api/client";
+import { DownloadButton } from "../../components/DownloadButton";
 import { auditedRead, useApi, useApiMutation } from "../../api/hooks";
 import type { JobRun, JobRunLiveOutput, JobRunOutput, RunStatus } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, buttonClasses, Card, ErrorState, KeyValueList, PageHeader, Spinner } from "../../components/ui";
+import { Alert, Button, Card, ErrorState, KeyValueList, PageHeader, Spinner } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { OutputView, RunStatusBadge } from "../scripts/parts";
 import { formatElapsed, HELD_SENT_TEXT, HELD_TEXT, isOpen, programNote, programText, runElapsed } from "../scripts/scriptText";
@@ -139,10 +140,7 @@ export function RunDetailPage() {
             (downloadable || removable) && (
               <div className="flex items-center gap-1.5">
                 {downloadable && (
-                  <a href={outputDownload(r.id, "json")} download className={buttonClasses("secondary", "sm")}>
-                    <Download className="size-3.5" aria-hidden />
-                    Download run
-                  </a>
+                  <DownloadButton path={outputDownload(r.id).path} params={{ download: "json" }} label="Download run" />
                 )}
                 {removable && (
                   <Button size="sm" variant="danger-ghost" icon={<Trash2 className="size-3.5" aria-hidden />} onClick={() => setRemoving(true)}>
@@ -295,6 +293,6 @@ function RunOutput({ run: r, open, output }: { run: JobRun; open: boolean; outpu
 }
 
 /** Where the server sends a run's stream, or the run as JSON, as a file (ADR-0064). */
-function outputDownload(runId: string, what: "stdout" | "stderr" | "json"): string {
-  return `${API_BASE}/job-runs/${encodeURIComponent(runId)}/output?download=${what}`;
+function outputDownload(runId: string, what: "stdout" | "stderr" = "stdout"): { path: string; params: Record<string, string> } {
+  return { path: `/job-runs/${encodeURIComponent(runId)}/output`, params: { download: what } };
 }

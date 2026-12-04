@@ -39,6 +39,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/devices/{id}/rdp-credentials", a.list)
 	r("PUT /api/v1/devices/{id}/rdp-credentials", a.save)
 	r("DELETE /api/v1/devices/{id}/rdp-credentials/{credentialId}", a.remove)
+	// The organization's switch for the shared level (ADR-0079 slice 4).
+	r("GET /api/v1/organizations/{id}/rdp-credentials-settings", a.getShared)
+	r("PUT /api/v1/organizations/{id}/rdp-credentials-settings", a.setShared)
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) error {
@@ -50,12 +53,58 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	caps, err := a.svc.Capabilities(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"credentials": list})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"credentials": list, "sharedEnabled": caps.SharedEnabled, "canManageShared": caps.CanManageShared, "canUseShared": caps.CanUseShared,
+	})
+	return nil
+}
+
+// getShared says whether the shared level is on for an organization. Anyone who
+// may see the organization may ask; the answer is a switch, not a secret.
+func (a *API) getShared(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	on, err := a.svc.SharedSetting(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"sharedEnabled": on})
+	return nil
+}
+
+// setShared turns the shared level on or off: an organization administrator,
+// with step-up.
+func (a *API) setShared(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		SharedEnabled bool `json:"sharedEnabled"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.stepUp.StepUp(r); err != nil {
+		return err
+	}
+	if err := a.svc.SetShared(r.Context(), httpapi.Caller(r), id, in.SharedEnabled); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"sharedEnabled": in.SharedEnabled})
 	return nil
 }
 
 type saveRequest struct {
+	// Scope is "user" (the default) or "device", the shared credential.
+	Scope    string      `json:"scope"`
 	Label    string      `json:"label"`
 	Domain   string      `json:"domain"`
 	Username string      `json:"username"`
@@ -77,7 +126,7 @@ func (a *API) save(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	cr, err := a.svc.Save(r.Context(), httpapi.Caller(r), id, rdpcreds.SaveInput{
-		Label: in.Label, Domain: in.Domain, Username: in.Username, Password: in.Password,
+		Scope: in.Scope, Label: in.Label, Domain: in.Domain, Username: in.Username, Password: in.Password,
 	})
 	if err != nil {
 		return err

@@ -29,7 +29,10 @@ mkdir -p "$dir/deploy/scripts" "$dir/deploy/updater" "$dir/docker/postgres/init"
   "$dir/docker/meshcentral" "$dir/docker/authentik/blueprints" "$dir/docs/deployment" "$dir/docs/operations"
 cp "$root/LICENSE.md" "$root/LICENSING.md" "$root/CHANGELOG.md" "$dir/"
 cp "$root/deploy/docker-compose.yml" "$root/deploy/.env.example" "$dir/deploy/"
-cp "$root/deploy/scripts/setup.sh" "$root/deploy/scripts/setup-mail.sh" "$root/deploy/scripts/import-easypatch.sh" "$dir/deploy/scripts/"
+cp "$root/deploy/scripts/setup.sh" "$root/deploy/scripts/setup-mail.sh" "$root/deploy/scripts/upgrade-stop.sh" "$root/deploy/scripts/import-easypatch.sh" "$dir/deploy/scripts/"
+# The release that must run before this one installs: setup.sh --upgrade refuses a jump over it.
+sed -e 's/#.*//' -e 's/[[:space:]]//g' "$root/scripts/release/upgrade-from" 2> /dev/null | grep -m1 . > "$dir/deploy/upgrade-from" || true
+# Every unit: the updater's, the console's requests (ADR-0057) and the watchdog's (ADR-0097).
 cp "$root/deploy/updater/"*.service "$root/deploy/updater/"*.timer "$root/deploy/updater/"*.path "$dir/deploy/updater/"
 cp "$root/docker/postgres/init/"*.sh "$dir/docker/postgres/init/"
 cp "$root/docker/postgres/logs-init/"*.sh "$dir/docker/postgres/logs-init/"
@@ -41,7 +44,7 @@ cp "$root/docker/authentik/start.sh" "$root/docker/authentik/setup.py" "$dir/doc
 cp "$root/docker/authentik/blueprints/easyrmm.yaml" "$dir/docker/authentik/blueprints/"
 cp "$root/docs/deployment/docker.md" "$root/docs/deployment/agents.md" "$dir/docs/deployment/"
 cp "$root/docs/operations/backup-restore.md" "$root/docs/operations/upgrading.md" "$root/docs/operations/import-easypatch.md" \
-  "$root/docs/operations/updater.md" "$dir/docs/operations/"
+  "$root/docs/operations/updater.md" "$root/docs/operations/watchdog.md" "$dir/docs/operations/"
 
 # Everything the Compose file mounts from beside it must be in the tree.
 missing=$(sed -n 's|^ *- \(\.\./[^:]*\):.*|\1|p' "$dir/deploy/docker-compose.yml" |

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { setStepUpHandler } from "../../api/client";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { focusManager } from "@tanstack/react-query";
@@ -259,17 +260,50 @@ describe("jobs", () => {
       "GET /job-runs/:id": ok(
         jobRun("r2", "d2", "PRINT-02", "failed", { canViewOutput: true, stdoutBytes: 9, stderrBytes: 0, outputRemovedAt: null, job: job("j1", "Disk usage") }),
       ),
-      "GET /job-runs/:id/output": ok({ stdout: `${MARKER}\n`, stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+      "GET /job-runs/:id/output": (req) => (req.query.has("download") ? { status: 200, body: "file" } : ok({ stdout: `${MARKER}\n`, stderr: "", stdoutTruncated: false, stderrTruncated: false })),
     });
+    const user = userEvent.setup();
     renderApp("/jobs/j1/runs/r2");
     expect(await screen.findByText(MARKER)).toBeInTheDocument();
     // Beside Copy on a stream that has something; the empty stream offers neither.
-    expect(screen.getByRole("link", { name: "Download standard output" })).toHaveAttribute("href", "/api/v1/job-runs/r2/output?download=stdout");
-    expect(screen.queryByRole("link", { name: "Download standard error" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download run" })).toHaveAttribute("href", "/api/v1/job-runs/r2/output?download=json");
-    for (const name of ["Download standard output", "Download run"]) expect(screen.getByRole("link", { name })).toHaveAttribute("download");
-    // The links are the downloads: the page itself read the output once.
+    expect(screen.queryByRole("button", { name: "Download standard error" })).not.toBeInTheDocument();
+    // The page itself read the output once; each button is a download of its own, which can ask for a second factor.
     expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Download standard output" }));
+    await waitFor(() => expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Download run" }));
+    await waitFor(() => expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(3));
+    expect(server.callsTo("GET /job-runs/:id/output").map((c) => c.query.get("download"))).toEqual([null, "stdout", "json"]);
+  });
+
+  it("asks for a second factor before a file of output, then saves it", async () => {
+    let allowed = false;
+    const server = installFakeApi({
+      ...baseRoutes(TECHNICIAN),
+      "GET /job-runs/:id": ok(jobRun("r2", "d2", "PRINT-02", "failed", { canViewOutput: true, stdoutBytes: 9, stderrBytes: 0, outputRemovedAt: null, job: job("j1", "Disk usage") })),
+      "GET /job-runs/:id/output": (req) =>
+        req.query.has("download")
+          ? allowed
+            ? { status: 200, body: "file" }
+            : fail(401, "step_up_required", "Confirm with your second factor.")
+          : ok({ stdout: `${MARKER}\n`, stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+    });
+    const asked = vi.fn(async () => {
+      allowed = true;
+      return true;
+    });
+    try {
+      const user = userEvent.setup();
+      renderApp("/jobs/j1/runs/r2");
+      expect(await screen.findByText(MARKER)).toBeInTheDocument();
+      // The signed-in app registers the step-up dialog; this stands in for it.
+      setStepUpHandler(asked);
+      await user.click(screen.getByRole("button", { name: "Download run" }));
+      await waitFor(() => expect(server.callsTo("GET /job-runs/:id/output").filter((c) => c.query.get("download") === "json")).toHaveLength(2));
+      expect(asked).toHaveBeenCalledTimes(1);
+    } finally {
+      setStepUpHandler(null);
+    }
   });
 
   it("offers a run that printed nothing as a file, and no download where it cannot work", async () => {
@@ -283,8 +317,8 @@ describe("jobs", () => {
     installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /job-runs/:id": (r) => ok(runs[r.params.id!]), "GET /job-runs/:id/live-output": ok({ position: 0, tail: "", running: true }) });
     const { unmount } = renderApp("/jobs/j1/runs/r1");
     expect(await screen.findByText("Nothing was written to standard output.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Download run" })).toHaveAttribute("href", "/api/v1/job-runs/r1/output?download=json");
-    expect(screen.queryByRole("link", { name: /Download standard/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download run" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download standard/ })).not.toBeInTheDocument();
     unmount();
     for (const [id, says] of [
       ["r2", /The output was removed/],
@@ -293,7 +327,7 @@ describe("jobs", () => {
     ] as const) {
       const view = renderApp(`/jobs/j1/runs/${id}`);
       expect(await screen.findByText(says)).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: /^Download/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Download/ })).not.toBeInTheDocument();
       view.unmount();
     }
   });
@@ -306,12 +340,12 @@ describe("jobs", () => {
       "GET /scripts/:id": fail(404, "not_found", "Not found."),
     });
     const { unmount } = renderApp("/jobs/j1");
-    expect(await screen.findByRole("link", { name: "Download output (ZIP)" })).toHaveAttribute("href", "/api/v1/jobs/j1/output.zip");
+    expect(await screen.findByRole("button", { name: "Download output (ZIP)" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download results (CSV)" })).toHaveAttribute("href", "/api/v1/jobs/j1/runs.csv");
     unmount();
     renderApp("/jobs/j9");
     expect(await screen.findByRole("link", { name: "Download results (CSV)" })).toHaveAttribute("href", "/api/v1/jobs/j9/runs.csv");
-    expect(screen.queryByRole("link", { name: "Download output (ZIP)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download output (ZIP)" })).not.toBeInTheDocument();
   });
 
   it("says when a run printed nothing, without reading its output", async () => {
