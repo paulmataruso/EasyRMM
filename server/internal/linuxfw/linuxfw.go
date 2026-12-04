@@ -62,6 +62,9 @@ var actions = []string{ActionStatus, ActionRules, ActionRuleAdd, ActionRuleRemov
 const (
 	ModeCheck = "check"
 	ModeApply = "apply"
+	// ModePrune removes the rules EasyRMM added that the template no longer
+	// holds (the extras of a drift check); it adds nothing.
+	ModePrune = "prune"
 )
 
 // Backends are the firewalls EasyRMM manages.
@@ -243,7 +246,7 @@ func (p *Params) Check(f apperr.Fields) {
 	case ActionRuleRemove:
 		f.Check(validRuleID(p.RuleID), "ruleId", "Give the id of a rule from the list.")
 	case ActionTemplateApply:
-		f.Check(p.Mode == ModeCheck || p.Mode == ModeApply, "mode", "Choose check or apply.")
+		f.Check(p.Mode == ModeCheck || p.Mode == ModeApply || p.Mode == ModePrune, "mode", "Choose check, apply or prune.")
 		f.Check(len(p.Template) <= maxTemplateRules, "template", "A template has at most 64 rules.")
 	}
 }
@@ -342,7 +345,7 @@ func ParseResult(stdout string) (*Result, error) {
 		return nil, errors.New("its result names an unknown firewall")
 	case r.Rules != nil && len(*r.Rules) > maxStoredRules, len(r.Chains) > maxStoredRules, len(r.Profiles) > 1000:
 		return nil, errors.New("its result lists too many rules")
-	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || r.Template.Mode != ModeCheck && r.Template.Mode != ModeApply):
+	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || r.Template.Mode != ModeCheck && r.Template.Mode != ModeApply && r.Template.Mode != ModePrune):
 		return nil, errors.New("its template result is not valid")
 	}
 	if r.Rules != nil {
@@ -632,6 +635,9 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 		label, timeout = "Firewall: check template", readTimeout
 		if p.Mode == ModeApply {
 			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: apply template"
+		}
+		if p.Mode == ModePrune {
+			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove extra rules"
 		}
 	}
 	details := map[string]any{"action": p.Action, "mode": p.Mode}

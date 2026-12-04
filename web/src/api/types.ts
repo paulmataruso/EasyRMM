@@ -4320,6 +4320,26 @@ export interface BackupStatus {
   job: BackupJob | null;
 }
 
+/** One backup event: when, what and the error code; never the event's text (ADR-0077 section 6). */
+export interface BackupEvent {
+  /** "wsb" (Windows Server Backup's log) or "file_history". */
+  product: "wsb" | "file_history";
+  id: number;
+  at: string;
+  /** Windows' level: 1 critical, 2 error, 3 warning, 4 information. */
+  level: number;
+  hresult: number | null;
+}
+
+/** windows_backup.events: the events of the last week, newest first. */
+export interface BackupEvents {
+  workstation: boolean;
+  windowDays: number;
+  wsbAvailable: boolean;
+  fileHistoryAvailable: boolean;
+  events: BackupEvent[];
+}
+
 export interface BackupSensitive {
   targets: { path: string; label: string; kind: string }[];
   include: string[];

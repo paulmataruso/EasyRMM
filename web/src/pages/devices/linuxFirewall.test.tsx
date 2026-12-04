@@ -274,6 +274,42 @@ describe("a Linux device's firewall", () => {
     expect(screen.getByText(/1 rule added by EasyRMM is not in the template/)).toBeInTheDocument();
   });
 
+  it("removes the extra rules after a confirmation, and offers it only when there are extras", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /devices/:id/firewall/linux/status": ok({
+          ...STATE,
+          template: TEMPLATE,
+          drift: { status: "drifted", missing: 0, items: [{ index: 0, present: true }, { index: 1, present: true }], extras: ["0123456789ab", "aaaaaaaaaaaa"], checkedAt: CHECKED },
+        }),
+        "POST /devices/:id/firewall/linux/template/prune": { status: 202, body: job("j8", "Firewall: remove extra rules", { kind: "linux_firewall" }) },
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    await user.click(await screen.findByRole("button", { name: "Remove extra rules" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Rules added by hand are not touched/)).toBeInTheDocument();
+    expect(server.callsTo("POST /devices/:id/firewall/linux/template/prune")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Remove extra rules" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/template/prune")).toHaveLength(1));
+  });
+
+  it("offers no removal when the template has no extras", async () => {
+    installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /devices/:id/firewall/linux/status": ok({
+          ...STATE,
+          template: TEMPLATE,
+          drift: { status: "in_sync", missing: 0, items: [{ index: 0, present: true }, { index: 1, present: true }], extras: [], checkedAt: CHECKED },
+        }),
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    expect(await screen.findByText("In step")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove extra rules" })).not.toBeInTheDocument();
+  });
+
   it("says a template is in step", async () => {
     installFakeApi(
       routes(ADMIN, SERVER, {

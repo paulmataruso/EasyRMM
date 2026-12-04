@@ -88,6 +88,44 @@ type Status struct {
 	Job                *Job       `json:"job"`
 }
 
+// Products an event belongs to.
+const (
+	ProductWSB         = "wsb"
+	ProductFileHistory = "file_history"
+)
+
+// Event ids of Windows Server Backup's log that the module reads (ADR-0077
+// section 6; to confirm on a real run).
+const (
+	EventBackupSucceeded = 4
+	EventBackupFailed    = 5
+	EventBackupFailed2   = 19
+	EventTargetNotFound  = 49
+)
+
+// Event is one backup event: when, what and the error code, never the event's
+// text, which holds paths and user names. Level is Windows' own: 1 critical,
+// 2 error, 3 warning, 4 information.
+type Event struct {
+	Product string    `json:"product"`
+	ID      int       `json:"id"`
+	At      time.Time `json:"at"`
+	Level   int       `json:"level"`
+	HResult *int64    `json:"hresult"`
+}
+
+// Events is backup.events' result: the events of the last WindowDays days,
+// newest first, from Windows Server Backup's log and File History's two logs.
+// Workstation says the computer is a desktop (product type 1). A log that is
+// off or absent is not available, and nothing is judged from it.
+type Events struct {
+	Workstation          bool    `json:"workstation"`
+	WindowDays           int     `json:"windowDays"`
+	WSBAvailable         bool    `json:"wsbAvailable"`
+	FileHistoryAvailable bool    `json:"fileHistoryAvailable"`
+	Events               []Event `json:"events"`
+}
+
 // SensitiveTarget names a target: its path, share and kind.
 type SensitiveTarget struct {
 	Path  string `json:"path"`
@@ -294,7 +332,15 @@ func Actions() []winmod.Action {
 	status := entry(tier0, "status", "Read the backup state", 60, winmod.Typed[Status]())
 	// The alerts of alerts.go read this snapshot, which the server refreshes
 	// hourly on every server that has Windows Server Backup.
-	status.Freshness, status.Schedule = 5*time.Minute, time.Hour
+	// It also runs on a server without the feature, so that backup_not_installed can say so.
+	status.Freshness, status.Schedule, status.ScheduleStates = 5*time.Minute, time.Hour, []string{"not_installed"}
+
+	// The events are read hourly on a server and on a desktop whose File
+	// History runs, over a week, so an alert from them opens at the next read
+	// (at most an hour after the failure) and closes by itself as the event
+	// leaves the window or a later success is seen.
+	events := entry(tier0, "events", "Read the backup events of the last week", 60, winmod.Typed[Events]())
+	events.Freshness, events.Schedule = 5*time.Minute, time.Hour
 
 	sensitive := entry(tier0, "sensitive", "Read the backup targets and items", 60, winmod.Typed[Sensitive]())
 	sensitive.Sensitive, sensitive.SensitivePermission, sensitive.Keep = true, rbac.PermBackupViewSensitive, 15*time.Minute
@@ -306,7 +352,7 @@ func Actions() []winmod.Action {
 		{Name: "recursive", Type: winmod.Bool},
 	}
 	return []winmod.Action{
-		status, sensitive,
+		status, events, sensitive,
 		entry(tier0, "versions", "List the backup versions", 60, winmod.Typed[Versions]()),
 		entry(tier0, "disks", "List the disks that can hold backups", 60, winmod.Typed[Disks]()),
 		entry(tier0, "job", "Read backup job progress", 30, winmod.Typed[Jobs](),

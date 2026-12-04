@@ -599,6 +599,43 @@ read_args() {
   done
 }
 
+# prune_extras removes the rules EasyRMM tagged earlier that the template no
+# longer holds (the keys in $keys), from its own nftables table and from
+# iptables and ip6tables. A rule nobody tagged is never touched. It sets
+# PRUNED to how many it removed.
+PRUNED=0
+prune_extras() {
+  local k line chain h bin fam
+  while IFS= read -r k; do
+    case "$keys" in *"|$k|"*) continue ;; esac
+    if have nft; then
+      while read -r chain h; do
+        case "$chain$h" in "" | *[!A-Za-z0-9_.-]*) continue ;; esac
+        nft delete rule inet "$NFT_TABLE" "$chain" handle "$h" 2>/dev/null && PRUNED=$((PRUNED + 1))
+      done < <(nft -a list table inet "$NFT_TABLE" 2>/dev/null | awk -v k="easyrmm:$k" '
+        /^\tchain / { c = $2 }
+        index($0, k) && match($0, /# handle [0-9]+$/) { print c, substr($0, RSTART + 9) }')
+    fi
+    for bin in iptables ip6tables; do
+      have "$bin" || continue
+      fam=v4
+      [ "$bin" = ip6tables ] && fam=v6
+      while IFS= read -r line; do
+        # shellcheck disable=SC2086
+        set -- $line
+        ipt_del "$fam $2 ${line#-A "$2" }" && PRUNED=$((PRUNED + 1))
+      done < <("$bin" -S 2>/dev/null | grep -F "easyrmm:$k" | grep '^-A ')
+    done
+  done < <( (
+    have nft && nft list table inet "$NFT_TABLE" 2>/dev/null
+    have iptables && iptables -S 2>/dev/null
+    have ip6tables && ip6tables -S 2>/dev/null
+  ) | grep -o 'easyrmm:[0-9a-f]\{12\}' | sort -u | sed 's/^easyrmm://')
+  if [ "$PRUNED" -gt 0 ] && have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
+    nft_persist 2>/dev/null || PERSISTENT=false
+  fi
+}
+
 set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment"
   local IFS='|'
   # shellcheck disable=SC2086
@@ -650,7 +687,7 @@ case "$action" in
     ;;
   template_apply)
     check_supported
-    case "$MODE" in check | apply) ;; *) fail "Mode must be check or apply." ;; esac
+    case "$MODE" in check | apply | prune) ;; *) fail "Mode must be check, apply or prune." ;; esac
     { [ -z "$WANT_BACKEND" ] || [ "$WANT_BACKEND" = "$BACKEND" ]; } ||
       fail "The template is for $WANT_BACKEND; this computer's firewall is $BACKEND."
     [ "${#TEMPLATE[@]}" -le 64 ] || fail "A template has at most 64 rules."
@@ -686,7 +723,11 @@ case "$action" in
       i=$((i + 1))
     done
     # Rules EasyRMM added earlier that the template no longer holds
-    # (nftables and iptables tag theirs).
+    # (nftables and iptables tag theirs). Mode prune removes them first, so
+    # the extras it then reports are the ones that could not be removed.
+    if [ "$MODE" = prune ] && { [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; }; then
+      prune_extras
+    fi
     if [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; then
       while IFS= read -r tag; do
         k="${tag#easyrmm:}"
@@ -700,6 +741,8 @@ case "$action" in
     load_rules
     if [ "$failed" = 1 ]; then
       emit false "Some of the template's rules were not applied." "" yes
+    elif [ "$MODE" = prune ]; then
+      emit true "" "$PRUNED extra rules removed." yes
     else
       emit true "" "Template checked." yes
     fi

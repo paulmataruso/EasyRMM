@@ -252,3 +252,13 @@ reads again when the last firewall job ends.
 * Windows Firewall (a Windows module, separate ADR).
 * Drift alerts and scheduled drift checks (the alerting engine).
 * Fleet-wide apply across many devices in one request.
+
+## Amended 2026-12-04 (decided in review): removing the template's extras is a console action
+
+The last bullet of *Consequences* left this for a later slice. It is built: `template_apply` has a third mode, `prune` (after `check` and `apply`), with its own route (`POST /api/v1/devices/{id}/firewall/linux/template/prune`), the same permission as applying (`device.harden`) and the job name "Firewall: remove extra rules".
+
+* **What it removes.** Only rules **EasyRMM tagged** (the `easyrmm:<12 hex>` key in an nftables rule's comment or an iptables rule's comment) whose key is not one of the assigned template's rules: the *extras* a drift check reports. They are found in EasyRMM's own nftables table and in iptables and ip6tables, and removed one by one; EasyRMM's table is saved again afterwards. A rule an administrator added by hand is never touched, and ufw and firewalld, which tag nothing, have no extras to remove.
+* **It adds nothing.** The run checks the template's own rules as a check does, removes the extras, and reports the extras that are left (none, unless one could not be removed). The message says how many were removed.
+* **The console.** The Template card shows **Remove extra rules** only when the last drift check found extras. It asks first, says that rules added by hand are not touched, and starts the job; the card shows the new state when the agent reports.
+* **Not guarded against lock-out.** Removing a rule cannot add a block, but it can remove an *allow* that a default-drop policy depended on, including an allow for SSH that EasyRMM added earlier and the template then dropped. The confirmation says what is removed; the rule list is re-read after the run. Like `rule_remove`, it has no lock-out check.
+* **Proven** against stand-ins for nft (a table with two tagged rules and one hand-added: the two go by handle, the third stays; check and apply remove nothing), by the console's tests and the API's mode check. **Not run on a real firewall**, like the rest of the module.

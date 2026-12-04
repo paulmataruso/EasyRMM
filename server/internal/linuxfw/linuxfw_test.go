@@ -534,3 +534,77 @@ func TestScriptIsBash(t *testing.T) {
 		}
 	}
 }
+
+// fakeNFTExtras is an nftables whose own table holds two rules EasyRMM tagged
+// and one nobody did.
+const fakeNFTExtras = `
+case "$1 $2" in
+  "list tables") echo "table inet easyrmm" ;;
+  "--version ") echo "nftables v1.0.9" ;;
+  "list table")
+cat <<'EOT'
+table inet easyrmm {
+	chain input {
+		type filter hook input priority -10; policy accept;
+		tcp dport 8443 accept comment "easyrmm:0123456789ab old"
+		tcp dport 9000 accept comment "easyrmm:aaaaaaaaaaaa kept?"
+		tcp dport 9999 accept comment "by hand"
+	}
+}
+EOT
+;;
+  "-a list")
+cat <<'EOT'
+table inet easyrmm { # handle 7
+	chain input { # handle 1
+		type filter hook input priority -10; policy accept;
+		tcp dport 8443 accept comment "easyrmm:0123456789ab old" # handle 11
+		tcp dport 9000 accept comment "easyrmm:aaaaaaaaaaaa kept?" # handle 12
+		tcp dport 9999 accept comment "by hand" # handle 13
+	}
+}
+EOT
+;;
+esac
+exit 0`
+
+// A prune removes the tagged rules the template no longer holds, never a rule
+// nobody tagged, and a check or an apply removes nothing.
+func TestScriptNFTPruneExtras(t *testing.T) {
+	sb := newSandbox(t, map[string]string{"nft": fakeNFTExtras})
+	// Saving EasyRMM's table would write the real /etc/easyrmm on a machine where the tests run as root.
+	if err := os.Remove(filepath.Join(sb.dir, "mkdir")); err != nil {
+		t.Fatal(err)
+	}
+	sb.fake("mkdir", "exit 1")
+	for _, mode := range []string{"check", "apply"} {
+		r, calls := sb.run("template_apply", "mode="+mode, "backend=nftables")
+		if !r.OK || strings.Contains(calls, "nft delete") || r.Template == nil || len(r.Template.Extras) != 2 {
+			t.Errorf("%s: %+v\n%s", mode, r, calls)
+		}
+	}
+	r, calls := sb.run("template_apply", "mode=prune", "backend=nftables")
+	if !r.OK || r.Template == nil || r.Template.Mode != "prune" || !strings.Contains(r.Message, "2 extra rules removed") {
+		t.Fatalf("%+v\n%s", r, calls)
+	}
+	for _, want := range []string{"nft delete rule inet easyrmm input handle 11", "nft delete rule inet easyrmm input handle 12"} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("missing %q in:\n%s", want, calls)
+		}
+	}
+	if strings.Contains(calls, "handle 13") {
+		t.Errorf("a rule nobody tagged was removed:\n%s", calls)
+	}
+}
+
+func TestPruneIsAModeOfTemplateApply(t *testing.T) {
+	f := apperr.Fields{}
+	p := Params{Action: ActionTemplateApply, Mode: ModePrune}
+	p.Check(f)
+	if fieldsOf(t, f) != nil {
+		t.Error("prune is a mode of template_apply")
+	}
+	if got := p.Args(60); !slices.Contains(got, "mode=prune") {
+		t.Errorf("args %q", got)
+	}
+}

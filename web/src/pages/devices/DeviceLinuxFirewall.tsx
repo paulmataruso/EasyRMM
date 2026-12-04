@@ -388,6 +388,8 @@ function TemplateCard({
     });
   const check = job("Checking the template", "drift-check");
   const apply = job("Applying the template", "template/apply");
+  const prune = job("Removing the extra rules", "template/prune");
+  const [pruning, setPruning] = useState(false);
   const usable = templates.items.filter((t) => s.backend === "unknown" || s.backend === "none" || t.backend === s.backend);
   const t = s.template;
 
@@ -441,7 +443,7 @@ function TemplateCard({
               Checked <When at={s.drift.checkedAt} />
             </p>
           )}
-          <InlineError error={check.error ?? apply.error} />
+          <InlineError error={check.error ?? apply.error ?? prune.error} />
           <div className="flex flex-wrap gap-2">
             {canRead && (
               <Button loading={check.isPending || running} onClick={() => check.mutate(undefined)}>
@@ -453,7 +455,36 @@ function TemplateCard({
                 Apply template
               </Button>
             )}
+            {canChange && s.drift && s.drift.extras.length > 0 && (
+              <Button variant="danger" disabled={running} onClick={() => setPruning(true)}>
+                Remove extra rules
+              </Button>
+            )}
           </div>
+          {canChange && (
+            <Dialog
+              open={pruning}
+              onClose={() => setPruning(false)}
+              title="Remove the extra rules?"
+              description={`On ${device.name}. The agent removes the ${s.drift?.extras.length ?? 0} rule(s) EasyRMM added earlier that the template no longer holds. Rules added by hand are not touched. It does this the next time it polls.`}
+              footer={
+                <>
+                  <Button onClick={() => setPruning(false)} disabled={prune.isPending}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={prune.isPending}
+                    onClick={() => prune.mutate(undefined, { onSuccess: () => setPruning(false) })}
+                  >
+                    Remove extra rules
+                  </Button>
+                </>
+              }
+            >
+              <InlineError error={prune.error} />
+            </Dialog>
+          )}
         </div>
       )}
     </Card>

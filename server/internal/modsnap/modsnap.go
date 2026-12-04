@@ -261,12 +261,13 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 			rows, err := tx.Query(ctx, `SELECT d.id, d.organization_id, d.site_id FROM devices d
 				WHERE d.platform = 'windows' AND d.agent_public_key IS NOT NULL
 				  AND d.agent_online_until > $1::timestamptz
-				  AND jsonb_path_exists(coalesce(d.roles, '[]'::jsonb),
-					'$[*] ? (@.name == $role && (@.state == "present" || @.state == "passive"))', jsonb_build_object('role', $2::text))
+				  AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(d.roles, '[]'::jsonb)) r
+					WHERE r->>'name' = $2::text AND r->>'state' = ANY($6::text[]))
 				  AND NOT EXISTS (SELECT 1 FROM windows_module_snapshots s WHERE s.device_id = d.id AND s.action = $3 AND s.params_hash = ''
 					AND s.taken_at > $1::timestamptz - make_interval(secs => $4))
 				  AND NOT `+inflightSQL("d.id", "$3::text")+`
-				ORDER BY d.id LIMIT $5`, s.now(), def.Role, a.Name, a.Schedule.Seconds(), MaxPerSweep)
+				ORDER BY d.id LIMIT $5`, s.now(), def.Role, a.Name, a.Schedule.Seconds(), MaxPerSweep,
+				append([]string{"present", "passive"}, a.ScheduleStates...))
 			if err != nil {
 				return err
 			}

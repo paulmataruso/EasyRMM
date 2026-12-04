@@ -35,6 +35,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE "+dev+"/rules/{ruleId}", a.removeRule)
 	r("PUT "+dev+"/template", a.assign)
 	r("POST "+dev+"/template/apply", a.applyTemplate)
+	r("POST "+dev+"/template/prune", a.pruneTemplate)
 	r("POST "+dev+"/drift-check", a.driftCheck)
 	r("GET /api/v1/firewall/linux/templates", a.listTemplates)
 	r("POST /api/v1/firewall/linux/templates", a.createTemplate)
@@ -137,6 +138,15 @@ func (a *API) applyTemplate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModeApply})
+}
+
+// pruneTemplate removes the rules EasyRMM added that the device's template no longer holds.
+func (a *API) pruneTemplate(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModePrune})
 }
 
 func (a *API) driftCheck(w http.ResponseWriter, r *http.Request) error {
