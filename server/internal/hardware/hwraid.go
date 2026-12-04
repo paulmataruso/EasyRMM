@@ -69,7 +69,7 @@ func judgeRAIDController(c agentproto.RAIDController) Item {
 func judgeRAIDVolume(ctl int, v agentproto.RAIDVolume) Item {
 	it := Item{Kind: KindRAIDVolume, Key: fmt.Sprintf("c%d:%s", clampInt(ctl), txt(v.ID)), Label: fmt.Sprintf("Virtual drive %s", txt(v.ID)),
 		Facts: map[string]any{"controller": clampInt(ctl), "type": txt(v.Type), "state": txt(v.State), "size": txt(v.Size)}}
-		switch strings.ToLower(strings.TrimSpace(v.State)) {
+	switch strings.ToLower(strings.TrimSpace(v.State)) {
 	case "optl":
 		it.State = StateHealthy
 	case "pdgd":
@@ -93,7 +93,7 @@ func judgeRAIDDrive(ctl int, d agentproto.RAIDDrive) Item {
 	if m := txt(d.Model); m != "" {
 		it.Label += " (" + m + ")"
 	}
-		switch strings.ToLower(strings.TrimSpace(d.State)) {
+	switch strings.ToLower(strings.TrimSpace(d.State)) {
 	case "onln", "ugood", "ghs", "dhs", "jbod", "conf":
 		it.State = StateHealthy
 	case "rbld", "copyback", "cpybck":

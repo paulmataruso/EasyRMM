@@ -2,6 +2,7 @@ package hardware
 
 import (
 	"testing"
+	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
@@ -84,5 +85,17 @@ func TestJudgeHardwareRAIDNotRead(t *testing.T) {
 		Section: agentproto.Section{State: agentproto.FactUnavailable, Reason: agentproto.ReasonNoRAIDTool}}})
 	if len(items) != 1 || len(kinds) != 3 || items[0].State != StateUnavailable || items[0].Reason != agentproto.ReasonNoRAIDTool {
 		t.Errorf("%+v %v", items, kinds)
+	}
+}
+
+func TestJudgeMemTest(t *testing.T) {
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	items, kinds := judgeItems(&agentproto.HardwareReport{MemTest: &agentproto.MemTestReport{Errors: true, At: &at}})
+	// The kind also holds volume scans, so a report never replaces the whole kind.
+	if len(items) != 1 || len(kinds) != 0 || items[0].Key != "memtest" || items[0].State != StateFailing || items[0].Metric == nil || *items[0].Metric != 1 || items[0].Facts["at"] != "2026-12-01T09:00:00Z" {
+		t.Errorf("%+v %v", items, kinds)
+	}
+	if it := judgeMemTest(&agentproto.MemTestReport{}); it.State != StateHealthy || *it.Metric != 0 {
+		t.Errorf("%+v", it)
 	}
 }

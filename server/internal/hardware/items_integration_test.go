@@ -148,3 +148,22 @@ func TestRecordHardwareRAID(t *testing.T) {
 		t.Errorf("after the tool went: %v", got)
 	}
 }
+
+// The agent's memory test result replaces the memtest row and leaves a volume
+// scan's row alone.
+func TestRecordMemTest(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.acme, f.hq, "pc-memtest")
+	f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+		VALUES ($1, 'diagnostic', 'chkdsk:C:', 'Volume scan C:', 'failing', '', '', '{}', now())`, dev)
+	f.sendReport(dev, agentproto.HardwareReport{MemTest: &agentproto.MemTestReport{Errors: true}})
+	got := f.items(f.super, dev)
+	if got["diagnostic/memtest"].State != "failing" || got["diagnostic/chkdsk:C:"].State != "failing" {
+		t.Fatalf("%v", got)
+	}
+	f.sendReport(dev, agentproto.HardwareReport{MemTest: &agentproto.MemTestReport{}})
+	got = f.items(f.super, dev)
+	if got["diagnostic/memtest"].State != "healthy" || got["diagnostic/chkdsk:C:"].State != "failing" {
+		t.Errorf("%v", got)
+	}
+}

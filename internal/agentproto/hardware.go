@@ -197,6 +197,9 @@ type HardwareReport struct {
 	// RAID: Linux software RAID arrays (slice 8, the part that needs no
 	// controller tool).
 	RAID *RAIDReport `json:"raid,omitempty"`
+	// MemTest: the newest result of the Windows Memory Diagnostic, on Windows,
+	// when the computer has run it (slice 7). nil otherwise.
+	MemTest *MemTestReport `json:"memTest,omitempty"`
 	// HardwareRAID: hardware RAID controllers, through the maker's tool where
 	// an operator installed it (slice 8, hwraid.go).
 	HardwareRAID *HardwareRAIDReport `json:"hardwareRaid,omitempty"`
@@ -571,3 +574,10 @@ type Attribute struct {
 
 // PreFail reports whether the attribute is a pre-fail one.
 func (a Attribute) PreFail() bool { return a.Flags&1 != 0 }
+
+// MemTestReport is the result of the Windows Memory Diagnostic as the System
+// log records it: Errors is true when the test found memory errors.
+type MemTestReport struct {
+	Errors bool       `json:"errors"`
+	At     *time.Time `json:"at,omitempty"`
+}
