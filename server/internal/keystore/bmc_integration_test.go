@@ -51,6 +51,8 @@ func TestControllerAccountForTheReader(t *testing.T) {
 		t.Error("the secret is in the audit log")
 	}
 
-	r.exec(`INSERT INTO bmcs (organization_id, site_id, name, address, credential_id) VALUES ($1, $2, 'srv', '10.0.0.5', $3)`, r.acme, r.hq, x.ID)
+	// A controller always belongs to a device (migration 00188).
+	srv := r.device(r.acme, r.hq, "srv", "other")
+	r.exec(`INSERT INTO bmcs (organization_id, site_id, name, address, credential_id, device_id) VALUES ($1, $2, 'srv', '10.0.0.5', $3, $4)`, r.acme, r.hq, x.ID, srv)
 	wantErrKind(t, r.svc.DeleteCredential(tctx, tech, x.ID), apperr.KindConflict, "deleting an account in use")
 }

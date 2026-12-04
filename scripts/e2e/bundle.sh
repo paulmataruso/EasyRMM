@@ -158,10 +158,14 @@ docker build -q -t "$host_image" "$root/scripts/e2e/bundle-host" > /dev/null
 # (here the data root, which is not the default), and the server version the
 # bundle's .env.example names.
 srv_before=$(test -e /srv/easyrmm && echo yes || echo no)
-as_root sed -i 's/^EASYRMM_VERSION=.*/EASYRMM_VERSION=9.9.9-bundle-test/' "$deploy/.env.example"
+# The deployment stands for one that runs the release deploy/upgrade-from
+# names: setup.sh --upgrade refuses a jump over that stop, and a deployment
+# whose version it cannot learn.
+as_root sed -i "s/^EASYRMM_VERSION=.*/EASYRMM_VERSION=$(cat "$deploy/upgrade-from")/" "$deploy/.env"
+as_root sed -i 's/^EASYRMM_VERSION=.*/EASYRMM_VERSION=9.9.9/' "$deploy/.env.example"
 as_root rm -rf "$work/data/meshcentral/backups" "$work/data/updater"
 (cd "$deploy" && as_root ./scripts/setup.sh --upgrade > /dev/null < /dev/null)
-as_root grep -qx 'EASYRMM_VERSION=9.9.9-bundle-test' "$deploy/.env" ||
+as_root grep -qx 'EASYRMM_VERSION=9.9.9' "$deploy/.env" ||
   { echo "setup.sh --upgrade did not set the bundle's server version" >&2; exit 1; }
 [ "$(as_root stat -c '%u %a' "$work/data/meshcentral/backups")" = "65532 700" ] ||
   { echo "setup.sh --upgrade did not make the data directories under .env's data root" >&2; exit 1; }

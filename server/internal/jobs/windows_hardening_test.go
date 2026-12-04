@@ -75,7 +75,9 @@ func TestWindowsScriptKnowsTheServersNames(t *testing.T) {
 	}
 	// guard-minutes and rolled-back are the guard's: the server and the
 	// computer's timer set them, never a person.
-	want := map[string]string{"allow-tcp": "firewall", "allow-udp": "firewall", "asr-block": "asr", "guard-minutes": "", "rolled-back": ""}
+	// rename-admin and rename-guest carry the agreed name (a fix's value, not a switch).
+	want := map[string]string{"allow-tcp": "firewall", "allow-udp": "firewall", "asr-block": "asr", "guard-minutes": "", "rolled-back": "",
+		"rename-admin": "accounts", "rename-guest": "accounts"}
 	for _, s := range windowsSwitches {
 		want[s.arg] = s.module
 	}

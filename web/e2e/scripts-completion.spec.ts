@@ -13,7 +13,8 @@ test.describe.configure({ mode: "serial" });
 // it signs in as that administrator.
 test.beforeAll(async ({ browser }) => {
   page = await (await browser.newContext()).newPage();
-  await page.goto("/organizations");
+  // The dashboard, so that signing in comes back to "/" (another page would be a returnTo).
+  await page.goto("/");
   await page.waitForURL(/\/(setup|login)$/);
   if (/\/setup$/.test(page.url())) {
     const token = readFileSync(new URL("./.run/data/setup-token", import.meta.url), "utf8").trim();

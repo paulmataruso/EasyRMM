@@ -325,7 +325,7 @@ func (w *Watchdog) Run(ctx context.Context) error {
 	now := u.now()
 	var readOnly bool
 
-	unlock, lerr := u.lock()
+	unlock, lerr := u.lockOnAnyDisk()
 	switch {
 	case lerr == nil:
 		readOnly = w.guarded(ctx, cfg, s, d, derr, now)
@@ -463,6 +463,14 @@ func (w *Watchdog) readOnly(ctx context.Context, cfg WatchdogConfig, s *wdState,
 		return true
 	}
 	s.ReadOnly.ReadsOK++
+	if s.ReadOnly.ReadsOK < readsBeforeReboot && w.save(s) != nil {
+		// The count does not reach the next run when the state cannot be
+		// written, so the reads it waits for are made now; the marker of this
+		// boot still stops a second reboot.
+		for s.ReadOnly.ReadsOK < readsBeforeReboot && w.Sys.ReadProbe(ctx) == nil {
+			s.ReadOnly.ReadsOK++
+		}
+	}
 	if s.ReadOnly.ReadsOK < readsBeforeReboot {
 		return true
 	}
@@ -596,7 +604,7 @@ func (w *Watchdog) integrity(ctx context.Context, s *wdState, d *deployment, now
 		return
 	}
 	// Not while an upgrade holds the lock: the check reads for minutes.
-	unlock, lerr := u.lock()
+	unlock, lerr := u.lockOnAnyDisk()
 	if lerr != nil {
 		return
 	}

@@ -31,6 +31,14 @@ func TestReadFramesRefusesWhatIsNotAFrame(t *testing.T) {
 	}
 }
 
+// text is what the record holds, read under its lock: the connections write
+// while the test looks.
+func (r *record) text() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.w.(*bytes.Buffer).String()
+}
+
 func TestSyslogReceiverRecordsEachMessageOnItsOwnLine(t *testing.T) {
 	var buf bytes.Buffer
 	rec := &record{w: &buf}
@@ -49,11 +57,12 @@ func TestSyslogReceiverRecordsEachMessageOnItsOwnLine(t *testing.T) {
 	}
 	_ = c.Close()
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && strings.Count(buf.String(), "\n") < 2 {
+	for time.Now().Before(deadline) && strings.Count(rec.text(), "\n") < 2 {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if lines := strings.Split(strings.TrimSpace(buf.String()), "\n"); len(lines) < 2 || lines[0] != "line one " || !strings.HasPrefix(lines[1], "line two!!!") {
-		t.Fatalf("%q", buf.String())
+	got := rec.text()
+	if lines := strings.Split(strings.TrimSpace(got), "\n"); len(lines) < 2 || lines[0] != "line one " || !strings.HasPrefix(lines[1], "line two!!!") {
+		t.Fatalf("%q", got)
 	}
 }
 

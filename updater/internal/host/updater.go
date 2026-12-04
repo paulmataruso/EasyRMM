@@ -123,6 +123,32 @@ func (u *Updater) lock() (func(), error) {
 	}, nil
 }
 
+// lockOnAnyDisk is lock for the watchdog, whose work starts when the disk
+// cannot be written: then the lock is taken on the lock file as it is, and a
+// lock file that is not there is held by no one.
+func (u *Updater) lockOnAnyDisk() (func(), error) {
+	unlock, err := u.lock()
+	if !errors.Is(err, fs.ErrPermission) && !errors.Is(err, syscall.EROFS) {
+		return unlock, err
+	}
+	f, err := os.OpenFile(filepath.Join(u.StateDir, "lock"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return func() {}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, errLockHeld
+	}
+	u.held = f
+	return func() {
+		u.held = nil
+		_ = f.Close()
+	}, nil
+}
+
 var dataRootRE = regexp.MustCompile(`^/[A-Za-z0-9_./-]*$`)
 
 // openDeployment reads the running deployment's .env.

@@ -417,6 +417,43 @@ func TestWatchdogRebootGuards(t *testing.T) {
 	})
 }
 
+// On a disk that cannot be written the watchdog still takes the lock on the
+// lock file as it is, and waits while an upgrade holds it.
+func TestWatchdogLockOnAReadOnlyDisk(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anyway")
+	}
+	u := newWD(t).w.U
+	if err := os.MkdirAll(u.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(u.StateDir, "lock")
+	if err := os.WriteFile(path, nil, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(u.StateDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(u.StateDir, 0o700) //nolint:errcheck
+	unlock, err := u.lockOnAnyDisk()
+	if err != nil || u.held == nil {
+		t.Fatalf("free lock: %v", err)
+	}
+	unlock()
+
+	other, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.lockOnAnyDisk(); !errors.Is(err, errLockHeld) {
+		t.Errorf("held lock: %v", err)
+	}
+}
+
 func TestWatchdogAfterABootChecksPostgres(t *testing.T) {
 	h := newWD(t)
 	h.sys.containers = []Container{healthy("postgres")}

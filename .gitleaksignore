@@ -69,3 +69,17 @@ c5392135f03df2c813917e11635a48fc55e18e42:server/internal/docs/secretnotes_integr
 c5392135f03df2c813917e11635a48fc55e18e42:web/src/pages/docs/secretNotes.test.tsx:generic-api-key:87
 c5392135f03df2c813917e11635a48fc55e18e42:web/src/pages/docs/secretNotes.test.tsx:generic-api-key:90
 c5392135f03df2c813917e11635a48fc55e18e42:web/src/pages/docs/secretNotes.test.tsx:generic-api-key:93
+
+# The Linux firewall's extra-rule keys in the prune tests: 12 made-up hex
+# digits that name an nftables rule, not a secret.
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:583
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:658
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:679
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:699
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:706
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:707
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:708
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_test.go:generic-api-key:734
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:web/src/pages/devices/linuxFirewall.test.tsx:generic-api-key:280
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_integration_test.go:generic-api-key:445
+6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_integration_test.go:generic-api-key:466

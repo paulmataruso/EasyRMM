@@ -3,6 +3,7 @@ package hardware
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -98,6 +99,9 @@ func TestParseSmartctlAttributeLimits(t *testing.T) {
 }
 
 func TestUseSmartctlOnlyForDisksNotRead(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("tests the Linux layout") // Windows's names: TestSmartctlDevice
+	}
 	var asked []string
 	r := &Reader{now: func() time.Time { return time.Unix(1700000000, 0) }}
 	r.smartctl = func(_ context.Context, device string) ([]byte, int, error) {
