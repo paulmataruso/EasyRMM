@@ -385,7 +385,8 @@ Order (step-up first, so nothing saves or injects without it):
 
 Amended 2026-11-26 (decided in review), while building slices 1 to 3 of the
 brief's order (gateway hook, storage, API, UI). The personal level only; the
-shared level and re-sealing (slices 4 and 5 above) are not built.
+shared level and re-sealing (slices 4 and 5 above) came later, see the
+amendment of 2026-12-04.
 
 * **Row-level security is by organization, as written, but the service reads and
   writes under the system scope after its own checks.** A site-scoped
@@ -428,6 +429,49 @@ shared level and re-sealing (slices 4 and 5 above) are not built.
   the end-to-end test through the real MeshCentral checks that it accepts the
   rebuilt frame, saves nothing, and is not reachable around the gateway. The
   real session against Windows is still the manual step above.
+
+Amended 2026-12-04 (decided in review, final wave, package P8): slices 4 and 5.
+
+* **The shared level (slice 4).** A device has at most one `device`-scope
+  credential (the table and its unique index already allowed it). It is off
+  until an organization administrator turns it on: `rdp_org_settings`
+  (migration `97101`, one row per organization, row-level security as the
+  other tenant tables), `GET`/`PUT /api/v1/organizations/{id}/rdp-credentials-settings`,
+  `org.manage` at the organization and a step-up, audited as
+  `rdp_credential.shared_enabled` and `.shared_disabled`. The console puts the
+  switch on a new organization tab, *Remote access*.
+* **Permissions.** `device.rdp_credentials.use` goes to technicians and above;
+  `device.rdp_credentials.manage_shared` to site administrators and above (the
+  ADR said "administrators"; the switch is the organization administrator's).
+  Saving or replacing the shared one needs `.manage_shared`,
+  `device.remote_desktop`, a Windows device, the dev scope and the switch on,
+  with step-up. Deleting it needs `.manage_shared` and does not need the switch,
+  so a manager can still remove one after it is turned off. Using it needs
+  `.use` (or `.manage_shared`), `device.remote_desktop`, the switch on and a
+  step-up not older than 5 minutes, checked by the gateway on every use.
+* **Turning the switch off keeps the shared credentials and stops their use at
+  once**; turning it on again brings them back. A device removal or a move
+  between organizations deletes them with the rest, as written.
+* **One list, personal first.** `GET .../rdp-credentials` returns the caller's
+  own credential and, where the switch is on and the caller may use it, the
+  shared one, with `sharedEnabled`, `canManageShared` and `canUseShared`. The
+  session chooser selects the personal one by default and marks the other
+  *Shared by your organization*, so where both exist the personal one wins,
+  and the person can see which is used. A shared credential unused for 180 days
+  (counted from its saving if never used) is flagged `unused`, never deleted.
+* **The dialog** shows a manager a second section, *Shared by your
+  organization*, to save, replace and delete it; others see its account
+  read-only.
+* **Re-sealing (slice 5).** `Service.Reseal` runs in the hourly maintenance
+  pass: every saved password sealed under a key other than the primary is
+  opened and sealed again with the same associated data, changed only if the
+  row is as it was read, so the previous key can be dropped from
+  `EASYRMM_SECRET_KEYS_PREVIOUS`. One audit row, `rdp_credential.resealed`,
+  carries the count and names no credential. A password that cannot be opened
+  is an error naming its row; the others still move. The keystore migration
+  (`sealed_format`) stays unbuilt: credentials stay with the Sealer, as decided.
+* Proven in integration tests only: no real computer was signed in to with a
+  shared credential.
 
 ## Owner decisions
 

@@ -107,6 +107,9 @@ const (
 	// OpWebRestore gives a keystore that was never set up, or one that cannot
 	// open, its KEK versions back from a recovery file and the code (OpRestore).
 	OpWebRestore = "web_restore"
+	// OpWebRestoreLost brings back KEK versions a partial restore left out,
+	// into the open keystore, from a recovery file and the code.
+	OpWebRestoreLost = "web_restore_lost"
 	// OpWebChangeProtection seals every KEK version again under another
 	// protection (tpm, passphrase or file) on a keystore that is open, with
 	// no restore. A passphrase keystore is given its current passphrase.
@@ -255,6 +258,9 @@ type Request struct {
 	Version int `json:"version,omitempty"`
 	// File is a recovery file's contents, for a restore.
 	File []byte `json:"file,omitempty"`
+	// Versions and Partial narrow a host restore to some KEK versions.
+	Versions []int `json:"versions,omitempty"`
+	Partial  bool  `json:"partial,omitempty"`
 }
 
 // Response is the answer.
@@ -349,6 +355,9 @@ type Status struct {
 	// ConsoleSetup says the keystore takes the console operations; false
 	// where EASYRMM_KEYSTORE_CONSOLE_SETUP=off keeps them at the host.
 	ConsoleSetup bool `json:"consoleSetup"`
+	// LostVersions lists KEK versions a partial restore left out: what they
+	// wrapped cannot be read until a restore brings them.
+	LostVersions []int `json:"lostVersions,omitempty"`
 }
 
 // MaxMessage bounds one request or answer on either socket.

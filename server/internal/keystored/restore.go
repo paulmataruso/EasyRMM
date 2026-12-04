@@ -232,7 +232,25 @@ func (k *Keystore) newProtector(mode string, passphrase []byte) (protector, []by
 //
 // It is for a person at the host; RestoreFromConsole is the console's.
 func (k *Keystore) Restore(mode string, passphrase, code, file []byte) error {
-	return k.restore(mode, passphrase, code, file, false)
+	return k.restore(mode, passphrase, code, file, false, Selection{})
+}
+
+// Selection narrows a restore to some of the KEK versions (ADR-0081, a
+// partial restore). Versions names the ones to bring back; Partial brings back
+// every version a bundle can be found for and leaves the rest. With neither,
+// every version must come back.
+type Selection struct {
+	Versions []int
+	Partial  bool
+}
+
+func (s Selection) partial() bool { return s.Partial || len(s.Versions) > 0 }
+
+// RestorePartial is Restore for a person at the host who brings back only
+// some versions. The versions left are kept in the state as lost, so the
+// status says which key reads are off until a restore brings them.
+func (k *Keystore) RestorePartial(mode string, passphrase, code, file []byte, sel Selection) error {
+	return k.restore(mode, passphrase, code, file, false, sel)
 }
 
 // RestoreFromConsole is Restore for the console, which names the protection
@@ -241,10 +259,10 @@ func (k *Keystore) RestoreFromConsole(mode string, passphrase, code, file []byte
 	if mode != keystore.ModeTPM && mode != keystore.ModePassphrase && mode != keystore.ModeFile {
 		return fail(keystore.CodeBadRequest, "choose how the keystore's key is protected: tpm, passphrase or file")
 	}
-	return k.restore(mode, passphrase, code, file, true)
+	return k.restore(mode, passphrase, code, file, true, Selection{})
 }
 
-func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, console bool) error {
+func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, console bool, sel Selection) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(k.keks) > 0 {
@@ -318,16 +336,56 @@ func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, 
 			}
 			bd, err := k.bundleLocked(rec.Version)
 			if err != nil {
+				if sel.partial() {
+					continue
+				}
 				return fail(keystore.CodeVersionLost, "the recovery bundle of key version %d is gone from this keystore: restore with a recovery file that has it", rec.Version)
 			}
 			bundles[rec.Version] = bd
 		}
 	}
+	// Every version the sources hold, or the ones chosen. The rest are lost:
+	// the state says so and the console shows which key reads are off.
+	all := make([]int, 0, len(bundles))
+	for v := range bundles {
+		all = append(all, v)
+	}
+	if old != nil {
+		for _, rec := range old.Versions {
+			if bundles[rec.Version] == nil {
+				all = append(all, rec.Version)
+			}
+		}
+	}
+	slices.Sort(all)
+	all = slices.Compact(all)
 	versions := make([]int, 0, len(bundles))
 	for v := range bundles {
+		if len(sel.Versions) > 0 && !slices.Contains(sel.Versions, v) {
+			continue
+		}
 		versions = append(versions, v)
 	}
 	slices.Sort(versions)
+	for _, v := range sel.Versions {
+		if bundles[v] == nil {
+			return fail(keystore.CodeVersionLost, "no recovery bundle of key version %d is in the file or in this keystore", v)
+		}
+	}
+	if len(versions) == 0 {
+		return fail(keystore.CodeBadRequest, "no key version can be restored from what was given")
+	}
+	var lost []int
+	for _, v := range all {
+		if !slices.Contains(versions, v) {
+			lost = append(lost, v)
+		}
+	}
+	if old != nil {
+		lost = append(lost, old.Lost...)
+		slices.Sort(lost)
+		lost = slices.Compact(lost)
+	}
 	keks := map[int][]byte{}
 	defer func() {
 		for _, kek := range keks {
@@ -366,11 +424,14 @@ func (k *Keystore) restore(requestedMode string, passphrase, code, file []byte, 
 		blobs[v] = blob
 	}
 	now := k.opts.Now().UTC()
-	st := &stateFile{Format: stateFormat, Mode: mode, Salt: protSalt, RecoverySalt: salt, RecoveryPub: pub}
+	st := &stateFile{Format: stateFormat, Mode: mode, Salt: protSalt, RecoverySalt: salt, RecoveryPub: pub, Lost: lost}
 	if old != nil {
 		// The sealed keys are written over the files the old state names.
 		st.BlobGen = old.BlobGen
 		for _, rec := range old.Versions {
+			if !slices.Contains(versions, rec.Version) {
+				continue
+			}
 			rec.Mode = mode
 			if rec.RecoveryVerifiedAt == nil {
 				// The keystore has now opened this bundle with the code.

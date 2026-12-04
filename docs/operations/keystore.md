@@ -122,6 +122,30 @@ A restored keystore knows only the versions the file had. Recovery keys that
 were escrowed under a version made after the file are not readable until a
 file with that version is restored.
 
+### Restoring only some key versions
+
+A server that is down cannot show a page, so this is a host command. Use it
+when you hold the bundles of some versions only, or want the current version
+back first:
+
+```bash
+./scripts/easyrmm-keystore restore --file FILE --versions 2,3   # only these versions
+./scripts/easyrmm-keystore restore --file FILE --partial        # every version a bundle can be found for
+```
+
+The versions left out are kept as **lost**. **Settings → Keystore** then shows
+a red notice, *Key version v1 not restored*, with the organizations whose
+recovery key reads are off because of it. Nothing else is affected: new keys
+are escrowed under the versions that came back. A lost version never gets its
+number again.
+
+To bring a lost version back later, use **Restore lost versions…** under the
+red notice: choose the recovery file and give the recovery code (a step-up is
+asked; it is in the audit log as `keystore.restore_lost`). The file goes to the
+keystore and is not kept by the server. If the server is down, run
+`easyrmm-keystore restore --file FILE` at the host instead. The keystore stays
+open while either does, and the notice goes away.
+
 ### Checking the recovery keys after a restore
 
 After a restore from this page, EasyRMM has the keystore open every recovery
@@ -205,13 +229,22 @@ so, and the host commands are the only way:
 
 ```bash
 ./scripts/easyrmm-keystore init                       # asks as the console does
+./scripts/easyrmm-keystore init --generate            # passphrase mode: six words made for you
 ./scripts/easyrmm-keystore unseal                     # after a restart, passphrase mode
 ./scripts/easyrmm-keystore verify-recovery --bundle FILE
 ./scripts/easyrmm-keystore new-version
 ./scripts/easyrmm-keystore restore --file FILE         # a new host; FILE in the state directory
 ./scripts/easyrmm-keystore restore                     # a lost passphrase: the code alone
+./scripts/easyrmm-keystore restore --file FILE --versions 2,3   # only some key versions; --partial for what can be found
 ./scripts/easyrmm-keystore status
 ```
+
+A **generated passphrase** is six words chosen at random from the
+[EFF large word list](https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases)
+(CC BY 3.0, about 77 bits), joined by hyphens. In the console, choose
+**A passphrase** and press **Generate six words for me**; at the host, add
+`--generate` to `init` or `restore`. It is shown once and kept nowhere: write
+it down, and type it back at the host to show you have it.
 
 At the host, `init` chooses the TPM where there is one and a passphrase
 otherwise; the key file needs `EASYRMM_KEYSTORE_MODE=file`. The host commands

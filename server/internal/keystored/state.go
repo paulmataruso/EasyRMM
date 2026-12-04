@@ -65,6 +65,10 @@ type stateFile struct {
 	// writes the next set whole and then saves this state, which is the one
 	// step that commits it (see ChangeProtection).
 	BlobGen int `json:"blobGen,omitempty"`
+	// Lost lists KEK versions a partial restore did not bring back: no key
+	// of theirs is open, and what they wrapped stays unreadable until a
+	// restore brings them. The console shows it.
+	Lost []int `json:"lost,omitempty"`
 }
 
 func (s *stateFile) version(v int) *versionRecord {
@@ -78,6 +82,9 @@ func (s *stateFile) version(v int) *versionRecord {
 
 func (s *stateFile) newest() int {
 	n := 0
+	for _, v := range s.Lost {
+		n = max(n, v)
+	}
 	for _, v := range s.Versions {
 		n = max(n, v.Version)
 	}

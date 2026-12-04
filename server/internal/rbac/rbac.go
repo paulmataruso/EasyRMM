@@ -131,6 +131,11 @@ const (
 	// saved RDP credential on a device they may open remote desktop on
 	// (ADR-0079). It is never a way to read one.
 	PermRDPCredentialsSave Permission = "device.rdp_credentials.save" //nolint:gosec // a permission name, not a credential
+	// PermRDPCredentialsUse lets a person start a session with a shared RDP
+	// credential of a device, without seeing it; PermRDPCredentialsManageShared
+	// creates, replaces and deletes the shared one (ADR-0079 slice 4).
+	PermRDPCredentialsUse          Permission = "device.rdp_credentials.use"           //nolint:gosec // a permission name, not a credential
+	PermRDPCredentialsManageShared Permission = "device.rdp_credentials.manage_shared" //nolint:gosec // a permission name, not a credential
 
 	// PermAutomationView reads automation workflows and what they ran;
 	// PermAutomationManage builds, changes, enables, deletes and runs them
@@ -232,7 +237,7 @@ var AddOnPermissions = []Permission{PermRecoveryKeyRead, PermRecoveryKeyApprove}
 // add-on roles can hold.
 var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
-	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
+	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermRDPCredentialsUse, PermRDPCredentialsManageShared, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
 	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure, PermPatchForceRestart,
@@ -335,7 +340,7 @@ func union(sets ...[]Permission) []Permission {
 }
 
 var technicianPerms = union(viewPerms, []Permission{
-	PermDeviceEdit, PermRemoteDesktop, PermRDPCredentialsSave, PermTerminal, PermFiles,
+	PermDeviceEdit, PermRemoteDesktop, PermRDPCredentialsSave, PermRDPCredentialsUse, PermTerminal, PermFiles,
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
 	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
@@ -357,6 +362,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
+	PermRDPCredentialsManageShared,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

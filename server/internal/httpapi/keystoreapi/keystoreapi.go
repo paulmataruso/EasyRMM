@@ -45,6 +45,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	// Setting the keystore up and keeping it, from the console (ADR-0081,
 	// amended 2026-11-30). The service asks for a step-up and audits each.
 	r("POST /api/v1/keystore/init", a.setUp)
+	r("POST /api/v1/keystore/passphrase", a.suggestPassphrase)
 	r("POST /api/v1/keystore/unseal", a.unseal)
 	r("POST /api/v1/keystore/verify-recovery", a.verifyRecovery)
 	r("POST /api/v1/keystore/confirm-recovery", a.confirmRecovery)
@@ -54,6 +55,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/keystore/versions/{version}/destroy", a.destroyVersion)
 	r("GET /api/v1/keystore/recovery-file", a.recoveryFile)
 	r("POST /api/v1/keystore/restore", a.restore)
+	r("POST /api/v1/keystore/restore-lost", a.restoreLost)
 	r("POST /api/v1/keystore/change-protection", a.changeProtection)
 	// Checking every escrowed key against the restored keystore, and asking
 	// the devices whose key does not open to escrow it again (ADR-0081,
@@ -303,6 +305,18 @@ func (a *API) setUp(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// suggestPassphrase answers with a generated six-word passphrase, for the
+// setup form's "Generate" button. The console shows it once; nothing keeps it.
+func (a *API) suggestPassphrase(w http.ResponseWriter, r *http.Request) error {
+	p, err := a.svc.SuggestPassphrase(httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"passphrase": p})
+	return nil
+}
+
 func (a *API) unseal(w http.ResponseWriter, r *http.Request) error {
 	var b struct {
 		Passphrase string `json:"passphrase"`
@@ -387,6 +401,25 @@ func (a *API) recoveryFile(w http.ResponseWriter, r *http.Request) error {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b) //nolint:gosec // the keystore's own JSON document
+	return nil
+}
+
+// restoreLost brings back the KEK versions a partial restore left out, into the
+// open keystore, from a recovery file and the code.
+func (a *API) restoreLost(w http.ResponseWriter, r *http.Request) error {
+	var b struct {
+		Code string          `json:"code"`
+		File json.RawMessage `json:"file"`
+	}
+	if err := httpapi.DecodeJSON(w, r, &b); err != nil {
+		return err
+	}
+	out, err := a.svc.RestoreLost(r.Context(), httpapi.Caller(r), []byte(b.Code), []byte(b.File))
+	if err != nil {
+		return err
+	}
+	noStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

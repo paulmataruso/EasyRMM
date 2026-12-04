@@ -5,7 +5,7 @@ import { useApiMutation } from "../../api/hooks";
 import type { RdpCredential, RdpCredentialInput } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, InlineError, TextField } from "../../components/ui";
+import { Alert, Badge, Button, InlineError, TextField } from "../../components/ui";
 
 /** How a remote RDP session signs in: with a credential saved for the device, or with what is typed in the session. */
 export type RdpChoice = { mode: "saved"; id: string } | { mode: "typed" };
@@ -18,7 +18,8 @@ export function accountOf(c: Pick<RdpCredential, "domain" | "username">): string
 
 /**
  * Shown before an RDP session opens for a person who has a credential saved for the device (ADR-0079): sign in with
- * it, or type credentials in the session as before. The password is on the server; this page never has it.
+ * it, or type credentials in the session as before. The password is on the server; this page never has it. A person's
+ * own credential comes first and is chosen by default: where both exist, it wins over the shared one.
  */
 export function RdpChooser({ credentials, deviceName, onChoose, onManage }: {
   credentials: RdpCredential[];
@@ -44,8 +45,11 @@ export function RdpChooser({ credentials, deviceName, onChoose, onManage }: {
             <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
               <input type="radio" name="rdp-credential" className="mt-0.5" checked={picked === c.id} onChange={() => setPicked(c.id)} />
               <span className="min-w-0">
-                <span className="block truncate font-medium text-fg">Use the saved credential “{c.label}”</span>
+                <span className="block truncate font-medium text-fg">
+                  {c.scope === "device" ? `Use the shared credential “${c.label}”` : `Use the saved credential “${c.label}”`}
+                </span>
                 <span className="block truncate font-mono text-xs text-muted">{accountOf(c)}</span>
+                {c.scope === "device" && <span className="block text-xs text-muted">Shared by your organization</span>}
               </span>
             </label>
           ))}
@@ -68,20 +72,72 @@ export function RdpChooser({ credentials, deviceName, onChoose, onManage }: {
   );
 }
 
-/** Saves, replaces and deletes the person's own credential for a device. Asks for step-up through the API client. */
-export function RdpCredentialsDialog({ open, onClose, deviceId, deviceName, credentials, onChanged, onUse }: {
+/**
+ * Saves, replaces and deletes the person's own credential for a device, and, for a person who manages it, the
+ * computer's shared one (shown under its own heading). Asks for step-up through the API client.
+ */
+export function RdpCredentialsDialog({ open, onClose, deviceId, deviceName, credentials, canManageShared = false, onChanged, onUse }: {
   open: boolean;
   onClose: () => void;
   deviceId: string;
   deviceName: string;
   credentials: RdpCredential[];
+  /** The person may save, replace and delete the shared credential (the organization has it on). */
+  canManageShared?: boolean;
   /** Called after any change, to read the list again. */
   onChanged: () => void;
   /** Called with a credential that was just saved, so a session can start with it. */
   onUse: (id: string) => void;
 }) {
+  const personal = credentials.find((c) => c.scope === "user");
+  const shared = credentials.find((c) => c.scope === "device");
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Saved RDP credential"
+      description={`Saved for ${deviceName}. The password is stored encrypted on the server and cannot be read back; use it by choosing it when you connect.`}
+    >
+      <div className="flex flex-col gap-5">
+        <CredentialEditor open={open} deviceId={deviceId} scope="user" current={personal} onChanged={onChanged} onUse={onUse} onClose={onClose} />
+        {canManageShared ? (
+          <section aria-label="Shared credential" className="flex flex-col gap-3 border-t border-line pt-4">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-medium text-fg">Shared by your organization</h3>
+              {shared?.unused && <Badge tone="warn">not used for 180 days</Badge>}
+            </div>
+            <p className="text-sm text-muted">
+              One credential for this computer that every technician here can sign in with, without seeing it. Each use is recorded.
+            </p>
+            <CredentialEditor open={open} deviceId={deviceId} scope="device" current={shared} onChanged={onChanged} onClose={onClose} />
+          </section>
+        ) : (
+          shared && (
+            <section aria-label="Shared credential" className="flex flex-col gap-1 border-t border-line pt-4 text-sm">
+              <h3 className="font-medium text-fg">Shared by your organization</h3>
+              <span className="truncate font-mono text-xs text-muted">{accountOf(shared)}</span>
+              <p className="text-muted">You can sign in with it by choosing it when you connect. Only an administrator changes it.</p>
+            </section>
+          )
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** One credential's form: its current account with Delete, and a form that saves or replaces it. */
+function CredentialEditor({ open, deviceId, scope, current, onChanged, onUse, onClose }: {
+  open: boolean;
+  deviceId: string;
+  scope: "user" | "device";
+  current: RdpCredential | undefined;
+  onChanged: () => void;
+  /** Personal credentials only: a session starts with the one just saved. */
+  onUse?: (id: string) => void;
+  onClose: () => void;
+}) {
   const toast = useToast();
-  const current = credentials[0];
+  const isShared = scope === "device";
   const [form, setForm] = useState<RdpCredentialInput>({ label: "", domain: "", username: "", password: "" });
   useEffect(() => {
     if (!open) return;
@@ -93,14 +149,14 @@ export function RdpCredentialsDialog({ open, onClose, deviceId, deviceName, cred
     onSuccess: (saved) => {
       // The password leaves the form as soon as it is sent.
       setForm((f) => ({ ...f, password: "" }));
-      toast.success(current ? "Saved credential replaced." : "Credential saved for this device.");
+      toast.success(isShared ? "Shared credential saved." : current ? "Saved credential replaced." : "Credential saved for this device.");
       onChanged();
-      onUse(saved.id);
+      onUse?.(saved.id);
     },
   });
   const remove = useApiMutation((id: string) => api.del(`${rdpCredentialsPath(deviceId)}/${id}`), {
     onSuccess: () => {
-      toast.success("Saved credential deleted.");
+      toast.success(isShared ? "Shared credential deleted." : "Saved credential deleted.");
       onChanged();
     },
   });
@@ -116,55 +172,61 @@ export function RdpCredentialsDialog({ open, onClose, deviceId, deviceName, cred
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ label: form.label.trim(), domain: form.domain.trim(), username: form.username.trim(), password: form.password });
+    const req = { label: form.label.trim(), domain: form.domain.trim(), username: form.username.trim(), password: form.password };
+    save.mutate(isShared ? { ...req, scope: "device" } : req);
   }
 
+  const saveLabel = isShared ? (current ? "Replace the shared credential" : "Save the shared credential") : current ? "Replace and connect" : "Save and connect";
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Saved RDP credential"
-      description={`Saved for ${deviceName}, for you only. The password is stored encrypted on the server and cannot be read back; use it by choosing it when you connect.`}
-    >
-      <div className="flex flex-col gap-3.5">
-        {current && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-line p-2 text-sm">
-            <span className="min-w-0">
-              <span className="block truncate font-medium text-fg">{current.label}</span>
-              <span className="block truncate font-mono text-xs text-muted">{accountOf(current)}</span>
-            </span>
-            <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" aria-hidden />} loading={remove.isPending} onClick={() => remove.mutate(current.id)}>
-              Delete
-            </Button>
-          </div>
-        )}
-        <form onSubmit={submit} className="flex flex-col gap-3.5" autoComplete="off">
-          <p className="text-sm font-medium text-fg">{current ? "Replace the credential" : "Save a credential for this device"}</p>
-          <TextField label="Label" value={form.label} onChange={(e) => set("label", e.target.value)} error={fieldError(save.error, "label")} maxLength={100} hint="Optional. The user name is used when empty." />
-          <TextField label="Domain" value={form.domain} onChange={(e) => set("domain", e.target.value)} error={fieldError(save.error, "domain")} maxLength={255} hint="Leave empty for a local account." />
-          <TextField label="User name" value={form.username} onChange={(e) => set("username", e.target.value)} error={fieldError(save.error, "username")} required maxLength={255} />
-          <TextField
-            label={current ? "New password" : "Password"}
-            type="password"
-            autoComplete="new-password"
-            value={form.password}
-            onChange={(e) => set("password", e.target.value)}
-            error={fieldError(save.error, "password")}
-            required
-            maxLength={1024}
-          />
-          <InlineError error={save.error ?? remove.error} fields={["label", "domain", "username", "password"]} />
-          <Alert tone="info">Saving asks you to confirm with your authenticator app or security key.</Alert>
-          <div className="flex justify-end gap-2 pt-1">
+    <div className="flex flex-col gap-3.5">
+      {current && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-line p-2 text-sm">
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-fg">{current.label}</span>
+            <span className="block truncate font-mono text-xs text-muted">{accountOf(current)}</span>
+          </span>
+          <Button
+            size="sm"
+            variant="danger"
+            icon={<Trash2 className="size-3.5" aria-hidden />}
+            loading={remove.isPending}
+            onClick={() => remove.mutate(current.id)}
+            aria-label={isShared ? "Delete the shared credential" : undefined}
+          >
+            Delete
+          </Button>
+        </div>
+      )}
+      <form onSubmit={submit} className="flex flex-col gap-3.5" autoComplete="off">
+        <p className="text-sm font-medium text-fg">
+          {current ? "Replace the credential" : isShared ? "Save a shared credential for this device" : "Save a credential for this device"}
+        </p>
+        <TextField label="Label" value={form.label} onChange={(e) => set("label", e.target.value)} error={fieldError(save.error, "label")} maxLength={100} hint="Optional. The user name is used when empty." />
+        <TextField label="Domain" value={form.domain} onChange={(e) => set("domain", e.target.value)} error={fieldError(save.error, "domain")} maxLength={255} hint="Leave empty for a local account." />
+        <TextField label="User name" value={form.username} onChange={(e) => set("username", e.target.value)} error={fieldError(save.error, "username")} required maxLength={255} />
+        <TextField
+          label={current ? "New password" : "Password"}
+          type="password"
+          autoComplete="new-password"
+          value={form.password}
+          onChange={(e) => set("password", e.target.value)}
+          error={fieldError(save.error, "password")}
+          required
+          maxLength={1024}
+        />
+        <InlineError error={save.error ?? remove.error} fields={["label", "domain", "username", "password"]} />
+        <Alert tone="info">Saving asks you to confirm with your authenticator app or security key.</Alert>
+        <div className="flex justify-end gap-2 pt-1">
+          {!isShared && (
             <Button type="button" onClick={onClose}>
               Close
             </Button>
-            <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.username.trim() || !form.password}>
-              {current ? "Replace and connect" : "Save and connect"}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </Dialog>
+          )}
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={!form.username.trim() || !form.password}>
+            {saveLabel}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }

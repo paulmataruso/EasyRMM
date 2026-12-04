@@ -143,7 +143,18 @@ function useProtection(tpmAvailable: boolean) {
   const [passphrase, setPassphrase] = useState("");
   const [confirm, setConfirm] = useState("");
   const [fileAccepted, setFileAccepted] = useState(false);
+  /** The generated six-word passphrase, while it is the one in the field. */
+  const [generated, setGenerated] = useState("");
+  const generate = useApiMutation(() => api.post<{ passphrase: string }>("/keystore/passphrase", {}), {
+    onSuccess: (r) => {
+      setPassphrase(r.passphrase);
+      setConfirm(r.passphrase);
+      setGenerated(r.passphrase);
+    },
+  });
   return {
+    generate,
+    generated: generated !== "" && generated === passphrase ? generated : "",
     mode,
     setMode,
     passphrase,
@@ -222,6 +233,22 @@ function ProtectionFields({
             error={passphraseError}
             autoComplete="new-password"
           />
+          <div className="flex flex-col gap-2">
+            <div>
+              <Button variant="secondary" onClick={() => p.generate.mutate(undefined)} disabled={p.generate.isPending}>
+                {p.generate.isPending ? "Generating…" : "Generate six words for me"}
+              </Button>
+            </div>
+            <InlineError error={p.generate.error} />
+            {p.generated && (
+              <Alert tone="warn">
+                Write this passphrase down now. It is shown here once and stored nowhere:{" "}
+                <code className="font-mono text-base" data-testid="generated-passphrase">
+                  {p.generated}
+                </code>
+              </Alert>
+            )}
+          </div>
           <TextField
             type="password"
             label="Passphrase again"
@@ -397,6 +424,64 @@ function Restore({
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={restore.isPending}>
           {restore.isPending ? "Restoring…" : "Restore the keystore"}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Brings back KEK versions a partial restore left out, into the open keystore: the recovery file and the recovery code.
+ * The file goes to the keystore through the server, which does not keep it. Asks for step-up and is audited.
+ */
+function RestoreLost({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const fileId = useId();
+  const [chosen, setChosen] = useState<ChosenFile | null>(null);
+  const [code, setCode] = useState("");
+  const [problem, setProblem] = useState("");
+  const restore = useApiMutation(
+    (vars: { code: string; file: Record<string, unknown> }) => api.post<KeystoreStatus>("/keystore/restore-lost", vars),
+    { invalidate: ["/keystore", "/audit"], onSuccess: () => onDone() },
+  );
+  const theCode = chosen?.code || code.trim();
+  const pick = async (file: File | undefined) => {
+    setProblem("");
+    setChosen(null);
+    if (!file) return;
+    try {
+      setChosen(await readRecoveryFile(file));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The file could not be read.");
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = (!chosen && "Choose the recovery file.") || (!theCode && "Enter the recovery code.") || "";
+    setProblem(wrong);
+    if (!wrong && chosen) restore.mutate({ code: theCode, file: chosen.doc });
+  };
+  return (
+    <form className="flex flex-col gap-3" onSubmit={submit} aria-label="Restore lost versions">
+      <Field label="Recovery file" htmlFor={fileId} hint="The file saved when the keystore was set up, with the lost versions in it.">
+        <input id={fileId} type="file" accept=".json,.bundle,application/json" className="text-sm" onChange={(e) => void pick(e.target.files?.[0])} />
+      </Field>
+      {chosen && (
+        <p className="text-sm text-muted">
+          {chosen.name}: {chosen.versions === 1 ? "1 key version" : `${chosen.versions} key versions`}
+          {chosen.code ? ", with its recovery code." : ", without a recovery code."}
+        </p>
+      )}
+      {!chosen?.code && (
+        <TextField label="Recovery code" hint="Dashes and spaces do not matter." value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} />
+      )}
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <InlineError error={restore.error} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={restore.isPending}>
+          {restore.isPending ? "Restoring…" : "Restore the lost versions"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
@@ -975,6 +1060,43 @@ function ChangeProtection({ status }: { status: KeystoreStatus }) {
   );
 }
 
+/**
+ * A partial restore (done at the host: `easyrmm-keystore restore --versions` or `--partial`) leaves some KEK versions
+ * out. What they wrapped cannot be read; the organizations it touches are named, with the way to bring them back.
+ */
+function LostVersions({ status, canSetUp }: { status: KeystoreStatus; canSetUp: boolean }) {
+  const [restoring, setRestoring] = useState(false);
+  const lost = status.lostVersions ?? [];
+  const missing = (status.kekUsage ?? []).filter((u) => u.missing);
+  if (lost.length === 0 && missing.length === 0) return null;
+  const orgs = [...new Set(missing.flatMap((u) => u.orgs ?? []))];
+  const versions = [...new Set([...lost, ...missing.map((u) => u.version)])].sort((a, b) => a - b);
+  return (
+    <Alert tone="danger" title={`Key version${versions.length > 1 ? "s" : ""} ${versions.map((v) => `v${v}`).join(", ")} not restored`}>
+      <p>
+        What {versions.length > 1 ? "they" : "it"} protects cannot be read, and recovery key reads are off
+        {orgs.length > 0 ? ` for: ${orgs.join(", ")}` : " for the organizations that use it"}. Escrow of new keys is not affected.
+      </p>
+      <p className="mt-1">
+        To bring {versions.length > 1 ? "them" : "it"} back, choose a recovery file that has{" "}
+        {versions.length > 1 ? "their bundles" : "its bundle"}. The keystore stays open while it does. If the server is down, run{" "}
+        <code>easyrmm-keystore restore --file</code> at the host instead.
+      </p>
+      {canSetUp && status.state === "unsealed" && status.consoleSetup !== false && (
+        <div className="mt-2">
+          {restoring ? (
+            <RestoreLost onDone={() => setRestoring(false)} onCancel={() => setRestoring(false)} />
+          ) : (
+            <Button variant="secondary" onClick={() => setRestoring(true)}>
+              Restore lost versions…
+            </Button>
+          )}
+        </div>
+      )}
+    </Alert>
+  );
+}
+
 function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: boolean }) {
   const [checking, setChecking] = useState<KeystoreKekVersion | null>(null);
   const notice = keystoreNotice({
@@ -991,6 +1113,7 @@ function Overview({ status, canSetUp }: { status: KeystoreStatus; canSetUp: bool
         {status.detail && <span className="text-muted">({status.detail})</span>}
       </div>
       {notice && <Alert tone="warn">{notice}</Alert>}
+      <LostVersions status={status} canSetUp={canSetUp} />
       {status.versions.length > 0 && (
         <TableWrap>
           <table className="w-full text-sm">

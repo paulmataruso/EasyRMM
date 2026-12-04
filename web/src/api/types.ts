@@ -13,6 +13,8 @@ export type Permission =
   | "device.configure"
   | "device.remote_desktop"
   | "device.rdp_credentials.save"
+  | "device.rdp_credentials.use"
+  | "device.rdp_credentials.manage_shared"
   | "device.recovery_key.read"
   | "device.recovery_key.approve"
   | "device.bitlocker.manage"
@@ -1081,9 +1083,21 @@ export interface RdpCredential {
   username: string;
   createdAt: string;
   lastUsedAt: string | null;
+  /** A shared credential nobody has used for 180 days: flagged for its managers, never deleted. */
+  unused?: boolean;
+}
+
+/** GET /devices/:id/rdp-credentials: the credentials the caller may choose, and what they may do with the shared one. */
+export interface RdpCredentialList {
+  credentials: RdpCredential[];
+  sharedEnabled?: boolean;
+  canManageShared?: boolean;
+  canUseShared?: boolean;
 }
 
 export interface RdpCredentialInput {
+  /** "user" (the default) is the caller's own; "device" is the computer's shared credential. */
+  scope?: "user" | "device";
   label: string;
   domain: string;
   username: string;
@@ -4603,7 +4617,9 @@ export interface KeystoreStatus {
   /** False where the server keeps setup at the host (EASYRMM_KEYSTORE_CONSOLE_SETUP=off). */
   consoleSetup?: boolean;
   /** How many organization keys each KEK version still wraps; a version with none is needed only by retained backups. */
-  kekUsage?: { version: number; keys: number }[];
+  kekUsage?: { version: number; keys: number; missing?: boolean; orgs?: string[] }[];
+  /** KEK versions a partial restore left out: what they wrapped cannot be read until a restore brings them. */
+  lostVersions?: number[];
   /** For each version older than the one in use: whether it may be destroyed yet. */
   kekRetention?: KeystoreKekRetention[];
   /** Versions destroyed on purpose. */
