@@ -34,6 +34,11 @@ const (
 	// drives or drives (Linux software RAID, StorCLI, PERCCLI) in a failing state
 	// number at least the policy's count, and resolves when none is.
 	KindRAIDDegraded = "raid_degraded"
+	// KindServerHardware is one alert a device: it opens when power supplies,
+	// fans or temperatures that the server's management controller reports over
+	// Redfish (ADR-0098) in a failing state number at least the policy's count,
+	// and resolves when none is.
+	KindServerHardware = "server_hardware"
 )
 
 // BatteryMargin is how far below its threshold, in points of wear, a battery
@@ -69,6 +74,12 @@ const hardwareFactsSQL = `WITH vals AS (
 		WHERE kind IN ('raid', 'raid_volume', 'raid_drive') AND item_key <> ''
 		  AND received_at > $1::timestamptz - make_interval(secs => $2)
 		GROUP BY device_id
+		UNION ALL
+		SELECT device_id, 'server_hardware', '', '', count(*) FILTER (WHERE state = 'failing')
+		FROM device_hardware_items
+		WHERE ((kind = 'sensor' AND item_key LIKE '%:redfish/%') OR (kind = 'psu' AND item_key LIKE 'redfish:%'))
+		  AND received_at > $1::timestamptz - make_interval(secs => $2)
+		GROUP BY device_id
 	)
 	SELECT p.id, d.id, p.kind, p.threshold, v.subject, v.label, v.value, a.id
 	FROM alert_policies p
@@ -77,7 +88,7 @@ const hardwareFactsSQL = `WITH vals AS (
 	JOIN vals v ON v.device_id = d.id AND v.kind = p.kind
 	LEFT JOIN alerts a ON a.policy_id = p.id AND a.device_id = d.id AND a.subject = v.subject AND a.status <> 'resolved'
 	LEFT JOIN alert_suppressions sup ON sup.device_id = d.id AND sup.kind = p.kind AND (sup.subject = '' OR sup.subject = v.subject)
-	WHERE p.enabled AND p.kind IN ('battery', 'hardware_errors', 'raid_degraded') AND p.threshold IS NOT NULL AND sup.id IS NULL
+	WHERE p.enabled AND p.kind IN ('battery', 'hardware_errors', 'raid_degraded', 'server_hardware') AND p.threshold IS NOT NULL AND sup.id IS NULL
 	  AND (a.id IS NOT NULL OR v.value >= p.threshold)`
 
 func loadHardwareFacts(ctx context.Context, tx pgx.Tx, now time.Time) ([]hardwareFact, error) {
@@ -124,6 +135,9 @@ func hardwareDetail(f *hardwareFact) string {
 	}
 	if f.kind == KindRAIDDegraded {
 		return fmt.Sprintf("%.0f RAID arrays, virtual drives or drives are failing", f.value)
+	}
+	if f.kind == KindServerHardware {
+		return fmt.Sprintf("%.0f power supplies, fans or temperatures at the management controller are failing", f.value)
 	}
 	return fmt.Sprintf("%.0f uncorrected hardware errors", f.value)
 }

@@ -2174,6 +2174,7 @@ export type AlertKind =
   | "battery"
   | "hardware_errors"
   | "raid_degraded"
+  | "server_hardware"
   | "battery_falling"
   | "disk_wear_rising"
   | "disk_errors_rising"

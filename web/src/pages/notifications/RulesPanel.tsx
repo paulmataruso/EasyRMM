@@ -29,6 +29,7 @@ const CONDITIONS = [
   { value: "battery", label: "Battery wear" },
   { value: "hardware_errors", label: "Hardware errors" },
   { value: "raid_degraded", label: "RAID degraded" },
+  { value: "server_hardware", label: "Server hardware failing" },
   { value: "battery_falling", label: "Battery capacity falling" },
   { value: "disk_wear_rising", label: "Disk wear rising" },
   { value: "disk_errors_rising", label: "Disk errors rising" },

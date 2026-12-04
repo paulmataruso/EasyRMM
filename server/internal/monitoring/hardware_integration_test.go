@@ -261,6 +261,41 @@ func TestMemoryTestFailureIsAHardwareError(t *testing.T) {
 	}
 }
 
+// Failing power supplies, fans and temperatures that a management controller
+// reports over Redfish are one alert a device; the same kinds read in-band do
+// not count, and the alert resolves when none is failing.
+func TestServerHardwareAlert(t *testing.T) {
+	f := newDiskFixture(t)
+	f.enableKind(KindServerHardware)
+	dev := f.device(f.acme, f.hq, "srv-04", 0)
+	set := func(kind, key, state string) {
+		f.exec(`INSERT INTO device_hardware_items (device_id, kind, item_key, label, state, reason, detail, facts, received_at)
+			VALUES ($1, $2, $3, $3, $4, '', '', '{}', now())
+			ON CONFLICT (device_id, kind, item_key) DO UPDATE SET state = EXCLUDED.state, received_at = now()`, dev, kind, key, state)
+	}
+	set("psu", "redfish:PSU 1", "healthy")
+	set("sensor", "temperature:redfish/Inlet", "healthy")
+	// An in-band supply and fan that fail are not the controller's.
+	set("psu", "smbios:PSU 2", "failing")
+	set("sensor", "fan:coretemp/Fan 1", "failing")
+	if r := f.evaluate(); r.Opened != 0 {
+		t.Fatalf("healthy at the controller %+v", r)
+	}
+	set("psu", "redfish:PSU 1", "failing")
+	set("sensor", "temperature:redfish/Inlet", "failing")
+	if r := f.evaluate(); r.Opened != 1 {
+		t.Fatalf("failing %+v", r)
+	}
+	if a := f.diskAlert(dev, "Server hardware failing", ""); a == nil || a.Value != 2 || a.Detail != "2 power supplies, fans or temperatures at the management controller are failing" {
+		t.Errorf("alert %+v", a)
+	}
+	set("psu", "redfish:PSU 1", "healthy")
+	set("sensor", "temperature:redfish/Inlet", "healthy")
+	if r := f.evaluate(); r.Resolved != 1 {
+		t.Fatalf("repaired %+v", r)
+	}
+}
+
 // Failing RAID arrays, virtual drives and drives are one alert a device; it
 // resolves when none is failing.
 func TestRAIDDegradedAlert(t *testing.T) {

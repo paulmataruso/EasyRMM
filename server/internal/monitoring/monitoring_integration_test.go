@@ -185,7 +185,7 @@ func TestSeededPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"Battery capacity falling", "Battery worn out", "Device offline", "Disk almost full", "Disk errors", "Disk errors rising", "Disk failing", "Disk sectors pending", "Disk too hot", "Disk wear rising fast",
-		"Disk wearing out", "EasyRMM agent silent", "Hardware errors", "High memory use", "High processor use", "Remote access down"}
+		"Disk wearing out", "EasyRMM agent silent", "Hardware errors", "High memory use", "High processor use", "RAID degraded", "Remote access down", "Server hardware failing"}
 	// The log detections (ADR-0060, slice 8).
 	for _, d := range logdetections.Defs {
 		want = append(want, d.Name)

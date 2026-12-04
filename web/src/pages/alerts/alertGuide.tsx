@@ -124,6 +124,16 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [HARDWARE],
       };
+    case "server_hardware":
+      return {
+        means: `${a.threshold ?? 1} or more power supplies, fans or temperatures that the server's management controller reports are failing: a supply has lost its input or failed, a fan has stopped, or a temperature is over its critical limit.`,
+        next: [
+          "The controller card on the server's Hardware tab names each item with the state the controller gives, and its event log says what happened and when.",
+          "Replace a failed supply or fan, or find what blocks the airflow, before a second failure takes the server down.",
+          "It resolves when the controller reports none of them failing any more.",
+        ],
+        tabs: [HARDWARE],
+      };
     case "hardware_errors":
       return {
         means: `The hardware has reported ${a.threshold ?? 1} or more errors it could not correct: memory errors counted by the kernel since the computer started, or Windows hardware error events of the last 7 days. Memory, a processor or a PCIe device may be failing.`,

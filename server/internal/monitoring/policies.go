@@ -347,7 +347,7 @@ func (cd *condition) validate() error {
 		} else {
 			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 100, "threshold", "Use a number of points from 1 to 100.")
 		}
-	case cd.kind == KindBattery || cd.kind == KindHardwareErrors || cd.kind == KindRAIDDegraded:
+	case cd.kind == KindBattery || cd.kind == KindHardwareErrors || cd.kind == KindRAIDDegraded || cd.kind == KindServerHardware:
 		// Wear in percent, or a count of uncorrected errors; both are
 		// judged on each report, so minutes are the reading interval.
 		cd.checkName = nil

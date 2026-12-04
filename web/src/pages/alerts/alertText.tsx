@@ -14,6 +14,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   battery: "Battery wear",
   hardware_errors: "Hardware errors",
   raid_degraded: "RAID degraded",
+  server_hardware: "Server hardware failing",
   battery_falling: "Battery capacity falling",
   disk_wear_rising: "Disk wear rising",
   disk_errors_rising: "Disk errors rising",
@@ -27,14 +28,14 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   log: "Log detection",
 };
 
-export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "raid_degraded", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
+export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "raid_degraded", "server_hardware", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
 
 /** The kinds that read the hardware history for a rise (ADR-0065, slice 6), and the kinds with a named thing (a disk or battery). */
 export const DEGRADATION_KINDS: AlertKind[] = ["battery_falling", "disk_wear_rising", "disk_errors_rising"];
 export function degradation(kind: AlertKind): { unit: string; window: string; max: number } {
   return DEGRADATION_UNITS[kind] ?? { unit: "", window: "", max: 100 };
 }
-const SUBJECT_KINDS: AlertKind[] = ["disk_health", "battery", "hardware_errors", "raid_degraded", ...DEGRADATION_KINDS];
+const SUBJECT_KINDS: AlertKind[] = ["disk_health", "battery", "hardware_errors", "raid_degraded", "server_hardware", ...DEGRADATION_KINDS];
 
 /** What a rising-kind policy counts, beside its field, and the window it looks over. */
 const DEGRADATION_UNITS: Record<string, { unit: string; window: string; max: number }> = {
@@ -176,6 +177,8 @@ export function conditionText(c: Condition): string {
       return `${(c.threshold ?? 0).toLocaleString()} or more uncorrected hardware errors`;
     case "raid_degraded":
       return `${(c.threshold ?? 1).toLocaleString()} or more RAID arrays, virtual drives or drives failing`;
+    case "server_hardware":
+      return `${(c.threshold ?? 1).toLocaleString()} or more power supplies, fans or temperatures failing at the management controller`;
     case "battery_falling":
       return `A battery whose wear rose ${c.threshold ?? 0} points or more in 30 days`;
     case "disk_wear_rising":
@@ -239,7 +242,7 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
   if (a.kind === "battery") return `${v}% worn`;
   if (a.kind === "hardware_errors") return plural(v, "error");
-  if (a.kind === "raid_degraded") return `${v.toLocaleString()} failing`;
+  if (a.kind === "raid_degraded" || a.kind === "server_hardware") return `${v.toLocaleString()} failing`;
   if (a.kind === "battery_falling" || a.kind === "disk_wear_rising") return `+${v} points`;
   if (a.kind === "disk_errors_rising") return `+${v.toLocaleString()} errors`;
   if (a.kind !== "disk_health") return `${v}%`;
