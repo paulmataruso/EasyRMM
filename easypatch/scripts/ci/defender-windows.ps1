@@ -84,7 +84,7 @@ if ($active) {
 
 # Step 5, moved work: the agent's own work folder is in the locked, verified tree, and the installer's runs left nothing of theirs outside it.
 Check (-not (Get-ChildItem $env:TEMP, "$env:SystemRoot\Temp" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'EasyPatch*' })) 'no EasyPatch file is in %TEMP% or C:\Windows\Temp'
-Write-Host 'note: winget and agent-update runs through the work folder are tested by hand (docs/notes/defx-b.md), not here.'
+Write-Host 'note: winget and agent-update runs through the work folder are tested by hand (docs/architecture/adr/0070-defender-exclusions-at-install.md), not here.'
 
 # Step 8, the .NET extraction folders: the service's own value only, never machine-wide.
 $env64 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\EasyPatchAgent' -Name Environment).Environment
