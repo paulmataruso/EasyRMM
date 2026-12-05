@@ -147,8 +147,8 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/check-winmod-ast.ps1
       # ADR-0099, section 3.2: the Hyper-V helpers' shared functions on cases. GitHub's Windows runners have Hyper-V (the role,
-      # the PowerShell module and a running Virtual Machine Management service; the probe in docs/notes/feat-hyperv-ci.md lists
-      # what works), so every case that real Hyper-V can run runs against it, and the in-memory stand-ins run only the cases a
+      # the PowerShell module and a running Virtual Machine Management service; a probe found that New-VM, Start-VM of a VM with no OS,
+      # checkpoints, export and import all work), so every case that real Hyper-V can run runs against it, and the in-memory stand-ins run only the cases a
       # runner cannot (a clustered VM, an external switch, a failing provider call). Each result line names its backend.
       # Stand-ins first, each in a fresh PowerShell (they replace Hyper-V\Get-VM and the CIM calls); the self-test proves the
       # harness still catches a broken helper.

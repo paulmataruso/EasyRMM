@@ -1,6 +1,6 @@
 # ADR-0099: Managing Hyper-V hosts from the console
 
-* Status: Proposed (2026-12-05, after an independent review); being built, not yet released.
+* Status: Proposed (2026-12-05, after an independent review); being built. The first slice (host overview, VM list and detail, Tasks, lifecycle and Hyper-V events) is in 1.0.0-rc.20; the rest is not yet released.
 * Asked for by the owner (2026-12-05): "I also want a full build out for a hyper-v module. We should be able to fully
   manage a hyper-v server via our UI." Those words, and the owner's two answers on the test host's networks, are the
   only owner decisions here; everything marked *decided in review* can be overturned by the owner.
