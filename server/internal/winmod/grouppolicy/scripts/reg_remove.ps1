@@ -194,7 +194,7 @@ function Get-GpoLinkRows([string]$fn_Id, [hashtable]$fn_c) {
     return $fn_rows
 }
 function Test-AnyLinkSensitive($fn_Rows) {
-    foreach ($fn_row in @($fn_Rows)) { if ($fn_row.sensitive -eq $true) { return $true } }
+    foreach ($fn_row in $fn_Rows) { if ($fn_row.sensitive -eq $true) { return $true } }
     return $false
 }
 # The distinguished name of the container a report path names (domain/Parent/Child, or a site's name).
@@ -213,7 +213,7 @@ function ConvertTo-SomDn([string]$fn_Path, [hashtable]$fn_c, $fn_SiteNames) {
 function Get-GpoLinks([string]$fn_Id, $fn_Rows, [hashtable]$fn_c) {
     $fn_siteNames = @(Get-SiteNames $fn_c)
     $fn_found = @()
-    foreach ($fn_row in @($fn_Rows)) {
+    foreach ($fn_row in $fn_Rows) {
         $fn_dn = ConvertTo-SomDn ([string]$fn_row.path) $fn_c $fn_siteNames
         if ($fn_dn.Length -eq 0) { continue }
         $fn_kind = 'ou'
