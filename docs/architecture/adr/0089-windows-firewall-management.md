@@ -174,3 +174,7 @@ because the agent is the only way to undo it.
 - **`rule_update`** makes the same check on the computer, on the rule as it would be after the change.
 - **`rule_update` and `rule_delete`** refuse (`agent_guard_rule`) to change or remove a rule of the `EasyRMM-AgentGuard`
   group while a profile blocks outbound traffic.
+
+## Amended 2026-12-05 (decided in review): rule identity, new fields and policy actions
+
+[ADR-0101](0101-firewall-library-editing-and-inbound-policy.md): a rule is identified by its policy store and `Name`, and writes go to the persistent store by exact `Name`. Rules from Group Policy or the service stores are read-only. New fields, a rule library and the inbound policy actions are added. A change to a rule EasyRMM did not add runs behind a 3-minute revert kept by the agent's round trip. A `displayName`-only call keeps today's behaviour. Status: proposed, being built.

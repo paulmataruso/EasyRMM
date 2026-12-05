@@ -805,3 +805,7 @@ Each rule is a guard of the Windows hardening script, refuses by default, and ha
 * **`Quick`.** A native action with a timeout of 30 seconds or less goes on the agent's quick lane.
 
 Section 7 has one new placement row: a **Hyper-V** device tab, with sections chosen by a segmented control as the Roles tab does.
+
+## Amended 2026-12-05 (decided in review): non-role Linux modules, files out and in, sealed credentials
+
+Three changes, all proposed and being built. (1) Non-role modules may be Linux, and their actions may be native behind a capability ([ADR-0102](0102-managing-ssh-on-linux.md), `linux_ssh`, `native.linux_ssh.v1`). (2) An action may declare `SealsCredential`: the server adds a `_credentialKey` parameter (id and public key, inside the signed parameters) and the agent seals a secret to the organization's key before it leaves the computer. (3) An action may move files out and in through the run folder, and may be `OfferedWithoutRole` ([ADR-0103](0103-backing-up-and-restoring-a-certificate-authority.md)).

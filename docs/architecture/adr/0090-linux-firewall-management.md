@@ -314,3 +314,7 @@ A proof on Ubuntu 24.04 found two defects in rc.15.
   only when nothing says otherwise.
 * A refusal the script makes carries a `code` in its result; the server fails the run with the reason and the console shows
   it above the firewall.
+
+## Amended 2026-12-05 (decided in review): rule fields, replace, and the inbound policy
+
+[ADR-0101](0101-firewall-library-editing-and-inbound-policy.md): rules gain family, interface, service and ICMP fields and a `rule_replace` action; the wizard may block new inbound connections in EasyRMM's own table (which "Chains" ruled out), only behind keep-or-revert; add, replace and remove need a typed confirmation; prune's revert moves onto `linuxrevert` and is armed before anything is removed. Status: proposed, being built.

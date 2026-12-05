@@ -2489,3 +2489,7 @@ Test infrastructure:
 
 EasyRMM:
 * The agent's state-folder check, whose rule the Hardening folder's check follows (PR #61): https://github.com/paulmataruso/EasyRMM/pull/61
+
+## Amended 2026-12-05 (decided in review): apply and undo refuse while a change is armed
+
+[ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) adds one open change per computer, kept or reverted. While a change is armed or reverting, Windows hardening apply and undo refuse (`revert_pending`), using a pinned copy of `Test-ChangeBusy` with an identity test (one hunk in `windows.ps1`). Nothing else in this ADR changes. Status: proposed, being built.
