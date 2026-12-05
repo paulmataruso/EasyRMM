@@ -1,0 +1,175 @@
+#@@ Get-AgentPrograms
+
+# The EasyRMM agent, the EasyPatch agent and MeshAgent: the programs that must reach the server. Found by the
+# services that run them, then by the processes that run now.
+function Get-AgentPrograms {
+    $fn_out = @()
+    $fn_wanted = @('easyrmm-agent.exe', 'meshagent.exe', 'EasyPatch.Agent.exe')
+    foreach ($fn_svc in @(Get-CimInstance -ClassName Win32_Service)) {
+        $fn_path = [string]$fn_svc.PathName
+        if ($fn_path -match '^\s*"?([^"]+?\.exe)') {
+            $fn_exe = $Matches[1]
+            $fn_leaf = [System.IO.Path]::GetFileName($fn_exe)
+            foreach ($fn_want in $fn_wanted) {
+                if ($fn_leaf -ieq $fn_want -and ($fn_out -inotcontains $fn_exe)) { $fn_out += $fn_exe }
+            }
+        }
+    }
+    foreach ($fn_proc in @(Get-Process -Name 'easyrmm-agent', 'meshagent', 'EasyPatch.Agent' -ErrorAction SilentlyContinue)) {
+        $fn_exe = [string]$fn_proc.Path
+        if ($fn_exe -and ($fn_out -inotcontains $fn_exe)) { $fn_out += $fn_exe }
+    }
+    return $fn_out
+}
+#@@ Get-AgentPeers
+
+# The servers the agents are connected to now: address and port of each established connection of their processes.
+function Get-AgentPeers {
+    $fn_peers = @()
+    $fn_ids = @(Get-Process -Name 'easyrmm-agent', 'meshagent', 'EasyPatch.Agent' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($fn_ids.Count -eq 0) { return $fn_peers }
+    foreach ($fn_c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        if ($fn_ids -contains [int]$fn_c.OwningProcess -and $fn_c.RemoteAddress -notin @('127.0.0.1', '::1')) {
+            $fn_key = [string]$fn_c.RemoteAddress + ':' + [string]$fn_c.RemotePort
+            if ($fn_peers -notcontains $fn_key) { $fn_peers += $fn_key }
+        }
+    }
+    return $fn_peers
+}
+#@@ Test-Reach
+
+function Test-Reach($fn_peer) {
+    $fn_i = $fn_peer.LastIndexOf(':')
+    $fn_client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $fn_task = $fn_client.ConnectAsync($fn_peer.Substring(0, $fn_i), [int]$fn_peer.Substring($fn_i + 1))
+        return ($fn_task.Wait(5000) -and $fn_client.Connected)
+    } catch {
+        return $false
+    } finally {
+        $fn_client.Dispose()
+    }
+}
+#@@ Set-GuardRule
+
+function Set-GuardRule($fn_name, $fn_display, $fn_splat) {
+    if (@(Get-NetFirewallRule -Name $fn_name -ErrorAction SilentlyContinue).Count -gt 0) { Remove-NetFirewallRule -Name $fn_name }
+    New-NetFirewallRule -Name $fn_name -DisplayName $fn_display -Group 'EasyRMM-AgentGuard' -Direction Outbound -Action Allow -Enabled True -Profile Any -Description 'Added by EasyRMM so the agents keep their connection while outbound traffic is blocked. EasyRMM keeps this rule while a profile blocks outbound traffic.' @fn_splat | Out-Null
+}
+#@@ Get-JoinedValue
+function Get-JoinedValue($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    return ((@($fn_v) | ForEach-Object { [string]$_ }) -join ',')
+}
+#@@ ConvertTo-RuleDto
+function ConvertTo-RuleDto($fn_rule, $fn_port, $fn_addr, $fn_app) {
+    $fn_prog = ''
+    if ($null -ne $fn_app) { $fn_prog = [string]$fn_app.Program }
+    $fn_desc = ''
+    if ($null -ne $fn_rule.Description) { $fn_desc = [string]$fn_rule.Description }
+    $fn_grp = ''
+    if ($null -ne $fn_rule.Group) { $fn_grp = [string]$fn_rule.Group }
+    return [ordered]@{
+        name          = [string]$fn_rule.Name
+        displayName   = [string]$fn_rule.DisplayName
+        description   = $fn_desc
+        group         = $fn_grp
+        direction     = [string]$fn_rule.Direction
+        action        = [string]$fn_rule.Action
+        enabled       = ([string]$fn_rule.Enabled -eq 'True')
+        profile       = ([string]$fn_rule.Profile).Replace(' ', '')
+        protocol      = $(if ($null -ne $fn_port) { [string]$fn_port.Protocol } else { 'Any' })
+        localPort     = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.LocalPort } else { 'Any' })
+        remotePort    = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.RemotePort } else { 'Any' })
+        program       = $fn_prog
+        remoteAddress = $(if ($null -ne $fn_addr) { Get-JoinedValue $fn_addr.RemoteAddress } else { 'Any' })
+    }
+}
+#@@ Get-AgentPeers.rule_update
+
+# Where the EasyRMM agent, the EasyPatch agent and MeshAgent are connected now: "address:port" of each established
+# connection of their processes.
+function Get-AgentPeers {
+    $fn_peers = @()
+    $fn_ids = @(Get-Process -Name 'easyrmm-agent', 'meshagent', 'EasyPatch.Agent' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($fn_ids.Count -eq 0) { return $fn_peers }
+    foreach ($fn_c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        if ($fn_ids -contains [int]$fn_c.OwningProcess -and $fn_c.RemoteAddress -notin @('127.0.0.1', '::1')) {
+            $fn_key = [string]$fn_c.RemoteAddress + ':' + [string]$fn_c.RemotePort
+            if ($fn_peers -notcontains $fn_key) { $fn_peers += $fn_key }
+        }
+    }
+    return $fn_peers
+}
+#@@ Test-PortListHas
+
+# Whether a list of ports ("Any", "443", "80,8000-9000") holds the port.
+function Test-PortListHas($fn_list, $fn_port) {
+    foreach ($fn_item in @($fn_list)) {
+        $fn_text = ([string]$fn_item).Trim()
+        if ($fn_text -ieq 'Any' -or $fn_text -eq '*' -or $fn_text -eq '') { return $true }
+        foreach ($fn_part in $fn_text.Split(',')) {
+            $fn_bounds = $fn_part.Trim().Split('-')
+            if ($fn_bounds.Count -eq 1 -and $fn_bounds[0] -match '^\d+$' -and [int]$fn_bounds[0] -eq $fn_port) { return $true }
+            if ($fn_bounds.Count -eq 2 -and $fn_bounds[0] -match '^\d+$' -and $fn_bounds[1] -match '^\d+$' -and [int]$fn_bounds[0] -le $fn_port -and [int]$fn_bounds[1] -ge $fn_port) { return $true }
+        }
+    }
+    return $false
+}
+#@@ Test-AddressListHas
+
+# Whether a list of addresses ("Any", "10.0.0.0/8", "203.0.113.5", a keyword such as Internet) holds the address. An IPv4
+# item is compared exactly or by its prefix; anything else (a keyword, IPv6, a range) is taken as holding it.
+function Test-AddressListHas($fn_list, $fn_address) {
+    foreach ($fn_item in @($fn_list)) {
+        $fn_text = ([string]$fn_item).Trim()
+        if ($fn_text -ieq 'Any' -or $fn_text -eq '*' -or $fn_text -eq '') { return $true }
+        if ($fn_text -notmatch '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2}|/\d{1,3}(\.\d{1,3}){3})?$' -or $fn_address -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { return $true }
+        $fn_bits = 32
+        $fn_net = $fn_text
+        if ($fn_text.Contains('/')) {
+            $fn_net = $fn_text.Split('/')[0]
+            $fn_mask = $fn_text.Split('/')[1]
+            if ($fn_mask.Contains('.')) {
+                $fn_bits = 0
+                foreach ($fn_octet in $fn_mask.Split('.')) { $fn_bits += ([Convert]::ToString([int]$fn_octet, 2).ToCharArray() | Where-Object { $_ -eq '1' }).Count }
+            } else {
+                $fn_bits = [int]$fn_mask
+            }
+        }
+        $fn_a = [System.Net.IPAddress]::Parse($fn_net).GetAddressBytes()
+        $fn_b = [System.Net.IPAddress]::Parse($fn_address).GetAddressBytes()
+        $fn_same = $true
+        for ($fn_i = 0; $fn_i -lt 4 -and $fn_same; $fn_i++) {
+            $fn_take = [Math]::Max(0, [Math]::Min(8, $fn_bits - 8 * $fn_i))
+            if ($fn_take -gt 0) {
+                $fn_m = (255 -shl (8 - $fn_take)) -band 255
+                if (($fn_a[$fn_i] -band $fn_m) -ne ($fn_b[$fn_i] -band $fn_m)) { $fn_same = $false }
+            }
+        }
+        if ($fn_same) { return $true }
+    }
+    return $false
+}
+#@@ ConvertTo-RuleDto.rules
+function ConvertTo-RuleDto($fn_rule, $fn_port, $fn_addr, $fn_app) {
+    $fn_prog = ''
+    if ($null -ne $fn_app) { $fn_prog = [string]$fn_app.Program }
+    $fn_grp = ''
+    if ($null -ne $fn_rule.Group) { $fn_grp = [string]$fn_rule.Group }
+    return [ordered]@{
+        name          = [string]$fn_rule.Name
+        displayName   = [string]$fn_rule.DisplayName
+        description   = ''
+        group         = $fn_grp
+        direction     = [string]$fn_rule.Direction
+        action        = [string]$fn_rule.Action
+        enabled       = ([string]$fn_rule.Enabled -eq 'True')
+        profile       = ([string]$fn_rule.Profile).Replace(' ', '')
+        protocol      = $(if ($null -ne $fn_port) { [string]$fn_port.Protocol } else { 'Any' })
+        localPort     = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.LocalPort } else { 'Any' })
+        remotePort    = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.RemotePort } else { 'Any' })
+        program       = $fn_prog
+        remoteAddress = $(if ($null -ne $fn_addr) { Get-JoinedValue $fn_addr.RemoteAddress } else { 'Any' })
+    }
+}
