@@ -39,7 +39,11 @@ $made = New-Object System.Collections.Generic.List[string]
 
 # ---- helpers
 function Show-Entries {
-    foreach ($id in @(Get-OpSubKeyNames 'Ops')) { Write-Host ('    entry ' + (Get-OpValue ('Ops\' + $id) 'entry')) }
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $x = Get-E $id
+        $st = (@($x.steps) | ForEach-Object { [string]$_.name + '=' + [string]$_.state }) -join ' '
+        Write-Host ('    entry ' + $id.Substring(0, 8) + ' ' + [string]$x.kind + ' ' + [string]$x.state + ' rev ' + [string]$x.revision + ' epoch ' + [string]$x.epoch + ' [' + $st + '] error ' + (ConvertTo-Json -InputObject $x.error -Compress -Depth 4))
+    }
     $err = Get-OpValue '' 'RunnerError'
     if ($err) { Write-Host "    runner error: $err" }
 }
@@ -164,6 +168,7 @@ try {
         Wait-Until 'the starting script to print the job' { (Test-Path -LiteralPath $out) -and ((Get-Content -LiteralPath $out -Raw) -match 'JOB=(\S+)') } 60
         $id = ([regex]::Match((Get-Content -LiteralPath $out -Raw), 'JOB=(\S+)')).Groups[1].Value
         Stop-Process -Id $proc.Id -Force
+        $null = $proc.WaitForExit(15000)
         Check 'the script is dead' ($null -eq (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue)) $true
         $at = (Read-JobInfo $id)
         Write-Host ('    right after the kill the job is at JobState ' + $at.jobState + ' (' + $at.percent + '%)')
@@ -403,6 +408,21 @@ try {
         Check 'the job reads as terminated afterwards' ([int](Read-JobInfo $jobId).jobState) 8
         Check 'a job that has ended is job_finished' (Get-Stop { Invoke-JobCancel $jobId '' 0 }).code 'job_finished'
         Check 'a job that does not exist is not_found' (Get-Stop { Invoke-JobCancel ([guid]::NewGuid().ToString()) '' 0 }).code 'not_found'
+    }
+    Case '12b: the JobType of a merge job, logged so the merge table can be filled' 'real' {
+        $parent = Join-Path $work 'p12-parent.vhdx'
+        $child = Join-Path $work 'p12-child.vhdx'
+        $null = Hyper-V\New-VHD -Path $parent -SizeBytes 256MB -Dynamic
+        $null = Hyper-V\New-VHD -Path $child -ParentPath $parent -Differencing
+        $ims = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ImageManagementService)[0]
+        $r = Invoke-CimMethod -InputObject $ims -MethodName MergeVirtualHardDisk -Arguments @{ SourcePath = $child; DestinationPath = $parent } -ErrorAction Stop
+        Write-Host ('    merge returned ' + [string]$r.ReturnValue)
+        if ([int]$r.ReturnValue -eq 4096) {
+            $j = Get-JobById ([string]$r.Job.InstanceID)
+            if ($null -ne $j) { Write-Host ('    merge job: class ' + $j.CimClass.CimClassName + ', JobType ' + [string]$j.JobType + ', Cancellable ' + [string]$j.Cancellable) } else { Write-Host '    merge job: finished before it could be read' }
+            Wait-Until 'the merge to end' { -not (Test-JobActive ([int](Read-JobInfo ([string]$r.Job.InstanceID)).jobState)) } 60
+        }
+        Check-True 'the merge job class was read' $true
     }
     # 13
     Case '13: leftovers: a running VM''s folder is never offered, an unknown file refuses, a staged file is offered, a share and a registered ID refuse' 'real' {

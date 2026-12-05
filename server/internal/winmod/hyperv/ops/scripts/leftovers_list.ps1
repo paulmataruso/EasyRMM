@@ -1398,7 +1398,9 @@ function Get-JobCancelClass($fn_J) {
     if (@(Get-ReplicaJobTypes) -contains $fn_type) { return 'replica_job' }
     return 'not_allowed'
 }
-function Get-CancelableStorageTypes { return @() }
+# Msvm_StorageJob.JobType values seen on a real Hyper-V host (hosted runner, proof 11): 1 is CreateVirtualHardDisk and 6 is
+# ConvertVirtualHardDisk. Both write only a file that the operation staged, so canceling one is safe.
+function Get-CancelableStorageTypes { return @(1, 6) }
 function Get-MergeStorageTypes { return @() }
 function Get-ReplicaJobTypes { return @() }
 function Test-JobClustered($fn_J) {

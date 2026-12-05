@@ -28,7 +28,11 @@ function Invoke-StepFunction([string]$Name, $E, $Step, $Extra) {
     $out = @($cmd.ScriptBlock.Invoke($E, $Step, $Extra))
     if ($out.Count -eq 0) { return $null }
     $last = $out[$out.Count - 1]
-    if ($last -is [System.Management.Automation.PSObject]) { return $last.psobject.BaseObject }
+    # a hashtable or a string comes back wrapped; a [pscustomobject] must stay as it is (its BaseObject has no properties)
+    if ($last -is [System.Management.Automation.PSObject]) {
+        $base = $last.psobject.BaseObject
+        if ($base -isnot [System.Management.Automation.PSCustomObject]) { return $base }
+    }
     return $last
 }
 function Test-StepFunction([string]$Name) {
