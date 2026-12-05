@@ -57,7 +57,7 @@ const recordColumns = `o.id, o.organization_id, o.site_id, o.device_id, d.name, 
 	o.host_name, o.parts, o.steps, o.outputs, coalesce(o.safe_state, 'null'::jsonb), o.percent, o.state, o.epoch, o.hold, o.hold_started_at,
 	o.last_progress_at, o.hold_released_by, o.created_by, o.created_by_label, o.created_at, o.job_id, o.run_id, o.winmod_job_ids,
 	o.last_observed_at, o.settled_at, o.adopted, o.close_pending, o.detail, o.hold_stalled_seconds, o.hold_ceiling_seconds,
-	o.hold_expiring_at, o.hold_long_at, o.revision, o.progress_hash, o.reread, o.reserved, o.close_epoch`
+	o.hold_expiring_at, o.hold_long_at, o.progress_hash`
 
 const recordFrom = ` FROM hyperv_operations o JOIN devices d ON d.id = o.device_id`
 
@@ -67,7 +67,7 @@ func scanRecord(row pgx.Row) (*Record, error) {
 		&r.HostName, &r.Parts, &r.Steps, &r.Outputs, &r.SafeState, &r.Percent, &r.State, &r.Epoch, &r.Hold, &r.HoldStartedAt,
 		&r.LastProgressAt, &r.HoldReleasedBy, &r.CreatedBy, &r.CreatedByLabel, &r.CreatedAt, &r.JobID, &r.RunID, &r.WinmodJobIDs,
 		&r.LastObservedAt, &r.SettledAt, &r.Adopted, &r.ClosePending, &r.Detail, &r.StalledSeconds, &r.CeilingSeconds,
-		&r.HoldExpiringAt, &r.HoldLongAt, &r.Revision, &r.ProgressHash, &r.Reread, &r.Reserved, &r.CloseEpoch)
+		&r.HoldExpiringAt, &r.HoldLongAt, &r.ProgressHash)
 	if err != nil {
 		return nil, err
 	}
@@ -156,12 +156,6 @@ func (s *Service) HeldDevices(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 		return rows.Err()
 	})
 	return held, err
-}
-
-// Held says whether a live hold covers the device.
-func (s *Service) Held(ctx context.Context, device uuid.UUID) (bool, error) {
-	m, err := s.HeldDevices(ctx, []uuid.UUID{device})
-	return m[device], err
 }
 
 // system is the caller for what the server does on its own.

@@ -379,6 +379,9 @@ func (a Action) check() error {
 			return errors.New("an operation action changes the computer")
 		}
 	}
+	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel}, a.Control) {
+		return errors.New("an unknown control")
+	}
 	if (a.Reserve != nil || a.NoHold) && a.Operation == "" {
 		return errors.New("only an operation action reserves space or says it holds nothing")
 	}

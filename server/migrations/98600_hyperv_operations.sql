@@ -39,7 +39,7 @@ CREATE TABLE hyperv_operations (
     hold_released_by      text,
     hold_expiring_at      timestamptz,
     hold_long_at          timestamptz,
-    -- Bytes this operation reserves: {"<volumeId>": bytes}. The server sums these over the open records of a host.
+    -- Bytes this operation reserves: {"<deviceId>": {"<volumeId>": bytes}}. The server sums these over the open records of a host.
     reserved              jsonb NOT NULL DEFAULT '{}',
     created_by            uuid,
     created_by_label      text NOT NULL DEFAULT '',
@@ -47,15 +47,13 @@ CREATE TABLE hyperv_operations (
     job_id                uuid,
     run_id                uuid,
     winmod_job_ids        text[] NOT NULL DEFAULT '{}',
-    -- The journal's revision and a hash of what moves, to see progress on the server's clock.
-    revision              integer NOT NULL DEFAULT 0,
+    -- A hash of what moves in the journal entry, to see progress on the server's clock.
     progress_hash         text NOT NULL DEFAULT '',
     last_observed_at      timestamptz,
     settled_at            timestamptz,
     adopted               boolean NOT NULL DEFAULT false,
     -- Set when the record was closed while its host could not be reached: op_close is sent at the host's next contact.
     close_pending         boolean NOT NULL DEFAULT false,
-    close_epoch           integer,
     -- Set when the last read was cut and did not show this record: the next read asks for it by ID.
     reread                boolean NOT NULL DEFAULT false,
     detail                jsonb NOT NULL DEFAULT '{}',
@@ -113,12 +111,28 @@ GRANT SELECT, INSERT, UPDATE ON hyperv_reconcile TO easyrmm_app;
 -- A run of a kind that restarts the computer or stops a Hyper-V service is held while a hold is live. The mark is made
 -- when the job is created, from what the job is (the server cannot read a script's text in a query).
 ALTER TABLE jobs ADD COLUMN hv_held boolean NOT NULL DEFAULT false;
+GRANT SELECT (hv_held) ON jobs TO easyrmm_app;
 -- A held run: held_at is the first time claim kept it back; a one-off run that was held waits for Run now
 -- (held_confirmed_at) and never goes by itself; held_window says it belongs to a scheduled task's window.
 ALTER TABLE job_runs
     ADD COLUMN held_at timestamptz,
     ADD COLUMN held_confirmed_at timestamptz,
     ADD COLUMN held_window boolean NOT NULL DEFAULT false;
+GRANT SELECT (held_at, held_confirmed_at, held_window) ON job_runs TO easyrmm_app;
+
+-- Why a queued run of a held kind waits: "hyperv_confirm" once claim kept it back and nobody confirmed it, "hyperv" while a
+-- hold is live, otherwise empty. A function, so that the SQL of every run list stays short.
+-- +goose StatementBegin
+CREATE FUNCTION hvhold(p_run uuid) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT coalesce((SELECT CASE
+        WHEN r.status <> 'queued' THEN ''
+        WHEN r.held_at IS NOT NULL AND r.held_confirmed_at IS NULL AND NOT r.held_window THEN 'hyperv_confirm'
+        WHEN EXISTS (SELECT 1 FROM hyperv_operations o WHERE o.hold AND o.settled_at IS NULL
+                     AND (o.device_id = r.device_id OR r.device_id = ANY (o.peer_device_ids))) THEN 'hyperv'
+        ELSE '' END
+        FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE r.id = p_run AND j.hv_held), '')
+$$;
+-- +goose StatementEnd
 
 -- The alerts of the module's operations: one open alert per device, kind and operation.
 CREATE UNIQUE INDEX alerts_hyperv_operation_key ON alerts (device_id, kind, subject)
@@ -129,6 +143,7 @@ CREATE UNIQUE INDEX alerts_hyperv_operation_key ON alerts (device_id, kind, subj
 SELECT set_config('easyrmm.scope_all', 'on', true);
 DELETE FROM alerts WHERE kind IN ('hyperv_operation_interrupted', 'hyperv_hold_expiring', 'hyperv_hold_long', 'hyperv_held_run');
 DROP INDEX alerts_hyperv_operation_key;
+DROP FUNCTION hvhold(uuid);
 ALTER TABLE job_runs DROP COLUMN held_window, DROP COLUMN held_confirmed_at, DROP COLUMN held_at;
 ALTER TABLE jobs DROP COLUMN hv_held;
 DROP TABLE hyperv_reconcile;

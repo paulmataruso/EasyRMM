@@ -3,11 +3,13 @@ package hyperv
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
@@ -44,6 +46,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		return err
 	}
 	if err := s.reconcileAfterRollback(ctx); err != nil {
+		return err
+	}
+	if err := s.reassessAlerts(ctx); err != nil {
 		return err
 	}
 	return s.readHosts(ctx)
@@ -202,7 +207,9 @@ func (s *Service) readHosts(ctx context.Context) error {
 			if len(ids) > 50 {
 				ids = ids[:50]
 			}
-			params = raw(map[string]any{"opIds": ids})
+			// The framework has no list parameter: the IDs go as one comma-separated text (a difference from the
+			// contract's string[], noted in the branch notes).
+			params = raw(map[string]any{"opIds": strings.Join(ids, ",")})
 		}
 		s.startRead(ctx, h.id, params)
 	}
@@ -215,7 +222,12 @@ func (s *Service) startRead(ctx context.Context, device uuid.UUID, params json.R
 	if s.start == nil {
 		return
 	}
-	if err := s.start(ctx, system(), device, StatusAction, params); err != nil {
+	err := s.start(ctx, system(), device, StatusAction, params)
+	if e, ok := apperr.As(err); ok && e.Kind == apperr.KindInvalid && params != nil {
+		// A host whose op_status does not take the IDs as text is still read, in full.
+		err = s.start(ctx, system(), device, StatusAction, nil)
+	}
+	if err != nil {
 		s.log.Debug("hyperv: the read of a host's operations was not started", "device", device, "error", err)
 	}
 }
@@ -258,7 +270,7 @@ func (s *Service) sendHousekeepingCloses(ctx context.Context) error {
 	}
 	for _, n := range notes {
 		p := raw(map[string]any{"opId": n.id.String(), "epoch": n.epoch, "housekeeping": true})
-		if err := s.start(ctx, system(), n.device, "hyperv.op_close", p); err != nil {
+		if err := s.start(ctx, system(), n.device, CloseAction, p); err != nil {
 			s.log.Debug("hyperv: the housekeeping close was not started", "operation", n.id, "error", err)
 			continue
 		}

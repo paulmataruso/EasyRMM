@@ -3,9 +3,13 @@ package hyperv
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
 // The alerts of an operation hang off the computer, have no policy (the server raises them), and carry the operation's
@@ -99,4 +103,64 @@ func (s *Service) raise(ctx context.Context, tx pgx.Tx, r *Record, kind, name, t
 		`+alertConflict+` DO UPDATE SET detail = excluded.detail`,
 		r.DeviceID, name, kind, r.ID.String(), truncate(label, 200), text)
 	return err
+}
+
+// InventoryAction is the read of every VM, whose snapshot says where a VM runs.
+const InventoryAction = "hyperv.inventory"
+
+// reassessAlerts judges again the severity of the open hyperv_operation_interrupted alerts. A change drops the module's
+// snapshots of its computer (the framework's rule), so the inventory that says where a VM runs is often missing when an
+// operation is first found interrupted: the alert opens as a warning, and this pass makes it critical as soon as an
+// inventory says the VM runs nowhere (and asks for the inventory when there is none).
+func (s *Service) reassessAlerts(ctx context.Context) error {
+	var asked []uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		asked = nil
+		rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordFrom+` JOIN alerts a ON a.subject = o.id::text AND a.kind = $1 AND a.status <> 'resolved'
+			WHERE o.settled_at IS NULL AND o.vm_id IS NOT NULL ORDER BY o.created_at FOR UPDATE OF o`, AlertInterrupted)
+		if err != nil {
+			return err
+		}
+		var recs []*Record
+		for rows.Next() {
+			r, err := scanRecord(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			recs = append(recs, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, r := range recs {
+			severity := "warning"
+			if s.runsNowhere(ctx, tx, r) {
+				severity = "critical"
+			}
+			if _, err := tx.Exec(ctx, `UPDATE alerts SET severity = $3 WHERE kind = $1 AND subject = $2 AND status <> 'resolved' AND severity <> $3`,
+				AlertInterrupted, r.ID.String(), severity); err != nil {
+				return err
+			}
+			var have bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM windows_module_snapshots WHERE device_id = $1 AND action = $2 AND params_hash = '')`,
+				r.DeviceID, InventoryAction).Scan(&have); err != nil {
+				return err
+			}
+			if !have && !slices.Contains(asked, r.DeviceID) {
+				asked = append(asked, r.DeviceID)
+			}
+		}
+		return nil
+	})
+	if err != nil || s.start == nil {
+		return err
+	}
+	for _, d := range asked {
+		if err := s.start(ctx, system(), d, InventoryAction, nil); err != nil {
+			s.log.Debug("hyperv: the inventory was not asked for", "device", d, "error", err)
+		}
+	}
+	return nil
 }

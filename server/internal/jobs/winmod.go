@@ -306,7 +306,9 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 				// The failure-safety gate (ADR-0099 section 14): the preflight runs here, before any job exists, and
 				// its server-only parameters are added before the job is signed.
 				var plain map[string]any
-				if err := json.Unmarshal(chk.Params, &plain); err != nil {
+				dec := json.NewDecoder(bytes.NewReader(chk.Params))
+				dec.UseNumber()
+				if err := dec.Decode(&plain); err != nil {
 					return nil, err
 				}
 				opReq = winmod.OperationRequest{Caller: c, Device: winmod.OperationDevice{ID: t.id, Org: t.org, Site: t.site, Name: t.name, Accepts: t.accepts},

@@ -56,15 +56,6 @@ func heldByHyperV(sp *spec) bool {
 	return sp.body != "" && (scriptlib.RestartsComputer(sp.body) || scriptlib.StopsHyperVServices(sp.body))
 }
 
-// markHeldKind records on a new job that the hold keeps it back.
-func markHeldKind(ctx context.Context, tx pgx.Tx, job uuid.UUID, sp *spec) error {
-	if !heldByHyperV(sp) {
-		return nil
-	}
-	_, err := tx.Exec(ctx, `UPDATE jobs SET hv_held = true WHERE id = $1`, job)
-	return err
-}
-
 // heldDeviceSQL says a hold is live on the run's device: an open record that holds it, as host or peer. r is the run.
 const heldDeviceSQL = `EXISTS (SELECT 1 FROM hyperv_operations o WHERE o.hold AND o.settled_at IS NULL
 	AND (o.device_id = r.device_id OR r.device_id = ANY (o.peer_device_ids)))`
@@ -85,13 +76,6 @@ func markHeldRuns(ctx context.Context, tx pgx.Tx, device uuid.UUID) error {
 		WHERE r.device_id = $1 AND r.status = 'queued' AND r.held_at IS NULL AND j.id = r.job_id AND j.hv_held
 		  AND `+heldDeviceSQL, device)
 	return err
-}
-
-// HeldRun says a run was kept back by a hold, for the console's "held: confirm to run".
-type HeldRun struct {
-	// Waiting says the run is held and is waiting for Run now or Cancel; false for a run of a window, which goes by
-	// itself once the hold ends.
-	Waiting bool
 }
 
 // RunNow lets a held one-off run go: the person has seen that the hold is over, or chose to run during it. It never

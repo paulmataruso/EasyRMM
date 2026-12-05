@@ -202,6 +202,17 @@ func (s *Service) checkControl(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		if rec == nil {
 			return chk, apperr.Invalid("params.opId", "Send the operation's ID.")
 		}
+		if housekeeping, _ := req.Params["housekeeping"].(bool); housekeeping {
+			// The server's own close of a record a person closed while the host was away: it only marks the host's
+			// entry, so it is for a record that is closed here and waits for that, and for the server alone to send.
+			if !req.Caller.IsSystem() {
+				return chk, apperr.Invalid("params.housekeeping", "Only the server sends this.")
+			}
+			if rec.State != StateAbandoned || !rec.ClosePending {
+				return chk, apperr.Conflict("not_closable", "Nothing is waiting to be marked on the host.")
+			}
+			return chk, epoch()
+		}
 		stuck := s.now().Sub(rec.LastProgressAt) >= ProgressWindow
 		if !rec.Open || !(rec.State == StateInterrupted || rec.State == StateUnknown || rec.State == StateAdopted || stuck) {
 			return chk, apperr.Conflict("not_closable", "This operation is still running and making progress. Wait, or cancel its job.")

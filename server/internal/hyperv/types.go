@@ -54,10 +54,6 @@ func isTerminalEntry(state string) bool {
 
 // Limits and defaults.
 const (
-	// DefaultHoldHours is the organization's hypervRebootHoldHours when it has not set one.
-	DefaultHoldHours = 8
-	MinHoldHours     = 1
-	MaxHoldHours     = 48
 	// HoldCeiling is the hard ceiling of a hold, from its start.
 	HoldCeiling = 7 * 24 * time.Hour
 	// ProgressWindow is how long ago progress counts as "progressing" (op_close is not allowed on one that is).
@@ -89,50 +85,45 @@ const (
 
 // Record is one operation, as the API serves it.
 type Record struct {
-	ID              uuid.UUID       `json:"id"`
-	OrganizationID  uuid.UUID       `json:"organizationId"`
-	SiteID          uuid.UUID       `json:"siteId"`
-	DeviceID        uuid.UUID       `json:"deviceId"`
-	DeviceName      string          `json:"deviceName"`
-	PeerDeviceIDs   []uuid.UUID     `json:"peerDeviceIds"`
-	Kind            string          `json:"kind"`
-	Action          string          `json:"action"`
-	VMID            *string         `json:"vmId"`
-	VMName          *string         `json:"vmName"`
-	HostName        string          `json:"hostName"`
-	Parts           []string        `json:"parts"`
-	Steps           json.RawMessage `json:"steps"`
-	Outputs         json.RawMessage `json:"outputs"`
-	SafeState       json.RawMessage `json:"safeState"`
-	Percent         int             `json:"percent"`
-	State           string          `json:"state"`
-	Open            bool            `json:"open"`
-	Epoch           int             `json:"epoch"`
-	Hold            bool            `json:"hold"`
-	HoldStartedAt   time.Time       `json:"holdStartedAt"`
-	LastProgressAt  time.Time       `json:"lastProgressAt"`
-	HoldReleasedBy  *string         `json:"holdReleasedBy"`
-	CreatedBy       *uuid.UUID      `json:"createdBy"`
-	CreatedByLabel  string          `json:"createdByLabel"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	JobID           *uuid.UUID      `json:"jobId"`
-	RunID           *uuid.UUID      `json:"runId"`
-	WinmodJobIDs    []string        `json:"winmodJobIds"`
-	LastObservedAt  *time.Time      `json:"lastObservedAt"`
-	SettledAt       *time.Time      `json:"settledAt"`
-	Adopted         bool            `json:"adopted"`
-	ClosePending    bool            `json:"closePending"`
-	Detail          json.RawMessage `json:"detail"`
-	StalledSeconds  int             `json:"holdStalledSeconds"`
-	CeilingSeconds  int             `json:"holdCeilingSeconds"`
-	HoldExpiringAt  *time.Time      `json:"-"`
-	HoldLongAt      *time.Time      `json:"-"`
-	Revision        int             `json:"-"`
-	ProgressHash    string          `json:"-"`
-	Reread          bool            `json:"-"`
-	Reserved        json.RawMessage `json:"-"`
-	CloseEpoch      *int            `json:"-"`
-	LastProgressSrv time.Time       `json:"-"`
+	ID             uuid.UUID       `json:"id"`
+	OrganizationID uuid.UUID       `json:"organizationId"`
+	SiteID         uuid.UUID       `json:"siteId"`
+	DeviceID       uuid.UUID       `json:"deviceId"`
+	DeviceName     string          `json:"deviceName"`
+	PeerDeviceIDs  []uuid.UUID     `json:"peerDeviceIds"`
+	Kind           string          `json:"kind"`
+	Action         string          `json:"action"`
+	VMID           *string         `json:"vmId"`
+	VMName         *string         `json:"vmName"`
+	HostName       string          `json:"hostName"`
+	Parts          []string        `json:"parts"`
+	Steps          json.RawMessage `json:"steps"`
+	Outputs        json.RawMessage `json:"outputs"`
+	SafeState      json.RawMessage `json:"safeState"`
+	Percent        int             `json:"percent"`
+	State          string          `json:"state"`
+	Open           bool            `json:"open"`
+	Epoch          int             `json:"epoch"`
+	Hold           bool            `json:"hold"`
+	HoldStartedAt  time.Time       `json:"holdStartedAt"`
+	LastProgressAt time.Time       `json:"lastProgressAt"`
+	HoldReleasedBy *string         `json:"holdReleasedBy"`
+	CreatedBy      *uuid.UUID      `json:"createdBy"`
+	CreatedByLabel string          `json:"createdByLabel"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	JobID          *uuid.UUID      `json:"jobId"`
+	RunID          *uuid.UUID      `json:"runId"`
+	WinmodJobIDs   []string        `json:"winmodJobIds"`
+	LastObservedAt *time.Time      `json:"lastObservedAt"`
+	SettledAt      *time.Time      `json:"settledAt"`
+	Adopted        bool            `json:"adopted"`
+	ClosePending   bool            `json:"closePending"`
+	Detail         json.RawMessage `json:"detail"`
+	StalledSeconds int             `json:"holdStalledSeconds"`
+	CeilingSeconds int             `json:"holdCeilingSeconds"`
+	HoldExpiringAt *time.Time      `json:"-"`
+	HoldLongAt     *time.Time      `json:"-"`
+	ProgressHash   string          `json:"-"`
 }
 
 // ---- op_status result (contract section 2.2), as far as the server reads it ----

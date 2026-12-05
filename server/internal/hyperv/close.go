@@ -63,10 +63,11 @@ func (s *Service) CloseOffline(ctx context.Context, c access.Caller, id uuid.UUI
 		if err := stepUp(); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET close_pending = true, close_epoch = $2 WHERE id = $1`, id, epoch); err != nil {
+		if err := s.settle(ctx, tx, r, StateAbandoned, "close", map[string]any{"host": "not reached", "epoch": epoch}); err != nil {
 			return err
 		}
-		if err := s.settle(ctx, tx, r, StateAbandoned, "close", map[string]any{"host": "not reached", "epoch": epoch}); err != nil {
+		// The host's own entry is marked at its next contact (opwatch.sendHousekeepingCloses).
+		if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET close_pending = true WHERE id = $1`, id); err != nil {
 			return err
 		}
 		if err := s.auditOp(ctx, tx, c.Actor, "hyperv.operation_close", r, map[string]any{"host": "offline", "housekeepingPending": true}); err != nil {

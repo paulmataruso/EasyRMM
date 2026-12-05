@@ -399,15 +399,15 @@ func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st 
 		detail["direction"] = e.Direction
 	}
 	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = $3, steps = coalesce($4::jsonb, steps), outputs = coalesce($5::jsonb, outputs),
-			safe_state = coalesce($6::jsonb, safe_state), percent = $7, winmod_job_ids = $8, revision = $9, progress_hash = $10,
-			last_progress_at = CASE WHEN $11 THEN now() ELSE last_progress_at END, last_observed_at = now(), reread = false,
-			settled_at = $12, detail = detail || $13::jsonb,
+			safe_state = coalesce($6::jsonb, safe_state), percent = $7, winmod_job_ids = $8, progress_hash = $9,
+			last_progress_at = CASE WHEN $10 THEN now() ELSE last_progress_at END, last_observed_at = now(), reread = false,
+			settled_at = $11, detail = detail || $12::jsonb,
 			hold_stalled_seconds = CASE WHEN $2 IN ('interrupted', 'adopted', 'unknown') THEN hold_ceiling_seconds ELSE hold_stalled_seconds END,
-			hold = CASE WHEN $12::timestamptz IS NOT NULL THEN false
+			hold = CASE WHEN $11::timestamptz IS NOT NULL THEN false
 				WHEN hold_released_by IS NULL AND now() - hold_started_at < make_interval(secs => hold_ceiling_seconds)
-					AND ($11 OR $2 IN ('interrupted', 'adopted', 'unknown')) THEN true ELSE hold END,
-			hold_expiring_at = CASE WHEN $11 THEN NULL ELSE hold_expiring_at END
-		WHERE id = $1`, id, next, max(e.Epoch, r.Epoch), steps, outputs, safe, min(max(e.Percent, 0), 100), ids, e.Revision, hash, progressed, settled, raw(detail)); err != nil {
+					AND ($10 OR $2 IN ('interrupted', 'adopted', 'unknown')) THEN true ELSE hold END,
+			hold_expiring_at = CASE WHEN $10 THEN NULL ELSE hold_expiring_at END
+		WHERE id = $1`, id, next, max(e.Epoch, r.Epoch), steps, outputs, safe, min(max(e.Percent, 0), 100), ids, hash, progressed, settled, raw(detail)); err != nil {
 		return err
 	}
 	if progressed {
@@ -518,11 +518,11 @@ func (s *Service) adopt(ctx context.Context, tx pgx.Tx, ev ResultEvent, st Statu
 	ceiling := int(HoldCeiling.Seconds())
 	if _, err := tx.Exec(ctx, `INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, vm_id, vm_name, host_name, parts, steps, outputs,
 			safe_state, percent, state, epoch, hold, hold_started_at, last_progress_at, hold_stalled_seconds, hold_ceiling_seconds, created_by_label, created_at,
-			winmod_job_ids, revision, progress_hash, last_observed_at, settled_at, adopted, detail)
+			winmod_job_ids, progress_hash, last_observed_at, settled_at, adopted, detail)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, $14, $15, $16, $17, now(), now(), $18, $19, 'found on the host', now(),
-			$20, $21, $22, now(), $23, true, $24)`,
+			$20, $21, now(), $22, true, $23)`,
 		id, ev.OrgID, ev.SiteID, ev.DeviceID, kind, action, e.VMID, e.VMName, host, parts, steps, outputs, safe, min(max(e.Percent, 0), 100), state, max(e.Epoch, 1),
-		!terminal, max(hours, 1)*3600, ceiling, jobIDsOf(e), e.Revision, progressHash(e), settled, raw(map[string]any{"adopted": true})); err != nil {
+		!terminal, max(hours, 1)*3600, ceiling, jobIDsOf(e), progressHash(e), settled, raw(map[string]any{"adopted": true})); err != nil {
 		return err
 	}
 	r, err := loadForUpdate(ctx, tx, id)

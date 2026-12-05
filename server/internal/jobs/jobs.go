@@ -162,8 +162,10 @@ const (
 // has not said: a list holds for the build that sent it (ADR-0064).
 const acceptsNow = `(CASE WHEN d.agent_accepts_build IS NOT DISTINCT FROM coalesce(d.agent_sha256, d.agent_version) THEN d.agent_accepts END)`
 
-// heldSQL is the SQL form of Run.Held, for a run r of job j on device d.
-const heldSQL = `CASE WHEN r.status NOT IN ('queued', 'sent') OR j.requires <@ coalesce(` + acceptsNow + `, '{}') THEN ''
+// heldSQL is the SQL form of Run.Held, for a run r of job j on device d. hvhold (the Hyper-V module's migration) says
+// "hyperv" or "hyperv_confirm" for a queued run of a held kind, and is empty for any other. It is a function so that this
+// text stays short: a test reads the end of a query from pg_stat_activity, which cuts the text at 1,024 bytes.
+const heldSQL = `CASE WHEN r.status NOT IN ('queued', 'sent') OR j.requires <@ coalesce(` + acceptsNow + `, '{}') THEN hvhold(r.id)
 	WHEN ` + acceptsNow + ` IS NULL THEN 'unreported' ELSE 'unable' END`
 
 func (r *Run) open() bool {
@@ -466,15 +468,12 @@ func (s *Service) create(ctx context.Context, c access.Caller, wait int, sp *spe
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, script_id, script_name, shell, body, body_sha256, args, timeout_seconds,
 				expires_at, created_by, created_by_label, created_at, kind, software, hardening, pwsh_fallback, requires,
-				params, params_sha256, winmod, hidden, executor, builtin, lane, signed_bytes, maintenance, native)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+				params, params_sha256, winmod, hidden, executor, builtin, lane, signed_bytes, maintenance, native, hv_held)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
 			jobID, sp.scriptID, sp.name, sp.shell, sp.body, sum[:], sp.args, sp.timeout, expires, nullUUID(c.Actor.ID),
 			truncateRunes(c.Actor.Label, 320), now, sp.kind, sp.software, sp.hardening, sp.pwshFallback,
 			requires, params, paramsSum, nullJSON(sp.winmod), !Kinds[sp.kind].Listed,
-			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance, sp.native); err != nil {
-			return err
-		}
-		if err := markHeldKind(ctx, tx, jobID, sp); err != nil {
+			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance, sp.native, heldByHyperV(sp)); err != nil {
 			return err
 		}
 		if len(sp.input) > 0 {

@@ -86,6 +86,7 @@ function routes(session: ReturnType<typeof sessionView>, s: Setup = {}) {
     ...baseRoutes(session),
     "GET /devices/:id": ok(HOST),
     "GET /devices/:id/roles": ok(roles([role()])),
+    "GET /devices/:id/hyperv/operations": ok({ items: [] }),
     "GET /devices/:id/inventory": ok({ inventory: inventory(), metrics: metrics() }),
     "GET /devices/:id/metrics": ok(history()),
     "GET /devices/:id/disks": ok({ items: [] }),
