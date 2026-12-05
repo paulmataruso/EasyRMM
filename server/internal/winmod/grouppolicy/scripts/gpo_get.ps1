@@ -176,6 +176,55 @@ function Get-TargetLinks($fn_t, [hashtable]$fn_c) {
     }
     return @{ links = $fn_links; blocked = ($fn_inh.GpoInheritanceBlocked -eq $true) }
 }
+# One GPO's links as its own report names them: a row for each link, with whether the link is at the domain root, at the
+# Domain Controllers OU or at a site (a link there needs two people).
+function Get-GpoLinkRows([string]$fn_Id, [hashtable]$fn_c) {
+    $fn_common = $fn_c.Common
+    $fn_xml = [xml](Get-GPOReport -Guid $fn_Id -ReportType Xml @fn_common)
+    $fn_siteNames = @(Get-SiteNames $fn_c)
+    $fn_rows = @()
+    foreach ($fn_n in $fn_xml.GetElementsByTagName('LinksTo')) {
+        $fn_path = Get-XmlChild $fn_n 'SOMPath'
+        $fn_sens = ($fn_path -ieq [string]$fn_c.Domain) -or ($fn_path -ieq (Join-Text ([string]$fn_c.Domain) '/Domain Controllers')) -or ($fn_siteNames -contains $fn_path)
+        $fn_rows += [ordered]@{
+            name = (Get-XmlChild $fn_n 'SOMName'); path = $fn_path; enabled = ((Get-XmlChild $fn_n 'Enabled') -eq 'true')
+            enforced = ((Get-XmlChild $fn_n 'NoOverride') -eq 'true'); sensitive = [bool]$fn_sens
+        }
+    }
+    return $fn_rows
+}
+function Test-AnyLinkSensitive($fn_Rows) {
+    foreach ($fn_row in $fn_Rows) { if ($fn_row.sensitive -eq $true) { return $true } }
+    return $false
+}
+# The distinguished name of the container a report path names (domain/Parent/Child, or a site's name).
+function ConvertTo-SomDn([string]$fn_Path, [hashtable]$fn_c, $fn_SiteNames) {
+    $fn_domain = [string]$fn_c.Domain
+    if ($fn_Path -ieq $fn_domain) { return [string]$fn_c.DomainDn }
+    if ($fn_SiteNames -contains $fn_Path) { return (Join-Text (Join-Text 'CN=' $fn_Path) (Join-Text ',CN=Sites,' (Get-ConfigDn $fn_c))) }
+    if (-not $fn_Path.StartsWith((Join-Text $fn_domain '/'), [System.StringComparison]::OrdinalIgnoreCase)) { return '' }
+    $fn_parts = @($fn_Path.Substring($fn_domain.Length + 1).Split('/'))
+    [array]::Reverse($fn_parts)
+    $fn_dn = ''
+    foreach ($fn_seg in $fn_parts) { $fn_dn = Join-Text $fn_dn (Join-Text (Join-Text 'OU=' ($fn_seg -replace '([,\\+"<>;=#])', '\$1')) ',') }
+    return (Join-Text $fn_dn ([string]$fn_c.DomainDn))
+}
+# The links of one GPO in the shape the link tree and the list use (target, kind, order, enabled, enforced), made from its report.
+function Get-GpoLinks([string]$fn_Id, $fn_Rows, [hashtable]$fn_c) {
+    $fn_siteNames = @(Get-SiteNames $fn_c)
+    $fn_found = @()
+    foreach ($fn_row in $fn_Rows) {
+        $fn_dn = ConvertTo-SomDn ([string]$fn_row.path) $fn_c $fn_siteNames
+        if ($fn_dn.Length -eq 0) { continue }
+        $fn_kind = 'ou'
+        if ($fn_dn.Equals([string]$fn_c.DomainDn, 'OrdinalIgnoreCase')) { $fn_kind = 'domain' }
+        elseif ($fn_siteNames -contains [string]$fn_row.path) { $fn_kind = 'site' }
+        foreach ($fn_l in @((Get-TargetLinks @{ dn = $fn_dn; name = [string]$fn_row.name; kind = $fn_kind } $fn_c).links)) {
+            if ([string]$fn_l.gpoId -eq $fn_Id) { $fn_found += $fn_l }
+        }
+    }
+    return $fn_found
+}
 # The GPMC scope-of-management object of a domain, an OU or a site. IGPMDomain.GetSOM takes a domain or OU path only: for a site it
 # fails with "Value does not fall within the expected range" (seen on a Windows Server 2025 controller), so a site is read through
 # the sites container's GetSite, which takes the site's name.
@@ -276,10 +325,12 @@ function Save-GpoBackup($fn_g, [string]$fn_Why, [hashtable]$fn_c) {
         zip = [System.Convert]::ToBase64String($fn_bytes)
     }
 }
-function Write-Changed([string]$fn_Summary, $fn_Before, $fn_After, $fn_G, $fn_Backup, $fn_Vb, $fn_Va) {
+function Write-Changed([string]$fn_Summary, $fn_Before, $fn_After, $fn_G, $fn_Backup, $fn_Vb, $fn_Va, $fn_LinkRows = $null) {
     $fn_data = [ordered]@{
         summary = $fn_Summary; before = $fn_Before; after = $fn_After; gpoId = ''; gpoName = ''; backup = $fn_Backup; versionBefore = $fn_Vb; versionAfter = $fn_Va
     }
+    # A change to the links says where the GPO is linked now, so the console needs no new read before the next change.
+    if ($null -ne $fn_LinkRows) { $fn_data['linksSensitive'] = (Test-AnyLinkSensitive $fn_LinkRows) }
     if ($null -ne $fn_G) { $fn_data.gpoId = ([string]$fn_G.Id).ToLowerInvariant(); $fn_data.gpoName = [string]$fn_G.DisplayName }
     Write-Result $true $fn_data $null $null
 }
@@ -515,6 +566,61 @@ function New-GpoWorkCopy($fn_g, [string]$fn_Why, [hashtable]$fn_c) {
     }
     return @{ Dir = $fn_dir; Files = $fn_files; BackupId = ([string]$fn_b.Id); Root = $fn_gpoRoot }
 }
+# A GPO import takes from a backup only the files its Backup.xml lists, and takes the list of client-side extensions from there too. A
+# registry policy file that the GPO did not have (a firewall rule in a new GPO) is therefore listed under the Registry extension, and the
+# extension and its tool are added to the side's extension list, which is what makes the Group Policy client read the file.
+function Add-RegistryPolToBackup($fn_w, [string]$fn_Side) {
+    $fn_registryCse = '{35378EAC-683F-11D2-A89A-00C04FBBCFA2}'
+    $fn_backupXml = Join-Path (Join-Path ([string]$fn_w.Files) (Join-Text '{' (Join-Text ([string]$fn_w.BackupId) '}'))) 'Backup.xml'
+    $fn_doc = New-Object System.Xml.XmlDocument
+    $fn_doc.PreserveWhitespace = $true
+    $fn_doc.Load($fn_backupXml)
+    $fn_uri = 'http://www.microsoft.com/GroupPolicy/GPOOperations'
+    $fn_ns = New-Object System.Xml.XmlNamespaceManager($fn_doc.NameTable)
+    $fn_ns.AddNamespace('b', $fn_uri)
+    $fn_ext = $null
+    foreach ($fn_node in @($fn_doc.SelectNodes('//b:GroupPolicyExtension', $fn_ns))) { if ([string]$fn_node.GetAttribute('ID', $fn_uri) -ieq $fn_registryCse) { $fn_ext = $fn_node } }
+    if ($null -eq $fn_ext) { Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.' }
+    $fn_folder = 'Machine'
+    $fn_token = '%GPO_MACH_FSPATH%'
+    $fn_tool = '{D02B1F72-3407-48AE-BA88-E8213C6761F1}'
+    $fn_listName = 'MachineExtensionGuids'
+    if ($fn_Side -eq 'User') { $fn_folder = 'User'; $fn_token = '%GPO_USER_FSPATH%'; $fn_tool = '{D02B1F73-3407-48AE-BA88-E8213C6761F1}'; $fn_listName = 'UserExtensionGuids' }
+    $fn_location = Join-Text (Join-Text 'DomainSysvol\GPO\' $fn_folder) '\registry.pol'
+    $fn_present = $false
+    foreach ($fn_node in @($fn_ext.ChildNodes)) {
+        if ($fn_node.NodeType -eq 'Element' -and [string]$fn_node.GetAttribute('Location', $fn_uri) -eq $fn_location) { $fn_present = $true }
+    }
+    if (-not $fn_present) {
+        $fn_adm = $null
+        foreach ($fn_node in @($fn_ext.ChildNodes)) { if ($fn_node.NodeType -eq 'Element') { $fn_adm = $fn_node } }
+        $fn_item = $fn_doc.CreateElement('FSObjectFile', $fn_uri)
+        [void]$fn_item.SetAttribute('Path', $fn_uri, (Join-Text $fn_token '\registry.pol'))
+        $fn_expanded = ''
+        if ($null -ne $fn_adm) { $fn_expanded = [string]$fn_adm.GetAttribute('SourceExpandedPath', $fn_uri) -replace '\\Adm\\\*\.\*$', (Join-Text '\' (Join-Text $fn_folder '\registry.pol')) }
+        [void]$fn_item.SetAttribute('SourceExpandedPath', $fn_uri, $fn_expanded)
+        [void]$fn_item.SetAttribute('Location', $fn_uri, $fn_location)
+        $fn_first = $null
+        foreach ($fn_node in @($fn_ext.ChildNodes)) { if ($null -eq $fn_first -and $fn_node.NodeType -eq 'Element') { $fn_first = $fn_node } }
+        if ($null -ne $fn_first) { [void]$fn_ext.InsertBefore($fn_item, $fn_first) } else { [void]$fn_ext.AppendChild($fn_item) }
+    }
+    $fn_listNode = $fn_doc.SelectSingleNode((Join-Text '//b:' $fn_listName), $fn_ns)
+    if ($null -ne $fn_listNode) {
+        $fn_entries = New-Object System.Collections.Generic.List[string]
+        foreach ($fn_m in [regex]::Matches([string]$fn_listNode.InnerText, '\[[^\]]*\]')) { $fn_entries.Add([string]$fn_m.Value) }
+        $fn_pair = Join-Text '[' (Join-Text $fn_registryCse (Join-Text $fn_tool ']'))
+        $fn_have = $false
+        foreach ($fn_e in $fn_entries) { if ($fn_e.StartsWith((Join-Text '[' $fn_registryCse), [System.StringComparison]::OrdinalIgnoreCase)) { $fn_have = $true } }
+        if (-not $fn_have) {
+            $fn_entries.Add($fn_pair)
+            $fn_sorted = $fn_entries.ToArray()
+            [System.Array]::Sort($fn_sorted, [System.StringComparer]::OrdinalIgnoreCase)
+            $fn_listNode.InnerXml = ''
+            [void]$fn_listNode.AppendChild($fn_doc.CreateCDataSection([string]::Join('', $fn_sorted)))
+        }
+    }
+    $fn_doc.Save($fn_backupXml)
+}
 function Remove-WorkCopy($fn_w) {
     if ($null -ne $fn_w) { Remove-Item -LiteralPath $fn_w.Dir -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-EmptyStaging
@@ -647,17 +753,7 @@ try {
     $common = $c.Common
     $g = Get-GPO -Guid ([string]$p.id) @common
     $row = ConvertTo-GpoRow $g
-    $xml = [xml](Get-GPOReport -Guid ([string]$p.id) -ReportType Xml @common)
-    $siteNames = @(Get-SiteNames $c)
-    $rl = @()
-    foreach ($n in $xml.GetElementsByTagName('LinksTo')) {
-        $path = Get-XmlChild $n 'SOMPath'
-        $sens = ($path -ieq [string]$c.Domain) -or ($path -ieq (Join-Text ([string]$c.Domain) '/Domain Controllers')) -or ($siteNames -contains $path)
-        $rl += [ordered]@{
-            name = (Get-XmlChild $n 'SOMName'); path = $path; enabled = ((Get-XmlChild $n 'Enabled') -eq 'true')
-            enforced = ((Get-XmlChild $n 'NoOverride') -eq 'true'); sensitive = [bool]$sens
-        }
-    }
+    $rl = @(Get-GpoLinkRows ([string]$p.id) $c)
     $tr = @()
     foreach ($e in @(Get-GPPermission -Guid ([string]$p.id) -All @common)) {
         $kind = 'other'
@@ -673,6 +769,7 @@ try {
             inherited = ((Get-Prop $e 'Inherited') -eq $true); denied = ((Get-Prop $e 'Denied') -eq $true); apply = (([string]$e.Permission -eq 'GpoApply') -and ((Get-Prop $e 'Denied') -ne $true))
         }
     }
+    $row['links'] = @(Get-GpoLinks ([string]$row.id) $rl $c)
     $row['linkCount'] = [int]@($rl).Count
     $row['reportLinks'] = @($rl)
     $row['trustees'] = @($tr)

@@ -290,3 +290,27 @@ A proof on Ubuntu 24.04 found two defects in rc.15.
   apply. The rule list shows the pair as one rule (the IPv4 line's text is
   its id), and removing it deletes both lines, highest number first. A
   rule that exists for IPv6 only is listed and removed by its own text.
+
+## Amendment (2026-12-05): the agents stay reachable, and removals are checked
+
+* **Server and script both refuse a rule that blocks the agents.** The server tells the script where the agents connect
+  (`srv=host:port`: the console's address and MeshCentral's, from its configuration). A deny or reject is refused
+  (`would_cut_agent`) when it matches outbound TCP to that port (and the address, when the rule has one), outbound traffic
+  of any protocol to that address, outbound port 53 to anywhere or to a name server, or inbound traffic from that address
+  or to the local ports replies arrive on. The server refuses first (409, no job); the script checks again with what only
+  the computer knows (the addresses the agents are connected to now, its name servers). Template rules are checked when the
+  template is made and again before `apply` changes anything. Blocking UDP 443 is allowed.
+* **`rule_remove` re-reads before it removes.** An nftables rule id is `family table chain handle fingerprint`, where the
+  fingerprint is the first 12 hex digits of the SHA-256 of the rule's text. The script reads the rule at that handle and
+  refuses (`rule_changed`) when the text differs, the handle is gone, or the id has no fingerprint (an old list). Handles
+  start again when a table is made again, so a handle alone can name another rule.
+* **`rule_remove` refuses a rule the connection depends on** (`needed_rule`) when its chain also drops (policy drop, or a
+  drop or reject rule): the established/related accept, loopback, SSH (every SSH port), a current SSH session's address,
+  and the accepts for the server's port, the server's address and port 53. ufw (default deny for that direction) and
+  firewalld (the SSH service or port in a zone that rejects the rest) are checked too. iptables is checked by the same
+  rules. There is no override: such a rule is changed by changing the policy, not by removing it.
+* **SSH ports are read, not assumed.** The guard uses every port sshd listens on (`ss -ltnp`), is set to (`sshd -T`, with
+  `/run/sshd` made, which sshd needs and a socket-activated Ubuntu may not have yet) and `ssh.socket` listens on. 22 is used
+  only when nothing says otherwise.
+* A refusal the script makes carries a `code` in its result; the server fails the run with the reason and the console shows
+  it above the firewall.

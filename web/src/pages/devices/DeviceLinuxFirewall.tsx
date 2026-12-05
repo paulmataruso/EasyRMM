@@ -39,6 +39,27 @@ export function ruleText(r: LinuxFirewallRule): string {
   return `${verb} ${dir} ${what}${end}${r.zone ? ` in zone ${r.zone}` : ""}`;
 }
 
+/** What the computer refused to change, in words, by the code its script reported (the run's error carries it). */
+const REFUSAL_TITLES: Record<string, string> = {
+  would_cut_agent: "Not changed: this would cut the computer off from EasyRMM",
+  would_cut_ssh: "Not changed: this would block SSH",
+  needed_rule: "Not removed: the computer needs this rule",
+  rule_changed: "Not removed: the rule is not the one you saw",
+};
+
+/**
+ * The refusal the newest firewall run ended with, or null. A run the computer's script refused (it knows the live rules)
+ * fails with "... refused the change (code): reason."; the reason is the script's own text.
+ */
+export function refusalOf(run: JobRun | undefined): { code: string; title: string; reason: string } | null {
+  if (run?.status !== "failed") return null;
+  const m = /refused the change \(([a-z_]+)\): (.*)$/s.exec(run.error);
+  const code = m?.[1];
+  const reason = m?.[2];
+  if (code === undefined || reason === undefined) return null;
+  return { code, title: REFUSAL_TITLES[code] ?? "Not changed: the computer refused", reason: reason.replace(/\.$/, "") + "." };
+}
+
 const RULE_FIELDS = ["action", "direction", "protocol", "port", "address", "zone", "comment"].flatMap((f) => [f, `rule.${f}`]).concat("rule");
 
 const BLANK: LinuxFirewallRule = { action: "allow", direction: "in", protocol: "tcp", port: "", address: "", zone: "", comment: "" };
@@ -60,6 +81,8 @@ export function LinuxFirewallPanel({ device }: { device: Device }) {
   const rules = useApi<LinuxFirewallRules>(`${base}/rules`, undefined, { refetchInterval: 60_000 });
   useReadAgainWhenDone(running, base);
 
+  const refusal = refusalOf(runs.items[0]);
+
   if (state.isPending || rules.isPending) return <Spinner />;
   if (state.isError) return <ErrorState error={state.error} onRetry={() => void state.refetch()} />;
   if (rules.isError) return <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />;
@@ -68,6 +91,14 @@ export function LinuxFirewallPanel({ device }: { device: Device }) {
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+      {refusal && (
+        <div className="xl:col-span-3">
+          <Alert tone="warn" title={refusal.title}>
+            {refusal.reason}
+            {refusal.code === "rule_changed" && " Read the rules again, then try again."}
+          </Alert>
+        </div>
+      )}
       <div className="flex min-w-0 flex-col gap-5 xl:col-span-2">
         <BackendCard device={device} state={s} running={running} />
         {s.known && s.backend !== "none" ? (

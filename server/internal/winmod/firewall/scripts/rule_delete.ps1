@@ -18,6 +18,11 @@ try {
     $found = @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
     if ($found.Count -eq 0) { Stop-With 'not_found' 'No firewall rule has that name.' }
     if ($found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
+    # The allow rules EasyRMM adds while a profile blocks outbound traffic are what keep the agents connected.
+    if ([string]$found[0].Group -eq 'EasyRMM-AgentGuard') {
+        $blocked = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { [string]$_.DefaultOutboundAction -eq 'Block' })
+        if ($blocked.Count -gt 0) { Stop-With 'agent_guard_rule' 'EasyRMM keeps this rule so its agents stay connected while a firewall profile blocks outbound traffic. Allow outbound traffic on the profile first.' }
+    }
     Remove-NetFirewallRule -InputObject $found[0]
     $data = [ordered]@{ summary = 'Firewall rule deleted.'; name = $name }
     Write-Result $true $data $null $null

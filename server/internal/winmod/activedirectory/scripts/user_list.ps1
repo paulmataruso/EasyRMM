@@ -222,10 +222,22 @@ function ConvertTo-LdapPrefix([string]$rawText) {
     }
     return $built.ToString()
 }
-function Get-UserFilter([string]$typedText) {
-    if ($typedText.Length -eq 0) { return '(&(objectCategory=person)(objectClass=user))' }
-    $prefixText = ConvertTo-LdapPrefix $typedText
-    return '(&(objectCategory=person)(objectClass=user)(|(sAMAccountName=' + $prefixText + '*)(name=' + $prefixText + '*)(userPrincipalName=' + $prefixText + '*)))'
+# The filter of one read. A typed match is an ambiguous name resolution (anr), which the directory resolves on its indexed name
+# attributes (account name, name, display name, first name and last name, and "first last" too), plus a sign-in name prefix. The
+# disabled, never-logged-on and locked states are asked of the directory as well (lockout only as a superset). The cursor is a range on the account name, which is the
+# order the rows come in, so a read starts at the cursor and does not read what the pages before it showed.
+function Get-UserFilter([string]$typedText, [string]$stateName, [string]$afterSam) {
+    $parts = '(objectCategory=person)(objectClass=user)'
+    if ($typedText.Length -gt 0) {
+        $prefixText = ConvertTo-LdapPrefix $typedText
+        $parts = $parts + '(|(anr=' + $prefixText + ')(userPrincipalName=' + $prefixText + '*))'
+    }
+    if ($stateName -eq 'disabled') { $parts = $parts + '(userAccountControl:1.2.840.113556.1.4.803:=2)' }
+    elseif ($stateName -eq 'never_logged_on') { $parts = $parts + '(!(lastLogonTimestamp=*))' }
+    # A lock leaves lockoutTime set after it ran out, so this is a superset the row check below makes exact.
+    elseif ($stateName -eq 'locked') { $parts = $parts + '(lockoutTime>=1)' }
+    if ($afterSam.Length -gt 0) { $parts = $parts + '(sAMAccountName>=' + (ConvertTo-LdapPrefix $afterSam) + ')' }
+    return '(&' + $parts + ')'
 }
 try {
     Import-DirectoryModule
@@ -248,74 +260,38 @@ try {
     $size = 100
     if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
     $limit = (Get-Date).ToUniversalTime().AddDays(-$staleDays)
-    # A page costs about the page. The directory sorts by account name and starts at the cursor (a virtual list view),
-    # so each page reads forward from the last row of the page before and stops when it is full; the container is not
-    # read again for every page. The view also reports how many accounts the container holds, which is what the
-    # 20,000 bound is checked against. The directory builds that sorted view in a temporary table, which a domain
-    # controller limits to MaxTempTableSize results (10,000 by default); past that it refuses the view with "does not
-    # support the requested critical extension". Then the page is cut from the container read with the plain paged
-    # search, which has no such limit, sorted here by account name. The domain's policy is not changed.
+    # A page costs about the page, and nothing is kept between pages. The directory sorts by account name; each read asks for the
+    # accounts from the cursor on (a range on sAMAccountName, which is indexed, so the sort walks the index and builds no temporary
+    # table) and stops after one batch. The next page starts at the last name of the page before, so an account added or removed
+    # between two pages moves nothing: every account after the cursor is read, once, in name order. The domain's policy
+    # (MaxTempTableSize) is not touched and is not reached.
     $attrs = [string[]]@('samAccountName', 'userPrincipalName', 'name', 'objectSid', 'objectClass', 'userAccountControl', 'msDS-User-Account-Control-Computed', 'lastLogonTimestamp', 'adminCount', 'primaryGroupID', 'servicePrincipalName')
     $root = [System.DirectoryServices.DirectoryEntry]::new((Join-Text 'LDAP://' (Join-Text ([string]$c.Server) (Join-Text '/' $base))))
-    $userFilter = Get-UserFilter $match
-    $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, $userFilter, $attrs, [System.DirectoryServices.SearchScope]::$scope)
-    $searcher.Sort = [System.DirectoryServices.SortOption]::new('sAMAccountName', [System.DirectoryServices.SortDirection]::Ascending)
-    $batch = 400
+    # A state the directory cannot filter (lockout and expiry are computed, staleness depends on the day) is checked on each row,
+    # so a read goes on past rows it drops. Otherwise one batch is the page and the row that tells there are more.
+    $batch = $size
+    $batch++
+    $batch++
+    $batch = [Math]::Min(1000, $batch)
+    if ($state -eq 'locked' -or $state -eq 'password_expired' -or $state -eq 'stale_over_days') { $batch = 400 }
     $cursor = $after
-    $total = -1
+    $scanned = 0
     $rows = @()
     $more = $false
     $reading = $true
-    $plain = $false
     while ($reading -and -not $more) {
-        $found = $null
-        $entries = @()
-        if (-not $plain) {
-            if ($cursor.Length -gt 0) { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, $cursor) }
-            else { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, 1) }
-            try {
-                $found = $searcher.FindAll()
-                # The view's total is filled in when the results are read, so the batch is read first.
-                $entries = @($found)
-            } catch {
-                if ($_.Exception.Message -notmatch 'critical extension') { throw }
-                if ($null -ne $found) { $found.Dispose(); $found = $null }
-                $plain = $true
-            }
-        }
-        if ($plain) {
-            $plainSearcher = [System.DirectoryServices.DirectorySearcher]::new($root, $userFilter, $attrs, [System.DirectoryServices.SearchScope]::$scope)
-            $plainSearcher.PageSize = 1000
-            $found = $plainSearcher.FindAll()
-            $keys = [System.Collections.Generic.List[string]]::new()
-            $items = [System.Collections.Generic.List[object]]::new()
-            foreach ($r in $found) {
-                if ($keys.Count -ge 20000) { $found.Dispose(); $plainSearcher.Dispose(); $searcher.Dispose(); $root.Dispose(); Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
-                $keys.Add([string](Get-Attr $r 'samaccountname'))
-                $items.Add($r)
-            }
-            $plainSearcher.Dispose()
-            $total = $keys.Count
-            $keyList = $keys.ToArray()
-            $itemList = $items.ToArray()
-            [System.Array]::Sort($keyList, $itemList, [System.Collections.IComparer][System.StringComparer]::OrdinalIgnoreCase)
-            $startAt = 0
-            if ($cursor.Length -gt 0) {
-                while ($startAt -lt $keyList.Length -and [string]::Compare($keyList[$startAt], $cursor, [System.StringComparison]::OrdinalIgnoreCase) -le 0) { $startAt++ }
-            }
-            $entries = @($itemList | Select-Object -Skip $startAt)
-        }
-        if (-not $plain -and $total -lt 0) {
-            $total = [int]$searcher.VirtualListView.ApproximateTotal
-            if ($total -gt 20000) { $found.Dispose(); $searcher.Dispose(); $root.Dispose(); Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
-        }
+        $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, (Get-UserFilter $match $state $cursor), $attrs, [System.DirectoryServices.SearchScope]::$scope)
+        $searcher.Sort = [System.DirectoryServices.SortOption]::new('sAMAccountName', [System.DirectoryServices.SortDirection]::Ascending)
+        $searcher.SizeLimit = $batch
+        $found = $searcher.FindAll()
+        $entries = @($found)
         $seen = 0
         $lastSam = ''
         foreach ($r in $entries) {
             $seen++
             $sam = [string](Get-Attr $r 'samaccountname')
             $lastSam = $sam
-            # The first entry of a batch after the first is the cursor itself: it was the last row of the page before.
+            # The first entry of a read after the first is the cursor itself: it was the last row of the page before.
             if ($cursor.Length -gt 0 -and $sam.Equals($cursor, 'OrdinalIgnoreCase')) { continue }
             $uac = [int](Get-Attr $r 'useraccountcontrol')
             $computed = [int](Get-Attr $r 'msds-user-account-control-computed')
@@ -327,10 +303,8 @@ try {
             $name = [string](Get-Attr $r 'name')
             $upn = [string](Get-Attr $r 'userprincipalname')
             $skip = $false
-            if ($state -eq 'disabled' -and $enabled) { $skip = $true }
-            elseif ($state -eq 'locked' -and -not $locked) { $skip = $true }
+            if ($state -eq 'locked' -and -not $locked) { $skip = $true }
             elseif ($state -eq 'password_expired' -and -not $expired) { $skip = $true }
-            elseif ($state -eq 'never_logged_on' -and $hasLast) { $skip = $true }
             elseif ($state -eq 'stale_over_days' -and (-not $hasLast -or [datetime]::FromFileTimeUtc([int64]$lastLogon) -gt $limit)) { $skip = $true }
             if ($skip) { continue }
             if ($rows.Count -ge $size) { $more = $true; break }
@@ -351,11 +325,12 @@ try {
                 protection = [string]$prot.level; reason = [string]$prot.reason
             }
         }
-        if ($null -ne $found) { $found.Dispose() }
-        if ($plain -or $seen -lt $batch -or $lastSam.Length -eq 0 -or $lastSam.Equals($cursor, 'OrdinalIgnoreCase')) { $reading = $false }
+        $found.Dispose()
+        $searcher.Dispose()
+        $scanned += $seen
+        if ($seen -lt $batch -or $lastSam.Length -eq 0 -or $lastSam.Equals($cursor, 'OrdinalIgnoreCase')) { $reading = $false }
         $cursor = $lastSam
     }
-    $searcher.Dispose()
     $root.Dispose()
     # The result has a size limit: a page that is too big gives up rows, and says there are more.
     while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 4).Length -gt 58000) {
@@ -363,7 +338,7 @@ try {
     }
     $next = $null
     if ($more -and $rows.Count -gt 0) { $next = [string]$rows[$rows.Count - 1].sam }
-    Write-Result $true ([ordered]@{ items = @($rows); next = $next; scanned = $total; domainSid = [string]$c.DomainSid }) $null $null
+    Write-Result $true ([ordered]@{ items = @($rows); next = $next; scanned = $scanned; domainSid = [string]$c.DomainSid }) $null $null
 } catch {
     Stop-ForError $_
 }

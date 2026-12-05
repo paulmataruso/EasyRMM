@@ -125,7 +125,7 @@ export function DnsView({ device }: { device: Device }) {
                 <tbody>
                   {zoneList.zones.map((z) => (
                     <tr key={z.name} aria-selected={z.name === zoneName}>
-                      <td className="font-medium">{z.name}{z.reverse && <Badge className="ml-2">reverse</Badge>}{z.paused && <Badge tone="warn" className="ml-2">paused</Badge>}</td>
+                      <td className="font-medium">{z.name}{z.reverse && <Badge className="ml-2">reverse</Badge>}{z.paused && <Badge tone="warn" className="ml-2">paused</Badge>}{z.note && <span className="ml-2 text-xs text-muted">{z.note}</span>}</td>
                       <td>{z.type}</td>
                       <td className="hidden md:table-cell">{storage(z)}</td>
                       <td className="hidden sm:table-cell">{z.dynamicUpdate || "—"}</td>

@@ -272,6 +272,10 @@ func TestTreeListAndExtra(t *testing.T) {
 	if n := ListPolicies(c, "", "", "", set, "computer", true, 99, 50); len(n.Items) != 0 {
 		t.Fatalf("%+v", n)
 	}
+	// An empty page is [] on the wire, never null: the console reads items.length.
+	if b, _ := json.Marshal(ListPolicies(c, "zzz-no-match", "", "", nil, "computer", false, 0, 50)); !strings.Contains(string(b), `"items":[]`) {
+		t.Fatalf("empty list is %s", b)
+	}
 	extra := ExtraEntries(c, set.Computer, 10)
 	if len(extra) != 2 || extra[0].Value != "Mystery" {
 		t.Fatalf("%+v", extra)
