@@ -154,3 +154,23 @@ create, edit and delete dialogs.
   error is shown.
 - Migration `00114` also adds `windows_firewall` and the missing `winrm` to the
   module name checks of the toggle, snapshot and alert tables.
+
+## Amendment (2026-12-05): the agents stay reachable
+
+A change in this module must never stop the EasyRMM agent, the EasyPatch agent or MeshAgent from reaching the server,
+because the agent is the only way to undo it.
+
+- **`profile_set` with `defaultOutboundAction` = Block** is allowed only together with allow rules that the product adds
+  first: one for each agent program found on the computer (found from the services that run them), DNS (UDP and TCP port
+  53) and DHCP, all in the group `EasyRMM-AgentGuard`. This keeps outbound lock-down possible. Refusing Block outright
+  was the other choice; it was not taken because an operator may need it. The script refuses (`agent_not_found`) when it
+  cannot find the EasyRMM agent's program, refuses (`would_cut_agent`) when an enabled outbound Block rule already names an
+  agent program (Windows applies a Block rule before any allow rule), and after the change opens a connection to the
+  server the agents are connected to now; if that fails, it puts the old setting back (`agent_unreachable`).
+- **`rule_create`** is refused by the server (`would_cut_agent`, a 409) when it is an enabled outbound Block rule that
+  matches the agents' connection: any program or an agent program, the port the server's address uses (443 or the
+  configured port, MeshCentral's port), an address list that holds the server's address, or port 53 for every program.
+  The server knows the addresses from its own configuration.
+- **`rule_update`** makes the same check on the computer, on the rule as it would be after the change.
+- **`rule_update` and `rule_delete`** refuse (`agent_guard_rule`) to change or remove a rule of the `EasyRMM-AgentGuard`
+  group while a profile blocks outbound traffic.

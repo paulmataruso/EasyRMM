@@ -21,6 +21,7 @@
 #   t-rule=action|dir|proto|port|addr|zone|comment   (up to 64, template)
 #   backend=NAME   (template_apply: refuse when the computer's differs)
 #   x-key=KEY   (prune: a key preview listed)   revert-token=TOKEN   revert-after=SECONDS
+#   srv=HOST:PORT   (where the agents connect; repeatable; no rule may block it)
 #   time-limit=SECONDS   (accepted and ignored: the agent enforces it)
 # The last line of output is EASYRMM-LINUXFW-RESULT-V1 and a JSON object.
 #
@@ -82,10 +83,13 @@ VERSION=""
 PERSISTENT="null"
 NOTE=""
 MODE=""
+CODE=""
 
 emit() { # emit OK ERROR MESSAGE HAVE_RULES
   local out
-  out="{\"action\":$(jstr "$action"),\"ok\":$1,\"error\":$(jstr "$2"),\"message\":$(jstr "$3"),"
+  out="{\"action\":$(jstr "$action"),\"ok\":$1,\"error\":$(jstr "$2"),"
+  [ -z "$CODE" ] || out="$out\"code\":$(jstr "$CODE"),"
+  out="$out\"message\":$(jstr "$3"),"
   out="$out\"backend\":$(jstr "$BACKEND"),\"layer\":$(jstr "$LAYER"),\"active\":$ACTIVE,\"version\":$(jstr "$VERSION"),"
   out="$out\"available\":[$AVAILABLE],\"persistent\":$PERSISTENT,\"note\":$(jstr "$NOTE")"
   if [ "$4" = "yes" ]; then
@@ -101,6 +105,13 @@ fail() { # fail MESSAGE: a refusal the console shows
   MODE=""
   emit false "$1" "" no
   exit 0
+}
+
+# refuse CODE MESSAGE: a refusal of the agent guard. The result carries the code, and the
+# server fails the run with the message, so the console shows it.
+refuse() {
+  CODE="$1"
+  fail "$2"
 }
 
 # --------------------------------------------------------- validation ----
@@ -209,22 +220,211 @@ detect() {
   esac
 }
 
-ssh_port() {
-  local p=""
-  if have sshd; then p="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')"; fi
-  case "$p" in "" | *[!0-9]*) p=22 ;; esac
-  echo "$p"
+# ssh_ports prints every port sshd listens on, or is set to listen on, one per line:
+# the listening sockets (ss), the effective configuration (sshd -T) and a socket-activated
+# ssh.socket. 22 only when nothing says otherwise.
+ssh_ports() {
+  local out=""
+  if have ss; then
+    out="$(ss -Hltnp 2>/dev/null | awk '/"sshd"/ { n = split($4, a, ":"); print a[n] }')"
+  fi
+  if have sshd; then
+    # sshd -T fails without its privilege separation directory (a socket-activated sshd
+    # may not have made it yet); sshd makes the same directory when it starts.
+    [ -d "${EASYRMM_FW_SSHD_RUN:-/run/sshd}" ] || mkdir -p "${EASYRMM_FW_SSHD_RUN:-/run/sshd}" 2>/dev/null
+    out="$out
+$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }')"
+  fi
+  if have systemctl; then
+    out="$out
+$(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Listen=.*:\([0-9][0-9]*\) (Stream)$/\1/p')"
+  fi
+  out="$(printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un)"
+  [ -n "$out" ] || out=22
+  printf '%s\n' "$out"
 }
 
-# would_cut_ssh: a deny or reject of inbound traffic to the SSH port from
+# would_cut_ssh: a deny or reject of inbound traffic to an SSH port from
 # anywhere. EasyRMM's agent connects outward; SSH is how people recover.
 would_cut_ssh() {
   [ "$R_ACTION" != allow ] && [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
   local sp lo hi
-  sp="$(ssh_port)"
   lo="${R_PORT%%-*}"
   hi="${R_PORT##*-}"
-  [ "$sp" -ge "$lo" ] && [ "$sp" -le "$hi" ]
+  for sp in $(ssh_ports); do
+    if [ "$sp" -ge "$lo" ] && [ "$sp" -le "$hi" ]; then
+      SSH_HIT="$sp"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# ------------------------------------------------------------ the agents ----
+# Nothing this script does may stop the EasyRMM agent, the EasyPatch agent or MeshAgent from
+# reaching the server: the agent is the only way to undo a change. The server says where
+# they connect (srv=HOST:PORT); the computer adds what it sees: the peers the agents are
+# connected to now, and its name servers.
+SRV=()
+SSH_HIT=""
+AGENT_WHY=""
+
+# live_peers: "ADDRESS PORT" of each connection the agents hold now.
+live_peers() {
+  have ss || return 0
+  ss -Htnp state established 2>/dev/null | grep -E '"(easyrmm-agent|easypatch[^"]*|EasyPatch[^"]*|meshagent|MeshAgent)"' |
+    awk '{ p = $4; n = match(p, /:[0-9]+$/); print substr(p, 1, n - 1) " " substr(p, n + 1) }' | sed -e 's/^\[//' -e 's/\]//'
+}
+
+# agent_ports: the ports the agents connect to (443 when nothing says).
+agent_ports() {
+  local s out
+  out="$( {
+    for s in ${SRV[@]+"${SRV[@]}"}; do printf '%s\n' "${s##*:}"; done
+    live_peers | awk '{ print $2 }'
+  } | grep -E '^[0-9]{1,5}$' | sort -un)"
+  [ -n "$out" ] || out=443
+  printf '%s\n' "$out"
+}
+
+# agent_addrs: the addresses of the server, as this computer sees them.
+agent_addrs() {
+  local s h
+  for s in ${SRV[@]+"${SRV[@]}"}; do
+    h="${s%:*}"
+    h="${h#[}"
+    h="${h%]}"
+    if [ -z "$h" ]; then
+      continue
+    elif printf '%s' "$h" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*$'; then
+      printf '%s\n' "$h"
+    elif have getent; then
+      getent ahosts "$h" 2>/dev/null | awk '{ print $1 }'
+    fi
+  done
+  live_peers | awk '{ print $1 }'
+}
+
+# resolvers: this computer's name servers.
+resolvers() {
+  awk '$1 == "nameserver" { print $2 }' "${EASYRMM_FW_RESOLV:-/etc/resolv.conf}" 2>/dev/null
+  echo 127.0.0.53
+}
+
+bits_n() { # bits_n N WIDTH: N as WIDTH binary digits
+  local n="$1" w="$2" i s=""
+  for ((i = w - 1; i >= 0; i--)); do s="$s$(((n >> i) & 1))"; done
+  printf '%s' "$s"
+}
+
+# ip_bits ADDRESS: its 32 (IPv4) or 128 (IPv6) bits as text, or a failure.
+ip_bits() {
+  local a="$1" g i fill s="" left right
+  local l=() r=() o=()
+  case "$a" in
+    *:*)
+      case "$a" in *::*) left="${a%%::*}" right="${a#*::}" fill=1 ;; *) left="$a" right="" fill=0 ;; esac
+      IFS=: read -ra l <<<"$left"
+      IFS=: read -ra r <<<"$right"
+      if [ "$fill" = 1 ]; then fill=$((8 - ${#l[@]} - ${#r[@]})); else fill=0; fi
+      [ "$fill" -ge 0 ] || return 1
+      for g in ${l[@]+"${l[@]}"}; do s="$s$(bits_n "$((16#${g:-0}))" 16)"; done
+      for ((i = 0; i < fill; i++)); do s="${s}0000000000000000"; done
+      for g in ${r[@]+"${r[@]}"}; do s="$s$(bits_n "$((16#${g:-0}))" 16)"; done
+      [ "${#s}" -eq 128 ] || return 1 ;;
+    *.*)
+      IFS=. read -ra o <<<"$a"
+      [ "${#o[@]}" -eq 4 ] || return 1
+      for g in "${o[@]}"; do
+        case "$g" in "" | *[!0-9]*) return 1 ;; esac
+        [ "$((10#$g))" -le 255 ] || return 1
+        s="$s$(bits_n "$((10#$g))" 8)"
+      done ;;
+    *) return 1 ;;
+  esac
+  printf '%s' "$s"
+}
+
+# addr_in NET IP: IP is the address NET, or inside the range NET (CIDR).
+addr_in() {
+  local net="$1" ip="$2" len="" nb ib
+  case "$net" in */*) len="${net#*/}" net="${net%/*}" ;; esac
+  [ "$(addr_family "$net")" = "$(addr_family "$ip")" ] || return 1
+  nb="$(ip_bits "$net")" || return 1
+  ib="$(ip_bits "$ip")" || return 1
+  case "$len" in "") len="${#nb}" ;; *[!0-9]*) return 1 ;; esac
+  [ "$len" -le "${#nb}" ] || return 1
+  [ "${nb:0:len}" = "${ib:0:len}" ]
+}
+
+# port_in_range SPEC PORT: PORT is in "N" or "N-M".
+port_in_range() {
+  local lo="${1%%-*}" hi="${1##*-}"
+  [ "$2" -ge "$lo" ] && [ "$2" -le "$hi" ]
+}
+
+# range_overlap SPEC LO HI: "N" or "N-M" touches LO..HI.
+range_overlap() {
+  local lo="${1%%-*}" hi="${1##*-}"
+  [ "$lo" -le "$3" ] && [ "$hi" -ge "$2" ]
+}
+
+# addr_hits_agent NET: NET (or any address when empty) holds one of the server's addresses.
+addr_hits_agent() {
+  local a
+  [ -n "$1" ] || return 0
+  for a in $(agent_addrs); do addr_in "$1" "$a" && return 0; done
+  return 1
+}
+
+# would_cut_agent: the rule in R_* would block the agents' connection to the server (a deny
+# or reject going out to it or to the name servers, or coming in where its replies arrive).
+# It sets AGENT_WHY.
+would_cut_agent() {
+  [ "$R_ACTION" != allow ] || return 1
+  local p ns lo hi
+  if [ "$R_DIR" = out ]; then
+    if [ "$R_PROTO" = any ]; then
+      { [ -n "$R_ADDR" ] && addr_hits_agent "$R_ADDR"; } || return 1
+      AGENT_WHY="it blocks every connection to the server's address"
+      return 0
+    fi
+    for p in $(agent_ports); do
+      if [ "$R_PROTO" = tcp ] && port_in_range "$R_PORT" "$p" && addr_hits_agent "$R_ADDR"; then
+        AGENT_WHY="it blocks outbound port $p, which the agents use to reach the server"
+        return 0
+      fi
+    done
+    if port_in_range "$R_PORT" 53; then
+      if [ -z "$R_ADDR" ]; then
+        AGENT_WHY="it blocks outbound port 53, which the agents need to find the server by name"
+        return 0
+      fi
+      for ns in $(resolvers); do
+        if addr_in "$R_ADDR" "$ns"; then
+          AGENT_WHY="it blocks the name server $ns, which the agents need to find the server by name"
+          return 0
+        fi
+      done
+    fi
+    return 1
+  fi
+  # Inbound: a new rule goes first in its chain, before the rule that lets replies in.
+  if [ "$R_PROTO" = any ]; then
+    { [ -n "$R_ADDR" ] && addr_hits_agent "$R_ADDR"; } || return 1
+    AGENT_WHY="it blocks everything from the server's address, including the replies the agents wait for"
+    return 0
+  fi
+  lo=32768 hi=60999
+  if [ -r /proc/sys/net/ipv4/ip_local_port_range ]; then
+    read -r lo hi </proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || true
+  fi
+  case "$lo$hi" in "" | *[!0-9]*) lo=32768 hi=60999 ;; esac
+  if range_overlap "$R_PORT" "$lo" "$hi" && addr_hits_agent "$R_ADDR"; then
+    AGENT_WHY="it blocks inbound ports $lo-$hi, where the replies to the agents arrive"
+    return 0
+  fi
+  return 1
 }
 
 # ------------------------------------------------------------ nftables ----
@@ -349,14 +549,64 @@ nft_add() {
   nft_persist 2>/dev/null || PERSISTENT=false
 }
 
-nft_del() { # ID = "family table chain handle"
-  local fam tbl chn h
+# nft_live FAM TBL CHN HANDLE prints the rule that has the handle now, as nft_list shows it
+# (no handle comment, trimmed), or fails when the chain has no such rule.
+nft_live() {
+  nft -a list chain "$1" "$2" "$3" 2>/dev/null | awk -v h="$4" '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    /^\t\t/ {
+      line = trim($0)
+      if (match(line, /# handle [0-9]+$/) && substr(line, RSTART + 9) == h) { print trim(substr(line, 1, RSTART - 1)); found = 1; exit }
+    }
+    END { exit !found }'
+}
+
+# fingerprint TEXT: a short stable name of a rule's text.
+fingerprint() {
+  printf '%s' "$1" |
+    sha256sum | cut -c1-12
+}
+
+# nft_closed FAM TBL CHN HANDLE: the chain drops what it does not accept (its policy is
+# drop, or another rule drops or rejects), so removing an accept rule can cut traffic off.
+nft_closed() {
+  nft -a list chain "$1" "$2" "$3" 2>/dev/null | grep -v "# handle $4\$" |
+    grep -Eq 'policy (drop|reject)|[[:space:]](drop|reject)([[:space:]]|$)'
+}
+
+# nft_guard ID: the checks before a removal; it refuses (and exits) when the rule changed
+# since the list the operator saw, or when the agents' connection depends on it.
+nft_guard() {
+  local fam tbl chn h fp live why
   # shellcheck disable=SC2086
   set -- $1
-  [ $# -eq 4 ] || return 1
-  fam="$1" tbl="$2" chn="$3" h="$4"
+  fam="${1:-}" tbl="${2:-}" chn="${3:-}" h="${4:-}" fp="${5:-}"
+  case "$fam$tbl$chn" in "" | *[!A-Za-z0-9_.-]*) return 0 ;; esac
+  case "$h" in "" | *[!0-9]*) return 0 ;; esac
+  if [ -z "$fp" ]; then
+    refuse rule_changed "That rule's id is from an old list, so EasyRMM cannot check that it is still the rule you saw. Read the rules again. Nothing was changed."
+  fi
+  live="$(nft_live "$fam" "$tbl" "$chn" "$h")" ||
+    refuse rule_changed "That rule is not in the firewall any more, or the firewall changed. Read the rules again. Nothing was changed."
+  [ "$(fingerprint "$live")" = "$fp" ] ||
+    refuse rule_changed "The rule at that place is not the rule you saw: the firewall changed. Read the rules again. Nothing was changed."
+  if nft_closed "$fam" "$tbl" "$chn" "$h"; then
+    why="$(guard_reason "$live")"
+    [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
+  fi
+}
+
+nft_del() { # ID = "family table chain handle fingerprint"
+  local fam tbl chn h fp
+  # shellcheck disable=SC2086
+  set -- $1
+  [ $# -eq 5 ] || return 1
+  fam="$1" tbl="$2" chn="$3" h="$4" fp="$5"
   case "$fam$tbl$chn" in *[!A-Za-z0-9_.-]*) return 1 ;; esac
   case "$h" in "" | *[!0-9]*) return 1 ;; esac
+  case "$fp" in *[!0-9a-f]*) return 1 ;; esac
+  # The handle must still be the rule that was listed: handles start again when a table is made again.
+  [ "$(fingerprint "$(nft_live "$fam" "$tbl" "$chn" "$h")")" = "$fp" ] || return 1
   nft delete rule "$fam" "$tbl" "$chn" handle "$h" 2>/dev/null || return 1
   if [ "$tbl" = "$NFT_TABLE" ]; then nft_persist 2>/dev/null || PERSISTENT=false; fi
 }
@@ -385,7 +635,7 @@ nft_list() {
     if [ "$kind" = C ]; then
       printf 'C\t%s\n' "{\"name\":$(jstr "$chn"),\"table\":$(jstr "$fam $tbl"),\"policy\":$(jstr "$a")}"
     else
-      printf 'R\t%s\n' "{\"id\":$(jstr "$fam $tbl $chn $a"),\"section\":$(jstr "$fam $tbl $chn"),\"raw\":$(jstr "$b")}"
+      printf 'R\t%s\n' "{\"id\":$(jstr "$fam $tbl $chn $a $(fingerprint "$b")"),\"section\":$(jstr "$fam $tbl $chn"),\"raw\":$(jstr "$b")}"
     fi
   done
 }
@@ -460,6 +710,21 @@ ipt_del() { # ID = "v4|v6 CHAIN rule text after -A CHAIN"
   ipt_persist
 }
 
+# ipt_guard ID: refuses (and exits) a removal the agents' connection depends on.
+ipt_guard() {
+  local fam chain text bin dropping why
+  fam="${1%% *}"
+  chain="$(printf '%s' "$1" | cut -d' ' -f2)"
+  text="$(printf '%s' "$1" | cut -d' ' -f3-)"
+  case "$fam" in v4) bin=iptables ;; v6) bin=ip6tables ;; *) return 0 ;; esac
+  case "$chain" in "" | *[!A-Za-z0-9_.-]*) return 0 ;; esac
+  have "$bin" || return 0
+  dropping="$("$bin" -S "$chain" 2>/dev/null | grep -v -x -F -e "-A $chain $text" | grep -Ec '^-P [A-Za-z0-9_.-]+ (DROP|REJECT)|-j (DROP|REJECT)')"
+  [ "${dropping:-0}" -gt 0 ] || return 0
+  why="$(guard_reason "-A $chain $text")"
+  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
+}
+
 ipt_list() {
   local bin fam
   for bin in iptables ip6tables; do
@@ -524,6 +789,30 @@ ufw_del() { # ID = the rule's text as `ufw status numbered` shows it
   done
   PERSISTENT=true
   return "$rc"
+}
+
+# ufw_guard ID: refuses (and exits) a removal the agents' connection or SSH depends on, when
+# ufw's default for that direction is to deny.
+ufw_guard() {
+  local text="$1" def p sp why=""
+  def="$(ufw status verbose 2>/dev/null | sed -n 's/^Default: \(.*\)$/\1/p' | head -n1)"
+  case "$text" in
+    *"ALLOW OUT"*)
+      case "$def" in *"deny (outgoing)"* | *"reject (outgoing)"*) ;; *) return 0 ;; esac
+      for p in $(agent_ports) 53; do
+        case "$text" in *"$p/"* | "$p "* | *" $p "* | *" $p") why="It lets the EasyRMM agents reach the server (port $p)." ;; esac
+      done
+      case "$text" in
+        "Anywhere "*"ALLOW OUT"*) why="It allows outbound traffic, which the EasyRMM agents need to reach the server." ;;
+      esac ;;
+    *"ALLOW"*)
+      case "$def" in *"deny (incoming)"* | *"reject (incoming)"*) ;; *) return 0 ;; esac
+      for sp in $(ssh_ports); do
+        case "$text" in "$sp/"* | "$sp "* | "$sp") why="It allows SSH (port $sp)." ;; esac
+      done
+      case "$text" in OpenSSH*) why="It allows SSH." ;; esac ;;
+  esac
+  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM or SSH. Nothing was changed."
 }
 
 ufw_list() {
@@ -610,6 +899,23 @@ fwd_del() { # ID = "zone|kind|value"
   PERSISTENT=true
 }
 
+# fwd_guard ID: refuses (and exits) removing the SSH service or port from a zone that rejects
+# the rest.
+fwd_guard() { # ID = "zone|kind|value"
+  local z k v sp why=""
+  z="${1%%|*}"
+  k="$(printf '%s' "$1" | cut -d'|' -f2)"
+  v="$(printf '%s' "$1" | cut -d'|' -f3-)"
+  valid_zone "$z" || return 0
+  case "$(firewall-cmd --zone="$z" --get-target 2>/dev/null)" in ACCEPT) return 0 ;; esac
+  case "$k:$v" in service:ssh) why="It allows SSH." ;; esac
+  for sp in $(ssh_ports); do
+    case "$k:$v" in "port:$sp/tcp") why="It allows SSH (port $sp)." ;; esac
+    case "$k:$v" in "rich:"*"port=\"$sp\""*accept*) why="It allows SSH (port $sp)." ;; esac
+  done
+  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its way in. Nothing was changed."
+}
+
 fwd_list() {
   local z item
   for z in $(firewall-cmd --get-active-zones 2>/dev/null | grep -v '^ ' | head -n 20); do
@@ -629,10 +935,10 @@ fwd_list() {
 # ------------------------------------------------------------ dispatch ----
 backend_do() { # backend_do VERB [ARG]
   case "$BACKEND:$1" in
-    nftables:has) nft_has ;; nftables:add) nft_add ;; nftables:del) nft_del "$2" ;; nftables:list) nft_list ;;
-    iptables:has) ipt_has ;; iptables:add) ipt_add ;; iptables:del) ipt_del "$2" ;; iptables:list) ipt_list ;;
-    ufw:has) ufw_has ;; ufw:add) ufw_add ;; ufw:del) ufw_del "$2" ;; ufw:list) ufw_list ;;
-    firewalld:has) fwd_has ;; firewalld:add) fwd_add ;; firewalld:del) fwd_del "$2" ;; firewalld:list) fwd_list ;;
+    nftables:has) nft_has ;; nftables:add) nft_add ;; nftables:del) nft_del "$2" ;; nftables:list) nft_list ;; nftables:guard) nft_guard "$2" ;;
+    iptables:has) ipt_has ;; iptables:add) ipt_add ;; iptables:del) ipt_del "$2" ;; iptables:list) ipt_list ;; iptables:guard) ipt_guard "$2" ;;
+    ufw:has) ufw_has ;; ufw:add) ufw_add ;; ufw:del) ufw_del "$2" ;; ufw:list) ufw_list ;; ufw:guard) ufw_guard "$2" ;;
+    firewalld:has) fwd_has ;; firewalld:add) fwd_add ;; firewalld:del) fwd_del "$2" ;; firewalld:list) fwd_list ;; firewalld:guard) fwd_guard "$2" ;;
     *) return 1 ;;
   esac
 }
@@ -685,6 +991,7 @@ read_args() {
       x-key=*) PRUNE_KEYS+=("${w#x-key=}") ;;
       revert-token=*) REVERT_TOKEN="${w#revert-token=}" ;;
       revert-after=*) REVERT_AFTER="${w#revert-after=}" ;;
+      srv=*) printf '%s' "${w#srv=}" | grep -Eq '^[][A-Za-z0-9._:-]{1,255}$' && SRV+=("${w#srv=}") ;;
       time-limit=*) ;;
       *) fail "Unknown argument." ;;
     esac
@@ -703,14 +1010,18 @@ extra_raw() {
 # ssh_peers: the addresses of the SSH sessions open now.
 ssh_peers() {
   have ss || return 0
-  ss -Htn state established "( sport = :$(ssh_port) )" 2>/dev/null | awk '{print $NF}' |
-    sed -e 's/:[0-9]*$//' -e 's/^\[//' -e 's/\]$//' | sort -u
+  local sp
+  for sp in $(ssh_ports); do
+    ss -Htn state established "( sport = :$sp )" 2>/dev/null | awk '{print $NF}'
+  done | sed -e 's/:[0-9]*$//' -e 's/^\[//' -e 's/\]$//' | sort -u
 }
 
 # guard_reason RAW prints why a rule must never be removed, or nothing: loopback,
-# established connections, SSH, and the address of a current SSH session.
+# established connections, SSH (every port sshd uses), the address of a current SSH
+# session, and what lets the EasyRMM agents reach the server (its port, its address, name
+# lookups).
 guard_reason() {
-  local raw="$1" sp peer
+  local raw="$1" sp peer p a
   case "$raw" in
     *'iifname "lo"'* | *'oifname "lo"'* | *' -i lo '* | *' -o lo '* | *' -i lo' | *' -o lo')
       echo "It allows loopback traffic."
@@ -721,11 +1032,28 @@ guard_reason() {
       echo "It allows established connections."
       return ;;
   esac
-  sp="$(ssh_port)"
+  for sp in $(ssh_ports); do
+    case "$raw" in
+      *"dport $sp "*accept* | *"dport $sp "*ACCEPT* | *"dport $sp" | *"dport {"*[\ ,]"$sp"[,\ ]*accept* | *"--dport $sp"*ACCEPT*)
+        echo "It allows SSH (port $sp)."
+        return ;;
+    esac
+  done
   case "$raw" in
-    *"dport $sp "*accept* | *"dport $sp "*ACCEPT* | *"dport $sp" | *"dport {"*[\ ,]"$sp"[,\ ]*accept* | *"--dport $sp"*ACCEPT*)
-      echo "It allows SSH (port $sp)."
-      return ;;
+    *accept* | *ACCEPT*)
+      for p in $(agent_ports) 53; do
+        case "$raw" in
+          *"dport $p "* | *"dport $p" | *"dport {"*[\ ,]"$p"[,\ ]*)
+            echo "It lets the EasyRMM agents reach the server (port $p)."
+            return ;;
+        esac
+      done
+      for a in $(agent_addrs); do
+        case "$raw" in *"$a"*)
+          echo "It lets the EasyRMM agents reach the server ($a)."
+          return ;;
+        esac
+      done ;;
   esac
   while IFS= read -r peer; do
     [ -n "$peer" ] || continue
@@ -867,7 +1195,8 @@ case "$action" in
     check_supported
     ru_check
     check_rule_for_backend
-    would_cut_ssh && fail "That rule would block SSH (port $(ssh_port)) from everywhere; add an address to limit it."
+    would_cut_ssh && refuse would_cut_ssh "That rule would block SSH (port $SSH_HIT) from everywhere; add an address to limit it."
+    would_cut_agent && refuse would_cut_agent "That rule would cut this computer off from EasyRMM: $AGENT_WHY. Nothing was changed. Limit the rule to other addresses or ports."
     if ! backend_do add; then
       load_rules
       emit false "The rule was not added. $NOTE" "" yes
@@ -879,6 +1208,7 @@ case "$action" in
   rule_remove)
     check_supported
     { [ -n "$RULE_ID" ] && [ "${#RULE_ID}" -le 600 ]; } || fail "Give the id of the rule to remove."
+    backend_do guard "$RULE_ID" || true
     if ! backend_do del "$RULE_ID"; then
       load_rules
       emit false "That rule is not in the firewall any more; the list was reloaded." "" yes
@@ -911,6 +1241,9 @@ case "$action" in
       set_rule_from_template "$t"
       ru_check
       check_rule_for_backend
+      if [ "$MODE" = apply ] && would_cut_agent; then
+        refuse would_cut_agent "A rule of the template would cut this computer off from EasyRMM: $AGENT_WHY. Nothing was changed."
+      fi
     done
     keys="|"
     i=0
