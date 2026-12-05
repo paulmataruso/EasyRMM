@@ -43,7 +43,7 @@ switch ($action) {
         if ($version) { $argv += @('--version', $version) }
     }
     'upgrade' { $argv = @('upgrade', $id, '-y', '--no-progress', '--fail-on-not-installed') }
-    'uninstall' { $argv = @('uninstall', $id, '-y', '--no-progress') }
+    'uninstall' { $argv = @('uninstall', $id, '-y', '--no-progress', '--remove-dependencies') }
     default {
         Write-Output "Unknown action: $action"
         exit 2
