@@ -171,6 +171,7 @@ and `log.view_sensitive`.
 | Active Directory (0075) | `ad.view`, `ad.manage` (create, change, disable users and groups, unlock), `ad.reset_password`, `ad.view_sensitive` (group membership of privileged groups, last logons, security descriptors) |
 | Server roles (0076) | `ca.view`, `ca.manage`; `dns.view`, `dns.manage`; `dhcp.view`, `dhcp.manage`; `shares.view`, `shares.manage`; `print.view`, `print.manage` |
 | Windows Backup (0077) | `backup.view`, `backup.manage` |
+| Hyper-V (0099) | "Hyper-V" tab, on a host with the Hyper-V role | none | none | none (a later "Virtual machines" tab lists guests linked to their devices) |
 
 Built-in roles (*decided in review*):
 
@@ -794,3 +795,13 @@ Each rule is a guard of the Windows hardening script, refuses by default, and ha
 * **Renaming an account is not built.** It has no guard; the script has no setting for it yet.
 * **Domain controller:** the guard reads Domain Admins and Enterprise Admins by the domain SID, but no fix writes these settings on a
   domain controller yet (the GPO path of the later builder).
+
+## Amended 2026-12-05 (ADR-0099, decided in review): three action fields and one placement row
+
+[ADR-0099](0099-hyper-v-management.md) adds three optional fields to `Action`. A module that sets none of them behaves as before.
+
+* **`Invalidates`.** The snapshots a successful change drops, by action name. An action with `Changes` and no `Invalidates` still drops every snapshot of the module.
+* **`Wait`.** How long a job may wait for its computer, up to the framework's limit of 30 minutes (10 minutes with a secret).
+* **`Quick`.** A native action with a timeout of 30 seconds or less goes on the agent's quick lane.
+
+Section 7 has one new placement row: a **Hyper-V** device tab, with sections chosen by a segmented control as the Roles tab does.

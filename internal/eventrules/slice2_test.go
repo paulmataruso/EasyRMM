@@ -1,6 +1,7 @@
 package eventrules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +176,16 @@ func TestCheckResultOfTheNewOperations(t *testing.T) {
 	back := slice2Result(OpSummary, strings.Replace(sum, "day", "hour", 1), file)
 	if lines, err := back.Lines(); err != nil || len(lines) != 4 {
 		t.Fatalf("%v %d", err, len(lines))
+	}
+}
+
+func TestHyperVPreset(t *testing.T) {
+	p, ok := PresetByKey("hyperv-vm-problems")
+	if !ok || p.Name != "Hyper-V virtual machine problems" || p.Sensitive {
+		t.Fatalf("%+v", p)
+	}
+	if !slices.Equal(p.Channels, []string{"Microsoft-Windows-Hyper-V-VMMS-Admin", "Microsoft-Windows-Hyper-V-Worker-Admin"}) ||
+		!slices.Equal(p.Levels, []int{1, 2, 3}) || p.Time == nil || p.Time.Last != "7d" {
+		t.Fatalf("%+v", p)
 	}
 }

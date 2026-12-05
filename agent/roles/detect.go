@@ -49,7 +49,7 @@ type Defender struct {
 type Inputs struct {
 	ProductType string
 	// Services by name: NTDS, CertSvc, DNS, DHCPServer, LanmanServer,
-	// Spooler, wbengine, WinDefend, fhsvc.
+	// Spooler, wbengine, WinDefend, fhsvc, vmms, ClusSvc.
 	Services map[string]Service
 	// CAConfigured: a key exists under CertSvc\Configuration.
 	CAConfigured bool
@@ -134,6 +134,13 @@ func Evaluate(in Inputs) []agentproto.Role {
 	// Group Policy is offered on a domain controller that has the tools (ADR-0083).
 	if running("NTDS") && in.ProductType == ProductController && in.GroupPolicyModule {
 		add(agentproto.RoleGPMC, agentproto.RolePresent, "")
+	}
+	// Hyper-V is the role whose management service is installed, whether it
+	// runs or not, so that a stopped service keeps the module and its alert
+	// works (ADR-0099). ClusSvc is read for the module's own cluster notes
+	// and does not change the role.
+	if server && in.Services["vmms"].Installed() {
+		add(agentproto.RoleHyperV, agentproto.RolePresent, "")
 	}
 	return out
 }

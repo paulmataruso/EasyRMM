@@ -6,4 +6,5 @@
 {"source":"windows.powershell","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]},
 {"source":"windows.sysmon","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]},
 {"source":"windows.rdp","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]},
-{"source":"windows.wmi","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]}]}
+{"source":"windows.wmi","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]},
+{"source":"windows.hyperv","present":false,"channels":[],"truncated":false,"notes":[],"events":0,"bytes":0,"filteredEvents":0,"filteredBytes":0,"codes":[],"codesOmitted":0,"subcategories":[]}]}

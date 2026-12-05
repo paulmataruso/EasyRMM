@@ -14,12 +14,15 @@ const (
 	// RoleGPMC is a domain controller with the Group Policy Management tools
 	// (the GroupPolicy PowerShell module): ADR-0083 offers Group Policy there.
 	RoleGPMC = "gpmc"
+	// RoleHyperV is a server with the Hyper-V Virtual Machine Management
+	// service (vmms) installed, running or not (ADR-0099).
+	RoleHyperV = "hyperv"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC,
+	RoleGPMC, RoleHyperV,
 }
 
 // Role states. Present is a role that is installed and set up; the others

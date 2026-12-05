@@ -38,6 +38,8 @@ func TestDefaultFilters(t *testing.T) {
 		{"Sysmon process", ev("windows.sysmon", "1", "info", nil), true},
 		{"Sysmon network", ev("windows.sysmon", "3", "info", nil), false},
 		{"RDP", ev("windows.rdp", "1149", "info", nil), true},
+		{"Hyper-V error", ev("windows.hyperv", "18590", "error", nil), true},
+		{"Hyper-V info", ev("windows.hyperv", "18500", "info", nil), false},
 		{"WMI subscription", ev("windows.wmi", "5861", "info", nil), true},
 		{"auditd keyed", ev("linux.audit", "SYSCALL", "info", map[string]string{"key": "easyrmm-logs-identity"}), true},
 		{"auditd hardening key", ev("linux.audit", "SYSCALL", "info", map[string]string{"key": "easyrmm-hardening-x"}), true},
@@ -116,5 +118,21 @@ func TestJournalClassifiesAntivirusUnits(t *testing.T) {
 	}
 	if !avUnit("clamd@scan.service") || avUnit("nginx.service") || !avUnit("mdatp.service") {
 		t.Error("avUnit")
+	}
+}
+
+func TestHyperVChannelsAreOptional(t *testing.T) {
+	n := 0
+	for _, c := range DefaultChannels {
+		if c.Source != "windows.hyperv" {
+			continue
+		}
+		n++
+		if _, ok := ReaderFor(c).(*Optional); !ok {
+			t.Errorf("%s is read where it is absent", c.Name)
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d Hyper-V channels, want 2", n)
 	}
 }

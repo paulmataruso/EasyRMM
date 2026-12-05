@@ -20,6 +20,9 @@ func TestNoScriptPrefixesAnAutomaticVariable(t *testing.T) {
 	}
 	more, _ := filepath.Glob("*/*.ps1")
 	files = append(files, more...)
+	// The Hyper-V module keeps one folder per area under hyperv/ (ADR-0099).
+	nested, _ := filepath.Glob("*/*/scripts/*.ps1")
+	files = append(files, nested...)
 	for _, f := range files {
 		b, err := os.ReadFile(f) //nolint:gosec // the repository's own scripts
 		if err != nil {

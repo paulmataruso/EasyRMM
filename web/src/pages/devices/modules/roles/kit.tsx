@@ -13,15 +13,23 @@ export interface Op {
   params: Record<string, unknown>;
   /** A tier 2 or 3 action carries `device` and is confirmed with "<action>:<computer's name>". */
   confirmed: boolean;
+  /**
+   * What the person types to confirm, when it is not the computer's name (a VM's, a switch's, a disk's). The params then
+   * carry the subject parameter themselves (`vmName`), and no `device` is added.
+   */
+  subject?: string;
 }
+
+/** What an Op is confirmed with: its own subject, or the computer's name. */
+export const subjectOf = (device: Device, op: Op) => op.subject ?? device.name;
 
 /** Sends an Op: the computer's name goes in `device` and in the confirmation, as the server compares it (ADR-0073). */
 export function send(change: Change, device: Device, op: Op, onSuccess: () => void) {
   change.mutate(
     {
       action: op.action,
-      params: op.confirmed ? { device: device.name, ...op.params } : op.params,
-      confirm: op.confirmed ? confirmText(op.action, device.name) : undefined,
+      params: op.confirmed && op.subject === undefined ? { device: device.name, ...op.params } : op.params,
+      confirm: op.confirmed ? confirmText(op.action, subjectOf(device, op)) : undefined,
     },
     { onSuccess },
   );
@@ -59,7 +67,7 @@ export function ActionDialog({
       title={title}
       confirmLabel={label}
       tone={danger ? "danger" : "primary"}
-      confirmText={typed ? device.name : undefined}
+      confirmText={typed ? subjectOf(device, op) : undefined}
       loading={change.isPending}
       error={change.error}
       onConfirm={() => send(change, device, op, onClose)}
@@ -106,7 +114,8 @@ export function FormDialog({
           <TextField
             label={
               <>
-                Type the computer&apos;s name, <strong>{device.name}</strong>, to confirm
+                {op.subject === undefined ? <>Type the computer&apos;s name, </> : <>Type the name, </>}
+                <strong>{subjectOf(device, op)}</strong>, to confirm
               </>
             }
             value={typedName}
@@ -117,7 +126,7 @@ export function FormDialog({
         <InlineError error={change.error} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={change.isPending} disabled={!valid || (needsName && typedName.trim().toLowerCase() !== device.name.toLowerCase())}>
+          <Button type="submit" variant="primary" loading={change.isPending} disabled={!valid || (needsName && typedName.trim().toLowerCase() !== subjectOf(device, op).toLowerCase())}>
             {label}
           </Button>
         </div>

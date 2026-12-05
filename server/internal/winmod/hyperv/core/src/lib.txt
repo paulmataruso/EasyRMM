@@ -1,0 +1,55 @@
+# The VMMS jobs (Msvm_ConcreteJob, and Msvm_StorageJob for disk work): running, or ended within the last hour. State is read from
+# the job's numeric JobState, never from the words in its status.
+function ConvertTo-JobState([int]$Code) {
+    switch ($Code) {
+        2 { return 'new' }
+        3 { return 'starting' }
+        4 { return 'running' }
+        5 { return 'suspended' }
+        6 { return 'shutting_down' }
+        7 { return 'completed' }
+        8 { return 'terminated' }
+        9 { return 'killed' }
+        10 { return 'exception' }
+        11 { return 'service' }
+    }
+    return 'unknown'
+}
+function Get-JobRows {
+    $cutoff = (Get-Date).AddHours(-1)
+    $rows = @()
+    foreach ($class in @('Msvm_ConcreteJob', 'Msvm_StorageJob')) {
+        foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName $class -ErrorAction SilentlyContinue)) {
+            $state = ConvertTo-JobState ([int]$j.JobState)
+            $changed = $j.TimeOfLastStateChange
+            if ($null -eq $changed) { $changed = $j.StartTime }
+            $ended = ($state -ne 'new' -and $state -ne 'starting' -and $state -ne 'running' -and $state -ne 'suspended' -and $state -ne 'shutting_down')
+            if ($ended -and ($null -eq $changed -or ([datetime]$changed) -lt $cutoff)) { continue }
+            $vmId = ''
+            $vmName = ''
+            foreach ($a in @(Get-CimAssociatedInstance -InputObject $j -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+                $g = [guid]::Empty
+                if ([string]$a.CimClass.CimClassName -eq 'Msvm_ComputerSystem' -and [guid]::TryParse([string]$a.Name, [ref]$g)) {
+                    $vmId = $g.ToString()
+                    $vmName = [string]$a.ElementName
+                    break
+                }
+            }
+            $started = $j.StartTime
+            if ($null -eq $started) { $started = $j.TimeSubmitted }
+            $rows += [ordered]@{
+                id = ConvertTo-GuidText $j.InstanceID
+                type = [string]$j.ElementName
+                typeCode = [int]$j.JobType
+                vmId = $vmId
+                vmName = $vmName
+                percent = [int]$j.PercentComplete
+                state = $state
+                started = Get-UtcText $started
+                errorCode = [int]$j.ErrorCode
+                message = [string]$j.ErrorDescription
+            }
+        }
+    }
+    return @($rows)
+}

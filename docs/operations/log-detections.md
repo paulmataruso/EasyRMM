@@ -29,6 +29,7 @@ detection.
 | Account created | 4720, auditd `ADD_USER` | Off |
 | Account locked out | 4740 | Off |
 | Service installed | 7045, 4697 (software installs do this too) | Off |
+| Hyper-V virtual machine crashed | 18560 and 18590 from the Hyper-V Worker log (a reset after a triple fault, a guest fatal error) | Off, warning |
 
 Failed sign-ins is the only one that counts: its policy takes a number of
 matches and minutes, 1 to 1,000 and 1 to 1,440. The matches are counted by the

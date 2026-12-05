@@ -131,6 +131,7 @@ $powershellIds = ConvertTo-IdSet @(4104)
 $sysmonLeftOut = ConvertTo-IdSet @(3, 7, 10, 22)
 $rdpSessionIds = ConvertTo-IdSet @(21, 23, 24, 25, 39, 40)
 $wmiIds = ConvertTo-IdSet @(5861)
+$hypervIds = ConvertTo-IdSet @(18560, 18590)
 
 # One entry per source of ADR-0060. Each Keep takes (event, channel).
 $sources = @(
@@ -156,7 +157,10 @@ $sources = @(
             return $rdpSessionIds.ContainsKey([int]$e.Id)
         } },
     @{ Name = 'windows.wmi'; Channels = @('Microsoft-Windows-WMI-Activity/Operational'); Subcategories = $false
-        Keep = { param($e) $wmiIds.ContainsKey([int]$e.Id) } }
+        Keep = { param($e) $wmiIds.ContainsKey([int]$e.Id) } },
+    @{ Name = 'windows.hyperv'; Subcategories = $false
+        Channels = @('Microsoft-Windows-Hyper-V-VMMS-Admin', 'Microsoft-Windows-Hyper-V-Worker-Admin')
+        Keep = { param($e) ($null -ne $e.Level -and $e.Level -le 3) -or $hypervIds.ContainsKey([int]$e.Id) } }
 )
 
 function Add-Count {

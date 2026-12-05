@@ -429,6 +429,8 @@ func (s *Service) create(ctx context.Context, c access.Caller, wait int, sp *spe
 				requires = sp.requires
 			}
 			requires = append(slices.Clone(requires), sp.alsoRequires...)
+		} else if len(sp.alsoRequires) > 0 {
+			requires = append(slices.Clone(requires), sp.alsoRequires...)
 		}
 		var params, paramsSum []byte
 		if len(sp.params) > 0 {
