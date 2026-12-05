@@ -83,6 +83,30 @@ never ran anywhere. Now:
   `hyperv_not_running`, and starts it again in `t.Cleanup`. It needs `EASYRMM_HYPERV_STOP_VMMS=1`, which the workflow sets; with
   the variable set and no tools or no running service it **fails** rather than skips.
 
+## Proven where
+
+All on `windows-latest` (Server 2025, build 26100), dispatched on the branch:
+
+| What | Result |
+|---|---|
+| Stand-in harness, Windows PowerShell 5.1 and PowerShell 7.6 | 24 passed, 1 skipped (the `real` parity case), in both |
+| Harness self-test, 5.1 and 7 | the stand-ins resolve; with them removed the backend check refuses (it saw the real module answer); the cases pass on the real helpers and fail on all seven broken copies |
+| Real-Hyper-V harness, 5.1 and 7 (the module imports **natively** in 7, no compatibility session) | 19 passed, 6 skipped (`standin` cases), in both; nothing left behind (the sweep step found 0) |
+| Enum parity | the 9 enums the stand-ins and cases use equal the runner's real types; 1 other differs (`GuestIsolationType` has `OpenHCL=16` on the runner, not in the capture) and is logged, not compared |
+| Command check with `Hyper-V` in 5.1 and 7 | 275 scripts pass; qualified names resolve |
+| `TestHyperVToolsOnWindows` (service running) | runs, no skip: `inventory`, `vm_list`, `tasks`, `host_browse` answer ok on the empty host; `vm_get` answers `not_found` |
+| `TestHyperVToolsNoServiceOnWindows` (service stopped by the test, started again after) | every script answers `hyperv_not_running` |
+| `TestHostPathsOnWindows` | now runs on the runner (it used to skip with no service) and passes |
+| The enum capture and the case design | read-only on `easyrmm-test-hyperv`; nothing changed there |
+
+Findings worth using in later packages (not done here): a started VM with no OS gets its MAC at once (`00155D...`) and its
+heartbeat is `no_contact`; a VM name or switch name can hold `[`, `]` (a wildcard pattern), and the real `Get-VM -Name` then
+returns the wrong VMs, which `cases/hvlib.ps1` proves on the real cmdlet; the real error for a missing disk is a
+`VirtualizationException` with category `InvalidArgument`, which `Stop-ForHyperVError` maps to `command_failed` (not `not_found`:
+decide in WP-L/WP-C whether a missing disk file needs its own check before the call). Because the runner runs real VMs, a later
+package can also run its **real script bodies** against real VMs there (the harness's `hyperv` kind is for that); WP-L and the
+others add `cases/<area>.ps1` with the same `Case` calls.
+
 ## Decided in review
 
 - **Use the runner's real Hyper-V wherever it can do the case; stand-ins only where it cannot** (running guests, external
@@ -97,8 +121,6 @@ never ran anywhere. Now:
 
 ## Not done, and why
 
-- **PowerShell 7 on the real backend:** the result is in the Proven table below; the harness falls back to the Windows
-  PowerShell compatibility session if the module does not import natively, and says so in its first line.
 - An External switch, a guest OS and live migration are not run on the runner (they would cut its network or need an OS image);
   they stay with the stand-ins and the proof runner (`easyrmm-test-hyperv`).
 - A `revert` script (WP-X) must satisfy the AST rules for scripts (stdin parameters, strict mode); a scheduled-task script that
