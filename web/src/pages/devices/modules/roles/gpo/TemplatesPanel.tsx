@@ -4,6 +4,8 @@ import { useApi } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, Segmented, TableWrap, TextField } from "../../../../../components/ui";
 import { UsageMeter } from "../../../../../components/Meter";
+import { RowMenu } from "../../../../../nav/RowMenu";
+import { Copy, Pencil } from "lucide-react";
 import { ResizableNav, TreeNav } from "../../../../../components/TreeNav";
 import { SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodRead } from "../../winmod";
@@ -98,6 +100,7 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
   const [configured, setConfigured] = useState(false);
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ anchor: HTMLElement; id: string; name: string; category: string } | null>(null);
   const [extraOpen, setExtraOpen] = useState(false);
   const havePol = Boolean(pol.data?.data);
   const list = useApi<PolicyList>(
@@ -130,7 +133,7 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
       <ResizableNav
         title="Categories"
         storeKey="easyrmm.admx.nav"
-        aside={<TreeNav label="Template categories" allLabel="All settings" items={navItems} active={category} onChange={(id) => { setCategory(id); setOffset(0); }} />}
+        aside={<TreeNav label="Template categories" allLabel="All settings" items={navItems} loading={tree.isPending} active={category} onChange={(id) => { setCategory(id); setOffset(0); }} />}
       >
         <div className="min-w-0">
           <InlineError error={tree.error} />
@@ -145,8 +148,9 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
                 <thead><tr><th scope="col">Setting</th><th scope="col">State</th><th scope="col" className="hidden md:table-cell">Category</th></tr></thead>
                 <tbody>
                   {rows.map((p) => (
-                    <tr key={p.id}>
-                      <td><Button variant="ghost" size="sm" className="h-auto whitespace-normal py-1 text-left font-medium text-accent" onClick={() => setOpen(p.id)}>{p.display || p.id}</Button></td>
+                    <tr key={p.id} aria-haspopup="menu" onContextMenu={(e) => { e.preventDefault(); setRowMenu({ anchor: e.currentTarget, id: p.id, name: p.display || p.id, category: p.category }); }}>
+                      <td><Button variant="ghost" size="sm" className="h-auto whitespace-normal py-1 text-left font-medium text-accent" onClick={() => setOpen(p.id)}
+                        onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); setRowMenu({ anchor: e.currentTarget, id: p.id, name: p.display || p.id, category: p.category }); } }}>{p.display || p.id}</Button></td>
                       <td>{p.state ? <Badge tone={p.state === "notConfigured" ? "neutral" : p.state === "enabled" ? "ok" : "warn"}>{STATE_LABEL[p.state]}</Badge> : "—"}</td>
                       <td className="hidden break-words text-xs text-muted md:table-cell">{p.category}</td>
                     </tr>
@@ -173,6 +177,17 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
         {extraOpen && havePol && <ExtraSettings device={device} gpo={gpo} scope={scope} at={at} can={canEdit && writable} />}
       </div>
       {!canEdit && <p className="text-xs text-muted">{local ? "Changing this computer's own policy needs the Group Policy edit permission, on a computer that is not joined to a domain." : "Changes need the Group Policy edit permission."}</p>}
+      {rowMenu && (
+        <RowMenu
+          anchor={rowMenu.anchor}
+          label={rowMenu.name}
+          onClose={() => setRowMenu(null)}
+          items={[
+            { key: "edit", label: "Edit setting", icon: <Pencil className="size-4" aria-hidden />, onSelect: () => setOpen(rowMenu.id) },
+            { key: "copy", label: "Copy category path", icon: <Copy className="size-4" aria-hidden />, onSelect: () => void navigator.clipboard?.writeText(rowMenu.category) },
+          ]}
+        />
+      )}
       {open && <PolicyEditor device={device} gpo={gpo} policyId={open} defaultScope={scope} canEdit={canEdit && writable} local={local} onClose={() => setOpen(null)} />}
     </div>
   );

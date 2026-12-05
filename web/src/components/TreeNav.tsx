@@ -1,6 +1,7 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FolderOpen, MoreHorizontal, Folder } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { cx } from "./ui";
+import { RowMenu, type RowMenuItem } from "../nav/RowMenu";
+import { cx, Input, Skeleton } from "./ui";
 
 /** One entry of a navigation tree. A missing or unknown parent makes it a top entry; nothing here throws on odd input. */
 export interface TreeNavItem {
@@ -98,24 +99,53 @@ function readWidth(key: string): number {
  * Home/End keys, with Left/Right to close and open a branch. The first entry, "All", selects nothing (id ""). The pane can be
  * dragged wider or narrower (or with the arrow keys on its handle) and double-click resets it. Put it in a `ResizableNav`.
  */
-export function TreeNav({ items, active, onChange, label, allLabel, className }: {
+/** A label with the part that matches the filter marked. */
+function Marked({ text, q }: { text: string; q: string }) {
+  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded-sm bg-accent-soft px-0.5 text-fg">{text.slice(at, at + q.length)}</mark>
+      {text.slice(at + q.length)}
+    </>
+  );
+}
+
+export function TreeNav({ items, active, onChange, label, allLabel, className, loading = false }: {
   items: TreeNavItem[];
   active: string;
   onChange: (id: string) => void;
   label: string;
   allLabel: string;
   className?: string;
+  /** The entries are still being read: a skeleton stands in. */
+  loading?: boolean;
 }) {
+  const [filter, setFilter] = useState("");
+  const q = filter.trim();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(ancestorsOf(active, items)));
   const [focusId, setFocusId] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; id: string } | null>(null);
   // A chosen category opens the path to it (a link or a search result may choose one that is closed).
   useEffect(() => {
     if (!active) return;
     const up = ancestorsOf(active, items);
     setExpanded((cur) => (up.every((a) => cur.has(a)) ? cur : new Set([...cur, ...up])));
   }, [active, items]);
-  const { rows, parentOf } = useMemo(() => treeRows(items, expanded), [items, expanded]);
+  // A filter keeps the entries that match and the parents above them, all opened.
+  const shown = useMemo(() => {
+    if (!q) return items;
+    const keep = new Set<string>();
+    for (const i of items) if (i.label.toLowerCase().includes(q.toLowerCase())) {
+      keep.add(i.id);
+      for (const a of ancestorsOf(i.id, items)) keep.add(a);
+    }
+    return items.filter((i) => keep.has(i.id));
+  }, [items, q]);
+  const openSet = useMemo(() => (q ? new Set(shown.map((i) => i.id)) : expanded), [shown, expanded, q]);
+  const { rows, parentOf } = useMemo(() => treeRows(shown, openSet), [shown, openSet]);
   const all: TreeRow[] = [{ item: { id: "", label: allLabel }, depth: 0, hasChildren: false }, ...rows];
   const current = focusId !== null && all.some((r) => r.item.id === focusId) ? focusId : all.some((r) => r.item.id === active) ? active : "";
 
@@ -131,7 +161,43 @@ export function TreeNav({ items, active, onChange, label, allLabel, className }:
       return next;
     });
 
+  const label0 = (id: string) => items.find((i) => i.id === id)?.label ?? id;
+  /** Every id below an item. */
+  const below = (id: string): string[] => {
+    const out: string[] = [];
+    const walk = (p: string) => {
+      for (const i of items) if (i.parent === p && i.id !== p && !out.includes(i.id)) {
+        out.push(i.id);
+        walk(i.id);
+      }
+    };
+    walk(id);
+    return out;
+  };
+  const pathOf = (id: string) => [...ancestorsOf(id, items).reverse(), id].map(label0).join(" > ");
+  const menuItems = (row: TreeRow): RowMenuItem[] => {
+    const id = row.item.id;
+    if (id === "") return [
+      { key: "open", label: "Open", icon: <FolderOpen className="size-4" aria-hidden />, onSelect: () => onChange("") },
+      { key: "collapseAll", label: "Collapse all", icon: <ChevronsDownUp className="size-4" aria-hidden />, onSelect: () => setExpanded(new Set()) },
+    ];
+    const open = openSet.has(id);
+    const out: RowMenuItem[] = [{ key: "open", label: "Open", icon: <FolderOpen className="size-4" aria-hidden />, onSelect: () => onChange(id) }];
+    if (row.hasChildren) {
+      out.push({ key: "toggle", label: open ? "Collapse" : "Expand", icon: <Folder className="size-4" aria-hidden />, onSelect: () => toggle(id, !open) });
+      out.push({ key: "expandBelow", label: "Expand all below", icon: <ChevronsUpDown className="size-4" aria-hidden />, onSelect: () => setExpanded((c) => new Set([...c, id, ...below(id)])) });
+    }
+    out.push({ key: "collapseAll", label: "Collapse all", icon: <ChevronsDownUp className="size-4" aria-hidden />, onSelect: () => setExpanded(new Set()) });
+    out.push({ key: "copy", label: "Copy category path", icon: <Copy className="size-4" aria-hidden />, onSelect: () => void navigator.clipboard?.writeText(pathOf(id)) });
+    return out;
+  };
+
   function onKey(e: KeyboardEvent<HTMLDivElement>, row: TreeRow, index: number) {
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      setMenu({ anchor: e.currentTarget, id: row.item.id });
+      return;
+    }
     const go = (i: number) => {
       const r = all[Math.max(0, Math.min(all.length - 1, i))];
       if (r) focusRow(r.item.id);
@@ -143,12 +209,12 @@ export function TreeNav({ items, active, onChange, label, allLabel, className }:
       case "End": e.preventDefault(); go(all.length - 1); break;
       case "ArrowRight":
         e.preventDefault();
-        if (row.hasChildren && !expanded.has(row.item.id)) toggle(row.item.id, true);
+        if (row.hasChildren && !openSet.has(row.item.id)) toggle(row.item.id, true);
         else if (row.hasChildren) go(index + 1);
         break;
       case "ArrowLeft": {
         e.preventDefault();
-        if (row.hasChildren && expanded.has(row.item.id)) toggle(row.item.id, false);
+        if (row.hasChildren && openSet.has(row.item.id)) toggle(row.item.id, false);
         else {
           const p = parentOf.get(row.item.id);
           if (p) focusRow(p);
@@ -164,11 +230,24 @@ export function TreeNav({ items, active, onChange, label, allLabel, className }:
   }
 
   return (
-    <div ref={root} role="tree" aria-label={label} className={cx("flex flex-col gap-0.5", className)}>
+    <>
+    <div className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 bg-surface px-2 pt-2 pb-1.5">
+      <Input type="search" aria-label={`Filter ${label.toLowerCase()}`} placeholder="Filter categories" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-full" />
+    </div>
+    {loading ? (
+      <div className="flex flex-col gap-1.5 px-1 py-1" role="status" aria-label="Loading categories">
+        {["w-9/12", "w-7/12", "w-10/12", "w-8/12", "w-9/12"].map((w, i) => <Skeleton key={i} className={`h-6 ${w}`} />)}
+      </div>
+    ) : q && rows.length === 0 ? (
+      <p className="px-2 py-3 text-sm text-muted">No category matches “{q}”.</p>
+    ) : items.length === 0 ? (
+      <p className="px-2 py-3 text-sm text-muted">No categories in the loaded templates.</p>
+    ) : null}
+    <div ref={root} role="tree" aria-label={label} className={cx("flex flex-col gap-0.5", className, loading && "hidden")}>
       {all.map((row, index) => {
         const id = row.item.id;
         const selected = id === active;
-        const open = expanded.has(id);
+        const open = openSet.has(id);
         return (
           <div
             key={id || "all"}
@@ -182,9 +261,14 @@ export function TreeNav({ items, active, onChange, label, allLabel, className }:
             onFocus={() => setFocusId(id)}
             onClick={() => onChange(id)}
             onKeyDown={(e) => onKey(e, row, index)}
+            aria-haspopup="menu"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ anchor: e.currentTarget, id });
+            }}
             style={{ paddingLeft: `${0.5 + row.depth * 0.75}rem` }}
             className={cx(
-              "flex w-full cursor-pointer items-center gap-1 rounded-md py-1.5 pr-3 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "group/row flex w-full cursor-pointer items-center gap-1 rounded-md py-1.5 pr-3 text-left text-sm transition-colors motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-accent",
               selected ? "bg-accent-soft font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg",
             )}
           >
@@ -196,15 +280,40 @@ export function TreeNav({ items, active, onChange, label, allLabel, className }:
                 toggle(id, !open);
               }}
             >
-              <ChevronRight className={cx("size-3.5 transition-transform", open && "rotate-90")} />
+              <ChevronRight className={cx("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-90")} />
             </span>
-            <span className="min-w-0 flex-1 truncate">{row.item.label}</span>
+            <span className="min-w-0 flex-1 truncate"><Marked text={row.item.label} q={id === "" ? "" : q} /></span>
             {row.item.note && <span className="shrink-0 text-xs font-normal text-subtle">{row.item.note}</span>}
-            {row.item.count !== undefined && <span className="shrink-0 text-xs font-normal text-muted">{row.item.count}</span>}
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={`Menu for ${row.item.label}`}
+              className="invisible shrink-0 rounded p-0.5 text-muted hover:bg-hover group-hover/row:visible group-focus-within/row:visible"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenu({ anchor: e.currentTarget.closest<HTMLElement>('[role="treeitem"]') ?? e.currentTarget, id });
+              }}
+            >
+              <MoreHorizontal className="size-4" aria-hidden />
+            </button>
+            {row.item.count !== undefined && <span className="shrink-0 text-xs font-normal text-muted tabular-nums">{row.item.count}</span>}
           </div>
         );
       })}
+      {menu && (
+        <RowMenu
+          anchor={menu.anchor}
+          label={label0(menu.id) || allLabel}
+          items={menuItems(all.find((r) => r.item.id === menu.id) ?? all[0]!)}
+          onClose={(back) => {
+            const id = menu.id;
+            setMenu(null);
+            if (back) focusRow(id);
+          }}
+        />
+      )}
     </div>
+    </>
   );
 }
 

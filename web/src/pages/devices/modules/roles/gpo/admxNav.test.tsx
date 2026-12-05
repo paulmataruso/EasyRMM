@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { ResizableNav, TreeNav, treeRows, type TreeNavItem } from "../../../../../components/TreeNav";
@@ -152,6 +152,99 @@ describe("the category tree in the look and with the keys of the device section 
     expect(again.closest("[style]")!.className).toContain("min(var(--nav-w),45%)");
     await userEvent.dblClick(again);
     expect(again).toHaveAttribute("aria-valuenow", "208");
+  });
+});
+
+describe("the category tree's right-click menu", () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+  const ITEMS: TreeNavItem[] = [
+    { id: "r", label: "System", count: 3 },
+    { id: "r1", label: "Windows Time", parent: "r", count: 1 },
+    { id: "s", label: "Network", count: 1 },
+  ];
+  const names = () => screen.getAllByRole("menuitem").map((m) => m.textContent);
+
+  it("opens on right-click with Open, Expand, Expand all below, Collapse all and Copy category path, and acts", async () => {
+    render(<Harness items={ITEMS} />);
+    const tree = screen.getByRole("tree");
+    fireEvent.contextMenu(within(tree).getByRole("treeitem", { name: /System/ }));
+    expect(names()).toEqual(["Open", "Expand", "Expand all below", "Collapse all", "Copy category path"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Expand all below" }));
+    expect(within(tree).getByRole("treeitem", { name: /Windows Time/ })).toBeInTheDocument();
+    fireEvent.contextMenu(within(tree).getByRole("treeitem", { name: /Windows Time/ }));
+    expect(names()).toEqual(["Open", "Collapse all", "Copy category path"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    expect(screen.getByTestId("chosen")).toHaveTextContent("r1");
+    fireEvent.contextMenu(within(tree).getByRole("treeitem", { name: /Windows Time/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Collapse all" }));
+    expect(within(tree).queryByRole("treeitem", { name: /Windows Time/ })).not.toBeInTheDocument();
+  });
+
+  it("opens from the keyboard (Shift+F10, the context-menu key), returns focus on Escape, and from the ... button", async () => {
+    render(<Harness items={ITEMS} />);
+    const tree = screen.getByRole("tree");
+    const row = within(tree).getByRole("treeitem", { name: /Network/ });
+    row.focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    expect(screen.getByRole("menu", { name: "Network" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveFocus());
+    await userEvent.keyboard("{ContextMenu}");
+    expect(screen.getByRole("menu", { name: "Network" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(tree).getByRole("button", { name: "Menu for Network" }));
+    expect(screen.getByRole("menu", { name: "Network" })).toBeInTheDocument();
+  });
+
+  it("copies the category path", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<Harness items={ITEMS} start="r1" />);
+    fireEvent.contextMenu(within(screen.getByRole("tree")).getByRole("treeitem", { name: /Windows Time/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy category path" }));
+    expect(writeText).toHaveBeenCalledWith("System > Windows Time");
+  });
+});
+
+describe("the category tree's filter and states", () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+  const ITEMS: TreeNavItem[] = [
+    { id: "r", label: "System", count: 3 },
+    { id: "r1", label: "Windows Time", parent: "r", count: 1 },
+    { id: "s", label: "Network", count: 1 },
+  ];
+
+  it("keeps matches and the parents above them, opened, with the match marked; clearing it restores the tree", async () => {
+    render(<Harness items={ITEMS} />);
+    const tree = screen.getByRole("tree");
+    await userEvent.type(screen.getByRole("searchbox", { name: /Filter/ }), "time");
+    expect(within(tree).getByRole("treeitem", { name: /System/ })).toHaveAttribute("aria-expanded", "true");
+    const hit = within(tree).getByRole("treeitem", { name: /Windows Time/ });
+    expect(hit.querySelector("mark")).toHaveTextContent("Time");
+    expect(within(tree).queryByRole("treeitem", { name: /Network/ })).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("searchbox", { name: /Filter/ }));
+    expect(within(tree).getByRole("treeitem", { name: /Network/ })).toBeInTheDocument();
+    expect(within(tree).queryByRole("treeitem", { name: /Windows Time/ })).not.toBeInTheDocument();
+  });
+
+  it("says so when nothing matches, when there are no categories, and shows a skeleton while loading", async () => {
+    const { unmount } = render(<Harness items={ITEMS} />);
+    await userEvent.type(screen.getByRole("searchbox", { name: /Filter/ }), "zzz");
+    expect(screen.getByText(/No category matches/)).toBeInTheDocument();
+    unmount();
+    render(<Harness items={[]} />);
+    expect(screen.getByText("No categories in the loaded templates.")).toBeInTheDocument();
+    cleanup();
+    render(<ResizableNav title="Categories" storeKey="t" aside={<TreeNav label="Template categories" allLabel="All" items={[]} active="" onChange={() => {}} loading />}>x</ResizableNav>);
+    expect(screen.getByRole("status", { name: "Loading categories" })).toBeInTheDocument();
+    expect(screen.queryByText(/No categories/)).not.toBeInTheDocument();
   });
 });
 

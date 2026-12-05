@@ -51,3 +51,13 @@ New `components/TreeNav.tsx`, used by the ADMX browser in place of the old butto
   sidebar dragged wide.
 - That the new look matches the device column on screen (same classes, but not compared pixel by pixel).
 - The crash fix against the owner's host (not touched; needs a release).
+
+## Added: shared right-click menu and refinement
+
+- `TreeNav` uses the console's shared `RowMenu` (right-click, a "..." button on each row, Shift+F10 / the context-menu key):
+  Open, Expand/Collapse, Expand all below, Collapse all, Copy category path. A setting row in the list has the same
+  menu with Edit setting and Copy category path.
+- Refinement kept inside the design tokens: a filter box that stays at the top while the tree scrolls (matches marked,
+  parents shown and opened), skeleton while loading, empty and no-match states, tabular counts, reduced motion respected.
+  Not done: indent guides and category icons (flat, no decoration per DESIGN.md), scope switch stays in the toolbar.
+- No before/after screenshots: no browser rendering was available here.
