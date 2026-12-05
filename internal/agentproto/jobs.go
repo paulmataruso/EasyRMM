@@ -186,6 +186,10 @@ const (
 	// with Quick): a build without it refuses such a payload as malformed,
 	// and the server sends one only to an agent that lists it.
 	CapJobNativeLane = "job.native.lane"
+	// CapAgentRestart is the native action NativeAgentRestart: a build without
+	// it has no handler, and the server makes the job only for an agent that
+	// lists it.
+	CapAgentRestart = "agent.restart"
 )
 
 // CapBuiltin is the capability of one input version of a builtin, such as

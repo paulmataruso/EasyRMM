@@ -54,3 +54,29 @@ func TestStatusIsKeptBoundedAndTheLastOneStays(t *testing.T) {
 		t.Fatalf("%+v", again)
 	}
 }
+
+// Why collection that is on collects nothing is kept, bounded, and only for the
+// one state the agent says it with.
+func TestStatusKeepsWhyCollectionIsUnavailable(t *testing.T) {
+	f := newFx(t)
+	f.ingest(f.device1(), agentproto.CollectedBatch{Status: &agentproto.CollectedStatus{
+		Collection: &agentproto.CollectionStatus{State: agentproto.CollectionUnavailable, Detail: strings.Repeat("é", 400)},
+	}})
+	got, err := f.store.Status(f.ctx, database.System, f.dev)
+	if err != nil || got.Collection == nil || got.Collection.State != agentproto.CollectionUnavailable {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if len(got.Collection.Detail) > agentproto.MaxStatusDetail || strings.ContainsRune(got.Collection.Detail, '\uFFFD') {
+		t.Fatalf("detail %q", got.Collection.Detail)
+	}
+	// A state the server does not know is not stored; a status of nothing else leaves the last one.
+	f.ingest(f.device1(), agentproto.CollectedBatch{Status: &agentproto.CollectedStatus{Collection: &agentproto.CollectionStatus{State: "bogus"}}})
+	if again, _ := f.store.Status(f.ctx, database.System, f.dev); again.Collection == nil {
+		t.Fatal("an invalid status replaced a good one")
+	}
+	// A report without it clears it: collection runs, or is off.
+	f.ingest(f.device1(), agentproto.CollectedBatch{Status: &agentproto.CollectedStatus{Configure: &agentproto.ConfigureStatus{Mode: agentproto.ConfigureUndone, At: time.Now().UTC()}}})
+	if again, _ := f.store.Status(f.ctx, database.System, f.dev); again.Collection != nil {
+		t.Fatalf("%+v", again.Collection)
+	}
+}

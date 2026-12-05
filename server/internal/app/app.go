@@ -27,6 +27,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
+	"github.com/paulmataruso/easyrmm/server/internal/agentrestart"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
@@ -58,6 +59,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentfilesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentlogsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentrestartapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentupdatesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/alertsapi"
@@ -211,6 +213,8 @@ type Deps struct {
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
 	DiskSelfTest *diskselftest.Service
+	// AgentRestart restarts a device's agent.
+	AgentRestart *agentrestart.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
 	Inventory *inventory.Service
 	// Hardware stores devices' disk health (ADR-0065).
@@ -477,6 +481,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.DiskSelfTest = diskselftest.New(db, d.Jobs)
+	d.AgentRestart = agentrestart.New(d.Devices, d.Jobs)
 	// A scheduled task may start drive self-tests (ADR-0065, slice 7).
 	d.Schedule.SetSelfTests(d.DiskSelfTest)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
@@ -987,6 +992,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
+	agentrestartapi.New(d.AgentRestart).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
 	bmcapi.New(d.BMC).Register(mux)

@@ -133,6 +133,7 @@ export function device(id: string, name: string, extra: Partial<Device> = {}): D
     canReconnectRemote: false,
     canRepairPatching: false,
     canRepairEasyRmm: false,
+    canRestartAgent: false,
     canInstallPatching: false,
     patchingAgent: { state: "linked", reason: "" },
     remote: null,

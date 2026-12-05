@@ -72,3 +72,33 @@ func TestFileSourceStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectionStatusSaysWhyWindowsCollectsNothing(t *testing.T) {
+	if st := collectionStatus("windows", true, true, false); st == nil || st.State != agentproto.CollectionUnavailable || !strings.Contains(st.Detail, "Windows") {
+		t.Fatalf("%+v", st)
+	}
+	for _, c := range []struct {
+		goos             string
+		held, on, active bool
+	}{
+		{"linux", true, true, false},    // Linux installs its collector
+		{"windows", true, false, false}, // switched off
+		{"windows", false, true, false}, // no setting from the server
+		{"windows", true, true, true},   // a collector runs
+	} {
+		if st := collectionStatus(c.goos, c.held, c.on, c.active); st != nil {
+			t.Errorf("%+v says %+v", c, st)
+		}
+	}
+	var s logStatus
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	s.setCollection(collectionStatus("windows", true, true, false))
+	st, _ := s.due(now)
+	if st == nil || st.Collection == nil {
+		t.Fatal("the reason is not sent")
+	}
+	s.setCollection(nil)
+	if st, _ := s.due(now); st != nil {
+		t.Fatalf("a status with nothing to say is sent: %+v", st)
+	}
+}

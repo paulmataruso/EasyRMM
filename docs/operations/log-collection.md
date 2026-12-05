@@ -19,6 +19,17 @@ Nothing happens on a computer until the server sends a value.
 
 Turning `logs.configure` off puts back what was changed.
 
+**When collection starts.** The agent reads `logs.collect` from the settings the
+server sends with its heartbeats, and looks at the switch again every minute, so
+turning it on in the console starts collection within a minute or two without
+restarting the agent. **On Linux** it installs and starts the collector then,
+and the first logs arrive within a few minutes. **On Windows computers nothing is
+collected yet**: this version of the agent has no Windows collector (the
+`easyrmm-collect` service of ADR-0060, slice 3, is not built). The switch is
+accepted, and the device's **Logs** tab says so in a warning, "Nothing is
+collected from this computer", for as long as the switch is on. Turn it on
+for Windows computers once an agent that has the collector is installed.
+
 Every switch is set in the web UI, on the **Agent settings** pages (Settings
 for the platform, and an organization's, a site's or a device's own page): a
 switch shows as On or Off with a checkbox. `setup.sh` is not the only way to
