@@ -48,7 +48,7 @@ func TestEventlogFilesAPI(t *testing.T) {
 		Items []eventrules.Preset `json:"items"`
 	}
 	tech.expect(http.StatusOK, "GET", "/api/v1/eventlog/presets", nil, &presets)
-	if len(presets.Items) != 10 || presets.Items[0].Key != "unexpected-shutdowns" {
+	if len(presets.Items) != 11 || presets.Items[0].Key != "unexpected-shutdowns" {
 		t.Errorf("presets: %+v", presets.Items)
 	}
 	wantStatus(t, h.client().do("GET", "/api/v1/eventlog/presets", nil), http.StatusUnauthorized, "")
