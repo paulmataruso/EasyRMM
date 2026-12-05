@@ -113,7 +113,7 @@ func TestHostPathsOnWindows(t *testing.T) {
 	for path, want := range map[string]string{
 		`C:\Windows\System32`: "path_refused", `C:\Program Files\x`: "path_refused", `C:\PROGRA~1`: "path_refused",
 		`C:\a[1]`: "path_refused", `C:\ProgramData\EasyRMM\x`: "path_refused", `C:\ProgramData\Microsoft\x`: "path_refused",
-		`\\srv\share`: "path_refused", `C:\EasyRMM-no-such-folder-xyz`: "not_found",
+		`\\srv\share`: "path_refused", `C:\NoSuchFolderXyz`: "not_found",
 	} {
 		b, _ := json.Marshal(map[string]string{"path": path})
 		res := rolekittest.Run(t, browse, string(b))
