@@ -23,6 +23,8 @@ enforce that higher roles are strict supersets of lower ones.
 | `org.create`, `settings.manage` | | | | | ✓ |
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
+| `hyperv.view`, `hyperv.operate` (start, save, pause, resume, shut down, restart, turn off and reset with a step-up, create and rename a checkpoint) | | ✓ | ✓ | ✓ | ✓ |
+| `hyperv.manage`, `hyperv.destroy` | | | ✓ | ✓ | ✓ |
 | `ca.manage`, `ad.manage`, `ad.reset_password` | | | | ✓ | ✓ |
 | `quickassist.view`, `quickassist.link.create`, `quickassist.session` (Quick Assist, [ADR-0080](../architecture/adr/0080-quick-assist.md)) | | ✓ | ✓ | ✓ | ✓ |
 | `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install`, `quickassist.engine.select` | | | | ✓ | ✓ |
@@ -82,6 +84,15 @@ module state (users, shares, printers, certificates, backup paths) is more
 than a status light. Active Directory, certificate authority, DNS and DHCP
 power reaches the whole domain, not one site, so `ad.manage` and
 `ca.manage` start at Organization Administrator.
+
+Hyper-V ([ADR-0099](../architecture/adr/0099-hyper-v-management.md)) has four
+permissions. `hyperv.view` reads. `hyperv.operate` changes a virtual machine's
+run state and its checkpoints; a Technician may turn off or reset a hung VM,
+with a step-up. `hyperv.manage` creates and changes VMs, devices, switches,
+disks and host settings, exports and imports. `hyperv.destroy` deletes a VM, a
+checkpoint, a switch or a disk, applies a checkpoint and shrinks or merges a
+disk; every one of these needs a step-up. The console's picture and keys use
+`device.remote_desktop`. Read-Only holds none of them.
 
 ## Granting roles
 
