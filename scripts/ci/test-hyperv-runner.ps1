@@ -267,6 +267,8 @@ try {
                 if ($k -eq 'iso_finish' -and $name -eq 'hash') { Wait-Until "$k hash to be done" { [string]@((Get-E $ids[$k]).steps)[$r].state -eq 'done' } 90 }
                 else { Wait-Until "$k step $name to wait at its gate" { [string]@((Get-E $ids[$k]).steps)[$r].state -eq 'running' -and (Get-Started (Get-E $ids[$k]) $name) } 90 }
             }
+            # a sequence that ended its steps in an earlier round ends before the runner is killed: a kill between its last step and its end is another case
+            foreach ($k in @($seq.Keys | Where-Object { $live -notcontains $_ })) { Wait-State $ids[$k] 'succeeded' 90 }
             Stop-Runner
             Open-Runner
             foreach ($k in $live) { Wait-State $ids[$k] 'interrupted' 90 }
@@ -539,6 +541,8 @@ try {
         $sec = New-Object System.Security.AccessControl.DirectorySecurity
         $sec.SetSecurityDescriptorSddlForm((Get-RunnerAclText))
         Set-Acl -LiteralPath $runnerDir -AclObject $sec
+        $acl2 = Get-Acl -LiteralPath $runnerDir
+        Write-Host ('    after the restore: owner ' + $acl2.GetOwner([System.Security.Principal.SecurityIdentifier]).Value + ', sddl ' + $acl2.GetSecurityDescriptorSddlForm('Access'))
         Check 'the folder is ok again' (Get-RunnerFolderState) 'ok'
         Open-Runner
         Check 'and the runner works' (Wait-OpAck $id 30) $true
