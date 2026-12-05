@@ -1002,7 +1002,7 @@ function Get-Sha256Text([string]$fn_Text) {
     try { return ([BitConverter]::ToString($fn_sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($fn_Text))).Replace('-', '').ToLowerInvariant()) } finally { $fn_sha.Dispose() }
 }
 function Get-RunnerFolder { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV') }
-function Get-RunnerAclText { return 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-RunnerAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
 function Get-RunnerTaskName { return 'EasyRMM Hyper-V runner' }
 # 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
 function Get-RunnerFolderState {
