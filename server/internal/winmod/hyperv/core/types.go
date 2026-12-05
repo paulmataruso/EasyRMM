@@ -190,16 +190,21 @@ type Replication struct {
 
 // Job is a VMMS job (a row of hyperv.tasks).
 type Job struct {
-	ID        string  `json:"id"`
-	Type      string  `json:"type"`
-	TypeCode  int     `json:"typeCode"`
-	VMID      string  `json:"vmId"`
-	VMName    string  `json:"vmName"`
-	Percent   int     `json:"percent"`
-	State     string  `json:"state"`
-	Started   *string `json:"started"`
-	ErrorCode int     `json:"errorCode"`
-	Message   string  `json:"message"`
+	ID string `json:"id"`
+	// InstanceID is the job's InstanceID as Hyper-V returns it (case kept); the join key with an operation's journal entry.
+	InstanceID string  `json:"instanceId"`
+	Type       string  `json:"type"`
+	TypeCode   int     `json:"typeCode"`
+	VMID       string  `json:"vmId"`
+	VMName     string  `json:"vmName"`
+	Percent    int     `json:"percent"`
+	State      string  `json:"state"`
+	Started    *string `json:"started"`
+	ErrorCode  int     `json:"errorCode"`
+	Message    string  `json:"message"`
+	// OpID and Step name the operation and the step that run this job, when a journal entry on the computer names it.
+	OpID string `json:"opId,omitempty"`
+	Step string `json:"step,omitempty"`
 }
 
 // Tasks is hyperv.tasks: the jobs running now and those that ended in the last hour.

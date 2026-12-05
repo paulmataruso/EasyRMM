@@ -171,6 +171,24 @@ Case 'Get-SpaceReserve keeps the larger of 10 percent and 20 GiB free' 'pure' {
     Check 'leaving more than the reserve is fine' $exact.ok $true
 }
 
+Case 'Get-SpaceReserve on a fixed volume: 10 percent of a large one, 20 GiB of a small one, whatever the runner has' 'pure' {
+    # The volume is replaced by a fixed one, so the answer never depends on the computer's disk (a changed divisor is always caught).
+    $global:HvFixedVolume = @{ total = 1TB; free = 500GB }
+    function global:Get-VolumeSpace([string]$Path) { return [pscustomobject]@{ total = [long]$global:HvFixedVolume.total; free = [long]$global:HvFixedVolume.free } }
+    try {
+        $s = Get-SpaceReserve 'C:\x' 0
+        Check 'a 1 TiB volume keeps 10 percent' $s.reserveBytes ([long](1TB / 10))
+        Check 'free' $s.freeBytes ([long]500GB)
+        Check 'a change that leaves the reserve' (Get-SpaceReserve 'C:\x' ([long]390GB)).ok $true
+        Check 'a change that eats the reserve' (Get-SpaceReserve 'C:\x' ([long]450GB)).ok $false
+        $global:HvFixedVolume = @{ total = 100GB; free = 50GB }
+        Check 'a 100 GiB volume keeps 20 GiB' (Get-SpaceReserve 'C:\x' 0).reserveBytes ([long]20GB)
+    } finally {
+        Remove-Item -Path Function:\Get-VolumeSpace -ErrorAction SilentlyContinue
+        $null = Use-HvLib 'hvlib'
+    }
+}
+
 # --- finding an object by ID (needs a Hyper-V backend)
 Case 'a name that is a wildcard pattern never finds the wrong VM: lookups go by ID' 'hyperv' {
     $dir = New-HvFolder 'wild'

@@ -1,0 +1,5 @@
+
+# The runner has nobody to answer. These two replace hvlib's: a refusal inside a function it calls is an exception that the loop
+# catches, with its code and text kept; and a result is never printed.
+function Write-Result($ok, $data, $code, $message) { }
+function Stop-With($code, $message) { throw ('EASYRMM-STOP:' + [string]$code + ':' + [string]$message) }

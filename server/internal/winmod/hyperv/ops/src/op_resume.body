@@ -1,0 +1,8 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
+    Write-Result $true (Resume-OpEntry (Get-Text $p 'opId') ([int]$p.epoch) 'forward' $null $HvRunText $HvRunSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

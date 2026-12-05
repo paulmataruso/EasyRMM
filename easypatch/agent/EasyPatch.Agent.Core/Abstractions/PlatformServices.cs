@@ -312,6 +312,9 @@ public sealed record AgentPlatform(
     /// <summary>Windows Update policy overrides.</summary>
     public IPolicyRegistry? PolicyRegistry { get; init; }
 
+    /// <summary>The holds that EasyRMM's Hyper-V module writes while one of its operations runs on this computer (Windows only).</summary>
+    public IHyperVHold? HyperVHold { get; init; }
+
     /// <summary>Installs agent updates (the self-update capability also needs a release key; see
     /// <see cref="AgentRuntimeOptions.ReleasePublicKeys"/>).</summary>
     public IAgentInstaller? AgentInstaller { get; init; }
@@ -389,6 +392,11 @@ public sealed record AgentPlatform(
             {
                 list.Add(AgentCapabilities.RepairCompanion);
                 list.Add(AgentCapabilities.CollectLogs);
+            }
+
+            if (HyperVHold is not null)
+            {
+                list.Add(AgentCapabilities.HyperVHold);
             }
 
             return list;

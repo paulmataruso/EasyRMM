@@ -1,0 +1,196 @@
+# Cases for the Hyper-V failure-safety helpers (ADR-0099 section 1b; docs/notes/hyperv-safety-contract.md): the paths a write in progress
+# is kept to, the host hold's clock rules, the journal and its mutex, the job reader, and the only functions that delete a file.
+# Dot-sourced by scripts/ci/test-hyperv-helpers.ps1; see harness.ps1 for the case kinds. The runner itself is proven by
+# scripts/ci/test-hyperv-runner.ps1.
+
+$ErrorActionPreference = 'Stop'
+
+function New-OpsTestId { return [guid]::NewGuid().ToString() }
+function Remove-OpsTestKeys([string]$Id) {
+    Remove-OpSubKey ('Ops\' + $Id)
+    Remove-OpSubKey ('Hold\' + $Id)
+    Remove-OpSubKey ('Tombstones\' + $Id)
+}
+
+# --- paths
+Case 'a path with a staging folder is refused, unless the caller is the one that cleans it' 'pure' {
+    $d = New-HvFolder 'ops-path'
+    $staged = Join-Path $d '.easyrmm-partial-3f2a9c1e\a.vhdx'
+    Check-True 'refused' ((Get-PathReason $staged) -like '*still being written*')
+    Check-True 'refused in any case' ((Get-PathReason (Join-Path $d '.EASYRMM-PARTIAL-x\a.vhdx')) -ne '')
+    Check 'allowed for the cleaner' (Get-PathReason $staged $true) ''
+    Check 'a name that only looks like it' (Get-PathReason (Join-Path $d 'easyrmm-partial\a.vhdx')) ''
+    Check 'Assert-HostPath says path_refused' (Get-Stop { Assert-HostPath $staged }).code 'path_refused'
+}
+Case 'a junction or mount point is refused before anything is read about the volume (a cluster volume is one)' 'pure' {
+    $d = New-HvFolder 'ops-junction'
+    $target = Join-Path $d 'real'
+    $null = New-Item -ItemType Directory -Path $target
+    $link = Join-Path $d 'link'
+    cmd.exe /c mklink /J "`"$link`"" "`"$target`"" | Out-Null
+    $f = Join-Path $link 'a.vhdx'
+    [IO.File]::WriteAllBytes((Join-Path $target 'a.vhdx'), (New-Object byte[] 16))
+    Check-True 'the walk sees the link' (Test-ReparseUnder $f)
+    Check-True 'a folder with no link is not one' (-not (Test-ReparseUnder $target))
+    $v = Get-FileVerdict $f @()
+    Check 'the verdict is csv_delete_refused' $v.reason 'csv_delete_refused'
+    Check 'nothing was deleted' (Test-Path -LiteralPath (Join-Path $target 'a.vhdx')) $true
+    Check 'Remove-FileSafely refuses too' (Remove-FileSafely $f @()).ok $false
+    Check 'a folder is not removed through the link' (Remove-FolderIfEmpty $link) $false
+}
+Case 'a file of any other kind is refused, and so is a name that is a GUID when the server sent no list of VMs' 'pure' {
+    $d = New-HvFolder 'ops-ext'
+    $txt = Join-Path $d 'a.txt'
+    [IO.File]::WriteAllText($txt, 'x')
+    Check 'a text file' (Get-FileVerdict $txt @()).reason 'unknown_files'
+    $dll = Join-Path $d 'a.dll'
+    [IO.File]::WriteAllText($dll, 'x')
+    Check 'a program' (Remove-FileSafely $dll @()).reason 'unknown_files'
+    Check 'it is still there' (Test-Path -LiteralPath $dll) $true
+}
+Case 'a VM file is refused when the server sent no list of VMs, and when its name is no GUID' 'real' {
+    $d = New-HvFolder 'ops-guid'
+    $vmcx = Join-Path $d ((New-OpsTestId) + '.vmcx')
+    [IO.File]::WriteAllText($vmcx, 'x')
+    Check 'a VM file with no list' (Get-FileVerdict $vmcx $null).reason 'unknown_files'
+    Check 'a name that is no GUID' (Get-FileVerdict (Join-Path $d 'config.vmcx') @()).reason 'unknown_files'
+}
+
+# --- the hold's clock rules (contract 3.3)
+Case 'a hold is live while under its ceiling and not stalled, by the host clock; a hold that cannot be read is live' 'pure' {
+    $now = [datetime]::UtcNow
+    function New-H([int]$StartedAgo, [int]$ProgressAgo, [int]$Stalled = 28800, [int]$Ceiling = 604800) {
+        return [pscustomobject]@{ startedAt = (ConvertTo-TimeText $now.AddSeconds(-$StartedAgo)); lastProgressAt = (ConvertTo-TimeText $now.AddSeconds(-$ProgressAgo)); stalledLimitSeconds = $Stalled; ceilingSeconds = $Ceiling }
+    }
+    Check 'new' (Test-HoldLive (New-H 0 0) $now) $true
+    Check 'progress an hour ago' (Test-HoldLive (New-H 7200 3600) $now) $true
+    Check 'stalled for more than the limit' (Test-HoldLive (New-H 40000 30000) $now) $false
+    Check 'over the ceiling although progressing' (Test-HoldLive (New-H 700000 5) $now) $false
+    Check 'an interrupted entry holds to the ceiling (stalled limit = ceiling)' (Test-HoldLive (New-H 100000 100000 604800 604800) $now) $true
+    Check 'a clock that went back' (Test-HoldLive (New-H -5000 -5000) $now) $true
+    Check 'an empty hold' (Test-HoldLive ([pscustomobject]@{}) $now) $true
+    Check 'a hold with a date that is no date' (Test-HoldLive ([pscustomobject]@{ startedAt = 'yesterday'; lastProgressAt = 'now'; stalledLimitSeconds = 1; ceilingSeconds = 1 }) $now) $true
+}
+
+# --- the journal (registry, mutex)
+Case 'the journal: the hold is written before the entry, a second start of the same operation changes nothing, and a write flushes a new revision' 'real' {
+    $id = New-OpsTestId
+    try {
+        $steps = @(
+            @{ name = 'one'; title = 'One'; writing = $true; onFail = 'end'; rollback = 'undo_one' }
+            @{ name = 'two'; title = 'Two'; atomic = $true }
+        )
+        $r = New-OpJournal $id 'write' 'vhd_copy' '' 'vm-a' @('disk') ([pscustomobject]@{ path = 'D:\x.vhdx' }) $steps ('a' * 64) ('b' * 64) ([pscustomobject]@{ stalledLimitSeconds = 3600; ceilingSeconds = 7200 }) 'Nothing yet.'
+        Check 'created' $r.created $true
+        $e = $r.entry
+        Check 'state' $e.state 'starting'
+        Check 'epoch' $e.epoch 1
+        Check 'revision' $e.revision 1
+        Check 'no acknowledgement yet' $e.ackAt $null
+        Check 'journal version' $e.journalVersion 1
+        Check 'two steps' @($e.steps).Count 2
+        Check 'step defaults' @($e.steps)[0].onFail 'end'
+        Check 'step rollback' @($e.steps)[0].rollback 'undo_one'
+        Check 'the default of onFail is interrupt' @($e.steps)[1].onFail 'interrupt'
+        Check 'a boot time is recorded' ($null -ne $e.bootTime) $true
+        $hold = Read-OpJson ('Hold\' + $id) 'hold'
+        Check 'the hold has the limits the server gave' @($hold.stalledLimitSeconds, $hold.ceilingSeconds) @(3600, 7200)
+        Check 'the hold names the operation kind' $hold.kind 'write'
+        Check 'the hold is live' (Test-HostHold) $true
+        Check 'Get-HostHolds finds it with its entry' @(Get-HostHolds | Where-Object { $_.opId -eq $id -and $_.hasEntry -and $_.live }).Count 1
+        $again = New-OpJournal $id 'write' 'vhd_copy' '' 'vm-a' @('disk') $null $steps ('a' * 64) ('b' * 64) $null 'x'
+        Check 'the second start changes nothing' $again.created $false
+        Check 'and it reports the entry' $again.entry.revision 1
+        $progress = Set-OpStep $e 0 @{ state = 'starting'; startingAt = (Get-NowText) }
+        Check 'a change of state is progress' $progress $true
+        $e = Save-OpEntry $e $progress
+        $back = Read-OpEntry $id
+        Check 'revision 2 was written' $back.revision 2
+        Check 'the step state was written' @($back.steps)[0].state 'starting'
+        $idx = Add-OpOutput $back 'stagedFile' 'D:\.easyrmm-partial-3f2a9c1e\x.vhdx' 0 $true 100
+        Check 'the output is a leftover candidate, planned, and named by its step' @($back.outputs)[$idx].state 'planned'
+        Check 'the step names its output' @(@($back.steps)[0].outputs)[0] 0
+        Check 'the output is a candidate' @($back.outputs)[$idx].leftoverCandidate $true
+    } finally { Remove-OpsTestKeys $id }
+    Check 'cleaned up' (Test-OpSubKey ('Ops\' + $id)) $false
+}
+Case 'the journal mutex is held by one at a time, and a lapsed hold is not live' 'real' {
+    $mx = Lock-OpJournal
+    $second = $null
+    try {
+        $second = New-NamedMutex 'Global\EasyRMM-HyperV-Journal'
+        Check 'another handle cannot take it at once' $second.WaitOne(0) $false
+    } finally {
+        Unlock-OpJournal $mx
+        if ($null -ne $second) { $second.Dispose() }
+    }
+    $third = New-NamedMutex 'Global\EasyRMM-HyperV-Journal'
+    Check 'it can be taken after the release' $third.WaitOne(0) $true
+    $third.ReleaseMutex()
+    $third.Dispose()
+    $id = New-OpsTestId
+    try {
+        Initialize-OpRegistry
+        $old = [pscustomobject][ordered]@{ startedAt = (ConvertTo-TimeText ([datetime]::UtcNow.AddDays(-2))); lastProgressAt = (ConvertTo-TimeText ([datetime]::UtcNow.AddDays(-1))); stalledLimitSeconds = 28800; ceilingSeconds = 604800; kind = 'apply'; vm = '' }
+        Write-HostHold $id $old
+        Check 'a stalled hold is not live' @(Get-HostHolds | Where-Object { $_.opId -eq $id -and $_.live }).Count 0
+        Check 'it has no entry' @(Get-HostHolds | Where-Object { $_.opId -eq $id -and -not $_.hasEntry }).Count 1
+    } finally { Remove-OpsTestKeys $id }
+}
+
+# --- jobs
+Case 'Get-JobById finds a Msvm_StorageJob, in any case, and Get-JobRows lists it' 'real' {
+    $d = New-HvFolder 'ops-job'
+    $path = Join-Path $d 'job.vhdx'
+    $ims = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ImageManagementService)[0]
+    $sd = New-CimInstance -ClientOnly -Namespace root\virtualization\v2 -ClassName Msvm_VirtualHardDiskSettingData -Property @{ Type = [uint16]3; Format = [uint16]3; Path = $path; MaxInternalSize = [uint64]64MB; BlockSize = [uint32]0; LogicalSectorSize = [uint32]512; PhysicalSectorSize = [uint32]4096 }
+    $ser = [Microsoft.Management.Infrastructure.Serialization.CimSerializer]::Create()
+    $text = [System.Text.Encoding]::Unicode.GetString($ser.Serialize($sd, [Microsoft.Management.Infrastructure.Serialization.InstanceSerializationOptions]::None))
+    $r = Invoke-CimMethod -InputObject $ims -MethodName CreateVirtualHardDisk -Arguments @{ VirtualDiskSettingData = $text } -ErrorAction Stop
+    Check 'a job was started' ([int]$r.ReturnValue) 4096
+    $id = [string]$r.Job.InstanceID
+    $j = Get-JobById $id.ToLowerInvariant()
+    Check-True 'found by its ID, in lower case' ($null -ne $j)
+    Write-Host ('    job class ' + $j.CimClass.CimClassName + ', JobType ' + [string]$j.JobType + ', InstanceID ' + $id)
+    Check 'its class is Msvm_StorageJob' $j.CimClass.CimClassName 'Msvm_StorageJob'
+    $info = Read-JobInfo $id
+    Check 'Read-JobInfo says found' $info.found $true
+    $deadline = [datetime]::UtcNow.AddSeconds(60)
+    while ((Test-JobActive ([int](Read-JobInfo $id).jobState)) -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    $end = Read-JobInfo $id
+    Check 'it completed' @($end.jobState, $end.errorCode) @(7, 0)
+    Check-True 'Get-JobRows lists it with the case kept' (@(Get-JobRows | Where-Object { $_.instanceId -eq $id }).Count -eq 1)
+    Check 'a job that does not exist' (Get-JobById ([guid]::NewGuid().ToString())) $null
+    Check 'an empty ID' (Get-JobById '') $null
+}
+
+# --- files used by VMs
+Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, deletes one nobody uses, and re-reads the use at the moment' 'real' {
+    $d = New-HvFolder 'ops-use'
+    $vm = Hyper-V\New-VM -Name (New-HvName 'ops-use') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $d
+    $disk = Join-Path $d 'used.vhdx'
+    $null = Hyper-V\New-VHD -Path $disk -SizeBytes 32MB -Dynamic
+    Hyper-V\Add-VMHardDiskDrive -VM $vm -Path $disk
+    $child = Join-Path $d 'child.vhdx'
+    $parent = Join-Path $d 'parent.vhdx'
+    $null = Hyper-V\New-VHD -Path $parent -SizeBytes 32MB -Dynamic
+    $null = Hyper-V\New-VHD -Path $child -ParentPath $parent -Differencing
+    $free = Join-Path $d 'free.vhdx'
+    $null = Hyper-V\New-VHD -Path $free -SizeBytes 32MB -Dynamic
+    Check 'a disk a VM uses' (Remove-FileSafely $disk @()).reason 'in_use'
+    Check 'it is still there' (Test-Path -LiteralPath $disk) $true
+    Check 'a parent of another disk' (Remove-FileSafely $parent @()).reason 'vhd_is_parent'
+    Check 'a disk nobody uses' (Remove-FileSafely $free @()).ok $true
+    Check 'it is gone' (Test-Path -LiteralPath $free) $false
+    Check 'a file that is not there' (Remove-FileSafely $free @()).reason 'missing'
+    # a VM's own configuration file (named by the VM's ID) is never a leftover while the VM is registered here
+    $id = (ConvertTo-GuidText $vm.Id)
+    $cfg = Join-Path $d ($id + '.vmcx')
+    [IO.File]::WriteAllText($cfg, 'x')
+    Check 'a file named by a registered VM' (Get-FileVerdict $cfg @()).reason 'in_use'
+    $other = Join-Path $d ((New-OpsTestId) + '.vmcx')
+    [IO.File]::WriteAllText($other, 'x')
+    Check 'a file named by an ID the server lists' (Get-FileVerdict $other @((Split-Path -Leaf $other).Substring(0, 36))).reason 'in_use'
+    Check 'a file named by an ID nobody lists' (Remove-FileSafely $other @()).ok $true
+    Check 'Get-VmFileUse names the VM and its folder' (@((Get-VmFileUse @()).Ids.Keys) -contains $id) $true
+}

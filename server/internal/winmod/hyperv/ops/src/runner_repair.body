@@ -1,0 +1,13 @@
+# @runner
+try {
+    if (Test-OpRunnerRunning) { Stop-With 'runner_busy' 'The Hyper-V runner is working now. Repair it when it has stopped.' }
+    $why = Install-OpRunner $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    if ($why -ne '') { Stop-With 'runner_unavailable' (Get-RunnerReasonText $why) }
+    $open = Test-OpenEntries
+    $triggered = $false
+    if ($open) { $triggered = Start-OpRunner }
+    $s = Get-OpRunnerState $open
+    Write-Result $true ([ordered]@{ armed = $s.armed; folderOk = $s.folderOk; filesOk = $s.filesOk; taskPresent = $s.taskPresent; triggered = $triggered; hvrunSha = $s.hvrunSha }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

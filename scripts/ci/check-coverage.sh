@@ -76,6 +76,7 @@ floors=(
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"
   "server/internal/winmod/hyperv/lifecycle 85"
+  "server/internal/winmod/hyperv/ops      85"
   # The administrative-template engine (ADR-0083 section 3): ADMX and ADML parsing, Registry.pol, the plan of a choice, search and diff.
   "server/internal/admx                    82"
   # The files of a GPO's Security Settings and scripts (ADR-0083 section 4): INF, audit CSV, script lists.
