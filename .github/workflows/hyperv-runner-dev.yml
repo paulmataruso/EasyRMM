@@ -3,7 +3,7 @@ name: Hyper-V runner dev
 on:
   push:
     branches: [feat/hyperv-safety-host]
-    paths: ['.github/workflows/hyperv-runner-dev.yml']
+    paths: ['.github/workflows/hyperv-runner-dev.yml', 'scripts/ci/test-hyperv-runner.ps1', 'server/internal/winmod/hyperv/**']
 permissions:
   contents: read
 jobs:
