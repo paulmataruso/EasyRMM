@@ -1,0 +1,48 @@
+package winmod
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+)
+
+// OperationDevice is the computer an operation runs on, as the job's transaction resolved it.
+type OperationDevice struct {
+	ID, Org, Site uuid.UUID
+	Name          string
+	// Accepts is what its agent last said it accepts.
+	Accepts []string
+}
+
+// OperationRequest is one request of an operation action, a control action or an action that deletes files, in the
+// transaction that creates its job.
+type OperationRequest struct {
+	Caller access.Caller
+	Device OperationDevice
+	Action Action
+	// Params are the validated parameters, in their canonical forms, without secrets and without server-only ones.
+	Params map[string]any
+	// Acks are the extra confirmations the person gave beyond the typed one.
+	Acks []string
+}
+
+// OperationCheck is what the gate decided for a request.
+type OperationCheck struct {
+	// Inject are the server-only parameters to add after validation and before signing.
+	Inject map[string]any
+	// StepUp makes the request need a step-up, as a destructive action does.
+	StepUp bool
+	// Data is what the gate keeps for its RecordOperation.
+	Data any
+}
+
+// OperationGate is the Hyper-V module's failure-safety gate (ADR-0099 section 14): it runs in the transaction that
+// creates a job of an operation action. CheckOperation is the preflight (it refuses before any job exists) and
+// RecordOperation writes the operation's record, in the same transaction, so a failed step-up leaves nothing.
+type OperationGate interface {
+	CheckOperation(ctx context.Context, tx pgx.Tx, req OperationRequest) (OperationCheck, error)
+	RecordOperation(ctx context.Context, tx pgx.Tx, req OperationRequest, chk OperationCheck, job uuid.UUID) error
+}

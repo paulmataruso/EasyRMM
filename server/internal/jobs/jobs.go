@@ -151,6 +151,10 @@ type Program struct {
 const (
 	HeldUnable     = "unable"
 	HeldUnreported = "unreported"
+	// HeldHyperV: a Hyper-V operation holds the computer, so a restart, shutdown or installer waits. HeldHyperVConfirm:
+	// it was held, and now waits for Run now or Cancel (it never runs late by itself).
+	HeldHyperV        = "hyperv"
+	HeldHyperVConfirm = "hyperv_confirm"
 )
 
 // acceptsNow is the SQL form of what a device d's agent last said it
@@ -215,6 +219,9 @@ type JobInput struct {
 	// (ADR-0064, Targets).
 	Selection    *Selection `json:"selection,omitempty"`
 	ConfirmCount int        `json:"confirmCount"`
+	// HeldWindowEnd is the end of the maintenance window a scheduled task runs in (zero for none): a run a Hyper-V
+	// hold keeps back expires then.
+	HeldWindowEnd time.Time `json:"-"`
 }
 
 // target is a device a job is about to run on.
@@ -290,7 +297,7 @@ func (s *Service) CreateJob(ctx context.Context, c access.Caller, in JobInput) (
 		}
 		*sp = spec{
 			kind: KindScript, scriptID: &sc.ID, name: sc.Name, shell: sc.Shell, pwshFallback: sc.PwshFallback, body: sc.Body, args: args,
-			timeout: timeout, auditAction: "device.script_run", details: details,
+			timeout: timeout, auditAction: "device.script_run", details: details, heldWindowEnd: in.HeldWindowEnd,
 		}
 		if in.Selection != nil {
 			return s.useSelection(ctx, tx, c, *in.Selection, in.ConfirmCount, sp, scriptRule(sc))
@@ -379,6 +386,9 @@ type spec struct {
 	// inserted runs in the job's transaction after its runs are written:
 	// a winmod job seals its secrets there.
 	inserted func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, expires time.Time) error
+	// heldWindowEnd, for a held kind made by a scheduled task with a window, is the window's end: the run expires
+	// then if a Hyper-V hold kept it back (held_past_window). Zero for a one-off.
+	heldWindowEnd time.Time
 	// selection is the organization, site or group the devices were chosen
 	// by; kept with the job.
 	selection *JobSelection
@@ -464,16 +474,24 @@ func (s *Service) create(ctx context.Context, c access.Caller, wait int, sp *spe
 			executor, nullText(sp.builtin), nullText(sp.lane), signed, sp.maintenance, sp.native); err != nil {
 			return err
 		}
+		if err := markHeldKind(ctx, tx, jobID, sp); err != nil {
+			return err
+		}
 		if len(sp.input) > 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO job_inputs (job_id, input, input_bytes) VALUES ($1, $2, $3)`,
 				jobID, []byte(sp.input), len(sp.input)); err != nil {
 				return err
 			}
 		}
+		var windowEnd any
+		if heldByHyperV(sp) {
+			windowEnd = nullTime(sp.heldWindowEnd)
+		}
 		for _, t := range targets {
 			var runID uuid.UUID
-			if err := tx.QueryRow(ctx, `INSERT INTO job_runs (job_id, organization_id, site_id, device_id, expires_at, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, jobID, t.org, t.site, t.id, expires, now).Scan(&runID); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO job_runs (job_id, organization_id, site_id, device_id, expires_at, created_at, held_window)
+				VALUES ($1, $2, $3, $4, least($5::timestamptz, coalesce($7::timestamptz, $5::timestamptz)), $6, $7::timestamptz IS NOT NULL) RETURNING id`, jobID, t.org, t.site, t.id, expires, now,
+				windowEnd).Scan(&runID); err != nil {
 				return err
 			}
 			details := map[string]any{
@@ -1076,4 +1094,12 @@ func (s *Service) cancel(ctx context.Context, c access.Caller, where string, id 
 	}
 	s.hub.notify(notify...)
 	return nil
+}
+
+// nullTime is NULL for the zero time.
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
