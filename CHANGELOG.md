@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.17] - 2026-12-05
+
+Ships with patching engine 1.13.12 (no engine change; the version moves with the release).
+
+### Fixed
+
+- **The Linux agent no longer locks `/usr/local/bin`.** Since the release that added install directory protection
+  ([ADR-0084](docs/architecture/adr/0084-agent-self-recovery.md)), the agent set `/usr/local/bin` to mode 0700 on every
+  Linux machine it installed or upgraded on, so only root could run programs kept there. Every Linux agent installed
+  or upgraded since that release was affected. The agent now refuses to restrict shared system folders (`/`, `/bin`,
+  `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`, `/usr/local/sbin`, `/opt`). On start, an agent that finds
+  `/usr/local/bin` owned by root with mode exactly 0700 sets it back to 0755, once, and logs a warning. Nothing to do
+  at the host: upgrading the agent repairs the folder.
+- The log collector's service no longer fails with `226/NAMESPACE` where `/var/lib/easyrmm-hardening` does not exist.
+- Chocolatey uninstall also removes the dependencies the package pulled in (such as `7zip.install`).
+- The registry owner reader answers within its deadline: a request with no audit subcategory (every registry prepare)
+  no longer runs `gpresult`, so the answer is `none` instead of `cannot_tell`.
+- Linux audit records with extra fields (`res=1` followed by `AUID="..."`) are split into fields correctly; `op` and
+  `gid` are fields too.
+
 ## [1.0.0-rc.16] - 2026-12-04
 
 Ships with patching engine 1.13.11 (no engine change; the version moves with the release).
