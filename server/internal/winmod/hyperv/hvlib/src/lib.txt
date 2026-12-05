@@ -324,7 +324,7 @@ function Get-RowText($Row, [string]$Key) {
     return Get-Text $Row $Key
 }
 function Get-RowKey([string]$Name, [string]$Id) { return ($Name.ToLowerInvariant() + [string][char]1 + $Id) }
-function Sort-Rows($Rows) {
+function Get-SortedRows($Rows) {
     $rows = @($Rows)
     if ($rows.Count -lt 2) { return $rows }
     $keys = [string[]]@($rows | ForEach-Object { Get-RowKey (Get-RowText $_ 'name') (Get-RowText $_ 'id') })
@@ -333,7 +333,7 @@ function Sort-Rows($Rows) {
     return $items
 }
 function Limit-Page($Rows, [string]$After, [int]$Size, [int]$MaxBytes) {
-    $rows = @(Sort-Rows $Rows)
+    $rows = @(Get-SortedRows $Rows)
     $total = $rows.Count
     $start = 0
     if ($After.Length -ge 37 -and $After[36] -eq '|') {

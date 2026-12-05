@@ -32,7 +32,7 @@ try {
                 $files += [ordered]@{ name = [string]$e.Name; path = [string]$e.FullName; kind = 'file'; sizeBytes = [long]$e.Length; modified = Get-UtcText $e.LastWriteTime }
             }
         }
-        $all = @(Sort-Rows $folders) + @(Sort-Rows $files)
+        $all = @(Get-SortedRows $folders) + @(Get-SortedRows $files)
         if ($all.Count -gt 500) { $truncated = $true; $all = @($all[0..499]) }
         $items = @($all)
     }

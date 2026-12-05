@@ -22,7 +22,7 @@ func catalog(t *testing.T) *winmod.Catalog {
 	return c
 }
 
-// The catalogue of ADR-0099 section 4, as data: tier, step-up, permission, timeout, freshness and schedule of each action.
+// The catalog of ADR-0099 section 4, as data: tier, step-up, permission, timeout, freshness and schedule of each action.
 func TestCatalogueTable(t *testing.T) {
 	type row struct {
 		perm                  rbac.Permission

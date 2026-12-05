@@ -329,7 +329,7 @@ function Get-RowText($fn_Row, [string]$fn_Key) {
     return Get-Text $fn_Row $fn_Key
 }
 function Get-RowKey([string]$fn_Name, [string]$fn_Id) { return ($fn_Name.ToLowerInvariant() + [string][char]1 + $fn_Id) }
-function Sort-Rows($fn_Rows) {
+function Get-SortedRows($fn_Rows) {
     $fn_rows = @($fn_Rows)
     if ($fn_rows.Count -lt 2) { return $fn_rows }
     $fn_keys = [string[]]@($fn_rows | ForEach-Object { Get-RowKey (Get-RowText $_ 'name') (Get-RowText $_ 'id') })
@@ -338,7 +338,7 @@ function Sort-Rows($fn_Rows) {
     return $fn_items
 }
 function Limit-Page($fn_Rows, [string]$fn_After, [int]$fn_Size, [int]$fn_MaxBytes) {
-    $fn_rows = @(Sort-Rows $fn_Rows)
+    $fn_rows = @(Get-SortedRows $fn_Rows)
     $fn_total = $fn_rows.Count
     $fn_start = 0
     if ($fn_After.Length -ge 37 -and $fn_After[36] -eq '|') {
@@ -469,7 +469,7 @@ function Get-JobRows {
 
 try {
     Import-HyperV
-    $vm = Get-TargetVm ([string]$p.vmId) ''
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
     $index = Get-VmIndex
     $row = ConvertTo-VmRow $vm $index
     $id = [string]$row.id

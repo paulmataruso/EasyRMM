@@ -1,6 +1,6 @@
 try {
     Import-HyperV
-    $vm = Get-TargetVm ([string]$p.vmId) ''
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
     $index = Get-VmIndex
     $row = ConvertTo-VmRow $vm $index
     $id = [string]$row.id

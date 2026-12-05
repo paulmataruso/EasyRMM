@@ -124,6 +124,47 @@ func TestNoMessageMatching(t *testing.T) {
 	}
 }
 
+var (
+	stopCode    = regexp.MustCompile(`Stop-With\s+'([a-z][a-z0-9_]*)'`)
+	refusalKey  = regexp.MustCompile(`(?m)^\s*([a-z][a-z0-9_]*):\s*"`)
+	webRefusals = "../../../../web/src/pages/devices/modules/hyperv"
+)
+
+// Every refusal code a script can print has a sentence in the console's refusal table, and the table holds no code that
+// no script prints (ADR-0099 section 9).
+func TestEveryRefusalHasAText(t *testing.T) {
+	used := map[string]string{}
+	for f, s := range sources(t) {
+		for _, m := range stopCode.FindAllStringSubmatch(s, -1) {
+			used[m[1]] = f
+		}
+	}
+	files, err := filepath.Glob(webRefusals + "/*/refusals.ts")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no refusal tables under %s: %v", webRefusals, err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f) //nolint:gosec // the repository's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range refusalKey.FindAllStringSubmatch(string(b), -1) {
+			have[m[1]] = true
+		}
+	}
+	for code, f := range used {
+		if !have[code] {
+			t.Errorf("%s prints the refusal %q, which has no text in %s", f, code, webRefusals)
+		}
+	}
+	for code := range have {
+		if _, ok := used[code]; !ok {
+			t.Errorf("the table has a text for %q, which no script prints", code)
+		}
+	}
+}
+
 func TestEveryScriptImportsFirstExceptTheTwoThatDoNot(t *testing.T) {
 	exempt := map[string]bool{"status": true, "tools_install": true}
 	bodies, _ := filepath.Glob("*/src/*.body")

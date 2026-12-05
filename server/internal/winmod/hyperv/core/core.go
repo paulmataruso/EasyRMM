@@ -19,7 +19,7 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 
 // Actions are the foundation's seven actions (ADR-0099 section 4).
 //
-// When the framework gains winmod.Action's Invalidates, Wait and Quick fields (WP-F), set them here as the catalogue
+// When the framework gains winmod.Action's Invalidates, Wait and Quick fields (WP-F), set them here as the catalog
 // says: tools_install drops every snapshot (Invalidates: all) and waits 2 minutes (Wait: hvlib.WaitTier3). The reads
 // have no Wait and the module's changes elsewhere never drop status, inventory or health.
 func Actions() []winmod.Action {

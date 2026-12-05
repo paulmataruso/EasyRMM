@@ -1,4 +1,4 @@
-// Package hyperv gathers the Hyper-V module's catalogue (ADR-0099) for app.go: wiring one more sub-package is one line in
+// Package hyperv gathers the Hyper-V module's catalog (ADR-0099) for app.go: wiring one more sub-package is one line in
 // Actions, and the wiring in app.go never changes.
 package hyperv
 
@@ -9,7 +9,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
 )
 
-// Actions are every Hyper-V sub-package's catalogue entries.
+// Actions are every Hyper-V sub-package's catalog entries.
 func Actions() []winmod.Action {
 	var all []winmod.Action
 	for _, a := range [][]winmod.Action{

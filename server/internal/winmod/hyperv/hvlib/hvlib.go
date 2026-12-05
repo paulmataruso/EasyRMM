@@ -1,4 +1,4 @@
-// Package hvlib is what every Hyper-V sub-package of ADR-0099 shares: the constructors that make a catalogue entry of a
+// Package hvlib is what every Hyper-V sub-package of ADR-0099 shares: the constructors that make a catalog entry of a
 // tier, the parameter types and their checks (names, paths, pages), the guard that refuses a change to a clustered VM, the
 // keep and wait constants, and the result types more than one package reads. The PowerShell side is in src/ (head.txt and
 // lib.txt), which the sibling gen.sh puts in front of every body. src/lib.txt is frozen once the walking skeleton is proven.
@@ -64,7 +64,7 @@ func (s Scripts) entry(name, label string, timeout int, perm rbac.Permission, pa
 }
 
 // Read is a read: no confirmation, no step-up, kept an hour. The caller sets Decode, and Freshness or Schedule where
-// the catalogue says so.
+// the catalog says so.
 func Read(s Scripts, name, label string, timeout int, perm rbac.Permission, params ...winmod.Param) winmod.Action {
 	return s.entry(name, label, timeout, perm, params)
 }
@@ -164,11 +164,19 @@ func CheckNewName(s string) string {
 	return ""
 }
 
+func isDrivePath(s string) bool {
+	if len(s) < 3 {
+		return false
+	}
+	letter := (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')
+	return letter && s[1] == ':' && s[2] == '\\'
+}
+
 // CheckPath refuses a path that is not a local drive path or holds a character a cmdlet could take for a pattern. The
 // script's Test-HostPath then checks the volume, the system folders, short names and links on the computer.
 func CheckPath(s string) string {
 	switch {
-	case len(s) < 3 || !((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) || s[1] != ':' || s[2] != '\\':
+	case !isDrivePath(s):
 		return "Use an absolute path on a local drive, such as C:\\Folder."
 	case strings.ContainsAny(s, pathForbidden) || strings.Contains(s[2:], ":"):
 		return "The path must not contain * ? [ ] ` / : < > \" |."
@@ -251,8 +259,8 @@ func GuardNotClustered(look winmod.SnapshotLookup, params map[string]any) error 
 		return nil
 	}
 	var inv Inventory
-	if json.Unmarshal(raw, &inv) != nil {
-		return nil
+	if err := json.Unmarshal(raw, &inv); err != nil {
+		return nil //nolint:nilerr // an unreadable snapshot is not a refusal: the script checks again on the computer
 	}
 	for _, vm := range inv.VMs {
 		if strings.EqualFold(vm.ID, id) && vm.Clustered {

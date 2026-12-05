@@ -56,7 +56,7 @@ func TestConstructorsSetTheTier(t *testing.T) {
 func TestAMissingScriptPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Error("a missing script must panic when the catalogue is built")
+			t.Error("a missing script must panic when the catalog is built")
 		}
 	}()
 	Read(scripts(), "nope", "N", 60, rbac.PermHyperVView)
