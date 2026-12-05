@@ -46,6 +46,11 @@ func TestMatches(t *testing.T) {
 		{"locked", "windows.security", ev("4740", "", nil), []string{AccountLocked}},
 		{"service 7045", "windows.system", ev("7045", "", map[string]string{"provider": "Service Control Manager"}), []string{ServiceInstalled}},
 		{"service 4697", "windows.security", ev("4697", "", nil), []string{ServiceInstalled}},
+		{"hyperv reset", "windows.hyperv", ev("18560", "", map[string]string{"provider": "Microsoft-Windows-Hyper-V-Worker"}), []string{HyperVVMCrashed}},
+		{"hyperv fatal", "windows.hyperv", ev("18590", "", map[string]string{"provider": "Microsoft-Windows-Hyper-V-Worker"}), []string{HyperVVMCrashed}},
+		{"hyperv vmms same id", "windows.hyperv", ev("18560", "", map[string]string{"provider": "Microsoft-Windows-Hyper-V-VMMS"}), nil},
+		{"hyperv other id", "windows.hyperv", ev("18500", "", map[string]string{"provider": "Microsoft-Windows-Hyper-V-Worker"}), nil},
+		{"hyperv id from other source", "windows.system", ev("18560", "", map[string]string{"provider": "Microsoft-Windows-Hyper-V-Worker"}), nil},
 		{"nothing", "windows.application", ev("1", "", nil), nil},
 	}
 	for _, c := range cases {
@@ -76,5 +81,12 @@ func TestCatalogIsConsistent(t *testing.T) {
 	}
 	if Valid("nope") {
 		t.Fatal("unknown key is valid")
+	}
+}
+
+func TestHyperVCrashIsOffByDefault(t *testing.T) {
+	d, ok := ByKey(HyperVVMCrashed)
+	if !ok || d.On || d.Mode != Sticky || d.Severity != "warning" {
+		t.Fatalf("%+v", d)
 	}
 }
