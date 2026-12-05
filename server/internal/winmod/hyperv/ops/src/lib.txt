@@ -224,7 +224,8 @@ function Get-JobCancelClass($J) {
 # Msvm_StorageJob.JobType values seen on a real Hyper-V host (hosted runner, proof 11): 1 is CreateVirtualHardDisk and 6 is
 # ConvertVirtualHardDisk. Both write only a file that the operation staged, so canceling one is safe.
 function Get-CancelableStorageTypes { return @(1, 6) }
-function Get-MergeStorageTypes { return @() }
+# JobType 5 is MergeVirtualHardDisk (seen in proof 12b). A merge is never canceled: stopping it half-way can damage the disks.
+function Get-MergeStorageTypes { return @(5) }
 function Get-ReplicaJobTypes { return @() }
 function Test-JobClustered($J) {
     foreach ($a in @(Get-CimAssociatedInstance -InputObject $J -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {

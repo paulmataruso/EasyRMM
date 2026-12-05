@@ -71,7 +71,24 @@ function New-TestOp([string]$Kind, [string[]]$Names, $Params, [hashtable]$Per = 
     if (-not $r.created) { throw 'the operation already exists' }
     return $id
 }
-function Open-Runner { if (-not (Start-OpRunner)) { throw 'the runner task could not be started' } }
+function Open-Runner {
+    # The task runs one instance at a time (IgnoreNew): a start while the killed runner's instance is still ending does nothing, so, as
+    # Wait-OpAck does in the product, the start is repeated until a runner other than the previous one is running.
+    $old = 0
+    try { $old = [int](Read-OpJson '' 'Runner').pid } catch { $old = 0 }
+    $until = [datetime]::UtcNow.AddSeconds(60)
+    while ($true) {
+        if (-not (Start-OpRunner)) { throw 'the runner task could not be started' }
+        $t = [datetime]::UtcNow.AddSeconds(4)
+        while ([datetime]::UtcNow -lt $t) {
+            $p = 0
+            try { $p = [int](Read-OpJson '' 'Runner').pid } catch { $p = 0 }
+            if ($p -ne 0 -and $p -ne $old -and $null -ne (Get-Process -Id $p -ErrorAction SilentlyContinue)) { return }
+            Start-Sleep -Milliseconds 300
+        }
+        if ([datetime]::UtcNow -ge $until) { return }
+    }
+}
 function Stop-Runner {
     $info = Read-OpJson '' 'Runner'
     $p = Get-Process -Id ([int]$info.pid) -ErrorAction SilentlyContinue
@@ -300,10 +317,8 @@ try {
         $id = New-TestOp 'apply' @('checkpoint', 'turn_off', 'apply') ([pscustomobject]@{ gateDir = $gates })
         Open-Runner
         Wait-Until 'step one to wait' { [string]@((Get-E $id).steps)[0].state -eq 'running' -and (Get-Started (Get-E $id) 'checkpoint') } 60
-        Stop-Runner
         $before = Get-OpValue ('Ops\' + $id) 'entry'
         Set-Gate (Get-E $id) 'checkpoint'
-        Open-Runner
         Wait-Until 'step two to be started' { Get-Started (Get-E $id) 'turn_off' } 60
         Stop-Runner
         $rev = [int](Get-E $id).revision
@@ -506,6 +521,7 @@ try {
         Wait-State $id 'succeeded' 60
     }
     Case '15: a runner folder with another access list makes the task exit 9 without running the file' 'real' {
+        try { Stop-Runner } catch { $null = $_ }
         $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
         & $icacls $runnerDir /grant '*S-1-5-32-545:(OI)(CI)F' | Out-Null
         Check 'the folder is no longer ok' (Get-RunnerFolderState) 'acl'
