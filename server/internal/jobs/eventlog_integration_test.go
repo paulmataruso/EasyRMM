@@ -334,6 +334,9 @@ func TestEventlogResultIsCheckedRedactedKeptAndRead(t *testing.T) {
 	ls = append(ls[:1], append([]string{pos}, ls[1:]...)...)
 	e.answer(run.RunID, agentproto.RunSucceeded, ls)
 	v := readView(t, e, e.tech, run.RunID)
+	if v.Sensitive {
+		t.Errorf("a query that did not ask for sensitive data reads back as sensitive")
+	}
 	if v.State != "reported" || len(v.Events) != 2 || !v.Complete || v.AgentVersion != "1.5.0" || v.End == nil || v.End.Redacted != 1 || len(v.Pos) != 1 {
 		t.Fatalf("view: %+v", v)
 	}
@@ -467,7 +470,7 @@ func TestEventlogSensitiveResultNeedsThePermissionAgain(t *testing.T) {
 	})
 	e.answer(run.RunID, agentproto.RunSucceeded, ls)
 	v := readView(t, e, e.orgAdmin, run.RunID)
-	if v.State != "reported" || !v.Sensitive && len(v.Events) != 1 || !strings.Contains(v.Events[0].XML, "sec-marker") {
+	if v.State != "reported" || !v.Sensitive || len(v.Events) != 1 || !strings.Contains(v.Events[0].XML, "sec-marker") {
 		t.Fatalf("an organization administrator reads a Security event: %+v", v)
 	}
 	// The same person, an hour later, no longer holding the permission: refused,

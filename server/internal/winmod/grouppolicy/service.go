@@ -116,26 +116,39 @@ var contentChange = map[string]bool{"gpo_rename": true, "gpo_delete": true, "gpo
 	"nrpt_set": true, "nrpt_remove": true, "ipsec_set": true, "ipsec_remove": true, "perm_set": true, "perm_remove": true,
 	"applocker_rule_set": true, "applocker_rule_remove": true, "applocker_mode_set": true, "applocker_defaults": true}
 
+// LinkStateLife is how long a read of a GPO's links is trusted after the module's snapshots were dropped by a change.
+const LinkStateLife = time.Hour
+
 // linkedSensitive says, from what the console last read of the GPO on this controller, whether it is linked at the domain
-// root, to the Domain Controllers OU or to a site. A GPO the console has no readable record of counts as linked there:
-// the guard fails closed (decided in review), and the console reads a GPO before it offers to change it.
-func linkedSensitive(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string) bool {
+// root, to the Domain Controllers OU or to a site, and whether it knows at all. The snapshot of the GPO is used first; a change
+// drops the module's snapshots, so the last read of the GPO's links is also kept in gpo_link_state, which a change to the links
+// (or deleting the GPO) drops but a change to its settings does not. A GPO with no readable record counts as linked there (the
+// guard fails closed, decided in review).
+func linkedSensitive(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string) (sensitive, known bool) {
 	raw, err := json.Marshal(map[string]string{"id": id})
 	if err != nil {
-		return true
+		return true, false
 	}
 	key, err := winmod.ParamsKey(raw)
 	if err != nil {
-		return true
+		return true, false
 	}
 	var data []byte
-	if err := tx.QueryRow(ctx, `SELECT data FROM windows_module_snapshots WHERE device_id = $1 AND action = 'group_policy.gpo_get' AND params_hash = $2`, device, key).Scan(&data); err != nil {
-		return true
+	if err := tx.QueryRow(ctx, `SELECT data FROM windows_module_snapshots WHERE device_id = $1 AND action = 'group_policy.gpo_get' AND params_hash = $2`, device, key).Scan(&data); err == nil {
+		var d GPODetail
+		if json.Unmarshal(data, &d) == nil {
+			return linksSensitive(d), true
+		}
 	}
-	var d GPODetail
-	if json.Unmarshal(data, &d) != nil {
-		return true
+	var kept bool
+	if err := tx.QueryRow(ctx, `SELECT sensitive FROM gpo_link_state WHERE device_id = $1 AND gpo_id = $2 AND read_at > now() - make_interval(secs => $3)`,
+		device, id, LinkStateLife.Seconds()).Scan(&kept); err == nil {
+		return kept, true
 	}
+	return true, false
+}
+
+func linksSensitive(d GPODetail) bool {
 	for _, l := range d.ReportLinks {
 		if l.Sensitive {
 			return true
@@ -144,32 +157,49 @@ func linkedSensitive(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string
 	return false
 }
 
+// keepLinkState records where a read of a GPO found it linked.
+func keepLinkState(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string, sensitive bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO gpo_link_state (device_id, gpo_id, sensitive, read_at) VALUES ($1, $2, $3, now())
+		ON CONFLICT (device_id, gpo_id) DO UPDATE SET sensitive = excluded.sensitive, read_at = excluded.read_at`, device, id, sensitive)
+	return err
+}
+
+// dropLinkState forgets where a GPO was linked after a change to its links, or after it was deleted.
+func dropLinkState(ctx context.Context, tx pgx.Tx, device uuid.UUID, id string) error {
+	_, err := tx.Exec(ctx, `DELETE FROM gpo_link_state WHERE device_id = $1 AND gpo_id = $2`, device, id)
+	return err
+}
+
 // Requirement says whether a change needs a second person and why: "default_policy", "sensitive_link", or "organization".
-func (s *Service) requirement(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, action string, p map[string]any) (string, error) {
+//
+// unread is true when the change is held only because EasyRMM has no record of where the GPO is linked: the answer then names what to read.
+func (s *Service) requirement(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, action string, p map[string]any) (why string, unread bool, err error) {
 	if !NeedsApprovalCheck(action) {
-		return "", nil
+		return "", false, nil
 	}
 	set, err := settingsIn(ctx, tx, org)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	why := Sensitivity(action, p)
+	why = Sensitivity(action, p)
 	short := strings.TrimPrefix(action, "group_policy.")
 	if why == "" && contentChange[short] {
-		if id, _ := p["id"].(string); id != "" && linkedSensitive(ctx, tx, device, id) {
-			why = "sensitive_link"
+		if id, _ := p["id"].(string); id != "" {
+			if sensitive, known := linkedSensitive(ctx, tx, device, id); sensitive {
+				why, unread = "sensitive_link", !known
+			}
 		}
 	}
 	switch {
 	case why != "" && set.ApprovalSensitive:
-		return why, nil
+		return why, unread, nil
 	case set.ApprovalAll:
 		if why == "" {
 			why = "organization"
 		}
-		return why, nil
+		return why, unread && why == "sensitive_link", nil
 	}
-	return "", nil
+	return "", false, nil
 }
 
 // CheckWinmod is the jobs package's gate (jobs.ApprovalGate): for a Group Policy change that needs two people it
@@ -202,7 +232,7 @@ func (s *Service) CheckWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, o
 			return err
 		}
 	}
-	why, err := s.requirement(ctx, tx, org, device, a.Name, p)
+	why, unread, err := s.requirement(ctx, tx, org, device, a.Name, p)
 	if err != nil {
 		return err
 	}
@@ -211,11 +241,11 @@ func (s *Service) CheckWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, o
 	}
 	idText, _ := p["approvalId"].(string)
 	if idText == "" {
-		return apperr.Conflict("approval_required", approvalText(why))
+		return apperr.Conflict("approval_required", approvalTextFor(why, unread))
 	}
 	id, err := uuid.Parse(idText)
 	if err != nil {
-		return apperr.Conflict("approval_required", approvalText(why))
+		return apperr.Conflict("approval_required", approvalTextFor(why, unread))
 	}
 	var (
 		status   string
@@ -254,6 +284,17 @@ func (s *Service) CheckWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, o
 	}
 	_, err = tx.Exec(ctx, `UPDATE gpo_change_requests SET consumed_at = now() WHERE id = $1`, id)
 	return err
+}
+
+// approvalTextFor is approvalText, and when the change is held only because EasyRMM has not read where the GPO is linked (or the
+// last read is more than an hour old), it says what to read: a client that reads the GPO first needs no second person for a GPO
+// that is not linked at such a place.
+func approvalTextFor(why string, unread bool) string {
+	if unread {
+		return "EasyRMM has not read where this GPO is linked, so it treats the change as one at the domain root, the Domain Controllers OU or a site and needs a second person to approve it. " +
+			"Read the GPO first (group_policy.gpo_get with its id; the console does this when the GPO is open) and repeat the change: if the GPO is not linked at such a place, no second person is needed."
+	}
+	return approvalText(why)
 }
 
 func approvalText(why string) string {
@@ -297,6 +338,21 @@ func (s *Service) Hook(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 		return s.ingestManifest(ctx, tx, ev)
 	case "admx_fetch":
 		return s.ingestFetch(ctx, tx, ev)
+	case "gpo_get":
+		// The snapshot goes with the next change; where the GPO is linked is kept apart, so the next change needs no new read.
+		var d GPODetail
+		params, _ := decodeParams(ev.Params)
+		if id, _ := params["id"].(string); id != "" && json.Unmarshal(ev.Result.Data, &d) == nil {
+			return keepLinkState(ctx, tx, ev.DeviceID, id, linksSensitive(d))
+		}
+		return nil
+	case "link_add", "link_remove", "link_order", "link_enabled", "link_enforced", "gpo_delete":
+		params, _ := decodeParams(ev.Params)
+		if id, _ := params["id"].(string); id != "" {
+			if err := dropLinkState(ctx, tx, ev.DeviceID, id); err != nil {
+				return err
+			}
+		}
 	}
 	var (
 		actorID  *uuid.UUID

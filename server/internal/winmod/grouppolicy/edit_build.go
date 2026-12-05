@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/server/internal/admx"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/gpp"
 	"github.com/paulmataruso/easyrmm/server/internal/secedit"
@@ -280,8 +281,21 @@ func has(m map[string][]byte, k string) bool { _, ok := m[k]; return ok }
 // diffFile lists the lines that differ between two versions of a file, as a set difference: enough to review a settings change.
 func diffFile(path string, before, after []byte, deleted bool) []DiffLine {
 	lines := func(b []byte) []string {
+		// A registry policy file is binary (UTF-16 text with NULs, which the database cannot keep in the plan's JSON): it is listed
+		// as one line per entry.
+		if strings.HasSuffix(strings.ToLower(path), ".pol") {
+			entries, err := admx.ParsePol(b)
+			if err != nil {
+				return []string{"(binary file)"}
+			}
+			out := make([]string, 0, len(entries))
+			for _, e := range entries {
+				out = append(out, strings.ReplaceAll(fmt.Sprintf("%s\\%s = %s", e.Key, e.Value, e.Text()), "\x00", "?"))
+			}
+			return out
+		}
 		text, _, err := secedit.Decode(b)
-		if err != nil {
+		if err != nil || strings.ContainsRune(text, 0) {
 			return []string{"(binary file)"}
 		}
 		var out []string
