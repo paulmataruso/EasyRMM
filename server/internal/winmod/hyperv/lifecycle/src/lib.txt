@@ -1,0 +1,209 @@
+# Lifecycle helpers (ADR-0099 sections 4 and 5.2). A state change is a CIM call on the VM's Msvm_ComputerSystem; the script waits
+# for the end state and reads the VMMS job's numeric state and error code, never its words. A CIM filter is a literal only, so
+# the VM is picked out of the answer by its ID.
+function Get-VmSystem($Vm) {
+    $id = ConvertTo-GuidText $Vm.Id
+    $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "Caption='Virtual Machine'" | Where-Object { ([string]$_.Name).ToLowerInvariant() -eq $id })
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    return $found[0]
+}
+
+# -1 while a job has not failed; otherwise its error code (terminated, killed or exception).
+function Get-JobFailure([string]$JobId) {
+    foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ConcreteJob -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-GuidText $j.InstanceID) -ne $JobId) { continue }
+        $s = [int]$j.JobState
+        if ($s -ge 8 -and $s -le 10) { return [int]$j.ErrorCode }
+    }
+    return -1
+}
+
+# Waits at most $Seconds for the state, stopping at once when the VMMS job that carries the change has failed.
+function Wait-VmEnd($Vm, [string]$Want, $Res, [int]$Seconds) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    $cur = $Vm
+    while ($true) {
+        $cur = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop
+        if ((ConvertTo-EnumText $cur.State) -eq $Want) { break }
+        if ([string]$Res.jobId -ne '') {
+            $failed = Get-JobFailure ([string]$Res.jobId)
+            if ($failed -ge 0) { Stop-ForCimCode $failed }
+        }
+        if ([datetime]::UtcNow -ge $until) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    return $cur
+}
+
+function Get-StateResult($Vm, [string]$Want, $Res) {
+    $row = ConvertTo-VmRow $Vm (Get-VmIndex)
+    return [ordered]@{ done = ((ConvertTo-EnumText $Vm.State) -eq $Want); jobId = [string]$Res.jobId; row = $row }
+}
+
+# RequestStateChange: 2 running, 3 off, 6 saved, 9 paused, 11 reset. Waits at most 60 seconds for the end state.
+function Invoke-VmStateChange($Vm, [int]$Code, [string]$Want) {
+    $sys = Get-VmSystem $Vm
+    $res = Start-VmmsJob $sys 'RequestStateChange' @{ RequestedState = [uint16]$Code }
+    $cur = Wait-VmEnd $Vm $Want $res 60
+    return (Get-StateResult $cur $Want $res)
+}
+
+function Test-HypervisorPresent {
+    return ((Get-CimInstance -ClassName Win32_ComputerSystem).HypervisorPresent -eq $true)
+}
+
+# The guest can only be asked to shut down or restart when its Shutdown service (by its GUID) is enabled and reports Ok.
+function Assert-ShutdownService($Vm) {
+    $want = '9f8233ac-be49-4c79-8ee3-e7e1985b2077'
+    $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
+    if ($svc.Count -ne 1 -or (Get-Prop $svc[0] 'Enabled') -ne $true -or (ConvertTo-EnumText (Get-Prop $svc[0] 'PrimaryOperationalStatus')) -ne 'ok') {
+        Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering. Turn it off instead.'
+    }
+}
+
+# Asks the guest to shut down or restart (Force closes guest applications; it never turns the VM off). Nothing here ever
+# escalates to a turn off. A shut down waits up to 120 seconds; the VM may still be stopping when the answer comes.
+function Invoke-GuestShutdown($Vm, [string]$Method, [string]$Want, [int]$Seconds) {
+    Assert-ShutdownService $Vm
+    $id = ConvertTo-GuidText $Vm.Id
+    $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ShutdownComponent | Where-Object { ([string]$_.SystemName).ToLowerInvariant() -eq $id })
+    if ($found.Count -ne 1) { Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is not answering.' }
+    $comp = $found[0]
+    if (@($comp.CimClass.CimClassMethods | Where-Object { $_.Name -eq $Method }).Count -eq 0) {
+        Stop-With 'not_supported' 'This version of Hyper-V cannot ask the guest to do this.'
+    }
+    $r = Invoke-CimMethod -InputObject $comp -MethodName $Method -Arguments @{ Force = $true; Reason = 'EasyRMM' } -ErrorAction Stop
+    $res = Get-JobResult $r
+    $cur = Wait-VmEnd $Vm $Want $res $Seconds
+    return (Get-StateResult $cur $Want $res)
+}
+
+function Test-VmReplicated($Vm) {
+    $s = ConvertTo-EnumText (Get-Prop $Vm 'ReplicationState')
+    return ($s -ne '' -and $s -ne 'disabled')
+}
+
+# ---- delete ----
+
+# A user of a disk file that is not this VM: another VM, a checkpoint of another VM, or a child disk that is not one of this
+# VM's own. A DVD is never a reason: an ISO is never deleted.
+function Test-OtherUser($User, [string]$OwnId, $Own) {
+    $kind = [string]$User.kind
+    if ($kind -eq 'dvd') { return $false }
+    if ($kind -eq 'child') { return (-not $Own.ContainsKey(([string]$User.name).ToLowerInvariant())) }
+    return (([string]$User.id) -ne $OwnId)
+}
+
+# The chains of this VM's disks and of its checkpoints' disks, each from the disk in use up to its root.
+function Get-OwnChains($Vm, $Use) {
+    $leaves = @()
+    foreach ($d in @($Vm.HardDrives)) { if (-not [string]::IsNullOrEmpty([string]$d.Path)) { $leaves += [string]$d.Path } }
+    foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $Vm -ErrorAction SilentlyContinue)) {
+        foreach ($d in @($s.HardDrives)) { if (-not [string]::IsNullOrEmpty([string]$d.Path)) { $leaves += [string]$d.Path } }
+    }
+    $chains = New-Object System.Collections.ArrayList
+    foreach ($leaf in $leaves) {
+        $chain = @()
+        $cur = $leaf
+        for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur); $i++) {
+            $chain += $cur
+            $info = Get-VhdInfo $Use $cur
+            if ($null -eq $info) { break }
+            $cur = [string]$info.ParentPath
+        }
+        [void]$chains.Add($chain)
+    }
+    return $chains
+}
+
+# What to delete: from each chain, the files no other VM or checkpoint uses, leaf first, stopping at the first shared ancestor.
+# Everything is read before the VM is removed, so the VM's own entries are still in Get-DiskUse.
+function Get-DeletePlan($Vm) {
+    $use = Get-DiskUse @()
+    $id = ConvertTo-GuidText $Vm.Id
+    $chains = Get-OwnChains $Vm $use
+    $own = @{}
+    foreach ($c in $chains) { foreach ($f in $c) { $own[([string]$f).ToLowerInvariant()] = $true } }
+    $delete = New-Object System.Collections.ArrayList
+    $kept = New-Object System.Collections.ArrayList
+    $seen = @{}
+    foreach ($c in $chains) {
+        foreach ($f in $c) {
+            $key = ([string]$f).ToLowerInvariant()
+            if ($seen.ContainsKey($key)) {
+                if ($seen[$key] -eq 'shared') { break }
+                continue
+            }
+            $others = @(Get-DiskUsers $use ([string]$f) | Where-Object { Test-OtherUser $_ $id $own })
+            if ($others.Count -gt 0) {
+                $seen[$key] = 'shared'
+                [void]$kept.Add([ordered]@{ path = [string]$f; reason = 'shared' })
+                break
+            }
+            $seen[$key] = 'delete'
+            [void]$delete.Add([string]$f)
+        }
+    }
+    return @{ Delete = $delete; Kept = $kept }
+}
+
+function Remove-DiskFiles($Plan) {
+    $deleted = New-Object System.Collections.ArrayList
+    foreach ($f in $Plan.Delete) {
+        $why = ''
+        if ([System.IO.Path]::GetExtension($f) -notmatch '^\.(vhd|vhdx|avhd|avhdx)$') { $why = 'not_a_disk' }
+        elseif ((Get-PathReason $f) -ne '') { $why = 'path_refused' }
+        elseif (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $why = 'missing' }
+        else {
+            try {
+                Remove-Item -LiteralPath $f -Force -ErrorAction Stop
+                [void]$deleted.Add($f)
+            } catch { $why = 'failed' }
+        }
+        if ($why -ne '') { [void]$Plan.Kept.Add([ordered]@{ path = $f; reason = $why }) }
+    }
+    return $deleted
+}
+
+# A folder goes only when it is empty, is not a drive root or a default folder of the host, and passes the path rules.
+function Remove-EmptyFolder([string]$Folder, [string[]]$Defaults) {
+    if ([string]::IsNullOrEmpty($Folder) -or $Folder.TrimEnd('\').Length -le 2) { return $false }
+    foreach ($d in $Defaults) { if ($d -and $Folder.TrimEnd('\').Equals($d.TrimEnd('\'), 'OrdinalIgnoreCase')) { return $false } }
+    if ((Get-PathReason $Folder) -ne '') { return $false }
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return $false }
+    if (@(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    try {
+        Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
+        return $true
+    } catch { return $false }
+}
+
+# Removes the VM and, when asked, the disk files only it uses. The lists are cut at 200 rows each.
+function Remove-VmAndFiles($Vm, [bool]$DeleteFiles) {
+    $plan = $null
+    if ($DeleteFiles) { $plan = Get-DeletePlan $Vm }
+    $root = [string]$Vm.Path
+    $snap = [string]$Vm.SnapshotFileLocation
+    $vmHost = Hyper-V\Get-VMHost
+    $defaults = @([string]$vmHost.VirtualMachinePath, [string]$vmHost.VirtualHardDiskPath)
+    $Vm | Hyper-V\Remove-VM -Force -ErrorAction Stop
+    $deleted = @()
+    $kept = @()
+    $folder = $false
+    if ($DeleteFiles) {
+        $deleted = @(Remove-DiskFiles $plan)
+        $kept = @($plan.Kept)
+        if ($root) {
+            foreach ($sub in @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks')) { [void](Remove-EmptyFolder (Join-Path $root $sub) $defaults) }
+            [void](Remove-EmptyFolder $snap $defaults)
+            $folder = Remove-EmptyFolder $root $defaults
+        }
+    }
+    return [ordered]@{
+        done = $true
+        deleted = @($deleted | Select-Object -First 200)
+        kept = @($kept | Select-Object -First 200)
+        folderRemoved = $folder
+        truncated = ($deleted.Count -gt 200 -or $kept.Count -gt 200)
+    }
+}

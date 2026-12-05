@@ -1,0 +1,13 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    if ((ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_running' 'Turn the virtual machine off before deleting it.' }
+    Assert-VmNotBusy $vm
+    if (Test-VmReplicated $vm) { Stop-With 'replication_enabled' 'Replication is on for this virtual machine. Remove the replication first.' }
+    $deleteFiles = ((Get-Prop $p 'deleteFiles') -eq $true)
+    Write-Result $true (Remove-VmAndFiles $vm $deleteFiles) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
