@@ -629,13 +629,32 @@ try {
         if ($null -eq $cr) { Stop-With 'gpresult_failed' 'gpresult returned no result for this scope. For a user, the user must have signed in to this computer at least once.' }
         $xsi = 'http://www.w3.org/2001/XMLSchema-instance'
         $gpos = @()
+        $names = @{}
         foreach ($g in @(Get-Prop $cr 'GPO')) {
             if ($gpos.Count -ge 200) { break }
             $id = [string]$g.Path.Identifier.'#text'
             if ($id -eq '') { $id = [string]$g.Name }
             $link = $g.Link
+            $gpoName = [string]$g.Name
+            # A GPO that was filtered out (Not Applied, Empty) carries its GUID as its name; its display name is on the policy object in the
+            # domain (CN={guid},CN=Policies,CN=System). Read it with the computer's own domain, never a named server; keep the GUID if the read fails.
+            if ($gpoName -match '^\{[0-9A-Fa-f-]{36}\}$') {
+                $domainName = [string]$g.Path.Domain.'#text'
+                if ($domainName -match '^[A-Za-z0-9.-]{1,253}$') {
+                    $key = Join-Text $domainName $gpoName
+                    if (-not $names.ContainsKey($key)) {
+                        $names[$key] = ''
+                        try {
+                            $dn = Join-Text 'DC=' ($domainName -replace '\.', ',DC=')
+                            $entry = New-Object System.DirectoryServices.DirectoryEntry((Join-Text 'LDAP://' (Join-Text 'CN=' (Join-Text $gpoName (Join-Text ',CN=Policies,CN=System,' $dn)))))
+                            $names[$key] = [string]$entry.Properties['displayName'].Value
+                        } catch { $names[$key] = '' }
+                    }
+                    if ($names[$key] -ne '') { $gpoName = $names[$key] }
+                }
+            }
             $gpos += [ordered]@{
-                name = [string]$g.Name; id = $id; link = [string]$link.SOMPath; applied = [int]$link.AppliedOrder; linkOrder = [int]$link.LinkOrder
+                name = $gpoName; id = $id; link = [string]$link.SOMPath; applied = [int]$link.AppliedOrder; linkOrder = [int]$link.LinkOrder
                 linkEnabled = ([string]$link.Enabled -eq 'true'); enforced = ([string]$link.NoOverride -eq 'true'); valid = ([string]$g.IsValid -eq 'true')
                 filterAllowed = ([string]$g.FilterAllowed -eq 'true'); accessDenied = ([string]$g.AccessDenied -eq 'true')
                 versionDirectory = [int]$g.VersionDirectory; versionSysvol = [int]$g.VersionSysvol
