@@ -3,13 +3,13 @@ package lifecycle
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_delete":   "8fe2de59d299cfb91b3f05833f6d68e28ae074fdf0863120de7e3631c925f096",
-	"vm_pause":    "706ef3cd5300341c04855292add07c4f3280d1f7e35bea434a57a31ddd98fd28",
-	"vm_reset":    "4751df8e8c073eec7472c3ed452be402de5a9bb11cd12b1ea8de44af6659d9ce",
-	"vm_restart":  "61dccdb50ad8c8bdae4929414254140ca88ef572ed1f4935b56b06860565daec",
-	"vm_resume":   "c979a0f4f84e865231b01360368df2d212e66006232b1051a5c29372206a5eb8",
-	"vm_save":     "04aefcdf8f207c340083e588dcfe137000af30a4f936fb2af5997f235c4e7b05",
-	"vm_shutdown": "0add09de4eb744ebd1c3e8b7d8f30d2972050bf07d3e47b317bba081c93ec010",
-	"vm_start":    "0d6e16c6bdb1f2604f7872e48fa15fb05c5a9f058c5d3705b2dd3754c32b977b",
-	"vm_turn_off": "40057cd85b065310b00c0e9a36f5b98c44c2c8ecafb50b68c06b69bfe9bc6241",
+	"vm_delete":   "7f076a26fa0f27410a29b7afb503e94deca0b3c195aa23b678978ed4db133319",
+	"vm_pause":    "30a213b33ac5c8d15ec169d2443bc3b6ae319df0d6b29f274e773aaaa6d22821",
+	"vm_reset":    "ecb20913d437a6d031c71be6339c2d1b4e928d043956cb16be218049e4a5c299",
+	"vm_restart":  "32797213e9701811249743b7ca668776d7680255f0019f0b1187e84590892ac3",
+	"vm_resume":   "cd1620b26bb836bfe8e897876ee125a7bc15e1f2fefe6f3ee0128c2fdb6914a7",
+	"vm_save":     "7101be5d18d8113e6f845d66d54bf4c4845c59721ec9cc5fa28054ddc67a8894",
+	"vm_shutdown": "7186e4f4fcd41c229b497166865a16bfe05e20acc3feea490b2ffa030a2460ea",
+	"vm_start":    "a88cdb261a2c4d60c796aa9facb5850112a5da262e7861462953fa5b5235c4cc",
+	"vm_turn_off": "0e434fa2ed9bb6ea7029390dd57fa6d9fb90be4556eb27c8802bdc0a7197658e",
 }

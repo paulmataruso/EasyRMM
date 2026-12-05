@@ -148,6 +148,7 @@ Case 'delete with files removes the private differencing chain and keeps the sha
 
     $r = Invoke-Lc 'vm_delete' $vm @{ deleteFiles = $true }
     if ($r.ok -ne $true) { throw "delete refused: $($r.error.code): $($r.error.message)" }
+    Write-Host ('    delete answered: ' + (ConvertTo-Json -InputObject $r.data -Compress -Depth 6))
     Check 'the VM is gone' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 0
     Check-True 'the other VM is still there' ($null -ne (Hyper-V\Get-VM -Id $other.Id))
     Check 'its own disk is gone' (Test-Path -LiteralPath $own) $false

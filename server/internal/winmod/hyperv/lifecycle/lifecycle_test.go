@@ -238,6 +238,20 @@ func TestDeleteReadsBeforeItRemoves(t *testing.T) {
 	}
 }
 
+// Removing a VM removes the checkpoint disks it owns (the real Hyper-V does, on the runner). A disk file that was there when the
+// plan was made and is gone afterwards is reported as deleted, not as kept for being missing; one that was never there is kept.
+func TestGoneAfterRemoveIsDeleted(t *testing.T) {
+	s := script(t, "vm_delete")
+	plan := s[strings.Index(s, "function Get-DeletePlan"):strings.Index(s, "function Remove-DiskFiles")]
+	if !strings.Contains(plan, "$fn_present[([string]$fn_f)] = (Test-Path -LiteralPath") || !strings.Contains(plan, "Present = $fn_present") {
+		t.Error("the plan does not record which files exist before the VM is removed")
+	}
+	rm := s[strings.Index(s, "function Remove-DiskFiles"):strings.Index(s, "function Remove-EmptyFolder")]
+	if !strings.Contains(rm, "if ($fn_Plan.Present[$fn_f] -eq $true) { [void]$fn_deleted.Add($fn_f) } else { $fn_why = 'missing' }") {
+		t.Error("a file that is gone after Remove-VM is not told apart from one that was never there")
+	}
+}
+
 // Every change refuses a clustered or shielded VM and finds its VM by ID.
 func TestEveryChangeIsGuarded(t *testing.T) {
 	for _, a := range Actions() {

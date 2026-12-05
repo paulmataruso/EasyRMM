@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.20] - 2026-12-05
+
+Ships with patching engine 1.13.15 (no engine change; the version moves with the release).
+
+### Added
+
+- **Hyper-V management, first slice.** A Hyper-V host gets a **Hyper-V** tab on its device page
+  ([ADR-0099](docs/architecture/adr/0099-hyper-v-management.md), [guide](docs/operations/hyper-v.md)). This release is
+  a first slice, not the whole module. It has the host overview, the virtual machine list and a VM's detail page,
+  Tasks, the lifecycle actions, and Hyper-V events. The rest (creating and importing VMs, settings, checkpoints,
+  disks, switches, export and move, host settings and health alerts, the VM's screen, ISO download, replication, and
+  linking a guest VM to its device) is being built and is not in this release. ADR-0099 stays "Proposed, being built".
+  - **Off by default.** The tab shows only for a Windows Server (2016 or later) that the agent reports with the
+    Hyper-V role (the Virtual Machine Management service is installed), when the organization's **Windows modules**
+    toggle for Hyper-V is on and you hold `hyperv.view`.
+  - **Permissions.** `hyperv.view` and `hyperv.operate` for Technicians and above; `hyperv.manage` and
+    `hyperv.destroy` for Site Administrators and above
+    ([roles and permissions](docs/security/rbac.md)).
+  - **Overview and virtual machines.** The host's facts and volumes, a notice for each thing that blocks the module
+    (tools missing, hypervisor not running, system not supported, cluster node), the VM list with search, state
+    filter, paging and the same right-click menu as the rest of the console, and a VM's Summary. Install the Hyper-V
+    PowerShell tools from the console when they are missing (a typed confirm and a fresh sign-in check). A file
+    browser dialog reads the host's folders.
+  - **Tasks.** Long Hyper-V work (VMMS and disk jobs) is listed in Tasks and followed there, with a link from the
+    toast.
+  - **Lifecycle.** Start, save, pause and resume (one click); shut down and restart through the guest's Shutdown
+    service, with the VM's name typed to confirm; turn off and reset (step-up, `hyperv.operate`); and delete with an
+    option to delete the VM's own disk files (step-up, `hyperv.destroy`). Shut down never turns the VM off; if the
+    guest cannot be asked, the answer says so and offers Turn off. Delete removes only the VM's own chain of
+    differencing disks: a parent that another VM, a checkpoint or another disk uses stays, and an ISO is never
+    deleted. A clustered or shielded VM is read only. A selection of VMs can be started, saved, paused or resumed at
+    once.
+  - **Events.** The agent reads the Hyper-V VMMS and Worker admin logs where they exist (source `windows.hyperv`,
+    warnings and worse), a search preset "Hyper-V virtual machine problems", and a log detection for a crashed VM
+    (`hyperv_vm_crashed`), off by default ([log collection](docs/operations/log-collection.md),
+    [log detections](docs/operations/log-detections.md)).
+- **Windows modules: finer control over what a change refreshes.** A module action can list the actions whose last
+  reading it drops (instead of all of the module's), say how long a queued run may wait, and run a short native action
+  on the quick lane ([ADR-0073](docs/architecture/adr/0073-windows-management-modules.md)). Existing modules are
+  unchanged, and no action in this release uses the quick lane yet. An agent older than this release refuses a native
+  job on that lane, so the first action that uses it needs a capability check first.
+
+### Changed
+
+- **CI runs Hyper-V for real.** GitHub's Windows runner has Hyper-V and a running Virtual Machine Management service,
+  so the Windows job runs the Hyper-V scripts' shared helpers and the lifecycle scripts against it: VMs with no
+  operating system are created, started, saved, paused, reset, deleted and checkpointed, with differencing disks and
+  ISOs. An in-memory stand-in covers only what a runner cannot do, such as a clustered VM.
+
 ## [1.0.0-rc.19] - 2026-12-05
 
 Ships with patching engine 1.13.14 (no engine change; the version moves with the release).

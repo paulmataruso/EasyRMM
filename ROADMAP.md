@@ -57,6 +57,11 @@ follows when these have been run there, or fixed:
   accounts), the compliance guard rules and renames through the agent,
   BitLocker with a TPM and a PIN, a Windows Backup or File History event, and
   a sign-in with a shared saved RDP credential.
+* Hyper-V management ([ADR-0099](docs/architecture/adr/0099-hyper-v-management.md)),
+  first slice: the console's overview, VM list, detail, Tasks and lifecycle
+  actions on the real test host (the Server 2025 Hyper-V host on the test
+  domain), with a guest that runs an operating system: shut down and restart
+  through the Shutdown service, and a VM that is busy.
 
 ## Done
 
@@ -148,9 +153,16 @@ In this order, roughly:
    built and chosen in the console
    ([ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md));
    it has not run on a real Windows computer used by a person.
-2. **Coverage floors**: raise the packages that fall short of their floors in
+2. **Hyper-V management**: the first slice is in rc.20 (overview, VM list and
+   detail, Tasks, lifecycle, events; off by default). Being built, one area at
+   a time: create and import, settings, checkpoints, disks, switches, export
+   and move, host settings and health alerts, then the VM's screen, ISO
+   download, replication and linking a guest VM to its device
+   ([ADR-0099](docs/architecture/adr/0099-hyper-v-management.md), Proposed,
+   being built).
+3. **Coverage floors**: raise the packages that fall short of their floors in
    `scripts/ci/check-coverage.sh`; never lower a floor.
-3. **The runs on real computers** listed under *Before 1.0.0*, on the
+4. **The runs on real computers** listed under *Before 1.0.0*, on the
    vCenter test machines and the test domain.
 
 Waiting on the owner: **code signing** (on hold; own-certificate signing

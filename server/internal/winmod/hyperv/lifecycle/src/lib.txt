@@ -127,6 +127,7 @@ function Get-DeletePlan($Vm) {
     $delete = New-Object System.Collections.ArrayList
     $kept = New-Object System.Collections.ArrayList
     $seen = @{}
+    $present = @{}
     foreach ($c in $chains) {
         foreach ($f in $c) {
             $key = ([string]$f).ToLowerInvariant()
@@ -142,9 +143,10 @@ function Get-DeletePlan($Vm) {
             }
             $seen[$key] = 'delete'
             [void]$delete.Add([string]$f)
+            $present[([string]$f)] = (Test-Path -LiteralPath ([string]$f) -PathType Leaf)
         }
     }
-    return @{ Delete = $delete; Kept = $kept }
+    return @{ Delete = $delete; Kept = $kept; Present = $present }
 }
 
 function Remove-DiskFiles($Plan) {
@@ -153,7 +155,10 @@ function Remove-DiskFiles($Plan) {
         $why = ''
         if ([System.IO.Path]::GetExtension($f) -notmatch '^\.(vhd|vhdx|avhd|avhdx)$') { $why = 'not_a_disk' }
         elseif ((Get-PathReason $f) -ne '') { $why = 'path_refused' }
-        elseif (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $why = 'missing' }
+        elseif (-not (Test-Path -LiteralPath $f -PathType Leaf)) {
+            # Removing the VM already removed the checkpoint disks it owns. A file that was there when the plan was made is gone: deleted.
+            if ($Plan.Present[$f] -eq $true) { [void]$deleted.Add($f) } else { $why = 'missing' }
+        }
         else {
             try {
                 Remove-Item -LiteralPath $f -Force -ErrorAction Stop
