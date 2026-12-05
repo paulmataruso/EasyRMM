@@ -29,7 +29,21 @@ Branch from `int/hyperv` e974d16e. Contract: `docs/notes/hyperv-safety-contract.
 
 ## Proofs
 
-See the final report and the CI run; the proof results are listed in "Windows CI results" below (filled in after the run).
+Windows CI results (hosted `windows-latest`, real Hyper-V; run IDs in the final report): proofs 1 to 15 all pass in `test-hyperv-runner.ps1`
+(17 cases: the arming case, 1 to 15, 14b the uninstall rule, and 12b the merge job probe). Fixes made while getting them to run:
+
+* `Get-RunnerAclText` is `D:P(...)`, not `D:PAI(...)`: Windows reads a freshly made protected list back without the AI flag. The task's
+  inline check and `Get-RunnerFolderState` also accept `D:PAI` (an administrator's edit adds AI; who has access does not change).
+* `Invoke-StepFunction` unwrapped every answer with `.BaseObject`, which fails in strict mode and, for a `[pscustomobject]`, returns an
+  object with no properties; a hashtable or string is unwrapped, a custom object is kept.
+* `Get-FileVerdict` reads the file's own folder when it looks for disk chains: a child disk next to its parent, attached to no VM, was
+  not found, so a parent could be deleted.
+* Cancel tables, from the runner (Msvm_StorageJob JobType): 1 = CreateVirtualHardDisk and 6 = ConvertVirtualHardDisk are cancelable;
+  5 = MergeVirtualHardDisk is the merge table. The Replica table stays empty (a hosted runner has no replication job): needs the real host.
+* The journal mutex case probes from another process (a mutex is owned by a thread, so the same thread takes it again).
+* Proof 5 expects no held boundary after the hash work step (the next step starts at once); proof 7 kills the runner after step two began
+  (a restarted runner interrupts an acknowledged entry, by design); proof 15 stops the runner first, since the task runs one instance.
+* The workflow runs the runner proofs and the repeated self-test after a failed helper step (`if: !cancelled()`).
 
 ## Decided in review (departures from the contract and the plan)
 
@@ -51,9 +65,8 @@ See the final report and the CI run; the proof results are listed in "Windows CI
 9. **`Remove-FileSafely` also allows `.avhd`** (lifecycle deleted it before). `Remove-EmptyFolder` in lifecycle keeps its name and calls the
    new `Remove-FolderIfEmpty` (a third deleting helper, for empty folders; the Go lint allows these three).
 10. **`job_cancel` is declared tier 2** (the framework has no per-record tier); the server raises it to step-up for a job no record names.
-    **The cancel allow-list tables are empty** (`Get-CancelableStorageTypes` in `ops/src/lib.txt`): the job types come from the real host
-    (walking skeleton S15/S16), so until they are filled in, every job is refused `not_allowed`, except class `Msvm_MigrationJob`.
-    Proof 11 on the runner logs the convert job's `JobType` so the table can be filled.
+    **Cancel tables** (`ops/src/lib.txt`) are filled from the hosted runner: cancel 1 and 6, merge 5; the Replica table is empty until the real host.
+    Any other job is refused `not_allowed`, except class `Msvm_MigrationJob`.
 11. **Script size**: scripts that arm the runner carry the runner text (about 220 KB each, three scripts); `op_status` and the rest carry
     hvlib only (about 90 KB).
 12. **`Install-OpRunner` refuses `all_signed`** only by machine policy `AllSigned`, as the plan says, although the inline command may not
