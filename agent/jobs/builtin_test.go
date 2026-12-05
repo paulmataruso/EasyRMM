@@ -208,18 +208,45 @@ func TestBuiltinSendsWholeLinesHoweverTheChildEnded(t *testing.T) {
 	}
 	// A cancel does the same.
 	ctx, cancel := context.WithCancelCause(context.Background())
-	time.AfterFunc(500*time.Millisecond, func() { cancel(errCanceled) })
-	res = Execute(ctx, builtinPayload("hang", 30), t.TempDir())
+	root := t.TempDir()
+	go cancelOnceChildWrote(root, cancel, errCanceled)
+	res = Execute(ctx, builtinPayload("hang", 30), root)
 	if res.Status != agentproto.RunCanceled || len(lines(t, res)) != 2 {
 		t.Errorf("cancel: %+v", res)
 	}
 	// The agent stopping is a failure, with the lines too.
 	ctx2, cancel2 := context.WithCancelCause(context.Background())
-	time.AfterFunc(500*time.Millisecond, func() { cancel2(errStopping) })
-	res = Execute(ctx2, builtinPayload("hang", 30), t.TempDir())
+	root2 := t.TempDir()
+	go cancelOnceChildWrote(root2, cancel2, errStopping)
+	res = Execute(ctx2, builtinPayload("hang", 30), root2)
 	if res.Status != agentproto.RunFailed || len(lines(t, res)) != 2 {
 		t.Errorf("stopping: %+v", res)
 	}
+}
+
+// cancelOnceChildWrote cancels once the child's first line after "begin" is on disk under root, so the test does not
+// depend on how fast the child starts. It cancels anyway after 20 seconds, so a child that never writes fails the
+// test's assertions instead of hanging it.
+func cancelOnceChildWrote(root string, cancel context.CancelCauseFunc, cause error) {
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		wrote := false
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if b, rerr := os.ReadFile(path); rerr == nil && strings.Contains(string(b), `"t":"subkey"`) {
+					wrote = true
+				}
+			}
+			return nil
+		})
+		if wrote {
+			// The child syncs the line right after writing it; this gives that a moment.
+			time.Sleep(100 * time.Millisecond)
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel(cause)
 }
 
 func TestBuiltinResultIsReadOnlyUpToItsBound(t *testing.T) {
