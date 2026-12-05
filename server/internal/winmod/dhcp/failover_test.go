@@ -66,6 +66,34 @@ func TestFailoverChangeGuards(t *testing.T) {
 	}
 }
 
+// A grant made just now does not show in the Kerberos tickets the computer already holds, and the operator cannot purge them from the
+// console: when the partner refuses, the script clears the SYSTEM logon session's tickets once and repeats the call. Only a second
+// refusal is reported, and its message no longer asks for a restart.
+func TestFailoverActionsPurgeTicketsOnceAndRetry(t *testing.T) {
+	c := catalog(t)
+	for _, name := range []string{"failover_create", "failover_remove", "failover_replicate"} {
+		a, _ := c.Lookup("dhcp." + name)
+		s := a.Script
+		for _, want := range []string{"klist.exe -li 0x3e7 purge", "function Clear-OwnTickets", "$fx_purged = $true", "if (Clear-OwnTickets) { continue }", "while ($true)"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s lacks %s", name, want)
+			}
+		}
+		if strings.Count(s, "Clear-OwnTickets") != 2 {
+			t.Errorf("%s: the purge is called more than once, or never", name)
+		}
+		deny := strings.Index(s, "Test-PartnerDenied $_")
+		purge := strings.Index(s, "if (-not $fx_purged)")
+		report := strings.LastIndex(s, "'partner_access_denied'")
+		if deny < 0 || purge < deny || report < purge {
+			t.Errorf("%s: the order is wrong: %d %d %d", name, deny, purge, report)
+		}
+		if strings.Contains(s, "restarting this computer") {
+			t.Errorf("%s still asks for a restart", name)
+		}
+	}
+}
+
 // Create, break and replicate each talk to the partner server as the computer account (the agent runs as SYSTEM), and
 // a partner that refuses it gives PermissionDenied (WIN32 5). Each says so in a typed error that names the account and
 // the group to put it in, not the bare exception type. The list reads only this server and has no such error.

@@ -76,39 +76,67 @@ function Get-PartnerDeniedMessage([string]$fx_partner) {
     $fx_account = $fx_self + '$'
     $fx_where = 'the partner server'
     if ($fx_partner.Length -gt 0) { $fx_where = 'the partner server ' + $fx_partner }
-    return ('The partner refused this computer. Add the computer account ' + $fx_account + ' to the "DHCP Administrators" group on ' + $fx_where +
+    return ('The partner refused this computer, even after a second try with new Kerberos tickets. Add the computer account ' + $fx_account + ' to the "DHCP Administrators" group on ' + $fx_where +
         ' (on a domain controller that group is a domain-local group in the domain, in its Users container; use Directory, then the group, then Add member, with a domain administrator). ' +
-        'The change reaches this computer when its Kerberos tickets renew; restarting this computer does it at once. Then try again.')
+        'EasyRMM already cleared this computer''s Kerberos tickets and tried again, so the grant is not on the partner yet: if you added the account just now, wait a minute for the directory to copy it to the partner, then try again.')
+}
+
+# Kerberos tickets are kept for ten hours, so a grant made just now (the partner's "DHCP Administrators" group) does not show in the
+# tickets this computer already holds. The agent runs as SYSTEM: its logon session is 0x3e7, and clearing that session's tickets makes
+# the next call ask for new ones, which carry the group. Done once, after the partner refused, then the call is repeated.
+function Clear-OwnTickets {
+    $fx_before = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        [void](& klist.exe -li 0x3e7 purge 2>&1)
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $fx_before
+    }
 }
 
 $fx_partnerName = ''
-try {
-    if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
-        Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
+$fx_purged = $false
+while ($true) {
+    try {
+        if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
+            Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
+            exit 0
+        }
+        Import-Module DhcpServer
+        $name = [string](Get-Prop $p 'name')
+        $partner = [string](Get-Prop $p 'partnerServer')
+        $fx_partnerName = $partner
+        $mode = [string](Get-Prop $p 'mode')
+        $ids = @(([string](Get-Prop $p 'scopeIds')).Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | ForEach-Object { [System.Net.IPAddress]::Parse($_) })
+        if ($ids.Count -eq 0) { Write-Result $false $null 'no_scopes' 'Choose at least one scope.'; exit 0 }
+        if ($null -ne (Get-DhcpServerv4Failover -Name $name -ErrorAction SilentlyContinue)) { Write-Result $false $null 'name_in_use' 'A failover relationship of this name exists.'; exit 0 }
+        foreach ($id in $ids) {
+            if ($null -eq (Get-DhcpServerv4Scope -ScopeId $id -ErrorAction SilentlyContinue)) { Write-Result $false $null 'scope_not_found' 'A chosen scope does not exist on this server.'; exit 0 }
+            if ($null -ne (Get-DhcpServerv4Failover -ScopeId $id -ErrorAction SilentlyContinue)) { Write-Result $false $null 'in_failover' 'A chosen scope is already in a failover relationship.'; exit 0 }
+        }
+        # No shared secret is set: the two servers do not authenticate each other's messages.
+        if ($mode -eq 'load_balance') {
+            Add-DhcpServerv4Failover -Name $name -PartnerServer $partner -ScopeId $ids -LoadBalancePercent ([int](Get-Prop $p 'loadBalancePercent')) -Force | Out-Null
+        } else {
+            $role = 'Active'
+            if ([string](Get-Prop $p 'serverRole') -eq 'standby') { $role = 'Standby' }
+            Add-DhcpServerv4Failover -Name $name -PartnerServer $partner -ScopeId $ids -ServerRole $role -ReservePercent ([int](Get-Prop $p 'reservePercent')) -Force | Out-Null
+        }
+        Write-Result $true ([ordered]@{ count = $ids.Count }) $null $null
+        break
+    } catch {
+        if (Test-PartnerDenied $_) {
+            if (-not $fx_purged) {
+                $fx_purged = $true
+                if (Clear-OwnTickets) { continue }
+            }
+            Write-Result $false $null 'partner_access_denied' (Get-PartnerDeniedMessage $fx_partnerName)
+            exit 0
+        }
+        Write-Result $false $null 'command_failed' ('Creating the failover relationship failed: ' + $_.Exception.GetType().Name)
         exit 0
     }
-    Import-Module DhcpServer
-    $name = [string](Get-Prop $p 'name')
-    $partner = [string](Get-Prop $p 'partnerServer')
-    $fx_partnerName = $partner
-    $mode = [string](Get-Prop $p 'mode')
-    $ids = @(([string](Get-Prop $p 'scopeIds')).Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | ForEach-Object { [System.Net.IPAddress]::Parse($_) })
-    if ($ids.Count -eq 0) { Write-Result $false $null 'no_scopes' 'Choose at least one scope.'; exit 0 }
-    if ($null -ne (Get-DhcpServerv4Failover -Name $name -ErrorAction SilentlyContinue)) { Write-Result $false $null 'name_in_use' 'A failover relationship of this name exists.'; exit 0 }
-    foreach ($id in $ids) {
-        if ($null -eq (Get-DhcpServerv4Scope -ScopeId $id -ErrorAction SilentlyContinue)) { Write-Result $false $null 'scope_not_found' 'A chosen scope does not exist on this server.'; exit 0 }
-        if ($null -ne (Get-DhcpServerv4Failover -ScopeId $id -ErrorAction SilentlyContinue)) { Write-Result $false $null 'in_failover' 'A chosen scope is already in a failover relationship.'; exit 0 }
-    }
-    # No shared secret is set: the two servers do not authenticate each other's messages.
-    if ($mode -eq 'load_balance') {
-        Add-DhcpServerv4Failover -Name $name -PartnerServer $partner -ScopeId $ids -LoadBalancePercent ([int](Get-Prop $p 'loadBalancePercent')) -Force | Out-Null
-    } else {
-        $role = 'Active'
-        if ([string](Get-Prop $p 'serverRole') -eq 'standby') { $role = 'Standby' }
-        Add-DhcpServerv4Failover -Name $name -PartnerServer $partner -ScopeId $ids -ServerRole $role -ReservePercent ([int](Get-Prop $p 'reservePercent')) -Force | Out-Null
-    }
-    Write-Result $true ([ordered]@{ count = $ids.Count }) $null $null
-} catch {
-    if (Test-PartnerDenied $_) { Write-Result $false $null 'partner_access_denied' (Get-PartnerDeniedMessage $fx_partnerName); exit 0 }
-    Write-Result $false $null 'command_failed' ('Creating the failover relationship failed: ' + $_.Exception.GetType().Name)
 }
