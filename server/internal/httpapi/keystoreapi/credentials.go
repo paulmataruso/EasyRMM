@@ -34,7 +34,7 @@ func (a *API) listCredentials(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items, err := a.svc.ListCredentials(r.Context(), httpapi.Caller(r), kind, id)
+	items, err := a.svc.ListCredentialsWith(r.Context(), httpapi.Caller(r), kind, id, r.URL.Query().Get("hostKeys") == "1")
 	if err != nil {
 		return err
 	}

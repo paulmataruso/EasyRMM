@@ -69,6 +69,25 @@ user name or the name. The keystore writes its own line before the secret leaves
 it, and an hourly check compares the two, so a read made without the console
 is raised as an alert.
 
+## Keys the system makes
+
+Three kinds of credential are not typed in. The SSH key library, the SSH tab
+and the CA backups store them, sealed in the keystore, and the "Add a
+credential" form does not offer them:
+
+| Kind | Holds | Read with |
+|---|---|---|
+| SSH key | a private key from the organization's key library, or one placed on a computer | the right to harden a computer (`device.harden`, Site Administrator and above) |
+| SSH host key | a computer's host key, backed up before a change | `device.harden` |
+| CA backup password | the password of a CA backup that holds its key | the right to manage the CA (`ca.manage`, Organization Administrator) |
+
+A key or a backup password may hold up to 8,192 bytes. A typed credential holds
+up to 1,000. A Technician sees these records in the list but cannot show them;
+the "Show" button appears only for someone who may read that kind. Showing one
+asks for a second factor and a reason and is recorded like any other read. The
+list leaves out the SSH host keys of computers; tick "Show the SSH host keys of
+computers" to see them.
+
 ## Limits
 
 Per person: 20 reads in ten minutes. Per organization: 200 an hour. Past a

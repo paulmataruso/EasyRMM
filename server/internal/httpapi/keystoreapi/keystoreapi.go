@@ -38,6 +38,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/keystore/notices", a.notices)
 	r("GET /api/v1/keystore/alerts", a.alerts)
 	r("POST /api/v1/keystore/alerts/{id}/resolve", a.resolveAlert)
+	r("GET /api/v1/organizations/{id}/keystore-readiness", a.readiness)
 	r("GET /api/v1/organizations/{id}/keystore-settings", a.settings)
 	r("PUT /api/v1/organizations/{id}/keystore-settings", a.setSettings)
 	r("POST /api/v1/organizations/{id}/keystore/rotate-key", a.rotateKey)
@@ -63,6 +64,21 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/keystore/escrow-check", a.escrowCheck)
 	r("POST /api/v1/keystore/escrow-check", a.recheck)
 	r("POST /api/v1/keystore/escrow-check/escrow-again", a.escrowAgain)
+}
+
+// readiness says what the keystore can do for an organization's keys now.
+func (a *API) readiness(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.ReadinessOf(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
 }
 
 // rotateKey makes a new escrow key for the organization and has the keystore
