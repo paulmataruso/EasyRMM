@@ -20,6 +20,18 @@ Ships with patching engine 1.13.16 (no engine change; the version moves with the
 
 ### Fixed
 
+- **The firewall modules could cut a computer off from EasyRMM.** They now guard the agents
+  ([ADR-0089](docs/architecture/adr/0089-windows-firewall-management.md), [ADR-0090](docs/architecture/adr/0090-linux-firewall-management.md)).
+  - **Windows:** a profile can block outbound traffic by default only after allow rules (group `EasyRMM-AgentGuard`)
+    for the EasyRMM, EasyPatch and MeshCentral agents, DNS and DHCP are made; it is refused when the EasyRMM agent
+    cannot be found or an outbound Block rule already names an agent program, and the old setting is put back if the
+    server cannot be reached afterwards. The guard rules cannot be changed or deleted while a profile blocks outbound.
+    Creating or updating an outbound Block rule that would match the agents' connection is refused.
+  - **Linux:** adding a deny or reject rule that would block the agents' connection is refused. Removing a rule is
+    checked: a changed rule is refused (read the rules again), and so is removing what the connection depends on in a
+    chain that also drops (established/related, loopback, SSH, the server's port or address, DNS). The SSH guard
+    protects every port sshd really listens on, not only 22. A refusal the computer makes is shown above the firewall.
+  - Per-package coverage floors for `linuxfw` (90), `winmod/firewall` (88) and `agentreach` (95).
 - **ADMX browsing crashed the page.** Choosing a category with settings for only one scope (for example Control Panel
   Display with Computer configuration) returned `items: null` and the console's error boundary replaced the page. The
   server now returns empty lists, and the console tolerates missing, nameless or odd ADMX data.
