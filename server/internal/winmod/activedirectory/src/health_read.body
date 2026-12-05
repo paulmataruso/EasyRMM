@@ -25,15 +25,33 @@ try {
             if ($null -ne $when -and ($null -eq $oldest -or [datetime]$when -lt $oldest)) { $oldest = [datetime]$when }
         }
         $lag = $false
+        # How long a healthy link may go without a success depends on the link, not on a fixed number. Inside a site the
+        # directory replicates on change, and when nothing changes it still replicates once an hour, so an idle pair is
+        # quiet for up to an hour. Between sites it follows the site link's interval (180 minutes unless set). A link
+        # is late after twice its interval, so a healthy idle pair is never reported; a link that fails shows as a failure.
+        $localSite = [string]$c.Dc.Site
+        $siteLinks = $null
         foreach ($m in @(Get-ADReplicationPartnerMetadata -Target ([string]$c.Server) -Scope Server @rmeta)) {
             if ($partners.Count -ge 20) { break }
             $ok = Get-Prop $m 'LastReplicationSuccess'
             $partnerName = ([string](Get-Prop $m 'Partner') -split ',')[1]
-            if ($null -ne $ok -and [datetime]$ok -lt (Get-Date).AddMinutes(-15)) { $lag = $true }
+            $partnerSite = [regex]::Match([string](Get-Prop $m 'Partner'), 'CN=Servers,CN=([^,]+),CN=Sites', 'IgnoreCase').Groups[1].Value
+            $every = 60
+            if ($partnerSite.Length -gt 0 -and $localSite.Length -gt 0 -and -not $partnerSite.Equals($localSite, 'OrdinalIgnoreCase')) {
+                $every = 180
+                try {
+                    if ($null -eq $siteLinks) { $siteLinks = @(Get-ADReplicationSiteLink -Filter 'Name -like "*"' -Server ([string]$common['Server'])) }
+                    foreach ($link in $siteLinks) {
+                        $freq = [int](Get-Prop $link 'ReplicationFrequencyInMinutes')
+                        if ($freq -gt $every) { $every = $freq }
+                    }
+                } catch { $every = 180 }
+            }
+            if ($null -ne $ok -and [datetime]$ok -lt (Get-Date).AddMinutes(-(2 * $every))) { $lag = $true }
             $partners += [ordered]@{ partner = ([string]$partnerName -replace '^CN=', ''); lastSuccessAt = Get-UtcText $ok; lastResult = [int](Get-Prop $m 'LastReplicationResult') }
         }
         if ($failureCount -gt 0) { $checks += New-Check 'replication' 'critical' 'The directory reports replication failures.' }
-        elseif ($lag) { $checks += New-Check 'replication' 'warning' 'A replication partner has not succeeded in the last 15 minutes.' }
+        elseif ($lag) { $checks += New-Check 'replication' 'warning' 'A replication partner has not succeeded for longer than twice its replication interval (an hour inside a site; the site link''s interval between sites).' }
         elseif ($partners.Count -eq 0) { $checks += New-Check 'replication' 'not_applicable' 'This controller has no replication partners.' }
         else { $checks += New-Check 'replication' 'ok' 'Replication is succeeding.' }
     } catch {

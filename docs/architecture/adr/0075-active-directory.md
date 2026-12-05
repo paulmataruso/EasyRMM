@@ -299,8 +299,9 @@ call is; an Organization Administrator, who all writes need, sees all):
 
 "Qualifying" includes **directory health** (review), read by the hourly
 `health_read` and held with its age: **no failures** for that controller from
-`Get-ADReplicationFailure`, **replication lag within a threshold** (default 15
-minutes inside a site; the value is a constant to measure) from
+`Get-ADReplicationFailure`, **replication lag within a threshold** (twice the link's own
+schedule: 2 hours inside a site, where an idle pair still replicates once an hour, and twice the site link's
+interval between sites; a fixed 15 minutes warned on healthy idle pairs, found in the rc.18 proof) from
 `Get-ADReplicationPartnerMetadata` (last successful replication per partner),
 and the **Active Directory Web Services service (ADWS) running**, which the
 module's cmdlets need. A controller whose health is unknown is chosen only
