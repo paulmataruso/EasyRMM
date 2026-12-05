@@ -254,8 +254,8 @@ describe("the Directory tab", () => {
     DOMAINS = {
       enabled: true,
       domains: [{ sid: "S", name: "corp.test", pinned: null, chosen: "d2", why: "pdc", lockedOut: 0, replicationFailures: 0, worst: "ok",
-        controllers: [{ deviceId: "d1", name: "DC1", online: true, readOnly: false, pdc: false, health: "healthy", controller: "dc1", siteId: "s" },
-                      { deviceId: "d2", name: "DC2", online: true, readOnly: false, pdc: true, health: "healthy", controller: "dc2", siteId: "s" }] }],
+        controllers: [{ deviceId: "d1", name: "DC1", online: true, stale: false, readOnly: false, pdc: false, health: "healthy", controller: "dc1", siteId: "s" },
+                      { deviceId: "d2", name: "DC2", online: true, stale: false, readOnly: false, pdc: true, health: "healthy", controller: "dc2", siteId: "s" }] }],
     };
     try {
       installFakeApi(controller({}, ORGADMIN));

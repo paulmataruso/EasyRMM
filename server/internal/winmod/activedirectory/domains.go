@@ -49,6 +49,10 @@ type Candidate struct {
 	ReadOnly   bool       `json:"readOnly"`
 	LastSeen   *time.Time `json:"lastSeen"`
 	Online     bool       `json:"online"`
+	// Stale says this is an old record of a controller that is gone: it is offline and either has not been seen for
+	// StaleAfter, or another controller of the domain has the same name and was seen later (a rebuilt computer enrolled
+	// again). The list marks it; Select never picks it.
+	Stale bool `json:"stale"`
 	// PDC says this controller holds the PDC emulator role.
 	PDC    bool   `json:"pdc"`
 	Health string `json:"health"`
@@ -56,8 +60,32 @@ type Candidate struct {
 	ReadAt *time.Time `json:"readAt"`
 }
 
+// StaleAfter is how long a controller may be offline before its record counts as stale.
+const StaleAfter = 7 * 24 * time.Hour
+
 // qualifies says whether a controller may do a write now.
-func (c Candidate) qualifies() bool { return c.Online && !c.ReadOnly }
+func (c Candidate) qualifies() bool { return c.Online && !c.Stale && !c.ReadOnly }
+
+// markStale sets Stale on the offline controllers of one domain whose record is old or has been replaced.
+func markStale(cands []Candidate, now time.Time) {
+	for i := range cands {
+		c := &cands[i]
+		if c.Online {
+			continue
+		}
+		if c.LastSeen == nil || now.Sub(*c.LastSeen) > StaleAfter {
+			c.Stale = true
+			continue
+		}
+		for j := range cands {
+			o := cands[j]
+			if j != i && c.Controller != "" && strings.EqualFold(o.Controller, c.Controller) && o.LastSeen != nil && o.LastSeen.After(*c.LastSeen) {
+				c.Stale = true
+				break
+			}
+		}
+	}
+}
 
 // Select picks the controller for a write, and says why. It never picks an
 // offline or read-only controller. A controller known to be unhealthy is
@@ -279,6 +307,7 @@ func (s *Service) assemble(ctx context.Context, org uuid.UUID, rows []domainRow,
 	}
 	for _, sid := range order {
 		d := byDomain[sid]
+		markStale(d.Controllers, now)
 		pin := pins[sid]
 		if pin != uuid.Nil {
 			d.Pinned = &pin

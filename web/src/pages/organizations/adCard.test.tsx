@@ -10,7 +10,7 @@ import { renderApp } from "../../test/render";
 // The Active Directory card of the organization page (ADR-0075 section 8): the chosen controller per domain, its
 // health, and the pin.
 
-const ctl = (id: string, name: string, over = {}) => ({ deviceId: id, siteId: "s1", name, controller: name, readOnly: false, online: true, pdc: false, health: "healthy" as const, ...over });
+const ctl = (id: string, name: string, over = {}) => ({ deviceId: id, siteId: "s1", name, controller: name, readOnly: false, online: true, stale: false, pdc: false, health: "healthy" as const, ...over });
 const DOMAINS: AdDomains = {
   enabled: true,
   domains: [
@@ -48,6 +48,15 @@ describe("the Active Directory card", () => {
     expect(screen.queryByRole("option", { name: "RODC" })).toBeNull(); // a read-only controller is never chosen for writes
     await userEvent.selectOptions(pin, "d1");
     expect(api.call("PUT /organizations/:id/ad/domains/:sid/preferred").body).toEqual({ deviceId: "d1" });
+  });
+
+  it("marks an old record of a gone controller as stale, and does not count it", async () => {
+    const data: AdDomains = { enabled: true, domains: [{ sid: "S-1-5-21-1-2-3", name: "corp.test", pinned: null, chosen: "d1", why: "pdc", lockedOut: 0, replicationFailures: 0, worst: "ok", controllers: [ctl("d1", "DC1", { pdc: true }), ctl("d9", "OLD-DC", { online: false, stale: true })] }] };
+    installFakeApi(routes(["org.view", "site.view", "device.view", "ad.view", "ad.manage"], data));
+    renderApp("/organizations/o1");
+    await screen.findByRole("link", { name: "DC1" });
+    expect(screen.getByRole("option", { name: "OLD-DC (stale record)" })).toBeInTheDocument();
+    expect(screen.getByText("Controllers").parentElement?.parentElement).toHaveTextContent(/Controllers\s*1\b/);
   });
 
   it("gives someone who may only view no pin, and no pin on a read-only controller", async () => {

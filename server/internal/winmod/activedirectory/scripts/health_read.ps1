@@ -123,7 +123,9 @@ try {
     $partners = @()
     # Replication: the failures the directory itself reports, and when each partner last succeeded.
     try {
-        $failures = @(Get-ADReplicationFailure -Scope Domain -Target ([string]$c.DomainName) @rfail)
+        # The directory keeps a record for a link after it heals, with FailureCount back at 0 and the time of the first
+        # failure still set. Only a record with a count above 0 is a failure now.
+        $failures = @(Get-ADReplicationFailure -Scope Domain -Target ([string]$c.DomainName) @rfail | Where-Object { $null -eq (Get-Prop $_ 'FailureCount') -or [int](Get-Prop $_ 'FailureCount') -gt 0 })
         $failureCount = $failures.Count
         foreach ($f in $failures) {
             $when = Get-Prop $f 'FirstFailureTime'
