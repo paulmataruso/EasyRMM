@@ -14,7 +14,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="1.13.15"
+version="1.13.16"
 arches=("x64")
 test_flag=()
 image="easypatch-msi-builder:wix5.0.2"

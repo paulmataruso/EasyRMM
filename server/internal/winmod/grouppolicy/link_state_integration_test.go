@@ -51,14 +51,39 @@ func TestSecondChangeNeedsNoNewRead(t *testing.T) {
 		t.Errorf("the second change right after the first: %v", err)
 	}
 
-	// A change to the links says nothing is known any more.
+	// A change to the links says where the GPO is linked now, so the next change needs no new read: unlinked from the
+	// sensitive places it runs, still linked at the root it is held for a second person and says nothing about a read.
+	withLinks := func(out string, sensitive bool) string {
+		v := "false"
+		if sensitive {
+			v = "true"
+		}
+		return strings.Replace(out, `"versionAfter"`, `"linksSensitive":`+v+`,"versionAfter"`, 1)
+	}
 	link, err := f.run(f.admin, f.dev, "link_add", `{"id":"`+gpoID+`","target":"`+ouDN+`",`+why+`}`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.finish(f.dev, link, changed(zipBytes(100), gpoID, uuid.NewString()))
-	if _, err := f.run(f.admin, f.dev, "gpo_rename", rename("three"), ""); code(err) != "approval_required" {
-		t.Errorf("after a link change with no new read: %v", err)
+	f.finish(f.dev, link, withLinks(changed(zipBytes(100), gpoID, uuid.NewString()), false))
+	if _, err := f.run(f.admin, f.dev, "gpo_rename", rename("three"), ""); err != nil {
+		t.Errorf("the change right after a link_add: %v", err)
+	}
+	link, err = f.run(f.admin, f.dev, "link_add", `{"id":"`+gpoID+`","target":"`+ouDN+`",`+why+`}`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(f.dev, link, withLinks(changed(zipBytes(100), gpoID, uuid.NewString()), true))
+	_, err = f.run(f.admin, f.dev, "gpo_rename", rename("three"), "")
+	if code(err) != "approval_required" || strings.Contains(err.Error(), "group_policy.gpo_get") {
+		t.Errorf("linked at the root after a link_add: %v", err)
+	}
+	link, err = f.run(f.admin, f.dev, "link_remove", `{"id":"`+gpoID+`","target":"`+ouDN+`","name":"A",`+why+`}`, "group_policy.link_remove:A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(f.dev, link, withLinks(changed(zipBytes(100), gpoID, uuid.NewString()), false))
+	if _, err := f.run(f.admin, f.dev, "gpo_delete", `{"id":"`+gpoID+`","name":"A",`+why+`}`, "group_policy.gpo_delete:A"); err != nil {
+		t.Errorf("gpo_delete right after a link_remove: %v", err)
 	}
 
 	// A GPO read as linked at the root stays held after a change, too.

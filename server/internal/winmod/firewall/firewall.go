@@ -7,9 +7,15 @@ package firewall
 
 import (
 	"embed"
+	"path"
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/server/internal/agentreach"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -172,7 +178,92 @@ func portsNeedProtocol(params map[string]any, create bool) error {
 	return nil
 }
 
-func checkCreate(params map[string]any) error { return portsNeedProtocol(params, true) }
+// CodeWouldCutAgent is the refusal of a rule or a profile change that would stop the EasyRMM agent, the EasyPatch agent
+// or MeshAgent from reaching the server. The computer's scripts use the same code.
+const CodeWouldCutAgent = "would_cut_agent"
+
+// CodeGuardRule is the refusal to change or remove a rule EasyRMM added to keep the agents connected while a profile
+// blocks outbound traffic.
+const CodeGuardRule = "agent_guard_rule"
+
+// AgentGuardGroup is the group of the allow rules the product adds before it lets a profile block outbound traffic.
+const AgentGuardGroup = "EasyRMM-AgentGuard"
+
+var servers atomic.Pointer[[]agentreach.Endpoint]
+
+// SetServerEndpoints tells the module where the agents connect (the console's address and MeshCentral's), so that it
+// refuses a rule that blocks them. Call it while the server starts.
+func SetServerEndpoints(eps []agentreach.Endpoint) { servers.Store(&eps) }
+
+func serverEndpoints() []agentreach.Endpoint {
+	if p := servers.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// agentPrograms are the programs that must reach the server, by file name.
+var agentPrograms = []string{"easyrmm-agent.exe", "meshagent.exe", "easypatch.agent.exe"}
+
+func isAgentProgram(p string) bool {
+	base := strings.ToLower(path.Base(strings.ReplaceAll(p, `\`, "/")))
+	return slices.Contains(agentPrograms, base)
+}
+
+// blocksAgent says why a new rule would stop the agents reaching the server, or "" when it would not. Only an enabled
+// outbound Block rule can; Windows applies a Block rule before any Allow rule, so no allow rule makes up for it.
+func blocksAgent(params map[string]any, eps []agentreach.Endpoint) string {
+	str := func(k string) string { v, _ := params[k].(string); return strings.TrimSpace(v) }
+	if str("direction") != "Outbound" || str("action") != "Block" {
+		return ""
+	}
+	if en, ok := params["enabled"].(bool); ok && !en {
+		return ""
+	}
+	prog := str("program")
+	anyProgram := prog == "" || strings.EqualFold(prog, "any")
+	if !anyProgram && !isAgentProgram(prog) {
+		return ""
+	}
+	proto := strings.ToUpper(str("protocol"))
+	if proto == "" {
+		proto = "ANY"
+	}
+	ports := str("remotePort")
+	if ports == "" {
+		ports = "Any"
+	}
+	allPorts := strings.EqualFold(ports, "any")
+	// Name lookups: the agents find the server by name, so a block of port 53 for every program stops them.
+	if anyProgram && !allPorts && proto != "ICMPV4" && proto != "ICMPV6" && agentreach.PortListContains(ports, 53) && str("remoteAddress") == "" {
+		return "it blocks outbound port 53, which the agents need to find the server by name"
+	}
+	if proto != "ANY" && proto != "TCP" {
+		return ""
+	}
+	if !agentreach.AddressListContains(str("remoteAddress"), agentreach.Addresses(eps), true) {
+		return ""
+	}
+	if allPorts {
+		return "it blocks every outbound connection to the server's address"
+	}
+	for _, p := range agentreach.Ports(eps) {
+		if agentreach.PortListContains(ports, p) {
+			return "it blocks outbound port " + strconv.Itoa(p) + ", which the agents use to reach the server"
+		}
+	}
+	return ""
+}
+
+func checkCreate(params map[string]any) error {
+	if err := portsNeedProtocol(params, true); err != nil {
+		return err
+	}
+	if why := blocksAgent(params, serverEndpoints()); why != "" {
+		return apperr.Conflict(CodeWouldCutAgent, "That rule would cut this computer off from EasyRMM: "+why+". Nothing was changed. Name another program, or limit the rule to other addresses or ports.")
+	}
+	return nil
+}
 
 func checkUpdate(params map[string]any) error {
 	changes := 0

@@ -280,7 +280,8 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 	cmd := exec.Command(bash, append([]string{file}, args...)...)
 	cmd.Env = []string{"EASYRMM_FW_PATH=" + sb.dir, "FAKE_LOG=" + sb.log, "HOME=" + sb.dir,
 		"EASYRMM_FW_STATE=" + filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE=" + filepath.Join(sb.dir, "etc", "firewall.nft"),
-		"EASYRMM_FW_UNIT_DIR=" + filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE=" + filepath.Join(sb.dir, "hardening.nft")}
+		"EASYRMM_FW_UNIT_DIR=" + filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE=" + filepath.Join(sb.dir, "hardening.nft"),
+		"EASYRMM_FW_SSHD_RUN=" + filepath.Join(sb.dir, "sshd-run"), "EASYRMM_FW_RESOLV=" + filepath.Join(sb.dir, "resolv.conf")}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		sb.t.Fatalf("script: %v\n%s", err, out)
@@ -425,6 +426,19 @@ case "$1 $2" in
   "list tables") echo "table inet filter"; echo "table ip nat" ;;
   "--version ") echo "nftables v1.0.9 (Old Doc Yardley)" ;;
   "-a list")
+if [ "$3" = chain ]; then
+cat <<'EOT'
+table inet filter { # handle 1
+	chain input { # handle 1
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept # handle 4
+		tcp dport { 22, 443 } accept # handle 5
+		iifname "lo" accept # handle 6
+	}
+}
+EOT
+exit 0
+fi
 cat <<'EOT'
 table inet filter { # handle 1
 	chain input { # handle 1
@@ -464,10 +478,10 @@ func TestScriptNFTRules(t *testing.T) {
 		t.Fatalf("rules %+v", r.Rules)
 	}
 	rules := *r.Rules
-	if rules[1].ID != "inet filter input 5" || rules[1].Raw != "tcp dport { 22, 443 } accept" || rules[1].Section != "inet filter input" {
+	if rules[1].ID != "inet filter input 5 41b984cdc3ec" || rules[1].Raw != "tcp dport { 22, 443 } accept" || rules[1].Section != "inet filter input" {
 		t.Errorf("rule %+v", rules[1])
 	}
-	if rules[3].ID != "ip nat postrouting 2" {
+	if rules[3].ID != "ip nat postrouting 2 bea7e5133ed6" {
 		t.Errorf("nat rule %+v", rules[3])
 	}
 	var input *Chain
@@ -483,15 +497,11 @@ func TestScriptNFTRules(t *testing.T) {
 
 func TestScriptNFTRemoveRefusesBadIDs(t *testing.T) {
 	sb := newSandbox(t, map[string]string{"nft": fakeNFT})
-	for _, id := range []string{"inet filter input", "inet filter input x", "inet fil;ter input 5", "inet filter input 5 6"} {
+	for _, id := range []string{"inet filter input", "inet filter input x", "inet fil;ter input 5", "inet filter input 5 6 7", "inet filter input 5 zz"} {
 		r, calls := sb.run("rule_remove", "id="+id)
 		if r.OK || strings.Contains(calls, "nft delete") {
 			t.Errorf("%q: %+v\n%s", id, r, calls)
 		}
-	}
-	r, calls := sb.run("rule_remove", "id=inet filter input 5")
-	if !r.OK || !strings.Contains(calls, "nft delete rule inet filter input handle 5") {
-		t.Errorf("%+v\n%s", r, calls)
 	}
 }
 

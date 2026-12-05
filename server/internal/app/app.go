@@ -27,6 +27,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
+	"github.com/paulmataruso/easyrmm/server/internal/agentreach"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
 	"github.com/paulmataruso/easyrmm/server/internal/agentsettings"
 	"github.com/paulmataruso/easyrmm/server/internal/apikeys"
@@ -476,6 +477,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 	}
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
+	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
+	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
+	d.LinuxFirewall.SetServerEndpoints(reach)
+	firewall.SetServerEndpoints(reach)
 	d.DiskSelfTest = diskselftest.New(db, d.Jobs)
 	// A scheduled task may start drive self-tests (ADR-0065, slice 7).
 	d.Schedule.SetSelfTests(d.DiskSelfTest)
