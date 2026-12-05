@@ -58,7 +58,7 @@ func TestHyperVModuleMigration(t *testing.T) {
 	}
 	var below int64
 	for _, r := range results {
-		if r.Source.Version < 194 && r.Source.Version > below {
+		if r.Source.Version < 195 && r.Source.Version > below {
 			below = r.Source.Version
 		}
 	}
@@ -72,7 +72,7 @@ func TestHyperVModuleMigration(t *testing.T) {
 	if err := settings("hyperv"); err == nil {
 		t.Error("down kept the hyperv module name")
 	}
-	if _, err := provider.UpTo(ctx, 194); err != nil {
+	if _, err := provider.UpTo(ctx, 195); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	if err := settings("hyperv"); err != nil {
