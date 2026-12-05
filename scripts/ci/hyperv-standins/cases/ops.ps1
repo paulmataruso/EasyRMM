@@ -19,7 +19,7 @@ Case 'a path with a staging folder is refused, unless the caller is the one that
     Check-True 'refused' ((Get-PathReason $staged) -like '*still being written*')
     Check-True 'refused in any case' ((Get-PathReason (Join-Path $d '.EASYRMM-PARTIAL-x\a.vhdx')) -ne '')
     Check 'allowed for the cleaner' (Get-PathReason $staged $true) ''
-    Check 'a name that only looks like it' (Get-PathReason (Join-Path $d 'easyrmm-partial\a.vhdx')) ''
+    Check 'a name that only looks like it' (Get-PathReason (Join-Path $d 'old-partial\a.vhdx')) ''
     Check 'Assert-HostPath says path_refused' (Get-Stop { Assert-HostPath $staged }).code 'path_refused'
 }
 Case 'a junction or mount point is refused before anything is read about the volume (a cluster volume is one)' 'pure' {

@@ -15,7 +15,7 @@ import (
 func removeLeftovers(root string) {
 	// The Hyper-V module's runner, journal and holds stay while an operation is open (removeHyperV).
 	removeHyperV(newHyperVHost())
-	if root == ""|| filepath.Base(root) != "EasyRMM" {
+	if root == "" || filepath.Base(root) != "EasyRMM" {
 		return
 	}
 	hardening := filepath.Join(root, "Hardening")
