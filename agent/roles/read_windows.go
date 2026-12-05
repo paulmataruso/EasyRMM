@@ -42,7 +42,7 @@ func Read(ctx context.Context) (Inputs, error) {
 		return Inputs{}, err
 	}
 	defer func() { _ = m.Disconnect() }()
-	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc"} {
+	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc", "vmms", "ClusSvc"} {
 		if local.Err() != nil {
 			return Inputs{}, local.Err()
 		}

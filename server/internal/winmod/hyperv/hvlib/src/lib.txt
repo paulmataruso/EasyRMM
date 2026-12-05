@@ -1,0 +1,407 @@
+function Write-Result($ok, $data, $code, $message) {
+    $r = [ordered]@{ ok = $ok; version = $version; data = $data; error = $null }
+    if (-not $ok) { $r.error = [ordered]@{ code = $code; message = $message } }
+    [Console]::Out.WriteLine('EASYRMM-WINMOD-RESULT-V1 ' + (ConvertTo-Json -InputObject $r -Compress -Depth 8))
+}
+function Stop-With($code, $message) {
+    Write-Result $false $null $code $message
+    exit 0
+}
+function Test-Param($name) {
+    return ($null -ne $p.PSObject.Properties[$name])
+}
+function Get-Prop($o, $name) {
+    if ($null -ne $o -and $null -ne $o.PSObject.Properties[$name]) { return $o.$name }
+    return $null
+}
+function Get-Text($o, $name) {
+    $v = Get-Prop $o $name
+    if ($null -eq $v) { return '' }
+    return [string]$v
+}
+function Get-UtcText($v) {
+    if ($null -eq $v) { return $null }
+    return ([datetime]$v).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+# An enum's name as snake_case text ("RunningCritical" is "running_critical"). States, health and statuses are read as enums and
+# never as the words a cmdlet prints, which a language pack translates (ADR-0099 section 5.1).
+function ConvertTo-EnumText($v) {
+    if ($null -eq $v) { return '' }
+    return ([regex]::Replace($v.ToString(), '(?<=[a-z0-9])(?=[A-Z])', '_')).ToLowerInvariant()
+}
+function ConvertTo-GuidText($v) {
+    if ($null -eq $v) { return '' }
+    return ([string]$v).ToLowerInvariant()
+}
+# A MAC as aa:bb:cc:dd:ee:ff, or '' for an unassigned one.
+function ConvertTo-MacText($v) {
+    $s = ([string]$v).Replace('-', '').Replace(':', '').ToLowerInvariant()
+    if ($s.Length -ne 12 -or $s -eq '000000000000') { return '' }
+    return ($s -replace '(..)(?!$)', '$1:')
+}
+# Compact JSON of a value as text, at most 3,900 characters, for a result's old and new values (the audit copies only text).
+function ConvertTo-AuditText($v) {
+    if ($null -eq $v) { return '' }
+    $t = ConvertTo-Json -InputObject $v -Compress -Depth 6
+    if ($t.Length -gt 3900) { $t = $t.Substring(0, 3897) + '...' }
+    return $t
+}
+
+# A CIM method's return code: 0 is done, 4096 started a job. The others are Hyper-V's own, mapped by number, never by text.
+function Stop-ForCimCode([int]$Code) {
+    switch ($Code) {
+        32768 { Stop-With 'command_failed' 'Hyper-V reported that the operation failed.' }
+        32769 { Stop-With 'access_denied' 'Hyper-V refused the operation: this computer is not allowed to make it.' }
+        32770 { Stop-With 'not_supported' 'This Hyper-V version does not support the operation.' }
+        32773 { Stop-With 'command_failed' 'Hyper-V refused a parameter of the operation.' }
+        32774 { Stop-With 'vm_busy' 'The object is in use by another Hyper-V operation.' }
+        32775 { Stop-With 'vm_state' 'The virtual machine is not in a state that allows this.' }
+        32778 { Stop-With 'insufficient_memory' 'The host does not have enough memory for this.' }
+        32779 { Stop-With 'not_found' 'Hyper-V could not find the file.' }
+    }
+    Stop-With 'command_failed' ('Hyper-V returned code ' + [string]$Code + '.')
+}
+# A caught error, mapped by the exception's type, its error category (an enum) and, where it carries one, Hyper-V's numeric
+# code. The message is copied as display text only and is never read to decide anything.
+function Stop-ForHyperVError($err) {
+    $ex = $err.Exception
+    $t = $ex.GetType().Name
+    $cat = ''
+    if ($null -ne $err.CategoryInfo) { $cat = $err.CategoryInfo.Category.ToString() }
+    if ($t -eq 'UnauthorizedAccessException' -or $cat -eq 'PermissionDenied') { Stop-With 'access_denied' 'Hyper-V refused the operation: this computer is not allowed to make it.' }
+    if ($t -eq 'FileNotFoundException' -or $t -eq 'DirectoryNotFoundException' -or $cat -eq 'ObjectNotFound') { Stop-With 'not_found' 'The object was not found.' }
+    if ($cat -eq 'ResourceExists') { Stop-With 'exists' 'An object with that name already exists.' }
+    $code = Get-Prop $ex 'ErrorCode'
+    if ($null -ne $code) {
+        $n = 0
+        if ([int]::TryParse([string]$code, [ref]$n) -and $n -ge 32768 -and $n -le 32779) { Stop-ForCimCode $n }
+    }
+    Stop-With 'command_failed' ('The action failed: ' + $t + ': ' + $ex.Message)
+}
+
+# The first line of every Hyper-V script except status and tools_install: refuses, in this order, an OS older than Server 2016,
+# missing PowerShell tools and a Virtual Machine Management service that does not run.
+function Import-HyperV {
+    $build = [int](Get-CimInstance -ClassName Win32_OperatingSystem).BuildNumber
+    if ($build -lt 14393) { Stop-With 'os_unsupported' 'Hyper-V management needs Windows Server 2016 or later.' }
+    if (-not (Get-Module -ListAvailable -Name Hyper-V)) {
+        Stop-With 'module_missing' 'The Hyper-V PowerShell tools are not installed on this computer.'
+    }
+    $svc = Get-Service -Name vmms -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [int]$svc.Status -ne 4) { Stop-With 'hyperv_not_running' 'The Hyper-V Virtual Machine Management service is not running.' }
+    Import-Module -Name Hyper-V -ErrorAction Stop
+}
+
+# Objects are found by their ID, never by a name a cmdlet could read as a wildcard: the ID is parsed as a GUID, the cmdlet gets
+# -Id, and exactly one object must come back. A name is only ever compared with -ceq.
+function ConvertTo-TargetGuid([string]$Id) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($Id, [ref]$g)) { Stop-With 'not_found' 'The object was not found.' }
+    return $g
+}
+function Get-TargetVm([string]$Id, [string]$Name) {
+    $g = ConvertTo-TargetGuid $Id
+    $found = @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    $vm = $found[0]
+    if ($Name -ne '' -and -not ([string]$vm.Name).Equals($Name, [StringComparison]::Ordinal)) {
+        Stop-With 'vm_renamed' 'The virtual machine has been renamed. Read the list again.'
+    }
+    return $vm
+}
+function Get-TargetSwitch([string]$Id) {
+    $g = ConvertTo-TargetGuid $Id
+    $found = @(Hyper-V\Get-VMSwitch -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The virtual switch was not found.' }
+    return $found[0]
+}
+function Get-TargetCheckpoint([string]$Id) {
+    $g = ConvertTo-TargetGuid $Id
+    $found = @(Hyper-V\Get-VMSnapshot -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The checkpoint was not found.' }
+    return $found[0]
+}
+# An adapter or an integration service of one VM: matched with -eq on its ID, or on the GUID at the end of its ID.
+function Get-TargetAdapter($Vm, [string]$Id) {
+    $want = (ConvertTo-TargetGuid $Id).ToString()
+    $found = @(Hyper-V\Get-VMNetworkAdapter -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The network adapter was not found.' }
+    return $found[0]
+}
+function Get-TargetIntegration($Vm, [string]$Id) {
+    $want = (ConvertTo-TargetGuid $Id).ToString()
+    $found = @(Hyper-V\Get-VMIntegrationService -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The integration service was not found.' }
+    return $found[0]
+}
+
+# What the server also checks on its last read of the host: a change to a clustered or shielded VM is refused here too.
+function Test-VmShielded($Vm) {
+    try { return ((Hyper-V\Get-VMSecurity -VM $Vm -ErrorAction Stop).Shielded -eq $true) } catch { return $false }
+}
+function Assert-VmChangeable($Vm) {
+    if ($Vm.IsClustered -eq $true) { Stop-With 'clustered_vm' 'This virtual machine is clustered. Manage it in Failover Cluster Manager.' }
+    if (Test-VmShielded $Vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+}
+function Assert-VmState($Vm, [string[]]$Allowed) {
+    if ($Allowed -notcontains (ConvertTo-EnumText $Vm.State)) { Stop-With 'vm_state' 'The virtual machine is not in a state that allows this.' }
+}
+function Assert-VmOff($Vm) {
+    if ((ConvertTo-EnumText $Vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+}
+# VMMS may be merging, exporting or snapshotting: its secondary operational status (an enum) says so, EasyRMM's own run table does not.
+function Test-VmBusy($Vm) {
+    foreach ($s in @($Vm.SecondaryOperationalStatus)) {
+        if ($null -ne $s -and $s.ToString() -ne 'None' -and $s.ToString() -ne 'Ok') { return $true }
+    }
+    return $false
+}
+function Assert-VmNotBusy($Vm) {
+    if (Test-VmBusy $Vm) { Stop-With 'vm_busy' 'Hyper-V is still working on this virtual machine. Follow it in Tasks.' }
+}
+# A VM that creation left half-made carries the marker in its notes until the last step.
+function Test-VmIncomplete($Vm) {
+    return ([string]$Vm.Notes).StartsWith('EasyRMM:creating:', [StringComparison]::Ordinal)
+}
+# Waits at most this many seconds (60 at most) for a state; returns the VM as it is then.
+function Wait-VmState($Vm, [string]$Want, [int]$Seconds) {
+    if ($Seconds -gt 60) { $Seconds = 60 }
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    $cur = $Vm
+    while ($true) {
+        $cur = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop
+        if ((ConvertTo-EnumText $cur.State) -eq $Want -or [datetime]::UtcNow -ge $until) { return $cur }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# A CIM method that starts a VMMS job: the return value 0 is done and 4096 is a job that Tasks follows. The result is
+# {done, jobId}; any other value is a refusal.
+function Get-JobResult($Result) {
+    $rv = [int]$Result.ReturnValue
+    if ($rv -eq 0) { return [ordered]@{ done = $true; jobId = '' } }
+    if ($rv -ne 4096) { Stop-ForCimCode $rv }
+    $id = ''
+    $job = Get-Prop $Result 'Job'
+    if ($null -ne $job) { $id = ConvertTo-GuidText (Get-Prop $job 'InstanceID') }
+    return [ordered]@{ done = $false; jobId = $id }
+}
+function Start-VmmsJob($Target, [string]$Method, $Arguments) {
+    $r = Invoke-CimMethod -InputObject $Target -MethodName $Method -Arguments $Arguments -ErrorAction Stop
+    return (Get-JobResult $r)
+}
+
+# Paths: a fixed volume, none of the system folders, no 8.3 short name and no reparse point, so the path means what it says.
+# PowerShell 5.1 has no final-path call without Add-Type, so a short name or a link is refused, not resolved. The two default
+# folders of Hyper-V under ProgramData are allowed.
+function Get-PathReason([string]$Path) {
+    if ($Path.Length -lt 3 -or $Path -notmatch '^[A-Za-z]:\\') { return 'The path must start with a drive letter, as C:\.' }
+    if ($Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $full = ''
+    try { $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return 'The path is not valid.' }
+    $di = $null
+    try { $di = New-Object System.IO.DriveInfo ($full.Substring(0, 1)) } catch { return 'The drive is not there.' }
+    if ($di.DriveType.ToString() -ne 'Fixed') { return 'Only a fixed disk of this computer can be used.' }
+    $segments = @()
+    if ($full.Length -gt 3) { $segments = $full.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries) }
+    foreach ($seg in $segments) {
+        if ($seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+    }
+    $data = [Environment]::GetFolderPath('CommonApplicationData')
+    $own = @((Join-Path $data 'Microsoft\Windows\Hyper-V'), (Join-Path $data 'Microsoft\Windows\Virtual Hard Disks'))
+    $inOwn = $false
+    foreach ($o in $own) { if ($full.Equals($o, 'OrdinalIgnoreCase') -or $full.StartsWith($o + '\', 'OrdinalIgnoreCase')) { $inOwn = $true } }
+    if (-not $inOwn) {
+        $blocked = @([Environment]::GetFolderPath('Windows'), [Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'), (Join-Path $data 'Microsoft'))
+        foreach ($b in $blocked) {
+            if ($b -and ($full.Equals($b, 'OrdinalIgnoreCase') -or $full.StartsWith($b + '\', 'OrdinalIgnoreCase'))) { return 'This folder belongs to Windows or to a program and is not used for virtual machines.' }
+        }
+        foreach ($seg in $segments) {
+            if ($seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        }
+    }
+    $walk = $full.Substring(0, 2) + '\'
+    foreach ($seg in $segments) {
+        $walk = Join-Path $walk $seg
+        $item = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) { break }
+        if (([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
+}
+function Assert-HostPath([string]$Path) {
+    $why = Get-PathReason $Path
+    if ($why -ne '') { Stop-With 'path_refused' $why }
+}
+
+# Free space after a write must stay at or above the larger of 10 percent of the volume and 20 GiB: Hyper-V pauses every VM on a
+# full volume. $Bytes is what the change will write.
+function Get-SpaceReserve([string]$Path, [long]$Bytes) {
+    $di = New-Object System.IO.DriveInfo ($Path.Substring(0, 1))
+    $reserve = [long][math]::Max([double]($di.TotalSize / 10), [double](20GB))
+    $after = [long]$di.AvailableFreeSpace - $Bytes
+    return [ordered]@{ ok = ($after -ge $reserve); freeBytes = [long]$di.AvailableFreeSpace; reserveBytes = $reserve; afterBytes = $after }
+}
+function Assert-SpaceReserve([string]$Path, [long]$Bytes) {
+    $s = Get-SpaceReserve $Path $Bytes
+    if (-not $s.ok) { Stop-With 'insufficient_space' 'There is not enough free space on that disk; Hyper-V pauses every virtual machine on a full disk.' }
+}
+
+# Every file any VM or checkpoint uses, found once: each hard disk and the parents up its chain, each DVD, and the parents
+# that unattached differencing disks in the usual folders name. Each file lists who uses it ({kind, id, name}: vm, checkpoint,
+# dvd, parent of an owner, child disk). A disk outside the folders it scans, whose child is not attached anywhere, is not
+# found, and the dialogs say so.
+function Add-DiskUse($Use, [string]$Path, [string]$Kind, [string]$OwnerId, [string]$OwnerName) {
+    if ([string]::IsNullOrEmpty($Path)) { return }
+    $key = $Path.ToLowerInvariant()
+    if (-not $Use.Files.ContainsKey($key)) { $Use.Files[$key] = @() }
+    $Use.Files[$key] += [pscustomobject]@{ kind = $Kind; id = $OwnerId; name = $OwnerName }
+}
+function Get-VhdInfo($Use, [string]$Path) {
+    $key = $Path.ToLowerInvariant()
+    if ($Use.Vhd.ContainsKey($key)) { return $Use.Vhd[$key] }
+    $info = $null
+    try { $info = Hyper-V\Get-VHD -Path $Path -ErrorAction Stop } catch { $info = $null }
+    $Use.Vhd[$key] = $info
+    return $info
+}
+function Add-DiskChain($Use, [string]$Path, [string]$Kind, [string]$OwnerId, [string]$OwnerName) {
+    $cur = $Path
+    $kind = $Kind
+    for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur); $i++) {
+        Add-DiskUse $Use $cur $kind $OwnerId $OwnerName
+        $kind = 'parent'
+        $info = Get-VhdInfo $Use $cur
+        if ($null -eq $info) { break }
+        $cur = [string]$info.ParentPath
+    }
+}
+function Add-DiskFolder($Use, [string]$Folder) {
+    if ([string]::IsNullOrEmpty($Folder) -or -not (Test-Path -LiteralPath $Folder -PathType Container)) { return }
+    $files = @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(vhd|vhdx|avhd|avhdx)$' })
+    foreach ($f in $files) {
+        if ($Use.Scanned -ge 2000) { $Use.Truncated = $true; return }
+        $Use.Scanned++
+        $info = Get-VhdInfo $Use $f.FullName
+        if ($null -ne $info -and -not [string]::IsNullOrEmpty([string]$info.ParentPath)) {
+            Add-DiskChain $Use ([string]$info.ParentPath) 'child' '' $f.FullName
+        }
+    }
+}
+function Get-DiskUse([string[]]$Folders) {
+    $use = @{ Files = @{}; Vhd = @{}; Truncated = $false; Scanned = 0 }
+    $scan = @{}
+    foreach ($vm in @(Hyper-V\Get-VM)) {
+        $id = ConvertTo-GuidText $vm.Id
+        foreach ($d in @($vm.HardDrives)) { Add-DiskChain $use ([string]$d.Path) 'vm' $id ([string]$vm.Name) }
+        foreach ($d in @($vm.DVDDrives)) { Add-DiskUse $use ([string]$d.Path) 'dvd' $id ([string]$vm.Name) }
+        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue)) {
+            foreach ($d in @($s.HardDrives)) { Add-DiskChain $use ([string]$d.Path) 'checkpoint' $id ([string]$s.Name) }
+            foreach ($d in @($s.DVDDrives)) { Add-DiskUse $use ([string]$d.Path) 'dvd' $id ([string]$s.Name) }
+        }
+        foreach ($f in @([string]$vm.Path, [string]$vm.SnapshotFileLocation)) { if ($f) { $scan[$f.ToLowerInvariant()] = $f } }
+    }
+    $h = Hyper-V\Get-VMHost
+    foreach ($f in @([string]$h.VirtualHardDiskPath, [string]$h.VirtualMachinePath)) { if ($f) { $scan[$f.ToLowerInvariant()] = $f } }
+    foreach ($f in @($Folders)) { if ($f) { $scan[([string]$f).ToLowerInvariant()] = [string]$f } }
+    foreach ($f in $scan.Values) { Add-DiskFolder $use $f }
+    return $use
+}
+# Who uses a file, as an array (empty when no VM, checkpoint or disk chain reaches it).
+function Get-DiskUsers($Use, [string]$Path) {
+    $key = $Path.ToLowerInvariant()
+    if (-not $Use.Files.ContainsKey($key)) { return @() }
+    return @($Use.Files[$key])
+}
+
+# A page of rows: sorted by name (ignoring case) and then ID, after the cursor "<id>|<name>" of the last row of the previous
+# page, at most $Size rows, and cut so that the JSON stays under $MaxBytes. Returns {items, next, total}.
+function Get-RowText($Row, [string]$Key) {
+    if ($Row -is [System.Collections.IDictionary]) {
+        if ($Row.Contains($Key)) { return [string]$Row[$Key] }
+        return ''
+    }
+    return Get-Text $Row $Key
+}
+function Get-RowKey([string]$Name, [string]$Id) { return ($Name.ToLowerInvariant() + [string][char]1 + $Id) }
+function Sort-Rows($Rows) {
+    $rows = @($Rows)
+    if ($rows.Count -lt 2) { return $rows }
+    $keys = [string[]]@($rows | ForEach-Object { Get-RowKey (Get-RowText $_ 'name') (Get-RowText $_ 'id') })
+    $items = [object[]]$rows
+    [Array]::Sort($keys, $items, [StringComparer]::Ordinal)
+    return $items
+}
+function Limit-Page($Rows, [string]$After, [int]$Size, [int]$MaxBytes) {
+    $rows = @(Sort-Rows $Rows)
+    $total = $rows.Count
+    $start = 0
+    if ($After.Length -ge 37 -and $After[36] -eq '|') {
+        $cursor = Get-RowKey $After.Substring(37) $After.Substring(0, 36).ToLowerInvariant()
+        $start = $total
+        for ($i = 0; $i -lt $total; $i++) {
+            if ([string]::CompareOrdinal((Get-RowKey (Get-RowText $rows[$i] 'name') (Get-RowText $rows[$i] 'id')), $cursor) -gt 0) { $start = $i; break }
+        }
+    }
+    $take = [math]::Min($Size, $total - $start)
+    if ($take -lt 0) { $take = 0 }
+    $page = @()
+    if ($take -gt 0) { $page = @($rows[$start..($start + $take - 1)]) }
+    while ($page.Count -gt 1 -and (ConvertTo-Json -InputObject $page -Compress -Depth 6).Length -gt $MaxBytes) {
+        $page = @($page[0..([int][math]::Floor($page.Count * 3 / 4) - 1)])
+    }
+    $next = $null
+    if ($start + $page.Count -lt $total) {
+        $last = $page[$page.Count - 1]
+        $next = ([string]$last.id) + '|' + ([string]$last.name)
+    }
+    return [ordered]@{ items = $page; next = $next; total = $total }
+}
+
+# One read of the whole host for the lists: one Get-VM, one query for the BIOS serials of the realized settings and one
+# Get-VMNetworkAdapter -All for the MACs. No per-VM call and no IP addresses (those are in vm_get).
+function Get-VmIndex {
+    $vms = @(Hyper-V\Get-VM)
+    $ids = @{}
+    foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'")) {
+        $ids[(ConvertTo-GuidText $s.VirtualSystemIdentifier)] = [pscustomobject]@{ serial = [string]$s.BIOSSerialNumber; guid = ConvertTo-GuidText $s.BIOSGUID }
+    }
+    $macs = @{}
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -All)) {
+        if ($a.IsManagementOs -eq $true -or $null -eq $a.VMId) { continue }
+        $k = ConvertTo-GuidText $a.VMId
+        $m = ConvertTo-MacText $a.MacAddress
+        if ($m -eq '') { continue }
+        if (-not $macs.ContainsKey($k)) { $macs[$k] = @() }
+        $macs[$k] += $m
+    }
+    return @{ Vms = $vms; Ids = $ids; Macs = $macs }
+}
+function ConvertTo-VmRow($Vm, $Index) {
+    $id = ConvertTo-GuidText $Vm.Id
+    $serial = ''
+    if ($Index.Ids.ContainsKey($id)) { $serial = $Index.Ids[$id].serial }
+    $m = @()
+    if ($Index.Macs.ContainsKey($id)) { $m = @($Index.Macs[$id]) }
+    return [ordered]@{
+        id = $id
+        name = [string]$Vm.Name
+        state = ConvertTo-EnumText $Vm.State
+        generation = [int]$Vm.Generation
+        version = [string]$Vm.Version
+        cpuCount = [int]$Vm.ProcessorCount
+        cpuUsage = [int]$Vm.CPUUsage
+        memoryAssigned = [long]$Vm.MemoryAssigned
+        memoryDemand = [long]$Vm.MemoryDemand
+        memoryStartup = [long]$Vm.MemoryStartup
+        dynamicMemory = ($Vm.DynamicMemoryEnabled -eq $true)
+        uptimeSeconds = [long]([timespan]$Vm.Uptime).TotalSeconds
+        heartbeat = ConvertTo-EnumText $Vm.Heartbeat
+        replicationHealth = ConvertTo-EnumText $Vm.ReplicationHealth
+        clustered = ($Vm.IsClustered -eq $true)
+        incomplete = (Test-VmIncomplete $Vm)
+        busy = (Test-VmBusy $Vm)
+        biosSerial = $serial
+        macs = $m
+    }
+}

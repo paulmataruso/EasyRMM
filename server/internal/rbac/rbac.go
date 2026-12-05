@@ -127,6 +127,14 @@ const (
 	PermGPOLink   Permission = "gpo.link"
 	PermGPOManage Permission = "gpo.manage"
 
+	// Hyper-V (ADR-0099). hyperv.view reads; hyperv.operate runs, saves, pauses, restarts and turns off VMs and
+	// creates checkpoints; hyperv.manage creates and changes VMs, switches, disks and host settings; hyperv.destroy
+	// deletes, applies a checkpoint, removes a switch or disk, shrinks and merges. The console uses device.remote_desktop.
+	PermHyperVView    Permission = "hyperv.view"
+	PermHyperVOperate Permission = "hyperv.operate"
+	PermHyperVManage  Permission = "hyperv.manage"
+	PermHyperVDestroy Permission = "hyperv.destroy"
+
 	// PermRDPCredentialsSave lets a person save, replace and delete their own
 	// saved RDP credential on a device they may open remote desktop on
 	// (ADR-0079). It is never a way to read one.
@@ -255,6 +263,7 @@ var AllPermissions = []Permission{
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
+	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy,
 	PermAutomationView, PermAutomationManage,
 }
 
@@ -350,6 +359,8 @@ var technicianPerms = union(viewPerms, []Permission{
 	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
 	// Group Policy (ADR-0083): Technicians and Site Administrators read it; every write is an Organization Administrator's.
 	PermGPOView,
+	// Hyper-V (ADR-0099): Technicians read and operate; changes are a Site Administrator's.
+	PermHyperVView, PermHyperVOperate,
 	// Compliance (ADR-0078): view, scan and the fixes that need no step-up.
 	PermComplianceView, PermComplianceScan, PermComplianceFix,
 	PermQAView, PermQALinkCreate, PermQASession,
@@ -363,6 +374,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermRDPCredentialsManageShared,
+	PermHyperVManage, PermHyperVDestroy,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,
