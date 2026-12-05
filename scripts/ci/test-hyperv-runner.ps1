@@ -274,7 +274,8 @@ try {
             foreach ($k in $live) {
                 $e = Get-E $ids[$k]
                 Check "$k round $r is interrupted" ([string]$e.state) 'interrupted'
-                if ($r + 1 -lt $seq[$k].Count) {
+                # the hash step ends in a work task and the loop starts the next step at once, so no boundary can be held after it
+                if ($r + 1 -lt $seq[$k].Count -and -not ($k -eq 'iso_finish' -and $seq[$k][$r] -eq 'hash')) {
                     Check "$k step $($seq[$k][$r + 1]) did not start" ([string]@($e.steps)[$r + 1].state) 'pending'
                     Check "$k step $($seq[$k][$r + 1]) left no marker" (Get-Started $e $seq[$k][$r + 1]) $false
                 }
@@ -534,7 +535,10 @@ try {
         Wait-Until 'the task to end with code 9' { $i = Get-ScheduledTaskInfo -TaskName (Get-RunnerTaskName); $i.LastRunTime -ne $before -and $i.LastTaskResult -eq 9 } 60
         Check 'it exited 9' ((Get-ScheduledTaskInfo -TaskName (Get-RunnerTaskName)).LastTaskResult) 9
         Check 'the file was not run: no runner, no acknowledgement' ((Test-OpRunnerRunning) -or $null -ne (Get-E $id).ackAt) $false
-        & $icacls $runnerDir /remove '*S-1-5-32-545' | Out-Null
+        # put the access list back as the runner makes it (icacls /remove leaves the inherited flag set)
+        $sec = New-Object System.Security.AccessControl.DirectorySecurity
+        $sec.SetSecurityDescriptorSddlForm((Get-RunnerAclText))
+        Set-Acl -LiteralPath $runnerDir -AclObject $sec
         Check 'the folder is ok again' (Get-RunnerFolderState) 'ok'
         Open-Runner
         Check 'and the runner works' (Wait-OpAck $id 30) $true
