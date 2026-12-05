@@ -1,8 +1,9 @@
 import { CORE_REFUSALS } from "./core/refusals";
+import { LIFECYCLE_REFUSALS } from "./lifecycle/refusals";
 
 // One line per area adds its own file here (ADR-0099 section 9); a Go test checks that every refusal code a script can
 // print has a text in the joined table.
-const AREAS: Record<string, string>[] = [CORE_REFUSALS];
+const AREAS: Record<string, string>[] = [CORE_REFUSALS, LIFECYCLE_REFUSALS];
 
 export const HYPERV_REFUSALS: Record<string, string> = Object.assign({}, ...AREAS);
 

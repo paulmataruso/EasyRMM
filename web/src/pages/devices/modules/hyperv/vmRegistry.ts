@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { Device, Permission } from "../../../../api/types";
 import { Summary } from "./core/Summary";
+import { LIFECYCLE_ACTIONS } from "./lifecycle/actions";
 import type { VmDetail, VmRow } from "./types";
 
 // What a person can do with a virtual machine (ADR-0099 section 9). The row's menu, the right-click menu and the
@@ -34,8 +35,8 @@ export interface VmAction {
   order: number;
 }
 
-/** The registry. The foundation has no action of its own: lifecycle, settings and the rest add theirs here. */
-export const VM_ACTIONS: readonly VmAction[] = [];
+/** The registry: each package adds its actions here with one line (lifecycle, then settings and the rest). */
+export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS];
 
 /** The actions a person may use on a VM. A clustered or incomplete VM is offered only what makes sense for it. */
 export function vmActions(vm: VmRow, can: (p: Permission) => boolean, actions: readonly VmAction[] = VM_ACTIONS): VmAction[] {

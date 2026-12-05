@@ -7,6 +7,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
 )
 
 // Actions are every Hyper-V sub-package's catalog entries.
@@ -14,6 +15,7 @@ func Actions() []winmod.Action {
 	var all []winmod.Action
 	for _, a := range [][]winmod.Action{
 		core.Actions(),
+		lifecycle.Actions(),
 	} {
 		all = append(all, a...)
 	}

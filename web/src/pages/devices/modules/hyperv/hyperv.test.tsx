@@ -8,7 +8,7 @@ import { renderApp } from "../../../../test/render";
 import { DEVICE_MODULE_TABS, moduleTabState } from "../moduleTabs";
 import { HYPERV_REFUSALS, refusalText } from "./refusals";
 import type { HvInventory, HvJob, HvStatus, VmDetail, VmPage, VmRow } from "./types";
-import { VM_ACTIONS, bulkActions, hasBulkActions, vmActions, type VmAction } from "./vmRegistry";
+import { bulkActions, hasBulkActions, vmActions, type VmAction } from "./vmRegistry";
 import { enumText, stateTone } from "./core/vmText";
 
 // The Hyper-V tab (ADR-0099): who sees it, the overview, the VM list and detail, Tasks and the states between.
@@ -139,7 +139,6 @@ describe("text and registries", () => {
     expect(bulkActions([], () => true, [start])).toEqual([]);
     expect(hasBulkActions(() => true, [start])).toBe(true);
     expect(hasBulkActions(() => false, [start])).toBe(false);
-    expect(VM_ACTIONS).toEqual([]);
   });
   it("says a refusal in plain words, and falls back to the script's own", () => {
     expect(refusalText({ code: "vm_renamed", message: "x" })).toBe(HYPERV_REFUSALS.vm_renamed);
