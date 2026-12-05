@@ -101,7 +101,13 @@ try {
     Remove-OpRegistry
     Initialize-OpRegistry
     $why = Install-OpRunner $runText $runSha 'test' $stepsText $stepsSha
-    if ($why -ne '') { throw "the runner could not be armed: $why" }
+    if ($why -ne '') {
+        if (Test-Path -LiteralPath $runnerDir) {
+            $acl = Get-Acl -LiteralPath $runnerDir
+            Write-Host ('    folder owner ' + $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value + ', sddl ' + $acl.GetSecurityDescriptorSddlForm('Access') + ', want ' + (Get-RunnerAclText))
+        }
+        throw "the runner could not be armed: $why"
+    }
 
     Case 'the runner is armed: a protected folder, the pinned files, and a task that runs as SYSTEM' 'real' {
         Check 'the folder' (Get-RunnerFolderState) 'ok'
