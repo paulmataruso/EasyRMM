@@ -118,8 +118,12 @@ Case 'the journal mutex is held by one at a time, and a lapsed hold is not live'
     $mx = Lock-OpJournal
     $second = $null
     try {
-        $second = New-NamedMutex 'Global\EasyRMM-HyperV-Journal'
-        Check 'another handle cannot take it at once' $second.WaitOne(0) $false
+        # a mutex is owned by a thread, and the same thread takes it again through another handle: ask from another process
+        $probe = Join-Path $script:HvWork 'mutex-probe.ps1'
+        [IO.File]::WriteAllText($probe, '$m = New-Object System.Threading.Mutex($false, ''Global\EasyRMM-HyperV-Journal''); $got = $m.WaitOne(0); if ($got) { $m.ReleaseMutex() }; Write-Output ("GOT=" + $got)')
+        $out = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $probe 2>&1 | Out-String
+        Check 'another process cannot take it at once' $out.Trim() 'GOT=False'
+        $second = $null
     } finally {
         Unlock-OpJournal $mx
         if ($null -ne $second) { $second.Dispose() }

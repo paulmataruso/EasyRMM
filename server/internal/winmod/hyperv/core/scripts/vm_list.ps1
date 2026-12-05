@@ -938,7 +938,8 @@ function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
     $fn_ext = [System.IO.Path]::GetExtension($fn_Path).ToLowerInvariant()
     $fn_byGuid = @('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin') -contains $fn_ext
     if (-not $fn_byGuid -and @('.vhd', '.vhdx', '.avhd', '.avhdx', '.iso') -notcontains $fn_ext) { return (New-FileVerdict $false 'unknown_files') }
-    $fn_fu = Get-VmFileUse @()
+    # the file's own folder is read too: a child disk next to its parent is the usual case, and it may be attached nowhere
+    $fn_fu = Get-VmFileUse @([System.IO.Path]::GetDirectoryName($fn_Path))
     $fn_use = Get-UseReason $fn_fu $fn_Path
     if ($fn_use -ne '') { return (New-FileVerdict $false $fn_use) }
     if ($fn_byGuid) {

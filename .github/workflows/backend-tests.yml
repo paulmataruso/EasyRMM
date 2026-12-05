@@ -177,11 +177,13 @@ jobs:
       # uninstall rules (proofs 1 to 15 of the work package W1-S-host). It makes a task, a folder in Program Files and a registry key,
       # and removes them.
       - name: Hyper-V runner proofs (Windows PowerShell 5.1, real Hyper-V)
+        if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hyperv-runner.ps1
       # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
       # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
       - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
         shell: powershell
         run: |
           foreach ($i in 1..3) {
