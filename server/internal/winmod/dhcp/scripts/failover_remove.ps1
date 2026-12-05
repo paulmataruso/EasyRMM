@@ -76,26 +76,54 @@ function Get-PartnerDeniedMessage([string]$fx_partner) {
     $fx_account = $fx_self + '$'
     $fx_where = 'the partner server'
     if ($fx_partner.Length -gt 0) { $fx_where = 'the partner server ' + $fx_partner }
-    return ('The partner refused this computer. Add the computer account ' + $fx_account + ' to the "DHCP Administrators" group on ' + $fx_where +
+    return ('The partner refused this computer, even after a second try with new Kerberos tickets. Add the computer account ' + $fx_account + ' to the "DHCP Administrators" group on ' + $fx_where +
         ' (on a domain controller that group is a domain-local group in the domain, in its Users container; use Directory, then the group, then Add member, with a domain administrator). ' +
-        'The change reaches this computer when its Kerberos tickets renew; restarting this computer does it at once. Then try again.')
+        'EasyRMM already cleared this computer''s Kerberos tickets and tried again, so the grant is not on the partner yet: if you added the account just now, wait a minute for the directory to copy it to the partner, then try again.')
+}
+
+# Kerberos tickets are kept for ten hours, so a grant made just now (the partner's "DHCP Administrators" group) does not show in the
+# tickets this computer already holds. The agent runs as SYSTEM: its logon session is 0x3e7, and clearing that session's tickets makes
+# the next call ask for new ones, which carry the group. Done once, after the partner refused, then the call is repeated.
+function Clear-OwnTickets {
+    $fx_before = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        [void](& klist.exe -li 0x3e7 purge 2>&1)
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $fx_before
+    }
 }
 
 $fx_partnerName = ''
-try {
-    if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
-        Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
+$fx_purged = $false
+while ($true) {
+    try {
+        if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
+            Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
+            exit 0
+        }
+        Import-Module DhcpServer
+        $name = [string](Get-Prop $p 'name')
+        $f = Get-DhcpServerv4Failover -Name $name -ErrorAction SilentlyContinue
+        if ($null -eq $f) { Write-Result $false $null 'failover_not_found' 'There is no failover relationship of this name.'; exit 0 }
+        $fx_partnerName = [string]$f.PartnerServer
+        # The scopes stay on both servers; only the relationship ends.
+        Remove-DhcpServerv4Failover -Name $name -Force
+        Write-Result $true ([ordered]@{ count = 1 }) $null $null
+        break
+    } catch {
+        if (Test-PartnerDenied $_) {
+            if (-not $fx_purged) {
+                $fx_purged = $true
+                if (Clear-OwnTickets) { continue }
+            }
+            Write-Result $false $null 'partner_access_denied' (Get-PartnerDeniedMessage $fx_partnerName)
+            exit 0
+        }
+        Write-Result $false $null 'command_failed' ('Breaking the failover relationship failed: ' + $_.Exception.GetType().Name)
         exit 0
     }
-    Import-Module DhcpServer
-    $name = [string](Get-Prop $p 'name')
-    $f = Get-DhcpServerv4Failover -Name $name -ErrorAction SilentlyContinue
-    if ($null -eq $f) { Write-Result $false $null 'failover_not_found' 'There is no failover relationship of this name.'; exit 0 }
-    $fx_partnerName = [string]$f.PartnerServer
-    # The scopes stay on both servers; only the relationship ends.
-    Remove-DhcpServerv4Failover -Name $name -Force
-    Write-Result $true ([ordered]@{ count = 1 }) $null $null
-} catch {
-    if (Test-PartnerDenied $_) { Write-Result $false $null 'partner_access_denied' (Get-PartnerDeniedMessage $fx_partnerName); exit 0 }
-    Write-Result $false $null 'command_failed' ('Breaking the failover relationship failed: ' + $_.Exception.GetType().Name)
 }

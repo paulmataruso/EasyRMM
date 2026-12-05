@@ -19,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
@@ -536,7 +537,11 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 			return nil, err
 		}
 	}
-	v := &EventlogResultView{State: "reported", RunStatus: deref(runStatus), Kind: deref(kind), Complete: complete != nil && *complete && parsed.End != nil,
+	sensitive, err := s.eventlogRunSensitive(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	v := &EventlogResultView{State: "reported", Sensitive: sensitive, RunStatus: deref(runStatus), Kind: deref(kind), Complete: complete != nil && *complete && parsed.End != nil,
 		Op: parsed.Begin.Op, ReadAt: finished, AgentVersion: parsed.Begin.AgentVersion, Rules: parsed.Begin.Rules, Clock: parsed.Begin.Clock,
 		Arch: parsed.Begin.Arch, Crash: parsed.Crash, Channels: parsed.Channels, Pos: parsed.Pos, Provider: parsed.Provider,
 		Events: parsed.Events, End: parsed.End, Errors: parsed.Errors, Change: parsed.Change, Cleared: parsed.Cleared,
@@ -547,6 +552,19 @@ func (s *Service) ReadEventlogResult(ctx context.Context, c access.Caller, id uu
 		v.State, v.Reason = "unknown", "The agent stopped before it finished reading; what it read is shown."
 	}
 	return v, nil
+}
+
+// eventlogRunSensitive says whether the run's query asked for sensitive data (from the input kept with its job; a result with no input
+// to say is treated as sensitive, as easyrmm_eventlog_result does). The caller has already been allowed to read the result.
+func (s *Service) eventlogRunSensitive(ctx context.Context, run uuid.UUID) (bool, error) {
+	var asked *bool
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT easyrmm_eventlog_run_sensitive($1)`, run).Scan(&asked)
+	})
+	if err != nil {
+		return false, err
+	}
+	return asked != nil && *asked, nil
 }
 
 // storeEventlogResult checks a result against its input and keeps it. A

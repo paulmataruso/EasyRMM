@@ -76,7 +76,7 @@ func (s *Service) Submit(ctx context.Context, c access.Caller, device uuid.UUID,
 		if err != nil {
 			return err
 		}
-		why, err := s.requirement(ctx, tx, org, device, a.Name, params)
+		why, _, err := s.requirement(ctx, tx, org, device, a.Name, params)
 		if err != nil {
 			return err
 		}
@@ -350,6 +350,12 @@ func chunks(size int) int {
 func domainOf(ctx context.Context, tx pgx.Tx, device uuid.UUID) string {
 	var d string
 	_ = tx.QueryRow(ctx, `SELECT coalesce(data->>'domain', '') FROM windows_module_snapshots WHERE device_id = $1 AND action = 'group_policy.status' AND params_hash = ''`, device).Scan(&d)
+	if d != "" {
+		return d
+	}
+	// Every change drops the module's snapshots, the status one with them, and the list of backups must not depend on someone
+	// reading the status again: the controller's domain is also in the backups it took.
+	_ = tx.QueryRow(ctx, `SELECT domain FROM gpo_backups WHERE device_id = $1 AND domain <> 'unknown' ORDER BY created_at DESC LIMIT 1`, device).Scan(&d)
 	return d
 }
 

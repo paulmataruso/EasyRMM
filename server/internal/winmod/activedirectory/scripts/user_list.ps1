@@ -212,6 +212,21 @@ function Get-Attr($attrRow, [string]$attrName) {
     if ($null -eq $attrVal -or $attrVal.Count -eq 0) { return $null }
     return $attrVal[0]
 }
+# A prefix for an LDAP filter from text the operator typed: every character but a letter or a digit is written as its
+# hex escape, so the value can only ever be a prefix and never changes the shape of the filter.
+function ConvertTo-LdapPrefix([string]$rawText) {
+    $built = [System.Text.StringBuilder]::new()
+    foreach ($octet in [System.Text.Encoding]::UTF8.GetBytes($rawText)) {
+        if (($octet -ge 48 -and $octet -le 57) -or ($octet -ge 65 -and $octet -le 90) -or ($octet -ge 97 -and $octet -le 122)) { [void]$built.Append([char]$octet) }
+        else { [void]$built.Append('\').Append($octet.ToString('x2')) }
+    }
+    return $built.ToString()
+}
+function Get-UserFilter([string]$typedText) {
+    if ($typedText.Length -eq 0) { return '(&(objectCategory=person)(objectClass=user))' }
+    $prefixText = ConvertTo-LdapPrefix $typedText
+    return '(&(objectCategory=person)(objectClass=user)(|(sAMAccountName=' + $prefixText + '*)(name=' + $prefixText + '*)(userPrincipalName=' + $prefixText + '*)))'
+}
 try {
     Import-DirectoryModule
     $c = Get-Context $false
@@ -236,10 +251,14 @@ try {
     # A page costs about the page. The directory sorts by account name and starts at the cursor (a virtual list view),
     # so each page reads forward from the last row of the page before and stops when it is full; the container is not
     # read again for every page. The view also reports how many accounts the container holds, which is what the
-    # 20,000 bound is checked against.
+    # 20,000 bound is checked against. The directory builds that sorted view in a temporary table, which a domain
+    # controller limits to MaxTempTableSize results (10,000 by default); past that it refuses the view with "does not
+    # support the requested critical extension". Then the page is cut from the container read with the plain paged
+    # search, which has no such limit, sorted here by account name. The domain's policy is not changed.
     $attrs = [string[]]@('samAccountName', 'userPrincipalName', 'name', 'objectSid', 'objectClass', 'userAccountControl', 'msDS-User-Account-Control-Computed', 'lastLogonTimestamp', 'adminCount', 'primaryGroupID', 'servicePrincipalName')
     $root = [System.DirectoryServices.DirectoryEntry]::new((Join-Text 'LDAP://' (Join-Text ([string]$c.Server) (Join-Text '/' $base))))
-    $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, '(&(objectCategory=person)(objectClass=user))', $attrs, [System.DirectoryServices.SearchScope]::$scope)
+    $userFilter = Get-UserFilter $match
+    $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, $userFilter, $attrs, [System.DirectoryServices.SearchScope]::$scope)
     $searcher.Sort = [System.DirectoryServices.SortOption]::new('sAMAccountName', [System.DirectoryServices.SortDirection]::Ascending)
     $batch = 400
     $cursor = $after
@@ -247,13 +266,46 @@ try {
     $rows = @()
     $more = $false
     $reading = $true
+    $plain = $false
     while ($reading -and -not $more) {
-        if ($cursor.Length -gt 0) { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, $cursor) }
-        else { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, 1) }
-        $found = $searcher.FindAll()
-        # The view's total is filled in when the results are read, so the batch is read first.
-        $entries = @($found)
-        if ($total -lt 0) {
+        $found = $null
+        $entries = @()
+        if (-not $plain) {
+            if ($cursor.Length -gt 0) { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, $cursor) }
+            else { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, 1) }
+            try {
+                $found = $searcher.FindAll()
+                # The view's total is filled in when the results are read, so the batch is read first.
+                $entries = @($found)
+            } catch {
+                if ($_.Exception.Message -notmatch 'critical extension') { throw }
+                if ($null -ne $found) { $found.Dispose(); $found = $null }
+                $plain = $true
+            }
+        }
+        if ($plain) {
+            $plainSearcher = [System.DirectoryServices.DirectorySearcher]::new($root, $userFilter, $attrs, [System.DirectoryServices.SearchScope]::$scope)
+            $plainSearcher.PageSize = 1000
+            $found = $plainSearcher.FindAll()
+            $keys = [System.Collections.Generic.List[string]]::new()
+            $items = [System.Collections.Generic.List[object]]::new()
+            foreach ($r in $found) {
+                if ($keys.Count -ge 20000) { $found.Dispose(); $plainSearcher.Dispose(); $searcher.Dispose(); $root.Dispose(); Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
+                $keys.Add([string](Get-Attr $r 'samaccountname'))
+                $items.Add($r)
+            }
+            $plainSearcher.Dispose()
+            $total = $keys.Count
+            $keyList = $keys.ToArray()
+            $itemList = $items.ToArray()
+            [System.Array]::Sort($keyList, $itemList, [System.Collections.IComparer][System.StringComparer]::OrdinalIgnoreCase)
+            $startAt = 0
+            if ($cursor.Length -gt 0) {
+                while ($startAt -lt $keyList.Length -and [string]::Compare($keyList[$startAt], $cursor, [System.StringComparison]::OrdinalIgnoreCase) -le 0) { $startAt++ }
+            }
+            $entries = @($itemList | Select-Object -Skip $startAt)
+        }
+        if (-not $plain -and $total -lt 0) {
             $total = [int]$searcher.VirtualListView.ApproximateTotal
             if ($total -gt 20000) { $found.Dispose(); $searcher.Dispose(); $root.Dispose(); Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
         }
@@ -274,7 +326,6 @@ try {
             $expired = (($computed -band 0x800000) -ne 0)
             $name = [string](Get-Attr $r 'name')
             $upn = [string](Get-Attr $r 'userprincipalname')
-            if ($match.Length -gt 0 -and -not ($sam.StartsWith($match, 'OrdinalIgnoreCase') -or $name.StartsWith($match, 'OrdinalIgnoreCase') -or $upn.StartsWith($match, 'OrdinalIgnoreCase'))) { continue }
             $skip = $false
             if ($state -eq 'disabled' -and $enabled) { $skip = $true }
             elseif ($state -eq 'locked' -and -not $locked) { $skip = $true }
@@ -300,8 +351,8 @@ try {
                 protection = [string]$prot.level; reason = [string]$prot.reason
             }
         }
-        $found.Dispose()
-        if ($seen -lt $batch -or $lastSam.Length -eq 0 -or $lastSam.Equals($cursor, 'OrdinalIgnoreCase')) { $reading = $false }
+        if ($null -ne $found) { $found.Dispose() }
+        if ($plain -or $seen -lt $batch -or $lastSam.Length -eq 0 -or $lastSam.Equals($cursor, 'OrdinalIgnoreCase')) { $reading = $false }
         $cursor = $lastSam
     }
     $searcher.Dispose()

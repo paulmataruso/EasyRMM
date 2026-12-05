@@ -404,7 +404,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0060, ADR-0065, ADR-0066, ADR-0083, ADR-0096 (rc.14): exported event log files, a domain controller's template manifest, fetches,
 		// syncs and edit plans, and registry changes are records of what an organization's people did, so they stay; the log settings, the
 		// ADMX files and the syslog destinations belong to an organization; a computer's missing-agent record is its own fact
-		"eventlog_files": stays, "gpo_admx_manifest": stays, "gpo_admx_partial": follows, "gpo_admx_syncs": stays, "gpo_edit_plans": stays, "registry_changes": stays,
+		"eventlog_files": stays, "gpo_admx_manifest": stays, "gpo_admx_partial": follows, "gpo_link_state": follows, "gpo_admx_syncs": stays, "gpo_edit_plans": stays, "registry_changes": stays,
 		"gpo_admx_files": owned, "log_settings": owned, "syslog_destinations": owned, "patching_agent_gaps": follows, "quick_assist_orgs": owned,
 		"doc_page_links": owned, "credential_export_requests": owned, "credential_references": owned, "credential_reference_assets": owned,
 		// ADR-0060, ADR-0079 (rc.15): a purge of a device's earlier logs is the old organization's request about its own logs, so it

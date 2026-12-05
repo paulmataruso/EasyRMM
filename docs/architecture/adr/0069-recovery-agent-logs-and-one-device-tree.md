@@ -962,3 +962,7 @@ connection, so the agent records what it observes as source `meshagent` and the
 server adds MeshCentral's connect and disconnect of the node as
 `origin=meshcentral` ([agent-logs.md](../../operations/agent-logs.md)); more
 cannot be shown, since MeshCentral keeps no per-node log beyond those events.
+
+### Amended 2026-12-05 (decided in review), tables of rc.19
+
+Where a Group Policy object is linked (`gpo_link_state`, ADR-0083) is a fact about a domain controller, kept for up to an hour. It has no organization and follows the computer.
