@@ -26,6 +26,10 @@ $count = @(Get-ChildItem -LiteralPath $Root -Recurse -Filter '*.ps1').Count
 foreach ($f in $findings) { Write-Host $f }
 if ($findings.Count -gt 0) { exit 1 }
 Write-Host "$count catalogue scripts pass the AST check ($($pins.Count) pinned helper(s))."
+# Scripts that are not catalogue actions but run on a computer all the same (the Hyper-V external-switch revert script, ADR-0099) sit
+# in a revert folder next to the action that arms them. The walk above includes them; this line shows how many it saw.
+$revert = @(Get-ChildItem -LiteralPath $Root -Recurse -Filter '*.ps1' | Where-Object { $_.FullName -match '[\\/]revert[\\/]' })
+Write-Host "$($revert.Count) of them are revert scripts (revert folders)."
 
 if (-not $SkipSelfTest) {
     $global:LASTEXITCODE = 0
