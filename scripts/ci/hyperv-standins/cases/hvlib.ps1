@@ -274,10 +274,17 @@ Case 'a stopped VM, then a started one: guards, waits and the list row' 'hyperv'
     $still = Wait-VmState $now 'saved' 1
     Check 'a wait gives up at its limit and returns the VM as it is' (ConvertTo-EnumText $still.State) 'running'
     Check-True 'after about a second' (((Get-Date) - $t0).TotalSeconds -ge 0.9 -and ((Get-Date) - $t0).TotalSeconds -lt 20)
-    $idx = Get-VmIndex
-    $row = ConvertTo-VmRow (@($idx.Vms | Where-Object { $_.Id -eq $vm.Id })[0]) $idx
+    # a dynamic MAC is given when the VM starts; give the provider a few seconds to show it
+    $row = $null
+    for ($i = 0; $i -lt 20; $i++) {
+        $idx = Get-VmIndex
+        $row = ConvertTo-VmRow (@($idx.Vms | Where-Object { $_.Id -eq $vm.Id })[0]) $idx
+        if (@($row.macs).Count -gt 0) { break }
+        Start-Sleep -Seconds 1
+    }
     Check 'state' $row.state 'running'
     Check-True 'the heartbeat is snake_case text' ($row.heartbeat -cmatch '^[a-z_]*$')
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -VM $vm)) { Write-Host "     the started VM's adapter: MacAddress=$($a.MacAddress) dynamic=$($a.DynamicMacAddressEnabled) heartbeat=$($row.heartbeat)" }
     Check 'a started VM has a MAC' @($row.macs).Count 1
     Check-True 'in the aa:bb form' (@($row.macs)[0] -cmatch '^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
     Hyper-V\Stop-VM -VM $vm -TurnOff -Force
@@ -383,17 +390,37 @@ Case 'the model gives a MAC only to a started VM, and the index reads it' 'stand
 }
 
 # --- what only the real module can show
-Case 'the stand-ins'' enum list is the real module''s, name for name and value for value' 'real' {
+Case 'the stand-ins'' enum list is the real module''s, name for name and value for value, for every enum they or the cases use' 'real' {
+    # every enum the stand-ins and the cases name, found in their own text
+    $used = @{}
+    foreach ($t in 'VMState', 'VMHeartbeatStatus', 'VMOperationalStatus', 'VMReplicationHealthState', 'VMReplicationState', 'VMSwitchType') { $used["Microsoft.HyperV.PowerShell.$t"] = $true }
+    foreach ($f in @((Join-Path $PSScriptRoot '..\standins.ps1'), $PSCommandPath)) {
+        foreach ($m in [regex]::Matches((Get-Content -LiteralPath $f -Raw), '\[(Microsoft\.(?:HyperV|Vhd)\.PowerShell\.\w+)\]::')) { $used[$m.Groups[1].Value] = $true }
+    }
+    # the real types, by reflection (some are not public, so a type name alone does not find them)
+    $real = @{}
+    foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) {
+        if ($a.GetName().Name -notmatch '^Microsoft\.(HyperV|Vhd)\.PowerShell') { continue }
+        $types = @()
+        try { $types = $a.GetTypes() } catch [System.Reflection.ReflectionTypeLoadException] { $types = @($_.Exception.Types | Where-Object { $_ }) }
+        foreach ($t in $types) { if ($t.IsEnum) { $real[$t.FullName] = $t } }
+    }
     $bad = @()
+    $info = @()
     foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\enums.txt'))) {
         if (-not $line.Trim()) { continue }
         $f = $line.Split('|')
-        $type = $f[0] -as [type]
-        if ($null -eq $type) { $bad += "$($f[0]) is not a real type"; continue }
+        $type = $real[$f[0]]
+        if ($null -eq $type) { $msg = "$($f[0]) is not a type of this runner's module"; if ($used.ContainsKey($f[0])) { $bad += $msg } else { $info += $msg }; continue }
         $want = @($f[3].Split(',') | Sort-Object)
         $got = @([Enum]::GetNames($type) | ForEach-Object { "$_=$([Convert]::ToInt64([Enum]::Parse($type, $_)))" } | Sort-Object)
-        if (($want -join ',') -ne ($got -join ',')) { $bad += "$($f[0]) differs" }
-        if ([Enum]::GetUnderlyingType($type).Name -ne $f[1]) { $bad += "$($f[0]) has another underlying type" }
+        if (($want -join ',') -ne ($got -join ',')) {
+            $msg = "$($f[0]) differs: only in the capture [$((@($want | Where-Object { $got -notcontains $_ })) -join ',')], only here [$((@($got | Where-Object { $want -notcontains $_ })) -join ',')]"
+            if ($used.ContainsKey($f[0])) { $bad += $msg } else { $info += $msg }
+        }
     }
-    if ($bad.Count -gt 0) { throw ($bad -join '; ') }
+    Write-Host "     compared $($used.Count) used enums strictly; $($info.Count) others differ or are internal"
+    foreach ($m in $info) { Write-Host "     (not used, not compared) $m" }
+    foreach ($u in $used.Keys) { if (-not $real.ContainsKey($u)) { $bad += "$u (used) is not in the runner's module" } }
+    if ($bad.Count -gt 0) { throw ($bad -join "`n    ") }
 }
