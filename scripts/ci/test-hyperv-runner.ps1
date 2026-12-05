@@ -76,6 +76,7 @@ function Open-Runner {
     # Wait-OpAck does in the product, the start is repeated until a runner other than the previous one is running.
     $old = 0
     try { $old = [int](Read-OpJson '' 'Runner').pid } catch { $old = 0 }
+    if (Test-OpRunnerRunning) { $null = Start-OpRunner; return }
     $until = [datetime]::UtcNow.AddSeconds(60)
     while ($true) {
         if (-not (Start-OpRunner)) { throw 'the runner task could not be started' }
