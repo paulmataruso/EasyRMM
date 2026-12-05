@@ -99,6 +99,10 @@ export const confirmText = (action: string, subject: string) => `${action}:${sub
 const FAILURES: Record<string, string> = {
   module_missing: "The management tools for this role are not installed on this computer.",
   protected_record: "This record helps computers find domain controllers; Active Directory maintains it and this console does not change it.",
+  would_cut_agent: "This would cut the computer off from EasyRMM: it would stop the agents reaching the server. Nothing was changed.",
+  agent_not_found: "The EasyRMM agent program was not found on this computer, so outbound traffic was not blocked. Nothing was changed.",
+  agent_unreachable: "After outbound traffic was blocked the agent could not reach its server, so the profile was put back as it was.",
+  agent_guard_rule: "EasyRMM keeps this rule so its agents stay connected while a profile blocks outbound traffic. Allow outbound traffic on the profile first.",
   protected_zone: "This zone holds what Active Directory needs to find its domain controllers; this console does not remove it.",
 };
 

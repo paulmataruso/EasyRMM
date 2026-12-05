@@ -30,6 +30,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/agentreach"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -215,6 +216,9 @@ type Params struct {
 	// name of this removal's revert.
 	Keys        []string `json:"-"`
 	RevertToken string   `json:"-"`
+	// Servers are where the agents connect (host:port); the script keeps every rule it adds
+	// from blocking them. The server fills them in; they are not stored with the job.
+	Servers []string `json:"-"`
 }
 
 // payload is the part of Params a job keeps.
@@ -248,6 +252,9 @@ func (p Params) Args(timeout int) []string {
 			}
 			a = append(a, "revert-token="+p.RevertToken, "revert-after="+strconv.Itoa(RevertSeconds))
 		}
+	}
+	for _, s := range p.Servers {
+		a = append(a, "srv="+s)
 	}
 	return append(a, "time-limit="+strconv.Itoa(timeout))
 }
@@ -340,9 +347,11 @@ type TemplateResult struct {
 
 // Result is what the script reports.
 type Result struct {
-	Action     string          `json:"action"`
-	OK         bool            `json:"ok"`
-	Error      string          `json:"error"`
+	Action string `json:"action"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error"`
+	// Code names a refusal of the agent guard (CodeWouldCutAgent, CodeRuleChanged, CodeNeededRule).
+	Code       string          `json:"code,omitempty"`
 	Message    string          `json:"message"`
 	Backend    string          `json:"backend"`
 	Layer      string          `json:"layer"`
@@ -438,6 +447,21 @@ type Service struct {
 	jobs  *jobs.Service
 	audit *audit.Logger
 	log   *slog.Logger
+	// servers are where the agents connect: the console's address and MeshCentral's.
+	servers []agentreach.Endpoint
+}
+
+// SetServerEndpoints tells the module where the agents connect, so that no rule it adds
+// blocks them. Call it while the server starts.
+func (s *Service) SetServerEndpoints(eps []agentreach.Endpoint) { s.servers = eps }
+
+// serverArgs are the endpoints as the script takes them.
+func (s *Service) serverArgs() []string {
+	out := make([]string, 0, len(s.servers))
+	for _, e := range s.servers {
+		out = append(out, e.String())
+	}
+	return out
 }
 
 // New returns a Service and registers it to read the results of
@@ -494,6 +518,14 @@ func (s *Service) CreateTemplate(ctx context.Context, c access.Caller, in Templa
 	}
 	if !c.Can(rbac.PermDeviceHarden, rbac.Org(in.OrganizationID)) {
 		return nil, apperr.Forbidden()
+	}
+	if len(in.Rules) > 0 && len(s.servers) > 0 {
+		addrs := agentreach.Addresses(s.servers)
+		for _, r := range in.Rules {
+			if err := GuardErr(r, s.servers, addrs); err != nil {
+				return nil, err
+			}
+		}
 	}
 	t := &Template{OrganizationID: in.OrganizationID, Name: in.Name, Backend: in.Backend, Rules: in.Rules}
 	rules, _ := json.Marshal(in.Rules)
@@ -671,10 +703,14 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
+	p.Servers = s.serverArgs()
 	perm, verb, timeout := rbac.PermScriptRun, "check the firewall", readTimeout
 	label := map[string]string{ActionStatus: "Firewall: detect", ActionRules: "Firewall: read rules"}[p.Action]
 	switch p.Action {
 	case ActionRuleAdd:
+		if err := GuardErr(*p.Rule, s.servers, agentreach.Addresses(s.servers)); err != nil {
+			return nil, err
+		}
 		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: add rule"
 	case ActionRuleRemove:
 		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove rule"
@@ -858,6 +894,10 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	var p jobPayload
 	if err := json.Unmarshal(r.Payload, &p); err != nil || res.Action != p.Action {
 		return jobs.RefusedResult("its result is for another action")
+	}
+	if res.Code != "" {
+		// The guard refused the change on the computer; the run fails with the reason.
+		return jobs.RefusedResult("refused the change (" + res.Code + "): " + res.Error)
 	}
 	var rules, chains, profiles []byte
 	if res.Rules != nil {
