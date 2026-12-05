@@ -444,11 +444,14 @@ type TreeNode struct {
 
 // Tree lists the categories, parents before children.
 func Tree(c *admx.Catalog) []TreeNode {
-	var out []TreeNode
+	out := []TreeNode{}
 	var walk func(id string, depth int) int
 	idx := map[string]int{}
 	walk = func(id string, depth int) int {
 		cat := c.Categories[id]
+		if cat == nil {
+			return 0
+		}
 		i := len(out)
 		out = append(out, TreeNode{ID: id, Display: cat.Display, Parent: cat.Parent, Direct: len(c.In(id))})
 		idx[id] = i
@@ -512,7 +515,7 @@ func ListPolicies(c *admx.Catalog, q, category, class string, set *PolSet, scope
 		}
 		return p.StateOf(ents).State
 	}
-	var rows []PolicyRow
+	rows := []PolicyRow{}
 	for _, p := range all {
 		if class != "" && p.Class != class && p.Class != "Both" {
 			continue
