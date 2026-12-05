@@ -60,7 +60,7 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.18 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.19 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 

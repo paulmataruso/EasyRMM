@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.19] - 2026-12-05
+
+Ships with patching engine 1.13.14 (no engine change; the version moves with the release).
+
+### Fixed
+
+- **Active Directory: users in very large domains.** `user_list` now works past 10,000 accounts. When the domain
+  controller refuses the sorted view (its `MaxTempTableSize` limit), the script reads the container with a plain paged
+  search, sorts by account name and cuts the page after the same cursor. The 20,000 `too_many` bound is unchanged, and
+  domain policy is not changed. `match` is now part of the directory filter (a prefix on account name, name or sign-in
+  name, with every special character escaped), so a search no longer reads the whole container
+  ([ADR-0075](docs/architecture/adr/0075-active-directory.md)).
+- **Active Directory: a quiet replication pair no longer warns after 15 minutes.** A partner is late after twice its
+  interval: 2 hours inside a site, twice the largest site link interval between sites. A failing link still shows as
+  critical.
+- **Group Policy: `pref_set` kept one character too few of a text value** on Windows Server 2025 (`one` became `on`).
+  Text preferences are now read from the GPO's own `Registry.xml`, a short value is repaired, and if it still does not
+  match, the entry is removed and the answer is `value_not_stored`
+  ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+- **Group Policy: the firewall rule plan answered 500 when a rule was added.** The diff of `registry.pol` held NUL
+  characters, which the database refuses. It is now listed as one line per entry, and other binary files show as
+  `(binary file)`.
+- **Group Policy: a second change in a row answered `approval_required`, and the backups list was empty.** The server now
+  keeps where a GPO is linked (for up to an hour, dropped by a change to its links or by deleting it), so a content
+  change right after a change needs no new read. A GPO nobody read still needs approval, and the answer says what to
+  read first. The backups list takes the domain from the controller's newest backup.
+- **Event log: a saved query with `sensitive: true` read back `sensitive: false`.** The result now carries the flag.
+- **DHCP failover** (`failover_create`, `failover_remove`, `failover_replicate`): when the partner refuses, the script
+  purges the SYSTEM Kerberos tickets once and tries again, so a grant just made works without a manual purge
+  ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
+
 ## [1.0.0-rc.18] - 2026-12-05
 
 Ships with patching engine 1.13.13 (no engine change; the version moves with the release).
