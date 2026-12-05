@@ -298,7 +298,7 @@ function Install-HvStandIns {
             process {
                 $t = @(Get-StandInVmFrom $VM $VMName)[0]
                 $a = New-StandInObject 'NetworkAdapter' ([ordered]@{ Name = $Name; Id = "Microsoft:$($t.Id)\$([guid]::NewGuid().ToString().ToUpperInvariant())"
-                    VMId = $t.Id; VMName = $t.Name; IsManagementOs = $false; MacAddress = '000000000000'; SwitchName = $SwitchName })
+                    VMId = $t.Id; VMName = $t.Name; IsManagementOs = $false; MacAddress = '000000000000'; DynamicMacAddressEnabled = $true; SwitchName = $SwitchName })
                 $t.NetworkAdapters = @($t.NetworkAdapters) + $a
             }
         }
