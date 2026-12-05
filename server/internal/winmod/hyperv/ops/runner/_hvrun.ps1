@@ -28,7 +28,7 @@ function Invoke-StepFunction([string]$Name, $E, $Step, $Extra) {
     $out = @($cmd.ScriptBlock.Invoke($E, $Step, $Extra))
     if ($out.Count -eq 0) { return $null }
     $last = $out[$out.Count - 1]
-    if ($last -is [System.Management.Automation.PSObject]) { return $last.BaseObject }
+    if ($last -is [System.Management.Automation.PSObject]) { return $last.psobject.BaseObject }
     return $last
 }
 function Test-StepFunction([string]$Name) {
