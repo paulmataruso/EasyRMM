@@ -15,7 +15,7 @@ import (
 
 const vmID = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf"
 
-// The lifecycle catalogue needs the foundation's: its drops name the foundation's reads.
+// The lifecycle catalog needs the foundation's: its drops name the foundation's reads.
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
 	c, err := winmod.NewCatalog(append(core.Actions(), Actions()...)...)
