@@ -94,7 +94,7 @@ type Report struct {
 // sourceNames are ADR-0060's built-in sources, by platform.
 var sourceNames = map[string][]string{
 	"windows": {"windows.security", "windows.system", "windows.application", "windows.defender",
-		"windows.powershell", "windows.sysmon", "windows.rdp", "windows.wmi"},
+		"windows.powershell", "windows.sysmon", "windows.rdp", "windows.wmi", "windows.hyperv"},
 	"linux": {"linux.auth", "linux.system", "linux.av", "linux.audit", "linux.file"},
 }
 

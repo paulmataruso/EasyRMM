@@ -32,6 +32,9 @@ var DefaultChannels = []Channel{
 	{"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational", "windows.rdp"},
 	{"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational", "windows.rdp"},
 	{"Microsoft-Windows-WMI-Activity/Operational", "windows.wmi"},
+	// Present only where the Hyper-V role is installed (see optionalChannels).
+	{"Microsoft-Windows-Hyper-V-VMMS-Admin", "windows.hyperv"},
+	{"Microsoft-Windows-Hyper-V-Worker-Admin", "windows.hyperv"},
 }
 
 // WindowsChannel reads a channel through winevents; the cursor is the highest
@@ -235,6 +238,8 @@ var optionalChannels = map[string]bool{
 	"Microsoft-Windows-Sysmon/Operational":                                   true,
 	"Microsoft-Windows-TerminalServices-LocalSessionManager/Operational":     true,
 	"Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational": true,
+	"Microsoft-Windows-Hyper-V-VMMS-Admin":                                   true,
+	"Microsoft-Windows-Hyper-V-Worker-Admin":                                 true,
 }
 
 // ChannelExists asks wevtutil whether a channel is on the computer.

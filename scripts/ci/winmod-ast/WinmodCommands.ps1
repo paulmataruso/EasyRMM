@@ -36,6 +36,7 @@ $script:WmcRoleModules = [ordered]@{
     ADCSDeployment      = '^Adcs'
     WindowsServerBackup = '^WB'
     FileServerResourceManager = '^Fsrm'
+    'Hyper-V'           = '^(VM|VHD|VFD)'
 }
 
 # PowerShell 7 hides a Windows-PowerShell-only module (GroupPolicy, ActiveDirectory) from -ListAvailable unless the edition
@@ -80,9 +81,19 @@ function Get-WinmodCommandParams([string]$Name) {
 # A command name that is fine without metadata: not Verb-Noun (a native program such as gpresult.exe, a path), something
 # Get-Command resolves that has no parameter metadata (an application, a cmdlet whose metadata failed), or a role-module command.
 function Test-WinmodResolvable([string]$Name) {
-    if ($Name -notmatch '^[A-Za-z]+-[A-Za-z][A-Za-z0-9]*$') { return $true }
-    if ($null -ne (Get-Command -Name $Name -ErrorAction SilentlyContinue)) { return $true }
+    # A module-qualified name (Hyper-V\Get-VM, the form the Hyper-V scripts use) is resolved by its own module. Get-Command takes it
+    # as written; when it is not found, the qualifier must be a role module whose nouns the name follows, and a module that is
+    # loaded here and still does not have the command makes the name undefined (a typo is caught where the module is installed).
+    $full = $Name
+    $module = ''
+    if ($Name -match '^([^\\]+)\\([A-Za-z]+-[A-Za-z][A-Za-z0-9]*)$') { $module = $Matches[1]; $Name = $Matches[2] }
+    elseif ($Name -notmatch '^[A-Za-z]+-[A-Za-z][A-Za-z0-9]*$') { return $true }
+    if ($null -ne (Get-Command -Name $full -ErrorAction SilentlyContinue)) { return $true }
     $noun = $Name.Substring($Name.IndexOf('-') + 1)
+    if ($module -ne '') {
+        if ($null -ne (Get-Module -Name $module -ErrorAction SilentlyContinue)) { return $false }
+        return ($script:WmcRoleModules.Contains($module) -and $noun -cmatch $script:WmcRoleModules[$module])
+    }
     foreach ($re in $script:WmcRoleModules.Values) { if ($noun -cmatch $re) { return $true } }
     return $false
 }

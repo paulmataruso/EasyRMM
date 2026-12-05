@@ -1,0 +1,137 @@
+# Hyper-V
+
+You manage a Hyper-V host from its **Hyper-V** device tab
+([ADR-0099](../architecture/adr/0099-hyper-v-management.md)). The tab appears
+for a Windows Server (2016 or later) that has the Hyper-V role, when the module
+is on for the organization and site (**Windows modules** card) and you hold
+`hyperv.view`. The agent runs as SYSTEM, which is all Hyper-V needs on the host
+itself. No command on the host is needed.
+
+This release is a first slice: the host overview, the virtual machine list and a VM's detail page, Tasks, the
+lifecycle actions and the Hyper-V events. This page is written area by area, and an area that is not built yet says
+"Not yet written". The module is off until an organization turns it on.
+
+## What it does not cover
+
+* Installing or removing the Hyper-V role. That needs a restart. The console
+  can install the PowerShell tools only.
+* Anything between two computers: live migration and Replica set-up.
+* Cluster-managed VMs are read only. Shielded VMs are read only, with no console.
+* A full interactive console (mouse, VMConnect).
+* Windows Server before 2016, and Windows 10 or 11.
+
+## Overview
+
+The tiles show the number of virtual machines and how many run, the host's
+logical processors and its memory. **Host** lists the service state, the
+Windows build, whether the hypervisor runs, the default folders for VMs and
+disks, the default VM version, NUMA spanning, enhanced session, live migration
+and the Replica server. **Volumes** shows the free space of each volume that
+holds those folders. EasyRMM keeps free space for the VMs, because Hyper-V
+pauses all of them on a full disk.
+
+A notice names each thing that blocks the module:
+
+* **The Hyper-V PowerShell tools are missing.** **Install** adds them (no
+  restart). It needs a typed confirm and a fresh sign-in check, and
+  `hyperv.manage`.
+* **The Hyper-V service is not running**, **the hypervisor is not running**
+  (check that virtualization is on in the BIOS), **this computer cannot be
+  managed** (Windows Server before 2016), and **cluster node**.
+
+Host settings and Restart Hyper-V service are not yet written.
+
+## Virtual machines
+
+The list shows each VM's state, processors, memory and uptime. Search
+by the start of the name, filter by state, and move through the pages. Right-click
+a row, or open its **...** menu: it is the same menu everywhere. **Open details**
+opens the VM. The menu offers only what the VM's state allows.
+
+| Action | When | Needs | Asks for |
+|---|---|---|---|
+| Start | off, saved | `hyperv.operate` | nothing |
+| Pause | running | `hyperv.operate` | nothing |
+| Resume | paused | `hyperv.operate` | nothing |
+| Save state | running, paused | `hyperv.operate` | nothing |
+| Shut down | running | `hyperv.operate` | the VM's name |
+| Restart | running | `hyperv.operate` | the VM's name |
+| Turn off | running, paused | `hyperv.operate` | the VM's name and a fresh sign-in check |
+| Reset | running | `hyperv.operate` | the VM's name and a fresh sign-in check |
+| Delete | off | `hyperv.destroy` | the VM's name and a fresh sign-in check |
+
+Select several VMs to start, pause, resume or save them at once. Actions that ask
+for a name are one VM at a time.
+
+* **Shut down** and **Restart** ask the guest through its Shutdown integration
+  service. If that service is off or does not answer (a VM with no operating
+  system, for example), the answer is "no integration" and nothing is changed. It
+  never turns the VM off for you; use **Turn off** for that.
+* **Delete** can also delete the VM's disk files. Only the VM's own chain of
+  differencing disks goes, leaf first. A parent disk that another VM, a checkpoint
+  or another disk uses stays, and so does an ISO. The answer lists what was
+  deleted and what was kept, and why.
+* A VM that Hyper-V is still working on is refused until the work is done (see
+  Tasks). A clustered VM and a shielded VM are read only here.
+
+## VM detail
+
+**Summary** shows the VM's general facts, its processor, memory and security,
+its disks and DVD drives, its network adapters and its integration services. A
+VM that Hyper-V is working on says so at the top. Screen, Settings, Checkpoints
+and Replication are not yet written.
+
+## Create and import
+
+New VM, import, export and the free-space check. Not yet written.
+
+## Checkpoints
+
+Create, rename, apply and delete. Not yet written.
+
+## Switches
+
+Create, rename, change and remove, and the automatic revert when a change
+touches an adapter the host uses. Not yet written.
+
+## Disks
+
+New, copy, convert, compact, expand, shrink, merge and delete, and why a disk
+in a chain is never deleted. Not yet written.
+
+## Tasks
+
+Long work runs as a Hyper-V job and is followed here: exports, imports, disk
+work and checkpoints show while they run and for an hour after. A toast links
+to it when you start one.
+
+## Console
+
+A picture of the VM's screen and keys, for people who hold
+`device.remote_desktop`. Every picture and key is a job with two audit rows.
+Not yet written.
+
+## Replication
+
+Health and suspend or resume. Setting replication up is later. Not yet written.
+
+## Events and alerts
+
+The agent reads the Hyper-V VMMS and Worker admin logs where they exist (source
+`windows.hyperv`, warnings and worse). They show on the Logs page, and the search
+preset **Hyper-V virtual machine problems** finds them
+([log collection](log-collection.md)). A log detection for a crashed VM
+(`hyperv_vm_crashed`, event 18560 or 18590 from the Worker) is off until it is
+proven on a real host ([log detections](log-detections.md)).
+
+The alerts for the Hyper-V service stopped, a VM in a critical state, a lost
+heartbeat, an old checkpoint and unhealthy replication are not yet written.
+
+## Guest devices
+
+A VM can be proposed as a match for a device in the same organization. You
+choose Link or Not this device; nothing is linked silently. Not yet written.
+
+## Who can do what
+
+See [Roles and permissions](../security/rbac.md).

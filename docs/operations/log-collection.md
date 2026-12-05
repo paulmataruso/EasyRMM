@@ -165,6 +165,7 @@ every ten minutes.
 | `windows.sysmon` | Sysmon Operational | Everything but network connections, image loads, process access and DNS queries |
 | `windows.rdp` | Terminal Services logs | 21, 23, 24, 25, 39, 40, 1149 |
 | `windows.wmi` | WMI-Activity Operational | 5861 (permanent WMI subscriptions) |
+| `windows.hyperv` | Hyper-V VMMS and Worker Admin logs, only on a Hyper-V host | Warnings and worse, and 18560 and 18590 (a virtual machine reset or a guest fatal error) |
 | `linux.auth` | journal | Everything from sshd, sudo, su, login, PAM and the account tools |
 | `linux.audit` | auditd's log | Records with an EasyRMM key, commands (EXECVE), sign-ins, accounts, audit configuration, SELinux |
 | `linux.system` | journal | Errors and worse |

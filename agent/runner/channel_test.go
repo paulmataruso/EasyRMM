@@ -53,6 +53,14 @@ func TestChannelWakeBringsTheHeartbeatForward(t *testing.T) {
 	}
 	fc.wakes <- channel.Wake{What: agentproto.WakeCheckin}
 	wait(2)
+	// The server counts a heartbeat when the request arrives, before the agent has read the answer. Canceling now can abort
+	// that request, and then Answered is never called for it. So wait until the agent has handled the second answer.
+	answered := func() int { fc.mu.Lock(); defer fc.mu.Unlock(); return len(fc.reported) }
+	for end := time.Now().Add(3 * time.Second); answered() < 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the second answer was not handled: %d", answered())
+		}
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

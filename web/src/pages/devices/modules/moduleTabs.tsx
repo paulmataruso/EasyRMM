@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { Device, DeviceRoles, Permission } from "../../../api/types";
 import { BackupTab } from "../backup/BackupTab";
+import { HyperVTab } from "./hyperv/HyperVTab";
 import { SecurityTab } from "./SecurityTab";
 import { RolesTab } from "./roles/RolesTab";
 import { ROLE_VIEWS } from "./roles/registry";
@@ -44,6 +45,14 @@ export const DEVICE_MODULE_TABS: readonly DeviceModuleTab[] = [
     module: "windows_backup",
     permission: "backup.view",
     component: BackupTab,
+  },
+  // Hyper-V (ADR-0099): sections and VM views register in hyperv/sections.ts and hyperv/vmRegistry.ts.
+  {
+    id: "hyperv",
+    label: "Hyper-V",
+    module: "hyperv",
+    permission: "hyperv.view",
+    component: HyperVTab,
   },
 ];
 

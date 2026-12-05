@@ -31,8 +31,8 @@ const KindWinmod = "winmod"
 // How long a winmod job waits for its computer: a job that carries a secret
 // is never held longer than the secret's own life.
 const (
-	winmodWait       = 30 * time.Minute
-	winmodSecretWait = 10 * time.Minute
+	winmodWait       = winmod.MaxWait
+	winmodSecretWait = winmod.SecretWait
 )
 
 // ModuleGate says whether a module may be used for a site: the toggle and
@@ -196,10 +196,21 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		return nil, err
 	}
 	ttl := winmodWait
-	if len(rec.Secrets) > 0 {
-		ttl = winmodSecretWait
+	if a.Wait > 0 {
+		ttl = a.Wait
 	}
-	sp := &spec{
+	if len(rec.Secrets) > 0 {
+		ttl = min(ttl, winmodSecretWait)
+	}
+	lane := ""
+	var needs []string
+	if a.Quick {
+		// An agent that predates the native quick lane refuses the payload,
+		// so the job waits for one that lists the capability.
+		lane = agentproto.LaneQuick
+		needs = []string{agentproto.CapJobNativeLane}
+	}
+	sp := &spec{lane: lane, alsoRequires: needs,
 		kind: KindWinmod, name: a.Label, shell: shell, body: body, args: []string{}, params: chk.Params,
 		timeout: a.Timeout, auditAction: "winmod." + a.Name, winmod: recJSON, ttl: ttl,
 		details: map[string]any{"module": string(a.Module), "action": a.Name, "version": a.Version, "params": chk.Audit,
@@ -218,7 +229,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil
 		},
 	}
-	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions"}
+	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions", requires: needs}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
@@ -478,6 +489,11 @@ func keepSnapshot(ctx context.Context, tx pgx.Tx, a winmod.Action, device uuid.U
 		return nil
 	}
 	if a.Changes {
+		if len(a.Invalidates) > 0 {
+			_, err := tx.Exec(ctx, `DELETE FROM windows_module_snapshots WHERE device_id = $1 AND module = $2 AND action = ANY($3)`,
+				device, string(a.Module), a.Invalidates)
+			return err
+		}
 		_, err := tx.Exec(ctx, `DELETE FROM windows_module_snapshots WHERE device_id = $1 AND module = $2`, device, string(a.Module))
 		return err
 	}

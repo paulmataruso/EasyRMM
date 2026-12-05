@@ -67,6 +67,11 @@ func TestEvaluate(t *testing.T) {
 			[]string{"windows_backup:not_installed", "defender:passive"}},
 		{"defender query failed", Inputs{ProductType: ProductServer, Services: svcs([]string{"WinDefend"})}, []string{"windows_backup:not_installed", "defender:unknown"}},
 		{"defender absent", Inputs{ProductType: ProductServer, Services: svcs(nil)}, []string{"windows_backup:not_installed"}},
+		{"hyper-v running on a server", Inputs{ProductType: ProductServer, Services: svcs([]string{"vmms"})}, []string{"windows_backup:not_installed", "hyperv:present"}},
+		{"hyper-v stopped keeps the role", Inputs{ProductType: ProductServer, Services: svcs(nil, "vmms")}, []string{"windows_backup:not_installed", "hyperv:present"}},
+		{"hyper-v on a domain controller", Inputs{ProductType: ProductController, Services: svcs([]string{"vmms", "NTDS"}, "wbengine")}, []string{"ad_ds:present", "windows_backup:present", "hyperv:present"}},
+		{"hyper-v on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"vmms"})}, []string{"windows_backup:unconfigured"}},
+		{"cluster service alone is not hyper-v", Inputs{ProductType: ProductServer, Services: svcs([]string{"ClusSvc"})}, []string{"windows_backup:not_installed"}},
 		{"unknown product type reports no server roles", Inputs{ProductType: "", Services: svcs([]string{"DNS", "NTDS"})}, []string{}},
 	}
 	for _, tt := range tests {

@@ -31,6 +31,7 @@ that defines the ID was found; it is the usual meaning of the ID, kept because i
 | Driver errors | Service Control Manager 7026, Kernel-PnP 219 | Not on a Microsoft page |
 | Hardware errors and WHEA | WHEA-Logger 1, 17, 18, 19, 46, 47 | Not on a Microsoft page |
 | Network connectivity problems | DNS Client 1014, NetworkProfile 10001 | Not on a Microsoft page |
+| Hyper-V virtual machine problems | Every critical, error and warning event of the VMMS-Admin and Worker-Admin channels (no ID list) | Not an ID preset: channels and levels only. Shown on a Hyper-V host |
 
 Only presets whose every ID has a page are marked confirmed in the console: *Authentication failures*, and *Unexpected shutdowns* apart from
 6006, which the earlier check accepted.

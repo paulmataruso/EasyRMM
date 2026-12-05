@@ -1,0 +1,12 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-VmState $vm @('off', 'saved')
+    if (-not (Test-HypervisorPresent)) { Stop-With 'hypervisor_not_running' 'The hypervisor is not running on this computer. Restart it, and check that virtualization is turned on in the BIOS.' }
+    Write-Result $true (Invoke-VmStateChange $vm 2 'running') $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

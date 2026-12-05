@@ -1,0 +1,23 @@
+/** What each refusal code of the foundation's scripts says to a person: the plain sentence and the next step (ADR-0099 section 9). */
+export const CORE_REFUSALS: Record<string, string> = {
+  module_missing: "The Hyper-V PowerShell tools are not installed on this computer. Install them from the Overview.",
+  hyperv_not_running: "The Hyper-V Virtual Machine Management service is not running. Restart the computer, or start the service, and check that virtualization is turned on in the BIOS.",
+  os_unsupported: "Hyper-V management needs Windows Server 2016 or later. This computer is older.",
+  not_found: "That object is not there any more. The list is read again by itself.",
+  vm_renamed: "The virtual machine has been renamed since you opened it. Read the list again and try once more.",
+  clustered_vm: "This virtual machine is clustered. Manage it in Failover Cluster Manager.",
+  shielded_vm: "This virtual machine is shielded. EasyRMM does not change it.",
+  vm_state: "The virtual machine is not in a state that allows this.",
+  vm_must_be_off: "Turn the virtual machine off first. Hyper-V does not allow this change while it runs.",
+  vm_busy: "Hyper-V is still working on this virtual machine. Follow it in Tasks.",
+  access_denied: "Hyper-V refused the operation: this computer's EasyRMM agent is not allowed to make it.",
+  insufficient_space: "There is not enough free space on that disk. Hyper-V pauses every virtual machine on a full disk, so EasyRMM keeps a reserve.",
+  command_failed: "Hyper-V reported an error. The details are below.",
+  insufficient_memory: "The host does not have enough free memory for this. Turn off a virtual machine or lower its memory first.",
+  exists: "Something with that name already exists. Pick another name.",
+  not_supported: "This version of Hyper-V does not support that.",
+  path_refused: "That folder cannot be used. Pick a folder on a local disk that is not a Windows, program or EasyRMM folder.",
+  already_installed: "The Hyper-V PowerShell tools are already installed.",
+  not_server: "The Hyper-V PowerShell tools can be installed on Windows Server only.",
+  invalid_params: "The request was not complete.",
+};

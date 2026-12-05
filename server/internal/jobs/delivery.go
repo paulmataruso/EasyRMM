@@ -310,6 +310,10 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 				p.Builtin, p.Lane = deref(builtin), deref(lane)
 			} else {
 				p.Executor = ""
+				if p.Shell == agentproto.ShellNative {
+					// A native action may run on the quick lane (winmod.Action.Quick).
+					p.Lane = deref(lane)
+				}
 			}
 			payloads, runIDs, winmods = append(payloads, p), append(runIDs, runID), append(winmods, wm)
 		}

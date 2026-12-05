@@ -31,6 +31,7 @@ const (
 	Print                Module = "print"
 	WindowsBackup        Module = "windows_backup"
 	GroupPolicy          Module = "group_policy"
+	HyperV               Module = "hyperv"
 )
 
 // Non-role modules: available on any Windows device, not gated by a detected
@@ -79,6 +80,7 @@ var Catalog = []Def{
 	{Print, "Print server", agentproto.RolePrintServer, rbac.PermPrintView},
 	{WindowsBackup, "Windows Backup", agentproto.RoleWindowsBackup, rbac.PermBackupView},
 	{GroupPolicy, "Group Policy", agentproto.RoleGPMC, rbac.PermGPOView},
+	{HyperV, "Hyper-V", agentproto.RoleHyperV, rbac.PermHyperVView},
 }
 
 // Lookup returns a module's definition.

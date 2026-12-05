@@ -113,6 +113,9 @@ var DefaultFilters = map[string]Filter{
 	"windows.sysmon":     {All: true, Not: set("3", "7", "10", "22")},
 	"windows.rdp":        {Codes: set("21", "23", "24", "25", "39", "40", "1149")},
 	"windows.wmi":        {Codes: set("5861")},
+	// Hyper-V's VMMS and Worker admin logs: warnings and worse, plus the two
+	// guest-crash events the hyperv_vm_crashed detection reads (18560, 18590).
+	"windows.hyperv": {MinLevel: "warn", Codes: set("18560", "18590")},
 	// auditd: records carrying one of EasyRMM's keys, EXECVE (whose arguments
 	// the commands and jobs rules record) and the sign-in, account, audit and
 	// SELinux types.

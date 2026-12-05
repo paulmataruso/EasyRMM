@@ -1,0 +1,182 @@
+package hyperv
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+)
+
+// sources are every PowerShell source of the module: the shared and per-package libraries and every body.
+func sources(t *testing.T) map[string]string {
+	t.Helper()
+	var files []string
+	for _, pat := range []string{"*/src/*.body", "*/src/lib.txt"} {
+		m, err := filepath.Glob(pat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, m...)
+	}
+	if len(files) < 8 {
+		t.Fatalf("found %d PowerShell sources", len(files))
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f) //nolint:gosec // the repository's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f] = string(b)
+	}
+	return out
+}
+
+func TestCatalogueBuilds(t *testing.T) {
+	c, err := winmod.NewCatalog(Actions()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range c.Actions() {
+		if !strings.HasPrefix(a.Name, "hyperv.") {
+			t.Errorf("%s is not a hyperv action", a.Name)
+		}
+	}
+	if AlertKinds().Module != "hyperv" {
+		t.Error("the alert registration names another module")
+	}
+}
+
+// The generated scripts and pins are what src/ builds.
+func TestGenCheck(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	out, err := exec.Command("bash", "./gen.sh", "--check").CombinedOutput() //nolint:gosec // G204: this folder's own script
+	if err != nil {
+		t.Fatalf("gen.sh --check: %v\n%s", err, out)
+	}
+}
+
+var (
+	cmdlet = regexp.MustCompile(`\b(Get|New|Set|Remove|Start|Stop|Add|Enable|Disable|Rename|Checkpoint|Restore|Move|Export|Import|Update|Connect|Disconnect|Measure|Resume|Suspend|Reset|Save|Compare|Optimize|Mount|Dismount|Test|Convert|Merge)-(VM|VHD)[A-Za-z]*`)
+	// A Hyper-V cmdlet that takes an object by a name the caller could make a wildcard.
+	nameParam = regexp.MustCompile(`(?i)\s-(Name|VMName|SwitchName|SnapshotName|VMSnapshotName)\b`)
+	// The cmdlets that create a thing may be given its new name.
+	creating = regexp.MustCompile(`Hyper-V\\(New-VM|New-VMSwitch|Rename-VM\w*|Checkpoint-VM|Set-VMNetworkAdapter|Add-VMNetworkAdapter)\b`)
+	message  = regexp.MustCompile(`(?i)\.Message\s+-(c?)(match|like|eq|ne|notmatch|notlike|contains)\b|-(c?)(match|like)\b[^\n]*\.Message`)
+)
+
+// Every Hyper-V cmdlet is module-qualified and finds its object by ID (ADR-0099 section 5.1, B1): no -Name, -VMName,
+// -SwitchName or -SnapshotName from a parameter, no -like, and a name is only compared with -eq or -ceq.
+func TestNoNameLookups(t *testing.T) {
+	for f, s := range sources(t) {
+		for i, line := range strings.Split(s, "\n") {
+			code, _, _ := strings.Cut(line, " #")
+			if strings.HasPrefix(strings.TrimSpace(code), "#") {
+				continue
+			}
+			where := f + ":" + strconv.Itoa(i+1)
+			if strings.Contains(code, "Hyper-V\\") && nameParam.MatchString(code) && !creating.MatchString(code) {
+				t.Errorf("%s: a Hyper-V cmdlet takes an object by name: %s", where, strings.TrimSpace(line))
+			}
+			for _, m := range cmdlet.FindAllStringIndex(code, -1) {
+				if m[0] < len("Hyper-V\\") || code[m[0]-len("Hyper-V\\"):m[0]] != "Hyper-V\\" {
+					t.Errorf("%s: %q is not module-qualified (Hyper-V\\...)", where, code[m[0]:m[1]])
+				}
+			}
+			if regexp.MustCompile(`(?i)\s-like\b|\s-notlike\b`).MatchString(code) {
+				t.Errorf("%s: -like reads a name as a pattern; use .StartsWith(..., OrdinalIgnoreCase): %s", where, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+func TestTheNameLookupCheckCatchesTheBug(t *testing.T) {
+	bad := `Hyper-V\Get-VM -Name $x`
+	if !nameParam.MatchString(bad) || creating.MatchString(bad) {
+		t.Fatal("the check does not see a lookup by name")
+	}
+	if !creating.MatchString(`Hyper-V\New-VM -Name $x`) {
+		t.Fatal("a creating cmdlet may take a new name")
+	}
+}
+
+// A message is display text: a script never decides by what it says (a language pack translates it).
+func TestNoMessageMatching(t *testing.T) {
+	for f, s := range sources(t) {
+		if message.MatchString(s) {
+			t.Errorf("%s decides by a message's text", f)
+		}
+	}
+	for _, bad := range []string{`$_.Exception.Message -match 'x'`, `$e.Message -like '*x*'`, `$x.Message -eq 'a'`, `if ($err.Exception.Message -ceq 'a')`} {
+		if !message.MatchString(bad) {
+			t.Errorf("the check misses %q", bad)
+		}
+	}
+}
+
+var (
+	stopCode    = regexp.MustCompile(`Stop-With\s+'([a-z][a-z0-9_]*)'`)
+	refusalKey  = regexp.MustCompile(`(?m)^\s*([a-z][a-z0-9_]*):\s*"`)
+	webRefusals = "../../../../web/src/pages/devices/modules/hyperv"
+)
+
+// Every refusal code a script can print has a sentence in the console's refusal table, and the table holds no code that
+// no script prints (ADR-0099 section 9).
+func TestEveryRefusalHasAText(t *testing.T) {
+	used := map[string]string{}
+	for f, s := range sources(t) {
+		for _, m := range stopCode.FindAllStringSubmatch(s, -1) {
+			used[m[1]] = f
+		}
+	}
+	files, err := filepath.Glob(webRefusals + "/*/refusals.ts")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no refusal tables under %s: %v", webRefusals, err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f) //nolint:gosec // the repository's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range refusalKey.FindAllStringSubmatch(string(b), -1) {
+			have[m[1]] = true
+		}
+	}
+	for code, f := range used {
+		if !have[code] {
+			t.Errorf("%s prints the refusal %q, which has no text in %s", f, code, webRefusals)
+		}
+	}
+	for code := range have {
+		if _, ok := used[code]; !ok {
+			t.Errorf("the table has a text for %q, which no script prints", code)
+		}
+	}
+}
+
+func TestEveryScriptImportsFirstExceptTheTwoThatDoNot(t *testing.T) {
+	exempt := map[string]bool{"status": true, "tools_install": true}
+	bodies, _ := filepath.Glob("*/src/*.body")
+	for _, f := range bodies {
+		name := strings.TrimSuffix(filepath.Base(f), ".body")
+		b, err := os.ReadFile(f) //nolint:gosec // the repository's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := strings.Contains(string(b), "    Import-HyperV\n")
+		if exempt[name] == has {
+			t.Errorf("%s: Import-HyperV present = %v, want %v", name, has, !exempt[name])
+		}
+	}
+}
