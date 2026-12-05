@@ -31,14 +31,32 @@ func (e *env) collect(ctx context.Context, args []string) error {
 	audit := fs.String("audit-socket", "", "the agent's socket that passes auditd's log (Linux)")
 	auth := fs.String("auth-socket", "", "the agent's socket that passes the authentication log's files (Linux)")
 	every := fs.Duration("every", 30*time.Second, "how often the sources are read")
+	service := fs.Bool("windows-service", false, "run as the Windows service easyrmm-collect (what the service manager starts)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("collect takes no arguments")
 	}
-	log := slog.New(slog.NewTextHandler(e.stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	return logcollect.Run(ctx, logcollect.Options{Spool: *spool, AuditSocket: *audit, AuthSocket: *auth, Every: *every, Log: log})
+	out := e.stdout
+	if *service {
+		// A service has no console: its log is a file in its spool.
+		if err := os.MkdirAll(*spool, 0o700); err != nil {
+			return err
+		}
+		lf, err := logcollect.OpenLog(*spool)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lf.Close() }()
+		out = lf
+	}
+	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	opts := logcollect.Options{Spool: *spool, AuditSocket: *audit, AuthSocket: *auth, Every: *every, Log: log}
+	if *service {
+		return logcollect.RunService(host.CollectorWindowsService, func(ctx context.Context) error { return logcollect.Run(ctx, opts) })
+	}
+	return logcollect.Run(ctx, opts)
 }
 
 // collectUnit writes and starts, or stops and removes, the collector's unit.
@@ -127,8 +145,19 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 		done.Wait()
 	}()
 	linux := runtime.GOOS == "linux" && e.isRoot()
+	winColl := e.paths.Windows() && e.isRoot()
+	var wc windowsCollector
 	for {
 		on, held := sa.Switch(settings.LogsCollectKey)
+		if winColl && held && !on {
+			wc.off(ctx, e, dir)
+		}
+		if winColl && held && on {
+			// The service and its spool come before the uploader, which needs
+			// the spool: a collector that cannot be installed is said once.
+			cfgOn, cfgHeld := sa.Switch(settings.LogsConfigureKey)
+			wc.ensure(ctx, e, cfgOn && cfgHeld, dir)
+		}
 		fi, err := os.Stat(dir)
 		spool := err == nil && fi.IsDir()
 		switch collectPlan(on, held, linux, spool, stop != nil) {
@@ -196,8 +225,15 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			}
 		}
 		e.writeSources(dir, sa)
+		expect := winColl && held && on && stop != nil
+		svcState := ""
+		if expect {
+			svcState = wc.state(ctx, e)
+		}
 		if cs, ok := logcollect.ReadStatus(dir); ok && stop != nil {
-			e.logStatus.setCollector(&cs)
+			e.logStatus.setCollector(withServiceHealth(&cs, expect, svcState))
+		} else if expect {
+			e.logStatus.setCollector(withServiceHealth(&logcollect.Status{At: time.Now().UTC()}, true, svcState))
 		} else {
 			e.logStatus.setCollector(nil)
 		}

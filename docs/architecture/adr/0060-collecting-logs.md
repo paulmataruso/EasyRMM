@@ -2071,6 +2071,49 @@ Each merges and is verified on its own, after F1 and F2.
    channel access, filtering-platform filter and job object, EasyRMM's
    jobs marked. *Verified*: the Windows runner,
    with uploads to the real ingest handler.
+   *Amended 2026-12-05 (slice 3 as built, the service)*: the Windows
+   collector is the agent's own program run as the service `easyrmm-collect`
+   (`easyrmm-agent collect --windows-service --spool <dir>`), which **the
+   agent installs, starts, restarts and removes from `logs.collect`** with
+   the same once-a-minute loop that installs the Linux unit, and which no
+   package owns (the MSI's uninstall runs the agent's uninstall, which
+   removes it). It **runs as its virtual account**, `NT SERVICE\easyrmm-collect`,
+   not as SYSTEM: Windows lets a service account read a channel the channel's
+   access list names, so the least privilege that can read the Security log
+   is that account with read access to it, which the agent gives (below).
+   The agent, which is SYSTEM, makes the **spool**
+   (`%ProgramData%\EasyRMM\Collect`) before the service starts, as a
+   folder only administrators made, with access for SYSTEM and
+   Administrators in full and the collector's account to read, write and
+   delete, nothing inherited; the agent's state folder is not reachable by
+   that account. **Read access** is given by Configure logging where it is
+   on, and by the agent where it is off (`logconfig.GrantCollector`, the
+   same lists, owners and rules, recorded under `collect.access.*` so that
+   Configure logging's own undo, which runs hourly while it is off, does
+   not take it away); turning collection off or the uninstall puts the
+   lists back. **Differences from the design above**: (1) channels are read
+   with `EvtQuery` after the record ID the cursor holds, in order, not with a
+   pull subscription and a bookmark; the cursor is saved after the blocks it
+   covers are written, so a restart or reboot neither loses nor repeats an
+   event, and a crash between the two writes repeats at most one pass's
+   events (at least once; the ADR's one-write record of events and
+   position is not built). (2) A log that was cleared and numbers again from
+   the start is noticed (the cursor is past the log's newest record) and read
+   again from its beginning; a log that wrapped past the cursor is not
+   reported as a gap of known size. (3) **The filtering-platform filter is
+   not built**: the collector's code opens no sockets, and a compromised
+   collector could still reach the network as its own account, which holds
+   no secret of EasyRMM's, as the design already says of the DNS limit.
+   (4) The service's own log is `collector.log` in its spool (two files of
+   1 MiB), since a service has no console. (5) After the agent updates itself
+   it starts again, and then restarts the collector service so that both run
+   the same build. (6) **Health**: a collector service that is not running
+   while collection is on is reported as a reader that fails
+   (`service:easyrmm-collect`) in the status the agent already sends.
+   *Proven*: the Windows runner (install from the built program, reading
+   Application and Security under the virtual account, ten events and five
+   written while the service was stopped each stored once by a stub log store,
+   removal); not yet on a real computer of the owner's.
 4. **Configuring logging**, after ADR-0054's W1 (the ownership reader)
    and with H2's marker: Windows' table and settings, command lines in
    process events per organization (`logs.commandLines`) and what the
@@ -2108,8 +2151,9 @@ Each merges and is verified on its own, after F1 and F2.
    which the console changes like every other setting. Not built: a status view of
    what Configure
    logging did beyond the device's agent log, Group Policy's trigger for a
-   re-run, and the Windows collector service the channel access is for
-   (slice 3's), so none of this is proven on a real Windows computer.
+   re-run; the Windows collector service the channel access is for was
+   built after (slice 3's amendment of 2026-12-05), and none of this is
+   proven on a real Windows computer of the owner's.
 
    *Amended 2026-12-03 (slice 4 as built)*: the two switches and the
    command-line and domain-controller options are agent settings
