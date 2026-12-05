@@ -146,6 +146,59 @@ function Case([string]$Name, [ValidateSet('pure', 'hyperv', 'standin', 'real')][
     }
 }
 
+# --- running a generated script
+# Runs server/internal/winmod/hyperv/<Area>/scripts/<Name>.ps1, the file the server embeds, with the parameters on standard input,
+# and returns the parsed result line ({ok, version, data, error}).
+#   real      in a child process of the same PowerShell edition, as the agent runs it: its own Import-HyperV, its own exit.
+#   stand-in  in this process, since the stand-ins live in it. Four things of the text are replaced, each exactly once: the
+#             Import-HyperV call (the real module must not replace the stand-ins), standard input, standard output, and the
+#             exit of Stop-With (it throws). The first result line is the answer, as the real script's only line would be.
+function Get-HvScriptPath([string]$Area, [string]$Name) {
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+    $f = Join-Path $repo "server/internal/winmod/hyperv/$Area/scripts/$Name.ps1"
+    if (-not (Test-Path -LiteralPath $f)) { throw "no generated script $f" }
+    return $f
+}
+function ConvertFrom-HvResultLine([string[]]$Lines, [string]$What) {
+    foreach ($l in $Lines) {
+        if ($l.StartsWith('EASYRMM-WINMOD-RESULT-V1 ', [StringComparison]::Ordinal)) { return (ConvertFrom-Json -InputObject $l.Substring(25)) }
+    }
+    throw "$What printed no result line:`n$($Lines -join "`n")"
+}
+function Invoke-HvScript([string]$Area, [string]$Name, $Params) {
+    $json = $Params
+    if ($Params -isnot [string]) { $json = ConvertTo-Json -InputObject $Params -Compress -Depth 6 }
+    $file = Get-HvScriptPath $Area $Name
+    if ($script:HvBackend -eq 'real') {
+        $exe = (Get-Process -Id $PID).Path
+        $old = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $lines = @($json | & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1 | ForEach-Object { [string]$_ }) } finally { $ErrorActionPreference = $old }
+        return (ConvertFrom-HvResultLine $lines "$Name (child process)")
+    }
+    $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+    $swaps = @(
+        @{ From = '[Console]::In.ReadToEnd()'; To = '$global:HvStdin' }
+        @{ From = '[Console]::Out.WriteLine('; To = '$global:HvOut.Add(' }
+        @{ From = "`n    Import-HyperV`n"; To = "`n    `$null = `$null`n" }
+        @{ From = "`n    exit 0`n"; To = "`n    throw 'EASYRMM-TEST-EXIT'`n" }
+    )
+    foreach ($w in $swaps) {
+        $at = $text.IndexOf($w.From, [StringComparison]::Ordinal)
+        if ($at -lt 0 -or $text.IndexOf($w.From, $at + 1, [StringComparison]::Ordinal) -ge 0) { throw "$Name.ps1: '$($w.From.Trim())' is not there exactly once; the stand-in runner needs updating" }
+        $text = $text.Replace($w.From, $w.To)
+    }
+    $global:HvStdin = $json
+    $global:HvOut = New-Object 'System.Collections.Generic.List[string]'
+    try { & ([scriptblock]::Create($text)) | Out-Null } catch { if ($_.Exception.Message -ne 'EASYRMM-TEST-EXIT') { throw } }
+    return (ConvertFrom-HvResultLine $global:HvOut.ToArray() "$Name (in process)")
+}
+# The refusal code of a result, or '' for ok.
+function Get-HvCode($Result) {
+    if ($Result.ok -eq $true) { return '' }
+    return [string]$Result.error.code
+}
+
 # --- cleanup
 # Removes what the real backend's cases made, whatever happened. Returns the findings (empty when clean).
 function Remove-HvReal {
@@ -153,7 +206,8 @@ function Remove-HvReal {
     if ($script:HvBackend -ne 'real') { return @() }
     foreach ($vm in @(Hyper-V\Get-VM -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
         try {
-            if ([string]$vm.State -ne 'Off') { Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
+            # a saved VM has nothing to turn off; Remove-VM takes it as it is
+            if ([string]$vm.State -ne 'Off' -and [string]$vm.State -ne 'Saved') { Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
             Hyper-V\Remove-VM -VM $vm -Force -ErrorAction Stop
         } catch { $left.Add("VM $($vm.Name): $($_.Exception.Message)") }
     }
