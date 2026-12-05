@@ -520,7 +520,8 @@ func VerifyJob[K KeyArg](key K, j SignedJob, deviceID string, now time.Time) (Jo
 	case (p.V != JobPayloadVersion && p.V != JobPayloadVersionParams) || p.RunID == "" || p.JobID == "" || (!ValidShell(p.Shell) && p.Shell != ShellNative) || p.Script == "" ||
 		p.TimeoutSeconds < 1 || p.TimeoutSeconds > 4*3600 || p.PwshFallback && p.Shell != ShellPwsh ||
 		p.Shell == ShellNative && p.V != JobPayloadVersionParams ||
-		len(p.Input) > 0 || p.Lane != "" || p.Executor != "" || p.Builtin != "":
+		len(p.Input) > 0 || p.Executor != "" || p.Builtin != "" ||
+		p.Lane != "" && (p.Shell != ShellNative || p.Lane != LaneQuick || p.TimeoutSeconds > QuickSeconds):
 		return p, ErrJobMalformed
 	case p.DeviceID != deviceID:
 		return p, ErrJobDevice
