@@ -13,7 +13,7 @@ try {
     if (Test-Param 'order') { $args2['Order'] = [int]$p.order }
     $new = New-GPLink @args2 @common
     $after = Get-GPO -Guid ([string]$p.id) @common
-    Write-Changed (Format-Text 'Linked the GPO {0} to {1}.' ([string]$g.DisplayName) ([string]$p.target)) ([ordered]@{}) ([ordered]@{ target = [string]$new.Target; enabled = [string]$new.Enabled; enforced = [string]$new.Enforced; order = [string]$new.Order }) $after $backup $vb (Get-Versions $after)
+    Write-Changed (Format-Text 'Linked the GPO {0} to {1}.' ([string]$g.DisplayName) ([string]$p.target)) ([ordered]@{}) ([ordered]@{ target = [string]$new.Target; enabled = [string]$new.Enabled; enforced = [string]$new.Enforced; order = [string]$new.Order }) $after $backup $vb (Get-Versions $after) @(Get-GpoLinkRows ([string]$p.id) $c)
 } catch {
     Stop-ForError $_
 }

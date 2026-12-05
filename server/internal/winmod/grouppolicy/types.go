@@ -158,6 +158,9 @@ type Changed struct {
 	// VersionBefore and VersionAfter are the GPO's versions around the change.
 	VersionBefore *Versions `json:"versionBefore"`
 	VersionAfter  *Versions `json:"versionAfter"`
+	// LinksSensitive is set by a change to a GPO's links: whether the GPO is linked at the domain root, the Domain Controllers OU
+	// or a site after the change. Nil for any other change.
+	LinksSensitive *bool `json:"linksSensitive,omitempty"`
 }
 
 // Versions are both parts' versions.

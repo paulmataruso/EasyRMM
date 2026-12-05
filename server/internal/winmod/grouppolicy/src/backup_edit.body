@@ -46,6 +46,7 @@ try {
             [void](New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($target)) -Force)
             [System.IO.File]::WriteAllBytes($target, $new)
             $afterMap[$rel] = (Get-HexHash $new).Substring(0, 12)
+            if ($have -eq '' -and ($rel -ceq 'Machine/registry.pol' -or $rel -ceq 'User/registry.pol')) { Add-RegistryPolToBackup $work $rel.Substring(0, $rel.IndexOf('/')) }
         }
         # Optimistic concurrency (ADR-0083 section 4, step 4): if the GPO moved while the copy was edited, nothing has been written.
         $again = Get-GPO -Guid ([string]$p.id) @common

@@ -10,7 +10,7 @@ try {
     $vb = Get-Versions $g
     $backup = Save-GpoBackup $g 'link_remove' $c
     [void](Remove-GPLink -Guid ([string]$p.id) -Target ([string]$p.target) @common)
-    Write-Changed (Format-Text 'Removed the link of {0} to {1}.' ([string]$g.DisplayName) ([string]$p.target)) ([ordered]@{ target = [string]$p.target }) ([ordered]@{}) $g $backup $vb (Get-Versions (Get-GPO -Guid ([string]$p.id) @common))
+    Write-Changed (Format-Text 'Removed the link of {0} to {1}.' ([string]$g.DisplayName) ([string]$p.target)) ([ordered]@{ target = [string]$p.target }) ([ordered]@{}) $g $backup $vb (Get-Versions (Get-GPO -Guid ([string]$p.id) @common)) @(Get-GpoLinkRows ([string]$p.id) $c)
 } catch {
     Stop-ForError $_
 }
