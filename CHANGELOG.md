@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.21] - 2026-12-05
+
+Ships with patching engine 1.13.16 (no engine change; the version moves with the release).
+
+### Added
+
+- **ADMX category tree with keyboard navigation.** The ADMX browser in Group Policy uses a new tree like a device's
+  section column: collapsing branches, Up/Down/Home/End/Left/Right/Enter keys, a filter box, a resizable width,
+  loading, empty and no-match states, and the shared right-click menu (Open, Expand or Collapse, Expand all below,
+  Collapse all, Copy category path). A setting row has the same menu with Edit setting.
+- A zone that cannot be fully read in the DNS zone list is shown with its name and type and a note saying why.
+
+### Fixed
+
+- **ADMX browsing crashed the page.** Choosing a category with settings for only one scope (for example Control Panel
+  Display with Computer configuration) returned `items: null` and the console's error boundary replaced the page. The
+  server now returns empty lists, and the console tolerates missing, nameless or odd ADMX data.
+- **The DNS zone list failed on stub, conditional forwarder and secondary zones** (`PropertyNotFoundException` on
+  `IsSigned`). The list and a zone's details now read every property safely.
+- **Active Directory user list** pages by an account-name range on the index, builds no temporary table and holds no
+  state between pages; a 20,000-account page takes a few seconds instead of about 20
+  ([ADR-0075](docs/architecture/adr/0075-active-directory.md)).
+- **User search** now matches last name, first name and display name (ambiguous name resolution); typed text is still
+  escaped.
+- **A firewall rule on a GPO with no `registry.pol`** is now stored: the edit registers the new file in the backup
+  before import ([ADR-0083](docs/architecture/adr/0083-group-policy-management-and-editing.md)).
+- **`gpo_get` showed no links** for a linked GPO; it now lists them.
+- **A change right after adding or removing a link** (or deleting a GPO after unlinking) no longer needs a fresh read of
+  the GPO; the link state is kept.
+
 ## [1.0.0-rc.20] - 2026-12-05
 
 Ships with patching engine 1.13.15 (no engine change; the version moves with the release).
