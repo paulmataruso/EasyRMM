@@ -15,6 +15,8 @@ ALTER TABLE alert_policies ADD CONSTRAINT alert_policies_module_check
 
 -- +goose Down
 
+-- The tables force row level security; the deletes must see every organization's rows.
+SELECT set_config('easyrmm.scope_all', 'on', true);
 DELETE FROM alert_policies WHERE module = 'hyperv';
 DELETE FROM windows_module_snapshots WHERE module = 'hyperv';
 DELETE FROM windows_module_settings WHERE module = 'hyperv';

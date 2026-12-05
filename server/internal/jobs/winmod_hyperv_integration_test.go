@@ -99,7 +99,7 @@ func TestWinmodHyperVFoundation(t *testing.T) {
 	if err := run(orgAdmin, "hyperv.tools_install", params, confirm); err != nil {
 		t.Errorf("with the step-up: %v", err)
 	}
-	if n := f.count(`SELECT count(*) FROM jobs WHERE kind = 'winmod' AND name = 'Install the Hyper-V PowerShell tools'`); n != 1 {
+	if n := f.count(`SELECT count(*) FROM jobs WHERE kind = 'winmod' AND script_name = 'Install the Hyper-V PowerShell tools'`); n != 1 {
 		t.Errorf("%d tools_install jobs", n)
 	}
 
