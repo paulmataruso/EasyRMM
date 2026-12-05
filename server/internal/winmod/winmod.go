@@ -28,6 +28,14 @@ const ResultPrefix = "EASYRMM-WINMOD-RESULT-V1 "
 // MaxResultBytes is the largest structured result (ADR-0073: F2's limit).
 const MaxResultBytes = 64 << 10
 
+// The longest a job waits for its computer, and the longest when it carries a
+// secret; QuickTimeout is the most a Quick action may run, in seconds.
+const (
+	MaxWait      = 30 * time.Minute
+	SecretWait   = 10 * time.Minute
+	QuickTimeout = 30
+)
+
 // Type is the kind of value a parameter takes.
 type Type string
 
@@ -185,6 +193,18 @@ type Action struct {
 	// Changes says a successful run changes the module's state, so the
 	// module's snapshots of the device are dropped.
 	Changes bool
+	// Invalidates, on a Changes action, names the actions of the same module
+	// whose snapshots a successful run drops. Empty keeps the old rule: all of
+	// the module's snapshots of the device are dropped.
+	Invalidates []string
+	// Wait is how long a queued job may wait for its computer. Zero is the
+	// framework's default (MaxWait, or SecretWait when a secret is sent); a
+	// value is at most MaxWait, and a job with a secret never waits past
+	// SecretWait.
+	Wait time.Duration
+	// Quick puts a native action on the agent's quick lane. Only for a native
+	// action whose Timeout is at most QuickTimeout seconds.
+	Quick bool
 	// NeedsEscrow says the action turns on disk encryption: the server makes
 	// the job only when the keystore can verify an escrowed recovery key now
 	// and the organization has an escrow key (ADR-0081 section 5), and the
@@ -251,6 +271,13 @@ func NewCatalog(actions ...Action) (*Catalog, error) {
 		}
 		c.byName[a.Name] = a
 	}
+	for _, a := range c.byName {
+		for _, n := range a.Invalidates {
+			if t, ok := c.byName[n]; !ok || t.Module != a.Module {
+				return nil, fmt.Errorf("winmod: action %q invalidates %q, which is not an action of its module", a.Name, n)
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -276,6 +303,12 @@ func (a Action) check() error {
 		return errors.New("a confirmed action names its confirmation subject")
 	case a.Schedule > 0 && (a.Freshness <= 0 || a.Schedule < time.Hour || a.Destructive || a.Credential || a.Changes):
 		return errors.New("a scheduled action is a snapshot read, run at most hourly")
+	case a.Wait < 0 || a.Wait > MaxWait:
+		return errors.New("the wait is at most the framework's maximum")
+	case a.Quick && (!a.IsNative() || a.Timeout > QuickTimeout):
+		return errors.New("only a native action of 30 seconds or less is quick")
+	case len(a.Invalidates) > 0 && !a.Changes:
+		return errors.New("only an action that changes state invalidates snapshots")
 	case a.Freshness > 0 && (a.Destructive || a.Credential || a.Changes):
 		return errors.New("a snapshot read does not change anything")
 	}
