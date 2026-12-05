@@ -158,6 +158,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
@@ -490,7 +491,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), hyperv.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +508,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return nil, err
 	}
 	if err := monitoring.RegisterModuleAlerts(backup.AlertKinds()); err != nil {
+		return nil, err
+	}
+	if err := monitoring.RegisterModuleAlerts(hyperv.AlertKinds()); err != nil {
 		return nil, err
 	}
 	if err := roles.Register(); err != nil {

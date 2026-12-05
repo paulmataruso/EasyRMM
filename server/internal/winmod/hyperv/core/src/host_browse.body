@@ -1,0 +1,43 @@
+try {
+    Import-HyperV
+    $volumes = @()
+    foreach ($di in [System.IO.DriveInfo]::GetDrives()) {
+        if ($di.DriveType.ToString() -ne 'Fixed' -or -not $di.IsReady) { continue }
+        $volumes += [ordered]@{ path = [string]$di.Name; label = [string]$di.VolumeLabel; freeBytes = [long]$di.AvailableFreeSpace; sizeBytes = [long]$di.TotalSize }
+    }
+    $items = @()
+    $truncated = $false
+    $shown = ''
+    $parent = ''
+    $defaults = @()
+    if (-not (Test-Param 'path')) {
+        $h = Hyper-V\Get-VMHost
+        $defaults += [ordered]@{ label = 'Virtual machines'; path = [string]$h.VirtualMachinePath }
+        $defaults += [ordered]@{ label = 'Virtual hard disks'; path = [string]$h.VirtualHardDiskPath }
+    } else {
+        $target = [string]$p.path
+        Assert-HostPath $target
+        if (-not (Test-Path -LiteralPath $target -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+        $shown = [System.IO.Path]::GetFullPath($target).TrimEnd('\')
+        $shown = $shown.PadRight(3, '\')
+        $up = [System.IO.Path]::GetDirectoryName($shown)
+        if ($null -ne $up) { $parent = $up }
+        $folders = @()
+        $files = @()
+        foreach ($e in @(Get-ChildItem -LiteralPath $target -Force -ErrorAction SilentlyContinue)) {
+            if (([int]$e.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            if ($e.PSIsContainer) {
+                $folders += [ordered]@{ name = [string]$e.Name; path = [string]$e.FullName; kind = 'folder'; sizeBytes = 0; modified = Get-UtcText $e.LastWriteTime }
+            } elseif (@('.iso', '.vhd', '.vhdx', '.avhdx', '.vmcx') -contains ([string]$e.Extension).ToLowerInvariant()) {
+                $files += [ordered]@{ name = [string]$e.Name; path = [string]$e.FullName; kind = 'file'; sizeBytes = [long]$e.Length; modified = Get-UtcText $e.LastWriteTime }
+            }
+        }
+        $all = @(Sort-Rows $folders) + @(Sort-Rows $files)
+        if ($all.Count -gt 500) { $truncated = $true; $all = @($all[0..499]) }
+        $items = @($all)
+    }
+    $data = [ordered]@{ path = $shown; parent = $parent; volumes = @($volumes); defaults = @($defaults); items = @($items); truncated = $truncated }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

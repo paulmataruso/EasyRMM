@@ -1,0 +1,146 @@
+try {
+    Import-HyperV
+    $vm = Get-TargetVm ([string]$p.vmId) ''
+    $index = Get-VmIndex
+    $row = ConvertTo-VmRow $vm $index
+    $id = [string]$row.id
+    $gen2 = ([int]$vm.Generation -eq 2)
+
+    $proc = $null
+    try {
+        $x = Hyper-V\Get-VMProcessor -VM $vm
+        $proc = [ordered]@{
+            count = [int]$x.Count; reserve = [int]$x.Reserve; maximum = [int]$x.Maximum; weight = [int]$x.RelativeWeight
+            compatibility = ((Get-Prop $x 'CompatibilityForMigrationEnabled') -eq $true)
+            exposeVirtualization = ((Get-Prop $x 'ExposeVirtualizationExtensions') -eq $true)
+        }
+    } catch { $proc = $null }
+
+    $mem = $null
+    try {
+        $x = Hyper-V\Get-VMMemory -VM $vm
+        $mem = [ordered]@{
+            dynamic = ($x.DynamicMemoryEnabled -eq $true); startup = [long]$x.Startup; minimum = [long]$x.Minimum
+            maximum = [long]$x.Maximum; buffer = [int]$x.Buffer; priority = [int]$x.Priority
+        }
+    } catch { $mem = $null }
+
+    $firmware = $null
+    try {
+        if ($gen2) {
+            $x = Hyper-V\Get-VMFirmware -VM $vm
+            $firmware = [ordered]@{
+                secureBoot = ((ConvertTo-EnumText $x.SecureBoot) -eq 'on')
+                template = [string](Get-Prop $x 'SecureBootTemplate')
+                bootOrder = @($x.BootOrder | ForEach-Object { ConvertTo-EnumText (Get-Prop $_ 'BootType') })
+            }
+        } else {
+            $x = Hyper-V\Get-VMBios -VM $vm
+            $firmware = [ordered]@{ secureBoot = $false; template = ''; bootOrder = @($x.StartupOrder | ForEach-Object { ConvertTo-EnumText $_ }) }
+        }
+    } catch { $firmware = $null }
+
+    $security = [ordered]@{ tpm = $false; shielded = $false }
+    try {
+        $x = Hyper-V\Get-VMSecurity -VM $vm
+        $security = [ordered]@{ tpm = ($x.TpmEnabled -eq $true); shielded = ($x.Shielded -eq $true) }
+    } catch { $security = [ordered]@{ tpm = $false; shielded = $false } }
+
+    $disks = @()
+    foreach ($d in @($vm.HardDrives)) {
+        $vhd = $null
+        $path = [string]$d.Path
+        if ($path -ne '') {
+            try {
+                $v = Hyper-V\Get-VHD -Path $path -ErrorAction Stop
+                $vhd = [ordered]@{
+                    format = ConvertTo-EnumText $v.VhdFormat; type = ConvertTo-EnumText $v.VhdType
+                    sizeBytes = [long]$v.Size; fileSizeBytes = [long]$v.FileSize
+                    minimumSizeBytes = $(if ($null -ne $v.MinimumSize) { [long]$v.MinimumSize } else { $null })
+                    parentPath = [string]$v.ParentPath
+                }
+            } catch { $vhd = $null }
+        }
+        $disks += [ordered]@{
+            controller = ConvertTo-EnumText $d.ControllerType; number = [int]$d.ControllerNumber; location = [int]$d.ControllerLocation
+            path = $path; vhd = $vhd
+        }
+    }
+
+    $dvds = @()
+    foreach ($d in @($vm.DVDDrives)) {
+        $dvds += [ordered]@{ number = [int]$d.ControllerNumber; location = [int]$d.ControllerLocation; path = [string]$d.Path }
+    }
+
+    $adapters = @()
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -VM $vm)) {
+        $vlan = $null
+        try { $vlan = Hyper-V\Get-VMNetworkAdapterVlan -VMNetworkAdapter $a } catch { $vlan = $null }
+        $ips = @()
+        foreach ($ip in @($a.IPAddresses)) { if ($ip) { $ips += [string]$ip } }
+        $adapters += [ordered]@{
+            id = ConvertTo-GuidText (([string]$a.Id).Split('\')[-1])
+            name = [string]$a.Name
+            switchId = ConvertTo-GuidText (Get-Prop $a 'SwitchId')
+            switchName = [string]$a.SwitchName
+            connected = (-not [string]::IsNullOrEmpty([string]$a.SwitchName))
+            mac = ConvertTo-MacText $a.MacAddress
+            dynamicMac = ($a.DynamicMacAddressEnabled -eq $true)
+            vlanMode = $(if ($null -ne $vlan) { ConvertTo-EnumText $vlan.OperationMode } else { '' })
+            vlanId = $(if ($null -ne $vlan) { [int]$vlan.AccessVlanId } else { 0 })
+            ips = @($ips)
+        }
+    }
+
+    $services = @()
+    foreach ($s in @(Hyper-V\Get-VMIntegrationService -VM $vm)) {
+        $services += [ordered]@{
+            id = ConvertTo-GuidText (([string]$s.Id).Split('\')[-1])
+            name = [string]$s.Name
+            enabled = ($s.Enabled -eq $true)
+            status = ConvertTo-EnumText $s.PrimaryOperationalStatus
+        }
+    }
+
+    $checkpoints = 0
+    try { $checkpoints = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction Stop).Count } catch { $checkpoints = 0 }
+    $parentCheckpoint = ''
+    if ($null -ne $vm.ParentCheckpointId) { $parentCheckpoint = ConvertTo-GuidText $vm.ParentCheckpointId }
+
+    $job = $null
+    try {
+        $running = @(Get-JobRows | Where-Object { $_.vmId -eq $id -and $_.state -eq 'running' })
+        if ($running.Count -gt 0) { $job = $running[0] }
+    } catch { $job = $null }
+
+    $metering = ($vm.ResourceMeteringEnabled -eq $true)
+    $replication = [ordered]@{ state = ConvertTo-EnumText $vm.ReplicationState; mode = ConvertTo-EnumText $vm.ReplicationMode; health = ConvertTo-EnumText $vm.ReplicationHealth }
+
+    $data = [ordered]@{}
+    foreach ($k in $row.Keys) { $data[$k] = $row[$k] }
+    $data['notes'] = [string]$vm.Notes
+    $data['path'] = [string]$vm.Path
+    $data['checkpointPath'] = [string]$vm.SnapshotFileLocation
+    $data['smartPagingPath'] = [string]$vm.SmartPagingFilePath
+    $data['autoStartAction'] = ConvertTo-EnumText $vm.AutomaticStartAction
+    $data['autoStartDelay'] = [int]$vm.AutomaticStartDelay
+    $data['autoStopAction'] = ConvertTo-EnumText $vm.AutomaticStopAction
+    $data['checkpointType'] = ConvertTo-EnumText $vm.CheckpointType
+    $data['processor'] = $proc
+    $data['memory'] = $mem
+    $data['firmware'] = $firmware
+    $data['security'] = $security
+    $data['disks'] = @($disks)
+    $data['dvds'] = @($dvds)
+    $data['adapters'] = @($adapters)
+    $data['integrationServices'] = @($services)
+    $data['metering'] = $metering
+    $data['replication'] = $replication
+    $data['checkpointCount'] = [int]$checkpoints
+    $data['parentCheckpointId'] = $parentCheckpoint
+    $data['shielded'] = $security.shielded
+    $data['job'] = $job
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
