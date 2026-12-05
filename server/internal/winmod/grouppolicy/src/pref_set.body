@@ -15,6 +15,26 @@ try {
     } else {
         [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Type ([string]$p.type) -Value (ConvertTo-RegValue ([string]$p.type) ([string]$p.value)) -Action ([string]$p.action) @common)
     }
+    # Windows Server 2025's Set-GPPrefRegistryValue stores a text value one character short ("one" becomes "on") and
+    # reports success. The GPO's own Registry.xml is read back; a shortened value is written again with one more
+    # character, which the cmdlet then drops, and a value that still is not exact is refused (never reported as set).
+    if ([string]$p.action -ne 'Delete' -and (@('String', 'ExpandString') -contains [string]$p.type)) {
+        $want = [string]$p.value
+        if (-not (Test-PrefText ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $want $c)) {
+            $short = $null
+            try { $short = Get-PrefStored ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $c } catch { $short = $null }
+            $exact = $false
+            if ($null -ne $short -and $want.Length -gt 0 -and ([string]$short.value).Equals($want.Substring(0, $want.Length - 1), [System.StringComparison]::Ordinal)) {
+                [void](Remove-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common)
+                [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Type ([string]$p.type) -Value (Join-Text $want '#') -Action ([string]$p.action) @common)
+                $exact = Test-PrefText ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $want $c
+            }
+            if (-not $exact) {
+                if ($null -eq $old) { try { [void](Remove-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common) } catch { $null = $_ } }
+                Stop-With 'value_not_stored' 'Windows did not store the exact text, so the preference is not set. The policy as it was just before is kept under Backups; restore it if the value changed.'
+            }
+        }
+    }
     $after = Get-GPO -Guid ([string]$p.id) @common
     $new = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $true ([string]$p.scope) $c
     $path = Get-RegPath ([string]$p.key) ([string]$p.valueName)

@@ -419,7 +419,51 @@ function Get-RegEntry([string]$Id, [string]$Key, [string]$Name, [bool]$Preferenc
         if (Test-RegistryMissing $_) { return $null }
         throw
     }
-    return (ConvertTo-RegRow $e)
+    $row = ConvertTo-RegRow $e
+    # On Windows Server 2025 Get-GPPrefRegistryValue drops the last character of a text value, so a text preference is
+    # read from the GPO's own Registry.xml, which holds exactly what the clients apply.
+    if ($Preference -and (@('String', 'ExpandString') -contains [string]$row.type)) {
+        $stored = $null
+        try { $stored = Get-PrefStored $Id $Key $Name $Scope $c } catch { $stored = $null }
+        if ($null -ne $stored) {
+            $shownText = [string]$stored.value
+            if ($shownText.Length -gt 2000) { $shownText = $shownText.Substring(0, 2000) }
+            $row.value = $shownText
+        }
+    }
+    return $row
+}
+# The text preference Registry.xml of a GPO holds for a key and value name (the last entry wins, as on a client), or
+# $null when there is none. The file is only read.
+function Get-PrefStored([string]$Id, [string]$Key, [string]$Name, [string]$Scope, [hashtable]$c) {
+    $side = 'Machine'
+    if ($Scope -eq 'user') { $side = 'User' }
+    $hives = @{ HKLM = 'HKEY_LOCAL_MACHINE'; HKCU = 'HKEY_CURRENT_USER'; HKCR = 'HKEY_CLASSES_ROOT'; HKU = 'HKEY_USERS'; HKCC = 'HKEY_CURRENT_CONFIG' }
+    $parts = $Key.Split([char[]]@([char]'\'), 2)
+    $hive = [string]$parts[0]
+    if ($hives.ContainsKey($hive)) { $hive = [string]$hives[$hive] }
+    $subKey = ''
+    if ($parts.Length -gt 1) { $subKey = [string]$parts[1] }
+    $dom = [string]$c.Domain
+    $guidText = '{' + $Id.ToUpperInvariant() + '}'
+    $file = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path (Join-Path (Join-Path ('\\' + $dom) 'SYSVOL') $dom) 'Policies') $guidText) $side) 'Preferences\Registry') 'Registry.xml'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    $doc.Load($file)
+    $found = $null
+    foreach ($node in $doc.SelectNodes('//Registry/Properties')) {
+        if ($node.GetAttribute('hive') -ieq $hive -and $node.GetAttribute('key') -ieq $subKey -and $node.GetAttribute('name') -ieq $Name -and $node.GetAttribute('action') -ne 'D') {
+            $found = [ordered]@{ type = [string]$node.GetAttribute('type'); value = [string]$node.GetAttribute('value') }
+        }
+    }
+    return $found
+}
+# True when the GPO's Registry.xml holds exactly this text for the preference.
+function Test-PrefText([string]$Id, [string]$Key, [string]$Name, [string]$Scope, [string]$Want, [hashtable]$c) {
+    $stored = $null
+    try { $stored = Get-PrefStored $Id $Key $Name $Scope $c } catch { return $false }
+    return ($null -ne $stored -and ([string]$stored.value).Equals($Want, [System.StringComparison]::Ordinal))
 }
 function Format-RegRow($row) {
     if ($null -eq $row) { return 'not configured' }

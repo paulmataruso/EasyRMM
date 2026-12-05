@@ -424,7 +424,51 @@ function Get-RegEntry([string]$fn_Id, [string]$fn_Key, [string]$fn_Name, [bool]$
         if (Test-RegistryMissing $_) { return $null }
         throw
     }
-    return (ConvertTo-RegRow $fn_e)
+    $fn_row = ConvertTo-RegRow $fn_e
+    # On Windows Server 2025 Get-GPPrefRegistryValue drops the last character of a text value, so a text preference is
+    # read from the GPO's own Registry.xml, which holds exactly what the clients apply.
+    if ($fn_Preference -and (@('String', 'ExpandString') -contains [string]$fn_row.type)) {
+        $fn_stored = $null
+        try { $fn_stored = Get-PrefStored $fn_Id $fn_Key $fn_Name $fn_Scope $fn_c } catch { $fn_stored = $null }
+        if ($null -ne $fn_stored) {
+            $fn_shownText = [string]$fn_stored.value
+            if ($fn_shownText.Length -gt 2000) { $fn_shownText = $fn_shownText.Substring(0, 2000) }
+            $fn_row.value = $fn_shownText
+        }
+    }
+    return $fn_row
+}
+# The text preference Registry.xml of a GPO holds for a key and value name (the last entry wins, as on a client), or
+# $null when there is none. The file is only read.
+function Get-PrefStored([string]$fn_Id, [string]$fn_Key, [string]$fn_Name, [string]$fn_Scope, [hashtable]$fn_c) {
+    $fn_side = 'Machine'
+    if ($fn_Scope -eq 'user') { $fn_side = 'User' }
+    $fn_hives = @{ HKLM = 'HKEY_LOCAL_MACHINE'; HKCU = 'HKEY_CURRENT_USER'; HKCR = 'HKEY_CLASSES_ROOT'; HKU = 'HKEY_USERS'; HKCC = 'HKEY_CURRENT_CONFIG' }
+    $fn_parts = $fn_Key.Split([char[]]@([char]'\'), 2)
+    $fn_hive = [string]$fn_parts[0]
+    if ($fn_hives.ContainsKey($fn_hive)) { $fn_hive = [string]$fn_hives[$fn_hive] }
+    $fn_subKey = ''
+    if ($fn_parts.Length -gt 1) { $fn_subKey = [string]$fn_parts[1] }
+    $fn_dom = [string]$fn_c.Domain
+    $fn_guidText = '{' + $fn_Id.ToUpperInvariant() + '}'
+    $fn_file = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path (Join-Path (Join-Path ('\\' + $fn_dom) 'SYSVOL') $fn_dom) 'Policies') $fn_guidText) $fn_side) 'Preferences\Registry') 'Registry.xml'
+    if (-not (Test-Path -LiteralPath $fn_file -PathType Leaf)) { return $null }
+    $fn_doc = New-Object System.Xml.XmlDocument
+    $fn_doc.XmlResolver = $null
+    $fn_doc.Load($fn_file)
+    $fn_found = $null
+    foreach ($fn_node in $fn_doc.SelectNodes('//Registry/Properties')) {
+        if ($fn_node.GetAttribute('hive') -ieq $fn_hive -and $fn_node.GetAttribute('key') -ieq $fn_subKey -and $fn_node.GetAttribute('name') -ieq $fn_Name -and $fn_node.GetAttribute('action') -ne 'D') {
+            $fn_found = [ordered]@{ type = [string]$fn_node.GetAttribute('type'); value = [string]$fn_node.GetAttribute('value') }
+        }
+    }
+    return $fn_found
+}
+# True when the GPO's Registry.xml holds exactly this text for the preference.
+function Test-PrefText([string]$fn_Id, [string]$fn_Key, [string]$fn_Name, [string]$fn_Scope, [string]$fn_Want, [hashtable]$fn_c) {
+    $fn_stored = $null
+    try { $fn_stored = Get-PrefStored $fn_Id $fn_Key $fn_Name $fn_Scope $fn_c } catch { return $false }
+    return ($null -ne $fn_stored -and ([string]$fn_stored.value).Equals($fn_Want, [System.StringComparison]::Ordinal))
 }
 function Format-RegRow($fn_row) {
     if ($null -eq $fn_row) { return 'not configured' }
@@ -613,6 +657,26 @@ try {
         [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Action Delete @common)
     } else {
         [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Type ([string]$p.type) -Value (ConvertTo-RegValue ([string]$p.type) ([string]$p.value)) -Action ([string]$p.action) @common)
+    }
+    # Windows Server 2025's Set-GPPrefRegistryValue stores a text value one character short ("one" becomes "on") and
+    # reports success. The GPO's own Registry.xml is read back; a shortened value is written again with one more
+    # character, which the cmdlet then drops, and a value that still is not exact is refused (never reported as set).
+    if ([string]$p.action -ne 'Delete' -and (@('String', 'ExpandString') -contains [string]$p.type)) {
+        $want = [string]$p.value
+        if (-not (Test-PrefText ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $want $c)) {
+            $short = $null
+            try { $short = Get-PrefStored ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $c } catch { $short = $null }
+            $exact = $false
+            if ($null -ne $short -and $want.Length -gt 0 -and ([string]$short.value).Equals($want.Substring(0, $want.Length - 1), [System.StringComparison]::Ordinal)) {
+                [void](Remove-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common)
+                [void](Set-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) -Type ([string]$p.type) -Value (Join-Text $want '#') -Action ([string]$p.action) @common)
+                $exact = Test-PrefText ([string]$p.id) ([string]$p.key) ([string]$p.valueName) ([string]$p.scope) $want $c
+            }
+            if (-not $exact) {
+                if ($null -eq $old) { try { [void](Remove-GPPrefRegistryValue -Guid ([string]$p.id) -Context $ctx -Key ([string]$p.key) -ValueName ([string]$p.valueName) @common) } catch { $null = $_ } }
+                Stop-With 'value_not_stored' 'Windows did not store the exact text, so the preference is not set. The policy as it was just before is kept under Backups; restore it if the value changed.'
+            }
+        }
     }
     $after = Get-GPO -Guid ([string]$p.id) @common
     $new = Get-RegEntry ([string]$p.id) ([string]$p.key) ([string]$p.valueName) $true ([string]$p.scope) $c
