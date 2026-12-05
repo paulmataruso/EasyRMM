@@ -2,6 +2,7 @@ package dhcp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -62,5 +63,23 @@ func TestFailoverChangeGuards(t *testing.T) {
 		if err := run(t, a, `{"name":"a;b"}`); err == nil {
 			t.Errorf("%s accepted a bad name", a)
 		}
+	}
+}
+
+// Create, break and replicate each talk to the partner server as the computer account (the agent runs as SYSTEM), and
+// a partner that refuses it gives PermissionDenied (WIN32 5). Each says so in a typed error that names the account and
+// the group to put it in, not the bare exception type. The list reads only this server and has no such error.
+func TestFailoverActionsNameTheGrantWhenThePartnerRefuses(t *testing.T) {
+	c := catalog(t)
+	for _, name := range []string{"failover_create", "failover_remove", "failover_replicate"} {
+		a, _ := c.Lookup("dhcp." + name)
+		for _, want := range []string{"'partner_access_denied'", "DHCP Administrators", "Test-PartnerDenied", "WIN32 5"} {
+			if !strings.Contains(a.Script, want) {
+				t.Errorf("%s does not carry %s", name, want)
+			}
+		}
+	}
+	if a, _ := c.Lookup("dhcp.failover_list"); strings.Contains(a.Script, "partner_access_denied") {
+		t.Error("failover_list reads only this server and needs no partner error")
 	}
 }

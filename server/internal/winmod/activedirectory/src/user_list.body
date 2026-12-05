@@ -1,3 +1,8 @@
+function Get-Attr($attrRow, [string]$attrName) {
+    $attrVal = $attrRow.Properties[$attrName]
+    if ($null -eq $attrVal -or $attrVal.Count -eq 0) { return $null }
+    return $attrVal[0]
+}
 try {
     Import-DirectoryModule
     $c = Get-Context $false
@@ -8,8 +13,6 @@ try {
     if (-not (Test-UnderDn $base ([string]$c.DomainDn))) { Stop-With 'not_found' 'That container is not in this domain.' }
     $scope = 'OneLevel'
     if ((Test-Param 'scope') -and [string]$p.scope -eq 'subtree') { $scope = 'Subtree' }
-    $users = @(Get-ADUser -SearchBase $base -SearchScope $scope -Filter '*' -ResultSetSize 20001 -Properties SamAccountName, UserPrincipalName, DisplayName, Enabled, LockedOut, PasswordExpired, adminCount, primaryGroupID, servicePrincipalName, userAccountControl, lastLogonTimestamp, objectClass @common)
-    if ($users.Count -gt 20000) { Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
     $state = 'all'
     if (Test-Param 'state') { $state = [string]$p.state }
     $staleDays = 90
@@ -21,36 +24,86 @@ try {
     $size = 100
     if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
     $limit = (Get-Date).ToUniversalTime().AddDays(-$staleDays)
+    # A page costs about the page. The directory sorts by account name and starts at the cursor (a virtual list view),
+    # so each page reads forward from the last row of the page before and stops when it is full; the container is not
+    # read again for every page. The view also reports how many accounts the container holds, which is what the
+    # 20,000 bound is checked against.
+    $attrs = [string[]]@('samAccountName', 'userPrincipalName', 'name', 'objectSid', 'objectClass', 'userAccountControl', 'msDS-User-Account-Control-Computed', 'lastLogonTimestamp', 'adminCount', 'primaryGroupID', 'servicePrincipalName')
+    $root = [System.DirectoryServices.DirectoryEntry]::new((Join-Text 'LDAP://' (Join-Text ([string]$c.Server) (Join-Text '/' $base))))
+    $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, '(&(objectCategory=person)(objectClass=user))', $attrs, [System.DirectoryServices.SearchScope]::$scope)
+    $searcher.Sort = [System.DirectoryServices.SortOption]::new('sAMAccountName', [System.DirectoryServices.SortDirection]::Ascending)
+    $batch = 400
+    $cursor = $after
+    $total = -1
     $rows = @()
     $more = $false
-    foreach ($u in ($users | Sort-Object { [string]$_.SamAccountName })) {
-        $sam = [string]$u.SamAccountName
-        if ($after.Length -gt 0 -and [string]::Compare($sam, $after, $true) -le 0) { continue }
-        if ($match.Length -gt 0 -and -not ($sam.StartsWith($match, 'OrdinalIgnoreCase') -or ([string]$u.Name).StartsWith($match, 'OrdinalIgnoreCase') -or ([string]$u.UserPrincipalName).StartsWith($match, 'OrdinalIgnoreCase'))) { continue }
-        $last = Get-Prop $u 'lastLogonTimestamp'
-        $hasLast = ($null -ne $last -and [int64]$last -gt 0)
-        $skip = $false
-        if ($state -eq 'disabled' -and $u.Enabled -eq $true) { $skip = $true }
-        elseif ($state -eq 'locked' -and $u.LockedOut -ne $true) { $skip = $true }
-        elseif ($state -eq 'password_expired' -and $u.PasswordExpired -ne $true) { $skip = $true }
-        elseif ($state -eq 'never_logged_on' -and $hasLast) { $skip = $true }
-        elseif ($state -eq 'stale_over_days' -and (-not $hasLast -or [datetime]::FromFileTimeUtc([int64]$last) -gt $limit)) { $skip = $true }
-        if ($skip) { continue }
-        if ($rows.Count -ge $size) { $more = $true; break }
-        $prot = Get-Protection $u $set ([string]$c.DomainSid)
-        $rows += [ordered]@{
-            id = [string]$u.SID.Value; sam = $sam; name = [string]$u.Name; upn = [string]$u.UserPrincipalName
-            enabled = ($u.Enabled -eq $true); lockedOut = ($u.LockedOut -eq $true); passwordExpired = ($u.PasswordExpired -eq $true)
-            protection = [string]$prot.level; reason = [string]$prot.reason
+    $reading = $true
+    while ($reading -and -not $more) {
+        if ($cursor.Length -gt 0) { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, $cursor) }
+        else { $searcher.VirtualListView = [System.DirectoryServices.DirectoryVirtualListView]::new(0, $batch - 1, 1) }
+        $found = $searcher.FindAll()
+        # The view's total is filled in when the results are read, so the batch is read first.
+        $entries = @($found)
+        if ($total -lt 0) {
+            $total = [int]$searcher.VirtualListView.ApproximateTotal
+            if ($total -gt 20000) { $found.Dispose(); $searcher.Dispose(); $root.Dispose(); Stop-With 'too_many' 'More than 20,000 accounts are in this container; narrow it to an organizational unit.' }
         }
+        $seen = 0
+        $lastSam = ''
+        foreach ($r in $entries) {
+            $seen++
+            $sam = [string](Get-Attr $r 'samaccountname')
+            $lastSam = $sam
+            # The first entry of a batch after the first is the cursor itself: it was the last row of the page before.
+            if ($cursor.Length -gt 0 -and $sam.Equals($cursor, 'OrdinalIgnoreCase')) { continue }
+            $uac = [int](Get-Attr $r 'useraccountcontrol')
+            $computed = [int](Get-Attr $r 'msds-user-account-control-computed')
+            $lastLogon = Get-Attr $r 'lastlogontimestamp'
+            $hasLast = ($null -ne $lastLogon -and [int64]$lastLogon -gt 0)
+            $enabled = (($uac -band 2) -eq 0)
+            $locked = (($computed -band 0x10) -ne 0)
+            $expired = (($computed -band 0x800000) -ne 0)
+            $name = [string](Get-Attr $r 'name')
+            $upn = [string](Get-Attr $r 'userprincipalname')
+            if ($match.Length -gt 0 -and -not ($sam.StartsWith($match, 'OrdinalIgnoreCase') -or $name.StartsWith($match, 'OrdinalIgnoreCase') -or $upn.StartsWith($match, 'OrdinalIgnoreCase'))) { continue }
+            $skip = $false
+            if ($state -eq 'disabled' -and $enabled) { $skip = $true }
+            elseif ($state -eq 'locked' -and -not $locked) { $skip = $true }
+            elseif ($state -eq 'password_expired' -and -not $expired) { $skip = $true }
+            elseif ($state -eq 'never_logged_on' -and $hasLast) { $skip = $true }
+            elseif ($state -eq 'stale_over_days' -and (-not $hasLast -or [datetime]::FromFileTimeUtc([int64]$lastLogon) -gt $limit)) { $skip = $true }
+            if ($skip) { continue }
+            if ($rows.Count -ge $size) { $more = $true; break }
+            $classes = @($r.Properties['objectclass'])
+            $u = [pscustomobject]@{
+                SID = [System.Security.Principal.SecurityIdentifier]::new([byte[]]$r.Properties['objectsid'][0], 0)
+                objectClass = [string]$classes[$classes.Count - 1]
+                adminCount = Get-Attr $r 'admincount'
+                primaryGroupID = Get-Attr $r 'primarygroupid'
+                servicePrincipalName = @($r.Properties['serviceprincipalname'])
+                userAccountControl = $uac
+                lastLogonTimestamp = $lastLogon
+            }
+            $prot = Get-Protection $u $set ([string]$c.DomainSid)
+            $rows += [ordered]@{
+                id = [string]$u.SID.Value; sam = $sam; name = $name; upn = $upn
+                enabled = $enabled; lockedOut = $locked; passwordExpired = $expired
+                protection = [string]$prot.level; reason = [string]$prot.reason
+            }
+        }
+        $found.Dispose()
+        if ($seen -lt $batch -or $lastSam.Length -eq 0 -or $lastSam.Equals($cursor, 'OrdinalIgnoreCase')) { $reading = $false }
+        $cursor = $lastSam
     }
+    $searcher.Dispose()
+    $root.Dispose()
     # The result has a size limit: a page that is too big gives up rows, and says there are more.
     while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 4).Length -gt 58000) {
         $rows = @($rows[0..($rows.Count - 2)]); $more = $true
     }
     $next = $null
     if ($more -and $rows.Count -gt 0) { $next = [string]$rows[$rows.Count - 1].sam }
-    Write-Result $true ([ordered]@{ items = @($rows); next = $next; scanned = $users.Count; domainSid = [string]$c.DomainSid }) $null $null
+    Write-Result $true ([ordered]@{ items = @($rows); next = $next; scanned = $total; domainSid = [string]$c.DomainSid }) $null $null
 } catch {
     Stop-ForError $_
 }

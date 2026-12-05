@@ -47,7 +47,7 @@ export function AdCard({ organizationId }: { organizationId: string }) {
                 <StatTile label="Health" value={chosen ? w.label : "—"} hint={chosen ? chosen.name : "no controller"} />
                 <StatTile label="Locked out" value={d.lockedOut === null ? "—" : String(d.lockedOut)} />
                 <StatTile label="Replication failures" value={d.replicationFailures === null ? "—" : String(d.replicationFailures)} />
-                <StatTile label="Controllers" value={String(d.controllers.length)} />
+                <StatTile label="Controllers" value={String(d.controllers.filter((c) => !c.stale).length)} />
               </div>
               <p className="text-sm">
                 Changes go through{" "}
@@ -73,7 +73,7 @@ export function AdCard({ organizationId }: { organizationId: string }) {
                     {d.controllers.filter((c) => !c.readOnly).map((c) => (
                       <option key={c.deviceId} value={c.deviceId}>
                         {c.name}
-                        {c.online ? "" : " (offline)"}
+                        {c.stale ? " (stale record)" : c.online ? "" : " (offline)"}
                       </option>
                     ))}
                   </Select>
