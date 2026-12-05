@@ -111,6 +111,10 @@ func TestWinmodWaitSetsTheExpiryAndSecretsCapIt(t *testing.T) {
 	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	win := f.winmodDevice("HQ-WIN", "windows")
 	lnx := f.winmodDevice("HQ-LNX", "linux")
+	laneAccepts := []string{agentproto.CapJobParams, agentproto.CapJobNative, agentproto.CapJobNativeLane}
+	if _, err := f.svc.Poll(f.ctx, win, laneAccepts); err != nil {
+		t.Fatal(err)
+	}
 	within := func(name string, got time.Time, want time.Duration) {
 		t.Helper()
 		if d := time.Until(got) - want; d > 5*time.Second || d < -5*time.Second {
@@ -135,7 +139,7 @@ func TestWinmodWaitSetsTheExpiryAndSecretsCapIt(t *testing.T) {
 	within("secret", run.ExpiresAt, winmod.SecretWait)
 	// A run whose Wait has passed is not sent.
 	f.exec(`UPDATE job_runs SET expires_at = now() - interval '1 second' WHERE device_id = $1`, win)
-	resp, err := f.svc.Poll(f.ctx, win, []string{agentproto.CapJobParams, agentproto.CapJobNative})
+	resp, err := f.svc.Poll(f.ctx, win, laneAccepts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +152,14 @@ func TestWinmodQuickNativeJobCarriesTheLaneAndTheSecret(t *testing.T) {
 	f := fwFixture(t)
 	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	win := f.winmodDevice("HQ-WIN", "windows")
+	laneAccepts := []string{agentproto.CapJobParams, agentproto.CapJobNative, agentproto.CapJobNativeLane}
+	if _, err := f.svc.Poll(f.ctx, win, laneAccepts); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: win, Action: "defender.fw_secret", Params: json.RawMessage(`{"name":"x","text":"tr0ub4dor&3"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := f.svc.Poll(f.ctx, win, []string{agentproto.CapJobParams, agentproto.CapJobNative})
+	resp, err := f.svc.Poll(f.ctx, win, laneAccepts)
 	if err != nil || len(resp.Jobs) != 1 {
 		t.Fatalf("%d jobs, %v", len(resp.Jobs), err)
 	}
@@ -165,5 +173,19 @@ func TestWinmodQuickNativeJobCarriesTheLaneAndTheSecret(t *testing.T) {
 	var params map[string]any
 	if err := json.Unmarshal(p.Params, &params); err != nil || params["text"] != "tr0ub4dor&3" || params["name"] != "x" {
 		t.Errorf("the secret did not reach the native job: %s (%v)", p.Params, err)
+	}
+}
+
+// An agent that predates the native quick lane refuses the payload, so a Quick
+// action is not created for it.
+func TestWinmodQuickActionIsRefusedForAnAgentWithoutTheNativeLane(t *testing.T) {
+	f := fwFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	old := f.winmodDevice("HQ-OLD", "windows")
+	if _, err := f.svc.Poll(f.ctx, old, []string{agentproto.CapJobParams, agentproto.CapJobNative}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: old, Action: "defender.fw_quick", Params: json.RawMessage(`{"name":"x"}`)}); err == nil {
+		t.Error("a quick action was created for an agent without the native lane")
 	}
 }

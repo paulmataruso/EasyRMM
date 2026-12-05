@@ -19,9 +19,8 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 
 // Actions are the foundation's seven actions (ADR-0099 section 4).
 //
-// When the framework gains winmod.Action's Invalidates, Wait and Quick fields (WP-F), set them here as the catalog
-// says: tools_install drops every snapshot (Invalidates: all) and waits 2 minutes (Wait: hvlib.WaitTier3). The reads
-// have no Wait and the module's changes elsewhere never drop status, inventory or health.
+// tools_install drops every snapshot (no Invalidates) and waits 2 minutes (Wait: hvlib.WaitTier3). The reads have no
+// Wait and no action here is Quick.
 func Actions() []winmod.Action {
 	status := hvlib.Read(src, "status", "Read the Hyper-V host", 60, rbac.PermHyperVView)
 	status.Decode, status.Freshness, status.Schedule = winmod.Typed[Status](), 5*time.Minute, time.Hour
@@ -46,7 +45,7 @@ func Actions() []winmod.Action {
 	browse.Decode, browse.CountField = winmod.Typed[Browse](), "items"
 
 	install := hvlib.DeviceSubject(hvlib.Tier3(src, "tools_install", "Install the Hyper-V PowerShell tools", 900, rbac.PermHyperVManage, "device", hvlib.Device()))
-	install.Decode = winmod.Typed[ToolsInstalled]()
+	install.Decode, install.Wait = winmod.Typed[ToolsInstalled](), hvlib.WaitTier3
 
 	return []winmod.Action{status, inventory, vmList, vmGet, tasks, browse, install}
 }

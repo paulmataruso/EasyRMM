@@ -182,6 +182,10 @@ const (
 	// uploads what a builtin wrote in its files folder, in chunks of
 	// FileChunk, after the run. A kind that hands back a file needs it.
 	CapJobFiles = "job.files"
+	// CapJobNativeLane is a native job on the quick lane (a winmod action
+	// with Quick): a build without it refuses such a payload as malformed,
+	// and the server sends one only to an agent that lists it.
+	CapJobNativeLane = "job.native.lane"
 )
 
 // CapBuiltin is the capability of one input version of a builtin, such as

@@ -394,3 +394,10 @@ func TestBuiltinFilesAreUploadedBeforeTheResultAndTheFolderGoes(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 }
+
+func TestAcceptsListsTheNativeLaneWhereNativeRuns(t *testing.T) {
+	got := strings.Join(Accepts(), ",")
+	if !strings.Contains(got, agentproto.CapJobNativeLane) {
+		t.Errorf("accepts %s", got)
+	}
+}

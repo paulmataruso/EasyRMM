@@ -203,10 +203,14 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		ttl = min(ttl, winmodSecretWait)
 	}
 	lane := ""
+	var needs []string
 	if a.Quick {
+		// An agent that predates the native quick lane refuses the payload,
+		// so the job waits for one that lists the capability.
 		lane = agentproto.LaneQuick
+		needs = []string{agentproto.CapJobNativeLane}
 	}
-	sp := &spec{lane: lane,
+	sp := &spec{lane: lane, alsoRequires: needs,
 		kind: KindWinmod, name: a.Label, shell: shell, body: body, args: []string{}, params: chk.Params,
 		timeout: a.Timeout, auditAction: "winmod." + a.Name, winmod: recJSON, ttl: ttl,
 		details: map[string]any{"module": string(a.Module), "action": a.Name, "version": a.Version, "params": chk.Audit,
@@ -225,7 +229,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil
 		},
 	}
-	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions"}
+	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions", requires: needs}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {

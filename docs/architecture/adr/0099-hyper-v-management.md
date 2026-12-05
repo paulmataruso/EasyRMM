@@ -40,7 +40,7 @@ services, replication health, a console picture and keyboard, and alerts.
 3. Four permissions: `hyperv.view`, `hyperv.operate`, `hyperv.manage`, `hyperv.destroy`. The console uses
    `device.remote_desktop`.
 4. ADR-0076's tiers: tier 2 = typed name; tier 3 = typed name + step-up.
-5. About 70 fixed actions in sub-packages of `server/internal/winmod/hyperv/`. Scripts are built by one data-driven
+5. 73 fixed actions in sub-packages of `server/internal/winmod/hyperv/`. Scripts are built by one data-driven
    `gen.sh`. Two console actions are native agent code.
 6. **Address by ID.** VMs, switches, checkpoints, adapters, disks-on-a-VM and integration services are found by their
    IDs. A name is only ever compared with `-eq`, and exactly one match is required.

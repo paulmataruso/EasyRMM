@@ -24,6 +24,7 @@ const SOURCES = [
   "windows.sysmon",
   "windows.rdp",
   "windows.wmi",
+  "windows.hyperv",
   "linux.auth",
   "linux.audit",
   "linux.system",
