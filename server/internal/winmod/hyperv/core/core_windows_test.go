@@ -3,7 +3,10 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -76,12 +79,70 @@ func TestScriptsOnWindows(t *testing.T) {
 	}
 }
 
-// TestHyperVToolsOnWindows: with the PowerShell tools installed but no Virtual Machine Management service, every script
-// answers hyperv_not_running in the result format (ADR-0099 section 3.2, step 5). It skips where that is not the runner.
+// refusals a read may answer with empty parameters on a running Hyper-V host: the request is empty, so asking for one object
+// or one folder gives one of these, or the read succeeds (a list).
+var emptyRequestCodes = map[string]bool{"invalid_params": true, "not_found": true, "path_refused": true}
+
+// TestHyperVToolsOnWindows: with the PowerShell tools installed, every script answers in the result format. Which answer
+// depends on the Virtual Machine Management service. The hosted runner image has the role installed and the service
+// running, so there a script must get past the environment checks (never module_missing, hyperv_not_running or
+// os_unsupported) and answer the empty request itself; with the tools and no service (TestHyperVToolsNoServiceOnWindows
+// stops it) every script answers hyperv_not_running. It skips only on an image without the tools, where
+// TestScriptsOnWindows asserts module_missing.
 func TestHyperVToolsOnWindows(t *testing.T) {
 	tools, running := hostState(t)
-	if !tools || running {
-		t.Skip("this runner does not have the tools without the service")
+	if !tools {
+		t.Skip("this image does not have the Hyper-V tools; TestScriptsOnWindows asserts module_missing")
+	}
+	t.Logf("the runner has the tools; the Virtual Machine Management service is running: %v", running)
+	for _, a := range Actions() {
+		name := strings.TrimPrefix(a.Name, "hyperv.")
+		if name == "status" || name == "tools_install" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			res := rolekittest.Run(t, a, `{}`)
+			if !running {
+				if res.OK || res.Error.Code != "hyperv_not_running" {
+					t.Fatalf("%s with no service: %+v", name, res)
+				}
+				return
+			}
+			if res.OK {
+				t.Logf("%s answered ok: %s", name, res.Data)
+				return
+			}
+			t.Logf("%s refused with %s", name, res.Error.Code)
+			if !emptyRequestCodes[res.Error.Code] {
+				t.Fatalf("%s on a running host answered %s (%s), not an answer to an empty request", name, res.Error.Code, res.Error.Message)
+			}
+		})
+	}
+}
+
+// TestHyperVToolsNoServiceOnWindows: the tools with no Virtual Machine Management service, which the hosted runner only has
+// when the test stops the service. The workflow sets EASYRMM_HYPERV_STOP_VMMS=1 for it (it needs an administrator and a
+// computer where no VM runs); without the variable it skips, and with it set a computer that cannot run the test fails it.
+// The service is started again when the test ends.
+func TestHyperVToolsNoServiceOnWindows(t *testing.T) {
+	if os.Getenv("EASYRMM_HYPERV_STOP_VMMS") != "1" {
+		t.Skip("EASYRMM_HYPERV_STOP_VMMS is not set: this test stops the Virtual Machine Management service")
+	}
+	tools, running := hostState(t)
+	if !tools || !running {
+		t.Fatalf("EASYRMM_HYPERV_STOP_VMMS is set, but the runner has tools=%v and a running service=%v", tools, running)
+	}
+	ps := func(cmd string) {
+		t.Helper()
+		out, err := exec.CommandContext(context.Background(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd).CombinedOutput() //nolint:gosec // G204: fixed program, fixed commands
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", cmd, err, out)
+		}
+	}
+	t.Cleanup(func() { ps("Start-Service -Name vmms -ErrorAction Stop") })
+	ps("Stop-Service -Name vmms -Force -ErrorAction Stop")
+	if _, running := hostState(t); running {
+		t.Fatal("the service is still running after Stop-Service")
 	}
 	for _, a := range Actions() {
 		name := strings.TrimPrefix(a.Name, "hyperv.")

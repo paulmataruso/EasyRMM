@@ -8,7 +8,8 @@
 #   pwsh       -File scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory
 #
 # A command that cannot be resolved (its module is not installed here) is listed and not checked; -RequireModules makes a
-# missing module a failure, so a runner that lost the tools cannot pass by checking nothing.
+# missing module a failure, so a runner that lost the tools cannot pass by checking nothing. A module-qualified call
+# (Hyper-V\Get-VM) is looked up by its module; Hyper-V is one of the modules the check imports when it is installed.
 param([string]$Root = '', [string[]]$RequireModules = @(), [switch]$SkipSelfTest)
 
 $ErrorActionPreference = 'Stop'
@@ -19,7 +20,7 @@ if (-not $Root) { $Root = Join-Path $repo 'server/internal/winmod' }
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
 $missing = @($RequireModules | Where-Object { -not (Test-WinmodModuleAvailable $_) })
 if ($missing.Count -gt 0) { Write-Host "required module(s) not installed: $($missing -join ', ')"; exit 1 }
-Import-WinmodCheckModules (@('GroupPolicy', 'ActiveDirectory', 'DnsServer', 'DhcpServer', 'ADCSAdministration', 'PrintManagement', 'Defender', 'BitLocker', 'SmbShare', 'NetSecurity', 'ScheduledTasks', 'NetQos', 'DnsClient', 'AppLocker') + $RequireModules)
+Import-WinmodCheckModules (@('GroupPolicy', 'ActiveDirectory', 'DnsServer', 'DhcpServer', 'ADCSAdministration', 'PrintManagement', 'Defender', 'BitLocker', 'SmbShare', 'NetSecurity', 'ScheduledTasks', 'NetQos', 'DnsClient', 'AppLocker', 'Hyper-V') + $RequireModules)
 foreach ($m in $RequireModules) {
     if ($null -eq (Get-Command -Module $m -ErrorAction SilentlyContinue | Select-Object -First 1)) { Write-Host "required module $m loaded no commands"; exit 1 }
 }
@@ -36,20 +37,23 @@ Get-Item @q
 function Local-Fn([string]$Name) { $Name }
 Local-Fn -Name 'a' -Other 'b'
 Test-NoSuchHelper
+Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath 'x' -NoSuchParameter2
+Hyper-V\Get-Frobnicate
 $list = New-Object System.Collections.Generic.List[object]
 $arr = @($list)
 '@
         $unres = @{}
         $got = @(Test-WinmodCommandFile $bad $unres)
-        foreach ($want in @('has no parameter -NoSuchParameter', 'has no parameter -Nope', 'Local-Fn has no parameter -Other', 'undefined: Test-NoSuchHelper', 'list: ')) {
+        foreach ($want in @('has no parameter -NoSuchParameter', 'has no parameter -Nope', 'Local-Fn has no parameter -Other', 'undefined: Test-NoSuchHelper', 'has no parameter -NoSuchParameter2', 'undefined: Hyper-V\Get-Frobnicate', 'list: ')) {
             if (-not ($got | Where-Object { $_ -like "*$want*" })) { Write-Host "self-test: expected a finding with '$want', got: $($got -join ' | ')"; exit 1 }
         }
-        if ($got.Count -ne 5) { Write-Host "self-test: expected 5 findings, got $($got.Count): $($got -join ' | ')"; exit 1 }
+        if ($got.Count -ne 7) { Write-Host "self-test: expected 7 findings, got $($got.Count): $($got -join ' | ')"; exit 1 }
         $good = Join-Path $tmp 'good.ps1'
         Set-Content -LiteralPath $good -Encoding UTF8 -Value @'
 $q = @{ LiteralPath = 'x' }
 Get-Item @q
 Get-ChildItem -LiteralPath 'x' -Dir -Force -ErrorAction SilentlyContinue
+Microsoft.PowerShell.Management\Get-Item -LiteralPath 'x'
 function Local-Fn([string]$Name) { $Name }
 Local-Fn -Name 'a'
 Get-GPO -All

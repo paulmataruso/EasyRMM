@@ -146,6 +146,55 @@ jobs:
       - name: Windows module scripts (AST check)
         shell: pwsh
         run: ./scripts/ci/check-winmod-ast.ps1
+      # ADR-0099, section 3.2: the Hyper-V helpers' shared functions on cases. GitHub's Windows runners have Hyper-V (the role,
+      # the PowerShell module and a running Virtual Machine Management service; the probe in docs/notes/feat-hyperv-ci.md lists
+      # what works), so every case that real Hyper-V can run runs against it, and the in-memory stand-ins run only the cases a
+      # runner cannot (a clustered VM, an external switch, a failing provider call). Each result line names its backend.
+      # Stand-ins first, each in a fresh PowerShell (they replace Hyper-V\Get-VM and the CIM calls); the self-test proves the
+      # harness still catches a broken helper.
+      - name: Hyper-V helpers on the stand-ins (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend standin
+      - name: Hyper-V helpers on the stand-ins (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend standin
+      - name: Hyper-V harness self-test (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/hyperv-standins/self-test.ps1
+      - name: Hyper-V harness self-test (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/hyperv-standins/self-test.ps1
+      # The same cases on the runner's real Hyper-V. They create VMs, switches, disks and checkpoints named hvci-*, which the
+      # harness removes when it ends; the step after them removes whatever a crash left, even when they failed.
+      - name: Hyper-V helpers on the runner's real Hyper-V (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
+      - name: Hyper-V helpers on the runner's real Hyper-V (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
+      - name: Remove the VMs, switches and files the Hyper-V cases made
+        if: always()
+        shell: powershell
+        run: |
+          $left = 0
+          if (Get-Command Get-VM -ErrorAction SilentlyContinue) {
+            foreach ($vm in @(Get-VM -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+              $left++
+              Write-Host "removing VM $($vm.Name)"
+              if ([string]$vm.State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue }
+              Remove-VM -VM $vm -Force -ErrorAction Continue
+            }
+            foreach ($sw in @(Get-VMSwitch -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+              $left++
+              Write-Host "removing switch $($sw.Name)"
+              Remove-VMSwitch -VMSwitch $sw -Force -ErrorAction Continue
+            }
+          }
+          foreach ($d in @(Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'hvci-*' -ErrorAction SilentlyContinue)) {
+            Write-Host "removing folder $($d.FullName)"
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Continue
+          }
+          Write-Host "left behind by the cases and removed here: $left"
       # ADR-0083: the command-parameter check. The Group Policy tools (GPMC) and the Active Directory module (RSAT) are
       # installed so their commands have metadata; the DNS, DHCP and certificate tools are tried too, and a command whose
       # module is missing is listed as not checked. No domain is needed.
@@ -156,16 +205,25 @@ jobs:
           $r = Install-WindowsFeature -Name GPMC, RSAT-AD-PowerShell
           $r | Format-List Success, RestartNeeded, ExitCode, FeatureResult | Out-String | Write-Host
           if (-not $r.Success) { throw 'GPMC or RSAT-AD-PowerShell did not install' }
-          foreach ($f in 'RSAT-DNS-Server', 'RSAT-DHCP', 'RSAT-ADCS-Mgmt', 'Windows-Server-Backup') {
+          foreach ($f in 'RSAT-DNS-Server', 'RSAT-DHCP', 'RSAT-ADCS-Mgmt', 'Windows-Server-Backup', 'Hyper-V-PowerShell') {
             $x = Install-WindowsFeature -Name $f
             Write-Host "$f : success=$($x.Success)"
           }
+          # ADR-0099: the Hyper-V module's commands are checked too; the image has it, and the install above logs what it did.
+          if (-not (Get-Module -ListAvailable -Name Hyper-V)) { throw 'the Hyper-V PowerShell module is not installed' }
       - name: Windows module scripts (command parameters, Windows PowerShell 5.1)
         shell: powershell
-        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory
+        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory,Hyper-V
       - name: Windows module scripts (command parameters, PowerShell 7)
         shell: pwsh
-        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory
+        run: ./scripts/ci/check-winmod-commands.ps1 -RequireModules GroupPolicy,ActiveDirectory,Hyper-V
+      # ADR-0099: the Hyper-V scripts with the tools. The image's service runs, so each script must answer an empty request itself;
+      # then the test stops the service (EASYRMM_HYPERV_STOP_VMMS), and every script must answer hyperv_not_running; it starts the
+      # service again. This follows the real-Hyper-V harness steps above, which need the service.
+      - name: Hyper-V tools on the runner (go test)
+        env:
+          EASYRMM_HYPERV_STOP_VMMS: '1'
+        run: go test -count=1 -v -run 'HyperVTools' ./server/internal/winmod/hyperv/...
       # The Group Policy scripts' shared helpers on sample data, in Windows PowerShell 5.1 and in 7 (no domain).
       - name: Group Policy helpers on sample data (Windows PowerShell 5.1)
         shell: powershell

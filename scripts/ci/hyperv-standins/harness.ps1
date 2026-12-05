@@ -1,0 +1,177 @@
+# The Hyper-V helper harness (ADR-0099, section 3.2). Dot-sourced by scripts/ci/test-hyperv-helpers.ps1.
+#
+# It runs the helper functions every Hyper-V script shares (server/internal/winmod/hyperv/hvlib/src/lib.txt, and a package's own
+# src/lib.txt) on the cases in cases/*.ps1, against ONE backend per process:
+#
+#   real      the computer's own Hyper-V module and WMI provider. Everything a case creates (VMs, switches, disks, checkpoints) is
+#             named hvci-<random> and is removed when the run ends, even when it fails; a leftover fails the run.
+#   stand-in  an in-memory model (standins.ps1), loaded as a module named Hyper-V so Hyper-V\Get-VM reaches it.
+#
+# A case says what it needs, and every result line says which backend ran it:
+#   pure      no Hyper-V call (string, table and paging logic, the file system).
+#   hyperv    the same case body on whichever backend runs: real where the computer has Hyper-V, stand-in where it does not.
+#   standin   only what the real thing cannot give a hosted runner (a clustered VM, an external switch, a job the provider
+#             starts, a failing provider call). Skipped when the backend is real.
+#   real      only what the stand-in cannot show (the real module's own behaviour). Skipped when the backend is the stand-in.
+Set-StrictMode -Version Latest
+
+$script:HvBackend = ''
+$script:HvWork = ''
+$script:HvCompat = $false
+$script:HvCounts = @{ pass = 0; fail = 0; skip = 0 }
+$script:HvStopped = $null
+$script:HvLibOverride = ''
+$global:HvStopped = $null
+
+function Test-HvRealAvailable {
+    if ($null -eq (Get-Command Get-Service -ErrorAction SilentlyContinue)) { return $false }
+    $svc = Get-Service -Name vmms -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [string]$svc.Status -ne 'Running') { return $false }
+    $mod = $null
+    if ($PSVersionTable.PSEdition -eq 'Core') { $mod = Get-Module -ListAvailable -Name Hyper-V -SkipEditionCheck } else { $mod = Get-Module -ListAvailable -Name Hyper-V }
+    return [bool]$mod
+}
+
+# Chooses the backend and sets it up. Returns 'real' or 'stand-in'.
+function Initialize-HvBackend([string]$Want) {
+    $realOk = Test-HvRealAvailable
+    if ($Want -eq 'auto') { if ($realOk) { $Want = 'real' } else { $Want = 'standin' } }
+    $script:HvWork = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }) ('hvci-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $null = New-Item -ItemType Directory -Force -Path $script:HvWork
+    if ($Want -eq 'real') {
+        if (-not $realOk) { throw 'The real backend was asked for, but this computer has no running Virtual Machine Management service and Hyper-V module.' }
+        try { Import-Module -Name Hyper-V -ErrorAction Stop -WarningAction SilentlyContinue } catch {
+            if ($PSVersionTable.PSEdition -ne 'Core') { throw }
+            Import-Module -Name Hyper-V -UseWindowsPowerShell -ErrorAction Stop -WarningAction SilentlyContinue
+            $script:HvCompat = $true
+        }
+        $script:HvBackend = 'real'
+    } else {
+        . (Join-Path $PSScriptRoot 'standins.ps1')
+        $null = Install-HvStandIns -Root $script:HvWork
+        $script:HvBackend = 'stand-in'
+    }
+    $pre = ''
+    if ($script:HvCompat) { $pre = ' (through the Windows PowerShell compatibility session)' }
+    Write-Host "backend: $($script:HvBackend)$pre; PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)); work folder $($script:HvWork)"
+    return $script:HvBackend
+}
+
+# What a command named Hyper-V\<name> resolves to: 'stand-in' for the dynamic module the harness installed, 'real' for the
+# module on disk. The self-test and every run use it, so a run cannot pass with the wrong backend.
+function Get-HvCommandSource([string]$Name) {
+    $cmd = Get-Command -Name ('Hyper-V\' + $Name) -ErrorAction Stop | Select-Object -First 1
+    if ($cmd.Source -ne 'Hyper-V') { return "other:$($cmd.Source)" }
+    $path = ''
+    if ($null -ne $cmd.Module -and $cmd.Module.Path) { $path = [string]$cmd.Module.Path }
+    if ($path -ne '' -and (Test-Path -LiteralPath $path)) { return 'real' }
+    return 'stand-in'
+}
+function Assert-HvBackend {
+    foreach ($n in 'Get-VM', 'Get-VMSwitch', 'New-VHD', 'Get-VMSnapshot') {
+        $got = Get-HvCommandSource $n
+        if ($got -ne $script:HvBackend) { throw "Hyper-V\$n resolved to '$got', but the backend is '$script:HvBackend'." }
+    }
+    if ($script:HvBackend -eq 'stand-in') {
+        $cim = (Get-Command Get-CimInstance).Source
+        if ($cim -ne 'Hyper-V') { throw "Get-CimInstance resolved to the real cmdlet ($cim) in stand-in mode." }
+    }
+}
+
+# --- helper libraries
+# Loads the helper functions of hvlib (and of another package's lib.txt) as global functions, from the same text the scripts
+# are built from. Stop-With is replaced by one that records its code and throws, since the real one ends the script.
+function Import-HvFunctions([string]$Path) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+    $defs = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] })
+    if ($defs.Count -lt 3) { throw "only $($defs.Count) functions found in $Path" }
+    # A function with inline parameters keeps them in the definition, not its body, so it is defined again from its own text.
+    foreach ($d in $defs) { . ([scriptblock]::Create(($d.Extent.Text -replace '^function\s+', 'function global:'))) }
+    return $defs.Count
+}
+function Use-HvLib([string]$Area = 'hvlib') {
+    $Override = $script:HvLibOverride
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+    $base = Join-Path $repo 'server/internal/winmod/hyperv'
+    $lib = Join-Path $base 'hvlib/src/lib.txt'
+    if ($Override) { $lib = $Override }
+    $n = Import-HvFunctions $lib
+    if ($Area -ne 'hvlib') { $n += Import-HvFunctions (Join-Path $base "$Area/src/lib.txt") }
+    $global:version = 1
+    $global:p = [pscustomobject]@{}
+    function global:Stop-With($code, $message) {
+        $global:HvStopped = @{ code = [string]$code; message = [string]$message }
+        throw 'EASYRMM-TEST-STOP'
+    }
+    return $n
+}
+
+# --- checks and cases
+function Check([string]$Name, $Got, $Want) {
+    # a one-item list comes back from a function as the item itself
+    if ($Want -is [array] -and $Got -isnot [array]) { $Got = @($Got) }
+    $g = ConvertTo-Json -InputObject $Got -Compress -Depth 8
+    $w = ConvertTo-Json -InputObject $Want -Compress -Depth 8
+    if ($g -ne $w) { throw "$Name`n    got  $g`n    want $w" }
+}
+function Check-True([string]$Name, $Cond) { Check $Name ([bool]$Cond) $true }
+# The refusal a block ends with: {code, message}, or $null when it returns.
+function Get-Stop([scriptblock]$Block) {
+    $global:HvStopped = $null
+    try { $null = & $Block } catch { if ($_.Exception.Message -ne 'EASYRMM-TEST-STOP') { throw } }
+    return $global:HvStopped
+}
+function New-HvName([string]$Label) { return ('hvci-' + $Label + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)) }
+function New-HvFolder([string]$Label) {
+    $d = Join-Path $script:HvWork ($Label + '-' + [guid]::NewGuid().ToString('N').Substring(0, 4))
+    $null = New-Item -ItemType Directory -Force -Path $d
+    return $d
+}
+
+function Case([string]$Name, [ValidateSet('pure', 'hyperv', 'standin', 'real')][string]$Needs, [scriptblock]$Body) {
+    $label = $script:HvBackend
+    if ($Needs -eq 'pure') { $label = 'pure' }
+    if (($Needs -eq 'standin' -and $script:HvBackend -ne 'stand-in') -or ($Needs -eq 'real' -and $script:HvBackend -ne 'real')) {
+        $script:HvCounts.skip++
+        Write-Host ("skip [{0}] {1} (needs {2})" -f $script:HvBackend, $Name, $Needs)
+        return
+    }
+    try {
+        $null = & $Body
+        $script:HvCounts.pass++
+        Write-Host ("ok   [{0}] {1}" -f $label, $Name)
+    } catch {
+        $script:HvCounts.fail++
+        Write-Host ("FAIL [{0}] {1}`n    {2}" -f $label, $Name, ($_.Exception.Message -replace "`n", "`n    "))
+    }
+}
+
+# --- cleanup
+# Removes what the real backend's cases made, whatever happened. Returns the findings (empty when clean).
+function Remove-HvReal {
+    $left = New-Object System.Collections.Generic.List[string]
+    if ($script:HvBackend -ne 'real') { return @() }
+    foreach ($vm in @(Hyper-V\Get-VM -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+        try {
+            if ([string]$vm.State -ne 'Off') { Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
+            Hyper-V\Remove-VM -VM $vm -Force -ErrorAction Stop
+        } catch { $left.Add("VM $($vm.Name): $($_.Exception.Message)") }
+    }
+    foreach ($sw in @(Hyper-V\Get-VMSwitch -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+        try { Hyper-V\Remove-VMSwitch -VMSwitch $sw -Force -ErrorAction Stop } catch { $left.Add("switch $($sw.Name): $($_.Exception.Message)") }
+    }
+    foreach ($vm in @(Hyper-V\Get-VM -Name 'hvci-*' -ErrorAction SilentlyContinue)) { $left.Add("VM $($vm.Name) is still there") }
+    foreach ($sw in @(Hyper-V\Get-VMSwitch -Name 'hvci-*' -ErrorAction SilentlyContinue)) { $left.Add("switch $($sw.Name) is still there") }
+    return $left.ToArray()
+}
+function Remove-HvWork {
+    if (-not $script:HvWork -or -not (Test-Path -LiteralPath $script:HvWork)) { return }
+    # a junction made by a case is removed itself, never followed
+    foreach ($j in @(Get-ChildItem -LiteralPath $script:HvWork -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { ([int]$_.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0 })) {
+        cmd.exe /c rmdir "`"$($j.FullName)`"" | Out-Null
+    }
+    for ($i = 0; $i -lt 5; $i++) {
+        try { Remove-Item -LiteralPath $script:HvWork -Recurse -Force -ErrorAction Stop; return } catch { Start-Sleep -Seconds 1 }
+    }
+    Write-Host "could not remove $($script:HvWork)"
+}
