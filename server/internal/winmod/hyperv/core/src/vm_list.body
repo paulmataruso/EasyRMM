@@ -1,0 +1,26 @@
+try {
+    Import-HyperV
+    $after = ''
+    if (Test-Param 'after') { $after = [string]$p.after }
+    $size = 50
+    if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
+    $prefix = ''
+    if (Test-Param 'match') { $prefix = [string]$p.match }
+    $want = 'all'
+    if (Test-Param 'state') { $want = [string]$p.state }
+    $index = Get-VmIndex
+    $rows = @()
+    foreach ($vm in @($index.Vms)) {
+        if ($prefix -ne '' -and -not ([string]$vm.Name).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $state = ConvertTo-EnumText $vm.State
+        $known = @('running', 'off', 'saved', 'paused')
+        if ($want -eq 'other') { if ($known -contains $state) { continue } }
+        elseif ($want -ne 'all' -and $want -ne $state) { continue }
+        $rows += ConvertTo-VmRow $vm $index
+    }
+    $page = Limit-Page $rows $after $size 58000
+    $data = [ordered]@{ items = @($page.items); next = $page.next; total = [int]$page.total }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

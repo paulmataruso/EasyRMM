@@ -1,0 +1,27 @@
+try {
+    Import-HyperV
+    $index = Get-VmIndex
+    $rows = @()
+    foreach ($vm in @($index.Vms)) {
+        $id = ConvertTo-GuidText $vm.Id
+        $guid = ''
+        $serial = ''
+        if ($index.Ids.ContainsKey($id)) { $guid = $index.Ids[$id].guid; $serial = $index.Ids[$id].serial }
+        $m = @()
+        if ($index.Macs.ContainsKey($id)) { $m = @($index.Macs[$id]) }
+        $rows += [ordered]@{
+            id = $id
+            name = [string]$vm.Name
+            state = ConvertTo-EnumText $vm.State
+            clustered = ($vm.IsClustered -eq $true)
+            serial = $serial
+            guid = $guid
+            macs = $m
+        }
+    }
+    $page = Limit-Page $rows '' 450 58000
+    $data = [ordered]@{ total = [int]$page.total; truncated = ($null -ne $page.next); vms = @($page.items) }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

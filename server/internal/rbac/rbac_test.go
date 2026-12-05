@@ -432,6 +432,30 @@ func TestWindowsModulePermissions(t *testing.T) {
 	}
 }
 
+// Hyper-V permissions per built-in role (ADR-0099 section 1).
+func TestHyperVPermissions(t *testing.T) {
+	all := []Permission{PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy}
+	want := map[Role][]Permission{
+		RoleReadOnly:   {},
+		RoleTechnician: {PermHyperVView, PermHyperVOperate},
+		RoleSiteAdmin:  all,
+		RoleOrgAdmin:   all,
+		RoleSuperAdmin: all,
+	}
+	for role, held := range want {
+		for _, p := range all {
+			if got := slices.Contains(Roles[role].Permissions, p); got != slices.Contains(held, p) {
+				t.Errorf("%s holds %s = %v, want %v", role, p, got, !got)
+			}
+		}
+	}
+	for _, p := range all {
+		if !slices.Contains(AllPermissions, p) {
+			t.Errorf("%s is missing from AllPermissions", p)
+		}
+	}
+}
+
 func TestScopedPermissions(t *testing.T) {
 	p := mustPrincipal(t,
 		Assignment{Role: RoleTechnician, OrganizationID: orgA},

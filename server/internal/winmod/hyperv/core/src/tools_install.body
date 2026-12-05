@@ -1,0 +1,15 @@
+try {
+    if (-not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer.' }
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $productType = [int]$os.ProductType
+    if (($productType -ne 2 -and $productType -ne 3) -or $null -eq (Get-Command -Name Install-WindowsFeature -ErrorAction SilentlyContinue)) {
+        Stop-With 'not_server' 'The Hyper-V PowerShell tools are installed on Windows Server only.'
+    }
+    $feature = Get-WindowsFeature -Name Hyper-V-PowerShell
+    if ($null -ne $feature -and $feature.Installed -eq $true) { Stop-With 'already_installed' 'The Hyper-V PowerShell tools are already installed.' }
+    $r = Install-WindowsFeature -Name Hyper-V-PowerShell
+    $restart = ((ConvertTo-EnumText $r.RestartNeeded) -eq 'yes')
+    Write-Result $true ([ordered]@{ installed = ($r.Success -eq $true); restartNeeded = $restart }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

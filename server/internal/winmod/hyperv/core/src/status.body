@@ -1,0 +1,93 @@
+try {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $build = [int]$os.BuildNumber
+    $productType = [int]$os.ProductType
+    $svc = Get-Service -Name vmms -ErrorAction SilentlyContinue
+    $serviceState = 'missing'
+    if ($null -ne $svc) { $serviceState = ConvertTo-EnumText $svc.Status }
+    $clusSvc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    $clusterName = ''
+    if (Test-Path -LiteralPath 'HKLM:\Cluster') {
+        $clusterName = Get-Text (Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -ErrorAction SilentlyContinue) 'ClusterName'
+    }
+    $serverCore = $false
+    $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    if ((Get-Text $cv 'InstallationType') -eq 'Server Core') { $serverCore = $true }
+    $toolsPresent = [bool](Get-Module -ListAvailable -Name Hyper-V)
+    $toolsFeature = ''
+    if ($null -ne (Get-Command -Name Get-WindowsFeature -ErrorAction SilentlyContinue)) {
+        $feature = Get-WindowsFeature -Name Hyper-V-PowerShell -ErrorAction SilentlyContinue
+        if ($null -ne $feature) { $toolsFeature = ConvertTo-EnumText $feature.InstallState }
+    }
+    $hypervisor = ((Get-CimInstance -ClassName Win32_ComputerSystem).HypervisorPresent -eq $true)
+    $supported = ($build -ge 14393 -and ($productType -eq 2 -or $productType -eq 3) -and $null -ne $svc)
+
+    $hostData = $null
+    $replica = $null
+    $counts = [ordered]@{ total = 0 }
+    $volumes = @()
+    if ($supported -and $toolsPresent -and $serviceState -eq 'running') {
+        Import-Module -Name Hyper-V -ErrorAction Stop
+        $h = Hyper-V\Get-VMHost
+        $default = Hyper-V\Get-VMHostSupportedVersion -Default
+        $nets = @()
+        try { $nets = @(Hyper-V\Get-VMMigrationNetwork | ForEach-Object { Get-Text $_ 'Subnet' }) } catch { $nets = @() }
+        $hostData = [ordered]@{
+            logicalProcessors = [int]$h.LogicalProcessorCount
+            memoryBytes = [long]$h.MemoryCapacity
+            memoryFreeBytes = [long]$os.FreePhysicalMemory * 1024
+            vmPath = [string]$h.VirtualMachinePath
+            vhdPath = [string]$h.VirtualHardDiskPath
+            numaSpanning = ($h.NumaSpanningEnabled -eq $true)
+            enhancedSession = ($h.EnableEnhancedSessionMode -eq $true)
+            defaultVersion = [string]$default.Version
+            migration = [ordered]@{
+                enabled = ($h.VirtualMachineMigrationEnabled -eq $true)
+                authentication = ConvertTo-EnumText $h.VirtualMachineMigrationAuthenticationType
+                performance = ConvertTo-EnumText $h.VirtualMachineMigrationPerformanceOption
+                maxMigrations = [int]$h.MaximumVirtualMachineMigrations
+                maxStorageMigrations = [int]$h.MaximumStorageMigrations
+                networks = @($nets)
+            }
+        }
+        try {
+            $r = Hyper-V\Get-VMReplicationServer
+            $replica = [ordered]@{
+                enabled = ($r.ReplicationEnabled -eq $true)
+                allowAnyServer = ($r.ReplicationAllowedFromAnyServer -eq $true)
+                kerberosPort = [int]$r.KerberosAuthenticationPort
+                certificatePort = [int]$r.CertificateAuthenticationPort
+            }
+        } catch { $replica = $null }
+        foreach ($g in @(Hyper-V\Get-VM | Group-Object -Property State)) {
+            $counts[(ConvertTo-EnumText $g.Name)] = [int]$g.Count
+            $counts.total += [int]$g.Count
+        }
+        $seen = @{}
+        foreach ($path in @([string]$h.VirtualMachinePath, [string]$h.VirtualHardDiskPath)) {
+            if ($path.Length -lt 3 -or $path -notmatch '^[A-Za-z]:\\') { continue }
+            $letter = $path.Substring(0, 1).ToUpperInvariant()
+            if ($seen.ContainsKey($letter)) { continue }
+            $seen[$letter] = $true
+            $di = New-Object System.IO.DriveInfo $letter
+            $volumes += [ordered]@{ path = ($letter + ':\'); freeBytes = [long]$di.AvailableFreeSpace; sizeBytes = [long]$di.TotalSize }
+        }
+    }
+    $data = [ordered]@{
+        serviceState = $serviceState
+        tools = $(if ($toolsPresent) { 'present' } else { 'missing' })
+        toolsFeature = $toolsFeature
+        supported = $supported
+        osBuild = $build
+        hypervisorPresent = $hypervisor
+        serverCore = $serverCore
+        cluster = [ordered]@{ node = ($null -ne $clusSvc -and $clusterName -ne ''); name = $clusterName }
+        host = $hostData
+        replicaServer = $replica
+        counts = $counts
+        volumes = @($volumes)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
