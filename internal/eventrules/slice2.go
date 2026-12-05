@@ -76,6 +76,9 @@ func Presets() []Preset {
 		{Key: "network-problems", Name: "Network connectivity problems", Channels: []string{"System", "Microsoft-Windows-NetworkProfile/Operational"},
 			Description: "DNS lookups that failed and networks that went away.",
 			Providers:   []string{"Microsoft-Windows-DNS-Client", "Microsoft-Windows-NetworkProfile"}, IDs: ids(1014, 10001), Time: last7},
+		{Key: "hyperv-vm-problems", Name: "Hyper-V virtual machine problems", Channels: []string{"Microsoft-Windows-Hyper-V-VMMS-Admin", "Microsoft-Windows-Hyper-V-Worker-Admin"},
+			Description: "Critical, error and warning events of the Hyper-V management service and the virtual machine workers: a machine that reset, crashed or failed to start. Shown only on a Hyper-V host.",
+			Levels:      []int{1, 2, 3}, Time: last7},
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 
 func TestParseLogSources(t *testing.T) {
 	ok := `{"sources":{"windows.security":{"include":["4663"],"exclude":["4672"],"minLevel":"warn","priority":true},
-		"windows.wmi":{"enabled":false}},
+		"windows.wmi":{"enabled":false},"windows.hyperv":{"minLevel":"error"}},
 		"custom":[{"name":"custom.backup","channel":"Veeam Backup","include":["190"],"sensitiveFields":["JobName"]},
 		{"name":"custom.app","unit":"myapp.service","minLevel":"error"},{"name":"custom.cron","identifier":"CRON"}]}`
 	v, err := ParseLogSources(json.RawMessage(ok))

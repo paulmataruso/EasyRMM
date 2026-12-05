@@ -44,6 +44,7 @@ const (
 	AccountCreated     = "account_created"
 	AccountLocked      = "account_locked"
 	ServiceInstalled   = "service_installed"
+	HyperVVMCrashed    = "hyperv_vm_crashed"
 )
 
 // Def is one detection.
@@ -97,6 +98,10 @@ var Defs = []Def{
 	{Key: ServiceInstalled, Name: "Service installed", Severity: "warning", Mode: Sticky,
 		Description: "A service was installed (7045, 4697). Software installs do this too.",
 		What:        "A service was installed", match: matchServiceInstalled},
+	// Off until proven on a real host (ADR-0099); the alert text names no machine.
+	{Key: HyperVVMCrashed, Name: "Hyper-V virtual machine crashed", Severity: "warning", Mode: Sticky,
+		Description: "A virtual machine was reset after a triple fault (18560) or its guest reported a fatal error (18590). Off until proven on a real host.",
+		What:        "A virtual machine crashed or was reset", match: matchHyperVCrash},
 }
 
 // ByKey returns a detection.
@@ -235,4 +240,12 @@ func matchAccountCreated(source string, e logblock.Event) bool {
 func matchServiceInstalled(source string, e logblock.Event) bool {
 	return (source == "windows.system" && e.ID == "7045" && e.Fields["provider"] == serviceProvider) ||
 		(source == "windows.security" && e.ID == "4697")
+}
+
+// hyperVWorkerProvider writes 18560 and 18590. The VMMS provider uses other
+// numbers, and the same number from another provider is not a crash.
+const hyperVWorkerProvider = "Microsoft-Windows-Hyper-V-Worker"
+
+func matchHyperVCrash(source string, e logblock.Event) bool {
+	return source == "windows.hyperv" && (e.ID == "18560" || e.ID == "18590") && e.Fields["provider"] == hyperVWorkerProvider
 }

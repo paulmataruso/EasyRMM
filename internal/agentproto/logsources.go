@@ -66,7 +66,7 @@ type LogSources struct {
 // BuiltinLogSources are the names of the built-in sources.
 var BuiltinLogSources = []string{
 	"windows.security", "windows.system", "windows.application", "windows.defender", "windows.powershell",
-	"windows.sysmon", "windows.rdp", "windows.wmi",
+	"windows.sysmon", "windows.rdp", "windows.wmi", "windows.hyperv",
 	"linux.auth", "linux.audit", "linux.system", "linux.av", "linux.file",
 }
 
