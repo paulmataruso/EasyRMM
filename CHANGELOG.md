@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.18] - 2026-12-05
+
+Ships with patching engine 1.13.13 (no engine change; the version moves with the release).
+
+### Fixed
+
+- **Active Directory replication health.** A replication link that failed and then healed no longer keeps replication
+  "critical" for hours. Only failures with a failure count above 0 count, and the oldest-failure time comes from live
+  failures only ([ADR-0075](docs/architecture/adr/0075-active-directory.md)).
+- **DHCP failover and the partner server.** Creating, removing or replicating a failover now answers
+  `partner_access_denied` when the partner refuses this server's computer account. The message names the account
+  (such as `DC1$`), the "DHCP Administrators" group and the partner, instead of "CimException". No grant action was
+  added: add the account to the group with the existing Active Directory group member action
+  ([ADR-0076](docs/architecture/adr/0076-server-role-modules.md)).
+- **Large domains: the user list.** `user_list` uses one sorted search with a virtual list view, so a page costs about
+  the page and not the whole container. The 20,000 `too_many` bound and the result shape are unchanged.
+- **Stale domain controllers.** A controller that is offline and unseen for 7 days, or replaced by a same-named
+  controller seen later, is marked "(stale record)" in the console, is not counted, and is never selected.
+
 ## [1.0.0-rc.17] - 2026-12-05
 
 Ships with patching engine 1.13.12 (no engine change; the version moves with the release).
