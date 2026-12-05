@@ -1,26 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, Segmented, TableWrap, TextField } from "../../../../../components/ui";
 import { UsageMeter } from "../../../../../components/Meter";
+import { RowMenu } from "../../../../../nav/RowMenu";
+import { Copy, Pencil } from "lucide-react";
+import { ResizableNav, TreeNav } from "../../../../../components/TreeNav";
 import { SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodRead } from "../../winmod";
 import { PolicyEditor } from "./PolicyEditor";
 import { RegistryRemoveDialog, RegistrySetDialog } from "./RegistryDialogs";
 import { MODULE } from "./gpoText";
-import { STATE_LABEL, type AdmxStatus, type ExtraRow, type PolicyList, type Scope, type TreeNode } from "./admx";
+import { categoryItems, policyItems, STATE_LABEL, type AdmxStatus, type ExtraRow, type PolicyList, type Scope, type TreeNode } from "./admx";
 import { syncTemplates, type SyncProgress } from "./templateSync";
 import type { Gpo } from "./types";
 
 interface PolRead {
   gpoId: string;
-}
-
-function depthOf(nodes: TreeNode[]): Map<string, number> {
-  const depth = new Map<string, number>();
-  for (const n of nodes) depth.set(n.id, depth.has(n.parent) ? (depth.get(n.parent) ?? 0) + 1 : 0);
-  return depth;
 }
 
 /**
@@ -103,6 +100,7 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
   const [configured, setConfigured] = useState(false);
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ anchor: HTMLElement; id: string; name: string; category: string } | null>(null);
   const [extraOpen, setExtraOpen] = useState(false);
   const havePol = Boolean(pol.data?.data);
   const list = useApi<PolicyList>(
@@ -110,9 +108,9 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
     { q: q.trim(), category, class: scope === "computer" ? "Machine" : "User", gpoId: gpo.id, scope, configured: configured && havePol ? "1" : "", offset, limit: 40, at, h: st.hash },
     { keepPrevious: true },
   );
-  const nodes = tree.data ?? [];
-  const depth = depthOf(nodes);
+  const navItems = useMemo(() => categoryItems(tree.data), [tree.data]);
   const page = list.data ?? null;
+  const rows = policyItems(page);
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted">
@@ -132,39 +130,27 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
           <input type="checkbox" checked={configured} disabled={!havePol} onChange={(e) => { setConfigured(e.target.checked); setOffset(0); }} /> Configured only
         </label>
       </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[18rem_1fr]">
-        <nav aria-label="Template categories" className="max-h-96 overflow-auto rounded border border-line p-1 text-sm">
-          <Button variant="ghost" size="sm" className={`w-full justify-start ${category === "" ? "font-semibold" : ""}`} onClick={() => { setCategory(""); setOffset(0); }}>
-            All settings
-          </Button>
-          {nodes.filter((n) => n.total > 0).map((n) => (
-            <Button
-              key={n.id}
-              variant="ghost"
-              size="sm"
-              style={{ paddingLeft: `${0.5 + (depth.get(n.id) ?? 0) * 0.75}rem` }}
-              className={`w-full justify-start truncate ${category === n.id ? "bg-accent-soft font-semibold" : ""}`}
-              title={n.display}
-              onClick={() => { setCategory(n.id); setOffset(0); }}
-            >
-              {n.display} <span className="text-xs font-normal text-muted">{n.total}</span>
-            </Button>
-          ))}
-        </nav>
+      <ResizableNav
+        title="Categories"
+        storeKey="easyrmm.admx.nav"
+        aside={<TreeNav label="Template categories" allLabel="All settings" items={navItems} loading={tree.isPending} active={category} onChange={(id) => { setCategory(id); setOffset(0); }} />}
+      >
         <div className="min-w-0">
+          <InlineError error={tree.error} />
           <InlineError error={list.error} />
           {!page ? (
             <SkeletonTable columns={3} rows={6} />
-          ) : page.items.length === 0 ? (
+          ) : rows.length === 0 ? (
             <EmptyState compact title="No settings match">Try another word, another category, or turn off Configured only.</EmptyState>
           ) : (
             <TableWrap>
               <table className="table-base">
                 <thead><tr><th scope="col">Setting</th><th scope="col">State</th><th scope="col" className="hidden md:table-cell">Category</th></tr></thead>
                 <tbody>
-                  {page.items.map((p) => (
-                    <tr key={p.id}>
-                      <td><Button variant="ghost" size="sm" className="h-auto whitespace-normal py-1 text-left font-medium text-accent" onClick={() => setOpen(p.id)}>{p.display}</Button></td>
+                  {rows.map((p) => (
+                    <tr key={p.id} aria-haspopup="menu" onContextMenu={(e) => { e.preventDefault(); setRowMenu({ anchor: e.currentTarget, id: p.id, name: p.display || p.id, category: p.category }); }}>
+                      <td><Button variant="ghost" size="sm" className="h-auto whitespace-normal py-1 text-left font-medium text-accent" onClick={() => setOpen(p.id)}
+                        onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); setRowMenu({ anchor: e.currentTarget, id: p.id, name: p.display || p.id, category: p.category }); } }}>{p.display || p.id}</Button></td>
                       <td>{p.state ? <Badge tone={p.state === "notConfigured" ? "neutral" : p.state === "enabled" ? "ok" : "warn"}>{STATE_LABEL[p.state]}</Badge> : "—"}</td>
                       <td className="hidden break-words text-xs text-muted md:table-cell">{p.category}</td>
                     </tr>
@@ -175,7 +161,7 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
           )}
           {page && page.total > 0 && (
             <div className="flex items-center justify-between pt-2 text-xs text-muted">
-              <span>{`${offset + 1} to ${offset + page.items.length} of ${page.total}`}</span>
+              <span>{`${offset + 1} to ${offset + rows.length} of ${page.total}`}</span>
               <span className="flex gap-2">
                 <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 40))}>Previous</Button>
                 <Button size="sm" variant="ghost" disabled={offset + 40 >= page.total} onClick={() => setOffset(offset + 40)}>Next</Button>
@@ -183,7 +169,7 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
             </div>
           )}
         </div>
-      </div>
+      </ResizableNav>
       <div>
         <Button size="sm" variant="ghost" onClick={() => setExtraOpen(!extraOpen)} disabled={!havePol || local} hidden={local}>
           {extraOpen ? "Hide" : "Show"} extra registry settings (no template describes them)
@@ -191,6 +177,17 @@ function Browser({ device, gpo, st, writable, canEdit, local }: { device: Device
         {extraOpen && havePol && <ExtraSettings device={device} gpo={gpo} scope={scope} at={at} can={canEdit && writable} />}
       </div>
       {!canEdit && <p className="text-xs text-muted">{local ? "Changing this computer's own policy needs the Group Policy edit permission, on a computer that is not joined to a domain." : "Changes need the Group Policy edit permission."}</p>}
+      {rowMenu && (
+        <RowMenu
+          anchor={rowMenu.anchor}
+          label={rowMenu.name}
+          onClose={() => setRowMenu(null)}
+          items={[
+            { key: "edit", label: "Edit setting", icon: <Pencil className="size-4" aria-hidden />, onSelect: () => setOpen(rowMenu.id) },
+            { key: "copy", label: "Copy category path", icon: <Copy className="size-4" aria-hidden />, onSelect: () => void navigator.clipboard?.writeText(rowMenu.category) },
+          ]}
+        />
+      )}
       {open && <PolicyEditor device={device} gpo={gpo} policyId={open} defaultScope={scope} canEdit={canEdit && writable} local={local} onClose={() => setOpen(null)} />}
     </div>
   );

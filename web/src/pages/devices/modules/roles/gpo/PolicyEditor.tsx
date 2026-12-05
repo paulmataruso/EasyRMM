@@ -28,8 +28,8 @@ function ElementField({ e, value, onChange }: { e: Element; value: unknown; onCh
     case "enum":
       return (
         <SelectField label={label} value={String(value ?? 0)} onChange={(ev) => onChange(Number(ev.target.value))}>
-          {(e.items ?? []).map((it, i) => (
-            <option key={`${i}-${it.display}`} value={i}>{it.display}</option>
+          {(Array.isArray(e.items) ? e.items : []).map((it, i) => (
+            <option key={`${i}-${it.display}`} value={i}>{it.display || `Choice ${i + 1}`}</option>
           ))}
         </SelectField>
       );
@@ -119,13 +119,13 @@ export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onC
     return (
       <GpoChangeDialog
         device={device}
-        title={`${STATE_LABEL[cur]}: ${p.display}`}
+        title={`${STATE_LABEL[cur]}: ${p.display || p.id}`}
         description={gpo.name}
         label="Save"
         onClose={() => setPlan(null)}
         op={local
-          ? { action: "local_policy_apply", params: { scope, ops: plan.opsText, setting: plan.setting }, subject: `${device.name}: ${p.display}` }
-          : { action: "policy_apply", params: { id: gpo.id, scope, ops: plan.opsText, setting: plan.setting, ...expect(gpo) }, subject: `${gpo.name}: ${p.display}` }}
+          ? { action: "local_policy_apply", params: { scope, ops: plan.opsText, setting: plan.setting }, subject: `${device.name}: ${p.display || p.id}` }
+          : { action: "policy_apply", params: { id: gpo.id, scope, ops: plan.opsText, setting: plan.setting, ...expect(gpo) }, subject: `${gpo.name}: ${p.display || p.id}` }}
         defaultName={gpo.default ? gpo.name : undefined}
       >
         <p className="text-sm">{local ? "These registry changes are made in this computer's local policy, through Microsoft's local policy object:" : "These registry changes are made in the GPO, by Microsoft's Group Policy commands:"}</p>
@@ -146,8 +146,8 @@ export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onC
     <Dialog
       open
       onClose={onClose}
-      title={p.display}
-      description={d.path}
+      title={p.display || p.id}
+      description={d.path || undefined}
       size="lg"
       footer={
         <>
@@ -192,7 +192,7 @@ export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onC
           <Alert tone="info">Not configured removes this setting&apos;s registry values from the GPO. Computers stop receiving it.</Alert>
         )}
         <InlineError error={planError} />
-        {p.explain && (
+        {typeof p.explain === "string" && p.explain !== "" && (
           <div>
             <h4 className="mb-1 text-xs font-semibold uppercase text-muted">Explanation</h4>
             <div className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-line bg-surface-2 p-2 text-sm">{p.explain.replace(/\n[ \t]+/g, "\n")}</div>

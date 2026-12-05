@@ -1,3 +1,5 @@
+import type { TreeNavItem } from "../../../../../components/TreeNav";
+
 // Administrative templates (ADR-0083 section 3): the types the server's template routes answer, and what the editor checks before it asks.
 
 export interface AdmxNext {
@@ -128,6 +130,36 @@ export interface DiffResult {
   computer: PolChange[];
   user: PolChange[];
   source: string;
+}
+
+/**
+ * The server's answers are read as they come, not as the types promise: an empty list may arrive as null, a category may have no
+ * name or point at a parent that is not loaded. None of that may stop the browser; an item with no name shows its ID.
+ */
+export function policyItems(list: PolicyList | null | undefined): PolicyRow[] {
+  const items: unknown = list?.items;
+  return Array.isArray(items) ? (items as PolicyRow[]).filter((r) => r && typeof r.id === "string") : [];
+}
+
+/** The category tree as navigation entries: only categories that hold settings, each with a name (or its ID, noted) and its count. */
+export function categoryItems(nodes: TreeNode[] | null | undefined): TreeNavItem[] {
+  if (!Array.isArray(nodes)) return [];
+  const known = new Set(nodes.filter((n) => n && typeof n.id === "string").map((n) => n.id));
+  return nodes
+    .filter((n) => n && typeof n.id === "string" && n.id !== "" && Number(n.total) > 0)
+    .map((n) => {
+      const nameless = typeof n.display !== "string" || n.display.trim() === "" || n.display.includes("$(");
+      const orphan = !!n.parent && !known.has(n.parent);
+      const notes = [nameless ? "The template gives this category no name; its ID is shown." : "", orphan ? "Its parent category is not in the loaded templates." : ""].filter(Boolean);
+      return {
+        id: n.id,
+        label: nameless ? n.id : n.display,
+        parent: n.parent || null,
+        count: Number(n.total),
+        note: nameless ? "no name" : undefined,
+        title: [nameless ? n.id : n.display, ...notes].join(". "),
+      };
+    });
 }
 
 export const STATE_LABEL: Record<PolicyState, string> = { enabled: "Enabled", disabled: "Disabled", notConfigured: "Not configured" };
