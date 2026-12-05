@@ -171,6 +171,7 @@ export interface DomainController {
   controller: string;
   readOnly: boolean;
   online: boolean;
+  stale: boolean;
   pdc: boolean;
   health: "healthy" | "unhealthy" | "unknown";
 }

@@ -47,19 +47,24 @@ $r = Invoke-Action 'status' @{} @{ FAKEAD_READONLY = '1' }
 Check 'status on a read-only controller says so' ($r.Result.ok -and $r.Result.data.readOnly -eq $true) $r.Text
 $r = Invoke-Action 'ou_tree' @{}
 Check 'ou_tree marks the Domain Controllers OU unwritable' ($r.Result.ok -and @($r.Result.data.items | Where-Object { $_.name -eq 'Domain Controllers' -and -not $_.writable }).Count -eq 1) $r.Text
-$r = Invoke-Action 'user_list' @{ pageSize = 5 }
-$byId = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byId[$i.sam] = $i } }
-Check 'user_list pages and names the protection of each row' ($r.Result.ok -and $r.Result.data.items.Count -eq 5 -and $r.Result.data.next -eq 'dave') $r.Text
-$r = Invoke-Action 'user_list' @{}
-$byId = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byId[$i.sam] = $i } }
-$want = @{ ann = 'none'; bob = 'none'; dave = 'protected'; admin2 = 'protected'; pgu = 'protected'; oldadmin = 'protected'; svc_backup = 'service'; neverexp = 'none'; 'gmsa1$' = 'protected'; 'comp1$' = 'protected'; protdel = 'none' }
-foreach ($k in $want.Keys) { Check "protection of $k is $($want[$k])" ($byId[$k].protection -eq $want[$k]) ($byId[$k] | ConvertTo-Json -Compress) }
-$r = Invoke-Action 'user_list' @{ state = 'disabled' }
-Check 'user_list state disabled' ($r.Result.ok -and $r.Result.data.items.Count -eq 1 -and $r.Result.data.items[0].sam -eq 'bob') $r.Text
-$r = Invoke-Action 'user_list' @{ match = 'AN' }
-Check 'user_list match is a prefix compared in memory' ($r.Result.ok -and $r.Result.data.items.Count -eq 1 -and $r.Result.data.items[0].sam -eq 'ann') $r.Text
-$r = Invoke-Action 'user_list' @{ match = "'; Remove-Item *; '" }
-Check 'user_list takes a hostile match as text' ($r.Result.ok -and $r.Result.data.items.Count -eq 0) $r.Text
+# user_list reads through System.DirectoryServices (a sorted virtual list view), which this stand-in cannot replace and
+# which is not available on Linux. Its checks run only where that API exists; the paging and the view are checked
+# against a real controller (ADR-0075 section 9) and by the script text test in the Go package.
+if ($IsWindows) {
+    $r = Invoke-Action 'user_list' @{ pageSize = 5 }
+    $byId = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byId[$i.sam] = $i } }
+    Check 'user_list pages and names the protection of each row' ($r.Result.ok -and $r.Result.data.items.Count -eq 5 -and $r.Result.data.next -eq 'dave') $r.Text
+    $r = Invoke-Action 'user_list' @{}
+    $byId = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byId[$i.sam] = $i } }
+    $want = @{ ann = 'none'; bob = 'none'; dave = 'protected'; admin2 = 'protected'; pgu = 'protected'; oldadmin = 'protected'; svc_backup = 'service'; neverexp = 'none'; 'gmsa1$' = 'protected'; 'comp1$' = 'protected'; protdel = 'none' }
+    foreach ($k in $want.Keys) { Check "protection of $k is $($want[$k])" ($byId[$k].protection -eq $want[$k]) ($byId[$k] | ConvertTo-Json -Compress) }
+    $r = Invoke-Action 'user_list' @{ state = 'disabled' }
+    Check 'user_list state disabled' ($r.Result.ok -and $r.Result.data.items.Count -eq 1 -and $r.Result.data.items[0].sam -eq 'bob') $r.Text
+    $r = Invoke-Action 'user_list' @{ match = 'AN' }
+    Check 'user_list match is a prefix compared in memory' ($r.Result.ok -and $r.Result.data.items.Count -eq 1 -and $r.Result.data.items[0].sam -eq 'ann') $r.Text
+    $r = Invoke-Action 'user_list' @{ match = "'; Remove-Item *; '" }
+    Check 'user_list takes a hostile match as text' ($r.Result.ok -and $r.Result.data.items.Count -eq 0) $r.Text
+} else { Write-Host 'skip  user_list (System.DirectoryServices is not available on this platform)' }
 $r = Invoke-Action 'user_get' @{ id = (Sid 1104) }
 Check 'user_get answers' ($r.Result.ok -and $r.Result.data.sam -eq 'ann' -and $r.Result.data.mail -eq '') $r.Text
 $r = Invoke-Action 'group_list' @{}

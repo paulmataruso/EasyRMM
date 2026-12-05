@@ -63,6 +63,25 @@ function Test-InFailover([string]$fx_scopeId) {
     return ($null -ne $fx_f)
 }
 
+# The partner server refuses the computer account (the agent runs as SYSTEM, which is this computer's account on the
+# network). Windows says PermissionDenied (WIN32 5); the cmdlet's exception is only a CimException, which tells nobody
+# what to do. The message names the account to grant and where.
+function Test-PartnerDenied($fx_err) {
+    $fx_text = [string]$fx_err.FullyQualifiedErrorId + ' ' + [string]$fx_err.CategoryInfo.Category + ' ' + [string]$fx_err.Exception.Message
+    return ($fx_text -match 'PermissionDenied|AccessDenied|Access is denied|WIN32 5\b|0x80070005' -or $fx_err.Exception.GetType().Name -match 'UnauthorizedAccess')
+}
+function Get-PartnerDeniedMessage([string]$fx_partner) {
+    $fx_self = [System.Net.Dns]::GetHostName().ToUpperInvariant()
+    if ($fx_self.Length -gt 15) { $fx_self = $fx_self.Substring(0, 15) }
+    $fx_account = $fx_self + '$'
+    $fx_where = 'the partner server'
+    if ($fx_partner.Length -gt 0) { $fx_where = 'the partner server ' + $fx_partner }
+    return ('The partner refused this computer. Add the computer account ' + $fx_account + ' to the "DHCP Administrators" group on ' + $fx_where +
+        ' (on a domain controller that group is a domain-local group in the domain, in its Users container; use Directory, then the group, then Add member, with a domain administrator). ' +
+        'The change reaches this computer when its Kerberos tickets renew; restarting this computer does it at once. Then try again.')
+}
+
+$fx_partnerName = ''
 try {
     if (-not (Get-Module -ListAvailable -Name DhcpServer)) {
         Write-Result $false $null 'module_missing' 'The DhcpServer PowerShell module is not installed on this computer.'
@@ -71,6 +90,7 @@ try {
     Import-Module DhcpServer
     $name = [string](Get-Prop $p 'name')
     $partner = [string](Get-Prop $p 'partnerServer')
+    $fx_partnerName = $partner
     $mode = [string](Get-Prop $p 'mode')
     $ids = @(([string](Get-Prop $p 'scopeIds')).Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } | ForEach-Object { [System.Net.IPAddress]::Parse($_) })
     if ($ids.Count -eq 0) { Write-Result $false $null 'no_scopes' 'Choose at least one scope.'; exit 0 }
@@ -89,5 +109,6 @@ try {
     }
     Write-Result $true ([ordered]@{ count = $ids.Count }) $null $null
 } catch {
+    if (Test-PartnerDenied $_) { Write-Result $false $null 'partner_access_denied' (Get-PartnerDeniedMessage $fx_partnerName); exit 0 }
     Write-Result $false $null 'command_failed' ('Creating the failover relationship failed: ' + $_.Exception.GetType().Name)
 }

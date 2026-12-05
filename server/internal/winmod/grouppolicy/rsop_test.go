@@ -2,9 +2,46 @@ package grouppolicy
 
 import (
 	"encoding/json"
+	"encoding/xml"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// A GPO that gpresult filters out in the user scope carries its GUID as its name and its domain in Path/Domain (read from a real
+// Windows 11 domain member). The script reads the display name from the policy object by that GUID and domain, and keeps the GUID
+// when the read fails.
+func TestRsopResolvesFilteredGpoNames(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "sample", "rsop_filtered_user.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		GPO struct {
+			Name string `xml:"Name"`
+			Path struct {
+				Domain string `xml:"Domain"`
+			} `xml:"Path"`
+		} `xml:"UserResults>GPO"`
+	}
+	if err := xml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^\{[0-9A-Fa-f-]{36}\}$`).MatchString(doc.GPO.Name) || doc.GPO.Path.Domain != "easyrmm-test.lab" {
+		t.Fatalf("sample: %+v", doc)
+	}
+	s, err := scriptFS.ReadFile("scripts/rsop_read.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`'^\{[0-9A-Fa-f-]{36}\}$'`, "CN=Policies,CN=System,", "displayName", "$gpoName", "$g.Path.Domain"} {
+		if !strings.Contains(string(s), want) {
+			t.Errorf("rsop_read does not resolve a GUID name: missing %q", want)
+		}
+	}
+}
 
 // The sample is the output of rsop_read, run as it is in Windows PowerShell 5.1 under strict mode on a Windows Server 2025 domain
 // controller (it reads the computer's own result with gpresult and keeps a summary; nothing is changed).

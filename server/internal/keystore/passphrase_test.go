@@ -21,14 +21,9 @@ func TestGeneratedPassphrase(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := GeneratePassphrase(0)
-	parts := strings.Split(a, "-")
-	if len(parts) != PassphraseWords || len(a) < MinPassphrase {
+	// A few list words contain a hyphen ("drop-down"), so the words are counted by walking the list, not by splitting.
+	if len(a) < MinPassphrase || !splitsIntoWords(a, seen, PassphraseWords) {
 		t.Fatalf("passphrase %q", a)
-	}
-	for _, p := range parts {
-		if !seen[p] {
-			t.Errorf("%q is not on the list", p)
-		}
 	}
 	if a == b {
 		t.Error("two passphrases are equal")
@@ -36,4 +31,27 @@ func TestGeneratedPassphrase(t *testing.T) {
 	if _, err := GeneratePassphrase(5); err == nil {
 		t.Error("five words were accepted")
 	}
+}
+
+// splitsIntoWords reports whether s is exactly n words from the list, joined by hyphens.
+func splitsIntoWords(s string, list map[string]bool, n int) bool {
+	if n == 0 {
+		return s == ""
+	}
+	for i := 0; i <= len(s); i++ {
+		if i == len(s) || s[i] == '-' {
+			if list[s[:i]] {
+				rest := ""
+				if i < len(s) {
+					rest = s[i+1:]
+				} else if n > 1 {
+					continue
+				}
+				if (rest != "" || n == 1) && splitsIntoWords(rest, list, n-1) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

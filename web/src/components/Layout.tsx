@@ -9,12 +9,14 @@ import { plural } from "../lib/format";
 import { applyTheme, getStoredTheme, storeTheme, type Theme } from "../lib/theme";
 import { SectionNav } from "../nav/SectionNav";
 import { SECTION_PERMISSION, sectionFor, type SectionId } from "../nav/sections";
+import { isRail, loadWidth, RAIL_WIDTH, storeWidth } from "../nav/resize";
 import { sidebarWidth } from "../nav/width";
 import { ALERT_PARAM } from "../pages/alerts/alertLink";
 import { CertificateBanner } from "./CertificateBanner";
 import { KeyAtNewNameBanner } from "./KeyAtNewNameBanner";
 import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
+import { SidebarResizer } from "./SidebarResizer";
 import { SideNavContext } from "./sideNavSlot";
 import { cx } from "./ui";
 
@@ -128,6 +130,16 @@ export function AppLayout() {
   // Moving between trees keeps the last width until the next tree has measured itself.
   const [treeWidth, setTreeWidth] = useState<number | null>(null);
   const wide = section && section !== "settings" && section !== "quickassist" ? treeWidth : null;
+  // The width the operator dragged the sidebar to (large screens), kept in the browser; it wins over a tree's width until reset.
+  // At rail width the sidebar shows the main menu's icons only, whatever page is open.
+  const [chosen, setChosen] = useState<number | null>(() => loadWidth());
+  const rail = isRail(chosen);
+  const asideRef = useRef<HTMLElement>(null);
+  const setWidth = useCallback((w: number | null) => {
+    setChosen(w);
+    storeWidth(w);
+  }, []);
+  const asideStyle = chosen !== null ? { width: chosen, maxWidth: "50vw" } : wide === null ? undefined : { width: sidebarWidth(wide) };
 
   useEffect(() => {
     if (focusNext !== "menu" || section !== null || !pageSection) return;
@@ -202,15 +214,15 @@ export function AppLayout() {
     navigate("/login", { replace: true });
   }
 
-  const sidebar = (
+  const sidebarFor = (rail: boolean) => (
     <nav aria-label="Main" className="flex h-full flex-col bg-sidebar text-sidebar-fg">
-      <div className="flex h-14 items-center justify-between px-4 text-white">
-        <Logo onDark />
-        <button type="button" className="rounded p-1 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+      <div className={cx("flex h-14 items-center text-white", rail ? "justify-center px-2" : "justify-between px-4")}>
+        {rail ? <img src="/logo.svg" alt="EasyRMM" className="size-8 shrink-0" /> : <Logo onDark />}
+        <button type="button" className={cx("rounded p-1 lg:hidden", rail && "hidden")} onClick={() => setMobileOpen(false)} aria-label="Close menu">
           <X className="size-5" aria-hidden />
         </button>
       </div>
-      {section ? (
+      {section && !rail ? (
         <SectionNav
           key={section}
           section={section}
@@ -230,23 +242,27 @@ export function AppLayout() {
               to={item.to}
               end={item.end}
               data-nav={item.to}
+              aria-label={rail ? item.label : undefined}
+              title={rail ? item.label : undefined}
               onClick={() => {
                 setMenuAt(null);
                 setFocusNext(sectionFor(item.to) ? "back" : null);
               }}
               className={({ isActive }) =>
                 cx(
-                  "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
+                  "relative flex items-center gap-2.5 rounded-md py-2 text-sm transition-colors",
+                  rail ? "justify-center px-0" : "px-3",
                   isActive ? "bg-sidebar-active font-medium text-white" : "hover:bg-sidebar-active/60 hover:text-white",
                 )
               }
             >
               {item.icon}
-              <span className="flex-1">{item.label}</span>
+              <span className={rail ? "sr-only" : "flex-1"}>{item.label}</span>
               {item.count && (
                 <span
                   className={cx(
-                    "min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold tabular-nums",
+                    "rounded-full text-center font-semibold tabular-nums",
+                    rail ? "absolute top-0 right-0.5 min-w-4 px-1 text-[10px] leading-4" : "min-w-5 px-1.5 text-xs leading-5",
                     item.count.critical ? "bg-danger text-white" : "bg-white/15 text-white",
                   )}
                   title={item.count.label}
@@ -263,12 +279,14 @@ export function AppLayout() {
       <div className="border-t border-white/10 px-2 py-2">
         <NavLink
           to="/account"
+          aria-label={rail ? (session?.user.displayName ?? "Account") : undefined}
+          title={rail ? (session?.user.displayName ?? "Account") : undefined}
           className={({ isActive }) =>
-            cx("flex items-center gap-2.5 rounded-md px-3 py-2 text-sm", isActive ? "bg-sidebar-active text-white" : "hover:bg-sidebar-active/60 hover:text-white")
+            cx("flex items-center gap-2.5 rounded-md py-2 text-sm", rail ? "justify-center px-0" : "px-3", isActive ? "bg-sidebar-active text-white" : "hover:bg-sidebar-active/60 hover:text-white")
           }
         >
           <UserCircle className="size-4" aria-hidden />
-          <span className="min-w-0 flex-1">
+          <span className={rail ? "sr-only" : "min-w-0 flex-1"}>
             <span className="block truncate">{session?.user.displayName}</span>
             {/* The role goes under the name. EasyRMM roles are per organization, so only the platform-wide one is named. */}
             <span className="block truncate text-xs text-sidebar-fg/70">{session?.isSuperAdmin ? "Super administrator" : session?.user.email}</span>
@@ -277,10 +295,12 @@ export function AppLayout() {
         <button
           type="button"
           onClick={logout}
-          className="mt-0.5 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm hover:bg-sidebar-active/60 hover:text-white"
+          aria-label={rail ? "Sign out" : undefined}
+          title={rail ? "Sign out" : undefined}
+          className={cx("mt-0.5 flex w-full items-center gap-2.5 rounded-md py-2 text-sm hover:bg-sidebar-active/60 hover:text-white", rail ? "justify-center px-0" : "px-3")}
         >
           <LogOut className="size-4" aria-hidden />
-          Sign out
+          {rail ? <span className="sr-only">Sign out</span> : "Sign out"}
         </button>
       </div>
     </nav>
@@ -292,14 +312,15 @@ export function AppLayout() {
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-surface focus:px-3 focus:py-2">
           Skip to content
         </a>
-        <aside className="hidden w-60 shrink-0 lg:block" style={wide === null ? undefined : { width: sidebarWidth(wide) }}>
-          {sidebar}
+        <aside ref={asideRef} className="relative hidden w-60 shrink-0 lg:block" style={asideStyle}>
+          {sidebarFor(rail)}
+          <SidebarResizer current={() => asideRef.current?.offsetWidth ?? RAIL_WIDTH} onChange={setWidth} onReset={() => setWidth(null)} />
         </aside>
         {mobileOpen && (
           <div className="fixed inset-0 z-40 lg:hidden">
             <div className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} aria-hidden />
             <aside className="relative h-full w-64 shadow-xl" style={wide === null ? undefined : { width: sidebarWidth(wide, true) }}>
-              {sidebar}
+              {sidebarFor(false)}
             </aside>
           </div>
         )}
