@@ -162,3 +162,16 @@ func TestParseAudit(t *testing.T) {
 	}()
 	mustParseAudit([]byte(`{`))
 }
+
+// A request without an audit subcategory does not start gpresult (12 to 25 s on a domain member, proven on the
+// Windows 11 computer: 23 s with a 15 s deadline): registry owners come from the resultant set of policy and the
+// extensions' history.
+func TestRegistryOnlyQuerySkipsGpresult(t *testing.T) {
+	q := Query()
+	if !strings.Contains(q, "Get-ErPolicyContext $ErQueryWork -SkipGpresult:($ErQuery.Audit.Count -eq 0)") {
+		t.Error("query.ps1 starts gpresult for a request with no audit subcategory")
+	}
+	if !strings.Contains(q, "if (-not $SkipGpresult) { Read-ErGpresult $c $WorkFolder }") {
+		t.Error("the reader cannot skip gpresult")
+	}
+}

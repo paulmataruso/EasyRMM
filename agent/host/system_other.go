@@ -4,6 +4,7 @@ package host
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"runtime"
@@ -38,8 +39,16 @@ func ServicesAvailable() bool { return runtime.GOOS == "linux" && Available() }
 // SystemServices returns the machine's service manager.
 func SystemServices(p Paths) Services { return Systemd{Dir: p.Units(), Run: Exec} }
 
+// ErrSharedFolder is what Protect returns for a folder the agent does not own.
+var ErrSharedFolder = errors.New("a shared system folder is not the agent's to protect")
+
 // Protect creates dir if needed and makes it reachable by its owner only.
+// It refuses a shared system folder such as /usr/local/bin: the agent must
+// never change the mode of a folder it does not own alone.
 func Protect(dir string) error {
+	if IsSharedSystemFolder(dir) {
+		return fmt.Errorf("%s: %w", dir, ErrSharedFolder)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

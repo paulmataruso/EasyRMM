@@ -104,7 +104,7 @@ try {
 if ($ErQuery.DeadlineSeconds -gt 0) { $script:ErDeadline = (Get-Date).AddSeconds($ErQuery.DeadlineSeconds) }
 $ErQueryWork = New-ErWorkFolder 'easyrmm-winpolicy-'
 try {
-    $context = Get-ErPolicyContext $ErQueryWork
+    $context = Get-ErPolicyContext $ErQueryWork -SkipGpresult:($ErQuery.Audit.Count -eq 0)
     $answers = [ordered]@{ registry = @(); security = @(); audit = @(); notes = @() }
     foreach ($r in $ErQuery.Registry) {
         $answers.registry += , (ConvertTo-ErAnswer (Resolve-ErRegistryOwner $context $r.Path $r.Name $r.Csp -Defender:$r.Defender -Product $r.Product -Tamper:$r.Tamper))

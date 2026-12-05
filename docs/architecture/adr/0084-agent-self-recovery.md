@@ -186,3 +186,20 @@ removes it. The task's definition was also tried by hand on a Windows 11
 computer: it started a stopped service on demand and by its own schedule,
 160 seconds after the service was stopped. It has not run on the computer
 that showed the fault.
+
+## Amendment 2026-12-05: never change a folder the agent does not own (decided in review)
+
+Section 3 called `Protect` on the install directory. On Linux that directory
+is `/usr/local/bin`, shared with every other program, and the agent set it to
+mode 0700 on every install and upgrade. Other tools and the log collector's
+unit (DynamicUser, exit 203/EXEC) could not run from it.
+
+- The agent never changes the mode of a folder it does not own alone. `Protect`
+  on Linux and macOS refuses `/`, `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`,
+  `/usr/local/bin`, `/usr/local/sbin` and `/opt`, and `putProgram` skips it for
+  them. A test fails if this comes back.
+- Repair: when the agent starts on Linux and `/usr/local/bin` is root-owned
+  with mode exactly 0700, it sets 0755 and logs a warning (shipped to the
+  server with the agent's logs). It writes the marker `usr-local-bin-repaired`
+  in the state folder after its first check, so it runs once and never
+  overrides a mode an administrator sets later.
