@@ -173,6 +173,7 @@ Case 'Get-SpaceReserve keeps the larger of 10 percent and 20 GiB free' 'pure' {
 
 Case 'Get-SpaceReserve on a fixed volume: 10 percent of a large one, 20 GiB of a small one, whatever the runner has' 'pure' {
     # The volume is replaced by a fixed one, so the answer never depends on the computer's disk (a changed divisor is always caught).
+    $origVolume = (Get-Item -Path Function:\Get-VolumeSpace).ScriptBlock
     $global:HvFixedVolume = @{ total = 1TB; free = 500GB }
     function global:Get-VolumeSpace([string]$Path) { return [pscustomobject]@{ total = [long]$global:HvFixedVolume.total; free = [long]$global:HvFixedVolume.free } }
     try {
@@ -184,8 +185,7 @@ Case 'Get-SpaceReserve on a fixed volume: 10 percent of a large one, 20 GiB of a
         $global:HvFixedVolume = @{ total = 100GB; free = 50GB }
         Check 'a 100 GiB volume keeps 20 GiB' (Get-SpaceReserve 'C:\x' 0).reserveBytes ([long]20GB)
     } finally {
-        Remove-Item -Path Function:\Get-VolumeSpace -ErrorAction SilentlyContinue
-        $null = Use-HvLib 'hvlib'
+        Set-Item -Path Function:\global:Get-VolumeSpace -Value $origVolume
     }
 }
 
