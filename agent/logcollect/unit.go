@@ -55,7 +55,7 @@ func Unit(exe, agentUnit string) string {
 	w("RestrictSUIDSGID=yes")
 	w("LockPersonality=yes")
 	w("MemoryDenyWriteExecute=yes")
-	w("InaccessiblePaths=/var/lib/easyrmm-agent /var/lib/easyrmm-hardening /run/systemd/resolve /run/dbus")
+	w("InaccessiblePaths=-/var/lib/easyrmm-agent -/var/lib/easyrmm-hardening -/run/systemd/resolve -/run/dbus")
 	w("RestrictAddressFamilies=AF_UNIX")
 	w("IPAddressDeny=any")
 	w("CPUQuota=20%%")

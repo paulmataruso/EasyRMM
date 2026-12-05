@@ -95,7 +95,7 @@
 
 # What the reader read; one per run.
 function Get-ErPolicyContext {
-    param([string]$WorkFolder)
+    param([string]$WorkFolder, [switch]$SkipGpresult)
     $c = New-ErPolicyContext $WorkFolder
 
     # A workstation's other products are Security Center's, a server's
@@ -118,7 +118,10 @@ function Get-ErPolicyContext {
         $c.Notes.Add($off.Error)
     } elseif (-not $c.GpRecordOff) {
         Read-ErRsop $c
-        Read-ErGpresult $c $WorkFolder
+        # gpresult takes 12 to 25 seconds on a domain member and adds only advanced audit policy and the
+        # policies' names for it; registry values are named from the record above, and registry preference
+        # items from the extensions' history below. A caller that asks for no audit subcategory skips it.
+        if (-not $SkipGpresult) { Read-ErGpresult $c $WorkFolder }
     }
     Read-ErLocalGpo $c
     Read-ErAuditCopy $c

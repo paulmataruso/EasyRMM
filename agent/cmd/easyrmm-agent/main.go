@@ -440,8 +440,12 @@ func (e *env) putProgram(ctx context.Context, keep, restart bool) error {
 			return fmt.Errorf("installing %s: %w", e.paths.Binary(), err)
 		}
 	}
-	if err := host.Protect(filepath.Dir(e.paths.Binary())); err != nil {
-		return fmt.Errorf("protecting %s: %w", filepath.Dir(e.paths.Binary()), err)
+	// The program's folder is the agent's own on Windows; on Linux it is
+	// /usr/local/bin, which other programs share (ADR-0084 amendment).
+	if dir := filepath.Dir(e.paths.Binary()); !host.IsSharedSystemFolder(dir) {
+		if err := host.Protect(dir); err != nil {
+			return fmt.Errorf("protecting %s: %w", dir, err)
+		}
 	}
 	svc := e.paths.AgentService()
 	if err := e.sd.Install(ctx, svc); err != nil {
@@ -676,6 +680,7 @@ func (e *env) run(ctx context.Context) error {
 		// so that everything below logs through them (ADR-0069).
 		ship = e.shipLogs()
 		r.Log = e.log
+		e.repairSharedFolder()
 		r.OnLogs = ship.Apply
 		// Windows MeshAgent runs only as a service; an agent that was only
 		// enrolled goes without it.

@@ -436,13 +436,31 @@ func TestUnitIsConfined(t *testing.T) {
 	for _, want := range []string{
 		"DynamicUser=yes", "CapabilityBoundingSet=\n", "NoNewPrivileges=yes", "ProtectSystem=strict",
 		"RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any", "CPUQuota=20%", "MemoryMax=256M",
-		"SupplementaryGroups=systemd-journal", "PartOf=easyrmm-agent.service", "InaccessiblePaths=/var/lib/easyrmm-agent",
+		"SupplementaryGroups=systemd-journal", "PartOf=easyrmm-agent.service", "InaccessiblePaths=-/var/lib/easyrmm-agent -/var/lib/easyrmm-hardening -/run/systemd/resolve -/run/dbus",
 		"ExecStart=/usr/local/bin/easyrmm-agent collect --spool /var/lib/easyrmm-collect",
 	} {
 		if !strings.Contains(u, want) {
 			t.Errorf("unit lacks %q", want)
 		}
 	}
+}
+
+// An optional path without the "-" prefix fails the unit with 226/NAMESPACE
+// where the folder does not exist (hardening never ran).
+func TestUnitInaccessiblePathsAreOptional(t *testing.T) {
+	for _, l := range strings.Split(Unit("/usr/local/bin/easyrmm-agent", "easyrmm-agent.service"), "\n") {
+		v, ok := strings.CutPrefix(l, "InaccessiblePaths=")
+		if !ok {
+			continue
+		}
+		for _, p := range strings.Fields(v) {
+			if !strings.HasPrefix(p, "-") {
+				t.Errorf("%s is not optional", p)
+			}
+		}
+		return
+	}
+	t.Fatal("no InaccessiblePaths")
 }
 
 func TestInstallAndRemoveUnit(t *testing.T) {

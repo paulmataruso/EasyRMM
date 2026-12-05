@@ -182,10 +182,17 @@ func ParseAudit(line string) (logblock.Event, bool) {
 		Time: time.Unix(s, ms*int64(time.Millisecond)).UTC(), Source: SourceAudit, ID: typ,
 		Level: "info", Fields: map[string]string{"serial": serial},
 	}
+	// auditd's enriched format puts a GS (0x1d) between the raw fields and
+	// the interpreted ones (AUID="root" for auid=0): they are fields of
+	// their own, kept as auid_name and so on, never part of a value.
+	body = strings.ReplaceAll(body, "\x1d", " ")
 	kv := splitKV(body)
-	for _, k := range []string{"auid", "uid", "ses", "pid", "exe", "comm", "key", "res", "acct", "addr", "hostname", "terminal", "syscall", "success"} {
+	for _, k := range []string{"op", "auid", "uid", "gid", "ses", "pid", "exe", "comm", "key", "res", "acct", "addr", "hostname", "terminal", "syscall", "success"} {
 		if v, ok := kv[k]; ok {
 			e.Fields[k] = strings.Trim(v, `"`)
+		}
+		if v, ok := kv[strings.ToUpper(k)]; ok && k != "ses" && k != "pid" {
+			e.Fields[k+"_name"] = strings.Trim(v, `"`)
 		}
 	}
 	if strings.Contains(kv["res"], "fail") || strings.HasPrefix(typ, "ANOM_") || kv["success"] == "no" {
