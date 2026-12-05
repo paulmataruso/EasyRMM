@@ -26,21 +26,46 @@ function Get-Utc($t) {
     return ([datetime]$t).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 }
 
+function Get-Flag($o, $name) { return [bool](Get-Prop $o $name) }
+
+# Convert-Zone reads one zone. Which properties a zone has depends on its kind: a stub, a
+# conditional forwarder or a secondary zone has no IsSigned, DynamicUpdate or AgingEnabled, and a
+# file-backed zone has no ReplicationScope. Every read goes through Get-Prop so an absent
+# property is empty or false, never an error.
 function Convert-Zone($fx_z) {
-    $fx_ds = [bool]$fx_z.IsDsIntegrated
+    $fx_ds = Get-Flag $fx_z 'IsDsIntegrated'
     $fx_scope = ''
     if ($fx_ds) { $fx_scope = ([string](Get-Prop $fx_z 'ReplicationScope')).ToLowerInvariant() }
     return [ordered]@{
-        name            = [string]$fx_z.ZoneName
-        type            = ([string]$fx_z.ZoneType).ToLowerInvariant()
+        name            = [string](Get-Prop $fx_z 'ZoneName')
+        type            = ([string](Get-Prop $fx_z 'ZoneType')).ToLowerInvariant()
         adIntegrated    = $fx_ds
         replicationScope = $fx_scope
         dynamicUpdate   = [string](Get-Prop $fx_z 'DynamicUpdate')
-        reverse         = [bool]$fx_z.IsReverseLookupZone
-        paused          = [bool]$fx_z.IsPaused
-        shutdown        = [bool]$fx_z.IsShutdown
-        signed          = [bool]$fx_z.IsSigned
-        agingEnabled    = [bool](Get-Prop $fx_z 'AgingEnabled')
+        reverse         = Get-Flag $fx_z 'IsReverseLookupZone'
+        paused          = Get-Flag $fx_z 'IsPaused'
+        shutdown        = Get-Flag $fx_z 'IsShutdown'
+        signed          = Get-Flag $fx_z 'IsSigned'
+        agingEnabled    = Get-Flag $fx_z 'AgingEnabled'
+        note            = ''
+    }
+}
+
+# Convert-ZoneSafe never throws: a zone that cannot be read in full is still listed, with what
+# is known and the reason in note.
+function Convert-ZoneSafe($fx_z) {
+    try { return Convert-Zone $fx_z }
+    catch {
+        $fx_why = $_.Exception.GetType().Name
+        $fx_name = ''
+        $fx_type = ''
+        try { $fx_name = [string]$fx_z.ZoneName; $fx_type = ([string]$fx_z.ZoneType).ToLowerInvariant() } catch { $null = $_ }
+        return [ordered]@{
+            name = $fx_name; type = $fx_type; adIntegrated = $false; replicationScope = ''
+            dynamicUpdate = ''; reverse = $false; paused = $false; shutdown = $false
+            signed = $false; agingEnabled = $false
+            note = ('Some details could not be read (' + $fx_why + ').')
+        }
     }
 }
 
@@ -51,7 +76,7 @@ try {
     }
     Import-Module DnsServer
     $zones = @(Get-DnsServerZone | Where-Object { $_.ZoneName -ne 'TrustAnchors' } | Sort-Object ZoneName)
-    $rows = @($zones | Select-Object -First 300 | ForEach-Object { Convert-Zone $_ })
+    $rows = @($zones | Select-Object -First 300 | ForEach-Object { Convert-ZoneSafe $_ })
     Write-Result $true ([ordered]@{ zones = $rows; truncated = ($zones.Count -gt 300) }) $null $null
 } catch {
     Write-Result $false $null 'command_failed' ('Listing the DNS zones failed: ' + $_.Exception.GetType().Name)
