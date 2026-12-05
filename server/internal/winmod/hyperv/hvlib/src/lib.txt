@@ -1006,7 +1006,8 @@ function Get-RunnerFolderState {
     $acl = Get-Acl -LiteralPath $f
     $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
     if ($owner -ne 'S-1-5-18' -and $owner -ne 'S-1-5-32-544') { return 'acl' }
-    if ($acl.GetSecurityDescriptorSddlForm('Access') -ne (Get-RunnerAclText)) { return 'acl' }
+    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
+    if (($acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-RunnerAclText)) { return 'acl' }
     return 'ok'
 }
 function New-RunnerFolder {
@@ -1033,7 +1034,7 @@ function Get-RunnerCommand([string]$Folder, [string]$Sha, [string]$Prefix) {
     # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
     $t = '{PREFIX}~HvRunSha=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
     $t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
-    $t += 'if(~a.GetSecurityDescriptorSddlForm(''Access'') -ne ''{ACL}''){exit 9};'
+    $t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
     $t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
     $t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
     return $t.Replace('{PREFIX}', $Prefix).Replace('{SHA}', $Sha).Replace('{FILE}', $file).Replace('{ACL}', (Get-RunnerAclText)).Replace('~', [string][char]36)
