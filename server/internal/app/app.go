@@ -79,6 +79,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/easypatchapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwcatalogapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
@@ -991,6 +992,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
+	fwcatalogapi.New().Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
