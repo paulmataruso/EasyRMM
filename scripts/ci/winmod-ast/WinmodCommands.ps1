@@ -170,7 +170,8 @@ function Test-WinmodCommandFile([string]$Path, [hashtable]$Unresolved) {
     # The runner's text (ops/runner/_hvrun.ps1) is sent after hvlib's functions and the package's own: they are its own functions too.
     if ((Split-Path -Leaf (Split-Path -Parent $Path)) -eq 'runner') {
         $pkg = Split-Path -Parent (Split-Path -Parent $Path)
-        $libs = @((Join-Path $pkg 'src/lib.txt'), (Join-Path (Split-Path -Parent $pkg) 'hvlib/src/lib.txt'))
+        $hv = Split-Path -Parent $pkg
+        $libs = @((Join-Path $pkg 'src/lib.txt'), (Join-Path $hv 'hvlib/src/lib.txt'), (Join-Path (Split-Path -Parent $hv) 'hostrun/src/lib.txt'))
         foreach ($l in $libs) {
             if (Test-Path -LiteralPath $l) { Add-WinmodOwnFunctions $own ([System.Management.Automation.Language.Parser]::ParseFile($l, [ref]$null, [ref]$null)) }
         }
