@@ -53,6 +53,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
+	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/hostwatchdog"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -82,6 +83,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwcatalogapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwpolicyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
@@ -212,7 +214,8 @@ type Deps struct {
 	// Schedule is scheduled script jobs (feature 11).
 	Schedule *schedule.Service
 	// Changes is the record of revertible changes to computers.
-	Changes *changes.Service
+	Changes  *changes.Service
+	FwPolicy *fwpolicy.Service
 	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
@@ -482,6 +485,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 	}
 	d.Changes = changes.New(db, d.Jobs, auditLog, log)
+	d.FwPolicy = fwpolicy.New(db, d.Changes)
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
 	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
@@ -999,6 +1003,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	fwcatalogapi.New().Register(mux)
 	changesapi.New(d.Changes, d.Sessions).Register(mux)
+	fwpolicyapi.New(d.FwPolicy, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
