@@ -98,6 +98,28 @@ jobs:
             Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
             throw "a test left EasyRMM's ProgramData folder behind (listed above)"
           }
+      # ADR-0060, slice 3: the log collector service on a real computer. The built program is installed as the
+      # easyrmm-collect service by the agent's own step, reads Application and Security through the Event Log API
+      # under its virtual account, and its blocks go to a stub log store: ten events, then five written while the
+      # service is stopped, each stored once; then removed, with its spool and the access it was given. As the
+      # runner's administrator; it changes the computer, so it runs here only.
+      - name: Build the agent for the collector test
+        run: go build -trimpath -o "$env:RUNNER_TEMP\easyrmm-agent-collect.exe" ./agent/cmd/easyrmm-agent
+      - name: Log collector service (install, collect, restart, remove)
+        env:
+          EASYRMM_TEST_COLLECTOR_EXE: ${{ runner.temp }}\easyrmm-agent-collect.exe
+        run: go test -count=1 -v -timeout 25m -run '^TestWindowsCollectorServiceOnARealComputer$' ./agent/cmd/easyrmm-agent/
+      - name: Nothing of EasyRMM is left (after the collector test)
+        shell: pwsh
+        run: |
+          foreach ($d in @((Join-Path $env:ProgramData 'EasyRMM'), (Join-Path $env:ProgramFiles 'EasyRMM'))) {
+            if (Test-Path -LiteralPath $d) {
+              Write-Host "$d is there; the collector test left it:"
+              Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+              throw "the collector test left $d behind (listed above)"
+            }
+          }
+          if (Get-Service -Name easyrmm-collect -ErrorAction SilentlyContinue) { throw 'the easyrmm-collect service is still there' }
       - name: Windows software and hardening scripts
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/jobs/ ./server/internal/jobs/logmeasure/ ./internal/winpolicy/
       # ADR-0073: defender.status's pinned script runs in Windows PowerShell on

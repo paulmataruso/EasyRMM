@@ -5,15 +5,12 @@ package host
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 )
@@ -28,29 +25,7 @@ func (WindowsServices) KeepStarted(ctx context.Context, s Service) error {
 		return fmt.Errorf("finding the system directory: %w", err)
 	}
 	def := watchdogXML(filepath.Join(sys, "sc.exe"), s.Name, cmp.Or(s.DisplayName, s.Name))
-	f, err := os.CreateTemp(filepath.Dir(s.Binary), "start-task-*.xml")
-	if err != nil {
-		return fmt.Errorf("writing the task's definition: %w", err)
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	// UTF-16 with a byte order mark, as the definition says it is.
-	text := utf16.Encode([]rune(def))
-	b := make([]byte, 2, 2+2*len(text))
-	b[0], b[1] = 0xFF, 0xFE
-	for _, u := range text {
-		b = binary.LittleEndian.AppendUint16(b, u)
-	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return fmt.Errorf("writing the task's definition: %w", err)
-	}
-	if out, err := schtasks(ctx, sys, "/Create", "/F", "/TN", WatchdogTask(s.Name), "/XML", f.Name()); err != nil {
-		return fmt.Errorf("registering the task %q: %w: %s", WatchdogTask(s.Name), err, out)
-	}
-	return nil
+	return registerTask(ctx, sys, filepath.Dir(s.Binary), WatchdogTask(s.Name), def)
 }
 
 // stopKeeping removes the task for a service; one that is not there is what

@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.22] - 2026-12-06
+
+Ships with patching engine 1.13.17 (no engine change; the version moves with the release).
+
+### Added
+
+- **Windows computers now collect logs** ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md), slice 3). When
+  `logs.collect` is on, the agent installs and starts the Windows service **EasyRMM Log Collector** (`easyrmm-collect`)
+  within a minute or two, with no agent restart, and removes it (with its spool and the access it was given) when the
+  switch goes off or the agent is uninstalled, the MSI too. Before, the setting did nothing on Windows.
+  - The service runs as the virtual account `NT SERVICE\easyrmm-collect`, not SYSTEM. A log is read only where its
+    access list names the account, so the agent adds it with read access to each collected channel (Group Policy still
+    wins). Where Configure logging is off, the agent does this itself and puts it back when collection stops.
+  - Its spool, `C:\ProgramData\EasyRMM\Collect`, is open only to administrators and the service. The agent's own state
+    folder is not readable by it.
+  - It remembers the last record it read in each log: a restart, a reboot or an update neither loses nor repeats events,
+    and a cleared log is read again from its start.
+  - The agent checks the service every minute, starts it if stopped, fixes its configuration every hour and restarts it
+    once when the agent starts, so that both run the same build. A service that is not running while collection is on
+    shows as a failing reader, `service:easyrmm-collect`, on the device's Logs tab.
+  - Limit: there is no Windows Filtering Platform filter around the service's network access; its code opens no
+    network connection ([guide](docs/operations/log-collection.md)).
+- **Restart agent.** A device action, and an item in the tree's row menu, restarts the EasyRMM agent on Windows and
+  Linux. It needs `device.edit` at the site and the computer's name typed, is written to the audit log
+  (`device.agent_restart`), and is refused while the agent is updating. The service manager does the restart, not the
+  agent; the start watchdog is the backstop. An agent that is too old is told to update first.
+- The Logs tab says "Nothing is collected from this computer", with the reason, when collection is on but no collector
+  can run (an unsupported system, or the collector could not be installed). It is not shown while a collector runs.
+- Per-package coverage floor for `agent/logcollect` (78).
+
+### Fixed
+
+- **The Hyper-V helper self-test failed on some runners** ("the cases did not catch: a changed reserve"). The space
+  reserve is the larger of 10 percent and 20 GiB, so a changed divisor was invisible on disks under 200 GiB. The volume
+  is now a seam, `Get-VolumeSpace`, which the case replaces with a fixed 1 TiB and 100 GiB volume.
+
 ## [1.0.0-rc.21] - 2026-12-05
 
 Ships with patching engine 1.13.16 (no engine change; the version moves with the release).
