@@ -185,6 +185,8 @@ type request struct {
 	HostRdp         []string  `json:"hostRdp"`
 	Keep            []keepRef `json:"keep"`
 	Acknowledged    []string  `json:"acknowledged"`
+	// Clean names the computer's settled changes: it drops its records of them when it arms this one.
+	Clean []string `json:"clean"`
 }
 
 // RulePrefixFor is the start of the names of the rules of one operation.
@@ -192,13 +194,16 @@ func RulePrefixFor(op uuid.UUID) string { return RulePrefix + op.String()[:8] + 
 
 // BuildRequest turns the wizard's specification, resolved on the computer's real ports, into the document the scripts take: the rules
 // with their names, ports and addresses. The computer judges them; nothing about a rule is decided there.
-func BuildRequest(r fwpolicy.Request) (json.RawMessage, error) {
+func BuildRequest(r fwpolicy.Request) (json.RawMessage, error) { return buildRequest(r, nil) }
+
+// buildRequest is BuildRequest with the settled changes the computer may drop (an apply names them; a preview does not).
+func buildRequest(r fwpolicy.Request, clean []string) (json.RawMessage, error) {
 	prefix := RulePrefixFor(r.Spec.OpID)
 	req := request{
 		OpID: r.Spec.OpID.String(), SpecSha: r.SpecSha, WindowSeconds: r.Spec.RevertMinutes * 60,
 		Profiles: nonNil(r.Spec.Profiles), Echo: r.Spec.ICMPEcho, Management: nonNil(r.Spec.Management),
 		VirtualNetworks: r.Spec.VirtualNetworks, Prefix: prefix, Vnet: []ruleDef{}, HostRdp: []string{},
-		Keep: []keepRef{}, Acknowledged: nonNil(r.Spec.Acknowledged),
+		Keep: []keepRef{}, Acknowledged: nonNil(r.Spec.Acknowledged), Clean: nonNil(clean),
 	}
 	for _, k := range r.Spec.Keep {
 		req.Keep = append(req.Keep, keepRef{Ref: k.Ref, Disable: k.Disable})
@@ -433,8 +438,23 @@ func (b backend) PreviewJob(ctx context.Context, c access.Caller, r fwpolicy.Req
 	return b.s.jobs.CreateNativeJob(ctx, c, r.Device.ID, b.s.job(ActionPreview, "Firewall policy: preview", pl, params, readTimeout, rbac.PermDeviceView, "check the firewall"))
 }
 
+// settled names the changes of a computer that are over, for the computer to drop its records of them. A failed read names none: the
+// computer's own seven days remain.
+func (s *Service) settled(ctx context.Context, device uuid.UUID) []string {
+	var ids []string
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		ids, err = changes.SettledIDs(ctx, tx, device, s.now())
+		return err
+	})
+	if err != nil {
+		return nil
+	}
+	return ids
+}
+
 func (b backend) ApplyJob(ctx context.Context, c access.Caller, r fwpolicy.Request) (*jobs.Job, error) {
-	params, err := BuildRequest(r)
+	params, err := buildRequest(r, b.s.settled(ctx, r.Device.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +474,7 @@ func (b backend) UndoJob(ctx context.Context, c access.Caller, d *devices.Device
 		Saved json.RawMessage `json:"saved"`
 	}
 	_ = json.Unmarshal(kept.HostState, &hs)
-	doc := map[string]any{"opId": op.String(), "undoes": kept.ID.String(), "windowSeconds": changes.DefaultWindow}
+	doc := map[string]any{"opId": op.String(), "undoes": kept.ID.String(), "windowSeconds": changes.DefaultWindow, "clean": append([]string{}, b.s.settled(ctx, d.ID)...)}
 	if len(hs.Saved) > 0 && string(hs.Saved) != "null" {
 		doc["saved"] = hs.Saved
 	}

@@ -425,14 +425,25 @@ function Remove-ChangeRunnerFile([string]$fn_OpId) {
     $null = Remove-HostRunFile 'Change' (Join-Path $fn_folder $fn_name)
     $null = Remove-HostRunFile 'Change' $fn_folder
 }
-# Records that are over for seven days go. The caller holds the lock.
-function Clear-ChangeRecords {
+# Records that are over for seven days go, and so do the ones the server names as settled ($fn_Settled: operation IDs of changes it has
+# closed and read the last word of). A named record goes only when it is kept or reverted (never one that is open, being made or being put
+# back, never a failed revert) and is not the current one. The caller holds the lock.
+function Clear-ChangeRecords([string[]]$fn_Settled = @()) {
+    $fn_named = @{}
+    foreach ($fn_s in @($fn_Settled)) {
+        $fn_g = [guid]::Empty
+        if ([guid]::TryParseExact([string]$fn_s, 'D', [ref]$fn_g)) { $fn_named[$fn_g.ToString()] = $true }
+    }
+    $fn_current = Get-HostRunValue 'Change' '' 'current'
     foreach ($fn_id in @(Get-HostRunSubKeyNames 'Change' 'Ops')) {
         $fn_e = $null
         try { $fn_e = Read-Change $fn_id } catch { $fn_e = $null }
         if ($null -eq $fn_e) { continue }
         $fn_ended = ConvertTo-UtcTime (Get-Prop $fn_e 'endedAt')
-        if ($null -ne $fn_ended -and ([datetime]::UtcNow - $fn_ended).TotalDays -gt 7) { Remove-HostRunSubKey 'Change' ('Ops\' + $fn_id) }
+        $fn_state = [string](Get-Prop $fn_e 'state')
+        $fn_old = ($null -ne $fn_ended -and ([datetime]::UtcNow - $fn_ended).TotalDays -gt 7)
+        $fn_settled = ($fn_named.ContainsKey($fn_id.ToLowerInvariant()) -and ($fn_state -eq 'kept' -or $fn_state -eq 'reverted') -and $fn_id -ne $fn_current)
+        if ($fn_old -or $fn_settled) { Remove-HostRunSubKey 'Change' ('Ops\' + $fn_id) }
     }
 }
 function Register-ChangeTask([string]$fn_OpId, [string]$fn_FileName, [string]$fn_Sha, [int]$fn_Window) {
@@ -466,7 +477,7 @@ function Remove-ChangeArm([string]$fn_OpId) {
 #   revert_pending:     another change is open (reason names its opId).
 #   revert_unavailable: nothing was changed; reason is all_signed, files_changed, folder_acl, not_armed or probe_failed.
 #   already_started:    this opId has a record.
-function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_Action, [int]$fn_Window, $fn_Saved, [string[]]$fn_WaitServices, [string]$fn_RunText, [string]$fn_RunSha) {
+function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_Action, [int]$fn_Window, $fn_Saved, [string[]]$fn_WaitServices, [string]$fn_RunText, [string]$fn_RunSha, [string[]]$fn_Settled = @()) {
     $fn_policy = ''
     try { $fn_policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $fn_policy = '' }
     if ($fn_policy -eq 'AllSigned') { return (New-ChangeResult $false 'revert_unavailable' 'all_signed') }
@@ -483,7 +494,7 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
         }
         $fn_open = Get-ChangeOpen
         if ($null -ne $fn_open) { return (New-ChangeResult $false 'revert_pending' ([string]$fn_open.opId)) }
-        Clear-ChangeRecords
+        Clear-ChangeRecords $fn_Settled
         try {
             $fn_state = Get-HostRunFolderState 'Change'
             if ($fn_state -eq 'missing') { New-HostRunFolder 'Change'; $fn_state = Get-HostRunFolderState 'Change' }

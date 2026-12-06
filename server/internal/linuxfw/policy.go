@@ -197,9 +197,8 @@ func (b policyBackend) PreviewJob(ctx context.Context, c access.Caller, r fwpoli
 		readTimeout, rbac.PermScriptRun, "check the firewall"))
 }
 
-// settledAfter is how long a closed change waits before the host is told it may drop its record: the server has
-// read the host's final word by then (a change closes only when its result, keep or deadline read has arrived).
-const settledAfter = 10 * time.Minute
+// settledAfter is how long a closed change waits before the host is told it may drop its record (changes.SettledAfter).
+const settledAfter = changes.SettledAfter
 
 // cleanWords names the computer's settled changes, so that the host drops its records of them with the next change.
 // Only a change the server has closed as kept, reverted, undone or refused is named, and never a failed revert.

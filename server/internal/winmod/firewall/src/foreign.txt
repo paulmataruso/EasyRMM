@@ -186,15 +186,15 @@ function Assert-NoOutboundAllowLoss($fn_rule) {
 #@@ Open-ForeignChange
 
 # Arms the revert before anything is altered (hostrun Install-ChangeRevert): the rule is saved, a SYSTEM task is set to put it back at
-# the deadline, and the dry run proves it can. Any refusal leaves the computer as it was. Returns what the server needs to settle the
-# change.
-function Open-ForeignChange($fn_rule, [string]$fn_action, [string]$fn_opId, [int]$fn_window) {
+# the deadline, and the dry run proves it can. Any refusal leaves the computer as it was. $fn_settled are the changes the server has
+# settled: the host drops its records of them. Returns what the server needs to settle the change.
+function Open-ForeignChange($fn_rule, [string]$fn_action, [string]$fn_opId, [int]$fn_window, [string[]]$fn_settled = @()) {
     $fn_snap = Get-RuleSnapshot $fn_rule
     if (@($fn_snap.unsupported).Count -gt 0) {
         Stop-With 'rule_not_restorable' ('That rule cannot be put back exactly if the change goes wrong (' + (@($fn_snap.unsupported) -join ', ') + '), so it is not changed here. Nothing was changed.')
     }
     $fn_saved = [ordered]@{ rules = @($fn_snap.rule) }
-    $fn_r = Install-ChangeRevert $fn_opId 'firewall' $fn_action $fn_window $fn_saved @('MpsSvc', 'BFE') $ChangeRunText $ChangeRunSha
+    $fn_r = Install-ChangeRevert $fn_opId 'firewall' $fn_action $fn_window $fn_saved @('MpsSvc', 'BFE') $ChangeRunText $ChangeRunSha $fn_settled
     if (-not $fn_r.ok) {
         if ($fn_r.code -eq 'revert_pending') { Stop-With 'revert_pending' 'This computer has a change that is not yet kept. Keep it or put it back first. Nothing was changed.' }
         if ($fn_r.code -eq 'already_started') { Stop-With 'already_started' 'This change was started already. Nothing was changed.' }

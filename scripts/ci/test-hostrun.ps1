@@ -218,6 +218,35 @@ Case 'keep: kept, the task and file go, a second keep answers kept' {
     Check 'a new change after a keep' $r2.ok $true
 }
 
+Case 'settled changes the server names are dropped when the next change is armed; an open or failed one never is' {
+    $file = New-Subject 'k'
+    $kept = [guid]::NewGuid().ToString()
+    $reverted = [guid]::NewGuid().ToString()
+    $failed = [guid]::NewGuid().ToString()
+    $unnamed = [guid]::NewGuid().ToString()
+    $null = Install-Test $kept 600 (New-Saved $file)
+    Check 'kept' (Invoke-ChangeKeep $kept).code 'kept'
+    $null = Install-Test $reverted 600 (New-Saved $file)
+    $null = Invoke-ChangeRevertNow $reverted
+    Wait-Until 'the revert' { (Get-State $reverted) -in 'reverted', 'revert_failed' } 120
+    Check 'reverted' (Get-State $reverted) 'reverted'
+    $null = Install-Test $failed 600 (New-Saved $file @{ fail = $true })
+    $null = Invoke-ChangeRevertNow $failed
+    Wait-Until 'the failed revert' { (Get-State $failed) -in 'reverted', 'revert_failed' } 120
+    Check 'revert_failed' (Get-State $failed) 'revert_failed'
+    $null = Install-Test $unnamed 600 (New-Saved $file)
+    Check 'kept again' (Invoke-ChangeKeep $unnamed).code 'kept'
+    $open = [guid]::NewGuid().ToString()
+    # the server names all four, and one that is not a change ID; the open change it arms is never named by a server, and is here to be sure
+    $r = (Install-ChangeRevert $open 'test' 'test_change' 600 (New-Saved $file) @() $runText $runSha @($kept, $reverted, $failed, $open, 'not-an-id'))
+    Check 'armed' $r.ok $true
+    Check 'the kept record is gone' ($null -eq (Read-Change $kept)) $true
+    Check 'the reverted record is gone' ($null -eq (Read-Change $reverted)) $true
+    Check 'a failed revert stays' (Get-State $failed) 'revert_failed'
+    Check 'a record not named stays' (Get-State $unnamed) 'kept'
+    Check 'the change being made stays' (Get-State $open) 'armed'
+}
+
 Case 'revert now: the task puts it back' {
     $file = New-Subject 'h'
     $id = [guid]::NewGuid().ToString()

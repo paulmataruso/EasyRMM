@@ -3,9 +3,9 @@ package policy
 // pins are the SHA-256 of each embedded script and of the runner file, written by gen.sh (firewall/gen.sh) and
 // reviewed with them: a changed script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"policy_apply":    "bf0c64c35b7ca1c776740c12f045e6590c4660005c66d3ae8a568963d7f68f2c",
-	"policy_ports":    "5302e9b5747c5b57af91bdde318aa269172e1b33c7ca39cfcd639e81e1bfad41",
-	"policy_preview":  "11043145dba641e46afb7a4c09d7b1330bd2973f97a94e3840e2b9c7ee4c7e35",
-	"policy_undo":     "33d15af9b58850e8b0b968582f7e0f1f2bbdc5427787b77f6fb57ee6d631b149",
-	"firewall-revert": "cb0a74aa9256e4e3d3aca0df37d5b82593bd21c73d85a9ffe89d68fd444c1bd3",
+	"policy_apply":    "04eb348c72207dee08bfb4ad2b3672fdea045607f3622da65dc26bda277ee70f",
+	"policy_ports":    "48f8998a45e1db314f903df9f4a57b1ec043c66a06e1145ca34078ebb66ec54d",
+	"policy_preview":  "4726c04fcb46f7ab4fd335b62ef670b4ace6ecca91e9eb8ce9ed812a84941c7f",
+	"policy_undo":     "4e22db57ef301eb17626b06dbb53d3419c1b66ce0a24d13830ec061791aecb97",
+	"firewall-revert": "1f035a0a9c49d9e9e7569255364b44460f41acead65f4554bec46cc7d1015100",
 }

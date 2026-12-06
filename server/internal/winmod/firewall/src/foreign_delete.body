@@ -8,7 +8,7 @@ try {
     Assert-NoOpenSession $found $allowCut
     Assert-NoOutboundAllowLoss $found
     $ruleId = [string]$found.Name
-    $change = Open-ForeignChange $found 'foreign_delete' ([string]$p.opId) (Get-ForeignWindow $p)
+    $change = Open-ForeignChange $found 'foreign_delete' ([string]$p.opId) (Get-ForeignWindow $p) @($p._clean)
     try {
         Remove-NetFirewallRule -InputObject $found
     } catch {

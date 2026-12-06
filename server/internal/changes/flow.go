@@ -103,6 +103,35 @@ func (s *Service) Settle(ctx context.Context, tx pgx.Tx, opID uuid.UUID, rec Hos
 	})
 }
 
+// SettledAfter is how long a closed change waits before the computer is told it may drop its record: the server has read the host's
+// final word by then (a change closes only when its result, keep or deadline read has arrived).
+const SettledAfter = 10 * time.Minute
+
+// settledLimit bounds the list SettledIDs returns; older records go with the host's own seven days.
+const settledLimit = 50
+
+// SettledIDs names the changes of a computer the server has closed as kept, reverted, undone or refused (never a failed revert, which
+// stays for a person to read), at least SettledAfter ago, newest first. A job that arms the next change sends the list, and the host drops
+// its records of them (Windows: HKLM\SOFTWARE\EasyRMM\Change\Ops\<id>). It runs in the caller's transaction.
+func SettledIDs(ctx context.Context, tx pgx.Tx, device uuid.UUID, now time.Time) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT id FROM device_changes
+		WHERE device_id = $1 AND status IN ('kept', 'reverted', 'undone', 'refused') AND closed_at IS NOT NULL AND closed_at <= $2
+		ORDER BY closed_at DESC LIMIT $3`, device, now.Add(-SettledAfter), settledLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id.String())
+	}
+	return out, rows.Err()
+}
+
 // MarkUndone records that a kept change was undone (the module's undo job succeeded).
 func (s *Service) MarkUndone(ctx context.Context, tx pgx.Tx, opID uuid.UUID) error {
 	_, err := tx.Exec(ctx, `UPDATE device_changes SET status = 'undone', closed_at = coalesce(closed_at, now()) WHERE id = $1 AND status = 'kept'`, opID)

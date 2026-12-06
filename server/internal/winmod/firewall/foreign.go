@@ -94,6 +94,7 @@ func foreignActions() []winmod.Action {
 			Permission: rbac.PermDeviceConfigure, Timeout: 180, Changes: true, Confirm: true,
 			Subject: "displayName", Change: foreignChange(),
 			Keep: 7 * 24 * time.Hour, Decode: winmod.Typed[ForeignChanged](),
+			Prepare: prepareForeign,
 		}
 	}
 	update := base(ActionForeignUpdate, "Change a rule EasyRMM did not add")
@@ -113,6 +114,16 @@ func foreignActions() []winmod.Action {
 		{Name: "allowSessionCut", Type: winmod.Bool},
 	}, foreignParams()...)
 	return []winmod.Action{update, del, enable}
+}
+
+// prepareForeign adds the changes of this computer the server has settled (the server-only parameter _clean): the computer drops its
+// records of them when it arms this one, so that kept and reverted entries do not pile up in its registry.
+func prepareForeign(ctx context.Context, tx pgx.Tx, req winmod.PrepareRequest) (*winmod.Prepared, error) {
+	ids, err := changes.SettledIDs(ctx, tx, req.Device.ID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return &winmod.Prepared{Inject: map[string]any{"_clean": ids}}, nil
 }
 
 // ControlScript is the text of the keep, revert and status jobs (script change_control, pinned in pins.go).

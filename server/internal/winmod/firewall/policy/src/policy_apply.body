@@ -12,7 +12,7 @@ try {
         Stop-With ([string]$first.code) ([string]$first.message)
     }
     $saved = New-PolicySaved $p $an
-    $arm = Install-ChangeRevert $id 'firewall' 'policy_apply' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha
+    $arm = Install-ChangeRevert $id 'firewall' 'policy_apply' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha @($p.clean)
     if (-not [bool]$arm.ok) { Stop-With ([string]$arm.code) (Get-PolicyChangeText ([string]$arm.code) ([string]$arm.reason)) }
     $failed = ''
     try {

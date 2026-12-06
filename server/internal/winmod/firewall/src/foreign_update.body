@@ -28,7 +28,7 @@ try {
     foreach ($key in @($splat.Keys)) { if ($key -ne 'Description' -and $key -ne 'NewDisplayName') { $narrows = $true } }
     if ($narrows) { Assert-NoOutboundAllowLoss $found }
 
-    $change = Open-ForeignChange $found 'foreign_update' ([string]$p.opId) (Get-ForeignWindow $p)
+    $change = Open-ForeignChange $found 'foreign_update' ([string]$p.opId) (Get-ForeignWindow $p) @($p._clean)
     try {
         Set-NetFirewallRule -InputObject $found @splat
     } catch {

@@ -194,3 +194,97 @@ func TestWritesAreRefusedWhileAChangeIsOpen(t *testing.T) {
 		t.Errorf("a read was refused: %v", err)
 	}
 }
+
+// A keep keeps what the host's record says of the change (its kind and what it saved), since the computer drops the record soon after:
+// the wizard's undo is built from it. A kept undo marks the policy it took away as undone.
+func TestKeptChangeKeepsItsSavedStateAndAKeptUndoMarksThePolicyUndone(t *testing.T) {
+	e := newForeignEnv(t)
+	record := RecordControl(e.cs)
+	run := func(id uuid.UUID, data string) {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]string{"opId": id.String()})
+		err := e.db.InTx(e.ctx, database.System, func(tx pgx.Tx) error {
+			return record(e.ctx, tx, jobs.NativeResult{Device: e.device, Payload: payload, Stdout: winmod.ResultPrefix + `{"ok":true,"version":1,"data":` + data + `,"error":null}`})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := e.open()
+	run(policy, `{"verb":"keep","opId":"x","code":"kept","state":"kept","kind":"apply","saved":{"kind":"apply","created":["EasyRMM-P-1-01"]}}`)
+	var hs struct {
+		Kind  string `json:"kind"`
+		Saved struct {
+			Created []string `json:"created"`
+		} `json:"saved"`
+	}
+	if err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
+		var raw []byte
+		if err := tx.QueryRow(e.ctx, `SELECT host_state FROM device_changes WHERE id = $1`, policy).Scan(&raw); err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &hs)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if hs.Kind != "apply" || len(hs.Saved.Created) != 1 {
+		t.Errorf("the kept change's record lost what the host saved: %+v", hs)
+	}
+
+	undo := e.open()
+	run(undo, `{"verb":"keep","opId":"x","code":"kept","state":"kept","kind":"undo","saved":{"kind":"undo","undoes":"`+policy.String()+`"}}`)
+	if s, _ := e.status(policy); s != "undone" {
+		t.Errorf("the policy a kept undo took away is %s, want undone", s)
+	}
+	if s, _ := e.status(undo); s != "kept" {
+		t.Errorf("the undo itself is %s", s)
+	}
+}
+
+// The server names the changes it has settled, for the computer to drop its records of them: only closed ones, not a failed revert, not an
+// open one, and not one closed a moment ago.
+func TestSettledIDsNameOnlyWhatTheComputerMayDrop(t *testing.T) {
+	e := newForeignEnv(t)
+	mk := func(status, closed string) uuid.UUID {
+		id := e.open()
+		e.exec(`UPDATE device_changes SET status = $2, closed_at = `+closed+` WHERE id = $1`, id, status)
+		return id
+	}
+	// One open change at a time per computer: each is closed before the next is opened.
+	kept := mk("kept", "now() - interval '1 hour'")
+	reverted := mk("reverted", "now() - interval '2 hours'")
+	undone := mk("undone", "now() - interval '3 hours'")
+	refused := mk("refused", "now() - interval '4 hours'")
+	_ = mk("revert_failed", "now() - interval '5 hours'")
+	_ = mk("kept", "now() - interval '1 minute'")
+	open := e.open()
+	var got []string
+	if err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		got, err = changes.SettledIDs(e.ctx, tx, e.device, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{kept.String(), reverted.String(), undone.String(), refused.String()}
+	if len(got) != len(want) {
+		t.Fatalf("named %v, want %v (not the open %s)", got, want, open)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("named %v, want %v", got, want)
+		}
+	}
+	// The foreign actions ask for the same list when the job is made.
+	var inj *winmod.Prepared
+	if err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		inj, err = prepareForeign(e.ctx, tx, winmod.PrepareRequest{Device: winmod.OperationDevice{ID: e.device}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := inj.Inject["_clean"].([]string); len(ids) != len(want) {
+		t.Errorf("prepareForeign injects %v", inj.Inject)
+	}
+}
