@@ -1553,9 +1553,10 @@ export interface JobRun {
   program: RunProgram | null;
   /**
    * Why a queued run is not delivered: "unable" when the device's agent said it cannot run it, "unreported" when the build
-   * it runs has not said. Absent otherwise.
+   * it runs has not said; "hyperv" while a Hyper-V operation holds the computer (a restart, shutdown or installer waits),
+   * and "hyperv_confirm" once such a run was kept back and waits for Run now or Cancel. Absent otherwise.
    */
-  held?: "unable" | "unreported";
+  held?: "unable" | "unreported" | "hyperv" | "hyperv_confirm";
   /** The job is only in the response for one run. */
   job?: Job;
   /**

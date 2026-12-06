@@ -3,7 +3,7 @@ import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, InlineError, KeyValueList, TableWrap } from "../../../../../components/ui";
 import { formatDateTime } from "../../../../../lib/format";
-import { SkeletonKeyValue, SkeletonTable } from "../../skeletons";
+import { SkeletonKeyValue } from "../../skeletons";
 import { failureText, useWinmodRead } from "../../winmod";
 import {
   BackupNowDialog, CopyGpoDialog, DeleteGpoDialog, LinkAddDialog, LinkEditDialog, LinkRemoveDialog, RenameGpoDialog, SecurityAddDialog,
@@ -11,8 +11,7 @@ import {
 } from "./GpoDialogs";
 import { AffectedSection } from "./AffectedSection";
 import { MODULE, STATUS_LABEL, versionText } from "./gpoText";
-import { SettingsTree } from "./SettingsTree";
-import type { Gpo, GpoDetail, GpoReport, LinkTree, Trustee, WmiFilters } from "./types";
+import type { Gpo, GpoDetail, LinkTree, Trustee, WmiFilters } from "./types";
 
 type Open =
   | { k: "copy" | "rename" | "delete" | "status" | "wmi" | "backup" | "secAdd" | "permAdd" | "linkAdd" }
@@ -26,16 +25,18 @@ export function GpoDetailDialog({
   gpo,
   perms,
   writable,
+  onEdit,
   onClose,
 }: {
   device: Device;
   gpo: Gpo;
   perms: { manage: boolean; link: boolean };
   writable: boolean;
+  /** Opens the GPO in the editor. */
+  onEdit: () => void;
   onClose: () => void;
 }) {
   const read = useWinmodRead<GpoDetail>(device.id, `${MODULE}.gpo_get`, { id: gpo.id });
-  const report = useWinmodRead<GpoReport>(device.id, `${MODULE}.gpo_report`, { id: gpo.id });
   const wmi = useWinmodRead<WmiFilters>(device.id, `${MODULE}.wmi_filters`, {}, perms.manage);
   const tree = useWinmodRead<LinkTree>(device.id, `${MODULE}.link_tree`, { offset: 0, pageSize: 60 }, perms.link);
   const [open, setOpen] = useState<Open | null>(null);
@@ -67,6 +68,7 @@ export function GpoDetailDialog({
               ]}
             />
             <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={onEdit}>Edit</Button>
               {can && perms.manage && (
                 <>
                   <Button size="sm" onClick={() => setOpen({ k: "status" })}>Status</Button>
@@ -146,15 +148,6 @@ export function GpoDetailDialog({
                 </table>
               </TableWrap>
               {can && perms.manage && <Button size="sm" className="mt-1" onClick={() => setOpen({ k: "permAdd" })}>Add a permission…</Button>}
-            </section>
-            <section aria-label="Settings">
-              <h3 className="mb-1 text-sm font-semibold">Settings</h3>
-              {report.data?.failure && <Alert tone="warn">{failureText(report.data.failure)}</Alert>}
-              {report.data?.data ? (
-                <SettingsTree report={report.data.data} />
-              ) : !report.data?.failure && (
-                <SkeletonTable columns={2} rows={4} />
-              )}
             </section>
           </>
         )}

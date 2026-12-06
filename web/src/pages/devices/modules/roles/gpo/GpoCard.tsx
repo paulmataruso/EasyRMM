@@ -16,7 +16,7 @@ export function GpoCard({ organizationId }: { organizationId: string }) {
   if (!allowed || data.error || !data.data || !data.data.enabled || data.data.domains.length === 0) return null;
   const d = data.data;
   return (
-    <Card title="Group Policy">
+    <Card title="Group Policy" id="gpo.card" collapsible>
       <div className="flex flex-col gap-5">
         {d.domains.map((x) => (
           <section key={x.domain} aria-label={x.domain} className="flex flex-col gap-3">

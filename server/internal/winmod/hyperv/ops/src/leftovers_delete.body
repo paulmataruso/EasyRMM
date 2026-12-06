@@ -1,0 +1,15 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'items')) { Stop-With 'invalid_params' 'The request does not name what to delete.' }
+    if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so nothing was deleted.' }
+    # Each item is "<opId>:<outputIndex>"; the items are one comma-separated text.
+    $items = @()
+    foreach ($pair in ([string]$p.items).Split(',')) {
+        $part = $pair.Split(':')
+        if ($part.Count -ne 2) { Stop-With 'invalid_params' 'An item must be an operation ID and an output number.' }
+        $items += [pscustomobject]@{ opId = $part[0]; outputIndex = [int]$part[1] }
+    }
+    Write-Result $true (Remove-Leftovers $items (ConvertTo-RegisteredSet $p._registeredVmIds)) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

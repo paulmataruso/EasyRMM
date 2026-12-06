@@ -400,3 +400,30 @@ func TestMoveUndoneByFailure(t *testing.T) {
 		t.Fatal("failed moves left changes behind")
 	}
 }
+
+// A computer with an open Hyper-V operation stays in its organization: its record would be left behind. A move to another
+// site of the organization takes the record with it (row-level security reads its site).
+func TestMoveRefusedWhileAHyperVOperationIsOpen(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.device(t, "hv-01", w.acme, w.hq)
+	op := w.insert(t, `INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, state, host_name)
+		VALUES (gen_random_uuid(), $1, $2, $3, 'write', 'hyperv.vhd_copy', 'running', 'HV-01') RETURNING id`, w.acme, w.hq, d)
+	_, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{d}, SiteID: w.main})
+	if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.KindConflict || ae.Code != "hyperv_operation_open" {
+		t.Fatalf("a move to another organization with an operation open: %v", err)
+	}
+	if org, _ := w.siteOf(t, d); org != w.acme {
+		t.Error("a refused move moved the device")
+	}
+	if _, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{d}, SiteID: w.branch}); err != nil {
+		t.Fatalf("a move to another site: %v", err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM hyperv_operations WHERE id = $1 AND site_id = $2`, op, w.branch); n != 1 {
+		t.Error("the record did not follow the device to its site")
+	}
+	w.exec(t, `UPDATE hyperv_operations SET state = 'abandoned', settled_at = now(), hold = false WHERE id = $1`, op)
+	if _, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{d}, SiteID: w.main}); err != nil {
+		t.Fatalf("a move after the operation closed: %v", err)
+	}
+}

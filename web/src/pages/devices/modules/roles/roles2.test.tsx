@@ -99,6 +99,32 @@ describe("the file shares view", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Share a folder" })).toBeNull();
   });
+
+  it("fills the folder of a new share from the folder picker, which refuses a drive root and stays editable by hand", async () => {
+    const browse = {
+      path: "D:\\", parent: "", volumes: [{ path: "D:\\", label: "Data", freeBytes: 5e11, sizeBytes: 1e12 }], defaults: [],
+      items: [{ name: "Shares", path: "D:\\Shares", kind: "folder" }], truncated: false,
+    };
+    const api = installFakeApi(routes(admin, roles([role("file_shares", "File shares")]), { ...results, "file_shares.folder_browse": browse }));
+    renderApp("/devices/d1?tab=roles");
+    await readNow();
+    await userEvent.click(await screen.findByRole("button", { name: "Share a folder" }));
+    const form = await screen.findByRole("dialog", { name: "Share a folder" });
+    const field = within(form).getByLabelText(/Folder on this computer/);
+    await userEvent.type(field, "E:\\Typed");
+    await userEvent.click(within(form).getByRole("button", { name: "Browse…" }));
+    const picker = await screen.findByRole("dialog", { name: "Choose the folder to share" });
+    await userEvent.dblClick(await within(picker).findByRole("treeitem", { name: "Data (D:)" }));
+    expect(within(picker).getByRole("button", { name: "OK" })).toBeDisabled();
+    expect(within(picker).getByText("A drive root cannot be shared. Pick a folder on it.")).toBeInTheDocument();
+    await userEvent.click(await within(picker).findByRole("treeitem", { name: "Shares" }));
+    await userEvent.click(within(picker).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose the folder to share" })).toBeNull());
+    expect(field).toHaveValue("D:\\Shares");
+    expect(winmod(api, "file_shares.folder_browse")!.body).toEqual({ params: {} });
+    await userEvent.type(field, "\\More");
+    expect(field).toHaveValue("D:\\Shares\\More");
+  });
 });
 
 const PRINT_STATUS: PrintStatus = { serviceState: "running", printerCount: 1, sharedCount: 0, jobCount: 1, domainController: false };

@@ -28,6 +28,25 @@ try { Assert-HvBackend } catch { $caught = $true; Write-Host "ok   without the s
 if (-not $caught) { Fail 'the backend check passed with the stand-in module removed' }
 Remove-HvWork
 
+# 1b. an enum type that is already loaded: the same one is accepted (a background load of the real assembly, or a second install),
+# a different one is refused, so a real type that is not what the stand-ins model still fails the run.
+$probe = Join-Path ([IO.Path]::GetTempPath()) ('hvprobe-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+$standins = Join-Path $here 'standins.ps1'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('hvprobe-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+@"
+param([string]`$Mode)
+. '$standins'
+if (`$Mode -eq 'twice') { Install-HvStandIns -Root '$work'; Remove-Module -Name 'Hyper-V' -Force; Install-HvStandIns -Root '$work'; 'accepted' }
+if (`$Mode -eq 'different') { Add-Type -TypeDefinition 'namespace Microsoft.HyperV.PowerShell { public enum ApicMode : int { Other = 7 } }'; try { Install-HvStandIns -Root '$work'; 'accepted' } catch { 'refused: ' + `$_.Exception.Message } }
+"@ | Set-Content -LiteralPath $probe
+try {
+    $same = (& $exe -NoProfile -NonInteractive -File $probe twice 2>&1 | Out-String)
+    if ($same -match 'accepted') { Write-Host 'ok   a second install in the same process is accepted' } else { Fail "a second install was refused: $same" }
+    $diff = (& $exe -NoProfile -NonInteractive -File $probe different 2>&1 | Out-String)
+    if ($diff -match 'refused: .*differs from enums.txt') { Write-Host 'ok   a loaded type that differs from enums.txt is refused' } else { Fail "a different loaded type was not refused: $diff" }
+} finally { Remove-Item -LiteralPath $probe, $work -Recurse -Force -ErrorAction SilentlyContinue }
+
 # 2. the cases against the real helpers and against broken ones
 function Invoke-Cases([string]$LibPath) {
     $argv = @('-NoProfile', '-NonInteractive', '-File', $entry, '-Backend', 'standin')

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import type { Device } from "../../../../../api/types";
-import { Alert, Badge, Button, Card, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
+import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import { failureText, useWinmodRead } from "../../winmod";
 import { RegistryRemoveDialog, RegistrySetDialog } from "./RegistryDialogs";
 import { MODULE } from "./gpoText";
@@ -39,18 +40,14 @@ export function RegistryPanel({ device, gpo, writable, canEdit }: { device: Devi
   }
 
   return (
-    <Card
-      title="Registry policies and preferences"
-      actions={
-        can && (
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => setOpen({ k: "set", mode: "policy" })}>Add a policy…</Button>
-            <Button size="sm" onClick={() => setOpen({ k: "set", mode: "preference" })}>Add a preference…</Button>
-          </div>
-        )
-      }
-    >
+    <>
       <div className="flex flex-col gap-3">
+        {can && (
+          <div className="flex justify-end gap-2">
+            <NewButton what="registry policy" onClick={() => setOpen({ k: "set", mode: "policy" })} />
+            <NewButton what="registry preference" onClick={() => setOpen({ k: "set", mode: "preference" })} />
+          </div>
+        )}
         <p className="text-xs text-muted">
           A policy is enforced and removed when the GPO stops applying. A preference is set once and stays. Both are written by
           Microsoft&apos;s own Group Policy commands, and a backup of the GPO is kept before each change.
@@ -75,7 +72,7 @@ export function RegistryPanel({ device, gpo, writable, canEdit }: { device: Devi
               </thead>
               <tbody>
                 {list.entries.map((e) => (
-                  <tr key={`${e.key}\\${e.name}`}>
+                  <tr key={`${e.key}\\${e.name}`} onDoubleClick={can ? () => setOpen({ k: "set", mode: "policy", entry: e }) : undefined}>
                     <td className="break-all text-xs">{e.key}</td>
                     <td className="font-medium">{e.name}</td>
                     <td>{e.type}</td>
@@ -102,6 +99,6 @@ export function RegistryPanel({ device, gpo, writable, canEdit }: { device: Devi
       </div>
       {open?.k === "set" && <RegistrySetDialog device={device} gpo={fresh} mode={open.mode} scope={scope} entry={open.entry} defaultKey={key || draft} onClose={() => setOpen(null)} />}
       {open?.k === "remove" && <RegistryRemoveDialog device={device} gpo={fresh} mode={open.mode} scope={scope} entry={open.entry} onClose={() => setOpen(null)} />}
-    </Card>
+    </>
   );
 }

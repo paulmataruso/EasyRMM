@@ -3,6 +3,7 @@
 import {
   forwardRef,
   useId,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -10,7 +11,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
-import { AlertTriangle, Inbox, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronRight, Inbox, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
 import { ApiError, errorMessage } from "../api/client";
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -87,23 +88,69 @@ export function IconButton({ label, children, className, ...rest }: ButtonHTMLAt
 // Layout primitives
 // ---------------------------------------------------------------------------------------------
 
-export function Card({ children, className, title, actions, padded = true, id }: {
+const CARD_KEY = "easyrmm.card.";
+
+function readCollapsed(id: string | undefined, fallback: boolean): boolean {
+  if (!id) return fallback;
+  try {
+    const v = window.localStorage.getItem(CARD_KEY + id);
+    return v === null ? fallback : v === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * A titled box. With `collapsible` the title is a button that folds the body away; the choice is kept per `id` in this browser
+ * (a convenience only: it falls back to `defaultCollapsed` when storage is not there). Without an `id` it is not remembered.
+ */
+export function Card({ children, className, title, actions, padded = true, id, collapsible = false, defaultCollapsed = false }: {
   children: ReactNode;
   className?: string;
   title?: ReactNode;
   actions?: ReactNode;
   padded?: boolean;
   id?: string;
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
 }) {
+  const [folded, setFolded] = useState(() => collapsible && readCollapsed(id, defaultCollapsed));
+  const body = useId();
+  const closed = collapsible && folded;
+  function toggle() {
+    const next = !folded;
+    setFolded(next);
+    if (!id) return;
+    try {
+      window.localStorage.setItem(CARD_KEY + id, next ? "1" : "0");
+    } catch {
+      /* the choice is a convenience */
+    }
+  }
   return (
     <section id={id} className={cx("rounded-lg border border-line bg-surface shadow-xs", className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-          {title && <h2 className="text-sm font-semibold text-fg">{title}</h2>}
+        <header className={cx("flex flex-wrap items-center justify-between gap-2 px-4 py-2.5", !closed && "border-b border-line")}>
+          {title && collapsible ? (
+            <h2 className="text-sm font-semibold text-fg">
+              <button
+                type="button"
+                aria-expanded={!closed}
+                aria-controls={body}
+                onClick={toggle}
+                className="-ml-1 inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <ChevronRight aria-hidden className={cx("size-4 shrink-0 text-muted transition-transform motion-reduce:transition-none", !closed && "rotate-90")} />
+                {title}
+              </button>
+            </h2>
+          ) : (
+            title && <h2 className="text-sm font-semibold text-fg">{title}</h2>
+          )}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={padded ? "p-4" : undefined}>{children}</div>
+      {!closed && <div id={body} className={padded ? "p-4" : undefined}>{children}</div>}
     </section>
   );
 }

@@ -19,7 +19,7 @@ export function BackupsPanel({ device, perms, writable }: { device: Device; perm
   const list = read.data ?? null;
   const exists = (id: string): Gpo | null => gpos.data?.data?.items.find((g) => g.id === id) ?? null;
   return (
-    <Card title="Backups" padded={false}>
+    <Card title="Backups" id="gpo.backups" collapsible padded={false}>
       <InlineError error={read.error} />
       <p className="border-b border-line px-4 py-2 text-xs text-muted">
         A backup of a GPO is taken before every change to it and kept here (the newest 20 of each GPO, and any under 90 days old).

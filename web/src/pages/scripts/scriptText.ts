@@ -235,6 +235,9 @@ export const HELD_TEXT: Record<NonNullable<JobRun["held"]>, string> = {
   unable: "The device's agent says it cannot run PowerShell 7 scripts, so the run is not sent. Update the agent; otherwise the run expires.",
   unreported:
     "The device's agent has not yet said whether it can run PowerShell 7 scripts, so the run is not sent. An agent says so within a minute of starting; update it if it does not.",
+  hyperv: "A Hyper-V operation is running on this computer, so a restart, shutdown or install waits. It is sent when the operation ends.",
+  hyperv_confirm:
+    "A Hyper-V operation held this run, and it never starts by itself afterwards. Choose Run now to send it, or Stop run to cancel it.",
 };
 
 /**
@@ -246,6 +249,8 @@ export const HELD_SENT_TEXT: Record<NonNullable<JobRun["held"]>, string> = {
     "The device took the script, but its agent has since changed to a version that cannot run PowerShell 7 scripts, so the run will not start. Update the agent; otherwise the run expires.",
   unreported:
     "The device took the script, but its agent has since changed versions and has not yet said whether it can run PowerShell 7 scripts, so the run is not sent again until it does.",
+  hyperv: "The device took the script, but a Hyper-V operation is running on it now, so the run is not sent again until the operation ends.",
+  hyperv_confirm: "A Hyper-V operation held this run. Choose Run now to send it, or Stop run to cancel it.",
 };
 
 /** "45 seconds", "5 minutes", "1 hour 30 minutes". */

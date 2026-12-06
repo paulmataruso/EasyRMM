@@ -108,6 +108,8 @@ type winmodRecord struct {
 	KeepSeconds int    `json:"keepSeconds"`
 	// Automatic is set for a read started on its own.
 	Automatic bool `json:"automatic,omitempty"`
+	// Operation is the kind of the Hyper-V operation the job starts, so that claim never sends it with a held kind.
+	Operation string `json:"operation,omitempty"`
 }
 
 // WinmodInput asks for one action of a module on one device.
@@ -122,6 +124,8 @@ type WinmodInput struct {
 	// (a tab that opened, the scheduled sweep), not one a person asked for.
 	// The job's audit rows say so.
 	Automatic bool `json:"-"`
+	// Acks are the extra confirmations the person gave beyond the typed one (Hyper-V: "easypatch_no_wait").
+	Acks []string `json:"acks"`
 }
 
 // WinmodRun is what a new action answers: the run to follow.
@@ -172,7 +176,10 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 	if err != nil {
 		return nil, err
 	}
-	if a.NeedsConfirm() {
+	// The housekeeping close the server sends on its own (Hyper-V: marks a journal entry a person already closed, starts no
+	// work) needs neither the typed confirmation nor a step-up: the person gave both when they closed the record.
+	housekeeping := c.IsSystem() && a.Control == winmod.ControlClose && bytes.Contains(chk.Params, []byte(`"housekeeping":true`))
+	if a.NeedsConfirm() && !housekeeping {
 		f := apperr.Fields{}
 		f.Check(in.Confirm == a.ConfirmText(chk.Subject), "confirm", "Confirm the action by sending exactly: "+a.ConfirmText(chk.Subject))
 		if err := f.Err(); err != nil {
@@ -182,11 +189,15 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 	if len(chk.Secrets) > 0 && s.sealer == nil {
 		return nil, apperr.Unavailable("winmod_unavailable", "Secrets cannot be sealed on this server.")
 	}
-	if a.NeedsStepUp() && s.stepUp == nil {
+	if a.NeedsStepUp() && !housekeeping && s.stepUp == nil {
 		return nil, apperr.Conflict("step_up_required", "This action needs step-up authentication (ADR-0055), which is not available yet.")
 	}
+	if needsGate(a) && s.operations == nil {
+		// An action of a Hyper-V operation never runs without the failure-safety gate.
+		return nil, apperr.Unavailable("operations_unavailable", "Hyper-V operations are not available on this server.")
+	}
 	rec := winmodRecord{Module: string(a.Module), Action: a.Name, Version: a.Version, ScriptSHA256: agentproto.HashScript(body),
-		Subject: chk.Subject, KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic}
+		Subject: chk.Subject, KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic, Operation: a.Operation}
 	for name := range chk.Secrets {
 		rec.Secrets = append(rec.Secrets, name)
 	}
@@ -210,6 +221,12 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		lane = agentproto.LaneQuick
 		needs = []string{agentproto.CapJobNativeLane}
 	}
+	gated := needsGate(a)
+	var (
+		opReq      winmod.OperationRequest
+		opChk      winmod.OperationCheck
+		needStepUp = a.NeedsStepUp() && !housekeeping
+	)
 	sp := &spec{lane: lane, alsoRequires: needs,
 		kind: KindWinmod, name: a.Label, shell: shell, body: body, args: []string{}, params: chk.Params,
 		timeout: a.Timeout, auditAction: "winmod." + a.Name, winmod: recJSON, ttl: ttl,
@@ -225,6 +242,9 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					jobID, name, sealed, expires); err != nil {
 					return err
 				}
+			}
+			if gated {
+				return s.operations.RecordOperation(ctx, tx, opReq, opChk, jobID)
 			}
 			return nil
 		},
@@ -282,8 +302,30 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					return nil, err
 				}
 			}
+			if gated {
+				// The failure-safety gate (ADR-0099 section 14): the preflight runs here, before any job exists, and
+				// its server-only parameters are added before the job is signed.
+				var plain map[string]any
+				dec := json.NewDecoder(bytes.NewReader(chk.Params))
+				dec.UseNumber()
+				if err := dec.Decode(&plain); err != nil {
+					return nil, err
+				}
+				opReq = winmod.OperationRequest{Caller: c, Device: winmod.OperationDevice{ID: t.id, Org: t.org, Site: t.site, Name: t.name, Accepts: t.accepts},
+					Action: a, Params: plain, Acks: in.Acks}
+				if opChk, err = s.operations.CheckOperation(ctx, tx, opReq); err != nil {
+					return nil, err
+				}
+				if sp.params, err = mergeInjected(chk.Params, opChk.Inject); err != nil {
+					return nil, err
+				}
+				needStepUp = needStepUp || opChk.StepUp
+			}
 		}
-		if a.NeedsStepUp() {
+		if needStepUp {
+			if s.stepUp == nil {
+				return nil, apperr.Conflict("step_up_required", "This action needs step-up authentication (ADR-0055), which is not available yet.")
+			}
 			return ts, s.stepUp.VerifyStepUp(ctx)
 		}
 		return ts, nil

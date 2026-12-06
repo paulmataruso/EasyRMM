@@ -39,11 +39,28 @@ type pebbleEnv struct {
 	t         *testing.T
 	Directory string
 	RootsPEM  []byte
-	HTTPPort  string // Pebble validates HTTP-01 here
-	TLSPort   string // and TLS-ALPN-01 here
-	mgmt      string // the mock DNS's management API
-	name      string // the container's name, for its log
+	HTTPPort  string       // Pebble validates HTTP-01 here
+	TLSPort   string       // and TLS-ALPN-01 here
+	mgmt      string       // the mock DNS's management API
+	name      string       // the container's name, for its log
+	httpLn    net.Listener // held from the start, so no other process can take the port before the test serves on it
+	tlsLn     net.Listener
 }
+
+// listenFree takes a port from the system (":0") and keeps the listener; the port is read back from it.
+func listenFree(t *testing.T) (net.Listener, string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	_, p, _ := net.SplitHostPort(ln.Addr().String())
+	return ln, p
+}
+
+// listeners hands over the two held listeners (Pebble only connects to them, so holding them costs nothing).
+func (e *pebbleEnv) listeners() (tls, http net.Listener) { return e.tlsLn, e.httpLn }
 
 func freePort(t *testing.T) string {
 	t.Helper()
@@ -76,7 +93,9 @@ func startPebble(t *testing.T, validity int) *pebbleEnv {
 	if os.Getenv("EASYRMM_TEST_NO_PEBBLE") != "" {
 		t.Skip("EASYRMM_TEST_NO_PEBBLE is set")
 	}
-	e := &pebbleEnv{t: t, HTTPPort: freePort(t), TLSPort: freePort(t)}
+	e := &pebbleEnv{t: t}
+	e.httpLn, e.HTTPPort = listenFree(t)
+	e.tlsLn, e.TLSPort = listenFree(t)
 	acmePort, mgmtPort, dnsPort, dnsMgmt := freePort(t), freePort(t), freePort(t), freePort(t)
 	dir := t.TempDir()
 	cfg := map[string]any{"pebble": map[string]any{
@@ -231,14 +250,7 @@ func (f *fixture) build(names []string, edit func(*Settings)) *Service {
 func (f *fixture) serve(svc *Service) {
 	f.t.Helper()
 	ctx, cancel := context.WithCancel(f.ctx)
-	tlsLn, err := net.Listen("tcp", "127.0.0.1:"+f.pb.TLSPort)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	httpLn, err := net.Listen("tcp", "127.0.0.1:"+f.pb.HTTPPort)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	tlsLn, httpLn := f.pb.listeners()
 	cfg := &tls.Config{GetCertificate: svc.GetCertificate, NextProtos: []string{"h2", "http/1.1", "acme-tls/1"}, MinVersion: tls.VersionTLS12}
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	hs := &http.Server{Handler: svc.CheckHandler(ok), TLSConfig: cfg, ReadHeaderTimeout: 5 * time.Second}

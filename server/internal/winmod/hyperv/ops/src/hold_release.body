@@ -1,0 +1,8 @@
+try {
+    if (-not (Test-Param 'opId')) { Stop-With 'invalid_params' 'The request does not name the operation.' }
+    $id = Get-Text $p 'opId'
+    if (-not (Remove-HoldIfThere $id)) { Stop-With 'no_hold' 'This computer holds nothing for that operation.' }
+    Write-Result $true ([ordered]@{ opId = $id; released = $true }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

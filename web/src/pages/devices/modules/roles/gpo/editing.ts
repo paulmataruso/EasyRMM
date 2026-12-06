@@ -22,6 +22,8 @@ export interface SecuritySetting {
   unit?: string;
   min?: number;
   max?: number;
+  /** An int must be a multiple of this (an event log's size is in blocks of 64 KB). */
+  step?: number;
   options?: { value: number; label: string }[];
   value: number | string | string[] | null;
   present: boolean;

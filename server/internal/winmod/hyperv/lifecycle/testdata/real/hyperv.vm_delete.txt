@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"done":true,"deleted":["C:\\HyperV\\phv-s-del\\solo.vhdx"],"kept":[],"folderRemoved":false,"truncated":false},"error":null}

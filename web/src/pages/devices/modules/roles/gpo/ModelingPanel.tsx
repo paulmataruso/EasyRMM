@@ -33,7 +33,7 @@ export function ModelingPanel({ device }: { device: Device }) {
   }
   const r = run.data ?? null;
   return (
-    <Card title="Group Policy Modeling">
+    <Card title="Group Policy Modeling" id="gpo.modeling" collapsible>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <p className="text-xs text-muted">Pick the containers a computer and a user would be in. Nothing is moved and nothing is changed.</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

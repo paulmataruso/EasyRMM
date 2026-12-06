@@ -16,11 +16,16 @@ type Base = { device: Device } & Close;
 const expect = (g: Gpo) => ({ expectComputerVersion: g.computer.directory, expectUserVersion: g.user.directory });
 const dflt = (g: Gpo) => (g.default ? g.name : undefined);
 
-export function CreateGpoDialog({ device, onClose }: Base) {
+/** Creates a GPO; `onCreated` gets the new GPO's identifier and name, to open the editor on it. */
+export function CreateGpoDialog({ device, onClose, onCreated }: Base & { onCreated?: (created: { id: string; name: string }) => void }) {
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
   return (
     <GpoChangeDialog device={device} title="Create a GPO" label="Create" valid={name.trim().length > 0} onClose={onClose}
+      onDone={(d) => {
+        const r = d as { gpoId?: string; gpoName?: string } | null;
+        if (r?.gpoId) onCreated?.({ id: r.gpoId, name: r.gpoName || name.trim() });
+      }}
       op={{ action: "gpo_create", params: { newName: name.trim(), comment: comment.trim() || undefined }, subject: name.trim() }}>
       <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
       <TextField label="Comment" value={comment} onChange={(e) => setComment(e.target.value)} />

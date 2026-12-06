@@ -8,13 +8,13 @@ function Get-VmSystem($Vm) {
     return $found[0]
 }
 
-# -1 while a job has not failed; otherwise its error code (terminated, killed or exception).
+# -1 while a job has not failed; otherwise its error code (terminated, killed or exception). The job is read by its ID through
+# CIM_ConcreteJob, whatever its class.
 function Get-JobFailure([string]$JobId) {
-    foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ConcreteJob -ErrorAction SilentlyContinue)) {
-        if ((ConvertTo-GuidText $j.InstanceID) -ne $JobId) { continue }
-        $s = [int]$j.JobState
-        if ($s -ge 8 -and $s -le 10) { return [int]$j.ErrorCode }
-    }
+    $j = Get-JobById $JobId
+    if ($null -eq $j) { return -1 }
+    $s = [int]$j.JobState
+    if ($s -ge 8 -and $s -le 10) { return [int]$j.ErrorCode }
     return -1
 }
 
@@ -53,21 +53,23 @@ function Test-HypervisorPresent {
 }
 
 # The guest can only be asked to shut down or restart when its Shutdown service (by its GUID) is enabled and reports Ok.
-function Assert-ShutdownService($Vm) {
+function Assert-ShutdownService($Vm, [string]$What = 'shut down') {
     $want = '9f8233ac-be49-4c79-8ee3-e7e1985b2077'
     $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
     if ($svc.Count -ne 1 -or (Get-Prop $svc[0] 'Enabled') -ne $true -or (ConvertTo-EnumText (Get-Prop $svc[0] 'PrimaryOperationalStatus')) -ne 'ok') {
-        Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering. Turn it off instead.'
+        Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $What + ': its Shutdown integration service is off or not answering. Turn it off instead.')
     }
 }
 
 # Asks the guest to shut down or restart (Force closes guest applications; it never turns the VM off). Nothing here ever
 # escalates to a turn off. A shut down waits up to 120 seconds; the VM may still be stopping when the answer comes.
 function Invoke-GuestShutdown($Vm, [string]$Method, [string]$Want, [int]$Seconds) {
-    Assert-ShutdownService $Vm
+    $what = 'shut down'
+    if ($Method -eq 'InitiateReboot') { $what = 'restart' }
+    Assert-ShutdownService $Vm $what
     $id = ConvertTo-GuidText $Vm.Id
     $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ShutdownComponent | Where-Object { ([string]$_.SystemName).ToLowerInvariant() -eq $id })
-    if ($found.Count -ne 1) { Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is not answering.' }
+    if ($found.Count -ne 1) { Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $what + ': its Shutdown integration service is not answering.') }
     $comp = $found[0]
     if (@($comp.CimClass.CimClassMethods | Where-Object { $_.Name -eq $Method }).Count -eq 0) {
         Stop-With 'not_supported' 'This version of Hyper-V cannot ask the guest to do this.'
@@ -149,7 +151,10 @@ function Get-DeletePlan($Vm) {
     return @{ Delete = $delete; Kept = $kept; Present = $present }
 }
 
-function Remove-DiskFiles($Plan) {
+
+# Deletes the planned disk files, and only through Remove-FileSafely: it reads who uses each file again at that moment, refuses a
+# link or a cluster volume, a file of any other kind, and a file another host could use (ADR-0099 section 1b.7).
+function Remove-DiskFiles($Plan, $RegisteredIds) {
     $deleted = New-Object System.Collections.ArrayList
     foreach ($f in $Plan.Delete) {
         $why = ''
@@ -160,10 +165,8 @@ function Remove-DiskFiles($Plan) {
             if ($Plan.Present[$f] -eq $true) { [void]$deleted.Add($f) } else { $why = 'missing' }
         }
         else {
-            try {
-                Remove-Item -LiteralPath $f -Force -ErrorAction Stop
-                [void]$deleted.Add($f)
-            } catch { $why = 'failed' }
+            $r = Remove-FileSafely $f $RegisteredIds
+            if ($r.ok) { [void]$deleted.Add($f) } else { $why = [string]$r.reason }
         }
         if ($why -ne '') { [void]$Plan.Kept.Add([ordered]@{ path = $f; reason = $why }) }
     }
@@ -174,38 +177,103 @@ function Remove-DiskFiles($Plan) {
 function Remove-EmptyFolder([string]$Folder, [string[]]$Defaults) {
     if ([string]::IsNullOrEmpty($Folder) -or $Folder.TrimEnd('\').Length -le 2) { return $false }
     foreach ($d in $Defaults) { if ($d -and $Folder.TrimEnd('\').Equals($d.TrimEnd('\'), 'OrdinalIgnoreCase')) { return $false } }
-    if ((Get-PathReason $Folder) -ne '') { return $false }
-    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return $false }
-    if (@(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    return (Remove-FolderIfEmpty $Folder)
+}
+
+# The delete's record. It has no runner: this script runs the three steps itself and writes each one down before and after, so a stop
+# at any point leaves the files that are still there named in Leftovers (ADR-0099 section 1b.5). The entry says it is the script's own
+# (inline) and which process owns it, so the runner does not take a live one for an orphan.
+function Set-DeleteStep($E, [int]$Index, [string]$State, [string]$Safe) {
+    $f = @{ state = $State }
+    if ($State -eq 'running') { $f.startedAt = (Get-NowText) }
+    if ($State -eq 'done') { $f.endedAt = (Get-NowText); $f.percent = 100 }
+    $progress = Set-OpStep $E $Index $f
+    if ($Safe -ne '') { Set-Prop $E.safeState 'text' $Safe }
+    $null = Save-OpEntry $E $progress
+}
+function Start-DeleteJournal($Vm, [string]$OpId, $Plan, $Limits) {
+    $steps = @(
+        [pscustomobject]@{ name = 'plan'; title = 'Work out what the virtual machine uses'; onFail = 'end' }
+        [pscustomobject]@{ name = 'remove_vm'; title = 'Remove the virtual machine from Hyper-V'; atomic = $true }
+        [pscustomobject]@{ name = 'remove_files'; title = 'Delete the files only this virtual machine used' }
+    )
+    $params = [pscustomobject]@{ deleteFiles = ($null -ne $Plan) }
+    $r = New-OpJournal $OpId 'vm_delete' 'vm_delete' (ConvertTo-GuidText $Vm.Id) ([string]$Vm.Name) @('vm', 'disk') $params $steps '' '' $Limits 'Nothing has been deleted yet.'
+    if (-not $r.created) { Stop-With 'already_started' 'This delete was started already.' }
+    $e = $r.entry
+    $me = Get-Process -Id $PID
+    Set-Prop $e 'inline' $true
+    Set-Prop $e 'runner' ([pscustomobject][ordered]@{ pid = $PID; startedAt = (ConvertTo-TimeText $me.StartTime) })
+    Set-Prop $e 'state' 'running'
+    Set-Prop $e 'ackAt' (Get-NowText)
+    Set-Prop $e 'startedAt' (Get-NowText)
+    if ($null -ne $Plan) {
+        foreach ($f in $Plan.Delete) { $null = Add-OpOutput $e 'file' ([string]$f) 2 $true $null }
+    }
+    $null = Save-OpEntry $e $true
+    return $e
+}
+function Set-DeleteEnded($E, [string]$State, $Err) {
+    Set-Prop $E 'state' $State
+    Set-Prop $E 'endedAt' (Get-NowText)
+    if ($State -eq 'interrupted') {
+        Set-Prop $E 'endedAt' $null
+        Set-Prop $E 'error' ([pscustomobject][ordered]@{ code = 'command_failed'; message = [string]$Err })
+        $mx = Lock-OpJournal
+        try {
+            $null = Write-OpEntry $E
+            $h = Read-OpJson ('Hold\' + [string]$E.opId) 'hold'
+            if ($null -ne $h) { Set-HostHoldFields ([string]$E.opId) @{ stalledLimitSeconds = $h.ceilingSeconds } }
+        } finally { Unlock-OpJournal $mx }
+        return
+    }
+    $mx = Lock-OpJournal
     try {
-        Remove-Item -LiteralPath $Folder -Force -ErrorAction Stop
-        return $true
-    } catch { return $false }
+        $null = Write-OpEntry $E
+        Remove-HostHold ([string]$E.opId)
+    } finally { Unlock-OpJournal $mx }
 }
 
 # Removes the VM and, when asked, the disk files only it uses. The lists are cut at 200 rows each.
-function Remove-VmAndFiles($Vm, [bool]$DeleteFiles) {
+function Remove-VmAndFiles($Vm, [bool]$DeleteFiles, $RegisteredIds, [string]$OpId, $Limits) {
     $plan = $null
     if ($DeleteFiles) { $plan = Get-DeletePlan $Vm }
     $root = [string]$Vm.Path
     $snap = [string]$Vm.SnapshotFileLocation
     $vmHost = Hyper-V\Get-VMHost
     $defaults = @([string]$vmHost.VirtualMachinePath, [string]$vmHost.VirtualHardDiskPath)
-    $Vm | Hyper-V\Remove-VM -Force -ErrorAction Stop
+    $entry = Start-DeleteJournal $Vm $OpId $plan $Limits
     $deleted = @()
     $kept = @()
     $folder = $false
-    if ($DeleteFiles) {
-        $deleted = @(Remove-DiskFiles $plan)
-        $kept = @($plan.Kept)
-        if ($root) {
-            foreach ($sub in @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks')) { [void](Remove-EmptyFolder (Join-Path $root $sub) $defaults) }
-            [void](Remove-EmptyFolder $snap $defaults)
-            $folder = Remove-EmptyFolder $root $defaults
+    try {
+        Set-DeleteStep $entry 0 'done' ''
+        Set-DeleteStep $entry 1 'running' 'Nothing has been deleted yet. The virtual machine is still registered.'
+        $Vm | Hyper-V\Remove-VM -Force -ErrorAction Stop
+        Set-DeleteStep $entry 1 'done' 'The virtual machine is removed. Its files that are left are listed in Leftovers.'
+        Set-DeleteStep $entry 2 'running' ''
+        if ($DeleteFiles) {
+            $deleted = @(Remove-DiskFiles $plan $RegisteredIds)
+            $kept = @($plan.Kept)
+            if ($root) {
+                foreach ($sub in @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks')) { [void](Remove-EmptyFolder (Join-Path $root $sub) $defaults) }
+                [void](Remove-EmptyFolder $snap $defaults)
+                $folder = Remove-EmptyFolder $root $defaults
+            }
+            foreach ($o in @($entry.outputs)) {
+                if ($deleted -contains [string]$o.value) { $o.state = 'gone' }
+            }
         }
+        Set-DeleteStep $entry 2 'done' 'Everything is deleted.'
+    } catch {
+        $why = $_.Exception.Message
+        Set-DeleteEnded $entry 'interrupted' $why
+        throw
     }
+    Set-DeleteEnded $entry 'succeeded' $null
     return [ordered]@{
         done = $true
+        opId = $OpId
         deleted = @($deleted | Select-Object -First 200)
         kept = @($kept | Select-Object -First 200)
         folderRemoved = $folder

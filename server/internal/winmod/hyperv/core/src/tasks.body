@@ -1,6 +1,14 @@
 try {
     Import-HyperV
     $rows = @(Get-JobRows)
+    $map = Get-OpJobMap
+    foreach ($r in $rows) {
+        $key = ([string]$r.instanceId).ToLowerInvariant()
+        if ($map.ContainsKey($key)) {
+            $r['opId'] = $map[$key].opId
+            $r['step'] = $map[$key].step
+        }
+    }
     $data = [ordered]@{ items = @($rows) }
     Write-Result $true $data $null $null
 } catch {

@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/hyperv/blockers"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 )
@@ -63,6 +64,9 @@ func (s *Service) RequestRemoval(ctx context.Context, c access.Caller, deviceID 
 		return "", apperr.Conflict("no_job_key", "The server cannot sign instructions to agents.")
 	}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		if err := blockers.CheckBlockers(ctx, tx, d.ID, d.Name); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO device_removals (device_id, id, requested_by) VALUES ($1, $2, $3)
 			ON CONFLICT (device_id) DO UPDATE SET id = $2, requested_at = now(), requested_by = $3,
 				sent_at = NULL, reported_at = NULL, error = ''`, d.ID, uuid.New(), userID(c)); err != nil {
@@ -140,6 +144,9 @@ func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, for
 			return err
 		}
 		org = r.org
+		if err := blockers.CheckBlockers(ctx, tx, id, r.name); err != nil {
+			return err
+		}
 		key := r.key
 		if !forced {
 			key = nil

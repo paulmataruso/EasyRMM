@@ -8,6 +8,7 @@ then restarts when the delay is over, and programs that are still open are close
 a restart when its servicing, Windows Update, or a new computer name or domain is waiting for one. Files that
 wait to be replaced at the next start are shown, but are no reason by themselves: many installers leave some.
 With -WhatIf it only says what it would do.
+Exit code 3: a Hyper-V operation holds this computer (a virtual machine operation is running or stopped half-way), and nothing was done.
 Exit code 0: no restart is needed, the restart is planned (or would be), or nothing was done because someone is
 signed in and -OnlyIfNobodySignedIn was given. Exit code 1: a restart is needed and Windows did not take it.
 #>
@@ -21,6 +22,34 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# A Hyper-V operation runs, or stopped half-way, on this computer (ADR-0099 section 1b.4): a restart now could damage a virtual machine.
+# Its hold is in the registry, written by the operation before it began. By this computer's own clock a hold is live while the
+# operation is under its ceiling and has not stalled; a hold that cannot be read counts as live. No hold at all is not a hold.
+function Test-HyperVHold {
+    try {
+        $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $holds = $root.OpenSubKey('SOFTWARE\EasyRMM\HyperV\Hold')
+        if ($null -eq $holds) { return $false }
+        $now = [datetime]::UtcNow
+        $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+        foreach ($id in $holds.GetSubKeyNames()) {
+            $live = $true
+            try {
+                $h = ConvertFrom-Json -InputObject ([string]($holds.OpenSubKey($id).GetValue('hold')))
+                $started = [datetime]::Parse([string]$h.startedAt, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+                $last = [datetime]::Parse([string]$h.lastProgressAt, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+                $live = ((($now - $started).TotalSeconds -lt [double]$h.ceilingSeconds) -and (($now - $last).TotalSeconds -lt [double]$h.stalledLimitSeconds))
+            } catch { $live = $true }
+            if ($live) { return $true }
+        }
+    } catch { return $true }
+    return $false
+}
+if (Test-HyperVHold) {
+    Write-Output 'Result: held by a Hyper-V operation; not run. A virtual machine operation is running or stopped half-way on this computer, and a restart could damage a virtual machine. Nothing was changed.'
+    exit 3
+}
 
 # Under -WhatIf, PowerShell would also "not do" the loading of its CIM cmdlets and print a line for each alias
 # they define. Load them first, with the dry run off for that moment only.

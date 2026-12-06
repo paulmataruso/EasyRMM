@@ -1,0 +1,394 @@
+# The operations actions (ADR-0099 section 1b; docs/notes/hyperv-safety-contract.md section 7). They read and change the journal and the
+# holds under the journal mutex, and the runner does the rest. Nothing here cancels a job unless a person asked for that job.
+
+function Test-OpenEntries {
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -ne $e -and ([string]$e.state -eq 'starting' -or [string]$e.state -eq 'running')) { return $true }
+    }
+    return $false
+}
+function Get-RunnerReasonText([string]$Reason) {
+    switch ($Reason) {
+        'all_signed' { return 'Machine policy requires every script to be signed (AllSigned), so the Hyper-V runner cannot be started here.' }
+        'folder_acl' { return 'The runner folder has an owner or access list other than SYSTEM and Administrators, so it is not used.' }
+        'files_changed' { return 'The runner files are missing or do not match their pinned checksums.' }
+        'task_disabled' { return 'The runner task is disabled.' }
+        'no_ack' { return 'The runner did not answer within 15 seconds.' }
+    }
+    return 'The runner is not set up on this computer.'
+}
+
+# hold_release: the host's hold of one operation goes, under the journal mutex. The entry is not touched. False when there was none.
+function Remove-HoldIfThere([string]$OpId) {
+    $mx = Lock-OpJournal
+    try {
+        if (-not (Test-OpSubKey ('Hold\' + $OpId))) { return $false }
+        Remove-HostHold $OpId
+        return $true
+    } finally { Unlock-OpJournal $mx }
+}
+
+# ---- op_status ----
+function ConvertTo-EntryView($E, [bool]$Full) {
+    $o = [ordered]@{}
+    foreach ($prop in $E.PSObject.Properties) {
+        if (-not $Full -and ($prop.Name -eq 'steps' -or $prop.Name -eq 'outputs')) { continue }
+        $o[$prop.Name] = $prop.Value
+    }
+    if ($Full) {
+        $o['detail'] = 'full'
+        # Each step that names a job shows that job as it is now, read by its ID (the runner decides about it; this only reports).
+        foreach ($s in @($E.steps)) {
+            if ([string](Get-Prop $s 'jobId') -ne '' -and [string](Get-Prop $s 'jobKind') -ne 'bits') { Set-Prop $s 'job' (Read-JobInfo ([string]$s.jobId)) }
+        }
+    } else {
+        $o['detail'] = 'summary'
+        $o['stepCount'] = @($E.steps).Count
+    }
+    return $o
+}
+function Get-StatusText($R) { return (ConvertTo-Json -InputObject $R -Compress -Depth 14) }
+function Get-OpStatus([string[]]$Ids) {
+    $open = $false
+    $entries = @()
+    $now = [datetime]::UtcNow
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $state = [string]$e.state
+        $isOpen = ($state -eq 'starting' -or $state -eq 'running' -or $state -eq 'interrupted')
+        if ($state -eq 'starting' -or $state -eq 'running') { $open = $true }
+        $asked = (@($Ids) -contains $id)
+        if (-not $isOpen -and -not $asked) {
+            $ended = ConvertTo-UtcTime $e.endedAt
+            if ($null -ne $ended -and ($now - $ended).TotalDays -gt 30) { continue }
+        }
+        $entries += [pscustomobject]@{ view = (ConvertTo-EntryView $e ($isOpen -or $asked)); open = $isOpen; at = [string]$e.endedAt }
+    }
+    $tombs = @()
+    foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
+        try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone'; if ($null -ne $t) { $tombs += $t } } catch { $null = $_ }
+    }
+    $holds = @()
+    foreach ($h in @(Get-HostHolds)) {
+        $v = Get-Prop $h 'hold'
+        $holds += [ordered]@{
+            opId = $h.opId
+            startedAt = Get-Prop $v 'startedAt'
+            lastProgressAt = Get-Prop $v 'lastProgressAt'
+            stalledLimitSeconds = Get-Prop $v 'stalledLimitSeconds'
+            ceilingSeconds = Get-Prop $v 'ceilingSeconds'
+            kind = Get-Prop $v 'kind'
+            vm = Get-Prop $v 'vm'
+            live = $h.live
+            hasEntry = $h.hasEntry
+        }
+    }
+    $runner = Get-OpRunnerState $open
+    $cut = [ordered]@{ entries = 0; tombstones = 0 }
+    # 56 KiB of the 64 KiB result: tombstones go first (oldest first), then ended summaries, then the jobs of ended entries. Never an open entry or a hold.
+    $tombs = @($tombs | Sort-Object { [string]$_.endedAt } -Descending)
+    $ended = @($entries | Where-Object { -not $_.open } | Sort-Object { $_.at } -Descending)
+    $keepOpen = @($entries | Where-Object { $_.open })
+    while ($true) {
+        $r = [ordered]@{
+            schemaVersion = 1; generatedAt = (Get-NowText); hostName = [Environment]::MachineName
+            bootTime = (ConvertTo-TimeText (Get-HostBootTime)); runner = $runner
+            entries = @(@($keepOpen | ForEach-Object { $_.view }) + @($ended | ForEach-Object { $_.view }))
+            tombstones = @($tombs); holds = @($holds); truncated = $cut
+        }
+        if ((Get-StatusText $r).Length -le 57344) { return $r }
+        if ($tombs.Count -gt 0) { $n = [math]::Max(1, [int]($tombs.Count / 4)); $tombs = @($tombs | Select-Object -First ($tombs.Count - $n)); $cut.tombstones += $n; continue }
+        if ($ended.Count -gt 0) { $n = [math]::Max(1, [int]($ended.Count / 4)); $ended = @($ended | Select-Object -First ($ended.Count - $n)); $cut.entries += $n; continue }
+        return $r
+    }
+}
+
+# ---- requests that carry an epoch: found and checked under the mutex ----
+function Get-RequestEntry([string]$OpId, [int]$Epoch) {
+    $e = Read-OpEntry $OpId
+    if ($null -eq $e) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
+    if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
+    return $e
+}
+# A step that was interrupted goes back to the start, unless its job still runs: then it is watched again, and the runner sees it end.
+# A writing step first has its staged output deleted: a file it did not see finish is never used.
+function Reset-StepForResume($E, $Step) {
+    if ([string](Get-Prop $Step 'jobId') -ne '' -and [string]$Step.jobKind -ne 'bits') {
+        $info = Read-JobInfo ([string]$Step.jobId)
+        if ($info.found -and (Test-JobActive ([int]$info.jobState))) { Set-Prop $Step 'state' 'running'; Set-Prop $Step 'error' $null; return }
+    }
+    if ([string](Get-Prop $Step 'jobId') -ne '' -and [string]$Step.jobKind -eq 'bits') {
+        $j = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        if ($null -ne $j -and [string]$j.JobState -ne 'Error' -and [string]$j.JobState -ne 'Cancelled') { Set-Prop $Step 'state' 'running'; Set-Prop $Step 'error' $null; return }
+    }
+    if ($Step.writing -eq $true) {
+        foreach ($i in @($Step.outputs)) {
+            $o = @($E.outputs)[[int]$i]
+            if ([string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
+            if ([string]$o.kind -eq 'stagedFile' -and (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { $null = Remove-FileSafely ([string]$o.value) $null }
+            if ([string]$o.kind -eq 'stagedFile') { Set-Prop $o 'state' 'planned' }
+        }
+    }
+    Set-Prop $Step 'state' 'pending'
+    Set-Prop $Step 'attempt' ([int]$Step.attempt + 1)
+    Set-Prop $Step 'jobId' $null
+    Set-Prop $Step 'jobKind' $null
+    Set-Prop $Step 'job' $null
+    Set-Prop $Step 'work' $null
+    Set-Prop $Step 'error' $null
+}
+# Resume or Roll back: the entry goes back to running with the next epoch and no acknowledgement, the runner is started, and the
+# script waits for it. When no runner answers, the entry is put back as it was (interrupted) and nothing runs.
+function Resume-OpEntry([string]$OpId, [int]$Epoch, [string]$Direction, $Ids, [string]$RunText, [string]$RunSha) {
+    $why = Install-OpRunner $RunText $RunSha '' '' ''
+    if ($why -ne '') { Stop-With 'runner_unavailable' (Get-RunnerReasonText $why) }
+    $mx = Lock-OpJournal
+    $step = ''
+    try {
+        $e = Get-RequestEntry $OpId $Epoch
+        if ([string]$e.state -ne 'interrupted') { Stop-With 'not_interrupted' 'This operation is not interrupted.' }
+        $touched = @($e.steps | Where-Object { [string]$_.state -ne 'pending' -and [string]$_.state -ne 'skipped' })
+        if ($Direction -eq 'rollback') {
+            if (@($touched | Where-Object { [string](Get-Prop $_ 'rollback') -ne '' -and [string]$_.state -ne 'rolled_back' }).Count -eq 0) { Stop-With 'no_rollback' 'There is nothing to undo in this operation.' }
+            Set-OpValue ('Ops\' + $OpId) 'ids' (ConvertTo-Json -InputObject @($Ids) -Compress)
+        } else {
+            $todo = @($e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
+            if ($todo.Count -gt 0) { Reset-StepForResume $e $todo[0]; $step = [string]$todo[0].name }
+        }
+        Set-Prop $e 'epoch' ([int]$e.epoch + 1)
+        Set-Prop $e 'state' 'running'
+        Set-Prop $e 'direction' $Direction
+        Set-Prop $e 'ackAt' $null
+        Set-Prop $e 'error' $null
+        Set-Prop $e 'lastProgressAt' (Get-NowText)
+        $null = Write-OpEntry $e
+        if (Test-OpSubKey ('Hold\' + $OpId)) { Set-HostHoldFields $OpId @{ lastProgressAt = [string]$e.lastProgressAt } }
+    } finally { Unlock-OpJournal $mx }
+    if ((Start-OpRunner) -and (Wait-OpAck $OpId 15)) { return [ordered]@{ opId = $OpId; epoch = ($Epoch + 1); state = 'running'; step = $step } }
+    if (Test-OpRunnerRunning) { return [ordered]@{ opId = $OpId; epoch = ($Epoch + 1); state = 'running'; step = $step } }
+    $mx = Lock-OpJournal
+    try {
+        $e = Read-OpEntry $OpId
+        if ($null -ne $e -and $null -eq $e.ackAt) { Set-Prop $e 'state' 'interrupted'; $null = Write-OpEntry $e }
+    } finally { Unlock-OpJournal $mx }
+    Stop-With 'runner_unavailable' (Get-RunnerReasonText 'no_ack')
+}
+function Close-OpEntry([string]$OpId, [int]$Epoch, [bool]$Housekeeping) {
+    $mx = Lock-OpJournal
+    try {
+        $e = Read-OpEntry $OpId
+        if ($null -eq $e) {
+            if (-not $Housekeeping) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
+            $had = Test-OpSubKey ('Hold\' + $OpId)
+            Remove-HostHold $OpId
+            return [ordered]@{ opId = $OpId; epoch = $Epoch; state = 'absent'; entry = 'absent'; holdDeleted = $had }
+        }
+        if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
+        $state = [string]$e.state
+        $closable = ($state -eq 'interrupted')
+        if (-not $closable -and ($state -eq 'starting' -or $state -eq 'running')) {
+            $last = ConvertTo-UtcTime $e.lastProgressAt
+            $closable = ($null -eq $last -or ([datetime]::UtcNow - $last).TotalMinutes -ge 30)
+        }
+        if (-not $closable) { Stop-With 'not_closable' 'This operation is still running and making progress.' }
+        Set-Prop $e 'state' 'abandoned'
+        Set-Prop $e 'endedAt' (Get-NowText)
+        Set-Prop $e 'epoch' ([int]$e.epoch + 1)
+        Set-Prop $e 'closedBy' ([pscustomobject][ordered]@{ at = (Get-NowText); housekeeping = $Housekeeping })
+        $null = Write-OpEntry $e
+        $had = Test-OpSubKey ('Hold\' + $OpId)
+        Remove-HostHold $OpId
+        return [ordered]@{ opId = $OpId; epoch = [int]$e.epoch; state = 'abandoned'; entry = 'closed'; holdDeleted = $had }
+    } finally { Unlock-OpJournal $mx }
+}
+
+# ---- job_cancel ----
+# Which jobs may be canceled. Only a job read by its ID and a class and type this table names: a merge, a Replica job, a job of a
+# clustered VM and any type not named here are refused. The disk-job codes are what the real host's job types show (walking skeleton S15, S16).
+function Get-JobCancelClass($J) {
+    $class = [string]$J.CimClass.CimClassName
+    $type = [int]$J.JobType
+    if ($class -eq 'Msvm_StorageJob') {
+        if (@(Get-CancelableStorageTypes) -contains $type) { return 'allowed' }
+        if (@(Get-MergeStorageTypes) -contains $type) { return 'merge_job' }
+        return 'not_allowed'
+    }
+    if ($class -eq 'Msvm_MigrationJob') { return 'allowed' }
+    if (@(Get-ReplicaJobTypes) -contains $type) { return 'replica_job' }
+    return 'not_allowed'
+}
+# Msvm_StorageJob.JobType values seen on a real Hyper-V host (hosted runner, proof 11): 1 is CreateVirtualHardDisk and 6 is
+# ConvertVirtualHardDisk. Both write only a file that the operation staged, so canceling one is safe.
+function Get-CancelableStorageTypes { return @(1, 6) }
+# JobType 5 is MergeVirtualHardDisk (seen in proof 12b). A merge is never canceled: stopping it half-way can damage the disks.
+function Get-MergeStorageTypes { return @(5) }
+function Get-ReplicaJobTypes { return @() }
+function Test-JobClustered($J) {
+    foreach ($a in @(Get-CimAssociatedInstance -InputObject $J -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+        $g = [guid]::Empty
+        if ([string]$a.CimClass.CimClassName -eq 'Msvm_ComputerSystem' -and [guid]::TryParse([string]$a.Name, [ref]$g)) {
+            $vm = @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue)
+            if ($vm.Count -eq 1 -and $vm[0].IsClustered -eq $true) { return $true }
+        }
+    }
+    return $false
+}
+function Invoke-JobCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
+    if ($OpId -ne '') {
+        $e = Read-OpEntry $OpId
+        if ($null -eq $e) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
+        if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
+    }
+    $j = Get-JobById $JobId
+    if ($null -eq $j) { Stop-With 'not_found' 'The job was not found.' }
+    if (-not (Test-JobActive ([int]$j.JobState))) { Stop-With 'job_finished' 'The job had ended before the cancel.' }
+    if (Test-JobClustered $j) { Stop-With 'clustered_vm' 'This job belongs to a clustered virtual machine. Cancel it in Failover Cluster Manager.' }
+    $class = Get-JobCancelClass $j
+    if ($class -ne 'allowed') {
+        if ($class -eq 'merge_job') { Stop-With 'merge_job' 'A merge is never canceled: stopping it half-way can damage the disks.' }
+        if ($class -eq 'replica_job') { Stop-With 'replica_job' 'A Replica job is not canceled here.' }
+        Stop-With 'not_allowed' 'This kind of job is not canceled from here.'
+    }
+    if ($j.Cancellable -ne $true) { Stop-With 'not_cancellable' 'Hyper-V says this job cannot be canceled now.' }
+    $r = Invoke-CimMethod -InputObject $j -MethodName RequestStateChange -Arguments @{ RequestedState = [uint16]4 } -ErrorAction Stop
+    $rv = [int]$r.ReturnValue
+    if ($rv -ne 0 -and $rv -ne 4096) { Stop-With 'cancel_refused' ('Hyper-V refused the cancel with code ' + [string]$rv + '.') }
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    $info = $null
+    while ($true) {
+        $info = Read-JobInfo $JobId
+        if (-not $info.found -or -not (Test-JobActive ([int]$info.jobState)) -or [datetime]::UtcNow -ge $until) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    $outcome = 'pending'
+    if ($info.found -and [int]$info.jobState -eq 8) { $outcome = 'canceled' }
+    elseif ($info.found -and [int]$info.jobState -eq 7) { $outcome = 'finished_first' }
+    return [ordered]@{ jobId = $JobId; outcome = $outcome; jobState = [int]$info.jobState; errorCode = [int]$info.errorCode }
+}
+
+# ---- leftovers ----
+function Get-TreeFiles([string]$Dir, $Acc, [int]$Depth) {
+    if ($Depth -gt 8 -or $Acc.Count -gt 2000) { return }
+    foreach ($f in [System.IO.Directory]::GetFiles($Dir)) { [void]$Acc.Add($f) }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) { Get-TreeFiles $d $Acc ($Depth + 1) }
+}
+# Why a folder may not be deleted ('' when it may): a link, a user, a share, an open file, a kind of file that is not ours.
+function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
+    if (Test-ReparseUnder $Path) { return 'csv_delete_refused' }
+    if ((Get-PathReason $Path $true) -ne '') { return 'path_refused' }
+    $use = Get-UseReason $Fu $Path
+    if ($use -ne '') { return $use }
+    $files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $Path $files 0
+    foreach ($f in $files) {
+        $v = Get-FileVerdict $f $Ids
+        if (-not $v.ok) { return [string]$v.reason }
+    }
+    return (Get-SmbBlock $Path)
+}
+function Get-FolderBytes([string]$Path) {
+    $files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $Path $files 0
+    $sum = [long]0
+    foreach ($f in $files) { $sum += ([System.IO.FileInfo]$f).Length }
+    return $sum
+}
+function Get-LeftoverList($Ids) {
+    $fu = Get-VmFileUse @()
+    $planned = @{}
+    foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $planned[(ConvertTo-GuidText $s.Name)] = $true }
+    $items = @()
+    $cut = $false
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e -or [string]$e.state -eq 'starting' -or [string]$e.state -eq 'running') { continue }
+        foreach ($o in @($e.outputs)) {
+            if ($o.leftoverCandidate -ne $true -or [string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
+            $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null }
+            $k = [string]$o.kind
+            if ($k -eq 'file' -or $k -eq 'stagedFile') {
+                if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
+                $v = Get-FileVerdict ([string]$o.value) $Ids
+                $row.sizeBytes = ([System.IO.FileInfo]([string]$o.value)).Length
+                $row.reason = 'A file of an operation that did not finish. No virtual machine uses it.'
+                if (-not $v.ok) { $row.deletable = $false; $row.refusal = [string]$v.reason }
+            } elseif ($k -eq 'folder' -or $k -eq 'stagingFolder') {
+                if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Container)) { continue }
+                $why = Get-FolderRefusal ([string]$o.value) $fu $Ids
+                $row.sizeBytes = Get-FolderBytes ([string]$o.value)
+                $row.reason = 'A folder of an operation that did not finish. No virtual machine uses it.'
+                if ($why -ne '') { $row.deletable = $false; $row.refusal = $why }
+            } elseif ($k -eq 'plannedVm') {
+                if (-not $planned.ContainsKey(([string]$o.value).ToLowerInvariant())) { continue }
+                $row.reason = 'A planned virtual machine that an import check or an import left behind.'
+            } elseif ($k -eq 'bitsJob') {
+                if ($null -eq (Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue)) { continue }
+                $row.reason = 'A download job that is still registered.'
+            } else { continue }
+            if ($items.Count -ge 200) { $cut = $true; break }
+            $items += $row
+        }
+    }
+    return [ordered]@{ leftovers = @($items); truncated = $cut }
+}
+function Remove-FolderTree([string]$Path, $Ids) {
+    $files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $Path $files 0
+    foreach ($f in $files) {
+        $r = Remove-FileSafely $f $Ids
+        if (-not $r.ok) { return [string]$r.reason }
+    }
+    $dirs = @([System.IO.Directory]::GetDirectories($Path) | Sort-Object { $_.Length } -Descending)
+    foreach ($d in $dirs) { [void](Remove-FolderIfEmpty $d) }
+    if (-not (Remove-FolderIfEmpty $Path)) { return 'failed' }
+    return ''
+}
+function Remove-Leftovers($Items, $Ids) {
+    $deleted = @()
+    $kept = @()
+    foreach ($it in @($Items)) {
+        $opId = ([string]$it.opId).ToLowerInvariant()
+        $idx = [int]$it.outputIndex
+        $mx = Lock-OpJournal
+        try {
+            $e = Read-OpEntry $opId
+            $o = $null
+            if ($null -ne $e -and $idx -ge 0 -and $idx -lt @($e.outputs).Count) { $o = @($e.outputs)[$idx] }
+            if ($null -eq $o -or $o.leftoverCandidate -ne $true -or [string]$e.state -eq 'starting' -or [string]$e.state -eq 'running') {
+                $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = ''; reason = 'not_found' }
+                continue
+            }
+            $k = [string]$o.kind
+            $why = ''
+            if ($k -eq 'file' -or $k -eq 'stagedFile') {
+                if (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf) { $r = Remove-FileSafely ([string]$o.value) $Ids; if (-not $r.ok) { $why = [string]$r.reason } }
+            } elseif ($k -eq 'folder' -or $k -eq 'stagingFolder') {
+                if (Test-Path -LiteralPath ([string]$o.value) -PathType Container) {
+                    $fu = Get-VmFileUse @()
+                    $why = Get-FolderRefusal ([string]$o.value) $fu $Ids
+                    if ($why -eq '') { $why = Remove-FolderTree ([string]$o.value) $Ids }
+                }
+            } elseif ($k -eq 'plannedVm') {
+                $svc = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemManagementService)[0]
+                $sys = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem | Where-Object { (ConvertTo-GuidText $_.Name) -eq ([string]$o.value).ToLowerInvariant() })
+                if ($sys.Count -eq 1) { $res = Invoke-CimMethod -InputObject $svc -MethodName DestroySystem -Arguments @{ AffectedSystem = $sys[0] } -ErrorAction Stop; if ([int]$res.ReturnValue -ne 0 -and [int]$res.ReturnValue -ne 4096) { $why = 'failed' } }
+            } elseif ($k -eq 'bitsJob') {
+                $j = Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue
+                if ($null -ne $j) { Remove-BitsTransfer -BitsJob $j -ErrorAction Stop }
+            }
+            if ($why -eq '') {
+                Set-Prop $o 'state' 'gone'
+                $null = Write-OpEntry $e
+                $deleted += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$o.value }
+            } else {
+                $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$o.value; reason = $why }
+            }
+        } finally { Unlock-OpJournal $mx }
+    }
+    return [ordered]@{ deleted = @($deleted); kept = @($kept) }
+}

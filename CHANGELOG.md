@@ -6,6 +6,54 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.25] - 2026-12-06
+
+Ships with patching engine 1.13.20 (no engine change; the version moves with the release).
+
+The rc.23 tag's release run failed on a date test in the audit forwarder, so rc.23's changes first shipped in rc.24. rc.25
+is the first release built from a clean main since.
+
+### Added
+
+- **The Group Policy editor is laid out like the Group Policy Management Editor** ([guide](docs/operations/group-policy.md)).
+  The Settings tab has a tree on the left (Computer Configuration and User Configuration, each with Policies and Preferences,
+  and the ADMX categories under Administrative Templates) and the settings of the chosen place on the right. A number beside a
+  node is how many settings the GPO has there. **Edit** on a GPO row, in its details, and after you create a GPO opens it.
+  **Pop out** opens the editor in a window of its own. Double-click or Enter opens a setting; **New** is the same button
+  wherever Windows allows adding. Edits that wait for review (audit policy, scripts) show in a "Pending changes" bar with
+  Review and save or Discard. Every card of the Group Policy module can be collapsed, and remembers it. A place with no editor
+  here still shows, with the reason.
+- **Event Log settings in a GPO** (Security Settings, Event Log): maximum size, retention method, days, and restrict guest
+  access, for the System, Security and Application logs.
+- **A folder picker for "Share a folder"**: **Browse** opens a tree like Windows' "Browse For Folder", with the disks and
+  folders read from the computer when opened. It will not offer a drive root, the Windows folder, SYSVOL or the program
+  folders. The same picker serves Hyper-V's ISO and disk-file choices.
+- **Hyper-V failure safety** (phase 0c, [ADR-0099](docs/architecture/adr/0099-hyper-v-management.md),
+  [guide](docs/operations/hyper-v.md)). An operation on a Hyper-V host is recorded before it starts, kept in a journal on the
+  host, and followed by the server. Operations can be resumed, rolled back, closed or cancelled, and a record whose host is
+  away can be closed from the console. While one is open, restarts and shutdowns of the host (a script, a maintenance window,
+  a patching restart) are held, and a held one-off run waits for **Run now**. A hold ends on its own after the stall limit
+  (a setting per organization, 1 to 48 hours) and raises an alert. A computer with an open operation cannot be moved to
+  another organization or retired. New routes: the list and one operation of a computer, `close-offline` and `run-now`.
+  Deleting a VM's files checks the list of registered VMs first and refuses what a registered VM uses.
+
+### Changed
+
+- **Group Policy errors say what failed.** A missing folder or file is `path_missing`, no longer "the domain has no such GPO";
+  a missing PolicyDefinitions folder says which folder; every failure ends with the real cause. The same narrowing applies to
+  the Active Directory scripts.
+- Migration 00200.
+
+### Fixed
+
+- The first Security Settings file of a GPO that had none was dropped by the import; it is now listed in the backup and kept.
+- A test that took a port for a certificate order could find it in use; it holds the port from the start.
+
+### Removed
+
+- The Group Policy editor's nine tabs and its "This list is read-only" badge, replaced by the tree.
+- The separate Hyper-V file browser, replaced by the shared one.
+
 ## [1.0.0-rc.24] - 2026-12-06
 
 Ships with patching engine 1.13.19 (no engine change; the version moves with the release).

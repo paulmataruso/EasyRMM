@@ -35,7 +35,8 @@ func TestCatalogLint(t *testing.T) {
 		if a.Changes && a.Permission != rbac.PermSharesManage {
 			t.Errorf("%s: a change needs shares.manage", a.Name)
 		}
-		if !a.Changes && a.Permission != rbac.PermSharesView {
+		// The folder picker names the computer's folders: it is for whoever may make a share.
+		if !a.Changes && a.Permission != rbac.PermSharesView && a.Name != "file_shares.folder_browse" {
 			t.Errorf("%s: a read needs shares.view", a.Name)
 		}
 		if (a.Destructive || a.Confirm) && (!a.SubjectIsDeviceName || a.Subject != "device") {

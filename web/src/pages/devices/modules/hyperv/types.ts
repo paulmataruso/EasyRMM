@@ -50,7 +50,8 @@ export interface HvStatus {
     migration: { enabled: boolean; authentication: string; performance: string; maxMigrations: number; maxStorageMigrations: number; networks: string[] };
   } | null;
   replicaServer: { enabled: boolean; allowAnyServer: boolean; kerberosPort: number; certificatePort: number } | null;
-  counts: Record<string, number>;
+  /** null while the service does not run: the number of VMs is unknown, not zero. */
+  counts: Record<string, number> | null;
   volumes: { path: string; freeBytes: number; sizeBytes: number }[];
 }
 
@@ -115,11 +116,3 @@ export interface VmDetail extends VmRow {
   job: HvJob | null;
 }
 
-export interface HvBrowse {
-  path: string;
-  parent: string;
-  volumes: { path: string; label: string; freeBytes: number; sizeBytes: number }[];
-  defaults: { label: string; path: string }[];
-  items: { name: string; path: string; kind: "folder" | "file"; sizeBytes: number; modified: string | null }[];
-  truncated: boolean;
-}

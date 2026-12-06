@@ -7,7 +7,7 @@ is on for the organization and site (**Windows modules** card) and you hold
 `hyperv.view`. The agent runs as SYSTEM, which is all Hyper-V needs on the host
 itself. No command on the host is needed.
 
-This release is a first slice: the host overview, the virtual machine list and a VM's detail page, Tasks, the
+This release has the host overview, the virtual machine list and a VM's detail page, Tasks, the
 lifecycle actions and the Hyper-V events. This page is written area by area, and an area that is not built yet says
 "Not yet written". The module is off until an organization turns it on.
 
@@ -102,8 +102,32 @@ in a chain is never deleted. Not yet written.
 ## Tasks
 
 Long work runs as a Hyper-V job and is followed here: exports, imports, disk
-work and checkpoints show while they run and for an hour after. A toast links
+work and checkpoints show while they run and for about five minutes after
+(Windows removes a finished task from the host then; an operation keeps its own
+record in Tasks for longer). A toast links
 to it when you start one.
+
+## When an operation fails halfway
+
+Every operation that changes a host or a VM is a record that the server writes before the job is sent. The host keeps its own
+journal of the steps, and a small runner on the host carries long operations, so they survive the agent stopping or the computer
+restarting. The Tasks page shows the record, its steps and its percentage (a step's percentage never goes back).
+
+- **Resume, Roll back, Close and Cancel** are actions on the record. Each asks for the VM's name typed in full and a second factor.
+  Close marks the entry finished; Roll back puts back what the steps changed.
+- **A host that does not answer.** Close the record from the console ("close while the host is away"). The host's own entry is
+  marked at its next contact.
+- **The hold.** While a record is open, restarts and shutdowns of the host are held: a maintenance window, a patching restart, a
+  script that restarts the computer or stops the Hyper-V services. A held one-off run goes only when you press **Run now**. A hold
+  ends when you release it, when the operation ends, or when it stalls (no progress for the organization's limit, 8 hours by default,
+  1 to 48; there is also a hard ceiling of 7 days), and it raises an alert. A scheduled run goes when the hold ends inside its
+  window, and otherwise expires at the window's end.
+- **Deleting a VM's files** needs the list of VMs the host has registered, and refuses a file a registered VM uses. A list too
+  long for the agent's limit (about 1,600 VMs) is refused with `vm_list_too_large`; nothing is skipped.
+- **Moving or retiring.** A computer with an open operation cannot be moved to another organization or retired.
+- **Uninstalling the agent** leaves the runner, the journal and the holds while an entry is open.
+- Not proven on a real host yet: the replica job types, BITS steps, two hosts on one SMB share, a killed runner and the task's
+  restart events, and a list of 1,000 VMs.
 
 ## Console
 
