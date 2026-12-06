@@ -134,6 +134,10 @@ const (
 	PermHyperVOperate Permission = "hyperv.operate"
 	PermHyperVManage  Permission = "hyperv.manage"
 	PermHyperVDestroy Permission = "hyperv.destroy"
+	// PermHyperVConsole opens a virtual machine's console, or downloads its .rdp file, through the host (ADR-0104). The
+	// account that signs in to the console is a Hyper-V Administrator of the host, which reaches every VM on it, so
+	// who may use one is its own right: Site Administrator and up, never a Technician.
+	PermHyperVConsole Permission = "hyperv.console"
 
 	// PermRDPCredentialsSave lets a person save, replace and delete their own
 	// saved RDP credential on a device they may open remote desktop on
@@ -263,7 +267,7 @@ var AllPermissions = []Permission{
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
-	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy,
+	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermAutomationView, PermAutomationManage,
 }
 
@@ -374,7 +378,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermRDPCredentialsManageShared,
-	PermHyperVManage, PermHyperVDestroy,
+	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

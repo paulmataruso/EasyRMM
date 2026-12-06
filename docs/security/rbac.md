@@ -24,7 +24,7 @@ enforce that higher roles are strict supersets of lower ones.
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `hyperv.view`, `hyperv.operate` (start, save, pause, resume, shut down, restart, turn off and reset with a step-up, create and rename a checkpoint) | | ✓ | ✓ | ✓ | ✓ |
-| `hyperv.manage`, `hyperv.destroy` | | | ✓ | ✓ | ✓ |
+| `hyperv.manage`, `hyperv.destroy`, `hyperv.console` (open a VM's console, or download its `.rdp` file, through the host) | | | ✓ | ✓ | ✓ |
 | `ca.manage`, `ad.manage`, `ad.reset_password` | | | | ✓ | ✓ |
 | `quickassist.view`, `quickassist.link.create`, `quickassist.session` (Quick Assist, [ADR-0080](../architecture/adr/0080-quick-assist.md)) | | ✓ | ✓ | ✓ | ✓ |
 | `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install`, `quickassist.engine.select` | | | | ✓ | ✓ |
@@ -86,13 +86,21 @@ power reaches the whole domain, not one site, so `ad.manage` and
 `ca.manage` start at Organization Administrator.
 
 Hyper-V ([ADR-0099](../architecture/adr/0099-hyper-v-management.md)) has four
-permissions. `hyperv.view` reads. `hyperv.operate` changes a virtual machine's
+permissions, and a fifth for the console (below). `hyperv.view` reads. `hyperv.operate` changes a virtual machine's
 run state and its checkpoints; a Technician may turn off or reset a hung VM,
 with a step-up. `hyperv.manage` creates and changes VMs, devices, switches,
 disks and host settings, exports and imports. `hyperv.destroy` deletes a VM, a
 checkpoint, a switch or a disk, applies a checkpoint and shrinks or merges a
 disk; every one of these needs a step-up. The console's picture and keys use
 `device.remote_desktop`. Read-Only holds none of them.
+
+`hyperv.console` ([ADR-0104](../architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md))
+opens a VM's console, or downloads its `.rdp` file, through the host. It is a
+Site Administrator's and up, and **a Technician does not hold it**: the account
+that signs in to a console is a Hyper-V Administrator of the host, which reaches
+every VM on that host. It does not replace `device.remote_desktop`, which is
+also needed at the host's site and, when the VM is linked to a device, on that
+device. Every open needs a step-up and is recorded.
 
 ## Granting roles
 
