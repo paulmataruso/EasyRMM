@@ -175,8 +175,12 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
+	args := in.Args
+	if args == nil {
+		args = []string{} // a job with no arguments carries an empty list, not NULL (the column is not null)
+	}
 	sp := &spec{
-		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
+		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: args,
 		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details, alsoRequires: in.Requires,
 		changeControl: in.ChangeControl,
 	}
