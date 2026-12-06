@@ -5,6 +5,12 @@ export const SUBPROTOCOL_AGENT = "easyrmm-hvrelay.v1";
 export const AGENT_TOKEN_HEADER = "X-Easyrmm-Relay-Token";
 export const CAPABILITY_RELAY = "native.hyperv_relay.v1";
 
+export const API_OPEN_PATH = "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions";
+export const API_STREAM_PATH = "/api/v1/hyperv/relay/{id}/stream";
+export const API_AGENT_STREAM_PATH = "/api/agent/v1/hyperv/relay/{id}";
+export const API_TICKET_QUERY = "ticket";
+export const NO_RECONNECT_REASONS = ["session_revoked", "user_disabled"] as const;
+
 export const SESSION_KINDS = ["console", "guest_rdp"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
 
@@ -40,7 +46,7 @@ export const LIMITS = {
   purgeDays: 90,
 } as const;
 
-export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical"];
+export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical", "Paused"];
 
 export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp";
 

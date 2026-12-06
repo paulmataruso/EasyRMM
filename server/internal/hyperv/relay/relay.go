@@ -1,0 +1,207 @@
+// Package relay is the server's half of reaching a Hyper-V virtual machine (ADR-0104): the console of a VM, like Hyper-V
+// Manager's, and RDP to a guest through the host. It checks who may open a session, keeps the session's row, hands the
+// browser a one-time ticket, pairs the browser's stream with the host agent's outbound stream, and runs guacd between
+// them so the credentials are used by the server and never reach the browser or the agent.
+//
+//	browser --wss--> server --Guacamole--> guacd --RDP--> server's one-shot listener --wss--> host agent --tcp--> VMMS or guest
+//
+// The rules it keeps:
+//   - A ticket is single use, lives 30 seconds, is bound to the web session and user that asked, is stored hashed and
+//     compared in constant time, and is never logged. The agent's token is the same, 20 seconds, in a header.
+//   - A typed credential is a hvaccess.Secret: held in memory until guacd's handshake ends (at most 20 seconds), zeroed,
+//     and never in a row, a job, a log or an audit record.
+//   - What the browser may send guacd is the contract's allow-list; anything else closes the session.
+//   - A VM or linked guest the caller has no standing on is not found (404), for both kinds of session.
+//   - Every end of a session writes its row and one audit record; nothing a guest writes decides anything here.
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
+)
+
+// Jobs starts the host's relay jobs. The wiring adapts jobs.Service.RunWinmod; the caller is the operator for an open
+// (so the job's permission, step-up and audit are the operator's own) and the system for housekeeping.
+type Jobs interface {
+	Start(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error
+}
+
+// Creds opens a saved credential for a Hyper-V session (rdpcreds.Service.OpenForHyperv).
+type Creds interface {
+	OpenForHyperv(ctx context.Context, u rdpcreds.HypervUse) (*rdpcreds.Opened, error)
+}
+
+// Guests says which device, if any, a VM is linked to (the host's guest links, WP-G). A VM that is not linked has no
+// guest device: the host's site rights are then the only check.
+type Guests interface {
+	LinkedGuest(ctx context.Context, host uuid.UUID, vmID string) (guest uuid.UUID, linked bool, err error)
+}
+
+// Guacd says where guacd is and how the server meets it.
+type Guacd struct {
+	// Addr is guacd's control address (host:port) on the isolated bridge network.
+	Addr string
+	// Gateway is the address the server listens on for guacd's RDP connection: the bridge network's gateway address.
+	Gateway netip.Addr
+	// Peer is guacd's own address on that network; only it may connect to the one-shot listener.
+	Peer netip.Addr
+	// Dial connects to guacd; nil dials Addr over TCP. A test replaces it.
+	Dial func(ctx context.Context) (net.Conn, error)
+}
+
+// Config is what the service is built with.
+type Config struct {
+	Guacd Guacd
+}
+
+// Service runs the sessions.
+type Service struct {
+	db     *database.DB
+	audit  *audit.Logger
+	jobs   Jobs
+	creds  Creds
+	guests Guests
+	cfg    Config
+	log    *slog.Logger
+	now    func() time.Time
+
+	mu       sync.Mutex
+	live     map[uuid.UUID]*live
+	stopping bool
+	wg       sync.WaitGroup
+}
+
+// New builds the service. Every dependency is required: a service without the linked-guest lookup would skip the second
+// permission check, so New refuses it.
+func New(db *database.DB, auditLog *audit.Logger, jobs Jobs, creds Creds, guests Guests, cfg Config, log *slog.Logger) (*Service, error) {
+	switch {
+	case db == nil || auditLog == nil || jobs == nil || creds == nil || guests == nil:
+		return nil, errors.New("relay: a dependency is missing")
+	case log == nil:
+		log = slog.Default()
+	}
+	return &Service{db: db, audit: auditLog, jobs: jobs, creds: creds, guests: guests, cfg: cfg, log: log, now: time.Now, live: map[uuid.UUID]*live{}}, nil
+}
+
+// Available says guacd is configured. Without it every open answers that the console is not available on this server.
+func (s *Service) Available() bool { return s.cfg.Guacd.Addr != "" && s.cfg.Guacd.Gateway.IsValid() }
+
+// Session is one session as the API serves it. It holds no secret.
+type Session struct {
+	ID             uuid.UUID  `json:"id"`
+	OrganizationID uuid.UUID  `json:"organizationId"`
+	SiteID         uuid.UUID  `json:"siteId"`
+	DeviceID       uuid.UUID  `json:"deviceId"`
+	VMID           string     `json:"vmId"`
+	VMName         string     `json:"vmName"`
+	Kind           string     `json:"kind"`
+	State          string     `json:"state"`
+	OperatorID     uuid.UUID  `json:"operatorId"`
+	Operator       string     `json:"operator"`
+	CredentialMode string     `json:"credentialMode"`
+	GuestAddress   *string    `json:"guestAddress"`
+	GuestPort      *int       `json:"guestPort"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	OpenedAt       *time.Time `json:"openedAt"`
+	ClosedAt       *time.Time `json:"closedAt"`
+	CloseReason    *string    `json:"closeReason"`
+	BytesIn        *int64     `json:"bytesIn"`
+	BytesOut       *int64     `json:"bytesOut"`
+	// Mine says the caller opened it, which is who may end it without hyperv.manage.
+	Mine bool `json:"mine"`
+}
+
+// CredentialInput is the account an open uses: a saved credential, or a typed one. The password is a Secret: decoded
+// from the request's JSON straight into bytes, and zeroed once the session's handshake has used it.
+type CredentialInput struct {
+	SavedID  *uuid.UUID      `json:"savedId"`
+	Domain   string          `json:"domain"`
+	Username string          `json:"username"`
+	Password hvaccess.Secret `json:"password"`
+}
+
+// OpenInput is a request to open a session. The host and the VM come from the path, the web session from the request.
+type OpenInput struct {
+	Host uuid.UUID `json:"-"`
+	VMID string    `json:"-"`
+	// WebSession is the request's own session; the ticket is bound to it.
+	WebSession uuid.UUID `json:"-"`
+	Kind       string    `json:"kind"`
+	// Address and Port name the guest for a guest_rdp session; a console has neither.
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+	// Confirm is "port:<n>" for a port other than 3389.
+	Confirm    string          `json:"confirm"`
+	Credential CredentialInput `json:"credential"`
+	Size       Size            `json:"size"`
+	DPI        int             `json:"dpi"`
+}
+
+// Size is the display's size in pixels.
+type Size struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// OpenResult is what an open answers: the session, where its stream is, and the one-time ticket.
+type OpenResult struct {
+	SessionID  uuid.UUID `json:"sessionId"`
+	StreamPath string    `json:"streamPath"`
+	Ticket     string    `json:"ticket"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	// TakesOver names the operators whose open console on this VM the new one will disconnect: a second console takes
+	// over the first (the spike). It is empty for a guest RDP session and when nobody else has the console.
+	TakesOver []string `json:"takesOver"`
+	// HardEndsAt is when the session reaches its longest allowed time (the viewer warns two minutes before), and IdleMinutes
+	// how long without input ends it.
+	HardEndsAt  time.Time `json:"endsAt"`
+	IdleMinutes int       `json:"idleMinutes"`
+}
+
+// StreamPath is the browser stream of a session.
+func StreamPath(id uuid.UUID) string {
+	return strings.Replace(hvaccess.APIStreamPath, "{id}", id.String(), 1)
+}
+
+// Refusal is a refusal code of the contract as a conflict, with the contract's sentence.
+func Refusal(code string) error {
+	if msg, ok := hvaccess.Refusals[code]; ok {
+		return refusalErr(code, msg)
+	}
+	return refusalErr(code, "The session could not be opened.")
+}
+
+// Shutdown closes every session for a stopping server and waits for them to end.
+func (s *Service) Shutdown(ctx context.Context) {
+	s.mu.Lock()
+	s.stopping = true
+	all := make([]*live, 0, len(s.live))
+	for _, l := range s.live {
+		all = append(all, l)
+	}
+	s.mu.Unlock()
+	for _, l := range all {
+		s.end(l, hvaccess.CloseServerStopping)
+	}
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}

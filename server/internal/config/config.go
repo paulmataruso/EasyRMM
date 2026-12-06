@@ -86,6 +86,11 @@ type Config struct {
 	// believed. Only meaningful in offload mode.
 	TrustedProxies []netip.Prefix
 
+	// GuacdAddress and GuacdGateway are guacd's address on its isolated bridge and the bridge's gateway, which the host owns and
+	// where the Hyper-V relay's one-shot listener binds (ADR-0104). Both empty means no consoles.
+	GuacdAddress netip.Addr
+	GuacdGateway netip.Addr
+
 	DatabaseURL          string
 	DatabaseMigrationURL string
 	// LogsDatabaseURL and LogsDatabaseMigrationURL connect to the log store
@@ -393,6 +398,20 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 			continue
 		}
 		c.TrustedProxies = append(c.TrustedProxies, prefix)
+	}
+
+	for _, g := range []struct {
+		name string
+		to   *netip.Addr
+	}{{"EASYRMM_GUACD_ADDRESS", &c.GuacdAddress}, {"EASYRMM_GUACD_GATEWAY", &c.GuacdGateway}} {
+		if raw := l.str(g.name, ""); raw != "" {
+			a, err := netip.ParseAddr(raw)
+			if err != nil {
+				l.errs = append(l.errs, fmt.Errorf("%s: not an address", g.name))
+				continue
+			}
+			*g.to = a
+		}
 	}
 
 	if raw := l.secret("EASYRMM_SECRET_KEY"); raw != "" {

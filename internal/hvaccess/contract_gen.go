@@ -17,6 +17,17 @@ const (
 	CapabilityRelay    = "native.hyperv_relay.v1"
 )
 
+// The browser-facing API (the open request: POST OpenPath with {kind, size:{width,height}, dpi}; the answer carries sessionId, streamPath, ticket, expiresAt and endsAt).
+const (
+	APIOpenPath        = "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions"
+	APIStreamPath      = "/api/v1/hyperv/relay/{id}/stream"
+	APIAgentStreamPath = "/api/agent/v1/hyperv/relay/{id}"
+	APITicketQuery     = "ticket"
+)
+
+// NoReconnectReasons are the close reasons after which the viewer does not offer Reconnect.
+var NoReconnectReasons = []string{"session_revoked", "user_disabled"}
+
 // Session kinds.
 const (
 	KindConsole  = "console"
@@ -60,12 +71,11 @@ const (
 )
 
 // VM states a console or guest RDP session is offered for, and the states that are refused with a code.
-var VMStatesAccepted = []string{"Running", "RunningCritical"}
+var VMStatesAccepted = []string{"Running", "RunningCritical", "Paused"}
 
 var vmStatesRefused = map[string]string{
 	"Off":      "vm_not_running",
 	"Saved":    "vm_not_running",
-	"Paused":   "vm_not_running",
 	"Starting": "vm_not_running",
 	"Stopping": "vm_not_running",
 	"Saving":   "vm_not_running",

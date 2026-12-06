@@ -172,6 +172,8 @@ func TestRejectsUnsafeOrInvalidValues(t *testing.T) {
 		"smtp bad tls":             {"EASYRMM_SMTP_HOST": "smtp.example.com", "EASYRMM_SMTP_FROM": "rmm@example.com", "EASYRMM_SMTP_TLS": "ssl3"},
 		"insecure cookies in prod": {"EASYRMM_DEV_INSECURE_COOKIES": "true"},
 		"bad log format":           {"EASYRMM_LOG_FORMAT": "xml"},
+		"bad guacd address":        {"EASYRMM_GUACD_ADDRESS": "guacd"},
+		"bad guacd gateway":        {"EASYRMM_GUACD_GATEWAY": "172.31.254"},
 		"bad previous key":         {"EASYRMM_SECRET_KEYS_PREVIOUS": "nocolon"},
 		"relative updater status":  {"EASYRMM_UPDATER_STATUS_DIR": "run/easyrmm-updater"},
 	}
@@ -681,4 +683,18 @@ func testCA(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// The Hyper-V console's guacd addresses (ADR-0104): empty means no consoles; both are plain addresses.
+func TestGuacdAddresses(t *testing.T) {
+	c, err := LoadFrom(env(base()), noFiles)
+	if err != nil || c.GuacdAddress.IsValid() || c.GuacdGateway.IsValid() {
+		t.Fatalf("default: %v %v %v", c.GuacdAddress, c.GuacdGateway, err)
+	}
+	m := base()
+	m["EASYRMM_GUACD_ADDRESS"], m["EASYRMM_GUACD_GATEWAY"] = "172.31.254.2", "172.31.254.1"
+	c, err = LoadFrom(env(m), noFiles)
+	if err != nil || c.GuacdAddress.String() != "172.31.254.2" || c.GuacdGateway.String() != "172.31.254.1" {
+		t.Errorf("set: %v %v %v", c.GuacdAddress, c.GuacdGateway, err)
+	}
 }

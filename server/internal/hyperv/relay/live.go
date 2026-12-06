@@ -1,0 +1,316 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+)
+
+// heldCreds is a credential in memory between the open and guacd's handshake. The password is zeroed when the handshake
+// has used it, or after at most 20 seconds.
+type heldCreds struct {
+	domain, username string
+	password         hvaccess.Secret
+	timer            *time.Timer
+}
+
+// live is a session the server holds in memory: its two ends and what runs between them.
+type live struct {
+	s          *Service
+	id         uuid.UUID
+	sess       Session
+	host       string
+	webSession uuid.UUID
+	clipboard  bool
+	width      int
+	height     int
+	dpi        int
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	creds   *heldCreds
+	agent   *websocket.Conn
+	browser *websocket.Conn
+	closed  bool
+	opened  bool
+
+	agentReady chan struct{} // closed when the agent said ready
+	readyOnce  sync.Once
+	rawReady   chan struct{} // closed when guacd's RDP connection is attached
+	raw        atomicConn
+
+	created           atomic.Int64 // unix nanoseconds the session was opened (the hard limit and the setup time count from it)
+	bytesIn, bytesOut atomic.Int64 // from the target, and to it
+	activity          atomic.Int64 // unix nanoseconds of the last key, pointer or clipboard input
+	lastPong          atomic.Int64
+	poke              chan struct{}
+}
+
+func (s *Service) register(row *Session, host string, web uuid.UUID, clip bool, w, h, dpi int) *live {
+	if w == 0 {
+		w = defaultWidth
+	}
+	if h == 0 {
+		h = defaultHeight
+	}
+	if dpi == 0 {
+		dpi = defaultDPI
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &live{s: s, id: row.ID, sess: *row, host: host, webSession: web, clipboard: clip, width: w, height: h, dpi: dpi, ctx: ctx, cancel: cancel,
+		agentReady: make(chan struct{}), rawReady: make(chan struct{}), poke: make(chan struct{}, 1)}
+	now := s.now().UnixNano()
+	l.created.Store(row.CreatedAt.UnixNano())
+	l.activity.Store(now)
+	l.lastPong.Store(now)
+	s.mu.Lock()
+	if s.stopping {
+		cancel()
+	}
+	s.live[row.ID] = l
+	s.mu.Unlock()
+	return l
+}
+
+func (s *Service) get(id uuid.UUID) *live {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live[id]
+}
+
+// hold keeps the credentials for the handshake and zeroes them after d.
+func (l *live) hold(c *heldCreds, d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		c.password.Zero()
+		return
+	}
+	c.timer = time.AfterFunc(d, func() { l.dropCreds() })
+	l.creds = c
+}
+
+// takeCreds hands the credentials to the handshake and stops the timer, so they are not zeroed while the handshake reads
+// them (the handshake has a deadline of its own); the caller zeroes them with dropCreds when done.
+func (l *live) takeCreds() *heldCreds {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.creds != nil && l.creds.timer != nil {
+		l.creds.timer.Stop()
+	}
+	return l.creds
+}
+
+// dropCreds zeroes and forgets the credentials.
+func (l *live) dropCreds() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if c := l.creds; c != nil {
+		l.creds = nil
+		if c.timer != nil {
+			c.timer.Stop()
+		}
+		c.password.Zero()
+	}
+}
+
+func (l *live) isClosed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
+
+// wsCode is the WebSocket close code the viewer sees for a reason. A refusal code (not a close reason) is 1008 with the code
+// as its text, which the viewer shows as the contract's sentence.
+func wsCode(reason string) websocket.StatusCode {
+	if c, ok := hvaccess.CloseReasonFor(reason); ok {
+		return websocket.StatusCode(c.WS)
+	}
+	return websocket.StatusPolicyViolation
+}
+
+// endByID ends a session that may only have a row (another server instance, or none): the row is closed either way.
+func (s *Service) endByID(ctx context.Context, id uuid.UUID, reason string) {
+	if l := s.get(id); l != nil {
+		s.end(l, reason)
+		return
+	}
+	s.closeRow(ctx, id, reason, nil)
+}
+
+// end closes a session once: both ends are told and closed, the credentials are zeroed, the row is written and the close is
+// audited.
+func (s *Service) end(l *live, reason string) {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	l.closed = true
+	agent, browser, wasOpen := l.agent, l.browser, l.opened
+	l.mu.Unlock()
+	l.dropCreds()
+	if raw := l.raw.get(); raw != nil {
+		_ = raw.Close()
+	}
+	// The ends are told why before the session's context ends: cancelling a read closes a WebSocket without a word.
+	var wg sync.WaitGroup
+	if agent != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlClose, Reason: reason})
+			wctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = agent.Write(wctx, websocket.MessageText, b)
+			cancel()
+			closeEnd(agent, websocket.StatusNormalClosure, reason)
+		}()
+	}
+	if browser != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			closeEnd(browser, wsCode(reason), reason)
+		}()
+	}
+	wg.Wait()
+	l.cancel()
+	s.mu.Lock()
+	delete(s.live, l.id)
+	s.mu.Unlock()
+	counts := &counts{in: l.bytesIn.Load(), out: l.bytesOut.Load()}
+	s.closeRow(context.Background(), l.id, reason, counts)
+	// The agent never attached: its job may still be waiting, so ask it to stand down. Best effort.
+	if agent == nil && !wasOpen && reason != "start_failed" {
+		go s.stopRelay(l)
+	}
+}
+
+// closeEnd closes a WebSocket with a code and gives the peer two seconds to answer before the connection is dropped.
+func closeEnd(ws *websocket.Conn, code websocket.StatusCode, reason string) {
+	done := make(chan struct{})
+	go func() { _ = ws.Close(code, reason); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = ws.CloseNow()
+	}
+}
+
+type counts struct{ in, out int64 }
+
+// stopRelay sends relay_close for a session whose agent never attached.
+func (s *Service) stopRelay(l *live) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	params, _ := json.Marshal(map[string]string{"sessionId": l.id.String()})
+	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, hvaccess.ActionRelayClose, params); err != nil {
+		s.log.Debug("hyperv relay: relay_close not sent", "error", err)
+	}
+}
+
+// closeRow writes a session's end: its state, reason and byte counts, and the close audit record. It does nothing for a
+// session that is already closed.
+func (s *Service) closeRow(ctx context.Context, id uuid.UUID, reason string, n *counts) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		var in, out *int64
+		if n != nil {
+			in, out = &n.in, &n.out
+		}
+		var hostName string
+		tag, err := tx.Query(ctx, `UPDATE hyperv_relay_sessions r SET state = 'closed', closed_at = now(), close_reason = $2, bytes_in = $3, bytes_out = $4,
+				ticket_hash = NULL, agent_token_hash = NULL
+			FROM devices d WHERE r.id = $1 AND r.state <> 'closed' AND d.id = r.device_id RETURNING d.name`, id, reason, in, out)
+		if err != nil {
+			return err
+		}
+		if tag.Next() {
+			err = tag.Scan(&hostName)
+		} else {
+			tag.Close()
+			return tag.Err()
+		}
+		tag.Close()
+		if err != nil {
+			return err
+		}
+		x, err := s.loadSession(ctx, tx, id, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		extra := map[string]any{"reason": reason}
+		if x.OpenedAt != nil && x.ClosedAt != nil {
+			extra["durationSeconds"] = int(x.ClosedAt.Sub(*x.OpenedAt).Seconds())
+		}
+		if n != nil {
+			extra["bytesIn"], extra["bytesOut"] = n.in, n.out
+		}
+		return s.writeAudit(ctx, tx, audit.SystemActor("hyperv relay"), closeAction(x.Kind), audit.Success, x, hostName, extra)
+	})
+	if err != nil {
+		s.log.Error("hyperv relay: closing a session's row failed", "session", id, "error", err)
+	}
+}
+
+// End ends a session on request: the person who opened it (operator_ended), or anyone with hyperv.manage on the host
+// (manage_ended). Ending is the safe direction, so it needs no step-up.
+func (s *Service) End(ctx context.Context, c access.Caller, hostID, id uuid.UUID) error {
+	h, err := s.host(ctx, c, hostID)
+	if err != nil {
+		return err
+	}
+	var x *Session
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		x, err = s.loadSession(ctx, tx, id, c.Principal.UserID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if x.DeviceID != h.id || x.State == hvaccess.RelayStateClosed {
+		return apperr.NotFound()
+	}
+	reason := hvaccess.CloseOperatorEnded
+	if !x.Mine {
+		if !c.Can(rbac.PermHyperVManage, rbac.Site(h.org, h.site)) {
+			return apperr.NotFound()
+		}
+		reason = hvaccess.CloseManageEnded
+	}
+	s.endByID(ctx, id, reason)
+	return s.writeEndAudit(ctx, c, x, h.name, reason)
+}
+
+func (s *Service) writeEndAudit(ctx context.Context, c access.Caller, x *Session, host, reason string) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		return s.writeAudit(ctx, tx, c.Actor, hvaccess.AuditSessionEnd, audit.Success, x, host, map[string]any{"reason": reason})
+	})
+}
+
+// atomicConn holds the connection guacd made to the one-shot listener.
+type atomicConn struct {
+	mu sync.Mutex
+	c  net.Conn
+}
+
+func (a *atomicConn) set(c net.Conn) { a.mu.Lock(); a.c = c; a.mu.Unlock() }
+func (a *atomicConn) get() net.Conn  { a.mu.Lock(); defer a.mu.Unlock(); return a.c }

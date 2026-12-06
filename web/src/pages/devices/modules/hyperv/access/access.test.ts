@@ -35,7 +35,7 @@ describe("the Hyper-V access contract", () => {
     expect(SESSION_KINDS).toEqual(["console", "guest_rdp"]);
     expect(CONSOLE_PORT).toBe(2179);
     expect(SUBPROTOCOL_BROWSER).toBe("easyrmm-guac");
-    expect(VM_STATES_ACCEPTED).toEqual(["Running", "RunningCritical"]);
+    expect(VM_STATES_ACCEPTED).toEqual(["Running", "RunningCritical", "Paused"]);
     expect(BROWSER_OPCODES).not.toContain("clipboard");
     expect(BROWSER_CLIPBOARD_OPCODES).toContain("clipboard");
     expect(LIMITS.typeTextCharacters).toBe(4000);

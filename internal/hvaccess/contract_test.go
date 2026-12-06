@@ -166,12 +166,12 @@ func TestCloseReasons(t *testing.T) {
 }
 
 func TestVMStates(t *testing.T) {
-	for _, st := range []string{"Running", "RunningCritical"} {
+	for _, st := range []string{"Running", "RunningCritical", "Paused"} {
 		if !VMStateOK(st) {
 			t.Errorf("%s must be accepted", st)
 		}
 	}
-	for _, st := range []string{"Off", "Saved", "Paused", "Starting", "Stopping", "Saving", "Resuming", "Reset"} {
+	for _, st := range []string{"Off", "Saved", "Starting", "Stopping", "Saving", "Resuming", "Reset"} {
 		code, ok := VMStateRefusal(st)
 		if VMStateOK(st) || !ok || code != "vm_not_running" {
 			t.Errorf("%s: ok=%v code=%q", st, VMStateOK(st), code)
