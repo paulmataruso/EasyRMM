@@ -43,6 +43,7 @@ import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemov
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
 import { RepairButton, RepairStatus } from "./remoteRepair";
+import { RestartAgentButton } from "./restartAgent";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
@@ -222,6 +223,7 @@ export function DeviceDetailPage() {
               </Button>
             )}
             <RepairButton device={d} />
+            <RestartAgentButton device={d} />
             {can("device.edit") && (
               <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)}>
                 Move to…

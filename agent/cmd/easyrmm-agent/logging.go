@@ -84,11 +84,13 @@ func (e *env) superviseLogging(ctx context.Context, sa *settings.Agent, send cha
 			lc := e.newLogConfigurer(set)
 			began := time.Now()
 			var rep logconfig.Report
+			e.recordMu.Lock()
 			if on {
 				rep = lc.Apply(ctx)
 			} else {
 				rep = lc.Undo(ctx)
 			}
+			e.recordMu.Unlock()
 			e.reportLogging(on, rep)
 			lastSig, last = sig, time.Now()
 			pending = append(pending, rep.AuditChanges(runtime.GOOS == "windows", began, last)...)
@@ -145,6 +147,12 @@ func (e *env) loggingUndo() {
 	if len(store.Load().Changes) == 0 {
 		return
 	}
-	rep := e.newLogConfigurer(logconfig.Settings{}).Undo(ctx)
+	lc := e.newLogConfigurer(logconfig.Settings{})
+	e.recordMu.Lock()
+	rep := lc.Undo(ctx)
+	if w, ok := lc.(*logconfig.Windows); ok {
+		rep.Items = append(rep.Items, w.UndoCollector(ctx).Items...)
+	}
+	e.recordMu.Unlock()
 	e.reportLogging(false, rep)
 }

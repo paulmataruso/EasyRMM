@@ -24,6 +24,22 @@ The page also shows the host in the settings and the last error the agent
 read (a failed start, restart or repair). The agent never sends a secret
 with it; texts are cut at 300 characters.
 
+## Restart agent
+
+**Restart agent…** (on the device page and in a device's row menu in the tree, on
+Windows and Linux computers with an EasyRMM agent) restarts a healthy agent. It
+needs `device.edit` at the computer's site, asks you to type the computer's name,
+and is recorded in the audit log as `device.agent_restart`. The agent asks the
+computer's service manager to restart it five seconds later (a one-shot systemd
+timer on Linux; a one-shot scheduled task running as SYSTEM on Windows, which
+removes itself afterwards), so the restart does not depend on the agent staying
+alive to do it. The computer itself is not restarted. A script that runs then is
+cut short. The agent writes "the agent restarted as the console asked and is
+running again" to its log once it is up. It is refused while the agent is
+updating, and for an agent too old to do it (update it first). If Windows fails
+to start the service again, the start watchdog starts it within five minutes
+([ADR-0084](../architecture/adr/0084-agent-self-recovery.md)).
+
 ## The Repair button
 
 One **Repair** button on the device page (and **Repair** in a device's row menu in the tree, the same on every section) (ADR-0069, amended 2026-11-26) replaces the three that were here. Before it asks, it says what will happen. The server works out which of the EasyRMM agent, MeshAgent and the EasyPatch agent is down and has a running agent repair it: the EasyRMM agent repairs MeshAgent and the EasyPatch agent; where the EasyRMM agent is down and the EasyPatch agent runs, the EasyPatch agent repairs the EasyRMM agent first (press Repair again for what waits). Where no agent that can repair is running, it says so and asks you to reinstall the EasyRMM agent. After you press Repair, the dialog stays open and shows each step and its result; the device page shows them too. The sections below describe each repair.

@@ -209,6 +209,9 @@ floors=(
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
   "agent/logconfig                         75"
+  # The log collector (ADR-0060): readers, spool, uploader and, with the Windows service host, the part that runs
+  # off Windows; its Windows half runs in the windows job (the collector service test).
+  "agent/logcollect                        78"
   "agent/host                              85"
   # Defender exclusions (ADR-0070); the Windows half runs in the windows-defender job.
   "agent/defender                          83"

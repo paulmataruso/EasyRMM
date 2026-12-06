@@ -80,6 +80,18 @@ func NativeResult(version int, data any, code, message string) string {
 	return NativeResultPrefix + string(b) + "\n"
 }
 
+// NativeAgentRestart restarts the EasyRMM agent through the computer's service
+// manager and reports once it is up again. The agent refuses while it updates.
+const (
+	NativeAgentRestart = "agent.restart"
+	// NativeAgentRestartVersion is the action's version, which the result
+	// line carries.
+	NativeAgentRestartVersion = 1
+	// ReasonAgentUpdating is the code of a restart refused because the agent
+	// is updating.
+	ReasonAgentUpdating = "agent_updating"
+)
+
 // NativeDiskSelfTest runs a drive self-test on a Windows computer through the
 // storage APIs the agent already reads disk health with (ADR-0065, slice 7):
 // it starts the drive's own short or extended self-test, or reads its log.
