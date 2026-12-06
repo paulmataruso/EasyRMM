@@ -1,44 +1,54 @@
 # feat/winmod-linux-native (WP-M1, framework)
 
-Base: `origin/int/owner1205` merged with `origin/int/hyperv` at 9a60410f (merge 6aee2c2d, no conflicts: the
-overlap in `jobs/`, `winmod`, `tenancy` and `app.go` merged cleanly and both test suites stayed green).
+Base: `origin/int/owner1205` merged with `origin/int/hyperv` at 9a60410f (no conflicts: the overlap in `jobs/`,
+`winmod`, `tenancy` and `app.go` merged cleanly and both suites stayed green). WP-M2 (`feat/winmod-run-files`,
+dc218fb9) is merged in too.
 
-## Built (first framework commit)
+## Built
 
-- `internal/agentproto`: capabilities `native.linux_ssh.v1`, `job.files.script`, `job.inputs`; the native name
-  `linux.ssh`; `JobPayload.Files` and `JobPayload.Inputs` (omitempty, covered by the signature; sent only to an agent
-  that lists the capability). The agent side is WP-M2.
-- `winmod.Action`: `Platform`, `Requires`, `SealsCredential`, `OfferedWithoutRole`, `Files`, `Inputs`;
-  `ParamCredentialKey` (`_credentialKey`), refused from a caller by the existing "_" rule (422 `reserved_parameter`).
-- `jobs/winmod.go`: `Platform` replaces the shell's platform for the target check; `Requires` is added to the job's
-  required agent capabilities; the device-change gate runs for every winmod action (`KindWinmod`, action name).
-  It only refuses actions a module registered with `changes.RegisterWrites`, so existing modules behave as before.
-- Keep, revert-now and status jobs of a change set `NativeJob.ChangeControl`; `heldByHyperV` returns false for them.
+- `internal/agentproto`: caps `native.linux_ssh.v1`, `job.files.script`, `job.inputs`; native name `linux.ssh`;
+  `JobPayload.Files` and `Inputs` (omitempty, signed; only to an agent that lists the capability).
+- `winmod.Action`: `Platform`, `Requires`, `SealsCredential`, `OfferedWithoutRole`, `Files`, `Inputs`, plus S2a's
+  `Change` and `Prepare` (`winmod/change.go`, taken verbatim); `_credentialKey` is server-only (the "_" rule: a caller
+  that sends one gets 422 `reserved_parameter`, tested on the live path).
+- `modules`: `LinuxSSH` is a non-role module with platform `linux` (`PlatformOf`); `Service.OfferedWithoutRole` skips only
+  the role check (toggle, view permission and Windows platform still apply).
+- `jobs/winmod.go`: platform and `Requires` for the target check, `job.files.script` / `job.inputs` added to the job's
+  required capabilities, support files pinned by hash in the job record and put in the payload at delivery,
+  large inputs read from `JobInputs` at delivery, both counted in `signedSize` (`inputSlots`), `DeleteJobInputs` when
+  the run has a result. S2a's `prepareWinmod` and `CredentialKeys` (key id, org, public key) inject `_credentialKey`
+  after the step-up. The device-change gate runs for every winmod action through `gateChange`.
+- `KindLinuxSSH`; migration `99920_linux_ssh_module.sql` adds `linux_ssh` to the module and job-kind constraints
+  (S2a's copies in 99940 can go).
+- Keep, revert-now and status jobs of a change carry `NativeJob.ChangeControl`: no Hyper-V hold keeps them back.
 
 ## How the two locks join (changes and Hyper-V operations)
 
-Records: `device_changes` (armed or reverting; at most one per device by a partial unique index) and
-`hyperv_operations` (`settled_at IS NULL`, as host or peer). Lock: the Hyper-V per-host advisory lock `lockHost`
-(`hyperv:<device>`), taken in the job's transaction.
+Records: `device_changes` (armed or reverting; one per device by a partial unique index) and `hyperv_operations`
+(`settled_at IS NULL`, host or peer). Lock: the per-host advisory lock `hyperv:<device>` of `lockHost`.
 
-- Operation open forbids a change: `Service.ChangeBlocker` is registered with `changes.AddBlocker`. It takes
-  `lockHost` first, then reads open operations (host or peer). A change opening at the same time waits for an
-  operation that is starting, and sees its record.
-- Armed change forbids an operation: operation and file-deleting actions are registered as gated writes of kind
-  `winmod`; the jobs gate refuses them early, and `checkStart` asks the same `changes.Gate` again after `lockHost`
-  (`SetChangeGate`), so a change that committed first is always seen.
-- Not gated: the control actions (op_resume, op_rollback, op_close, hold_release, job_cancel), reads, and the
-  change's own keep, revert-now and status jobs, which are never held by a Hyper-V hold either.
-- Wiring: `app.go` (after `d.HyperV`). Code: `server/internal/hyperv/changejoin.go`.
+- Operation open forbids a change: `Service.ChangeBlocker` is registered with `changes.AddBlocker`; it takes `lockHost`
+  first, then reads the open operations.
+- Armed change forbids an operation: operation and file-deleting actions are registered writes of kind `winmod`; the
+  jobs gate refuses them early and `checkStart` asks `changes.Gate` again after `lockHost` (`SetChangeGate`).
+- Not gated: control actions, reads, and a change's own keep, revert and status jobs.
+- Code: `server/internal/hyperv/changejoin.go`; wiring in `app.go`.
+
+## Decided in review
+
+- A Linux action on a Windows computer (and the reverse) is 422 "not a Linux/Windows device", as every wrong-OS winmod
+  request already is (`targets`). The 404 form is what the module's own page endpoints answer (`Offered`: not found), so
+  the console never offers the action on the wrong platform; its API error text is shown as for any refused action.
+- The gate refuses registered writes only, so no existing action changes behaviour.
 
 ## Tests
 
-Integration `changes/hyperv_join_integration_test.go` (blocker both ways); unit
-`jobs/hyperv_hold_changecontrol_test.go`. Existing changes, jobs, hyperv and winmod suites rerun green.
+Integration: `changes/hyperv_join_integration_test.go`; `jobs/winmod_linux_integration_test.go` (platform, capability),
+`winmod_linux2_integration_test.go` (`_credentialKey` 422 and injection, support files), `winmod_inputs_integration_test.go`
+(inputs at delivery, signed size, deleted at settle); `modules/platform_integration_test.go` (platform, `OfferedWithoutRole`
+on a Windows Server). Unit: `jobs/hyperv_hold_changecontrol_test.go`. Lint fixes for the hyperv branch's findings and
+two unused constants in WP-M2's `runfiles.go`.
 
-## Not done yet (later WP-M1 commits)
+## Not done
 
-`modules.go`/`roles.go` platform for non-role modules, `Quick` rule check, migration `99920_linux_ssh_module.sql`,
-the `Files`/`Inputs` handling in the job builder (delivery side waits for WP-M2), tests for Linux 404 on Windows,
-capability required, 422 on a sent `_credentialKey`, and `OfferedWithoutRole` on a Windows Server.
-The "decided in review" choice: gating applies to registered writes only, so no existing action changes.
+Nothing of WP-M1's list. The console page that would use the new module is S3a's.
