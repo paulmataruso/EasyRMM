@@ -28,7 +28,7 @@ func code(r *Refusal) string {
 	return r.Code
 }
 
-// The VM's own address, proven by the host's neighbour table and the VM's MAC (the real capture): accepted, and the dial is
+// The VM's own address, proven by the host's neighbor table and the VM's MAC (the real capture): accepted, and the dial is
 // bound to the host's own address on the VM's switch.
 func TestGuestAddressProven(t *testing.T) {
 	h := winHost(t)
@@ -50,7 +50,7 @@ func TestGuestAddressProven(t *testing.T) {
 	}
 }
 
-// Every address the plan's section 5.2 lists (and the guest forgeries of rule 10) is refused, whatever the neighbour table
+// Every address the plan's section 5.2 lists (and the guest forgeries of rule 10) is refused, whatever the neighbor table
 // says: a guest that reports the host's own address, a LAN address, the metadata addresses and mapped or loopback forms.
 func TestForgedAndDeniedAddresses(t *testing.T) {
 	cases := map[string]string{
@@ -364,7 +364,7 @@ func FuzzParseGuestAddress(f *testing.F) {
 			t.Fatalf("accepted %q", s)
 		}
 		if a.String() != s && a.Zone() == "" && b.String() != s {
-			// the canonical spelling is what is dialled; a non-canonical literal is still a literal
+			// the canonical spelling is what is dialed; a non-canonical literal is still a literal
 			_ = a
 		}
 		for _, d := range alwaysDenied {

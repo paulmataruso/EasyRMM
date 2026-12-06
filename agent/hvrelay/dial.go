@@ -24,7 +24,7 @@ func dialLiteral(ctx context.Context, local netip.Addr, zone string, to netip.Ad
 	d.Control = func(_, address string, _ syscall.RawConn) error {
 		got, err := netip.ParseAddrPort(address)
 		if err != nil || got.Addr().WithZone("") != to.Addr() || got.Port() != to.Port() {
-			return errors.New("the address being dialled is not the one that was proven")
+			return errors.New("the address being dialed is not the one that was proven")
 		}
 		return nil
 	}

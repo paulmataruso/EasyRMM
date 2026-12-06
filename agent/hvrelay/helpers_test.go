@@ -40,7 +40,7 @@ type capture struct {
 		MacAddress string `json:"MacAddress"`
 		SwitchName string `json:"SwitchName"`
 	} `json:"getVMNetworkAdapter"`
-	Neighbours []struct {
+	Neighbors []struct {
 		IPAddress        string `json:"IPAddress"`
 		LinkLayerAddress string `json:"LinkLayerAddress"`
 		State            int    `json:"State"`
@@ -62,7 +62,7 @@ func fixture(t testing.TB, name string) Snapshot {
 	for _, n := range c.NICs {
 		s.VM.Adapters = append(s.VM.Adapters, Adapter{MAC: normMAC(n.MacAddress), Switch: n.SwitchName, SwitchType: "internal"})
 	}
-	for _, n := range c.Neighbours {
+	for _, n := range c.Neighbors {
 		a, err := netip.ParseAddr(n.IPAddress)
 		if err != nil || n.InterfaceAlias != vAlias {
 			continue
@@ -86,7 +86,7 @@ type fakeHost struct {
 	sources  []netip.Addr
 	// onRead runs before read number n (1-based) and may change the snapshot.
 	onRead func(n int, s *Snapshot)
-	// afterResolve is added to the neighbour table when Resolve is called.
+	// afterResolve is added to the neighbor table when Resolve is called.
 	afterResolve *Neighbor
 	err          error
 }
@@ -154,7 +154,7 @@ type fakeTarget struct {
 	dials  []netip.AddrPort
 	locals []netip.Addr
 	zones  []string
-	remote string // the address the connection reports as its remote end ("" = the one dialled)
+	remote string // the address the connection reports as its remote end ("" = the one dialed)
 	err    error
 	conns  chan net.Conn
 }

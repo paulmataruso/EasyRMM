@@ -95,7 +95,7 @@ func waitCount(t testing.TB, m *Manager, want int) {
 	t.Fatalf("relays %d, want %d", m.Count(), want)
 }
 
-// Nobody can name a console's target: an address or a port in the job is refused before anything is dialled, and a console
+// Nobody can name a console's target: an address or a port in the job is refused before anything is dialed, and a console
 // never connects anywhere but loopback 2179.
 func TestConsoleTargetIsFixed(t *testing.T) {
 	for _, p := range []hvaccess.RelayOpenParams{params("console", winVM, "10.77.0.11", 0), params("console", winVM, "", 3389), params("console", winVM, "127.0.0.1", 2179)} {
@@ -104,7 +104,7 @@ func TestConsoleTargetIsFixed(t *testing.T) {
 			t.Errorf("%v: %q", p.Address, code(r))
 		}
 		if e.target.dialCount() != 0 || e.dialCount() != 0 {
-			t.Error("dialled")
+			t.Error("dialed")
 		}
 	}
 	for _, st := range []string{"Off", "Saved", "Paused"} {
@@ -267,7 +267,7 @@ func TestChangedBetweenCheckAndConnect(t *testing.T) {
 		t.Fatal(code(r))
 	}
 	if e.dialCount() != 0 || e.m.Count() != 0 {
-		t.Fatal("the stream was dialled or the slot kept")
+		t.Fatal("the stream was dialed or the slot kept")
 	}
 	// The remote address is the same but the MAC behind it changed while connecting (read 1 proves, read 2 re-checks).
 	e = winEnv(t, nil)
@@ -284,7 +284,7 @@ func TestChangedBetweenCheckAndConnect(t *testing.T) {
 		t.Fatal(code(r))
 	}
 	if e.dialCount() != 0 || e.m.Count() != 0 {
-		t.Fatal("the stream was dialled or the slot kept")
+		t.Fatal("the stream was dialed or the slot kept")
 	}
 	// A connection reporting an IPv4-mapped form of the address.
 	e = winEnv(t, nil)
@@ -480,7 +480,7 @@ func TestCloseOnEitherEnd(t *testing.T) {
 	waitCount(t, e.m, 0)
 }
 
-// Failures on the way in leave no relay: the target does not answer, the stream cannot be dialled, the ready frame cannot be
+// Failures on the way in leave no relay: the target does not answer, the stream cannot be dialed, the ready frame cannot be
 // written.
 func TestOpenFailuresReleaseTheSlot(t *testing.T) {
 	e := winEnv(t, nil)

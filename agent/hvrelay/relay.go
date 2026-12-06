@@ -51,7 +51,7 @@ type Stream interface {
 }
 
 // StreamDialer dials the server's agent stream for a session with the one-time token, in a header and never in the URL.
-// It builds the address from the agent's own server configuration, so no address from a job is dialled.
+// It builds the address from the agent's own server configuration, so no address from a job is dialed.
 type StreamDialer func(ctx context.Context, sessionID string, token []byte) (Stream, error)
 
 // Config wires a Manager.
@@ -395,7 +395,7 @@ func (m *Manager) run(ctx context.Context, r *relay) {
 	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// A closed target or a cancelled context unblocks both loops.
+	// A closed target or a canceled context unblocks both loops.
 	go func() {
 		<-ctx.Done()
 		_ = r.target.Close()
@@ -526,7 +526,7 @@ func (m *Manager) fromStream(ctx context.Context, r *relay, lastPing *atomic.Int
 
 const errNeedMore = "need_more"
 
-// firstBytes checks the start of the viewer's bytes. A console accepts exactly one pre-connection PDU of the authorised VM
+// firstBytes checks the start of the viewer's bytes. A console accepts exactly one pre-connection PDU of the authorized VM
 // and passes everything after it through unread; a guest must start with a TPKT header or one such PDU. It returns what to
 // forward, or a close reason.
 func (r *relay) firstBytes(b []byte) ([]byte, string) {

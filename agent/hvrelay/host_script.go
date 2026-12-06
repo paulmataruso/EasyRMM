@@ -1,7 +1,7 @@
 package hvrelay
 
 // hostScript is the one read-only script the Windows host view runs: Hyper-V's own configuration for the VM named in the
-// environment (a GUID the Go side validated), the host's interfaces and addresses, and the neighbour table. It changes nothing,
+// environment (a GUID the Go side validated), the host's interfaces and addresses, and the neighbor table. It changes nothing,
 // reads nothing from the guest, and runs as the agent's account (SYSTEM) in Windows PowerShell with no profile.
 const hostScript = `
 $ErrorActionPreference = 'Stop'

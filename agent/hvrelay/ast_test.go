@@ -204,7 +204,7 @@ func TestParseSnapshot(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	// A snapshot built from it authorises the VM's own address and nothing else.
+	// A snapshot built from it authorizes the VM's own address and nothing else.
 	h := &fakeHost{snap: s}
 	_ = h
 	var raw map[string]any
@@ -214,7 +214,7 @@ func TestParseSnapshot(t *testing.T) {
 }
 
 // FuzzFirstBytes: whatever the viewer sends first, a console forwards only a stream that starts with exactly one valid PDU of
-// the authorised VM, and never panics; a close reason is always one of the contract's.
+// the authorized VM, and never panics; a close reason is always one of the contract's.
 func FuzzFirstBytes(f *testing.F) {
 	f.Add(pcb(winVM))
 	f.Add(append(pcb(winVM), 1, 2, 3))

@@ -17,7 +17,7 @@ func TestRowLayout(t *testing.T) {
 	}
 }
 
-// The neighbour table reads on any Windows computer, in one system call, and every row is an address with a known state.
+// The neighbor table reads on any Windows computer, in one system call, and every row is an address with a known state.
 func TestWindowsNeighbors(t *testing.T) {
 	ns, err := NewWindowsHost().Neighbors(context.Background())
 	if err != nil {

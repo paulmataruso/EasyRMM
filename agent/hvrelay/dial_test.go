@@ -44,7 +44,7 @@ func TestDialLiteral(t *testing.T) {
 	// Nothing listens there any more: the dial fails, it does not look elsewhere.
 	_ = ln.Close()
 	if _, err := dialLiteral(ctx, netip.Addr{}, "", to); err == nil {
-		t.Fatal("dialled a closed port")
+		t.Fatal("dialed a closed port")
 	}
 	// A name is not an address: a zone-less non-address cannot be built into an AddrPort at all.
 	if _, err := netip.ParseAddrPort("localhost:3389"); err == nil {
@@ -59,7 +59,7 @@ func TestOtherHostRefusesEverything(t *testing.T) {
 	}
 	h.Resolve(context.Background(), netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.0.0.2"))
 	if _, err := h.Neighbors(context.Background()); err == nil {
-		t.Fatal("neighbours read off Windows")
+		t.Fatal("neighbors read off Windows")
 	}
 }
 

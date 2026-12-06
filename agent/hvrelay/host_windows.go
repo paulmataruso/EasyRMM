@@ -66,9 +66,9 @@ func (WindowsHost) Snapshot(ctx context.Context, vmID string) (Snapshot, error) 
 // encodedScript is the fixed script as -EncodedCommand takes it (UTF-16LE, base64): no stdin parsing of a multi-line script.
 func encodedScript() string {
 	u := utf16.Encode([]rune(hostScript))
-	b := make([]byte, 0, 2*len(u))
-	for _, c := range u {
-		b = append(b, byte(c), byte(c>>8))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		binary.LittleEndian.PutUint16(b[2*i:], c)
 	}
 	return base64.StdEncoding.EncodeToString(b)
 }
@@ -106,11 +106,11 @@ type mibIPNetRow2 struct {
 	Reachability uint32
 }
 
-// Neighbors reads the neighbour table through GetIpNetTable2: one system call, no process.
+// Neighbors reads the neighbor table through GetIpNetTable2: one system call, no process.
 func (WindowsHost) Neighbors(context.Context) ([]Neighbor, error) {
 	var table unsafe.Pointer
 	if r, _, _ := getIPNetTable2.Call(0, uintptr(unsafe.Pointer(&table))); r != 0 || table == nil {
-		return nil, errors.New("the neighbour table could not be read")
+		return nil, errors.New("the neighbor table could not be read")
 	}
 	defer func() { _, _, _ = freeMibTableProc.Call(uintptr(table)) }()
 	n := *(*uint32)(table) //nolint:gosec // the system's own table
@@ -138,7 +138,7 @@ func (WindowsHost) Neighbors(context.Context) ([]Neighbor, error) {
 var sendARP = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SendARP")
 
 // Resolve sends one ARP request for an IPv4 address from the host's own address src. No connection is made and no payload is
-// sent; the entry appears in the neighbour table.
+// sent; the entry appears in the neighbor table.
 func (WindowsHost) Resolve(ctx context.Context, dest, src netip.Addr) {
 	if !dest.Is4() || !src.Is4() {
 		return

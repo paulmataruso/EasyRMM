@@ -9,7 +9,7 @@ import (
 )
 
 // The host script's answer, one JSON object. Everything in it is the host's own: Hyper-V's configuration, the host's addresses
-// and its neighbour table. Nothing in it comes from a guest.
+// and its neighbor table. Nothing in it comes from a guest.
 type rawSnapshot struct {
 	VM *struct {
 		ID       string `json:"id"`
@@ -38,7 +38,7 @@ type rawSnapshot struct {
 
 var errSnapshot = errors.New("the host's answer is not a snapshot")
 
-// ParseSnapshot reads the host script's JSON. An address that does not parse drops its row (so it can never authorise
+// ParseSnapshot reads the host script's JSON. An address that does not parse drops its row (so it can never authorize
 // anything); the shape itself is strict.
 func ParseSnapshot(b []byte) (Snapshot, error) {
 	var raw rawSnapshot

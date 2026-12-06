@@ -2,7 +2,7 @@
 //
 // The agent always dials out: to the target (loopback port 2179 for a console, one proven address and port of a guest) and
 // to the server's stream. It never listens. The server chooses the target; this package proves it again, from Hyper-V's own
-// configuration and the host's own network view, and nothing a guest reports authorises an address or a port.
+// configuration and the host's own network view, and nothing a guest reports authorizes an address or a port.
 //
 // There is no name resolution anywhere in this package (a test fails the build if one appears): the only dial is of a
 // literal address and port that already passed the proof.
@@ -43,7 +43,7 @@ type HostIf struct {
 	Addrs  []netip.Prefix
 }
 
-// Neighbor is one entry of the host's neighbour table (ARP or neighbour discovery). State follows Get-NetNeighbor:
+// Neighbor is one entry of the host's neighbor table (ARP or neighbor discovery). State follows Get-NetNeighbor:
 // 0 unreachable, 1 incomplete, 2 probe, 3 delay, 4 stale, 5 reachable, 6 permanent.
 type Neighbor struct {
 	Addr    netip.Addr
@@ -60,15 +60,15 @@ type Snapshot struct {
 	Neighbors []Neighbor
 }
 
-// HostView reads the host. Windows reads Hyper-V's CIM classes and the neighbour table; tests use stand-ins built from the
+// HostView reads the host. Windows reads Hyper-V's CIM classes and the neighbor table; tests use stand-ins built from the
 // spike's real captures.
 type HostView interface {
 	Snapshot(ctx context.Context, vmID string) (Snapshot, error)
-	// Neighbors reads the host's neighbour table alone, quickly (no Hyper-V read): the re-check after connect uses it.
+	// Neighbors reads the host's neighbor table alone, quickly (no Hyper-V read): the re-check after connect uses it.
 	Neighbors(ctx context.Context) ([]Neighbor, error)
 	// Resolve asks the host's own network stack to learn the hardware address of an on-link IPv4 address, from the host's own
 	// address src on the VM's switch (an ARP request: no connection and no payload). Best effort; the answer is read from the
-	// neighbour table.
+	// neighbor table.
 	Resolve(ctx context.Context, dest, src netip.Addr)
 }
 
@@ -165,7 +165,7 @@ func ParseGuestAddress(s string) (netip.Addr, *Refusal) {
 	if a.Is4In6() {
 		return netip.Addr{}, refuse("target_not_vm_address")
 	}
-	if a.Zone() != "" && !(a.Is6() && linkLocal.Contains(a.WithZone(""))) {
+	if a.Zone() != "" && (!a.Is6() || !linkLocal.Contains(a.WithZone(""))) {
 		return netip.Addr{}, refuse("target_not_vm_address")
 	}
 	bare := a.WithZone("")
@@ -228,7 +228,7 @@ func ownAddress(ifs []HostIf, a netip.Addr) bool {
 
 // AuthorizeGuest is rules 1, 2 and 4 to 6 of the plan's section 5.2 for a guest address: the VM is there and running, the
 // address is a literal that is not on the denial list and not the host's or the server's, the host has an interface on the VM's
-// switch, that interface is on the address's link, and the neighbour table there holds the address with the MAC of one of the
+// switch, that interface is on the address's link, and the neighbor table there holds the address with the MAC of one of the
 // VM's adapters on that switch. With resolve true, one ARP request is made when the table has no usable entry.
 func AuthorizeGuest(ctx context.Context, h HostView, req Request, resolve bool) (Proof, *Refusal) {
 	// What needs no read of the host is refused first: a port, then the address's own form.
@@ -314,7 +314,7 @@ func onLink(i HostIf, a netip.Addr) bool {
 		return true
 	}
 	for _, p := range i.Addrs {
-		if p.Contains(a) && !(p.Addr().Is6() && linkLocal.Contains(p.Addr())) {
+		if p.Contains(a) && (!p.Addr().Is6() || !linkLocal.Contains(p.Addr())) {
 			return true
 		}
 	}
@@ -401,7 +401,7 @@ func sourceFor(i HostIf, target netip.Addr) netip.Addr {
 	return netip.Addr{}
 }
 
-// Recheck is rule 3: after connect() and before the first byte is copied, the neighbour entry for the address the connection
+// Recheck is rule 3: after connect() and before the first byte is copied, the neighbor entry for the address the connection
 // really reached is read again (the host's table only: no ARP request, no PowerShell), and its interface and MAC must be the ones
 // the proof held on.
 func Recheck(ctx context.Context, h HostView, was Proof, remote netip.Addr) *Refusal {
