@@ -25,6 +25,7 @@ interface Setup {
   preview?: PolicyPreview;
   earlier?: PolicyPreview;
   applyError?: { code: string; message: string; status?: number };
+  inPlace?: boolean;
   previewError?: { code: string; message: string };
 }
 
@@ -43,7 +44,7 @@ function setup(o: Setup = {}) {
     "GET /devices/d1/changes": ok({ changes: [] }),
     "GET /devices/d1/firewall/policy": () =>
       ok({
-        available: true, current: null, open: null,
+        available: true, current: o.inPlace ? change("kept1", { changes: [] }, "k") : null, open: null,
         recent: [...(op ? [change(op, o.preview ?? { changes: ["Block new inbound TCP and UDP"] }, sha)] : []), ...(o.earlier ? [change("old", o.earlier, "old")] : [])],
       }),
     "POST /devices/d1/firewall/policy/preview": (r) => {
@@ -53,6 +54,7 @@ function setup(o: Setup = {}) {
       sha = `sha-${api.callsTo("POST /devices/d1/firewall/policy/preview").length}`;
       return { status: 202, body: { opId: op, specSha: sha, spec: b, job: { id: "j1" } } };
     },
+    "POST /devices/d1/firewall/policy/undo": { status: 202, body: { id: "j3" } },
     "POST /devices/d1/firewall/policy/apply": () => (o.applyError ? fail(o.applyError.status ?? 409, o.applyError.code, o.applyError.message) : { status: 202, body: { id: "j2" } }),
   } as Parameters<typeof installFakeApi>[0]);
   return api;
@@ -101,6 +103,27 @@ describe("step 1, the policy", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Private" }));
     expect(await screen.findByText("Choose at least one network profile.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+});
+
+describe("taking a kept policy away", () => {
+  it("offers it only while a policy is in place, with the computer's name typed, then shows the banner", async () => {
+    const none = setup();
+    await open();
+    expect(screen.queryByTestId("policy-in-place")).not.toBeInTheDocument();
+    expect(none.callsTo("POST /devices/d1/firewall/policy/undo")).toHaveLength(0);
+  });
+
+  it("sends the undo once the name is typed", async () => {
+    const api = setup({ inPlace: true });
+    await open();
+    const button = await screen.findByRole("button", { name: "Take the policy away" });
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Type srv-01 to take it away"), "srv-01");
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(await screen.findByText("The policy is being taken away")).toBeInTheDocument();
+    expect(api.callsTo("POST /devices/d1/firewall/policy/undo")[0]!.body).toEqual({ confirm: "srv-01" });
   });
 });
 
@@ -257,6 +280,13 @@ describe("step 5, the review and the apply", () => {
     const body = api.callsTo("POST /devices/d1/firewall/policy/apply")[0]!.body as Record<string, string>;
     expect(body).toMatchObject({ specSha: "sha-2", confirm: "srv-01" });
     expect(body.opId).toBe(lastSpec(api).opId);
+  });
+
+  it("lists what a Linux computer will stop serving (it sends the listening socket, Windows a sentence)", async () => {
+    const api = setup({ preview: { changes: ["Block new inbound TCP and UDP"], willBlock: [{ protocol: "tcp", port: "8080", address: "0.0.0.0", process: "nginx" }] } });
+    await open();
+    await toReview(api);
+    expect(screen.getByTestId("will-block")).toHaveTextContent("TCP 8080 (nginx) from other computers");
   });
 
   it("blocks the apply for an uncovered session, an unread rule left unacknowledged, and a refusal in the preview", async () => {

@@ -330,7 +330,7 @@ describe("a Linux device's firewall", () => {
   it("offers SSH only on the ports sshd reported, and never guesses 22", async () => {
     const user = userEvent.setup();
     // No sshd reported: the entry is there but cannot be chosen.
-    installFakeApi(routes());
+    installFakeApi(routes(ADMIN, SERVER, { "GET /devices/:id/firewall/policy/ports": ok({ ssh: [], rdp: [] }) }));
     const { unmount } = renderApp("/devices/d1?tab=firewall");
     await user.click(await screen.findByRole("button", { name: "Add rule…" }));
     let dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });

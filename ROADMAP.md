@@ -65,10 +65,15 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.25 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.26 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
+* **Firewall rules and the policy wizard** (rc.24 and rc.26): the rule library, editing every
+  rule on Windows and Linux (a rule EasyRMM did not add behind a 3-minute revert), and one
+  inbound policy for a whole computer with keep or revert
+  ([ADR-0101](docs/architecture/adr/0101-firewall-library-editing-and-inbound-policy.md),
+  [guide](docs/operations/firewall.md)).
 * **Hardening**: Linux and Windows check, apply and undo, in the console and
   through the API, with the connectivity guard; a check of many devices at
   once ([ADR-0051](docs/architecture/adr/0051-hardening-linux-computers.md),

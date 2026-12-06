@@ -5,7 +5,7 @@ import { api, errorMessage } from "../../api/client";
 import type { Device, FirewallBrowse, FirewallChoices, FirewallDrift, FirewallProfile, FirewallProgramFiles, FirewallPrograms, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
-import { useHostPorts } from "../../api/fwPolicy";
+import { hostPortsFrom, useHostPorts } from "../../api/fwPolicy";
 import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
 import { LibraryPicker } from "../../components/firewall/LibraryPicker";
 import type { WinHost } from "../../components/firewall/ProgramPicker";
@@ -436,7 +436,7 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
         <div className="mb-3">
           <LibraryPicker
             platform="windows"
-            ports={hostPorts}
+            ports={hostPortsFrom({ ssh: choices?.sshPorts, rdp: choices?.rdpPorts }, hostPorts)}
             onPick={(entry, rules) => {
               const [first, ...rest] = rules.map((r) => winValuesFromLibrary(entry.label, r));
               if (first) setF(first);

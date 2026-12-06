@@ -1,7 +1,7 @@
 // The wizard's rules, apart from its screens: what a form holds, the specification it becomes, what stops it, and the
 // words for every refusal.
 import type { FwLibraryEntry, FwPlatform } from "../../../api/fwLibrary";
-import type { PolicyExtraPort, PolicyFrom, PolicyIcmp, PolicyPorts, PolicyPreview, PolicySpec } from "../../../api/fwPolicy";
+import type { PolicyExtraPort, PolicyFrom, PolicyIcmp, PolicyListening, PolicyPorts, PolicyPreview, PolicySpec } from "../../../api/fwPolicy";
 import { portUnknown } from "../LibraryPicker";
 
 export const PROFILES = ["Domain", "Private", "Public"];
@@ -130,6 +130,12 @@ export function buildSpec(form: WizardForm, opId: string, platform: FwPlatform):
 
 /** The acknowledgement the server wants when virtual networks are turned off. */
 export const VIRTUAL_ACK = "virtual-networks";
+
+/** What will stop being reachable, as a line: Windows sends a sentence, Linux sends the listening socket. */
+export function blockText(w: string | PolicyListening): string {
+  if (typeof w === "string") return w;
+  return `${w.protocol.toUpperCase()} ${w.port}${w.process ? ` (${w.process})` : ""} from other computers`;
+}
 
 /** The names of the bridges a preview found. */
 export function bridgeNames(p: PolicyPreview | null | undefined): string[] {

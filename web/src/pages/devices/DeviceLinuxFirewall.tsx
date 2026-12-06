@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Flame, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useHostPorts } from "../../api/fwPolicy";
+import { hostPortsFrom, useHostPorts } from "../../api/fwPolicy";
 import { api, fieldError } from "../../api/client";
 import { keyFor, useApi, useApiMutation, useList } from "../../api/hooks";
 import type {
@@ -390,7 +390,7 @@ function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () =
         <div>
           <LibraryPicker
             platform="linux"
-            ports={hostPorts}
+            ports={hostPortsFrom({ ssh: rules?.sshPorts }, hostPorts)}
             onPick={(entry, lib) => {
               const [first, ...rest] = lib.map((r) => linuxRuleFromLibrary(r, entry, backend));
               if (first) setRule(first);

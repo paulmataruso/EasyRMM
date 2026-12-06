@@ -90,7 +90,8 @@ export interface PolicyPreview {
   after?: unknown;
   changes?: string[];
   listening?: PolicyListening[];
-  willBlock?: string[];
+  /** Windows names each as a sentence; Linux sends the listening socket. */
+  willBlock?: (string | PolicyListening)[];
   sessions?: PolicySession[];
   bridges?: (string | PolicyBridge)[];
   existingAllows?: PolicyExistingAllow[];
@@ -159,4 +160,12 @@ export function usePolicyUndo(deviceId: string) {
 export function useHostPorts(deviceId: string, enabled = true): { ssh: string[]; rdp: string[] } | undefined {
   const q = usePolicyPorts(deviceId, enabled);
   return q.data ? { ssh: q.data.ssh, rdp: q.data.rdp } : undefined;
+}
+
+/**
+ * The ports the page's own read of the computer gave, else the ones the wizard's route reports (the wizard resolves SSH and Remote
+ * Desktop on the route's). Never a guess: with neither, the library's SSH and Remote Desktop entries stay off.
+ */
+export function hostPortsFrom(own: { ssh?: string[]; rdp?: string[] }, route?: { ssh: string[]; rdp: string[] }): { ssh?: string[]; rdp?: string[] } {
+  return { ssh: own.ssh?.length ? own.ssh : route?.ssh, rdp: own.rdp?.length ? own.rdp : route?.rdp };
 }

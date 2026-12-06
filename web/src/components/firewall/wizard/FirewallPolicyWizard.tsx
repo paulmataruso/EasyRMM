@@ -7,6 +7,7 @@ import {
   usePolicyPorts,
   usePolicyPreview,
   usePolicyState,
+  usePolicyUndo,
   type PolicyFrom,
   type PolicyPreview,
 } from "../../../api/fwPolicy";
@@ -21,6 +22,7 @@ import {
   PROFILES,
   VIRTUAL_ACK,
   accessService,
+  blockText,
   bridgeNames,
   buildSpec,
   formProblems,
@@ -88,8 +90,11 @@ export function FirewallPolicyWizard({ open, onClose, device }: { open: boolean;
   const [timedOut, setTimedOut] = useState(false);
   const [typed, setTyped] = useState("");
   const [applied, setApplied] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const [typedUndo, setTypedUndo] = useState("");
   const preview = usePolicyPreview(device.id);
   const apply = usePolicyApply(device.id);
+  const undo = usePolicyUndo(device.id);
   const state = usePolicyState(device.id, open, open && wait !== null);
 
   const latestPreview: PolicyPreview | null = useMemo(() => state.data?.recent.find((c) => c.preview)?.preview ?? null, [state.data]);
@@ -159,6 +164,9 @@ export function FirewallPolicyWizard({ open, onClose, device }: { open: boolean;
     setWait(null);
     setTyped("");
     setApplied(false);
+    setUndone(false);
+    setTypedUndo("");
+    undo.reset();
     setSeeded(false);
     setForm(BLANK_FORM);
     preview.reset();
@@ -166,7 +174,10 @@ export function FirewallPolicyWizard({ open, onClose, device }: { open: boolean;
     onClose();
   }
 
-  const footer = applied ? (
+  const inPlace = state.data?.current && !state.data.open ? state.data.current : null;
+  const undoNameOk = typedUndo.trim().toLowerCase() === device.name.toLowerCase();
+
+  const footer = applied || undone ? (
     <Button variant="primary" onClick={close}>
       Close
     </Button>
@@ -199,7 +210,14 @@ export function FirewallPolicyWizard({ open, onClose, device }: { open: boolean;
       description={`A sane default inbound policy for ${device.name}. Nothing changes until you apply, and the change goes back by itself unless you keep it.`}
       footer={footer}
     >
-      {applied ? (
+      {undone ? (
+        <div className="flex flex-col gap-3">
+          <Alert tone="ok" title="The policy is being taken away">
+            The computer arms the change first, then removes the rules the policy added. Test your connection from where you usually connect, then keep the change below, or it goes back by itself.
+          </Alert>
+          <RevertBanner deviceId={device.id} />
+        </div>
+      ) : applied ? (
         <div className="flex flex-col gap-3">
           <Alert tone="ok" title="The policy is being applied">
             The computer arms the change first, then applies it. Test your connection from where you usually connect, then keep the change below, or it goes back by itself.
@@ -208,6 +226,23 @@ export function FirewallPolicyWizard({ open, onClose, device }: { open: boolean;
         </div>
       ) : (
         <>
+          {inPlace && (
+            <Alert tone="info" title="A firewall policy from EasyRMM is in place on this computer" className="mb-3">
+              <div className="flex flex-col gap-2" data-testid="policy-in-place">
+                <p>
+                  It was applied {inPlace.keptAt ? `on ${new Date(inPlace.keptAt).toLocaleString()}` : "earlier"}. Taking it away removes the rules it added and turns back what it changed, as far as that is still as the policy left it. It goes
+                  back by itself unless you keep that change too.
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <TextField label={`Type ${device.name} to take it away`} value={typedUndo} onChange={(e) => setTypedUndo(e.target.value)} autoComplete="off" />
+                  <Button variant="danger" loading={undo.isPending} disabled={!undoNameOk || undo.isPending} onClick={() => undo.mutate({ confirm: typedUndo }, { onSuccess: () => setUndone(true) })}>
+                    Take the policy away
+                  </Button>
+                </div>
+                <InlineError error={undo.error} />
+              </div>
+            </Alert>
+          )}
           <Stepper step={step} />
           {(lib.isPending || ports.isPending) && <Spinner />}
           {ports.isError && <InlineError error={ports.error} />}
@@ -468,7 +503,7 @@ function ReviewStep({ preview, form, blockers }: { preview: PolicyPreview; form:
         <div>
           <p className="text-sm font-medium text-danger">These will stop being reachable</p>
           <ul data-testid="will-block" className="list-disc pl-5 text-sm text-danger">
-            {willBlock.map((w) => (
+            {willBlock.map(blockText).map((w) => (
               <li key={w}>{w}</li>
             ))}
           </ul>

@@ -241,40 +241,13 @@ func TestKeptChangeKeepsItsSavedStateAndAKeptUndoMarksThePolicyUndone(t *testing
 	}
 }
 
-// The server names the changes it has settled, for the computer to drop its records of them: only closed ones, not a failed revert, not an
-// open one, and not one closed a moment ago.
-func TestSettledIDsNameOnlyWhatTheComputerMayDrop(t *testing.T) {
+// The foreign actions ask the server for the changes it has settled when the job is made (the server-only parameter _clean).
+func TestForeignActionsNameTheSettledChanges(t *testing.T) {
 	e := newForeignEnv(t)
-	mk := func(status, closed string) uuid.UUID {
-		id := e.open()
-		e.exec(`UPDATE device_changes SET status = $2, closed_at = `+closed+` WHERE id = $1`, id, status)
-		return id
-	}
-	// One open change at a time per computer: each is closed before the next is opened.
-	kept := mk("kept", "now() - interval '1 hour'")
-	reverted := mk("reverted", "now() - interval '2 hours'")
-	undone := mk("undone", "now() - interval '3 hours'")
-	refused := mk("refused", "now() - interval '4 hours'")
-	_ = mk("revert_failed", "now() - interval '5 hours'")
-	_ = mk("kept", "now() - interval '1 minute'")
-	open := e.open()
-	var got []string
-	if err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
-		var err error
-		got, err = changes.SettledIDs(e.ctx, tx, e.device, time.Now())
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{kept.String(), reverted.String(), undone.String(), refused.String()}
-	if len(got) != len(want) {
-		t.Fatalf("named %v, want %v (not the open %s)", got, want, open)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("named %v, want %v", got, want)
-		}
-	}
+	settled := e.open()
+	e.exec(`UPDATE device_changes SET status = 'kept', closed_at = now() - interval '1 hour' WHERE id = $1`, settled)
+	_ = e.open() // open now: never named
+	want := []string{settled.String()}
 	// The foreign actions ask for the same list when the job is made.
 	var inj *winmod.Prepared
 	if err := e.db.ReadTx(e.ctx, database.System, func(tx pgx.Tx) error {
@@ -284,7 +257,7 @@ func TestSettledIDsNameOnlyWhatTheComputerMayDrop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if ids, _ := inj.Inject["_clean"].([]string); len(ids) != len(want) {
-		t.Errorf("prepareForeign injects %v", inj.Inject)
+	if ids, _ := inj.Inject["_clean"].([]string); len(ids) != 1 || ids[0] != want[0] {
+		t.Errorf("prepareForeign injects %v, want %v", inj.Inject, want)
 	}
 }

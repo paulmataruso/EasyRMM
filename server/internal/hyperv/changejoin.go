@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The join with device changes (package changes, docs/notes/feat-device-changes.md). The two subsystems each keep one
+// The join with device changes (package changes, ADR-0101 and ADR-0099 section 1b). The two subsystems each keep one
 // record per computer that forbids the other's writes:
 //
 //   - a Hyper-V operation (hyperv_operations, settled_at IS NULL, as host or peer) forbids a firewall, SSH or other
