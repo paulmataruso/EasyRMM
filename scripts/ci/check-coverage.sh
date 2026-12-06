@@ -89,6 +89,9 @@ floors=(
   # The operations list and the two writes beside it; the records, the gate and the actions are covered through jobs and winmod.
   # Measured 16.7 percent at integration: raise this when the handlers get their own tests.
   "server/internal/httpapi/hypervapi       15"
+  # Hyper-V access (ADR-0104): the contract the relay, the install and the viewer share, its generated copies and the
+  # pre-connection parser.
+  "internal/hvaccess                       90"
   # The administrative-template engine (ADR-0083 section 3): ADMX and ADML parsing, Registry.pol, the plan of a choice, search and diff.
   "server/internal/admx                    82"
   # The files of a GPO's Security Settings and scripts (ADR-0083 section 4): INF, audit CSV, script lists.
@@ -281,6 +284,29 @@ floors=(
   "server/internal/tlsdns                 90"
   "server/internal/httpapi/tlsdnsapi      90"
 )
+
+# Floors for packages that a work package of Hyper-V access (ADR-0104) has not built yet. A floor on a package whose
+# folder is missing would fail with "no coverage data", so each one applies from the day its folder exists and is skipped
+# before; the package that creates the folder needs no edit here. (server/internal/httpapi/hypervapi stays at its
+# measured floor above: the access routes are added to it, and raising it to 80 waits for the handlers' own tests.)
+pending=(
+  "server/internal/winmod/hyperv/access    85"
+  "server/internal/winmod/hyperv/install   85"
+  "server/internal/hyperv/relay            85"
+  "server/internal/hyperv/agentinstall     85"
+  "agent/hvrelay                           85"
+  "agent/hvssh                             85"
+  "internal/guacproto                      90"
+)
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+for entry in "${pending[@]}"; do
+  read -r pkg _ <<<"$entry"
+  if [[ -d "$repo/$pkg" ]]; then
+    floors+=("$entry")
+  else
+    echo "floor pending: $pkg is not built yet"
+  fi
+done
 
 if [[ ! -f "$profile" ]]; then
   echo "coverage profile $profile not found" >&2
