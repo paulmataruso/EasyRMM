@@ -36,6 +36,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST "+dev+"/refresh", a.refresh)
 	r("POST "+dev+"/rules", a.addRule)
 	r("DELETE "+dev+"/rules/{ruleId}", a.removeRule)
+	// Changing a rule asks for a second factor and the computer's name, like removing the rules of a template.
+	mux.Handle("PUT "+dev+"/rules/{ruleId}", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.replaceRule))))
 	r("PUT "+dev+"/template", a.assign)
 	r("POST "+dev+"/template/apply", a.applyTemplate)
 	r("POST "+dev+"/template/preview", a.previewTemplate)
@@ -109,12 +111,45 @@ func (a *API) addRule(w http.ResponseWriter, r *http.Request) error {
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleAdd, Rule: &rule})
 }
 
+// replaceInput is the new rule and, optionally, the operation ID the console made when its dialog opened (a
+// change of a rule EasyRMM did not add is armed under it).
+type replaceInput struct {
+	Confirm string       `json:"confirm"`
+	OpID    uuid.UUID    `json:"opId"`
+	Rule    linuxfw.Rule `json:"rule"`
+}
+
+// replaceRule changes a rule that is there: the new rule goes in the old one's place.
+func (a *API) replaceRule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in replaceInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	j, err := a.svc.Replace(r.Context(), httpapi.Caller(r), id, r.PathValue("ruleId"), in.Confirm, in.OpID, in.Rule)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
+}
+
 func (a *API) removeRule(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
 		return err
 	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleRemove, RuleID: r.PathValue("ruleId")})
+	// A removal of a rule EasyRMM did not add is a change that goes back by itself; its operation ID may come with it.
+	var op uuid.UUID
+	if q := r.URL.Query().Get("opId"); q != "" {
+		if op, err = uuid.Parse(q); err != nil {
+			return apperr.Invalid("opId", "The operation ID is not valid.")
+		}
+	}
+	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleRemove, RuleID: r.PathValue("ruleId"), OpID: op})
 }
 
 type assignInput struct {
