@@ -49,6 +49,8 @@ floors=(
   "server/internal/tlscert                 85"
   "server/internal/httpapi/tlsapi          85"
   "server/internal/httpapi/updaterapi      80"
+  # Device changes routes (package CH): list, keep, revert with step-up, tested against a real database.
+  "server/internal/httpapi/changesapi      80"
   "server/internal/httpapi/authapi         85"
   "server/internal/httpapi/tenancyapi      85"
   "server/internal/httpapi/usersapi        85"
