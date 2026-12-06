@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -305,5 +304,3 @@ func (s *Service) PurgeClosed(ctx context.Context) (int64, error) {
 	})
 	return n, err
 }
-
-func since(now, t time.Time) time.Duration { return now.Sub(t) }

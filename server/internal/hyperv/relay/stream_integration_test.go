@@ -46,7 +46,8 @@ func TestConsoleEndToEnd(t *testing.T) {
 	}
 	// The password in memory is zeroed once the handshake used it.
 	deadline := time.Now().Add(2 * time.Second)
-	for !allZero(pw) && time.Now().Before(deadline) {
+	l := e.svc.get(o.res.SessionID)
+	for l.takeCreds() != nil && time.Now().Before(deadline) { // the lock orders the read of pw after the zeroing
 		time.Sleep(20 * time.Millisecond)
 	}
 	if !allZero(pw) {
