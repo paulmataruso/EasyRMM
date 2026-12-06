@@ -207,8 +207,9 @@ func DeriveKey(ikm []byte) (priv, pub []byte, err error) {
 	return priv, k.PublicKey().Bytes(), nil
 }
 
-// maxRaw bounds what SealRaw seals: a key, not a document.
-const maxRaw = 1024
+// maxRaw bounds what SealRaw seals: a key or a backup password, not a
+// document. It holds an RSA-4096 private key in OpenSSH format with room.
+const maxRaw = 8192
 
 // SealRaw encrypts a small value to the public key under any info, such as a
 // KEK to the recovery key. It returns the encapsulated key and ciphertext.

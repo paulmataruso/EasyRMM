@@ -5,7 +5,7 @@ import type { Credential } from "../../api/pageTypes";
 import { baseRoutes, installFakeApi, noContent, ok, sessionView } from "../../test/fakeApi";
 import { org } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { REVEAL_SECONDS } from "./CredentialsPanel";
+import { REVEAL_SECONDS } from "../../components/keystore/RevealSecretDialog";
 
 const TECH = ["org.view", "site.view", "doc.view", "doc.manage", "doc.credential_reveal"] as const;
 const READ_ONLY = ["org.view", "site.view", "doc.view"] as const;

@@ -441,9 +441,9 @@ func (s *Service) ImportCredentials(ctx context.Context, c access.Caller, org uu
 	if len(file.Records) > MaxCredentialsAtLevel*50 {
 		return nil, apperr.Invalid("file", "The file holds too many credentials.")
 	}
-	var key *credentialKey
+	var key *CredentialKey
 	var err error
-	if key, err = s.ensureCredentialKey(ctx, org); err != nil {
+	if key, err = s.OrgCredentialKey(ctx, org); err != nil {
 		return nil, err
 	}
 	// A credential of the file already here keeps what it has; one whose ID
@@ -483,7 +483,7 @@ func (s *Service) ImportCredentials(ctx context.Context, c access.Caller, org uu
 	var opened []CredRecord
 	for _, batch := range exportBatches(in, func(r CredRecord) int { return len(r.Sealed) + 1400 }) {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		got, err := s.ks.ImportCredentials(cctx, rid, org.String(), file.OrganizationID.String(), key.id.String(), key.wrapped, pass, file.KDF.Salt, batch)
+		got, err := s.ks.ImportCredentials(cctx, rid, org.String(), file.OrganizationID.String(), key.ID.String(), key.wrapped, pass, file.KDF.Salt, batch)
 		cancel()
 		if err != nil {
 			var re *RemoteError
@@ -529,6 +529,11 @@ func (s *Service) ImportCredentials(ctx context.Context, c access.Caller, org uu
 			if err := checkCredential(&m.Name, &m.Kind, &m.Username, &m.URL, &m.Notes); err != nil {
 				return apperr.Invalid("file", "The file holds a credential that cannot be restored.")
 			}
+			// The keystore allows the largest key; a secret of another kind
+			// is held to its own limit (the sealed size gives the size).
+			if len(r.Ciphertext) > MaxSecretFor(m.Kind)+16 {
+				return apperr.Invalid("file", "The file holds a credential that cannot be restored.")
+			}
 			var site *uuid.UUID
 			if m.SiteID != nil && sites[*m.SiteID] {
 				site = m.SiteID
@@ -538,7 +543,7 @@ func (s *Service) ImportCredentials(ctx context.Context, c access.Caller, org uu
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO credential_secrets (credential_id, organization_id, key_id, enc, ciphertext) VALUES ($1, $2, $3, $4, $5)`,
-				cid, org, key.id, r.Enc, r.Ciphertext); err != nil {
+				cid, org, key.ID, r.Enc, r.Ciphertext); err != nil {
 				return err
 			}
 			x := &Credential{ID: cid, OrganizationID: org, SiteID: site}

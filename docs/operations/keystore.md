@@ -250,6 +250,36 @@ At the host, `init` chooses the TPM where there is one and a passphrase
 otherwise; the key file needs `EASYRMM_KEYSTORE_MODE=file`. The host commands
 work with console setup on, too.
 
+## When the keystore is sealed
+
+With passphrase protection (a server with no TPM), the keystore is sealed after
+every restart or upgrade until someone with the right to manage settings types
+the passphrase under **Settings → Keystore**. A sealed keystore still lets the
+console **seal** new secrets: an SSH key it has just made, a backup's password.
+Sealing needs only the organization's public key, which the server holds. What
+it cannot do while sealed is **open** a secret: restore a key, show one, or read
+a CA backup's password.
+
+| What you want | The keystore must be |
+|---|---|
+| Make an organization's key (the first time) | open, with its recovery check finished |
+| Seal a new secret (back up, generate, import a key) | set up, and the organization's key must already exist; sealed is fine |
+| Open a secret (restore, show, a CA backup's password) | open, with its recovery check finished |
+
+Pages that seal or show keys say which case you are in:
+
+* **Not set up:** "Keys cannot be backed up yet: the keystore is not set up."
+* **Sealed, the organization has its key:** "New backups still work; restoring
+  or showing a key needs the keystore open."
+* **Sealed, no key yet:** "The keystore must be open once to make this
+  organization's key." Open it once; after that, sealing works while it is sealed.
+* **Cannot be reached:** "The keystore cannot be reached."
+
+A key sealed on a computer or by the server is tied to the organization's key
+that is current at that moment. If an administrator rotates the organization's
+key while a job is running, the store is refused with "The organization's key
+changed while this was made. Try again." and the job runs again with the new key.
+
 ## What to keep, and where
 
 Two things must never be in one place: **the database backup** (it holds the
