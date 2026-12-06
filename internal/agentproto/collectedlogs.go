@@ -112,6 +112,20 @@ type FileSourceStatus struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// What CollectionStatus says.
+const (
+	// CollectionUnavailable: collection is on for the computer, but this
+	// agent has no collector to run there, so nothing is collected.
+	CollectionUnavailable = "unavailable"
+)
+
+// CollectionStatus says why collection that is switched on collects nothing
+// on this computer; Detail is plain text for the console.
+type CollectionStatus struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // SourceStatus is one source as the collector sees it: its newest event, how
 // late that was written (the delay) and how many events it has had since the
 // collector started.
@@ -134,6 +148,8 @@ type ReaderStatus struct {
 type CollectedStatus struct {
 	Configure *ConfigureStatus  `json:"configure,omitempty"`
 	File      *FileSourceStatus `json:"file,omitempty"`
+	// Collection is set only where collection is on and cannot run.
+	Collection *CollectionStatus `json:"collection,omitempty"`
 	// Sources, Readers and Dropped are the collector's own account: delays,
 	// reader failures (gaps) and blocks the spool dropped for want of room.
 	Sources []SourceStatus `json:"sources,omitempty"`

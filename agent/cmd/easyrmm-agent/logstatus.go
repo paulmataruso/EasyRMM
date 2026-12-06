@@ -30,12 +30,13 @@ const (
 // logStatus holds the two parts and when the last one was sent. The zero value
 // is ready.
 type logStatus struct {
-	mu        sync.Mutex
-	configure *agentproto.ConfigureStatus
-	file      *agentproto.FileSourceStatus
-	collector *logcollect.Status
-	sentSig   string
-	sentAt    time.Time
+	mu         sync.Mutex
+	configure  *agentproto.ConfigureStatus
+	file       *agentproto.FileSourceStatus
+	collection *agentproto.CollectionStatus
+	collector  *logcollect.Status
+	sentSig    string
+	sentAt     time.Time
 	// retryAt is when a send that failed may be tried again.
 	retryAt time.Time
 }
@@ -73,6 +74,28 @@ func (s *logStatus) setFile(f *agentproto.FileSourceStatus) {
 	s.mu.Unlock()
 }
 
+// setCollection records why collection that is on collects nothing; nil
+// where it can run or is off.
+func (s *logStatus) setCollection(c *agentproto.CollectionStatus) {
+	s.mu.Lock()
+	s.collection = c
+	s.mu.Unlock()
+}
+
+// collectionStatus says why collection collects nothing: on (held and on) for
+// a Windows computer, whose collector service this agent does not have (ADR-0060,
+// slice 3), unless a collector installed by hand runs there.
+func collectionStatus(goos string, held, on, running bool) *agentproto.CollectionStatus {
+	if goos != "windows" || !held || !on || running {
+		return nil
+	}
+	return &agentproto.CollectionStatus{
+		State: agentproto.CollectionUnavailable,
+		Detail: "Log collection is on, but this version of the agent cannot collect logs on Windows computers yet: the Windows collector is not built. " +
+			"Nothing will be collected here, however long you wait. Linux computers collect as soon as the switch is on.",
+	}
+}
+
 // setCollector records the collector's own account; nil where there is none.
 func (s *logStatus) setCollector(c *logcollect.Status) {
 	s.mu.Lock()
@@ -85,10 +108,10 @@ func (s *logStatus) setCollector(c *logcollect.Status) {
 func (s *logStatus) due(now time.Time) (*agentproto.CollectedStatus, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.configure == nil && s.file == nil && s.collector == nil {
+	if s.configure == nil && s.file == nil && s.collection == nil && s.collector == nil {
 		return nil, ""
 	}
-	st := &agentproto.CollectedStatus{Configure: s.configure, File: s.file}
+	st := &agentproto.CollectedStatus{Configure: s.configure, File: s.file, Collection: s.collection}
 	// What decides a send: the collector's counters and times change at every
 	// pass, so only the sources present, the delays to the quarter hour, the
 	// reader failures and the drops are compared; the numbers go with the next

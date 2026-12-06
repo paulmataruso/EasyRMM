@@ -196,6 +196,7 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			}
 		}
 		e.writeSources(dir, sa)
+		e.logStatus.setCollection(collectionStatus(runtime.GOOS, held, on, stop != nil))
 		if cs, ok := logcollect.ReadStatus(dir); ok && stop != nil {
 			e.logStatus.setCollector(&cs)
 		} else {

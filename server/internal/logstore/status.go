@@ -25,9 +25,11 @@ type DeviceStatus struct {
 	Reported  *time.Time                   `json:"reportedAt,omitempty"`
 	Configure *agentproto.ConfigureStatus  `json:"configure,omitempty"`
 	File      *agentproto.FileSourceStatus `json:"file,omitempty"`
-	Sources   []agentproto.SourceStatus    `json:"sources,omitempty"`
-	Readers   []agentproto.ReaderStatus    `json:"readers,omitempty"`
-	Dropped   int64                        `json:"dropped,omitempty"`
+	// Collection is set where collection is on and cannot run on the device.
+	Collection *agentproto.CollectionStatus `json:"collection,omitempty"`
+	Sources    []agentproto.SourceStatus    `json:"sources,omitempty"`
+	Readers    []agentproto.ReaderStatus    `json:"readers,omitempty"`
+	Dropped    int64                        `json:"dropped,omitempty"`
 }
 
 var (
@@ -79,6 +81,9 @@ func cleanStatus(in *agentproto.CollectedStatus, now time.Time) *DeviceStatus {
 	if f := in.File; f != nil && fileStates[f.State] {
 		out.File = &agentproto.FileSourceStatus{State: f.State, Detail: clip(f.Detail, agentproto.MaxStatusDetail)}
 	}
+	if c := in.Collection; c != nil && c.State == agentproto.CollectionUnavailable {
+		out.Collection = &agentproto.CollectionStatus{State: c.State, Detail: clip(c.Detail, agentproto.MaxStatusDetail)}
+	}
 	for _, v := range in.Sources {
 		if len(out.Sources) == agentproto.MaxStatusItems {
 			break
@@ -100,7 +105,7 @@ func cleanStatus(in *agentproto.CollectedStatus, now time.Time) *DeviceStatus {
 		}
 	}
 	out.Dropped = max(0, in.Dropped)
-	if out.Configure == nil && out.File == nil && len(out.Sources) == 0 && len(out.Readers) == 0 && out.Dropped == 0 {
+	if out.Configure == nil && out.File == nil && out.Collection == nil && len(out.Sources) == 0 && len(out.Readers) == 0 && out.Dropped == 0 {
 		return nil
 	}
 	return out

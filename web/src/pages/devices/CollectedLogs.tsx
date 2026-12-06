@@ -305,11 +305,19 @@ function LoggingStatus({ base }: { base: string }) {
       .catch(() => setStatus(null));
     return () => ctl.abort();
   }, [base]);
-  if (!status?.configure && !status?.file && !status?.sources?.length && !status?.readers?.length && !status?.dropped) return null;
+  if (!status?.configure && !status?.file && !status?.collection && !status?.sources?.length && !status?.readers?.length && !status?.dropped) return null;
   const items = status.configure?.items ?? [];
   const problems = items.filter((i) => i.status === "failed").length;
   const file = status.file ? FILE_SOURCE_TEXT[status.file.state] : undefined;
   return (
+    <>
+    {status.collection && (
+      <div className="border-b border-line px-3 py-2">
+        <Alert tone="warn" title="Nothing is collected from this computer">
+          {status.collection.detail}
+        </Alert>
+      </div>
+    )}
     <details className="border-b border-line px-3 py-2 text-xs" aria-label="Logging status">
       <summary className="cursor-pointer text-subtle">
         Logging status
@@ -381,5 +389,6 @@ function LoggingStatus({ base }: { base: string }) {
         )}
       </div>
     </details>
+    </>
   );
 }

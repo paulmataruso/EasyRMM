@@ -570,6 +570,8 @@ export interface Device {
   canRepairPatching: boolean;
   /** patch.manage here, the EasyRMM agent, and a linked EasyPatch agent: the EasyPatch agent can repair the EasyRMM agent (ADR-0069). */
   canRepairEasyRmm: boolean;
+  /** The caller may ask the device's agent to restart itself (Windows and Linux). */
+  canRestartAgent: boolean;
   /** patch.manage here and the device lacks a linked EasyPatch agent: Repair installs it or checks its link (ADR-0096). */
   canInstallPatching: boolean;
   /** The both-agents check: whether the device has its EasyPatch agent, linked to it (ADR-0096). */
@@ -6326,6 +6328,8 @@ export interface CollectedLogStatus {
   reportedAt?: string;
   configure?: { mode: "configured" | "undone"; at: string; items: { id: string; status: string; detail?: string }[] };
   file?: { state: "reading" | "not_needed" | "missing"; detail?: string };
+  /** Set only where collection is on and cannot run on the device. */
+  collection?: { state: "unavailable"; detail?: string };
   /** The collector's own account: each source's newest event and how late it was written, reader failures (gaps), and blocks dropped for want of room. */
   sources?: { source: string; lastEvent: string; delaySeconds: number; events: number }[];
   readers?: { reader: string; failures: number }[];

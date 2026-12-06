@@ -707,6 +707,9 @@ func (e *env) run(ctx context.Context) error {
 		}
 	}
 	e.log.Info("EasyRMM agent started", "version", Version, "server", cfg.Server, "device_id", cfg.DeviceID)
+	if supported() {
+		e.reportRestarted()
+	}
 	if !supported() {
 		return r.Run(ctx)
 	}
@@ -737,6 +740,11 @@ func (e *env) run(ctx context.Context) error {
 		// health reading uses.
 		natives[agentproto.NativeDiskSelfTest] = diskSelfTest(hw)
 	}
+	var updating func() bool
+	if up != nil {
+		updating = up.Updating
+	}
+	natives[agentproto.NativeAgentRestart] = e.restartAgent(updating)
 	if len(natives) > 0 {
 		w.Execute = jobs.WithNative(jobs.Execute, natives)
 	}
