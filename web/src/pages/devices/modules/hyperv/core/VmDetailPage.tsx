@@ -8,8 +8,7 @@ import { SkeletonKeyValue } from "../../skeletons";
 import { useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { VmDetail } from "../types";
-import { VM_VIEWS, vmActions, type VmAction } from "../vmRegistry";
-import { OFFLINE_REASON } from "./parts";
+import { VM_VIEWS, actionBlock, vmActions, type VmAction } from "../vmRegistry";
 import { enumText, stateTone, vmNote } from "./vmText";
 
 /** One VM: the header with the same actions as its row's menu, and a Segmented choice of views (`&vm=<id>&view=<id>`). */
@@ -59,18 +58,14 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
         <h3 className="text-lg font-semibold text-fg">{vm.name}</h3>
         <Badge tone={stateTone(vm.state)}>{enumText(vm.state)}</Badge>
         <div className="ml-auto flex flex-wrap gap-2">
-          {actions.map((a) => (
-            <Button
-              key={a.key}
-              size="sm"
-              variant={a.tone === "danger" ? "danger-ghost" : "secondary"}
-              disabled={offline && a.tier > 1}
-              title={offline && a.tier > 1 ? OFFLINE_REASON : undefined}
-              onClick={() => setActive(a)}
-            >
-              {a.label}
-            </Button>
-          ))}
+          {actions.map((a) => {
+            const block = actionBlock(a, vm, device, offline);
+            return (
+              <Button key={a.key} size="sm" variant={a.tone === "danger" ? "danger-ghost" : "secondary"} disabled={block !== null} title={block ?? undefined} onClick={() => setActive(a)}>
+                {a.label}
+              </Button>
+            );
+          })}
         </div>
       </header>
       {note && <Alert tone={vm.incomplete ? "warn" : "info"}>{note}</Alert>}

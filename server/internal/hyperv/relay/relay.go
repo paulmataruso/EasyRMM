@@ -120,6 +120,8 @@ type Session struct {
 	OpenedAt       *time.Time `json:"openedAt"`
 	ClosedAt       *time.Time `json:"closedAt"`
 	CloseReason    *string    `json:"closeReason"`
+	// EndsAt is when an open session reaches its longest allowed time; only the list sets it, and only for a session that is not closed.
+	EndsAt *time.Time `json:"endsAt,omitempty"`
 	BytesIn        *int64     `json:"bytesIn"`
 	BytesOut       *int64     `json:"bytesOut"`
 	// Mine says the caller opened it, which is who may end it without hyperv.manage.

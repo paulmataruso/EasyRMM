@@ -46,7 +46,7 @@ Capability: `native.hyperv_relay.v1` (`CapabilityRelay`); an older agent gives `
 ## 2. Close reasons and WebSocket close codes
 
 The row's `close_reason` is the reason; the viewer sees the code and shows the sentence. Standard 1000 and 1001 and
-application codes 4001 to 4018, each used once.
+application codes 4001 to 4019, each used once.
 
 | Reason | Code | Reason | Code |
 |---|---|---|---|
@@ -59,6 +59,7 @@ application codes 4001 to 4018, each used once.
 | `session_revoked` | 4005 | `target_changed` | 4016 |
 | `user_disabled` | 4006 | `pcb_mismatch` | 4017 |
 | `server_restarted` | 4007 | `not_rdp` | 4018 |
+| `device_moved` | 4019 | | |
 | `vm_stopped` | 4008 | `vm_moved` | 4009 |
 
 `replaced`: a second open from the **same web session** closes the first viewer and reattaches. A second open from

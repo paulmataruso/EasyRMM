@@ -24,9 +24,9 @@
     "sessionsPerOperator": 3,
     "sessionsPerOrganization": 25,
     "sessionsPerServer": 200,
-    "setupSeconds": 20,
+    "setupSeconds": 30,
     "ticketSeconds": 30,
-    "agentTokenSeconds": 20,
+    "agentTokenSeconds": 45,
     "credentialHoldSeconds": 20,
     "pingSeconds": 30,
     "agentWatchdogSeconds": 30,
@@ -41,7 +41,7 @@
     "bytesPerSecond": 16777216,
     "viewerQueueBytes": 1048576,
     "typeTextCharacters": 4000,
-    "pendingReapSeconds": 30,
+    "pendingReapSeconds": 45,
     "installPendingReapSeconds": 120,
     "installTokenSeconds": 3600,
     "purgeDays": 90
@@ -81,7 +81,8 @@
     { "reason": "protocol_violation", "ws": 4015, "text": "The session sent something it may not send, so it ended." },
     { "reason": "target_changed", "ws": 4016, "text": "The address no longer belongs to that virtual machine, so the session ended." },
     { "reason": "pcb_mismatch", "ws": 4017, "text": "The console request did not match the virtual machine, so the session ended." },
-    { "reason": "not_rdp", "ws": 4018, "text": "The target did not speak remote desktop, so the session ended." }
+    { "reason": "not_rdp", "ws": 4018, "text": "The target did not speak remote desktop, so the session ended." },
+    { "reason": "device_moved", "ws": 4019, "text": "The host computer moved to another organization, so the session ended." }
   ],
 
   "browserFrames": {
@@ -170,7 +171,10 @@
         { "name": "addresses", "type": "[]string" },
         { "name": "prefixes", "type": "[]int" },
         { "name": "stateOk", "type": "bool" },
-        { "name": "stateCode", "type": "string", "optional": true }
+        { "name": "stateCode", "type": "string", "optional": true },
+        { "name": "guestAddresses", "type": "[]string", "optional": true },
+        { "name": "guestSuggested", "type": "[]string", "optional": true },
+        { "name": "guestPath", "type": "string", "optional": true }
       ]
     },
     {

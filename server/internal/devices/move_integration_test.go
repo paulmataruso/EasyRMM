@@ -427,3 +427,34 @@ func TestMoveRefusedWhileAHyperVOperationIsOpen(t *testing.T) {
 		t.Fatalf("a move after the operation closed: %v", err)
 	}
 }
+
+// ADR-0104: a host that changes organization ends the console and remote desktop sessions open through it. The service calls
+// the registered function only for devices that changed organization, after the move committed.
+func TestMoveToAnotherOrganizationEndsAccessSessions(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	var left []uuid.UUID
+	var seenOrg uuid.UUID
+	w.svc.OnLeftOrganization(func(_ context.Context, ids []uuid.UUID) {
+		left = append(left, ids...)
+		// The move is committed when the function runs.
+		for _, id := range ids {
+			seenOrg, _ = w.siteOf(t, id)
+		}
+	})
+	stays := w.device(t, "hv-stays", w.acme, w.hq)
+	goes := w.device(t, "hv-goes", w.acme, w.hq)
+	if _, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{stays}, SiteID: w.branch}); err != nil || len(left) != 0 {
+		t.Fatalf("a move to another site of the organization ends nothing: %v %v", left, err)
+	}
+	if _, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{stays, goes}, SiteID: w.main}); err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 2 || seenOrg != w.globex {
+		t.Fatalf("both changed organization: %v, committed organization %v", left, seenOrg)
+	}
+	left = nil
+	if _, err := w.svc.Move(ctx, w.sys, devices.MoveInput{DeviceIDs: []uuid.UUID{goes}, SiteID: w.main}); err != nil || len(left) != 0 {
+		t.Fatalf("a move to where it already is ends nothing: %v %v", left, err)
+	}
+}

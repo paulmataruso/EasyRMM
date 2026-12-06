@@ -79,6 +79,10 @@ func TestConsoleEndToEnd(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].State != "open" || !items[0].Mine || items[0].Operator != "admin@example.com" {
 		t.Fatalf("list: %v %v", items, err)
 	}
+	// An open session shows when it reaches its longest time (the default is 8 hours from its start).
+	if items[0].EndsAt == nil || items[0].EndsAt.Sub(items[0].CreatedAt) != 8*time.Hour {
+		t.Errorf("endsAt %v for a session created at %v", items[0].EndsAt, items[0].CreatedAt)
+	}
 	// The viewer leaves.
 	_ = br.ws.Close(websocket.StatusNormalClosure, "bye")
 	if r := e.waitClosed(o.res.SessionID); r != hvaccess.CloseBrowserClosed {

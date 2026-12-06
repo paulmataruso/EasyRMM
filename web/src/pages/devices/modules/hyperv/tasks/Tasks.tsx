@@ -9,6 +9,7 @@ import { Badge, EmptyState, IconButton, InlineError, TableWrap, type Tone } from
 import { useToast } from "../../../../../components/Toast";
 import { formatRelative } from "../../../../../lib/format";
 import { RowMenu } from "../../../../../nav/RowMenu";
+import { SessionsSection, useSessions } from "../access/SessionsList";
 import { SkeletonTable } from "../../skeletons";
 import { KEEP_FRESH_MS, readModule, type WinmodOutcome } from "../../winmod";
 import { refusalText } from "../refusals";
@@ -44,6 +45,9 @@ export function Tasks({ device }: { device: Device }) {
   const ops = useApi<{ items: HvOperation[] }>(opsPath(device.id), undefined, {
     refetchInterval: (d) => (d?.items.some((o) => o.open) ? TASKS_POLL_MS : KEEP_FRESH_MS),
   });
+  // The consoles and remote desktop sessions open through this host (ADR-0104).
+  const sessions = useSessions(device);
+  const sessionRows = sessions.data?.items ?? [];
   // A job's percentage can drop between two reads (a save was seen at 20, 76 and 40); a bar must not go back, so each job shows the
   // highest value seen while it runs. An ended job is forgotten.
   const seen = useRef(new Map<string, number>());
@@ -56,7 +60,7 @@ export function Tasks({ device }: { device: Device }) {
   const records = ops.data?.items ?? [];
   const named = new Set(records.flatMap((o) => o.winmodJobIds));
   const jobs = (read.data?.data?.items ?? []).filter((j) => !named.has(j.id));
-  if (records.length === 0 && jobs.length === 0) {
+  if (records.length === 0 && jobs.length === 0 && sessionRows.length === 0) {
     return (
       <TableWrap>
         <EmptyState title="No tasks">Exports, imports, disk work and checkpoints started on this host show here while they run and for an hour after.</EmptyState>
@@ -72,6 +76,8 @@ export function Tasks({ device }: { device: Device }) {
     }));
   return (
     <div className="flex flex-col gap-4">
+      {sessions.error && <InlineError error={sessions.error} />}
+      {sessionRows.length > 0 && <SessionsSection device={device} sessions={sessionRows} />}
       {records.length > 0 && (
         <Group title="Operations" note="What EasyRMM started on this host. It is kept until it ends, and the host keeps its own record, so a restart of the agent, the server or the host does not lose it.">
           {records.map((op) => (

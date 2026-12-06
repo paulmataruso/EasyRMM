@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { Dialog } from "../../../../../components/Dialog";
+import { Alert, Badge, Button, InlineError, Spinner, TextField } from "../../../../../components/ui";
+import { ACCESS_REFUSALS } from "./refusals";
+import type { VmDialogProps } from "../vmRegistry";
+import { AccountChooser, accountName, accountReady, credentialOf, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
+import { GUEST_RDP_DEFAULT_PORT } from "./contract.gen";
+import { useConsoleInfo } from "./ReachabilityPanel";
+import { OpeningNotice, WindowBlocked } from "./SessionNotices";
+import { displaySize, useOpenSession } from "./useOpenSession";
+
+export const GUEST_IS_A_DEVICE_NOTE = "If this virtual machine is already an EasyRMM device, use its own Remote desktop instead. This is for virtual machines that have no EasyRMM agent.";
+
+/** The one sentence for why no address is offered: the host has no path to the VM's switch, or has not seen the VM on it. */
+export function noAddressText(path: string | undefined): string {
+  return path === "no_host_path" ? ACCESS_REFUSALS.no_host_path! : ACCESS_REFUSALS.address_unknown!;
+}
+
+/**
+ * Remote desktop to a VM through its host (ADR-0104, feature 2): for a guest that is not an EasyRMM device and has an address
+ * the host can reach. Only addresses the host itself has seen on the VM's own switch, with the VM's own MAC, are offered; the
+ * VM's own report of its addresses only marks which are suggested. The host proves the address again when it connects.
+ */
+export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
+  const info = useConsoleInfo(device, vm.id);
+  const data = info.data?.data ?? null;
+  const addresses = data?.guestAddresses ?? [];
+  const suggested = new Set(data?.guestSuggested ?? []);
+  const [picked, setPicked] = useState<string | null>(null);
+  const address = picked ?? addresses.find((a) => suggested.has(a)) ?? addresses[0] ?? "";
+  const [port, setPort] = useState(String(GUEST_RDP_DEFAULT_PORT));
+  const [confirm, setConfirm] = useState("");
+  const [account, setAccount] = useState<AccountValue>(EMPTY_ACCOUNT);
+  const portNumber = Number(port);
+  const portOk = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
+  const custom = portOk && portNumber !== GUEST_RDP_DEFAULT_PORT;
+  const confirmWord = `port:${portNumber}`;
+  const name = accountName(account, []);
+  const session = useOpenSession({ device, vm, kind: "guest_rdp", account: name }, onClose);
+  const busy = session.phase.name === "opening";
+  const ready = address !== "" && portOk && (!custom || confirm === confirmWord) && accountReady(account);
+
+  const submit = () => {
+    if (!ready) return;
+    const body = {
+      kind: "guest_rdp" as const,
+      address,
+      port: portNumber,
+      ...(custom ? { confirm: confirmWord } : {}),
+      credential: credentialOf(account),
+      size: displaySize(),
+      dpi: 96,
+    };
+    setAccount((a) => ({ ...a, password: "" }));
+    void session.open(body);
+  };
+  const close = () => {
+    session.abandon();
+    onClose();
+  };
+  const phase = session.phase;
+  return (
+    <Dialog
+      open
+      onClose={close}
+      title={`Remote desktop to ${vm.name} through the host`}
+      size="md"
+      footer={
+        phase.name === "blocked" ? undefined : (
+          <>
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={submit} disabled={!ready || busy} loading={busy}>
+              Open
+            </Button>
+          </>
+        )
+      }
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Alert tone="info">{GUEST_IS_A_DEVICE_NOTE}</Alert>
+        {phase.name === "blocked" ? (
+          <WindowBlocked result={phase.result} onOpen={() => session.proceed(phase.result)} />
+        ) : (
+          <>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium text-fg">Address</legend>
+              {info.data?.offline ? (
+                <p className="text-sm text-muted">The host is offline, so it cannot say which addresses this virtual machine has.</p>
+              ) : info.error ? (
+                <InlineError error={info.error} />
+              ) : info.data?.failure ? (
+                <p className="text-sm text-muted">{info.data.failure.message}</p>
+              ) : !data ? (
+                <Spinner label="Asking the host which addresses it can see…" />
+              ) : addresses.length === 0 ? (
+                <p className="text-sm text-muted" role="status">{noAddressText(data.guestPath)}</p>
+              ) : (
+                addresses.map((a) => (
+                  <label key={a} className="flex cursor-pointer items-center gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
+                    <input type="radio" name="guest-address" checked={address === a} onChange={() => setPicked(a)} />
+                    <span className="font-mono">{a}</span>
+                    {suggested.has(a) && <Badge tone="accent" title="The virtual machine reports this address too">Suggested</Badge>}
+                  </label>
+                ))
+              )}
+              <p className="text-xs text-muted">Only addresses the host itself can see on this virtual machine's network are offered.</p>
+            </fieldset>
+            <TextField label="Port" value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" autoComplete="off" error={portOk ? undefined : "Use a port from 1 to 65535."} className="w-32" />
+            {custom && (
+              <TextField label={`Type ${confirmWord} to use this port`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
+            )}
+            <AccountChooser saved={[]} value={account} onChange={setAccount} typedLabel="Type an account of the virtual machine" disabled={busy} />
+            {busy && <OpeningNotice />}
+            {session.error && <Alert tone="danger">{session.error}</Alert>}
+          </>
+        )}
+      </form>
+    </Dialog>
+  );
+}

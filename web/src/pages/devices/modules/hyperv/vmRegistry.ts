@@ -1,5 +1,7 @@
 import type { ComponentType } from "react";
 import type { Device, Permission } from "../../../../api/types";
+import { ACCESS_ACTIONS } from "./access/actions";
+import { OFFLINE_REASON } from "./core/parts";
 import { Summary } from "./core/Summary";
 import { LIFECYCLE_ACTIONS } from "./lifecycle/actions";
 import type { VmDetail, VmRow } from "./types";
@@ -22,11 +24,15 @@ export interface VmAction {
   label: string;
   /** The permission that offers it; an action the person may not run is not shown. */
   permission: Permission;
+  /** A second permission it needs as well (the console needs the remote desktop right and its own). Not allowed: not shown. */
+  alsoPermission?: Permission;
   tone?: "danger";
   /** The risk tier (ADR-0076). Tier 2 and 3 are disabled while the computer is offline. */
   tier: 1 | 2 | 3;
   /** Shown only for VMs this says yes to (a state, a generation). Absent means always. */
   when?: (vm: VmRow) => boolean;
+  /** Shown but disabled, with the sentence this returns, when the VM or the host cannot do it now (it is off, the agent is too old). */
+  unavailable?: (vm: VmRow, device: Device) => string | null;
   /** Started from the row menu of one VM. */
   dialog: ComponentType<VmDialogProps>;
   /** Offered for a selection of VMs as well: tier 1 only, one request per VM, each audited. */
@@ -36,14 +42,23 @@ export interface VmAction {
 }
 
 /** The registry: each package adds its actions here with one line (lifecycle, then settings and the rest). */
-export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS];
+export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS, ...ACCESS_ACTIONS];
 
 /** The actions a person may use on a VM. A clustered or incomplete VM is offered only what makes sense for it. */
 export function vmActions(vm: VmRow, can: (p: Permission) => boolean, actions: readonly VmAction[] = VM_ACTIONS): VmAction[] {
   return actions
-    .filter((a) => can(a.permission) && (a.when ? a.when(vm) : true))
+    .filter((a) => can(a.permission) && (!a.alsoPermission || can(a.alsoPermission)) && (a.when ? a.when(vm) : true))
     .slice()
     .sort((x, y) => x.order - y.order);
+}
+
+/**
+ * Why an action shown in the menu cannot be used now, or null when it can: the host is offline (tier 2 and 3 need it), or the
+ * action's own rule says no. The row menu, the right-click menu and the detail's header all ask this one function.
+ */
+export function actionBlock(a: VmAction, vm: VmRow, device: Device, offline: boolean): string | null {
+  if (offline && a.tier > 1) return OFFLINE_REASON;
+  return a.unavailable?.(vm, device) ?? null;
 }
 
 /** The actions that can run on a selection: bulk ones that every selected VM allows. */

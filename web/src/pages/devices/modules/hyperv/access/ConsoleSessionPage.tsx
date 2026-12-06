@@ -3,12 +3,13 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { Keyboard, Maximize, Minimize, MonitorOff, Percent, ShieldAlert, TextCursorInput, Unplug } from "lucide-react";
 import { Alert, Button, buttonClasses, Spinner, Textarea } from "../../../../../components/ui";
 import { GuacViewer, type GuacViewerHandle } from "../../../../../remote/guac/GuacViewer";
-import { type CloseInfo } from "../../../../../remote/guac/closeCodes";
+import { closeInfo, type CloseInfo } from "../../../../../remote/guac/closeCodes";
 import { RelayTunnel, type GuacTunnel } from "../../../../../remote/guac/tunnel";
 import { textLength, TYPE_TEXT_LIMIT } from "../../../../../remote/guac/typeText";
 import { useFullscreen } from "../../../RemoteSessionPage";
 import { inSessionWindow } from "../../../sessionWindow";
-import { LIMITS, SESSION_KINDS, type SessionKind } from "./contract.gen";
+import { CLOSE_REASONS, LIMITS, SESSION_KINDS, type SessionKind } from "./contract.gen";
+import { OPENING_TEXT, STILL_OPENING_TEXT } from "./useOpenSession";
 import { isStreamPath } from "./viewerLink";
 
 /** What the viewer holds of an opened session: the part of the server's answer (`OpenSessionResult`) it needs. */
@@ -80,6 +81,15 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
 
   const remaining = useRemaining(phase.name === "open" ? endsAt : "");
   const warn = remaining !== null && remaining <= LIMITS.warnSecondsBeforeEnd;
+
+  // The open takes most of its time before the first frame (the host proves the target, then guacd signs in: 7 to 9 seconds
+  // on the test host). The page says so, and gives up a little after the server's own limit if no word comes at all.
+  const connecting = phase.name === "connecting" && session !== null;
+  const waited = useWaited(connecting);
+  const setupCode = CLOSE_REASONS.find((r) => r.reason === "setup_timeout")?.ws ?? 4012;
+  useEffect(() => {
+    if (connecting && waited >= LIMITS.setupSeconds + 10) setPhase({ name: "closed", info: closeInfo(setupCode, false) });
+  }, [connecting, waited, setupCode]);
 
   const onClosed = useCallback((info: CloseInfo) => setPhase({ name: "closed", info }), []);
   const onConnected = useCallback(() => setPhase({ name: "open" }), []);
@@ -186,8 +196,9 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
           <>
             <GuacViewer ref={viewer} key={session.sessionId} tunnel={tunnel} ticket={session.ticket} fit={fit} onConnected={onConnected} onClosed={onClosed} />
             {phase.name === "connecting" && (
-              <div className="absolute inset-0 flex items-center justify-center bg-canvas">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-canvas">
                 <Spinner label={`Connecting to ${vmName}…`} />
+                <p className="text-sm text-muted" role="status">{waited >= 15 ? STILL_OPENING_TEXT : OPENING_TEXT}</p>
               </div>
             )}
             {phase.name === "closed" && (
@@ -235,6 +246,19 @@ function Stopped({ icon, title, children, popup, device }: {
       </div>
     </div>
   );
+}
+
+/** Whole seconds since `active` became true; 0 while it is false. */
+function useWaited(active: boolean): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    setSeconds(0);
+    const start = Date.now();
+    const t = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return active ? seconds : 0;
 }
 
 /** Seconds until `endsAt`, counted down once a second; null when there is no time or it is not a valid time. */
